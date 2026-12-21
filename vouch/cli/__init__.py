@@ -1676,11 +1676,11 @@ def _grant_with_a_slot(
     from vouch.delegation.grants import _rule
     from vouch.policy._edit import one_at_a_time
     from vouch.status._issued import IssuedList, IssuedListError, published
-    from vouch.timefmt import parse_protocol_time, utc_now
+    from vouch.timefmt import parse_protocol_time
 
     held, new = IssuedList.at(args.status_list, signer.get_did())
     if new:
-        there = published(held.url)
+        there = published(held.url)[0]
         if there:
             stem, dot, ending = held.url.rpartition(".")
             other = f"{stem}-2.{ending}" if dot and "/" not in ending else f"{held.url}-2"
@@ -1696,6 +1696,7 @@ def _grant_with_a_slot(
                 "website answers. If you never put a list there, add --new-list"
             )
     os.makedirs(os.path.dirname(held.path), mode=0o700, exist_ok=True)
+    seen = published(held.url) if not new and _to_sign_again(held) else (False, None)
     with one_at_a_time(held.path):
         held, _ = IssuedList.at(held.url, held.issuer)
         slot = held.take_slot()
@@ -1708,9 +1709,10 @@ def _grant_with_a_slot(
         }
         # Signed again in good time, so that most grants need no new copy on
         # the web server.
-        sign = held.good_until is None or held.good_until - utc_now() < timedelta(days=15)
+        sign = _to_sign_again(held)
         if sign:
             held.save()  # first, so the list is never there without its record
+            _add_what_is_published(held, seen, signer)
             held.sign(signer)
         held.save()
     lines = _publish_lines(held, "Before the agent uses it, put") if sign else []
@@ -1722,6 +1724,41 @@ def _grant_with_a_slot(
     named = args.out if args.out and args.out.endswith(".json") else args.to
     lines.append(f"To stop it on every server later: vouch revoke {shlex.quote(named)}")
     return grant, lines
+
+
+def _to_sign_again(held: Any) -> bool:
+    from vouch.timefmt import utc_now
+
+    return held.good_until is None or held.good_until - utc_now() < timedelta(days=15)
+
+
+def _add_what_is_published(held: Any, seen: Tuple[Optional[bool], Any], signer: Signer) -> None:
+    """Before a list is signed again: what the website's copy (``seen``)
+    revokes stays revoked, also when this computer's record of it came from a
+    backup. Says what that changed, or that it is not known."""
+    there, listed = seen
+    if there is False:
+        return
+    new = held.add_published(listed, signer) if there else 0
+    if there is None:
+        print(
+            f"Note: your website did not answer, so the list at {held.url} was signed from this "
+            "computer's record alone. If you put that record back from a backup, run this when "
+            "the website answers: vouch revoke --refresh",
+            file=sys.stderr,
+        )
+    elif new is None:
+        print(
+            f"Note: the list on your website at {held.url} is not signed with the key you have "
+            "here. What it revokes is not in the new one, unless this computer's record says so",
+            file=sys.stderr,
+        )
+    elif new:
+        print(
+            f"Note: your website's list revokes {new} {'grant' if new == 1 else 'grants'} that "
+            "this computer's record did not know of. The new list revokes them too",
+            file=sys.stderr,
+        )
 
 
 def _publish_lines(held: Any, start: str) -> List[str]:
@@ -3215,7 +3252,7 @@ def _no_server_policy(what: Optional[str] = None) -> int:
             kept = place(url)[1]
         except IssuedListError:
             kept = ""
-        if os.path.lexists(kept):
+        if os.path.lexists(kept) and not os.path.lexists(kept + RECORD):
             print(
                 f"   This computer keeps the list at {_plain(url)}, and the record of its grants "
                 f"is gone. Put {kept}{RECORD} back from a backup: an old one will do",
@@ -3265,11 +3302,13 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
     """Turn on the slots of grants this computer gave, in the lists it keeps.
     A list that fails does not keep the others from being done."""
     from vouch.policy._edit import one_at_a_time
-    from vouch.status._issued import IssuedList, IssuedListError
+    from vouch.status._issued import IssuedList, IssuedListError, published
 
     failed = 0
     for found, numbers in slots:
         try:
+            news = found.signed_at is None or not all(map(found.is_revoked, numbers))
+            seen = published(found.url) if news else (False, None)
             with one_at_a_time(found.path):
                 held = IssuedList.at(found.url, found.issuer)[0]
                 fresh = [n for n in numbers if not held.is_revoked(n)]
@@ -3280,7 +3319,7 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
                 if fresh:
                     held.signed_at = None  # the file to publish does not say so yet
                 held.save()
-                if held.signed_at is None and not _sign_list(held):
+                if held.signed_at is None and not _sign_list(held, seen):
                     raise IssuedListError("the list could not be signed")
         except (IssuedListError, PolicyError, OSError) as e:
             print(
@@ -3304,14 +3343,17 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
     return failed
 
 
-def _sign_list(held: Any) -> bool:
-    """Sign the list with its issuer's key and record that. False when there
-    is no such key here (the error is printed)."""
+def _sign_list(held: Any, seen: Tuple[Optional[bool], Any]) -> bool:
+    """Sign the list with its issuer's key and record that. ``seen`` is what
+    the website has now. False when there is no such key here (the error is
+    printed)."""
     identity = _signing_identity(argparse.Namespace(key=None, did=held.issuer))
     if identity is None:
         return False
     private_key, did = identity
-    held.sign(Signer(private_key=private_key, did=did))
+    signer = Signer(private_key=private_key, did=did)
+    _add_what_is_published(held, seen, signer)
+    held.sign(signer)
     held.save()
     return True
 
@@ -3319,7 +3361,13 @@ def _sign_list(held: Any) -> bool:
 def _sign_lists_again(args: argparse.Namespace) -> int:
     """`vouch revoke --refresh`: a fresh signature for every published list."""
     from vouch.policy._edit import one_at_a_time
-    from vouch.status._issued import VALID_SECONDS, IssuedList, IssuedListError, all_lists
+    from vouch.status._issued import (
+        VALID_SECONDS,
+        IssuedList,
+        IssuedListError,
+        all_lists,
+        published,
+    )
 
     if args.what is not None or args.undo:
         print("Error: --refresh stands alone: vouch revoke --refresh", file=sys.stderr)
@@ -3332,9 +3380,10 @@ def _sign_lists_again(args: argparse.Namespace) -> int:
     failed = _say_broken(broken)
     for held in lists:
         try:
+            seen = published(held.url)
             with one_at_a_time(held.path):
                 held = IssuedList.at(held.url, held.issuer)[0]
-                if not _sign_list(held):
+                if not _sign_list(held, seen):
                     raise IssuedListError("there is no key for it here")
         except (IssuedListError, PolicyError, OSError) as e:
             print(f"Error: {e}. Not signed again: {held.url}", file=sys.stderr)

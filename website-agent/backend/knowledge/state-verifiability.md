@@ -1334,6 +1334,7 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
   voucher (or the heartbeat's signed `authorityStateDigest`) names.
 - **`authority_issuer_untrusted`**: the state's issuer isn't a trusted authority,
   or the state doesn't verify under that issuer's own key.
+- **`authority_revoked`**: this server stopped that authority (`vouch revoke`).
 - **`session_superseded`**: a newer session of the agent followed this one. The
   scheduler reports it and opens a new session naming it.
 - **`predecessor_mismatch`** / **`lineage_required`**: the new session doesn't

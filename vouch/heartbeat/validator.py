@@ -650,6 +650,8 @@ class HeartbeatValidator:
         refuses every voucher (`authority_status_not_active`).
       max_authority_state_seconds: The longest lifetime (validUntil minus
         validFrom) of a state this validator takes.
+      is_revoked: Tells whether this server revoked a DID itself. What an
+        authority it names signed is refused (`authority_revoked`).
       session_lineage: "off", "report" (default) or "enforce": the session
         lineage rules of `vouch.heartbeat.lineage`.
       lapse_requires_reset: Refuse a new session that follows a lapsed one
@@ -693,6 +695,7 @@ class HeartbeatValidator:
     quorum_members: Optional[List[str]] = None
     trusted_authorities: Optional[Any] = None
     max_authority_state_seconds: int = DEFAULT_MAX_AUTHORITY_STATE_SECONDS
+    is_revoked: Optional[Callable[[str], bool]] = field(default=None, repr=False)
     session_lineage: str = DEFAULT_LINEAGE_MODE
     lapse_requires_reset: bool = False
     lineage: Optional[LineageRegistry] = None
@@ -871,6 +874,8 @@ class HeartbeatValidator:
         issuer = issuer[0] if isinstance(issuer, list) and issuer else issuer
         if not isinstance(issuer, str) or issuer not in self._trusted:
             return AUTHORITY_ISSUER_UNTRUSTED, None
+        if self.is_revoked is not None and self.is_revoked(issuer):
+            return "authority_revoked", None
         ok, passport = verify_authority_state(
             state,
             trusted_authorities=self._trusted,

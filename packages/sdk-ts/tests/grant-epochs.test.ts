@@ -240,5 +240,11 @@ describe('grant epochs at the guard', () => {
     ).toThrow();
     expect(w.epochs.epoch(w.worker.did)).toBe(2);
     expect(() => new AuthorityEpochs([])).toThrow();
+    // However the keys are given, the guard gets them as it reads them.
+    const raw = Buffer.from(ed25519RawPublicKey(crypto.createPublicKey(stranger.priv))!);
+    for (const trusted of [[stranger.did], { [stranger.did]: raw }, { [stranger.did]: crypto.createPublicKey(stranger.priv) }]) {
+      const facts = await new AuthorityEpochs(trusted as never).authoritySource(w.worker.did, undefined);
+      expect(facts.trustedAuthorities).toEqual({ [stranger.did]: raw.toString('base64') });
+    }
   });
 });

@@ -42,7 +42,7 @@ def home(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     keys, start = tmp_path / "home" / ".vouch" / "keys", KeyManager.__init__
     monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=None: start(self, str(keys)))
-    monkeypatch.setattr(_issued, "published", lambda url: False)
+    monkeypatch.setattr(_issued, "published", lambda url: (False, None))
     monkeypatch.chdir(folder)
     return folder
 
@@ -262,7 +262,7 @@ def test_a_command_that_stops_halfway_leaves_no_list_without_its_record(
 def test_a_lost_record_does_not_start_an_empty_list_over_the_real_one(
     run, owner, agent, monkeypatch
 ):
-    monkeypatch.setattr(_issued, "published", lambda url: True)
+    monkeypatch.setattr(_issued, "published", lambda url: (True, {}))
     code, said, note = run(
         *("delegate", "--to", agent.did, "--action", "read", "--resource", "reports"),
         *("--status-list", URL),
@@ -270,7 +270,7 @@ def test_a_lost_record_does_not_start_an_empty_list_over_the_real_one(
     assert code == 1 and said == "" and "no record of it" in note
     assert "--status-list https://yourcompany.com/lists/agents-2.json" in note
     assert not listed().exists()
-    monkeypatch.setattr(_issued, "published", lambda url: None)
+    monkeypatch.setattr(_issued, "published", lambda url: (None, None))
     code, said, note = run(
         *("delegate", "--to", agent.did, "--action", "read", "--resource", "reports"),
         *("--status-list", URL),
@@ -350,6 +350,80 @@ def test_an_old_record_put_back_brings_nobody_back(run, owner, agent):
     assert held.used.get_status(slot) and held.open[slot]["to"] == agent.did
 
 
+def test_a_whole_folder_put_back_brings_nobody_back(run, owner, agent, monkeypatch):
+    """The record and the list are both old then. The website knows better."""
+    import shutil
+
+    grant, _ = give(run, agent)
+    folder = Path(os.environ["VOUCH_DIR"])
+    shutil.copytree(folder, folder.parent / "backup")
+    later, _ = give(run, agent, out="later.json")
+    assert run("revoke", "grant.json")[0] == 0 and run("revoke", "later.json")[0] == 0
+    website = json.loads(listed().read_text())
+
+    def put_back():
+        shutil.rmtree(folder)
+        shutil.copytree(folder.parent / "backup", folder)
+
+    put_back()
+    kept, _ = give(run, agent, out="kept.json")
+    monkeypatch.setattr(_issued, "published", lambda url: (True, website))
+    code, _, note = run("revoke", "--refresh")
+    assert code == 0 and "revokes 2 grants that this computer's record did not know of" in note
+    assert ask(agent, grant, owner) == ask(agent, later, owner) == "grant revoked"
+    assert ask(agent, kept, owner) == "allowed"
+    # Known now, so it is not said again.
+    code, _, note = run("revoke", "--refresh")
+    assert code == 0 and "did not know" not in note
+    # Revoking another grant does the same.
+    put_back()
+    kept, _ = give(run, agent, out="kept.json")
+    code, _, note = run("revoke", "kept.json")
+    assert code == 0 and "The new list revokes them too" in note
+    assert ask(agent, grant, owner) == ask(agent, kept, owner) == "grant revoked"
+    # So does a new grant, when the list is signed again for it.
+    from vouch import timefmt
+
+    put_back()
+    with monkeypatch.context() as later_on:
+        real = timefmt.utc_now
+        later_on.setattr(timefmt, "utc_now", lambda: real() + timedelta(days=16))
+        _, note = give(run, agent, "--valid-for", "60d", out="new.json")
+    assert "revokes 2 grants" in note
+    slot = int(_slot(grant))
+    assert _issued.IssuedList.at(URL, owner.did)[0].is_revoked(slot)
+
+
+def test_what_the_website_does_not_say_is_said(run, owner, agent, monkeypatch):
+    """Revoking goes on without the website, and only the owner's own list is
+    listened to."""
+    grant, _ = give(run, agent)
+    kept, _ = give(run, agent, out="kept.json")
+    monkeypatch.setattr(_issued, "published", lambda url: (None, None))
+    code, said, note = run("revoke", "grant.json")
+    assert code == 0 and "Revoked: the grant from" in said
+    assert "your website did not answer" in note and "vouch revoke --refresh" in note
+    assert ask(agent, grant, owner) == "grant revoked"
+    mine = json.loads(listed().read_text())
+    all_of_it = StatusList(URL)
+    all_of_it._bits = bytearray(b"\xff" * len(all_of_it._bits))
+    stranger = Signer.from_keypair(generate_identity())
+    other = StatusList("https://yourcompany.com/lists/other.json")
+    other._bits = all_of_it._bits
+    me = Signer.from_keypair(owner)
+    for there in (
+        stranger.sign_status_list(all_of_it),
+        {**stranger.sign_status_list(all_of_it), "issuer": owner.did},
+        me.sign_status_list(other),
+        {**mine, "credentialSubject": me.sign_status_list(all_of_it)["credentialSubject"]},
+        {},
+    ):
+        monkeypatch.setattr(_issued, "published", lambda url, there=there: (True, there))
+        code, _, note = run("revoke", "--refresh")
+        assert code == 0 and "is not signed with the key you have here" in note
+        assert ask(agent, kept, owner) == "allowed"
+
+
 def test_only_the_word_of_a_signed_grant_names_a_slot(run, owner, agent):
     """A grant this record does not know, changed to name another one's slot."""
     grant, _ = give(run, agent)
@@ -363,6 +437,20 @@ def test_only_the_word_of_a_signed_grant_names_a_slot(run, owner, agent):
         assert _issued.slot_named_by({**grant, "credentialStatus": status}, "uEi") == []
     odd = {**grant["credentialStatus"], "statusListIndex": "-1"}
     assert _issued.slot_named_by({**grant, "credentialStatus": odd}, "uEi") == []
+
+
+def test_two_owners_at_one_address_are_told_who_can_revoke(run, owner, agent):
+    """The record here is good, and belongs to somebody else."""
+    give(run, agent)
+    other = Signer.from_keypair(generate_identity())
+    entry = _issued.IssuedList.at(URL, owner.did)[0].entry(7)
+    theirs = other.sign(
+        {**INTENT, "delegatee": agent.did}, valid_seconds=600, credential_status=entry
+    )
+    Path("theirs.json").write_text(json.dumps(theirs))
+    code, _, note = run("revoke", "theirs.json")
+    assert code == 1 and "backup" not in note
+    assert "on the computer that gave the grant" in note
 
 
 def test_a_list_without_its_record_says_to_put_it_back(run, owner, agent):
@@ -469,7 +557,9 @@ def test_one_list_that_fails_does_not_keep_the_others_waiting(run, owner, agent,
     give(run, agent, url=first)
     give(run, agent, out="other.json", url=second)
     sign = cli._sign_list
-    monkeypatch.setattr(cli, "_sign_list", lambda held: held.url != first and sign(held))
+    monkeypatch.setattr(
+        cli, "_sign_list", lambda held, seen: held.url != first and sign(held, seen)
+    )
     code, said, note = run("revoke", agent.did)
     assert code == 1 and first in note and second in said and first not in said
     code, said, note = run("revoke", "--refresh")
@@ -624,7 +714,7 @@ def test_the_whole_look_at_the_address(home, monkeypatch):
     }
     for want, body in answers.items():
         monkeypatch.setattr(fetch, "_ssrf_transport", lambda *a, body=body: body().encode())
-        assert _issued.published(URL) is want
+        assert _issued.published(URL) == (want, json.loads(body()) if want else None)
 
     def failing(text):
         def send(*a):
@@ -639,7 +729,7 @@ def test_the_whole_look_at_the_address(home, monkeypatch):
         (None, "cannot connect to yourcompany.com: refused"),
     ):
         monkeypatch.setattr(fetch, "_ssrf_transport", failing(text))
-        assert _issued.published(URL) is want, text
+        assert _issued.published(URL) == (want, None), text
 
 
 def test_a_slot_s_number_and_a_command_with_quotes(run, owner, agent):

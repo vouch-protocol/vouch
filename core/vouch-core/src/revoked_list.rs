@@ -101,6 +101,16 @@ impl RevokedList {
         Ok(list)
     }
 
+    /// The list a request hands over in its "revokedList" member: None when
+    /// there is none. Errors when it is no such list, which refuses.
+    pub fn of_request(value: Option<&Value>) -> Result<Option<Self>, String> {
+        match value.filter(|v| !v.is_null()) {
+            None => Ok(None),
+            Some(Value::String(text)) => Self::from_text(text).map(Some),
+            Some(_) => Err("revokedList must be the text of the list".into()),
+        }
+    }
+
     /// Whether the list names this DID.
     pub fn names(&self, did: &str) -> bool {
         self.dids.contains(&principal_id(did))

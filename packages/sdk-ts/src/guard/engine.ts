@@ -965,6 +965,7 @@ export class Guard {
         issuerKey: issuerKey ?? null,
         chain,
         facts: { ...facts, equivocationKeys: keyTexts(facts.equivocationKeys ?? {}) },
+        revokedList: this.revoked?.text(),
         now,
         clockSkewSeconds: p.credential.clockSkew,
       });
@@ -980,7 +981,7 @@ export class Guard {
    * known) and no older than the tier allows. The refusal is "intent not
    * fresh" with the core's intent recheck reason as its note, or
    * `escrow_revoked` for an escrow this server revoked: by the did:key of its
-   * key, or by a DID the policy pins that key for.
+   * key, by the DID its receipt names, or by a DID the policy pins that key for.
    */
   private intentRefusal(tier: string, credential: Record<string, unknown>, issuer: string): [string, string] | undefined {
     const maxAge = tierOf(this.policy, tier).intentSealMaxAge;
@@ -1003,7 +1004,9 @@ export class Guard {
       if (reason) return [REASON_INTENT, note(reason)];
       const own = encodeEd25519Public(Buffer.from(escrow, 'base64'));
       const named = [...this.policy.trust.keys].filter(([, pin]) => pin.ed25519 === own).map(([did]) => did);
-      return this.revoked?.names([`did:key:${own}`, ...named]) ? [REASON_INTENT, 'escrow_revoked'] : undefined;
+      const subject = credential.credentialSubject as { justification?: { escrowReceipt?: unknown } } | undefined;
+      const receipt = subject?.justification?.escrowReceipt;
+      return this.revoked?.names([`did:key:${own}`, ...named], receipt) ? [REASON_INTENT, 'escrow_revoked'] : undefined;
     } catch (error) {
       return [REASON_INTENT, `intent_recheck_error:${error instanceof Error ? error.name : 'Error'}`];
     }

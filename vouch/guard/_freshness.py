@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 __all__ = [
     "AuthorityFacts",
@@ -113,7 +113,16 @@ def freshness_refusal(
     if authority_source is None:
         return None
     return _authority_refusal(
-        tier_name, tier, voucher, issuer, issuer_key, passport, authority_source, now, clock_skew
+        tier_name=tier_name,
+        tier=tier,
+        voucher=voucher,
+        issuer=issuer,
+        issuer_key=issuer_key,
+        passport=passport,
+        source=authority_source,
+        revoked_list=revoked_list,
+        now=now,
+        clock_skew=clock_skew,
     )
 
 
@@ -146,7 +155,8 @@ def intent_refusal(
     is the escrow receipt's ``depositedAt``, verified under ``escrow_key``;
     without that key no receipt verifies, so the call is refused. So is every
     call when the escrow is on this server's ``revoked_list``, by the did:key
-    of that key or by a DID the policy ``pins`` it for (``escrow_revoked``)."""
+    of that key, by the DID its receipt names, or by a DID the policy ``pins``
+    the key for (``escrow_revoked``)."""
     max_age = getattr(tier, "intent_seal_max_age", None)
     if max_age is None:
         return None
@@ -164,21 +174,29 @@ def intent_refusal(
             now=now,
             clock_skew_seconds=clock_skew,
         )
-        if reason is None and _escrow_revoked(escrow_key, pins, revoked_list):
+        if reason is None and escrow_revoked(credential, escrow_key, pins, revoked_list):
             reason = "escrow_revoked"
     except Exception as exc:  # noqa: BLE001 - a seal that cannot be checked is not fresh
         return REASON_INTENT, f"intent_recheck_error:{type(exc).__name__}"
     return None if reason is None else (REASON_INTENT, _note(reason))
 
 
-def _escrow_revoked(key: Any, pins: Mapping[str, Any], revoked_list: Optional[str]) -> bool:
+def escrow_revoked(
+    credential: Dict[str, Any], key: Any, pins: Mapping[str, Any], revoked_list: Optional[str]
+) -> bool:
+    """Whether the list names the escrow whose ``key`` the credential's
+    receipt was checked with, by any name this server knows it by."""
+    from vouch.heartbeat.intent import _jblock
     from vouch.policy._revoked import refused_by
 
     if revoked_list is None:
         return False
     text = (_key_text(key) or "").replace("did:key:", "")
     named = [did for did, pin in pins.items() if pin.ed25519 == text]
-    who = [{"issuer": did} for did in (f"did:key:{text}", *named)]
+    who: List[Dict[str, Any]] = [{"issuer": did} for did in (f"did:key:{text}", *named)]
+    receipt = _jblock(credential).get("escrowReceipt")
+    if isinstance(receipt, dict):
+        who.append(receipt)
     return refused_by(revoked_list, *who) is not None
 
 
@@ -243,6 +261,7 @@ def _session_refusal(
 
 
 def _authority_refusal(
+    *,
     tier_name: str,
     tier: Any,
     voucher: Any,
@@ -250,15 +269,17 @@ def _authority_refusal(
     issuer_key: Any,
     passport: Any,
     source: AuthoritySource,
+    revoked_list: Optional[str],
     now: datetime,
     clock_skew: int,
 ) -> Refusal:
     """The authority check: the host's authority source answers, the core
     decides. In the core: an equivocation proof that holds for the caller or
     any DID in its delegation chain refuses on every tier; an attached
-    AuthorityState must verify under a trusted authority, name the caller and
-    match the voucher's ``authorityStateDigest``; then the tier's rule (epoch
-    not behind the last seen one, a live co-sign where required)."""
+    AuthorityState must verify under a trusted authority that this server did
+    not revoke itself, name the caller and match the voucher's
+    ``authorityStateDigest``; then the tier's rule (epoch not behind the last
+    seen one, a live co-sign where required)."""
     from vouch._corecall import call, message
     from vouch.verifier import _micro
 
@@ -300,6 +321,7 @@ def _authority_refusal(
                     if text is not None
                 },
             },
+            "revokedList": revoked_list,
             "now": _micro(now),
             "clockSkewSeconds": clock_skew,
         }

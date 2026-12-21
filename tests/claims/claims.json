@@ -7880,9 +7880,22 @@
       "id": "a-revoked-escrow-is-no-witness",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 956,
-      "text": "An escrow on the list, by the `did:key` of its key or by a DID the policy pins that key for, is no witness: the guard refuses a call whose tier asks for an intent seal, with the note `escrow_revoked`.",
+      "text": "An escrow on the list, by the `did:key` of its key, by the DID its receipt names or by a DID the policy pins that key for, is no witness: the guard refuses a call whose tier asks for an intent seal, with the note `escrow_revoked`.",
       "tests": [
         "tests/test_guard_engine.py::test_an_escrow_this_server_revoked_is_no_witness"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "a-revoked-authority-does-not-count",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 956,
+      "text": "An authority on the list does not count (Section 11.11): the guard refuses a call whose tier asks for an authority state when that state, or the session voucher's `authorityIssuer`, names it, and a validator service takes no state from it and issues no voucher under one, both with `authority_revoked`.",
+      "tests": [
+        "tests/test_wave2_h1m1.py::test_what_a_revoked_authority_signed_counts_nowhere",
+        "tests/test_wave2_h1m1.py::test_an_authority_revoked_while_a_heartbeat_is_checked"
       ],
       "languages": [
         "python"

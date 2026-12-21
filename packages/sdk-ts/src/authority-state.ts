@@ -140,7 +140,7 @@ function keyBase64(key: PublicKeyInput): string | null {
 }
 
 /** Trusted authorities as the core reads them: `{DID: base64 key}`. */
-function trustedJson(
+export function trustedJson(
   trusted: Map<string, crypto.KeyObject> | Record<string, PublicKeyInput | null> | readonly string[]
 ): string {
   const keys = trustedMap(trusted);

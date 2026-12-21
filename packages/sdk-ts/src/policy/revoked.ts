@@ -115,11 +115,14 @@ export class RevokedList {
     return text;
   }
 
-  /** Whether the list names one of `dids`, however it is written, or cannot be used. */
-  names(dids: string[]): boolean {
+  /**
+   * Whether the list names one of `dids`, however it is written, or one of
+   * those that `signed` something, or cannot be used.
+   */
+  names(dids: string[], ...signed: unknown[]): boolean {
     const text = this.text();
     if (text === undefined) return false;
-    const credentials = dids.map((did) => ({ issuer: did }));
+    const credentials = [...dids.map((did) => ({ issuer: did })), ...signed.filter(Boolean)];
     const answer = JSON.parse(core().grantChainRules(JSON.stringify({ fn: 'revokedMatch', text, credentials }))) as {
       ok?: unknown;
     };

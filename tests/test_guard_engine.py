@@ -747,18 +747,28 @@ def _sealed_call(signer, executed, deposited_at, escrow):
     return body
 
 
-@pytest.mark.parametrize("named_by", ["its key", "a pin", "nobody", "a damaged list"])
+@pytest.mark.parametrize(
+    "named_by", ["its key", "a pin", "its receipt", "nobody", "a damaged list"]
+)
 def test_an_escrow_this_server_revoked_is_no_witness(tmp_path, named_by):
     from datetime import datetime, timedelta, timezone
 
+    from vouch import Signer, generate_identity
     from vouch.policy import load_policy
     from vouch.profiles.reasoning import LocalEscrow
 
     did, signer = identity()
     escrow_did, escrow_signer = identity()
     escrow_key = escrow_signer.get_public_key_multikey()
+    if named_by == "its receipt":  # the policy says nothing about it
+        escrow_signer = Signer(generate_identity().private_key_jwk, "did:web:Witness.example")
+        escrow_key = escrow_signer.get_public_key_multikey()
     executed = datetime.now(timezone.utc).replace(microsecond=0)
-    entries = {"its key": [{"did": escrow_did}], "a pin": [{"did": "did:web:Escrow.example"}]}
+    entries = {
+        "its key": [{"did": escrow_did}],
+        "a pin": [{"did": "did:web:Escrow.example"}],
+        "its receipt": [{"did": "did:web:witness.example"}],
+    }
     revoked = {"version": 1, "revoked": entries.get(named_by, [])}
     written = {
         "version": 1,

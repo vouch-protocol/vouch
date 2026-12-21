@@ -14,11 +14,16 @@ import {
   callResource,
   checkRequest,
   httpResource,
+  loadPolicy,
   policyFromObject,
   requireAll,
   requireGuard,
   statusFor,
 } from '../src';
+
+import { mkdtempSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 
 import { vi } from 'vitest';
 
@@ -293,6 +298,31 @@ describe('equivocation proofs and authority', () => {
     expect(d.note).toMatch(/authority_epoch_stale/);
     const routine = await g.check(await agent.sign(intent()), { action: 'read', resource: 'reports/q3' });
     expect(routine.allowed).toBe(true);
+  });
+
+  test('what a revoked authority says does not count', async () => {
+    const [agent, boss] = [await Agent.create(undefined, { persist: false }), await Agent.create(undefined, { persist: false })];
+    const folder = mkdtempSync(join(tmpdir(), 'authority-'));
+    const file = join(folder, 'vouch-policy.json');
+    const authority = { enforceEpoch: true };
+    const freshness = { tiers: { sensitive: { authority } } };
+    const text = { version: 1, target: TARGET, trust: { issuers: [agent.did] }, checks: { revocation: false }, rules: ALL, freshness };
+    writeFileSync(file, JSON.stringify(text), { mode: 0o600 });
+    const source = () => ({
+      lastSeenEpoch: 1,
+      state: { issuer: boss.did },
+      trustedAuthorities: [boss.did],
+    });
+    const call = { action: 'read', resource: 'reports/q3', tier: 'sensitive' };
+    for (const [revoked, note] of [
+      [[{ did: boss.did }], 'authority_revoked'],
+      [[{ did: 'did:web:other.example' }], 'authority_state_missing'], // it is not signed
+    ]) {
+      writeFileSync(join(folder, 'vouch-revoked.json'), JSON.stringify({ version: 1, revoked }), { mode: 0o600 });
+      const g = new Guard(loadPolicy(file, { env: {} }), { replayStore: new MemoryReplayStore(), authoritySource: source, log: false });
+      const d = await g.check(await agent.sign(intent()), call);
+      expect([d.reason, d.note]).toEqual(['authority not fresh', note]);
+    }
   });
 
   test('a voucher this engine cannot check is no live session', async () => {

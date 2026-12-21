@@ -364,11 +364,13 @@ func TestATierIntentSealMaxAgeIsEnforced(t *testing.T) {
 	}{
 		{`{"version": 1, "revoked": []}`, ""},
 		{revokedText(`{"version": 1, "revoked": [{"did": "did:key:` + escrowText + `"}]}`), "escrow_revoked"},
-		{`{"version": 1, "revoked": [{"did": "did:web:Escrow.example"}]}`, "escrow_revoked"},
+		{`{"version": 1, "revoked": [{"did": "did:web:Pinned.example"}]}`, "escrow_revoked"},
+		// The name on its receipt, which the policy does not have.
+		{revokedText(`{"version": 1, "revoked": [{"did": "` + testEscrowDID + `"}]}`), "escrow_revoked"},
 	} {
 		g := guard(t, Seconds(60), WithGuardEscrowKey(escrowPub))
 		g.policy.Revoked = tc.revoked
-		g.policy.Keys["did:web:escrow.example"] = GuardKey{Ed25519: escrowText}
+		g.policy.Keys["did:web:pinned.example"] = GuardKey{Ed25519: escrowText}
 		d := g.Check(sealed(t, fresh, fmt.Sprintf("urn:uuid:c%d", i)), call)
 		if d.Allowed != (tc.note == "") || d.Note != tc.note {
 			t.Errorf("%s: %+v", tc.revoked, d)

@@ -1032,7 +1032,7 @@ def test_a_pin_holds_however_the_did_is_written(own, written):
         assert "not the key the policy pins" in said, said
 
 
-@pytest.mark.parametrize("asked_by", ["the pin", "the policy"])
+@pytest.mark.parametrize("asked_by", ["the pin", "the policy", "both, for one key"])
 def test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants(own, asked_by):
     """One who has the Ed25519 key alone is not the issuer."""
     from vouch.profiles.robotics import migrate_to_pq
@@ -1048,7 +1048,8 @@ def test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants(own, asked_by
     if asked_by == "the pin":
         notary._amend_policy(trust={"keys": {boss.did: {"ed25519": key, "mldsa44": second}}})
     else:
-        notary._amend_policy(credential={"requirePostQuantum": True})
+        pins = {boss.did: key} if asked_by == "both, for one key" else {}
+        notary._amend_policy(credential={"requirePostQuantum": True}, trust={"keys": pins})
 
     def answers(by, both, given=None):
         scope = build_physical_scope_credential(
@@ -1077,6 +1078,10 @@ def test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants(own, asked_by
         said = answers(thief, True, thief.public_key_mldsa44_multikey())
         assert first_words(said) == no and "not the key the policy pins" in said[0]
         assert first_words(answers(boss, True, "z6Mk"))[0] == "INVALID"
+    elif asked_by == "both, for one key":  # and none for the second proof
+        for by in (boss, thief):
+            said = answers(by, True, by.public_key_mldsa44_multikey())
+            assert first_words(said) == no and "pins no ML-DSA-44 key" in said[0]
     else:  # no key is pinned: only a tool that is given one can check it
         assert first_words(answers(boss, True, second)) == ["VALID", "REJECTED", "REJECTED"]
         assert first_words(answers(thief, True, second)) == no

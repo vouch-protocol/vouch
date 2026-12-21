@@ -571,12 +571,15 @@ def _grant_start(parent: Any) -> "tuple[Optional[str], Optional[str]]":
 def _stopped_here(*judged: Any) -> Optional[Tuple[str, str]]:
     """``(code, words)`` when this server's operator stopped one of ``judged``
     (``vouch revoke``), else None. Each is a credential or a DID."""
-    revoked = RevokedList.of(_policy())
-    if revoked is None:
-        return None
     named = [{"issuer": one} if isinstance(one, str) else one for one in judged if one]
-    found = refused_by(revoked.text(), *named)
+    found = refused_by(_revoked_text(), *named)
     return None if found is None else (found[0], words(*found) or found[0])
+
+
+def _revoked_text() -> Optional[str]:
+    """This server's own revoked list, None when it has none."""
+    revoked = RevokedList.of(_policy())
+    return None if revoked is None else revoked.text()
 
 
 def _why_refused(outcome: Any) -> Optional[str]:
@@ -1277,9 +1280,10 @@ def _held_to_the_pin(credential: Any, key: Any, mldsa44: Any = None) -> "tuple[A
             same = False
         if not same:
             return credential, REASON_POLICY_KEY_NOT_PINNED
+    elif mldsa44 and pin is not None:
+        return credential, "the policy pins no ML-DSA-44 key for this issuer"
     elif mldsa44:
-        slhdsa128 = None if pin is None else pin.slhdsa128
-        pin = PinnedKey(ed25519=key, mldsa44=mldsa44, slhdsa128=slhdsa128)
+        pin = PinnedKey(ed25519=key, mldsa44=mldsa44)
     refusal = _post_quantum_refusal(credential, pin)
     if refusal is not None or not isinstance(credential.get("proof"), list):
         return credential, refusal
@@ -1982,7 +1986,7 @@ def check_intent_freshness(
     pq_refusal = _post_quantum_refusal(credential, _policy().trust.keys.get(issuer))
     if pq_refusal is not None:
         return f"REJECTED (tier={tier}): {pq_refusal}{note}"
-    escrow_refusal = _escrow_refusal(escrow_public_key, issuer)
+    escrow_refusal = _escrow_refusal(escrow_public_key, issuer, credential)
     if escrow_refusal is not None:
         return f"REJECTED (tier={tier}): {escrow_refusal}{note}"
     # The reasoned-action checks read the Ed25519 proof; a proof set's
@@ -2054,23 +2058,26 @@ def _post_quantum_refusal(credential: dict, pinned: Any) -> Optional[str]:
     return None if ok else "the signature does not verify"
 
 
-def _escrow_refusal(escrow_public_key: Optional[str], issuer: str) -> Optional[str]:
+def _escrow_refusal(
+    escrow_public_key: Optional[str], issuer: str, credential: Dict[str, Any]
+) -> Optional[str]:
     """An escrow key must be one the policy pins for a party other than the
     agent: an agent never witnesses its own intent seal."""
     if escrow_public_key is None or (
         isinstance(escrow_public_key, str) and not escrow_public_key.strip()
     ):
         return None
+    from vouch.guard._freshness import escrow_revoked
     from vouch.verifier import _same_ed25519
 
     if _is_key_of(issuer, escrow_public_key):
         return "the escrow key is the agent's own key: an agent cannot witness its own seal"
-    pins = _policy().trust.keys.items()
-    named = [did for did, key in pins if _same_ed25519(escrow_public_key, key.ed25519)]
-    if named:
+    pins = _policy().trust.keys
+    if any(_same_ed25519(escrow_public_key, key.ed25519) for key in pins.values()):
         # Nor does one this server stopped count as a witness.
-        stopped = _stopped_here(*named)
-        return None if stopped is None else "this server revoked the escrow this key belongs to"
+        if escrow_revoked(credential, escrow_public_key, pins, _revoked_text()):
+            return "this server revoked the escrow this key belongs to"
+        return None
     return "the escrow key is not one the policy trusts: pin the escrow's key in trust.keys"
 
 

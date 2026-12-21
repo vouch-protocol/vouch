@@ -1531,6 +1531,8 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
   session voucher from it.
 - An escrow can be stopped too. The intent seals it witnessed then no longer
   count.
+- An authority can be stopped too. What it says about an agent then no longer
+  counts.
 - The list is a small file next to the policy, `vouch-revoked.json`. The guards
   in Python, TypeScript and Go read it at each call, and so do the sidecar and
   the MCP signer.
@@ -1586,6 +1588,9 @@ minutes at most.
   the last hour.
 - What you take back in a published list stays taken back. For a new start,
   give the agent a new grant.
+- If you put your `~/.vouch` folder back from a backup, run
+  `vouch revoke --refresh`. It reads the list on your website first, so nobody
+  you stopped gets in again.
 - Guards in Python and TypeScript fetch the list by themselves. A Go server
   gives its guard the function that fetches it,
   `signer.WithGuardStatusFetcher(fetch)`. Without one it refuses a grant that
@@ -6432,6 +6437,7 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
   voucher (or the heartbeat's signed `authorityStateDigest`) names.
 - **`authority_issuer_untrusted`**: the state's issuer isn't a trusted authority,
   or the state doesn't verify under that issuer's own key.
+- **`authority_revoked`**: this server stopped that authority (`vouch revoke`).
 - **`session_superseded`**: a newer session of the agent followed this one. The
   scheduler reports it and opens a new session naming it.
 - **`predecessor_mismatch`** / **`lineage_required`**: the new session doesn't

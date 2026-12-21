@@ -117,13 +117,37 @@ class IssuedList:
         it. What that list revokes stays revoked."""
         try:
             with open(self.path, encoding="utf-8") as f:
-                text = json.load(f)["credentialSubject"]["encodedList"]
-            signed = StatusList.decode(text, self.url)
+                self._add(json.load(f))
         except (OSError, KeyError, TypeError, ValueError, StatusListError):
             return  # no list, or none that can be read: it is written again from the record
+
+    def _add(self, signed: Any) -> int:
+        """Revoke what a signed copy of this list revokes. How many slots that
+        adds."""
+        bits = StatusList.decode(signed["credentialSubject"]["encodedList"], self.url)._bits
+        new = 0
         for mine in (self.revoked, self.used):
-            if mine.length == signed.length:
-                mine._bits = bytearray(a | b for a, b in zip(mine._bits, signed._bits))
+            if len(mine._bits) != len(bits):
+                return 0
+            new = new or sum(bin(b & ~a).count("1") for a, b in zip(mine._bits, bits))
+            mine._bits = bytearray(a | b for a, b in zip(mine._bits, bits))
+        return new
+
+    def add_published(self, there: Any, signer: Any) -> Optional[int]:
+        """Revoke what the list on the website revokes: the whole folder here
+        may have come from a backup. How many slots that adds, or None when
+        ``there`` is no list that ``signer`` signed."""
+        from vouch.status.list import verify_status_list_signature
+
+        key = signer.get_public_key_multikey()
+        try:
+            if there["issuer"] != self.issuer or there["id"] != self.url:
+                return None
+            if not verify_status_list_signature(there, key_resolver=lambda did, method: key):
+                return None
+            return self._add(there)
+        except (KeyError, TypeError, ValueError, StatusListError):
+            return None
 
     def save(self) -> None:
         """Write the record. Call it inside ``one_at_a_time(self.path)``."""
@@ -220,9 +244,9 @@ def place(url: str) -> Tuple[str, str]:
     return full, os.path.join(vouch_dir(), "status", site, *names)
 
 
-def published(url: str) -> Optional[bool]:
-    """Whether there is a list at ``url`` already. None when nobody answered,
-    so it is not known."""
+def published(url: str) -> Tuple[Optional[bool], Any]:
+    """Whether there is a list at ``url`` already, and that list. None in place
+    of yes or no when nobody answered, so it is not known."""
     from vouch.net import fetch
 
     try:
@@ -233,9 +257,11 @@ def published(url: str) -> Optional[bool]:
         nothing = isinstance(e.__cause__, ValueError) or re.match(
             r"HTTP 4(04|10) ", str(e.__cause__)
         )
-        return False if nothing else None
+        return (False if nothing else None), None
     kinds = found.get("type")
-    return "BitstringStatusListCredential" in (kinds if isinstance(kinds, list) else [kinds])
+    if "BitstringStatusListCredential" in (kinds if isinstance(kinds, list) else [kinds]):
+        return True, found
+    return False, None
 
 
 def all_lists(broken: List[str]) -> Iterator[IssuedList]:

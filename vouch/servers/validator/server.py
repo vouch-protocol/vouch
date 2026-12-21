@@ -559,6 +559,21 @@ def create_validator_app(
             _HostGuard, loopback_only=loopback_only, allowed=list(allowed_hosts or ())
         )
 
+    def _listed(did: Any) -> bool:
+        """Whether this server's own list names the DID, or cannot be used."""
+        if revoked_list is None or not did:
+            return False
+        return refused_by(revoked_list.text(), {"issuer": did}) is not None
+
+    def _authority_revoked(voucher: Dict[str, Any]) -> bool:
+        """Whether a voucher says what an authority said that is revoked now."""
+        return _listed(voucher["credentialSubject"].get("authorityIssuer"))
+
+    if revoked_list is not None:
+        for each in _validators_of(coordinator):
+            if hasattr(each, "is_revoked"):
+                each.is_revoked = _listed
+
     async def _revoked(did: str) -> Optional[bool]:
         """The DID's revocation state, or None when the registry cannot say.
 
@@ -688,6 +703,8 @@ def create_validator_app(
             return _refused("revocation_unavailable", 503)
         if revoked:
             return JSONResponse({"ok": False, "revoked": True}, status_code=403)
+        if _authority_revoked(result["session_voucher"]):
+            return _refused("authority_revoked", 422)
 
         signed = await run_in_threadpool(_sign_and_store, result, did, session_id)
         if signed is None:
@@ -703,10 +720,11 @@ def create_validator_app(
         revoked = await _revoked(did)
         latch = _session_latch(coordinator, did, session_id)
         voucher = voucher_store.get(did, session_id, now=_coordinator_now(coordinator))
+        active = voucher is not None and latch is None and not _authority_revoked(voucher)
         status: Dict[str, Any] = {
             "subject_did": did,
             "session_id": session_id,
-            "has_active_voucher": voucher is not None and latch is None and revoked is False,
+            "has_active_voucher": active and revoked is False,
             "lapsed": latch == LATCH_LAPSED,
             "canary_broken": latch == LATCH_BROKEN,
             "superseded": latch == LATCH_SUPERSEDED,
@@ -731,6 +749,8 @@ def create_validator_app(
             return JSONResponse({"error": "revocation_unavailable"}, status_code=503)
         if revoked:
             return JSONResponse({"error": "revoked"}, status_code=404)
+        if _authority_revoked(voucher):
+            return JSONResponse({"error": "authority_revoked"}, status_code=404)
         etag = _etag(voucher)
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag})

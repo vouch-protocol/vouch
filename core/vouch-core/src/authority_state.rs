@@ -284,7 +284,7 @@ fn skip_json_value(b: &[u8], i: usize) -> Option<usize> {
 /// The issuer DID as the reference reads it for an AuthorityState: a non-empty
 /// string, or the first entry of a non-empty list when that is one. An issuer
 /// object is refused.
-fn authority_issuer(credential: &Value) -> Option<&str> {
+pub(crate) fn authority_issuer(credential: &Value) -> Option<&str> {
     let s = match credential.get("issuer")? {
         Value::String(s) => s.as_str(),
         Value::Array(a) => a.first()?.as_str()?,

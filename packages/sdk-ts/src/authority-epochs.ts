@@ -15,7 +15,7 @@
 
 import * as crypto from 'crypto';
 
-import { authorityStateDigest, trustedAuthorityKeys, verifyAuthorityStateBound } from './authority-state';
+import { authorityStateDigest, trustedAuthorityKeys, trustedJson, verifyAuthorityStateBound } from './authority-state';
 import type { AuthorityFacts, AuthoritySource } from './guard/engine';
 import type { EpochSource } from './guard/epochs';
 
@@ -92,7 +92,7 @@ export class AuthorityEpochs implements EpochSource {
     return {
       lastSeenEpoch: this.highest.get(issuer) ?? null,
       state: typeof digest === 'string' ? this.states.get(digest) : undefined,
-      trustedAuthorities: this.trusted,
+      trustedAuthorities: JSON.parse(trustedJson(this.trusted as never)),
     };
   }
 }

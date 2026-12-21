@@ -157,14 +157,20 @@ describe('the intent seal on a tier that asks for one', () => {
     expect((await check('fresh', '60s', { escrowKey: fx.escrowKey })).allowed).toBe(true);
   });
 
-  it.each([['did:key'], ['did:web:Escrow.example'], [undefined]])('counts no seal of a revoked escrow (%s)', async (who) => {
+  it.each([
+    ['did:key', fx.escrowKey, fx.agent, fx.credentials.fresh],
+    ['did:web:Escrow.example', fx.escrowKey, fx.agent, fx.credentials.fresh],
+    ['did:web:Witness.example', fx.named.escrowKey, fx.named.agent, fx.named.credential], // only its receipt says so
+    [undefined, fx.named.escrowKey, fx.named.agent, fx.named.credential],
+    [undefined, fx.escrowKey, fx.agent, fx.credentials.fresh],
+  ])('counts no seal of a revoked escrow (%s)', async (who, escrowKey, agent, credential) => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'escrow-'));
-    const key = encodeEd25519Public(rawEd25519(fx.escrowKey, 'escrowKey'));
+    const key = encodeEd25519Public(rawEd25519(escrowKey, 'escrowKey'));
     const revoked = who === undefined ? [] : [{ did: who === 'did:key' ? `did:key:${key}` : who }];
     const written = {
       version: 1,
       target: 'calendar',
-      trust: { issuers: [fx.agent], keys: { 'did:web:escrow.example': key } },
+      trust: { issuers: [agent], keys: { 'did:web:escrow.example': key } },
       checks: { revocation: false },
       freshness: { tiers: { critical: { intentSealMaxAge: '60s' } } },
       rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
@@ -176,9 +182,9 @@ describe('the intent seal on a tier that asks for one', () => {
       log: false,
       now: () => new Date(fx.now),
       replayStore: new MemoryReplayStore(),
-      escrowKey: fx.escrowKey,
+      escrowKey,
     });
-    const d = await g.check(JSON.stringify(fx.credentials.fresh), call as never);
+    const d = await g.check(JSON.stringify(credential), call as never);
     if (who === undefined) expect(d.allowed).toBe(true);
     else expect([d.allowed, d.reason, d.note]).toEqual([false, 'intent not fresh', 'escrow_revoked']);
   });
