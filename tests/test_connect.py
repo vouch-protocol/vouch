@@ -33,6 +33,7 @@ from vouch.cli._connect import _where as saved_where  # noqa: E402
 from vouch.guard._resource import CREDENTIAL_META_KEY  # noqa: E402
 from vouch.servers import _connection as saved  # noqa: E402
 from vouch.servers import connect  # noqa: E402
+from vouch.servers import _connect_http  # noqa: E402
 from vouch.servers._connection import ConnectError  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -534,6 +535,70 @@ def test_a_policy_narrows_it_and_a_revoked_agent_signs_nothing(place, run):
     talk(work, "files")
 
 
+def test_what_the_owner_changes_in_the_policy_counts_at_once(place, run):
+    """The assistant is not started again."""
+
+    def allow(*resources):
+        rules = [{"action": "*", "target": "files", "resource": one} for one in resources]
+        place.write(mine, {"version": 1, "rules": [{"did": place.me.did, "allow": rules}]})
+
+    mine = place.folder / "mine.json"
+    allow("reports/**")
+    assert run("--save", "--policy", str(mine), *place.command)[0] == 0
+
+    async def work(session):
+        assert await said(session, "read_report", path="q3") == (False, "report q3")
+        allow("reports/public/**")
+        wrong, why = await said(session, "read_report", path="q3")
+        # What it says to run is a command, up to its last character.
+        command = shlex.split(why.partition("runs this")[2].partition(": ")[2])
+        assert wrong and "starts the server again" not in why
+        assert command[:3] == ["vouch", "policy", "init"] and command[-1] == "reports/q3"
+        await anyio.to_thread.run_sync(lambda: _in_a_terminal(*command[1:]))
+        assert await said(session, "read_report", path="q3") == (False, "report q3")
+        for text in ("{", None):
+            mine.unlink() if text is None else mine.write_text(text)
+            wrong, why = await said(session, "read_report", path="q3")
+            assert wrong and str(mine) in why, why
+        allow("reports/**")
+        assert await said(session, "read_report", path="q3") == (False, "report q3")
+
+    talk(work, "files")
+
+
+def test_a_name_that_is_another_server_now_signs_nothing(place, run):
+    """What the assistant is connected to is still the first one."""
+    assert run("--save", *place.command)[0] == 0
+
+    async def work(session):
+        assert await said(session, "read_report", path="q3") == (False, "report q3")
+        held = saved.read("files")
+        other = {**held, "cwd": str(place.folder), "target": "money"}
+        place.write(Path(saved.file_of("files")), other)
+        wrong, why = await said(session, "read_report", path="q3")
+        assert wrong and "files is another server now. Start this connection again" in why
+        place.write(Path(saved.file_of("files")), held)
+        assert await said(session, "read_report", path="q3") == (False, "report q3")
+
+    talk(work, "files")
+
+
+def test_an_identity_from_outside_stays_the_one(place, run):
+    """The assistant's settings name a key, the saved ones only a DID."""
+    assert run("--save", *place.command)[0] == 0
+    place.env.delenv("VOUCH_DID")
+
+    async def work(session):
+        assert await said(session, "read_report", path="q3") == (False, "report q3")
+        held = saved.read("files")
+        held["settings"]["VOUCH_DID"] = place.owner.did
+        held["settings"]["VOUCH_GRANT"] = str(place.grant)
+        place.write(Path(saved.file_of("files")), held)
+        assert await said(session, "read_report", path="q3") == (False, "report q3")
+
+    talk(work, "files")
+
+
 def test_a_policy_that_lies_in_the_folder_is_the_servers(place, run):
     code, out, _ = run("--save", *place.command)
     assert code == 0 and "Inside the policy" not in out
@@ -1015,9 +1080,252 @@ def test_a_call_whose_answer_is_lost_ends_in_an_error(broken):
     out = talk(work, broken.address, "--target", "files")
     assert "not MCP (text/html)" in out["page"]
     for how in ("cut", "ended", "broken off"):
-        assert "ended the connection before it answered" in out[how], how
+        assert "broke before the answer came. The call may have run" in out[how], how
     assert out["half a character"] == "report \ufffd" and out["half an event"] == "x \ufffd"
     assert out["well"] == "report"
+
+
+class Numbered(Broken):
+    """One that numbers the events of an answer, and knows one session.
+    ``server.how`` is what comes of a call: a list of what its stream and each
+    one after it holds, or a status for whoever asks for the rest."""
+
+    def stream(self, body, status=200):
+        self.answer(status, body, "text/event-stream", 9999)
+        self.close_connection = True
+
+    def do_GET(self):
+        last = self.headers.get("last-event-id")
+        self.server.heard.append(("GET", last))
+        if last is None:
+            self.answer(405)
+            self.close_connection = True
+            return
+        part = self.server.how.pop(0) if self.server.how else 404
+        self.answer(part) if isinstance(part, int) else self.stream(part)
+
+    def do_POST(self):
+        held = self.rfile.read(int(self.headers["content-length"]))
+        asked, session = json.loads(held), self.headers.get("mcp-session-id")
+        if asked.get("method") == "initialize":
+            self.server.started.append(asked["params"])
+            if self.server.closed:
+                return self.answer(503)
+        elif session != self.server.session:
+            return self.answer(*self.server.unknown)
+        self.server.heard.append((asked.get("method"), session))
+        if "id" not in asked:
+            return self.answer(202)
+        if asked["method"] == "tools/call":
+            if self.server.odd is not None:
+                self.close_connection = True
+                return self.answer(502) if self.server.odd == 502 else None
+            if self.server.how:
+                return self.stream(self.server.how.pop(0))
+        text = {"content": [{"type": "text", "text": "report"}]}
+        about = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}}
+        about["serverInfo"] = {"name": "files", "version": "1"}
+        results = {"initialize": about, "tools/list": {"tools": [tool("read")]}}
+        result = results.get(asked["method"], text)
+        whole = json.dumps({"jsonrpc": "2.0", "id": asked["id"], "result": result}).encode()
+        self.send_response(200)
+        if asked["method"] == "initialize":
+            self.send_header("mcp-session-id", self.server.session)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(whole)))
+        self.end_headers()
+        self.wfile.write(whole)
+
+
+@pytest.fixture
+def numbered(broken):
+    broken.RequestHandlerClass = Numbered
+    broken.how, broken.session, broken.started = [], "s1", []
+    broken.unknown, broken.closed, broken.odd = (404,), False, None
+    return broken
+
+
+def calls_with(site, *streams):
+    """What the one call of a client ends with, for these streams."""
+
+    async def work(session):
+        await session.list_tools()
+        site.how = list(streams)
+        try:
+            return (await said(session, "read"))[1]
+        except McpError as e:
+            return str(e)
+
+    return talk(work, site.address, "--target", "files")
+
+
+def answer_of(number, text="the report"):
+    """The answer to the third request of a client."""
+    result = {"content": [{"type": "text", "text": text}]}
+    whole = json.dumps({"jsonrpc": "2.0", "id": 2, "result": result})
+    return f"id: {number}\ndata: {whole}\n\n".encode()
+
+
+def test_an_answer_that_breaks_off_is_had_from_where_it_broke_off(numbered):
+    """However often, and for as long as the tool takes."""
+    note = b'id: 1\r\nretry: 5\r\ndata: {"jsonrpc":"2.0","method":"notifications/x"}\r\n\r\n'
+    cuts = [b": nothing yet\n\n", b"", 503, b"id: 2\ndata:\n\n", b"", answer_of(3)[:40]]
+    out = calls_with(numbered, note, *cuts, answer_of(3))
+    assert out == "the report"
+    assert [last for what, last in numbered.heard if what == "GET" and last] == list("1111222")
+
+
+def test_an_answer_that_cannot_be_had_any_more_ends_in_an_error(numbered):
+    ran = "broke before the answer came. The call may have run"
+    # The server knows no more of it, or it broke off inside its first event.
+    assert ran in calls_with(numbered, b"id: 1\ndata:\n\n", 404)
+    del numbered.heard[:]
+    assert ran in calls_with(numbered, answer_of(1)[:40])
+    assert not [last for what, last in numbered.heard if what == "GET" and last]
+    # One that nobody can read is not asked for again.
+    unreadable = b'id: 1\ndata: {"jsonrpc":"2.0","id":2,"result":"done"}\n\n'
+    assert "answer cannot be read. The call may have run" in calls_with(numbered, unreadable)
+    assert not [last for what, last in numbered.heard if what == "GET" and last]
+
+
+def test_a_server_that_was_started_again(numbered):
+    """The next call goes on, whatever the server says to a session it does not
+    know. When there is no new one to be had, the call says so."""
+
+    async def work(session):
+        heard = []
+        for number, unknown in enumerate(((404,), (400, b"No valid session ID provided")), 2):
+            numbered.session, numbered.unknown = f"s{number}", unknown
+            answers = [None] * 5
+
+            async def call(place, answers=answers):
+                answers[place] = await said(session, "read")
+
+            async with anyio.create_task_group() as group:
+                for place in range(len(answers)):
+                    group.start_soon(call, place)
+            heard.append(answers)
+        numbered.session, numbered.unknown = "s4", (400, b"Bad request")
+        for _ in range(2):
+            with pytest.raises(McpError) as problem:
+                await session.call_tool("read", {})
+            heard.append(str(problem.value))
+            numbered.closed, numbered.unknown = True, (404,)
+        return heard
+
+    first, second, other, gone = talk(work, numbered.address, "--target", "files")
+    assert first == second == [(False, "report")] * 5
+    assert other == "the server answered HTTP 400"
+    assert "no longer knows this session. Start the connection again" in gone
+    assert len(numbered.started) == 4 and all(
+        one == numbered.started[0] for one in numbered.started
+    )
+    assert numbered.heard.count(("notifications/initialized", "s2")) == 1
+
+
+def test_the_client_learns_of_other_tools_after_a_restart(numbered):
+    async def work(session):
+        numbered.session = "s2"
+        await session.call_tool("read", {})
+
+    seen, plain = [], ClientSession.__init__
+
+    async def handler(message):
+        seen.append(type(getattr(message, "root", message)).__name__)
+
+    numbered.how = []
+    ClientSession.__init__ = lambda self, *a, **k: plain(self, *a, message_handler=handler, **k)
+    try:
+        talk(work, numbered.address, "--target", "files")
+    finally:
+        ClientSession.__init__ = plain
+    assert seen == ["ToolListChangedNotification"]
+
+
+def test_whether_a_call_may_have_run_is_said(numbered):
+    async def work(session):
+        out = []
+        for odd in (502, "hangs up", "gone"):
+            numbered.odd = odd
+            if odd == "gone":
+                numbered.shutdown()
+                numbered.server_close()
+            with pytest.raises(McpError) as problem:
+                await session.call_tool("read", {})
+            out.append(str(problem.value))
+        return out
+
+    bad, hung_up, gone = talk(work, numbered.address, "--target", "files")
+    assert "HTTP 502. The call may have run" in bad and "The call may have run" in hung_up
+    assert "cannot be reached" in gone and "may have run" not in gone
+
+
+def test_a_notification_the_server_never_takes_holds_no_call_up(broken, monkeypatch):
+    monkeypatch.setattr(_connect_http, "SENDING_SECONDS", 0.3)
+    waits = type("Waits", (Broken,), {"do_POST": lambda self: self.server.stop.wait(30)})
+    broken.RequestHandlerClass = waits
+
+    async def go():
+        async with _connect_http.http_client({"url": broken.address}) as client:
+            note = {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {}}
+            return (await client.post(broken.address, json=note)).status_code
+
+    started = time.monotonic()
+    assert anyio.run(go) == 202 and time.monotonic() - started < 5
+
+
+def test_a_text_that_never_closes_is_read_once():
+    started = time.monotonic()
+    assert _connect_http.id_in('{"result":{"text":"' + '\\"x' * 500_000) is None
+    assert _connect_http.id_in('{"id":7,"result":"' + '\\"x' * 500_000 + "\\") == 7
+    assert time.monotonic() - started < 10
+
+
+def test_events_however_they_arrive():
+    text = b"id: 1\r\ndata: a\r\ndata: b\r\n\r\n: c\n\ndata:x\r\rid: 2\ndata: \r\n\ndata: y\n"
+
+    async def parts(size):
+        for start in range(0, len(text), size):
+            yield text[start : start + size]
+
+    async def go(size):
+        return [e.get(b"data") async for e in _connect_http._events(parts(size)) if b"data" in e]
+
+    for size in range(1, len(text) + 1):
+        assert anyio.run(go, size) == [b"a\nb", b"x", b""], size
+
+
+def test_an_answer_with_a_shape_of_its_own_ends_the_call(signer):
+    """Over the pipes of a program."""
+    for bad in ('"result":"done"', '"error":{"message":"no"}', '"error":"no"'):
+        with pytest.raises(ValueError) as problem:
+            _connect_http.library()[1].model_validate_json('{"jsonrpc":"2.0","id":5,%s}' % bad)
+        answer = _connect_http.read_after_all(problem.value)
+        assert answer["id"] == 5 and "cannot be read" in answer["error"]["message"]
+
+
+def test_an_answer_of_the_client_goes_on_with_a_mark_for_half_a_character():
+    text = '{"jsonrpc":"2.0","id":1,"result":{"text":"cut \\ud83d"}}'
+    held, answer = connect._unreadable(text, ValueError())
+    assert answer is None and held["id"] == 1 and held["result"]["text"] == "cut \ufffd"
+    held, answer = connect._unreadable(
+        text.replace('"result"', '"method":"x","params"'), ValueError()
+    )
+    assert isinstance(held, ValueError) and answer["id"] == 1
+    held, answer = connect._unreadable('{"jsonrpc":"2.0","id":1,"result":{', ValueError())
+    assert answer is None and held["error"] and held["id"] == 1
+
+
+def test_an_id_that_comes_back_as_text(signer):
+    wire = Wire(signer)
+    wire.send({"id": 2, "method": "ping"}, {"id": "7", "method": "ping"})
+
+    async def go():
+        for number in ("2", 7, "2", "x"):
+            await wire.relay.from_server({"jsonrpc": "2.0", "id": number, "result": {}})
+
+    anyio.run(go)
+    assert [m["id"] for m in wire.to_client] == [2, "7"]
 
 
 def test_a_server_that_never_says_goodbye_holds_nothing_up(place, run, broken):
@@ -1188,6 +1496,11 @@ def test_the_notes_say_what_can_be_signed(place, run):
     _, out, _ = run("--save", "--policy", str(mine), *place.command)
     assert f"{LEFT_OUT}  (only what your policy allows)" in out
     assert "and spends its cost  (not allowed by your policy)" in out
+    for resource, note in (("*/eu/**", "only what your policy allows"), ("*", "not allowed")):
+        allow["resource"] = resource
+        place.write(mine, {"version": 1, "rules": [{"did": place.me.did, "allow": [allow]}]})
+        _, out, _ = run("--save", "--policy", str(mine), *place.command)
+        assert f"{LEFT_OUT}  ({note}" in out, resource
 
 
 def test_the_command_to_type_again_keeps_every_option(place, run):
@@ -1195,8 +1508,12 @@ def test_the_command_to_type_again_keeps_every_option(place, run):
     place.write(place.folder / "mine.json", {"version": 1, "rules": []})
     words = ["--resource", "buy=reports/{path}", "--policy", str(place.folder / "mine.json")]
     code, _, err = run("--save", "--name", "shelf", *words, *place.command)
-    again = shlex.split(err.partition("If that is right: ")[2])
-    assert code == 1 and again[0] == f"VOUCH_GRANT={place.grant}" and again[1] == "vouch"
+    again = shlex.split(err.partition("If that is right, with the same VOUCH_KEY: ")[2])
+    assert code == 1 and [again.pop(0), again.pop(0)] == [
+        f"VOUCH_DIR={place.home}",
+        f"VOUCH_DID={place.me.did}",
+    ]
+    assert again[0] == f"VOUCH_GRANT={place.grant}" and again[1] == "vouch"
     code, out, err = run(*again[3:])
     assert code == 0 and "Saved as shelf" in out and "Inside the policy" in out, err
 
@@ -1431,11 +1748,14 @@ def test_a_certificate(place, run, certified):
     os.chdir(site.folder)
     words = ["--save", "--target", "files", address]
     mine = ["--cert", "alice.pem", "--cert-key", "alice.key"]
+    for bad in ("not-there.pem", "server.py"):
+        code, _, err = run(*words, *mine, "--ca", bad)
+        assert code == 1 and "cannot read the certificate" in err
     # Without the authority, the server is not trusted. Without ours, it hangs up.
     code, _, err = run(*words, *mine)
     assert code == 1 and "certificate" in err.lower()
     code, _, err = run(*words, "--ca", "ca.pem")
-    assert code == 1 and "cannot be reached" in err
+    assert code == 1 and "may want this agent's certificate: --cert FILE" in err
     code, _, err = run(*words, "--ca", "ca.pem", *mine)
     assert code == 0, err
 

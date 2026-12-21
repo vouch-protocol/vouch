@@ -39,10 +39,7 @@ from typing import (
     Tuple,
 )
 
-from urllib.parse import urlsplit
-
 from vouch._operator_grant import signer_grant
-from vouch._readfile import read_regular_file
 from vouch._template import field_names, fill_template
 from vouch.autosign import (
     NO_IDENTITY_PROBLEM,
@@ -55,6 +52,16 @@ from vouch.autosign import (
 )
 from vouch.crypto import jcs
 from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY
+from vouch.servers._connect_http import (
+    http_client,
+    id_in,
+    key_of,
+    library,
+    lost,
+    mended,
+    read_after_all,
+    to_dict,
+)
 from vouch.servers._connection import ConnectError
 
 logger = logging.getLogger("vouch.connect")
@@ -313,7 +320,7 @@ class CallSigner:
             )
         except ValueError as e:
             raise NotSentError(
-                f"{name} was not sent: it cannot be signed{words} ({e}){self.advice(name, listed)}"
+                f"{name} was not sent: it cannot be signed{words}: {e}{self.advice(name, listed)}"
             ) from e
 
     @staticmethod
@@ -348,16 +355,24 @@ class CallSigner:
         except NotSentError:
             return False
 
-    def _signs_some(self, name: str, resources: Iterable[Any]) -> bool:
+    def _signs_some(self, name: str, resources: Iterable[Any], below: bool = False) -> bool:
         """Whether some call to a tool with a template can be signed: one on
-        any of ``resources`` that the template can give."""
+        any of ``resources`` that the template can give, or ``below`` one."""
         fixed = (self.tools.get(name, {}).get("resource") or "").partition("{")[0]
         for held in resources:
             if not isinstance(held, str) or not fixed + held.strip("*"):
                 continue
-            one = re.sub(r"\*+", "x", held)
-            if (one.startswith(fixed) or fixed.startswith(one)) and self._signs(name, one):
-                return True
+            # The parts of the template that do not change stand in for the
+            # first parts that the rule leaves open.
+            parts = held.split("/")
+            for place, part in enumerate(fixed.split("/")[:-1]):
+                if place < len(parts) and parts[place] == "*":
+                    parts[place] = part
+            for text in (held, "/".join(parts)):
+                one = re.sub(r"\*+", "x", text)
+                fits = one.startswith(fixed) or (below and fixed.startswith(one))
+                if fits and self._signs(name, one):
+                    return True
         return False
 
     def outside(self, name: str) -> str:
@@ -381,7 +396,7 @@ class CallSigner:
             return "your grant caps spending, and the server does not say which argument that is"
         granted = _parent_intent(parent).get("resource")
         granted = granted if isinstance(granted, list) else [granted]
-        if spec.get("resource") and self._signs_some(name, granted):
+        if spec.get("resource") and self._signs_some(name, granted, below=True):
             return "only what your grant covers"
         return "not in your grant"
 
@@ -421,12 +436,16 @@ class CallSigner:
 # -- the relay ---------------------------------------------------------------------
 
 
-def _key(request_id: Any) -> str:
-    """A JSON-RPC id as a dict key: 1 and "1" are two ids."""
-    return json.dumps(request_id)
-
-
 Send = Callable[[Dict[str, Any]], Any]
+
+
+def _other_form(request_id: Any) -> Any:
+    """2 for "2", and "2" for 2. None for any other id."""
+    if type(request_id) is int:
+        return str(request_id)
+    if isinstance(request_id, str) and re.fullmatch(r"-?[0-9]{1,18}", request_id, re.ASCII):
+        return int(request_id)
+    return None
 
 
 class Relay:
@@ -457,13 +476,13 @@ class Relay:
             if "id" not in message:
                 logger.warning("Left out a tools/call that asks for no answer")
                 return
-            self._calls.add(_key(message["id"]))
+            self._calls.add(key_of(message["id"]))
             start(self._call, message)
             return
         if method is not None and "id" in message:
-            self._asked[_key(message["id"])] = (method, "")
+            self._asked[key_of(message["id"])] = (method, "")
         elif method == "notifications/cancelled":
-            asked = _key((message.get("params") or {}).get("requestId"))
+            asked = key_of((message.get("params") or {}).get("requestId"))
             self._asked.pop(asked, None)
             if asked in self._calls:
                 self._cancelled.add(asked)
@@ -473,7 +492,12 @@ class Relay:
     async def from_server(self, message: Dict[str, Any]) -> None:
         """One message of the server."""
         if "method" not in message and "id" in message:
-            key = _key(message["id"])
+            key = key_of(message["id"])
+            if key not in self._ours and key not in self._asked:
+                # Some servers write 2 as "2", and the MCP library goes along.
+                other = _other_form(message["id"])
+                if other is not None and key_of(other) in self._asked:
+                    message, key = {**message, "id": other}, key_of(other)
             waiting = self._ours.pop(key, None)
             if waiting is not None:
                 waiting[1] = message
@@ -523,14 +547,14 @@ class Relay:
         import anyio
 
         request_id = f"vouch-{secrets.token_hex(16)}"
-        waiting = self._ours[_key(request_id)] = [anyio.Event(), None]
+        waiting = self._ours[key_of(request_id)] = [anyio.Event(), None]
         await self._to_server(
             {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
         )
         with anyio.move_on_after(LIST_SECONDS):
             await waiting[0].wait()
         if waiting[1] is None:
-            del self._ours[_key(request_id)]
+            del self._ours[key_of(request_id)]
             raise NotSentError(f"the server did not list its tools within {LIST_SECONDS} seconds")
         result = waiting[1].get("result")
         return result if isinstance(result, dict) else {}
@@ -556,7 +580,7 @@ class Relay:
     # -- one call -----------------------------------------------------------------------
 
     async def _call(self, message: Dict[str, Any]) -> None:
-        key = _key(message["id"])
+        key = key_of(message["id"])
         try:
             sent, advice = await self._signed(message)
         except NotSentError as e:
@@ -599,90 +623,8 @@ class Relay:
 # -- the two connections -----------------------------------------------------------
 
 
-def _library() -> Any:
-    try:
-        from mcp.shared.message import SessionMessage
-        from mcp.types import JSONRPCMessage
-    except ImportError:
-        raise ConnectError(
-            'vouch connect needs the MCP library, 1.10 or newer: pip install -U "vouch-protocol[mcp]"'
-        ) from None
-    return SessionMessage, JSONRPCMessage
-
-
-def _to_dict(item: Any) -> Dict[str, Any]:
-    message = getattr(item, "message", item)
-    return message.model_dump(by_alias=True, mode="json", exclude_unset=True)
-
-
-_TOKENS = re.compile(r'"(?:[^"\\]|\\.)*"|[{}\[\]]|[^\s"{}\[\],:]+')
-
-
-def _id_in(text: str) -> Any:
-    """The id of a message whose text cannot be read as a whole, or None."""
-    depth, wanted = 0, False
-    for found in _TOKENS.finditer(text):
-        token = found[0]
-        if wanted:
-            try:
-                value = json.loads(token)
-            except ValueError:
-                return None
-            return value if isinstance(value, (int, str)) else None
-        depth += (token in "{[") - (token in "}]")
-        wanted = depth == 1 and token == '"id"'
-    return None
-
-
-def _lost(request_id: Any, problem: str) -> Dict[str, Any]:
-    error = {"code": -32000, "message": problem}
-    return {"jsonrpc": "2.0", "id": request_id, "error": error}
-
-
-def _mended(text: str) -> Dict[str, Any]:
-    """A message the MCP library cannot read, with half characters (a server
-    that shortens text can cut one in two) replaced by a mark.
-
-    Raises:
-      ValueError: it cannot be read then either.
-    """
-    try:
-        whole = json.dumps(json.loads(text), ensure_ascii=False)
-    except RecursionError:
-        raise ValueError("it is too deep") from None
-    whole = whole.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
-    return _to_dict(_library()[1].model_validate_json(whole))
-
-
-def _as_it_can_be_read(text: bytes) -> bytes:
-    try:
-        _library()[1].model_validate_json(text)
-        return text
-    except ValueError:
-        return json.dumps(_mended(text.decode("utf-8", "replace"))).encode("ascii")
-
-
-def _read_after_all(problem: Exception) -> Optional[Dict[str, Any]]:
-    """The message of the server behind an error of the MCP library, else an
-    error for the request it answers, else None."""
-    errors = getattr(problem, "errors", None)
-    try:
-        text = errors()[0]["input"] if callable(errors) else None
-    except (ValueError, LookupError, TypeError):
-        text = None
-    if isinstance(text, (bytes, bytearray)):
-        text = bytes(text).decode("utf-8", "replace")
-    if not isinstance(text, str):
-        return None
-    try:
-        return _mended(text)
-    except ValueError:
-        asked = _id_in(text)
-    return None if asked is None else _lost(asked, "the server's answer cannot be read")
-
-
 def _sender(stream: Any) -> Send:
-    session_message, jsonrpc_message = _library()
+    session_message, jsonrpc_message = library()
 
     async def send(message: Dict[str, Any]) -> None:
         await stream.send(session_message(jsonrpc_message.model_validate(message)))
@@ -697,166 +639,6 @@ def server_environment(env: Optional[Mapping[str, str]] = None) -> Dict[str, str
     return {name: value for name, value in source.items() if name not in OWN_SETTINGS}
 
 
-def _tls(connection: Mapping[str, Any]) -> Tuple[Any, Callable[[], None]]:
-    """The TLS settings, and a function that reads the agent's certificate
-    again when its file changed: a workspace's certificate is a short one."""
-    import ssl
-
-    context = ssl.create_default_context(cafile=connection.get("ca"))
-    cert, key = connection.get("cert"), connection.get("certKey")
-    read: List[Any] = [None]
-
-    def refresh() -> None:
-        if cert is None:
-            return
-        now = [os.stat(f).st_mtime_ns for f in (cert, key) if f is not None]
-        if now != read[0]:
-            context.load_cert_chain(cert, key)
-            read[0] = now
-
-    try:
-        for file in (connection.get("ca"), cert, key):
-            if file is not None:
-                read_regular_file(file, 4 * 1024 * 1024)
-        refresh()
-    except (OSError, ValueError) as e:
-        raise ConnectError(f"cannot read the certificate: {e}") from None
-    return context, refresh
-
-
-def _http_client(connection: Mapping[str, Any]) -> Any:
-    """An HTTP client that follows no redirect, and turns a request that
-    failed, or whose answer was cut off, into an answer that says so. So one
-    failure does not end the connection, and no call waits for ever."""
-    import httpx
-
-    from vouch.servers.common import is_loopback_host
-
-    context, refresh = _tls(connection)
-
-    class Body(httpx.AsyncByteStream):
-        """What ``answer`` streams, and then ``last``, for a stream the server
-        ended without the answer: whoever got the answer has stopped reading. A
-        stream that numbers its events is taken up again by the MCP library."""
-
-        def __init__(self, answer: Any, last: bytes) -> None:
-            self._answer, self._last = answer, last
-
-        async def __aiter__(self) -> AsyncIterator[bytes]:
-            tail, numbered = b"\n", False
-            try:
-                async for part in self._answer.aiter_bytes():
-                    numbered = numbered or bool(re.search(rb"[\r\n]id:", tail + part))
-                    tail = (tail + part)[-3:]
-                    yield part
-            except httpx.HTTPError as e:
-                logger.warning("The server's answer was cut off (%s)", e or type(e).__name__)
-            if not numbered:
-                yield self._last
-
-        async def aclose(self) -> None:
-            await self._answer.aclose()
-
-    def said(asked: Any, problem: str) -> bytes:
-        return json.dumps(_lost(asked, problem)).encode("ascii")
-
-    def events(asked: Any, problem: str) -> bytes:
-        return b"\n\nevent: message\ndata: " + said(asked, problem) + b"\n\n"
-
-    class Client(httpx.AsyncClient):
-        async def send(self, request: Any, **options: Any) -> Any:
-            asked = _request_id(request)
-            if request.method == "DELETE":  # goodbye, which need not be heard
-                request.extensions["timeout"] = httpx.Timeout(5).as_dict()
-            answer, problem = None, None
-            try:
-                refresh()
-                answer = await super().send(request, **options)
-                if answer.status_code >= 300:
-                    problem = _status_problem(answer, "mcp-session-id" in request.headers)
-                elif asked is not None:
-                    return await self._whole(request, answer, asked)
-                else:
-                    return answer
-            except (httpx.HTTPError, OSError) as e:
-                problem = f"the server cannot be reached ({e or type(e).__name__})"
-            if asked is None and request.method == "GET" and "last-event-id" not in request.headers:
-                # The server may have no stream of its own.
-                return httpx.Response(405, request=request) if answer is None else answer
-            if answer is not None:
-                await answer.aclose()
-            logger.warning("%s", problem)
-            if request.method == "GET":
-                kind = {"content-type": "text/event-stream"}
-                lost = events("lost", problem)
-                return httpx.Response(200, headers=kind, content=lost, request=request)
-            if asked is None:
-                return httpx.Response(202, request=request)
-            kind = {"content-type": "application/json"}
-            return httpx.Response(200, headers=kind, content=said(asked, problem), request=request)
-
-        async def _whole(self, request: Any, answer: Any, asked: Any) -> Any:
-            """``answer`` to the request ``asked``, so that it always holds one."""
-            kind = answer.headers.get("content-type", "").lower()
-            headers = {
-                name: value
-                for name, value in answer.headers.items()
-                if name not in ("content-encoding", "content-length", "transfer-encoding")
-            }
-            cut = "the server ended the connection before it answered"
-            if kind.startswith("text/event-stream"):
-                body = Body(answer, events(asked, cut))
-                return httpx.Response(200, headers=headers, stream=body, request=request)
-            if answer.status_code == 202 or not kind.startswith("application/json"):
-                await answer.aclose()
-                text = said(asked, f"the server's answer is not MCP ({kind or 'it is empty'})")
-            else:
-                try:
-                    text = await answer.aread()
-                except httpx.HTTPError:
-                    text = said(asked, cut)
-                else:
-                    try:
-                        text = _as_it_can_be_read(text)
-                    except ValueError:
-                        text = said(asked, "the server's answer cannot be read")
-            headers["content-type"] = "application/json"
-            return httpx.Response(200, headers=headers, content=text, request=request)
-
-    return Client(
-        verify=context,
-        follow_redirects=False,
-        # A proxy would carry what is meant for this computer over the network.
-        trust_env=not is_loopback_host(urlsplit(connection["url"]).hostname or ""),
-        # A tool may think for as long as the client is willing to wait.
-        timeout=httpx.Timeout(30, read=None),
-    )
-
-
-def _request_id(request: Any) -> Any:
-    """The id of the JSON-RPC request in an HTTP request, or None when it
-    holds none (a notification, an answer, or a GET)."""
-    try:
-        message = json.loads(request.content)
-    except (ValueError, RuntimeError):
-        return None
-    return message.get("id") if isinstance(message, dict) and "method" in message else None
-
-
-def _status_problem(answer: Any, in_session: bool) -> str:
-    code = answer.status_code
-    if 300 <= code < 400:
-        return (
-            f"the server sends us to another address ({answer.headers.get('location', '?')!r}). "
-            "Connect to the right one by its own address"
-        )
-    if code in (401, 403):
-        return f"the server refused the connection (HTTP {code})"
-    if code == 404 and in_session:
-        return "the server no longer knows this session. Start the connection again in your client"
-    return f"the server answered HTTP {code}"
-
-
 @asynccontextmanager
 async def open_server(
     connection: Mapping[str, Any], errors: Any = None
@@ -868,11 +650,11 @@ async def open_server(
     Raises:
       ConnectError: the server cannot be started, or a setting cannot be used.
     """
-    _library()
+    library()
     if connection.get("url"):
         from mcp.client import streamable_http
 
-        client = _http_client(connection)
+        client = http_client(connection)
         opened = getattr(streamable_http, "streamable_http_client", None)
         if opened is not None:
             async with client:
@@ -926,7 +708,7 @@ async def look(connection: Mapping[str, Any], errors: Any = None, seconds: float
     Raises:
       ConnectError: it does not answer, or not as an MCP server does.
     """
-    _library()
+    library()
     import anyio
     from mcp import ClientSession
 
@@ -1002,12 +784,12 @@ async def relay(signer: CallSigner, client: Tuple[Any, Send], server: Tuple[Any,
                 async for item in stream:
                     message = item
                     if isinstance(item, Exception):
-                        message = _read_after_all(item) if who == "server" else None
+                        message = read_after_all(item) if who == "server" else None
                     if message is None:
                         logger.warning("Left out a message the %s sent that is not MCP", who)
                         continue
                     heard.add(who)
-                    await handle(message if isinstance(message, dict) else _to_dict(message))
+                    await handle(message if isinstance(message, dict) else to_dict(message))
             except (anyio.ClosedResourceError, anyio.BrokenResourceError, BrokenPipeError):
                 pass
             if who == "server":
@@ -1017,6 +799,25 @@ async def relay(signer: CallSigner, client: Tuple[Any, Send], server: Tuple[Any,
         group.start_soon(pump, server[0], between.from_server, "server")
         await pump(client[0], lambda m: between.from_client(m, group.start_soon), "client")
     return "client" in heard
+
+
+def _unreadable(text: str, problem: Exception) -> Tuple[Any, Optional[Dict[str, Any]]]:
+    """``(what to send on, what to tell the client)`` for a message of the
+    client that the MCP library cannot read. Its answer to a request of the
+    server goes on with a mark for half a character. A request does not: what
+    is signed is what the model wrote."""
+    try:
+        held = mended(text)
+    except ValueError:
+        held = {"method": None} if '"method"' in text else {}
+    if held and "method" not in held:
+        return held, None
+    asked = id_in(text)
+    if asked is None:
+        return problem, None
+    if not held:  # an answer that nobody can read
+        return lost(asked, "the answer cannot be read"), None
+    return problem, lost(asked, NOT_READABLE)
 
 
 def _own_ends() -> Tuple[Any, Send]:
@@ -1031,7 +832,7 @@ def _own_ends() -> Tuple[Any, Send]:
 
     import anyio
 
-    _, jsonrpc_message = _library()
+    _, jsonrpc_message = library()
     loop = asyncio.get_running_loop()
     put, messages = anyio.create_memory_object_stream(0)
     out = os.fdopen(os.dup(1), "wb")
@@ -1047,11 +848,9 @@ def _own_ends() -> Tuple[Any, Send]:
                     try:
                         item: Any = jsonrpc_message.model_validate_json(line)
                     except ValueError as e:
-                        item = e
-                        asked = _id_in(line.decode("utf-8", "replace"))
-                        if asked is not None:
-                            answer = send(_lost(asked, NOT_READABLE))
-                            asyncio.run_coroutine_threadsafe(answer, loop).result()
+                        item, answer = _unreadable(line.decode("utf-8", "replace"), e)
+                        if answer is not None:
+                            asyncio.run_coroutine_threadsafe(send(answer), loop).result()
                     asyncio.run_coroutine_threadsafe(put.send(item), loop).result()
             asyncio.run_coroutine_threadsafe(put.aclose(), loop).result()
         except (RuntimeError, OSError, anyio.BrokenResourceError):

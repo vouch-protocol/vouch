@@ -13160,7 +13160,8 @@ signs each tool call on the way. The assistant sees ordinary tools: no
 credential argument and no words about signing.
 
 - A call the grant does not cover is not sent. The assistant is told why.
-- A new grant in the same file counts from the next call on.
+- A new grant in the same file, or a change in your own rules (`--policy`),
+  counts from the next call on.
 - For a server that is a program: `vouch connect -- python3 server.py`. That
   program does not get the agent's key settings, grant or policy.
 - What is signed is what you saw when you connected, whatever the server says
@@ -13169,8 +13170,11 @@ credential argument and no words about signing.
   and it counts from the next call on.
 - The notes on the screen say what your grant or your policy covers: `not in
   your grant`, or `only what your grant covers` for a part of a tool's calls.
-- If the server breaks off before it answers, the assistant gets an error, and
-  the next call goes on.
+- If the connection to the server breaks during a call, the assistant gets the
+  answer when the server still has it, or an error that says whether the call
+  may have run. If a server at a web address is started again, the next call
+  goes on. A server that is a program belongs to the assistant: if it stops,
+  start the connection again there.
 - The target comes from the grant, or from `--target`, never from the server.
 - `--resource 'read_report=reports/{path}'` signs a tool's calls for something
   else than the server says. That stays your choice when you look again, until

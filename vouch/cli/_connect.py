@@ -115,8 +115,9 @@ def _full_paths(words: List[str]) -> List[str]:
     return out
 
 
-def _command(args: argparse.Namespace, target: str) -> str:
-    """This command again, with every option it had, and ``target``."""
+def _command(args: argparse.Namespace, target: str, settings: Mapping[str, str]) -> str:
+    """This command again, with every option and setting it had, and
+    ``target``."""
     options = {
         "--target": target,
         "--name": args.name,
@@ -132,8 +133,11 @@ def _command(args: argparse.Namespace, target: str) -> str:
         words += ["--resource", text]
     words += ["--save"] if args.save else []
     words += args.server if "://" in args.server[0] else ["--", *args.server]
-    grant = os.environ.get("VOUCH_GRANT")
-    return ("" if grant is None else f"VOUCH_GRANT={shlex.quote(grant)} ") + shlex.join(words)
+    given = {name: value for name, value in settings.items() if name in os.environ}
+    for name in ("VOUCH_GRANT",) if args.policy else ("VOUCH_GRANT", "VOUCH_POLICY"):
+        if os.environ.get(name):
+            given[name] = os.environ[name]
+    return "".join(f"{n}={shlex.quote(value)} " for n, value in given.items()) + shlex.join(words)
 
 
 def _with_options(connection: Dict[str, Any], args: argparse.Namespace) -> Dict[str, Any]:
@@ -190,6 +194,16 @@ def _policy(args: argparse.Namespace) -> Any:
     return policy
 
 
+def _stamp(path: Optional[str] = None) -> Any:
+    """What changes with the policy file (``path``, else ``VOUCH_POLICY``)."""
+    named = (path or os.environ.get("VOUCH_POLICY") or "").strip()
+    try:
+        found = os.stat(os.path.expanduser(named)) if named else None
+    except OSError:
+        return named, None
+    return named and found and (found.st_mtime_ns, found.st_size, found.st_ino)
+
+
 def _granted_target() -> Optional[str]:
     """The one target the grant VOUCH_GRANT names is for, or None."""
     from vouch._operator_grant import OperatorGrantError, signer_grant
@@ -226,7 +240,7 @@ def _set_up(args: argparse.Namespace) -> int:
     seen = _look(connection)
     target = args.target or connection.get("target") or _granted_target()
     if target is None:
-        raise ConnectError(_say_the_target(args, seen))
+        raise ConnectError(_say_the_target(args, seen, *_settings_of_this_shell(did)))
     settings, secret = _settings_of_this_shell(did)
     for name in (GRANT_ENV, "VOUCH_POLICY"):
         if os.environ.get(name):
@@ -291,12 +305,15 @@ def _look(connection: Mapping[str, Any]) -> Any:
             raise ConnectError("\n   ".join([_plain(e), *last])) from None
 
 
-def _say_the_target(args: argparse.Namespace, seen: Any) -> str:
+def _say_the_target(
+    args: argparse.Namespace, seen: Any, settings: Mapping[str, str], secret: List[str]
+) -> str:
     says = _plain(seen.target or seen.name)
+    also = f", with the same {' and '.join(secret)}" if secret else ""
     return (
         "say which server this is, by the name its owner uses, so that nobody else can use what "
-        f"you sign: --target NAME. This one calls itself {says!r}. If that is right: "
-        f"{_command(args, says)}"
+        f"you sign: --target NAME. This one calls itself {says!r}. If that is right{also}: "
+        f"{_command(args, says, settings)}"
     )
 
 
@@ -386,6 +403,8 @@ def _serve(args: argparse.Namespace) -> int:
     connection, name = _which(args)
     connection = _with_options(connection, args)
     from_outside = {setting for setting in saved.SETTINGS if setting in os.environ}
+    if from_outside & {"VOUCH_KEY", "VOUCH_DID"}:  # as saved.use_settings has it
+        from_outside |= {"VOUCH_KEY", "VOUCH_DID"}
     grant = connection.get("settings", {}).get(GRANT_ENV)
     if grant is not None and os.environ.get(GRANT_ENV, grant) != grant:
         logging.getLogger("vouch.connect").warning(
@@ -393,6 +412,7 @@ def _serve(args: argparse.Namespace) -> int:
             _plain(os.environ[GRANT_ENV]),
         )
     saved.use_settings(connection)
+    stamp = _stamp(args.policy)
     policy = _policy(args)
     target = args.target or connection.get("target") or _granted_target()
     if target is None:
@@ -415,30 +435,36 @@ def _serve(args: argparse.Namespace) -> int:
             logging.getLogger("vouch.connect").warning(
                 "%s%s. No call is signed until that is put right", e, where
             )
-    held = [connection]
+    held, read_from = [connection], [stamp]
 
     def renew(by: Any) -> None:
-        """Take over what the owner saved since: with ``vouch connect`` in a
-        terminal, while the assistant runs."""
+        """Take over what the owner changed since, while the assistant runs:
+        with ``vouch connect`` in a terminal, or in the policy file."""
         try:
             now, its_name = _which(args)
         except (ConnectError, OSError):  # taken out, or damaged: what was accepted counts
-            return
-        now = _with_options(now, args)
-        if its_name is None or now == held[0]:
-            return
-        settings = now.get("settings", {})
-        for setting in set(saved.SETTINGS) - from_outside - {"VOUCH_DIR"}:
-            if setting in settings:
-                os.environ[setting] = settings[setting]
-            else:
-                os.environ.pop(setting, None)
-        reset_default_signer()
-        by.policy = _policy(args)
-        by.target = args.target or now["target"]
-        by.tools = _with_templates(now, args)
-        by.set_up = f"vouch connect {its_name}"
-        held[0] = now
+            now, its_name = {}, None
+        now = _with_options(now, args) if its_name is not None else held[0]
+        if now != held[0]:
+            if saved.where(now) != saved.where(connection):
+                raise ConnectError(
+                    f"{its_name} is another server now. Start this connection again in your "
+                    "assistant, so that it goes there"
+                )
+            settings = now.get("settings", {})
+            for setting in set(saved.SETTINGS) - from_outside - {"VOUCH_DIR"}:
+                if setting in settings:
+                    os.environ[setting] = settings[setting]
+                else:
+                    os.environ.pop(setting, None)
+            reset_default_signer()
+            by.target = args.target or now["target"]
+            by.tools = _with_templates(now, args)
+            by.set_up = f"vouch connect {its_name}"
+        if now != held[0] or _stamp() != read_from[0]:
+            stamp = _stamp()
+            by.policy = _policy(args)
+            held[0], read_from[0] = now, stamp
 
     # The words of one that is not saved may hold a secret, and the model reads
     # what a refusal says.

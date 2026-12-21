@@ -3159,12 +3159,14 @@ If a tool fills in something when a call leaves it out, you see that too: \`sign
 If your grant doesn't cover a call, it isn't sent. The assistant is told why, so it can tell you:
 
 \`\`\`
-read_report was not sent: it cannot be signed under the grant VOUCH_GRANT names (...)
+read_report was not sent: it cannot be signed under the grant VOUCH_GRANT names: ...
 \`\`\`
 
-A new grant in the same file counts from the next call on. So does what you change with \`vouch connect files\` in a terminal. You don't restart anything.
+A new grant in the same file counts from the next call on. So does what you change with \`vouch connect files\` in a terminal, or in your own rules (\`--policy\`). You don't restart anything.
 
-If the server breaks off before it answers, the assistant gets an error that says so, and the next call goes on as before.
+If the connection to the server breaks during a call, the assistant gets the answer when the server still has it. If not, it gets an error that says whether the call may have run. So it can check before it tries again, for example before it pays twice.
+
+If a server at a web address is started again, the next call goes on. A server that is a program belongs to your assistant: if it stops, start the connection again there.
 
 ## A server that is a program
 

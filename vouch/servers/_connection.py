@@ -154,14 +154,15 @@ def saved() -> List[Tuple[str, Optional[Dict[str, Any]], str]]:
     return out
 
 
-def _where(connection: Mapping[str, Any]) -> Tuple[Any, ...]:
+def where(connection: Mapping[str, Any]) -> Tuple[Any, ...]:
+    """What makes it the same server, or another one."""
     return tuple(connection.get(part) for part in _SERVER)
 
 
 def name_of(server: Mapping[str, Any]) -> Optional[str]:
     """The name ``server`` (its url, or its command and folder) is saved under."""
     for name, held, _why in saved():
-        if held is not None and _where(held) == _where(server):
+        if held is not None and where(held) == where(server):
             return name
     return None
 
@@ -182,7 +183,7 @@ def save(connection: Mapping[str, Any], name: Optional[str] = None) -> str:
                 name = name_of(connection) or _free_name(connection["target"])
             elif not is_name(name):
                 raise ConnectError("a name has letters, digits, - and _ only, 64 at the most")
-            elif os.path.lexists(file_of(name)) and _where(_held(name)) != _where(connection):
+            elif os.path.lexists(file_of(name)) and where(_held(name)) != where(connection):
                 raise ConnectError(
                     f"{name} is another server already. Give this one another --name, or delete "
                     f"{file_of(name)} first"
@@ -238,4 +239,5 @@ __all__ = [
     "saved",
     "server_url",
     "use_settings",
+    "where",
 ]

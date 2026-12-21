@@ -44,7 +44,15 @@ def rules_example(did: str, action: str, target: str, resource: str) -> str:
     )
 
 
-def allow_it(source: Optional[str], did: str, action: str, target: str, resource: str) -> str:
+def allow_it(
+    source: Optional[str],
+    did: str,
+    action: str,
+    target: str,
+    resource: str,
+    *,
+    restart: bool = True,
+) -> str:
     """What the owner does to allow this: a command to run when the words can
     stand in one, else the rule to add.
 
@@ -52,7 +60,8 @@ def allow_it(source: Optional[str], did: str, action: str, target: str, resource
     the command names all of them: one that left the target out would allow far
     more than was asked for. Only a call's arguments, as JSON, are left out: a
     rule for them would allow that one call again. A rule reads ``*`` as "any",
-    so a request that holds one gets no command."""
+    so a request that holds one gets no command. ``restart``: the policy is read
+    once, at the start."""
     arguments = _is_object(resource)
     words = (did, action, target) if arguments else (did, action, target, resource)
     if any("*" in word for word in words):
@@ -84,7 +93,7 @@ def allow_it(source: Optional[str], did: str, action: str, target: str, resource
             f"--did {shlex.quote(did)} --action {shlex.quote(action)} "
             f"--target {shlex.quote(target)}"
         )
-        runs = "the owner runs this and starts the server again"
+        runs = "the owner runs this" + (" and starts the server again" if restart else "")
         if arguments:
             return f"To allow {action} on {target} {covers}, {runs}: {command}"
         return (
@@ -264,7 +273,7 @@ def signing_problem(policy: Any, did: str, intent: Dict[str, Any], parent: Any) 
     if refused.grant is not None:
         return f"the policy ({policy.source}) needs a grant for this: {refused.grant}"
     return f"the policy ({policy.source}) does not allow it: {refused.reason}. " + allow_it(
-        policy.source, did, *asked
+        policy.source, did, *asked, restart=False
     )
 
 
