@@ -22,6 +22,7 @@
  */
 
 import { callResource } from '../guard/engine';
+import { Under, didOf, grantFor, grantedIntent } from '../operator-grant';
 import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
 
@@ -41,7 +42,8 @@ export interface AiSdkSignOptions {
   signer: IntentSigner;
   /**
    * The grant (or grant chain, root first) every call is signed under. A call
-   * outside it is not run.
+   * outside it is not run. Default: the grant the environment variable
+   * `VOUCH_GRANT` names, when there is one.
    */
   parent?: unknown;
   /** The intent's action. Default: the tool's name in the record. */
@@ -87,7 +89,6 @@ export function aiSdkRefusalText(error: Error): string {
   return `Refused by Vouch Protocol, so the tool did not run: ${error.message}`;
 }
 
-const DEFAULT_TARGET = 'ai-sdk:tool';
 const SIGNED = Symbol.for('vouch-protocol.ai-sdk.signed');
 
 function field(spec: AiSdkIntentField | undefined, input: Record<string, unknown>): string | undefined {
@@ -102,17 +103,6 @@ function field(spec: AiSdkIntentField | undefined, input: Record<string, unknown
   return fillTemplate(spec, input);
 }
 
-function lastGrant(parent: unknown): Record<string, unknown> | undefined {
-  const grant = Array.isArray(parent) ? parent[parent.length - 1] : parent;
-  return grant && typeof grant === 'object' ? (grant as Record<string, unknown>) : undefined;
-}
-
-function grantedIntent(parent: unknown): Record<string, unknown> {
-  const subject = lastGrant(parent)?.credentialSubject as Record<string, unknown> | undefined;
-  const intent = subject?.intent;
-  return intent && typeof intent === 'object' ? (intent as Record<string, unknown>) : {};
-}
-
 function checkAmount(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
     throw new Error(`amount must be a finite number of zero or more, not ${JSON.stringify(value) ?? String(value)}`);
@@ -120,10 +110,13 @@ function checkAmount(value: unknown): number {
   return value;
 }
 
-function callAmount(options: AiSdkSignOptions, input: Record<string, unknown>): number | undefined {
-  const spec = options.amount;
+function callAmount(
+  spec: AiSdkSignOptions['amount'],
+  input: Record<string, unknown>,
+  parent: unknown,
+): number | undefined {
   if (spec === undefined) {
-    const policy = grantedIntent(options.parent).policy as Record<string, unknown> | undefined;
+    const policy = grantedIntent(parent).policy as Record<string, unknown> | undefined;
     if (policy && typeof policy === 'object' && policy.maxSpend !== undefined) {
       throw new Error(
         'the grant caps spend (maxSpend), so each call must state its amount: pass amount (the input field that holds it, or a function of the input)',
@@ -151,6 +144,15 @@ function plainInput(input: unknown): Record<string, unknown> {
  *   is given.
  */
 export function signAiSdkTools<T extends Record<string, unknown>>(tools: T, options: AiSdkSignOptions): T {
+  return signToolRecord(tools, options, 'ai-sdk:tool');
+}
+
+/** {@link signAiSdkTools}, with the target a call has when nothing else names one. */
+export function signToolRecord<T extends Record<string, unknown>>(
+  tools: T,
+  options: AiSdkSignOptions,
+  defaultTarget: string,
+): T {
   if (!tools || typeof tools !== 'object' || Array.isArray(tools)) {
     throw new TypeError('signAiSdkTools takes the record of tools you pass to generateText or streamText');
   }
@@ -175,14 +177,15 @@ export function signAiSdkTools<T extends Record<string, unknown>>(tools: T, opti
     }
     const execute = async (input: unknown, callOptions?: Record<string, unknown>): Promise<unknown> => {
       let credential: VouchCredential;
+      let under: Under | undefined;
       try {
-        credential = await signCall(name, input, options);
+        under = grantFor(didOf(options.signer), options.parent);
+        credential = await signCall(name, input, options, under.parent, defaultTarget);
       } catch (error) {
+        const why = (error as Error).message;
         const refused = new AiSdkSigningRefused(
           name,
-          `${name} was not run: it cannot be signed${options.parent !== undefined ? ' under the grant' : ''} (${
-            (error as Error).message
-          })`,
+          `${name} was not run: ${under ? `it cannot be signed${under.words} (${why})` : why}`,
         );
         if (options.onRefused === 'throw') throw refused;
         return aiSdkRefusalText(refused);
@@ -199,18 +202,24 @@ export function signAiSdkTools<T extends Record<string, unknown>>(tools: T, opti
   return out as T;
 }
 
-async function signCall(name: string, rawInput: unknown, options: AiSdkSignOptions): Promise<VouchCredential> {
+async function signCall(
+  name: string,
+  rawInput: unknown,
+  options: AiSdkSignOptions,
+  parent: unknown,
+  defaultTarget: string,
+): Promise<VouchCredential> {
   const input = plainInput(rawInput);
   const action = typeof options.action === 'function' ? options.action(name) : options.action ?? name;
-  const granted = grantedIntent(options.parent);
+  const granted = grantedIntent(parent);
   const target =
-    field(options.target, input) ?? (typeof granted.target === 'string' ? granted.target : undefined) ?? DEFAULT_TARGET;
+    field(options.target, input) ?? (typeof granted.target === 'string' ? granted.target : undefined) ?? defaultTarget;
   const resource = field(options.resource, input) ?? callResource(input);
   const intent: Record<string, unknown> = { action, target, resource };
-  const amount = callAmount(options, input);
+  const amount = callAmount(options.amount, input, parent);
   if (amount !== undefined) intent.amount = amount;
   const request: SignOptions = { intent: intent as SignOptions['intent'] };
-  if (options.parent !== undefined) request.parentCredential = options.parent as SignOptions['parentCredential'];
+  if (parent !== undefined) request.parentCredential = parent as SignOptions['parentCredential'];
   if (options.validSeconds !== undefined) request.validSeconds = options.validSeconds;
   return options.signer.sign(request);
 }

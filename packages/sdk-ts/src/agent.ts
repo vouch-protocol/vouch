@@ -32,6 +32,7 @@ import {
   StoredIdentity,
 } from './keystore';
 import { ed25519KeyFromDidKey } from './did-resolve';
+import { grantFor } from './operator-grant';
 import { Signer, generateIdentity } from './signer';
 import type { CredentialVerificationResult, SignOptions } from './types';
 import type { VouchCredential } from './vc';
@@ -47,6 +48,21 @@ export interface AgentCreateOptions {
   password?: string;
   /** Allow reading the raw private key back (default false). */
   allowKeyExport?: boolean;
+}
+
+/** Options for {@link Agent.delegate}. */
+export interface AgentDelegateOptions {
+  action: string;
+  target: string;
+  resource: string;
+  /** The DID of the agent the grant is for. */
+  to?: string;
+  /** The most one action under the grant may spend. */
+  maxSpend?: number;
+  validSeconds?: number;
+  reputationScore?: number;
+  /** The grant (or grant chain) this agent holds, to pass on part of it. */
+  parentCredential?: VouchCredential | VouchCredential[];
 }
 
 /** Options for {@link Agent.verify}: every option of `verify()` is accepted. */
@@ -261,9 +277,18 @@ export class Agent {
     }
   }
 
-  /** Sign an intent as a Vouch Credential. */
+  /**
+   * Sign an intent as a Vouch Credential. Without a `parentCredential` it is
+   * signed under the grant the environment variable `VOUCH_GRANT` names, when
+   * there is one.
+   */
   async sign(opts: SignOptions): Promise<VouchCredential> {
-    return this.signerInstance.sign(opts);
+    const under = grantFor(this.did, opts?.parentCredential);
+    try {
+      return await this.signerInstance.sign(under.parent ? { ...opts, parentCredential: under.parent } : opts);
+    } catch (error) {
+      throw under.refusal(error);
+    }
   }
 
   /**
@@ -280,17 +305,16 @@ export class Agent {
    *
    * `maxSpend` is the most one action under the grant may spend. The delegatee
    * then states what each action spends, as `amount` on `sign`.
+   *
+   * When the environment variable `VOUCH_GRANT` names the grant this agent
+   * holds, leave `parentCredential` out: what comes back is then the whole
+   * grant chain (a list), ready to hand to the delegatee.
    */
-  async delegate(opts: {
-    action: string;
-    target: string;
-    resource: string;
-    to?: string;
-    maxSpend?: number;
-    validSeconds?: number;
-    reputationScore?: number;
-    parentCredential?: VouchCredential | VouchCredential[];
-  }): Promise<VouchCredential> {
+  async delegate(
+    opts: AgentDelegateOptions & { parentCredential: VouchCredential | VouchCredential[] },
+  ): Promise<VouchCredential>;
+  async delegate(opts: AgentDelegateOptions): Promise<VouchCredential | VouchCredential[]>;
+  async delegate(opts: AgentDelegateOptions): Promise<VouchCredential | VouchCredential[]> {
     const intent: Record<string, unknown> = {
       action: opts.action,
       target: opts.target,
@@ -303,12 +327,20 @@ export class Agent {
       }
       intent.policy = { maxSpend: opts.maxSpend };
     }
-    return this.signerInstance.sign({
-      intent: intent as never,
-      validSeconds: opts.validSeconds,
-      reputationScore: opts.reputationScore,
-      parentCredential: opts.parentCredential,
-    });
+    const under = grantFor(this.did, opts.parentCredential);
+    if (under.path !== undefined && !opts.to) throw new Error('a grant needs to, the DID of the agent it is for');
+    try {
+      return under.handOn(
+        await this.signerInstance.sign({
+          intent: intent as never,
+          validSeconds: opts.validSeconds,
+          reputationScore: opts.reputationScore,
+          parentCredential: under.parent,
+        }),
+      );
+    } catch (error) {
+      throw under.refusal(error);
+    }
   }
 
   /**

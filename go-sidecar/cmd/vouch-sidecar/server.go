@@ -155,6 +155,11 @@ type serverConfig struct {
 	// not start without one; nil here (tests only) signs any action.
 	policy *policy.Policy
 
+	// grant is what VOUCH_GRANT holds, when grantSet: the file with the grant
+	// every credential is signed under (operatorgrant.go).
+	grant    string
+	grantSet bool
+
 	// defaultValidSeconds is the validity a caller gets when it names none.
 	// maxValidSeconds is the longest validity a caller may ask for.
 	defaultValidSeconds int
@@ -670,6 +675,18 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	}
 	info.action = clip(intent["action"].(string))
 	parent, hasParent, parentProblem := parentOf(top)
+	if h.cfg.grantSet {
+		if hasParent || parentProblem != "" {
+			h.refuse(w, r, http.StatusForbidden, grantNotTaken)
+			return
+		}
+		var err error
+		if parent, err = operatorGrant(h.cfg.grant, h.cfg.did); err != nil {
+			h.refuse(w, r, http.StatusForbidden, err.Error())
+			return
+		}
+		hasParent = true
+	}
 	action, target, resource := intent["action"].(string), intent["target"].(string), intent["resource"].(string)
 	if why := policyRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent); why != "" {
 		h.refuse(w, r, http.StatusForbidden, why)
@@ -812,11 +829,18 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		h.refuse(w, r, http.StatusInternalServerError, fmt.Sprintf("signing failed: %v", err))
 		return
 	}
+	var answer any = cred
+	if isGrant && h.cfg.grantSet {
+		if answer, err = chainFor(parent, cred); err != nil {
+			h.refuse(w, r, http.StatusForbidden, err.Error())
+			return
+		}
+	}
 	signed()
 	info.credentialID, _ = cred["id"].(string)
 	info.validUntil, _ = cred["validUntil"].(string)
 	h.lastSigned.Store(time.Now().UnixNano())
-	writeJSON(w, cred)
+	writeJSON(w, answer)
 }
 
 // validity settles how long the credential lasts. The caller chooses; zero

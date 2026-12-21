@@ -168,6 +168,7 @@ func main() {
 	if err := checkExposure(*host, token); err != nil {
 		fatal(err)
 	}
+	grant, grantSet := os.LookupEnv(grantEnv)
 	defaultSeconds, maxSeconds := settings.defaultSeconds, settings.maxSeconds
 
 	var id identity
@@ -251,6 +252,8 @@ func main() {
 		allowedOrigins:      settings.origins.set(),
 		consent:             &consentPolicy{mode: settings.consent, ask: osAsker{}},
 		policy:              settings.policy,
+		grant:               grant,
+		grantSet:            grantSet,
 	})
 
 	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
@@ -266,6 +269,15 @@ func main() {
 	)
 	if tokenFile != "" {
 		logger.Info("browser callers use the token saved in " + tokenFile)
+	}
+	if grantSet {
+		// It is read again for each request; this tells the operator now what
+		// every request would be told.
+		if _, err := operatorGrant(grant, id.did); err != nil {
+			logger.Warn("every request is refused until this is fixed: " + err.Error())
+		} else {
+			logger.Info("signing under the grant "+grantEnv+" names", "grant", grant)
+		}
 	}
 	if id.source == keyEphemeral {
 		logger.Warn("dev mode: using a random key for this run only")

@@ -7,7 +7,7 @@ about to run:
 
 1. Sign the call as a Vouch Credential, with the agent's identity: the tool's
    name is the action, plus a target and the call's resource.
-2. Under a grant (``parent=``), sign it as a link of that grant's chain, with
+2. Under a grant (``parent=``, or the file ``VOUCH_GRANT`` names), sign it as a link of that grant's chain, with
    the call's ``amount`` when the grant caps spend (``maxSpend``).
 3. When the call cannot be signed (no identity, outside the grant, over the
    cap, an expired grant, a key that fails), the tool does not run. The model
@@ -23,6 +23,7 @@ from __future__ import annotations
 import functools
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple, Union
 
+from vouch._operator_grant import signer_grant
 from vouch._wrapped import settings_of, signed_outside
 from vouch.autosign import (
     NO_IDENTITY_PROBLEM,
@@ -30,6 +31,7 @@ from vouch.autosign import (
     IntentField,
     OnSigned,
     SigningRefusedError,
+    _current_credential,
     _intent_field,
     _parent_intent,
     call_amount,
@@ -228,9 +230,11 @@ class CallSigner:
         Raises:
             SigningRefusedError: the call cannot be signed, so it must not run.
         """
-        under = " under the grant" if self.parent is not None else ""
+        # Nothing signed yet for this call: no earlier credential may stand in for it.
+        _current_credential.set(None)
         try:
             name = self.action_for(tool_name)
+            parent, under, _ = signer_grant(self.signer, self.parent)
         except Exception as e:  # noqa: BLE001 - any failure refuses the call
             raise SigningRefusedError(f"{tool_name} was not run: {e}") from e
         signer = resolve_signer(self.signer)
@@ -243,10 +247,10 @@ class CallSigner:
         for skipped in self._skip:
             named.pop(skipped, None)
         try:
-            credential = self._sign(name, named, signer, {**(defaults or {}), **named})
+            credential = self._sign(name, named, signer, {**(defaults or {}), **named}, parent)
         except Exception as e:  # noqa: BLE001 - any signing failure refuses the call
             hint = ""
-            if self.parent is not None and self.resource is None:
+            if parent is not None and self.resource is None:
                 hint = (
                     ". Pass resource= (for example 'calendar:{user}/{day}') to say which "
                     "resource this call acts on"
@@ -266,16 +270,21 @@ class CallSigner:
         return credential
 
     def _sign(
-        self, name: str, named: Dict[str, Any], signer: Signer, filled: Dict[str, Any]
+        self,
+        name: str,
+        named: Dict[str, Any],
+        signer: Signer,
+        filled: Dict[str, Any],
+        parent: Optional[ParentCredential],
     ) -> Dict[str, Any]:
         target = (
             _intent_field(self.target, filled)
-            or _parent_intent(self.parent).get("target")
+            or _parent_intent(parent).get("target")
             or self._target_by_default(named)
         )
         resource = _intent_field(self.resource, filled) or self._resource_by_default(named)
         extra: Dict[str, Any] = {}
-        spend = call_amount(self.amount, filled, self.parent)
+        spend = call_amount(self.amount, filled, parent)
         if spend is not None:
             extra["amount"] = spend
         credential = sign_intent(
@@ -283,7 +292,7 @@ class CallSigner:
             target=target,
             resource=resource,
             signer=signer,
-            parent=self.parent,
+            parent=parent,
             valid_seconds=self.valid_seconds,
             extra=extra or None,
             post_quantum=self.post_quantum,

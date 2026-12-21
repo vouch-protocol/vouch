@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from vouch._operator_grant import OperatorGrantError, signer_grant
 from vouch._wrapped import SIGNED, mark, own_mark, settings_of
 from vouch.crypto import jcs
 from vouch.autosign import (
@@ -569,7 +570,7 @@ class VouchIntegrator:
         tool's earlier ones): ``(credential, "")``, or ``(None, why it was not
         signed)``. The reason starts with the tool's name."""
         signer = signing.get("signer") or self._signer
-        parent, resource_field = signing.get("parent"), signing.get("resource")
+        resource_field = signing.get("resource")
         call_args = {
             k: v for k, v in call_args.items() if k not in signing.get("skip_arguments", ())
         }
@@ -579,7 +580,10 @@ class VouchIntegrator:
                 f"{tool_name} was not run: there is no identity to sign it "
                 f"({identity_problem() or NO_IDENTITY_PROBLEM})"
             )
-        under = " under the grant" if parent is not None else ""
+        try:
+            parent, under, _ = signer_grant(signer, signing.get("parent"))
+        except OperatorGrantError as e:
+            return None, f"{tool_name} was not run: {e}"
         try:
             default_target = signing.get("default_target") or (lambda _: "adk:tool")
             target = (

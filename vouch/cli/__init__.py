@@ -29,6 +29,14 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 from jwcrypto import jwk
 from cryptography.hazmat.primitives import serialization
 
+from vouch._operator_grant import (
+    MAX_GRANT_FILE_BYTES,
+    NO_GRANT,
+    OperatorGrantError,
+    Under,
+    grant_for,
+    parse_grant_text,
+)
 from vouch.exceptions import PolicyError
 from vouch.signer import Signer
 from vouch.delegation.grants import (
@@ -1346,11 +1354,14 @@ def cmd_sign(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
+        under = _command_grant(args, did)
+        if under is None:
+            return 1
         intent.setdefault("action", "sign")
-        intent.setdefault("target", did)
+        intent.setdefault("target", _granted_target(under.parent) or did)
         intent.setdefault("resource", intent["action"])
 
-        if args.header and getattr(args, "parent", None) and is_grant_intent(intent):
+        if args.header and under.parent is not None and is_grant_intent(intent):
             # A sub-grant's output is the grant chain to hand on, which is
             # not one credential and so cannot go in a header.
             print(
@@ -1371,18 +1382,16 @@ def cmd_sign(args: argparse.Namespace) -> int:
             if valid_seconds < 1:
                 raise ValueError("--valid-for must be at least one second, for example 10m")
 
-        parent = None
-        if getattr(args, "parent", None):
-            parent = _read_parent_file(args.parent)
-            if parent is None:
-                return 1
-
+        parent = under.parent
         signer = Signer(private_key=private_key, did=did)
         if parent is not None:
-            _check_parent_grants(signer, parent, args.parent)
-        credential = signer.sign(
-            intent=intent, valid_seconds=valid_seconds, parent_credential=parent
-        )
+            _check_parent_grants(signer, parent, under.path or args.parent)
+        try:
+            credential = signer.sign(
+                intent=intent, valid_seconds=valid_seconds, parent_credential=parent
+            )
+        except ValueError as e:
+            raise ValueError(f"{e}{_no_parent_hint(under)}") from e
         if parent is not None and is_grant_intent(intent):
             # A sub-grant: its delegatee needs the whole grant chain, root
             # first, the same output as `vouch delegate --parent`.
@@ -1438,20 +1447,47 @@ def _read_parent_file(path: str) -> Optional[Union[Dict[str, Any], List[Any]]]:
     list of grants, root first). None on error (the error is printed)."""
     try:
         with open(path, "r", encoding="utf-8") as f:
-            text = f.read(_MAX_CREDENTIAL_FILE_BYTES + 1)
-        if len(text) > _MAX_CREDENTIAL_FILE_BYTES:
-            raise ValueError("the file is too large to be a grant or a grant chain")
-        parent = json.loads(text)
-    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as e:
+            return parse_grant_text(f.read(MAX_GRANT_FILE_BYTES + 1))
+    except (OSError, ValueError) as e:
         print(f"Error reading {path}: {e}", file=sys.stderr)
         return None
-    if not isinstance(parent, (dict, list)):
-        print(
-            f"Error: {path} is not a grant (a JSON object) or a grant chain (a JSON list)",
-            file=sys.stderr,
+
+
+def _command_grant(args: argparse.Namespace, did: str) -> Optional[Under]:
+    """What `vouch sign` and `vouch delegate` sign under: the --parent file, or
+    nothing with --no-parent, or the grant VOUCH_GRANT names. None on error
+    (the error is printed)."""
+    if getattr(args, "parent", None):
+        parent = _read_parent_file(args.parent)
+        return None if parent is None else grant_for(did, parent)
+    if getattr(args, "no_parent", False):
+        return NO_GRANT
+    try:
+        return grant_for(
+            did,
+            own=not (getattr(args, "key", None) or args.did),
+            tell=lambda text: print(f"Note: {text}", file=sys.stderr),
         )
+    except OperatorGrantError as e:
+        print(f"Error: {e}. To sign without a grant, add --no-parent", file=sys.stderr)
         return None
-    return parent
+
+
+def _granted_target(parent: Any) -> Optional[str]:
+    from vouch.autosign import _parent_intent
+
+    target = _parent_intent(parent).get("target")
+    return target if isinstance(target, str) else None
+
+
+def _no_parent_hint(under: Under) -> str:
+    """For a refusal: which grant it was, when the command did not name it."""
+    if under.path is None:
+        return ""
+    return (
+        f"\n   This is under the grant VOUCH_GRANT names ({_plain(under.path)}). To sign "
+        "without it, add --no-parent"
+    )
 
 
 def _grant_text_problem(actions: List[str], resource: str) -> Optional[str]:
@@ -1489,9 +1525,9 @@ def _grant_text_problem(actions: List[str], resource: str) -> Optional[str]:
 def cmd_delegate(args: argparse.Namespace) -> int:
     """Issue a delegation grant to another agent's DID.
 
-    Without --parent it writes the grant (a JSON object). With --parent (a
-    grant file, or a grant chain file) it signs a sub-grant under it and
-    writes the grant chain to hand the delegatee (a JSON list, root first).
+    With no grant to sign under it writes the grant (a JSON object). Under one
+    (--parent, or the file VOUCH_GRANT names) it signs a sub-grant and writes
+    the grant chain to hand the delegatee (a JSON list, root first).
     """
     from vouch.delegation.grants import grant_chain
 
@@ -1522,11 +1558,10 @@ def cmd_delegate(args: argparse.Namespace) -> int:
     if getattr(args, "max_spend", None) is not None:
         intent["policy"] = {"maxSpend": args.max_spend}
 
-    parent = None
-    if args.parent:
-        parent = _read_parent_file(args.parent)
-        if parent is None:
-            return 1
+    under = _command_grant(args, did)
+    if under is None:
+        return 1
+    parent = under.parent
 
     try:
         valid_seconds = None
@@ -1538,7 +1573,7 @@ def cmd_delegate(args: argparse.Namespace) -> int:
                 raise ValueError("--valid-for must be at least one second, for example 1h")
         signer = Signer(private_key=private_key, did=did)
         if parent is not None:
-            _check_parent_grants(signer, parent, args.parent)
+            _check_parent_grants(signer, parent, under.path or args.parent)
         grant = signer.sign(
             intent=intent,
             valid_seconds=valid_seconds or 3600,
@@ -1546,7 +1581,7 @@ def cmd_delegate(args: argparse.Namespace) -> int:
         )
         out = grant if parent is None else grant_chain(parent, grant)
     except (TypeError, ValueError) as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print(f"Error: {e}{_no_parent_hint(under)}", file=sys.stderr)
         return 1
 
     if args.out:
@@ -1564,8 +1599,30 @@ def cmd_delegate(args: argparse.Namespace) -> int:
         longer = ", because the grant it is made from ends then"
     else:
         longer = "" if args.valid_for else ". For longer, add for example --valid-for 30d"
+    if under.path is not None:
+        print(
+            f"   Made from the grant VOUCH_GRANT names ({_plain(under.path)}). For one that "
+            "starts with you, add --no-parent",
+            file=sys.stderr,
+        )
     print(f"   It ends {grant['validUntil'][:16].replace('T', ' ')} UTC{longer}", file=sys.stderr)
     return 0
+
+
+def _add_parent_options(parser: argparse.ArgumentParser, what: str) -> None:
+    """--parent and --no-parent, which say what a command signs under."""
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--parent",
+        metavar="FILE",
+        help=f"{what} (default: the file VOUCH_GRANT names, when it is set)",
+    )
+    group.add_argument(
+        "--no-parent",
+        dest="no_parent",
+        action="store_true",
+        help="Sign without a grant, even when VOUCH_GRANT is set",
+    )
 
 
 def _spend_cap(text: str) -> Union[int, float]:
@@ -4683,13 +4740,10 @@ def main(argv: "list[str] | None" = None) -> int:
     p_sign.add_argument(
         "--header", action="store_true", help="Output with Vouch-Credential header prefix"
     )
-    p_sign.add_argument(
-        "--parent",
-        metavar="FILE",
-        help=(
-            "Sign under a grant: a grant file, or a grant chain file (a JSON list, root first). "
-            "When the intent names a delegatee, the output is the grant chain to hand them"
-        ),
+    _add_parent_options(
+        p_sign,
+        "Sign under a grant: a grant file, or a grant chain file (a JSON list, root first). "
+        "When the intent names a delegatee, the output is the grant chain to hand them",
     )
 
     # delegate command
@@ -4707,13 +4761,10 @@ def main(argv: "list[str] | None" = None) -> int:
         " reports/q3). It is a plain prefix, not a pattern",
     )
     p_delegate.add_argument("--target", help="The target (optional for a grant)")
-    p_delegate.add_argument(
-        "--parent",
-        metavar="FILE",
-        help=(
-            "Pass on part of a grant you hold: your grant file, or your grant chain file. "
-            "The output is then the grant chain to hand the delegatee"
-        ),
+    _add_parent_options(
+        p_delegate,
+        "Pass on part of a grant you hold: your grant file, or your grant chain file. "
+        "The output is then the grant chain to hand the delegatee",
     )
     p_delegate.add_argument(
         "--valid-for",

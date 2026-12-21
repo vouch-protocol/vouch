@@ -124,12 +124,16 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--header": (
             "Use it when you are sending the credential in an HTTP request. It prints the line "
             "with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be "
-            "used when signing a grant under --parent, which outputs a list."
+            "used when signing a grant under another grant, which outputs a list."
         ),
         "--parent FILE": (
             "Use it when your agent acts under a grant someone gave it. Point at that grant file,"
             " or at a grant chain file, and the credential carries it. When the intent names a "
             "delegatee, the output is the grant chain to hand on."
+        ),
+        "--no-parent": (
+            "Use it when VOUCH_GRANT is set and this one signature is not under that grant, such "
+            "as a statement you make for yourself."
         ),
     },
     "delegate": {
@@ -154,6 +158,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when you hold a grant yourself and want to pass part of it on. Give your "
             "grant file or grant chain file. The output is the whole chain to hand the delegatee,"
             " and it can only be narrower than yours."
+        ),
+        "--no-parent": (
+            "Use it when VOUCH_GRANT is set and you want a grant that starts with you, not one "
+            "made from the grant you were given."
         ),
         "--valid-for DURATION": (
             "Use it to choose how long the grant works. The default is one hour: ask for 30m for a "

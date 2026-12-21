@@ -43,6 +43,7 @@ from contextvars import ContextVar
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
 from vouch import _wrapped
+from vouch._operator_grant import OperatorGrantError, Under, signer_grant
 from vouch._template import TemplateError, field_names, fill_template, plain_number
 from vouch.keys import (
     IdentityDamagedError,
@@ -442,7 +443,8 @@ def sign_intent(
     Pass ``parent`` (a delegation grant credential from :func:`delegate`, or
     the grant chain a delegatee was handed) to chain this credential under it;
     the protocol's resource-narrowing rule (§9.3) is enforced - a child can
-    only narrow the granted authority.
+    only narrow the granted authority. Without it, the grant the environment
+    variable ``VOUCH_GRANT`` names is used, when there is one.
 
     With ``post_quantum`` the credential carries the post-quantum proof set
     (:meth:`Signer.sign_hybrid`), for a verifier that pins the agent's
@@ -456,7 +458,8 @@ def sign_intent(
     could be resolved (the call still proceeds - unsigned, loudly logged).
 
     Raises:
-      ValueError: the intent reaches outside ``parent`` (the narrowing rule).
+      ValueError: the intent reaches outside the grant (the narrowing rule), or
+        ``VOUCH_GRANT`` names no usable grant.
 
     Example:
       ```python
@@ -467,6 +470,36 @@ def sign_intent(
       print(credential["credentialSubject"]["intent"]["action"])  # read
       ```
     """
+    if publish:
+        _current_credential.set(None)
+    return _sign_under(
+        signer_grant(signer, parent),
+        action,
+        target=target,
+        resource=resource,
+        amount=amount,
+        signer=signer,
+        extra=extra,
+        publish=publish,
+        valid_seconds=valid_seconds,
+        post_quantum=post_quantum,
+    )
+
+
+def _sign_under(
+    under: Under,
+    action: str,
+    *,
+    target: str,
+    resource: str,
+    amount: Optional[Union[int, float]] = None,
+    signer: Optional[Signer] = None,
+    extra: Optional[Dict[str, Any]] = None,
+    publish: bool = True,
+    valid_seconds: Optional[int] = None,
+    post_quantum: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """:func:`sign_intent`, once it is known what the credential is signed under."""
     if publish:
         _current_credential.set(None)
     resolved = resolve_signer(signer)
@@ -485,12 +518,11 @@ def sign_intent(
         for k, v in extra.items():
             intent.setdefault(k, v)
 
-    if post_quantum:
-        credential = resolved.sign_hybrid(
-            intent, parent_credential=parent, valid_seconds=valid_seconds
-        )
-    else:
-        credential = resolved.sign(intent, parent_credential=parent, valid_seconds=valid_seconds)
+    issue = resolved.sign_hybrid if post_quantum else resolved.sign
+    try:
+        credential = issue(intent, parent_credential=under.parent, valid_seconds=valid_seconds)
+    except ValueError as e:
+        under.refuse(e)
     if publish:
         _current_credential.set(credential)
     return credential
@@ -498,12 +530,13 @@ def sign_intent(
 
 def _parent_intent(parent: Optional[ParentCredential]) -> Dict[str, Any]:
     """The granted intent inside a delegation grant credential (the last
-    grant of a grant chain), or {}."""
+    grant of a grant chain), or {} (also for something that is not shaped like a
+    grant, which signing refuses)."""
     if isinstance(parent, (list, tuple)):
         parent = parent[-1] if parent else None
-    if not isinstance(parent, dict):
-        return {}
-    return parent.get("credentialSubject", {}).get("intent", {}) or {}
+    subject = parent.get("credentialSubject") if isinstance(parent, dict) else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    return intent if isinstance(intent, dict) else {}
 
 
 def delegate(
@@ -518,7 +551,7 @@ def delegate(
     parent: Optional[ParentCredential] = None,
     max_spend: Optional[Union[int, float]] = None,
     policy: Optional[Dict[str, Any]] = None,
-) -> Optional[Dict[str, Any]]:
+) -> Optional[Union[Dict[str, Any], List[Dict[str, Any]]]]:
     """Issue a delegation grant in one call (the principal/supervisor side).
 
     The principal (resolved signer) authorizes ``action`` on ``target`` /
@@ -549,17 +582,23 @@ def delegate(
     sub-grant that names its parent grant by digest; hand the delegatee
     ``vouch.grant_chain(parent, sub_grant)``.
 
+    When the environment variable ``VOUCH_GRANT`` names the grant this agent
+    holds, leave ``parent`` out: the sub-grant is made under that grant, and
+    what comes back is the whole chain (a list), ready to hand to ``to``.
+
     ``max_spend`` caps what each action under the grant may spend: it becomes
     ``policy.maxSpend``, and an action signed under the grant then states its
     ``amount``, which must be at most the cap (pass ``amount=`` to
     :func:`signed` or :func:`sign_tools`). ``policy`` sets the grant's other
     policy keys; a sub-grant may only make them stricter.
 
-    Returns the signed grant credential, or ``None`` if no identity resolved.
+    Returns the signed grant credential (under ``VOUCH_GRANT``, the grant
+    chain), or ``None`` if no identity resolved.
 
     Raises:
-      ValueError: ``max_spend`` is not a finite number of zero or more, or
-        ``policy`` is not a dict.
+      ValueError: ``max_spend`` is not a finite number of zero or more,
+        ``policy`` is not a dict, the grant reaches outside the one it is made
+        under, or ``VOUCH_GRANT`` names no usable grant.
 
     Example:
       ```python
@@ -581,6 +620,7 @@ def delegate(
         grant_policy = dict(grant_policy or {})
         grant_policy["maxSpend"] = check_amount(max_spend, "max_spend")
 
+    under = signer_grant(signer, parent)
     resolved = resolve_signer(signer)
     if resolved is None:
         return None
@@ -590,11 +630,8 @@ def delegate(
         intent["delegatee"] = to
     if grant_policy is not None:
         intent["policy"] = grant_policy
-    return resolved.sign(
-        intent,
-        valid_seconds=valid_seconds,
-        reputation_score=reputation_score,
-        parent_credential=parent,
+    return under.grant(
+        resolved, intent, valid_seconds=valid_seconds, reputation_score=reputation_score
     )
 
 
@@ -871,9 +908,10 @@ def signed(
     parameter. Then the function runs unchanged. An ``async def`` stays a
     coroutine function: it is signed when awaited.
 
-    Without ``parent``, a signing failure is logged and the call runs
-    unsigned. With ``parent`` (a delegation grant), a call that cannot be
-    signed under the grant is not run: :class:`SigningRefusedError` is raised.
+    Without a grant, a signing failure is logged and the call runs unsigned.
+    With one (``parent``, or the file the environment variable ``VOUCH_GRANT``
+    names), a call that cannot be signed under it is not run:
+    :class:`SigningRefusedError` is raised.
 
     Each call is signed once. Signing a signed function again changes the
     settings you give and keeps every other one, the grant and the signer
@@ -973,13 +1011,10 @@ def sign_function(
     own_name = default_action or getattr(func, "__name__", None) or "tool_call"
     resolved_action = settings_action(settings, own_name)
     target, resource = settings.get("target"), settings.get("resource")
-    signer, parent = settings.get("signer"), settings.get("parent")
+    signer = settings.get("signer")
     on_signed, amount = settings.get("on_signed"), settings.get("amount")
     valid_seconds = settings.get("valid_seconds")
-    required = parent is not None or bool(settings.get("required"))
-    granted = _parent_intent(parent)
     skipped = tuple(dict.fromkeys((*settings.get("skip_arguments", ()), *also_skip)))
-    under = " under the grant" if parent is not None else ""
 
     def default_target(arguments: Dict[str, Any]) -> str:
         return _derive_target(arguments) or "agent:tool-call"
@@ -994,7 +1029,7 @@ def sign_function(
             template if isinstance(template, str) else None, amount, func, skipped, resolved_action
         )
 
-    def field(spec: Optional[IntentField], filled: Dict[str, Any]) -> Optional[str]:
+    def field(spec: Optional[IntentField], filled: Dict[str, Any], required: bool) -> Optional[str]:
         try:
             return _intent_field(spec, filled)
         except TemplateError as exc:
@@ -1014,10 +1049,19 @@ def sign_function(
         _current_credential.set(None)
         cred: Optional[Dict[str, Any]] = None
         try:
+            parent, under, _ = signer_grant(signer, settings.get("parent"))
+        except OperatorGrantError as e:
+            raise SigningRefusedError(f"{resolved_action} was not run: {e}") from e
+        required = parent is not None or bool(settings.get("required"))
+        try:
             arguments = call_arguments(func, args, kwargs, skip=skipped)
             filled = with_own_defaults(func, arguments, skipped)
-            eff_target = field(target, filled) or granted.get("target") or default_target(arguments)
-            eff_resource = field(resource, filled) or default_resource(arguments)
+            eff_target = (
+                field(target, filled, required)
+                or _parent_intent(parent).get("target")
+                or default_target(arguments)
+            )
+            eff_resource = field(resource, filled, required) or default_resource(arguments)
             spend = call_amount(amount, filled, parent)
             cred = sign_intent(
                 resolved_action,

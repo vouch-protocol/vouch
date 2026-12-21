@@ -1,0 +1,177 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
+)
+
+// VOUCH_GRANT: the operator names the grant, and every request is signed under
+// it, by the rules of a grant sent in a request.
+
+func grantFile(t *testing.T, value any) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "grant.json")
+	raw, ok := value.(string)
+	if !ok {
+		text, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw = string(text)
+	}
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func signAsOperatorSet(t *testing.T, p grantParties, cfg serverConfig, grant string, body map[string]any) (int, string) {
+	t.Helper()
+	cfg.grant, cfg.grantSet = grant, true
+	raw, _ := json.Marshal(body)
+	rec := do(t, localHandler(t, p.agent, cfg), http.MethodPost, "/sign", string(raw))
+	return rec.Code, rec.Body.String()
+}
+
+func TestSignsUnderTheOperatorsGrant(t *testing.T) {
+	p := newGrantParties(t)
+	g1 := readGrant(t, p.root, midDID, nil)
+	g2 := readGrant(t, p.mid, testDID, []map[string]any{g1})
+	for name, held := range map[string]any{
+		"a grant":       readGrant(t, p.root, testDID, nil),
+		"a grant chain": []any{g1, g2},
+		"with a BOM":    "\ufeff" + string(mustJSON(t, readGrant(t, p.root, testDID, nil))),
+	} {
+		code, body := signAsOperatorSet(t, p, serverConfig{}, grantFile(t, held), map[string]any{"intent": intentFor("read", grantRS+"/1")})
+		if code != http.StatusOK {
+			t.Fatalf("%s: %d %s", name, code, body)
+		}
+		var cred map[string]any
+		if err := json.Unmarshal([]byte(body), &cred); err != nil {
+			t.Fatal(err)
+		}
+		verifiesUnderRoot(t, p, cred)
+	}
+}
+
+func TestRefusesWhatTheOperatorsGrantDoesNotCover(t *testing.T) {
+	p := newGrantParties(t)
+	good := readGrant(t, p.root, testDID, nil)
+	expired, err := p.root.Sign(signer.SignOptions{
+		Intent:       map[string]any{"action": "read", "target": "reports", "resource": grantRS, "delegatee": testDID},
+		ValidSeconds: 60, ValidFrom: time.Now().Add(-time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	capped, err := p.root.Sign(signer.SignOptions{
+		Intent: map[string]any{"action": "read", "target": "reports", "resource": grantRS, "delegatee": testDID,
+			"policy": map[string]any{"maxSpend": 10}},
+		ValidSeconds: 600,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spends := intentFor("read", grantRS+"/1")
+	spends["amount"] = 11
+	inside := intentFor("read", grantRS+"/1")
+	cases := []struct {
+		name, grant, want string
+		intent            map[string]any
+	}{
+		{"another action", grantFile(t, good), "action", intentFor("update", grantRS+"/1")},
+		{"another resource", grantFile(t, good), "resource", intentFor("read", "https://api.example.com/payroll")},
+		{"expired", grantFile(t, expired), "expired", inside},
+		{"over the cap", grantFile(t, capped), "maxSpend", spends},
+		{"no amount under a cap", grantFile(t, capped), "maxSpend", inside},
+		{"for another agent", grantFile(t, readGrant(t, p.root, midDID, nil)), "is for " + midDID, inside},
+		{"empty", "", "set but empty", inside},
+		{"the grant itself", string(mustJSON(t, good)), "takes the path", inside},
+		{"missing", filepath.Join(t.TempDir(), "none.json"), "no such file", inside},
+		{"a folder", t.TempDir(), "not a file", inside},
+		{"not JSON", grantFile(t, "grant"), "not JSON", inside},
+		{"not a grant", grantFile(t, "[]"), "not a grant", inside},
+		{"not a grant either", grantFile(t, `"x"`), "not a grant", inside},
+		{"not text", grantFile(t, "{\"a\": \"\xff\"}"), "UTF-8", inside},
+		{"too large", grantFile(t, `{"a": "`+strings.Repeat("x", maxGrantFileBytes)+`"}`), "too large", inside},
+	}
+	for _, c := range cases {
+		code, body := signAsOperatorSet(t, p, serverConfig{}, c.grant, map[string]any{"intent": c.intent})
+		if code != http.StatusForbidden || !strings.Contains(body, c.want) {
+			t.Errorf("%s: want 403 with %q, got %d %s", c.name, c.want, code, body)
+		}
+	}
+}
+
+// A caller cannot swap the operator's grant for one of its own.
+func TestRefusesAGrantInTheRequestWhileTheOperatorSetOne(t *testing.T) {
+	p := newGrantParties(t)
+	wide, err := p.root.Sign(signer.SignOptions{
+		Intent:       map[string]any{"action": []any{"read", "update"}, "target": "reports", "resource": "https://api.example.com", "delegatee": testDID},
+		ValidSeconds: 600,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := grantFile(t, readGrant(t, p.root, testDID, nil))
+	for _, name := range []string{"parentCredential", "parent_credential"} {
+		for _, sent := range []any{wide, []any{}, "x"} {
+			code, body := signAsOperatorSet(t, p, serverConfig{}, path, map[string]any{"intent": intentFor("update", grantRS+"/1"), name: sent})
+			if code != http.StatusForbidden || !strings.Contains(body, "cannot name another") {
+				t.Errorf("%s %v: want 403, got %d %s", name, sent, code, body)
+			}
+		}
+	}
+}
+
+func TestReadsTheOperatorsGrantForEachRequest(t *testing.T) {
+	p := newGrantParties(t)
+	path := grantFile(t, readGrant(t, p.root, testDID, nil))
+	h := localHandler(t, p.agent, serverConfig{grant: path, grantSet: true})
+	ask := func() int {
+		raw, _ := json.Marshal(map[string]any{"intent": intentFor("read", grantRS+"/1")})
+		return do(t, h, http.MethodPost, "/sign", string(raw)).Code
+	}
+	if code := ask(); code != http.StatusOK {
+		t.Fatalf("got %d", code)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if code := ask(); code != http.StatusForbidden {
+		t.Fatalf("a removed grant must refuse, got %d", code)
+	}
+}
+
+// What the sidecar hands on under the operator's grant is the whole chain,
+// and its delegatee can sign under it as it is.
+func TestHandsOnTheWholeChainUnderTheOperatorsGrant(t *testing.T) {
+	p := newGrantParties(t)
+	helper := signerFor(t, "did:web:helper.example.com")
+	g1 := readGrant(t, p.root, midDID, nil)
+	for name, held := range map[string]any{
+		"a grant":       readGrant(t, p.root, testDID, nil),
+		"a grant chain": []any{g1, readGrant(t, p.mid, testDID, []map[string]any{g1})},
+	} {
+		intent := intentFor("read", grantRS+"/2026")
+		intent["delegatee"] = helper.DID()
+		code, body := signAsOperatorSet(t, p, serverConfig{policy: grantPolicy(t, "true")}, grantFile(t, held), map[string]any{"intent": intent})
+		if code != http.StatusOK {
+			t.Fatalf("%s: %d %s", name, code, body)
+		}
+		var chain []map[string]any
+		if err := json.Unmarshal([]byte(body), &chain); err != nil {
+			t.Fatalf("%s: not a chain: %v %s", name, err, body)
+		}
+		if _, err := helper.Sign(signer.SignOptions{Intent: intentFor("read", grantRS+"/2026/q3"), ParentChain: chain}); err != nil {
+			t.Fatalf("%s: the delegatee cannot use it: %v", name, err)
+		}
+	}
+}

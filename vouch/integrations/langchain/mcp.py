@@ -74,6 +74,7 @@ import logging
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple, Union
 
 from vouch.crypto import jcs
+from vouch._operator_grant import OperatorGrantError, signer_grant
 from vouch._template import field_names, fill_template
 from vouch.autosign import (
     NO_IDENTITY_PROBLEM,
@@ -280,6 +281,10 @@ class SignEachCall:
         # Nothing signed yet for this call: no earlier credential may stand in for it.
         _current_credential.set(None)
         session, connection = self._route(name, server_name, handler)
+        try:
+            parent, under, _ = signer_grant(self._signer, self._parent)
+        except OperatorGrantError as e:
+            raise SigningRefusedError(f"{name} was not sent: {e}") from e
         spec = await self._published_intent(name)
         try:
             intent = {
@@ -287,7 +292,7 @@ class SignEachCall:
                 "target": self._target_for(server_name),
                 "resource": self._resource_for(name, args, spec),
             }
-            spend = call_amount(self._amount_for(spec), self._filled(args, spec), self._parent)
+            spend = call_amount(self._amount_for(spec), self._filled(args, spec), parent)
             if spend is not None:
                 intent["amount"] = spend
         except ValueError as e:  # the template, or the amount, does not fit the call
@@ -301,13 +306,12 @@ class SignEachCall:
             )
         try:
             credential = signer.sign(
-                intent, parent_credential=self._parent, valid_seconds=self._valid_seconds
+                intent, parent_credential=parent, valid_seconds=self._valid_seconds
             )
         except ValueError as e:
             # Outside the grant: nothing widened is signed, and nothing is sent.
-            where = " under the grant" if self._parent is not None else ""
-            hint = await self._published_hint(name) if self._parent is not None else ""
-            return _error_result(f"{name} was not sent: it cannot be signed{where} ({e}){hint}")
+            hint = await self._published_hint(name) if parent is not None else ""
+            return _error_result(f"{name} was not sent: it cannot be signed{under} ({e}){hint}")
         _current_credential.set(credential)
         if self._on_signed is not None:
             self._on_signed(credential)

@@ -25,8 +25,9 @@ from __future__ import annotations
 import json
 import logging
 import os
-from typing import Any, Dict, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
+from vouch._operator_grant import signer_grant
 from vouch.keys import KeyPair, generate_identity, passphrase_from_env
 from vouch.keys.store import KeyStore, open_keystore
 from vouch.signer import ParentCredential, Signer
@@ -280,18 +281,23 @@ class Agent:
     ) -> Dict[str, Any]:
         """Sign an intent as a Vouch Credential. Same return as
         :meth:`Signer.sign`; ``parent_credential`` is a grant or a grant chain
-        (a list of grants, root first).
+        (a list of grants, root first). Left out, it is the grant the
+        environment variable ``VOUCH_GRANT`` names, when there is one.
         """
-        return self._signer.sign(
-            intent,
-            action=action,
-            target=target,
-            resource=resource,
-            amount=amount,
-            valid_seconds=valid_seconds,
-            reputation_score=reputation_score,
-            parent_credential=parent_credential,
-        )
+        under = signer_grant(self._signer, parent_credential)
+        try:
+            return self._signer.sign(
+                intent,
+                action=action,
+                target=target,
+                resource=resource,
+                amount=amount,
+                valid_seconds=valid_seconds,
+                reputation_score=reputation_score,
+                parent_credential=under.parent,
+            )
+        except ValueError as e:
+            under.refuse(e)
 
     def delegate(
         self,
@@ -304,7 +310,7 @@ class Agent:
         valid_seconds: Optional[int] = None,
         reputation_score: Optional[int] = None,
         parent_credential: Optional[ParentCredential] = None,
-    ) -> Dict[str, Any]:
+    ) -> Union[Dict[str, Any], List[Dict[str, Any]]]:
         """Issue a delegation grant from this agent (the principal side).
 
         Hand the returned grant to a delegatee and pass it as
@@ -318,6 +324,10 @@ class Agent:
         grant chain it was handed) as ``parent_credential``. The result is a
         sub-grant that names its parent grant by digest; hand the delegatee
         ``vouch.grant_chain(parent_credential, sub_grant)``.
+
+        When the environment variable ``VOUCH_GRANT`` names the grant this
+        agent holds, leave ``parent_credential`` out: what comes back is then
+        the whole chain (a list), ready to hand to the delegatee.
         """
         intent: Dict[str, Any] = {"action": action, "target": target, "resource": resource}
         if to:
@@ -326,11 +336,8 @@ class Agent:
             from vouch.autosign import check_amount
 
             intent["policy"] = {"maxSpend": check_amount(max_spend, "max_spend")}
-        return self._signer.sign(
-            intent,
-            valid_seconds=valid_seconds,
-            reputation_score=reputation_score,
-            parent_credential=parent_credential,
+        return signer_grant(self._signer, parent_credential).grant(
+            self._signer, intent, valid_seconds=valid_seconds, reputation_score=reputation_score
         )
 
     # -- verification ---------------------------------------------------------

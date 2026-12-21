@@ -28,12 +28,13 @@ import functools
 from typing import Any, Callable, List, Optional, Sequence
 
 from vouch import Signer
+from vouch._operator_grant import NO_GRANT
 from vouch.autosign import (
     OnSigned,
     SigningRefusedError,
+    _sign_under,
     is_async_callable,
     mark_signed,
-    sign_intent,
 )
 from vouch.integrations.langchain import SignEachCall
 from vouch.integrations.langchain import sign_tools as _protect_tools
@@ -94,7 +95,8 @@ def sign_node(
         node_action = action or getattr(func, "__name__", "node")
 
         def sign_step() -> None:
-            credential = sign_intent(
+            credential = _sign_under(
+                NO_GRANT,  # a record that the node ran, which no grant is about
                 node_action,
                 target="langgraph:node",
                 resource="langgraph:node",

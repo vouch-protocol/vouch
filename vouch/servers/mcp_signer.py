@@ -113,6 +113,7 @@ except ImportError:
 
 from pydantic import BeforeValidator
 
+from vouch._operator_grant import GRANT_ENV, NO_GRANT, OperatorGrantError, Under, grant_for
 from vouch.autosign import (
     check_amount,
     NO_IDENTITY_PROBLEM,
@@ -750,11 +751,48 @@ else:
     mcp = _ServerClass("vouch", host=_HOST, port=_PORT)
 
 
+#: Why a request's own ``parent`` is refused while the operator has set one:
+#: the caller must not be able to swap the grant for a wider one.
+PARENT_NOT_TAKEN = (
+    f"the operator of this server set the grant it signs under ({GRANT_ENV}), so a request "
+    "cannot name another. Leave 'parent' out."
+)
+
+
+def _operator_grant(signer: Any) -> Under:
+    """The grant ``VOUCH_GRANT`` names, for a request that names none.
+
+    Raises:
+        OperatorGrantError: it is set and names no usable grant.
+    """
+    return grant_for(signer.get_did(), own=True)
+
+
+def _check_grant_at_startup() -> None:
+    """Tell the operator now what every request would be told: that the grant
+    ``VOUCH_GRANT`` names cannot be used. It is read again for each request."""
+    try:
+        under = grant_for(None)
+    except OperatorGrantError as exc:
+        logger.warning("%s. Until then, sign and delegate refuse every request.", exc)
+    else:
+        if under.path is not None:
+            logger.info("Signing under the grant %s names: %s", GRANT_ENV, under.path)
+
+
+def _which_grant(under: Under) -> str:
+    """For a refusal: that the operator's grant is the one it is about. The
+    caller is the model, so the answer names no path."""
+    return "" if under.path is None else f" (the grant {GRANT_ENV} names)"
+
+
 def _parent_argument(parent: Any) -> "tuple[Any, Optional[str]]":
     """``(the grant or grant chain, None)`` from a ``parent`` argument, else
     ``(None, what is wrong with it)``. Given means given: an empty one is
     refused, never read as "no parent"."""
     problem = "'parent' must be a grant or a list of grants."
+    if GRANT_ENV in os.environ:
+        return None, PARENT_NOT_TAKEN
     if not isinstance(parent, str) or not parent.strip():
         return None, problem
     try:
@@ -796,7 +834,8 @@ def sign(
         parent: The grant this server's identity was handed, as JSON, or the
             grant chain (a list of grants, root first). Give it when the
             service asks for a grant from its owner. The action, target and
-            resource must be inside it.
+            resource must be inside it. Leave it out when the operator of this
+            server set the grant (VOUCH_GRANT): it is then used by itself.
         amount: What this action spends, as a number. A grant with a spending
             cap (maxSpend) needs it on every action: 0 for one that spends
             nothing.
@@ -816,12 +855,16 @@ def sign(
     valid_seconds, problem = _lifetime(valid_seconds, _default_validity())
     if problem is not None:
         return problem
-    grant = None
+    under = NO_GRANT
     if parent is not None:
-        grant, problem = _parent_argument(parent)
+        given, problem = _parent_argument(parent)
         if problem is not None:
             return f"Error issuing Vouch Credential: {problem}"
+        under = under._replace(parent=given)
     try:
+        if parent is None:
+            under = _operator_grant(signer)
+        grant = under.parent
         spends = None if amount is None else check_amount(amount)
     except ValueError as exc:
         return f"Error issuing Vouch Credential: {exc}"
@@ -862,7 +905,7 @@ def sign(
             )
         return json.dumps(credential, separators=(",", ":"))
     except Exception as e:
-        return f"Error issuing Vouch Credential: {e}"
+        return f"Error issuing Vouch Credential: {e}{_which_grant(under)}"
 
 
 @mcp.tool()
@@ -1861,7 +1904,8 @@ def delegate(
             the grant chain it was handed (a list of grants, root first). With
             it, the new grant is a sub-grant that names its parent by digest,
             and ``to`` is required. An empty string is refused; leave it out
-            for a root grant.
+            for a root grant, and when the operator of this server set the
+            grant (VOUCH_GRANT): it is then used by itself.
         max_spend: Optional most that one action under the grant may spend.
             The sub-agent then states what each action spends, as ``amount``.
 
@@ -1876,7 +1920,7 @@ def delegate(
 
     Returns:
         A compact JSON delegation grant to pass to the sub-agent as its
-        parent. With ``parent``, a compact JSON grant chain (a list of
+        parent. Made under a grant, a compact JSON grant chain (a list of
         grants, root first) to hand on instead.
     """
     # The same rule as the signing sidecar: a grant hands on authority, so
@@ -1897,17 +1941,21 @@ def delegate(
     valid_seconds, problem = _lifetime(valid_seconds, _default_validity())
     if problem is not None:
         return problem
+    under = NO_GRANT
     try:
         from vouch import delegate as _delegate
         from vouch import grant_chain as _grant_chain
 
-        parent_value = None
         if parent is not None:
-            parent_value, problem = _parent_argument(parent)
+            given, problem = _parent_argument(parent)
             if problem is not None:
                 return f"Error issuing delegation: {problem}"
-            if not to:
-                return "Error issuing delegation: 'to' is required when 'parent' is given."
+            under = under._replace(parent=given)
+        else:
+            under = _operator_grant(signer)
+        parent_value = under.parent
+        if parent_value is not None and not to:
+            return "Error issuing delegation: 'to' is required for a grant made under another."
         if to and not _is_did(to):
             return "Error issuing delegation: 'to' must be a DID."
 
@@ -1944,7 +1992,7 @@ def delegate(
             return json.dumps(_grant_chain(parent_value, grant), separators=(",", ":"))
         return json.dumps(grant, separators=(",", ":"))
     except Exception as e:
-        return f"Error issuing delegation: {e}"
+        return f"Error issuing delegation: {e}{_which_grant(under)}"
 
 
 @mcp.tool()
@@ -3267,6 +3315,7 @@ def _main(argv: Optional[List[str]] = None) -> None:
     _aat_gate_cache.clear()
     _check_config_at_startup()
     _check_state_at_startup()
+    _check_grant_at_startup()
 
     transport = os.getenv("VOUCH_MCP_TRANSPORT", "stdio").lower().replace("_", "-")
     if transport in ("http", "streamable-http", "sse"):
