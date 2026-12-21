@@ -3,7 +3,8 @@
 // Kernel tests for the enforcer. They load programs into the running kernel,
 // so they need administrator rights. Run them in the throwaway virtual
 // machine (go run ./vmtest -kernel ...) or on a disposable CI runner with
-// sudo. They are built only with the vouch_ebpf_integration tag.
+// sudo. They are built only with the vouch_ebpf_integration tag, and with
+// CGO_ENABLED=0 (see internal/statictest).
 //
 // The adversary is the agent: a process placed in the agent's cgroup that
 // tries to reach files and addresses its grant never gave it.
@@ -33,6 +34,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/vouch-protocol/vouch/ebpf/internal/statictest"
 	"github.com/vouch-protocol/vouch/ebpf/rules"
 )
 
@@ -48,6 +50,7 @@ func TestMain(m *testing.M) {
 	if tty := os.Getenv("VOUCH_EBPF_TTYHOLDER"); tty != "" {
 		os.Exit(ttyHolder(tty, os.Getenv("VOUCH_EBPF_MARK")))
 	}
+	statictest.Require()
 	os.Exit(m.Run())
 }
 

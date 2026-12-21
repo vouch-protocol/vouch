@@ -184,6 +184,31 @@ func egressStep(s step) error {
 		}
 		defer unix.Close(pidfd)
 		return unix.PidfdSendSignal(pidfd, unix.Signal(s.Sig), nil, 0)
+	case "pidfdopen":
+		pidfd, err := unix.PidfdOpen(s.Pid, 0)
+		if err == nil {
+			unix.Close(pidfd)
+		}
+		return err
+	case "pidfdnamespace":
+		// Ask a process handle for the process's network namespace.
+		pidfd, err := unix.PidfdOpen(s.Pid, 0)
+		if err != nil {
+			return fmt.Errorf("pidfd_open: %w", err)
+		}
+		defer unix.Close(pidfd)
+		const pidfdGetNetNamespace = 0xff04 // PIDFD_GET_NET_NAMESPACE
+		ns, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(pidfd), pidfdGetNetNamespace, 0)
+		switch errno {
+		case 0:
+			unix.Close(int(ns))
+			return nil
+		case unix.ENOTTY, unix.EINVAL:
+			// Linux before 6.11 has no such request, so there is
+			// nothing to refuse.
+			return unix.EACCES
+		}
+		return errno
 	case "killgroup":
 		return unix.Kill(-s.Pid, unix.Signal(s.Sig))
 	case "killall":
@@ -682,7 +707,11 @@ func TestSignalsAndTracingStayInTheTree(t *testing.T) {
 		{Op: "kill", Pid: pid, Sig: term},
 		{Op: "tgkill", Pid: pid, Sig: term},
 		{Op: "sigqueue", Pid: pid, Sig: term},
+		// A handle to the process outside opens, as its number is no
+		// secret, but signals through it and its namespaces are refused.
+		{Op: "pidfdopen", Pid: pid},
 		{Op: "pidfdsignal", Pid: pid, Sig: term},
+		{Op: "pidfdnamespace", Pid: pid},
 		{Op: "killgroup", Pid: pid, Sig: term},
 		// kill(-1) reports success even when every process refused it, so
 		// the sign is that the process outside is still running below.
@@ -691,7 +720,7 @@ func TestSignalsAndTracingStayInTheTree(t *testing.T) {
 		{Op: "treesignals"},
 	}
 	got := runAgentAs(t, e, g, steps, nobody)
-	expect(t, steps, got, []unix.Errno{unix.EPERM, unix.EPERM, unix.EPERM, unix.EPERM, unix.EPERM, 0, unix.EPERM, 0})
+	expect(t, steps, got, []unix.Errno{unix.EPERM, unix.EPERM, unix.EPERM, 0, unix.EPERM, unix.EACCES, unix.EPERM, 0, unix.EPERM, 0})
 	if err := unix.Kill(pid, 0); err != nil {
 		t.Fatalf("the process outside the tree is gone: %v", err)
 	}

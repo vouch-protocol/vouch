@@ -9,9 +9,10 @@ name: Kernel enforcement (eBPF)
 #           again without it to check the fallback to connection rules, and
 #           again with preempt=full, where the kernel can preempt the checks.
 #           The btrfs and ext4 tests mount small images made on the runner.
-# - runner: the kernel tests with sudo on the runner itself, whose kernel does
-#           not run BPF security programs, and the Python end-to-end test as
-#           the ordinary runner user with only the helper behind sudo.
+# - runner: the kernel tests with sudo on the runner itself, and the Python
+#           end-to-end test as the ordinary runner user with only the helper
+#           behind sudo. File rules run here too when the runner's kernel
+#           lists "bpf" in /sys/kernel/security/lsm, as the AWS kernels do.
 # - source: the C program still compiles with the runner's clang.
 
 on:
@@ -122,9 +123,8 @@ jobs:
     name: Kernel tests on the runner (sudo)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # The runner's own kernel moves as GitHub updates its images, so this job
-    # reports without blocking; the virtual machine job above is the gate.
-    continue-on-error: true
+    # The runner's own kernel moves as GitHub updates its images, so what a
+    # newer kernel changes shows up here first.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -136,6 +136,11 @@ jobs:
           python-version: "3.12"
       - name: Build the helper and the tests
         working-directory: ebpf
+        env:
+          # As ./vmtest builds them. The tests start their own binary as the
+          # agent, with rules that list that one file, so it must not need
+          # the C library: the enforcer would refuse to open it.
+          CGO_ENABLED: "0"
         run: |
           go build -o "$RUNNER_TEMP/bin/vouch-ebpf" ./cmd/vouch-ebpf
           # The tests start the fenced agent from their own binary, some as
@@ -143,19 +148,32 @@ jobs:
           install -d -m 0755 /tmp/vouch-ebpf-tests
           go test -c -tags vouch_ebpf_integration -o /tmp/vouch-ebpf-tests/enforcer.test ./enforcer
           go test -c -tags vouch_ebpf_integration -o /tmp/vouch-ebpf-tests/serve.test ./cmd/vouch-ebpf
-      - name: Go kernel tests as administrator
+      # Each group of tests is a step of its own that always runs, so a
+      # failure in one does not hide a failure in the next.
+      - name: "Go kernel tests as administrator: rules"
         run: |
           cat /sys/kernel/security/lsm || true
           sudo VOUCH_EBPF_REQUIRE=network /tmp/vouch-ebpf-tests/enforcer.test -test.v -test.count=1
-          sudo VOUCH_EBPF_REQUIRE=network /tmp/vouch-ebpf-tests/serve.test -test.v -test.count=1
+      # The helper takes only a launcher of its own user. Here that is the test
+      # itself and the shell that starts it, both administrators, so sudo starts
+      # the shell and its own traces are removed.
+      - name: "Go kernel tests as administrator: helper"
+        if: ${{ !cancelled() }}
+        run: |
+          sudo bash -c 'unset SUDO_UID SUDO_GID SUDO_USER SUDO_COMMAND
+            VOUCH_EBPF_REQUIRE=network /tmp/vouch-ebpf-tests/serve.test -test.v -test.count=1
+            exit $?'
       # The Python package carries the Rust protocol core as the vouch._core
       # extension, which pip builds from core/python with maturin.
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: ${{ !cancelled() }}
       - name: Install Vouch Protocol for Python
+        if: ${{ !cancelled() }}
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
       - name: vouch run end to end, only the helper as administrator
+        if: ${{ !cancelled() }}
         run: |
           VOUCH_EBPF_HELPER="sudo -n $RUNNER_TEMP/bin/vouch-ebpf" VOUCH_EBPF_E2E=1 \
             python -m pytest tests/test_fence_kernel.py tests/test_kernel_rules.py -v
