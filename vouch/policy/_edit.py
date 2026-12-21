@@ -394,11 +394,11 @@ def replace_text(
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, real)
-    except BaseException:
-        try:
+    except BaseException as e:
+        with contextlib.suppress(OSError):
             os.unlink(temporary)
-        except OSError:
-            pass
+        if isinstance(e, OSError):  # a full disk names no file, or the temporary one
+            raise OSError(e.errno, e.strerror, file) from None
         raise
 
 

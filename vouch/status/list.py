@@ -904,10 +904,11 @@ def _default_fetch(
     url: str,
     validate: Optional[Callable[[Dict[str, Any]], bool]] = None,
     timeout: Optional[float] = None,
+    usable: Optional[Callable[[Dict[str, Any]], bool]] = None,
 ) -> Dict[str, Any]:
     from vouch.net.fetch import default_fetcher
 
-    return default_fetcher().get(url, validate=validate, timeout=timeout)
+    return default_fetcher().get(url, validate=validate, usable=usable, timeout=timeout)
 
 
 def _time_left(deadline: Optional[float]) -> Optional[float]:

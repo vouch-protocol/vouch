@@ -2752,15 +2752,16 @@ def _revoke_command(args: argparse.Namespace, *words: str) -> str:
 
 def _say_who_may_write(args: argparse.Namespace, policy: Optional[str], where: str) -> None:
     """What to do when this user may not write (or look) at ``where``."""
-    from vouch.policy import load_policy
+    from vouch.policy import PolicyError, load_policy
     from vouch.policy._revoked import RevokedList, _is_there, list_file
 
     if os.name != "posix":
         return
     own, wanted = None, None
     if args.new_list and policy is not None:
-        used = None if args.list else RevokedList.of(load_policy(policy, env={}))
-        wanted = list_file(args.list) if args.list else used and used.path
+        with contextlib.suppress(PolicyError):  # one this user may not read
+            used = RevokedList.of(load_policy(policy, env={}))
+            wanted = list_file(args.list) if args.list else used and used.path
     if wanted is not None and policy is not None:
         folder = os.path.dirname(os.path.realpath(wanted))
         own = os.path.join(folder, "vouch") if os.path.isdir(folder) else folder
@@ -2773,8 +2774,9 @@ def _say_who_may_write(args: argparse.Namespace, policy: Optional[str], where: s
             own = own if own == folder else None  # the policy names no other
         elif not os.access(os.path.dirname(os.path.realpath(policy)), os.W_OK):
             own, where = None, policy  # nor may it change the policy
-            if os.stat(policy).st_uid == os.geteuid():
-                where = os.path.dirname(os.path.realpath(policy))
+            with contextlib.suppress(OSError):
+                if os.stat(policy).st_uid == os.geteuid():
+                    where = os.path.dirname(os.path.realpath(policy))
     if own is None:
         with contextlib.suppress(OSError):
             owner = os.stat(where).st_uid
@@ -2833,11 +2835,11 @@ def _set_up_list(args: argparse.Namespace, path: str) -> int:
                 mounts += f" -e {shlex.quote(named)}"
             print(f"   A server in a container {also}: {mounts}")
         if os.path.isfile(done.was) and not os.path.samefile(done.was, done.path):
-            words = ["vouch", "revoke", "--list", os.path.abspath(done.path)]
-            if os.environ.get("VOUCH_POLICY"):  # which would come before the one in that folder
-                words += ["--policy", os.path.basename(path)]
-            there = shlex.join(words)
-            print(f"   If another server uses {done.was} too, run this in its folder: {there}")
+            there = shlex.join(["vouch", "revoke", "--list", os.path.abspath(done.path)])
+            print(
+                f"   If another server uses {done.was} too, run this with the name of its policy: "
+                f"{there} --policy ITS-POLICY.json"
+            )
     print("   Start the server again, once: it reads its policy when it starts.")
     _say_the_rest(args, done)
     return 0

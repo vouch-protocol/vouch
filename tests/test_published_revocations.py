@@ -11,7 +11,8 @@ import re
 import shlex
 import stat
 import threading
-from datetime import timedelta
+import types
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ import pytest
 from vouch import Call, Guard, KeyPair, Policy, Signer, generate_identity
 from vouch import cli
 from vouch.keys import KeyManager
+from vouch.net.fetch import default_fetcher
 from vouch.replay import MemoryNonceTracker
 from vouch.status import _issued
 from vouch.status.list import StatusList
@@ -446,6 +448,54 @@ def test_refresh_keeps_what_is_revoked(run, owner, agent):
     assert code == 0 and said.count("Signed again, good for 30 days") == 2
     assert ask(agent, grant, owner) == "grant revoked" and ask(agent, kept, owner) == "allowed"
     assert run("revoke", "--refresh", "grant.json")[0] == 1
+
+
+def test_a_new_list_on_the_website_counts_at_the_next_call(run, owner, agent, monkeypatch):
+    """A list that was kept is only used again while it is good enough for the
+    call: young enough for its tier, and with a signature that holds."""
+    issuer, asked = Signer.from_keypair(owner), []
+    grant, _ = give(run, agent)
+    slot = int(grant["credentialStatus"]["statusListIndex"])
+    now = datetime.now(timezone.utc)
+
+    def publish(minutes, signer=issuer, stops=()):
+        document = StatusList(status_list_id=URL)
+        for slot in stops:
+            document.revoke(slot)
+        signed = signer.sign_status_list(document, valid_from=now - timedelta(minutes=minutes))
+        monkeypatch.setattr(web, "body", json.dumps(signed).encode())
+
+    web = types.SimpleNamespace(body=b"")
+    fetcher = default_fetcher()
+    fetcher.invalidate()
+    monkeypatch.setattr(fetcher, "transport", lambda url, *_: asked.append(url) or web.body)
+    rule = {"action": "read", "resource": "reports/**"}
+
+    def server(tier):
+        rules = [{"did": "*", "allow": [{**rule, "tier": tier}]}]
+        trust = {"roots": [owner.did]}
+        policy = {"version": 1, "target": "files", "trust": trust, "rules": rules}
+        return Guard(Policy.from_dict(policy), replay_store=MemoryNonceTracker())
+
+    def answer(guard):
+        decision = guard.check(agent.sign(INTENT, parent_credential=grant), CALL)
+        return "allowed" if decision.allowed else decision.reason
+
+    routine, critical = server("routine"), server("critical")
+    try:
+        publish(minutes=90)
+        assert (answer(routine), answer(critical)) == ("allowed", "grant status unavailable")
+        assert answer(routine) == "allowed" and len(asked) == 2  # the first one, kept
+        publish(minutes=1)
+        assert answer(critical) == answer(critical) == "allowed" and len(asked) == 3
+        # One signed by somebody else is not kept, so the right one counts at once.
+        fetcher.invalidate()
+        publish(minutes=1, signer=Signer.from_keypair(generate_identity()))
+        assert answer(routine) == "grant status unavailable"
+        publish(minutes=1, stops=[slot])
+        assert answer(routine) == answer(critical) == "grant revoked" and len(asked) == 5
+    finally:
+        fetcher.invalidate()
 
 
 # -- the address and the files -------------------------------------------------------

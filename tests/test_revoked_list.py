@@ -9,6 +9,7 @@ reads a policy applies its list.
 
 import argparse
 import copy
+import errno
 import importlib.util
 import json
 import os
@@ -363,8 +364,9 @@ def test_servers_come_to_share_a_list_with_one_command(world, run, tmp_path, cap
     assert run("revoke", world.helper, *second)[0] == 0
     code, said, note = run("revoke", "--list", str(shared), "--new-list")
     assert (code, note) == (0, "") and f"Made the list: {shared / LIST}" in said
-    command = f"run this in its folder: vouch revoke --list {shared / LIST}\n"
-    assert f"If another server uses {world.folder / LIST} too, {command}" in said
+    command = f"vouch revoke --list {shared / LIST} --policy ITS-POLICY.json"
+    told = f"If another server uses {world.folder / LIST} too, run this with the name of its policy"
+    assert f"{told}: {command}\n" in said
     assert f"took over one agent or grant from {world.folder / LIST}" in said
     assert "Start the server again" in said
     assert verdict(world.guard().check(world.by_agent(), world.call)) == AGENT
@@ -626,16 +628,57 @@ def test_a_policy_that_the_shell_names_comes_first_and_is_named(world, run, tmp_
     assert run("revoke", world.helper)[0] == 0
     monkeypatch.setenv("VOUCH_POLICY", str(world.policy))
     code, said, note = run("revoke", "--list", str(tmp_path / LIST), "--new-list")
-    command = f"vouch revoke --list {tmp_path / LIST} --policy vouch-policy.json"
-    assert code == 0 and note == "" and f"run this in its folder: {command}\n" in said
+    command = f"vouch revoke --list {tmp_path / LIST} --policy"
+    assert code == 0 and note == "" and f"{command} ITS-POLICY.json\n" in said
     monkeypatch.chdir(other)
     code, said, note = run("revoke", "--list", str(tmp_path / LIST))
     assert f"this is for the server of {world.policy}, which VOUCH_POLICY names" in note
     assert "add --policy vouch-policy.json" in note and f"{world.policy} reads it already" in said
     assert "revokedList" not in (other / "vouch-policy.json").read_text()
-    code, said, note = run(*shlex.split(command)[1:])
+    code, said, note = run(*shlex.split(command)[1:], "vouch-policy.json")
     assert code == 0 and note == ""
     assert load_policy("vouch-policy.json", env={}).checks.revoked_list == str(tmp_path / LIST)
+
+
+@posix
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="root may read anything")
+def test_a_policy_in_a_folder_that_this_user_may_not_open(world, run, tmp_path, monkeypatch):
+    world.folder.chmod(0)
+    try:
+        for named in ({}, {"VOUCH_POLICY": str(world.policy)}):
+            for name, value in named.items():
+                monkeypatch.setenv(name, value)
+            policy = () if named else ("--policy", str(world.policy))
+            for words in ((), (world.agent,), ("--list", str(tmp_path / "shared") + "/")):
+                code, _, note = run("revoke", *words, "--new-list", *policy)
+                assert code == 1 and "Permission denied" in note
+                assert "Run this command as the user it belongs to" in note and "sudo" not in note
+    finally:
+        world.folder.chmod(0o700)
+
+
+def test_a_server_goes_on_when_the_folder_it_was_started_in_is_removed(
+    world, tmp_path, monkeypatch
+):
+    """The policy's folder is the one that counts."""
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    policy = load_policy(str(world.policy))
+    gone.rmdir()
+    listed = _revoked.RevokedList.of(policy)
+    assert listed is not None and listed.path == str(world.folder / LIST)
+    assert verdict(world.guard(policy).check(world.by_agent(), world.call))[0]
+
+
+def test_a_full_disk_is_named_by_the_file_that_did_not_fit(world, run, monkeypatch):
+    def full(_fd):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(os, "fsync", full)
+    code, _, note = run("revoke", world.agent)
+    assert code == 1 and f"cannot change {world.folder / LIST}: No space left" in note
+    assert sorted(entry.name for entry in world.folder.iterdir()) == ["vouch-policy.json"]
 
 
 def test_a_link_that_leads_to_another_link(world, run, tmp_path):

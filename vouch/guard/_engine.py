@@ -980,7 +980,14 @@ class Guard:
         if base is None and not p.network.did_resolution:
             return None  # offline: the verifier refuses a status it cannot read
 
-        def fetch(url: str) -> Dict[str, Any]:
+        def young(document: Any) -> bool:
+            try:
+                _check_age(document, clock(), max_age)
+            except ValueError:
+                return False
+            return True
+
+        def fetch(url: str, **options: Any) -> Dict[str, Any]:
             if hosts:
                 from urllib.parse import urlsplit
 
@@ -998,10 +1005,11 @@ class Guard:
             else:
                 from vouch.status.list import _default_fetch
 
-                document = _default_fetch(url)
+                document = _default_fetch(url, usable=young, **options)
             _check_age(document, clock(), max_age)
             return document
 
+        fetch.shares_cache = base is None  # type: ignore[attr-defined]
         return fetch
 
     def _mark(self, credential: Dict[str, Any], moment: datetime) -> Optional[Decision]:

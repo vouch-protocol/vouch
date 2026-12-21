@@ -106,6 +106,7 @@ class StatusListFetcher:
         *,
         force_refresh: bool = False,
         validate: Optional[Callable[[Dict[str, Any]], bool]] = None,
+        usable: Optional[Callable[[Dict[str, Any]], bool]] = None,
         timeout: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
@@ -120,6 +121,9 @@ class StatusListFetcher:
             cached. When it returns False (or raises), the list is returned
             but not cached, so only lists that passed the caller's checks
             (signature, issuer, window) are ever served from the cache.
+          usable: Optional check run on a cached list. When it returns False
+            (the list is too old for this caller, say), the list is fetched
+            again.
           timeout: Optional seconds this fetch may take at most (a verifier's
             remaining fetch budget); the smaller of it and ``timeout_seconds``
             applies. Zero or less refuses without fetching.
@@ -141,9 +145,13 @@ class StatusListFetcher:
             with self._lock:
                 entry = self._cache.get(url)
                 if entry is not None:
-                    if time.monotonic() < entry.expires_at:
-                        return copy.deepcopy(entry.credential)
-                    del self._cache[url]
+                    if time.monotonic() >= entry.expires_at:
+                        del self._cache[url]
+                        entry = None
+            if entry is not None:
+                credential = copy.deepcopy(entry.credential)
+                if usable is None or usable(credential):
+                    return credential
 
         # The lock is not held during the fetch.
         credential = _parse_body(self._fetch(url, timeout))

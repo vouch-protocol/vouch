@@ -58,7 +58,8 @@ class RevokedList:
     def __init__(self, policy_file: Optional[str], named: Optional[str] = None) -> None:
         self._policy_file = None if policy_file is None else os.path.abspath(policy_file)
         self._named = named
-        self._folder = os.getcwd()
+        # Only asked for when it is needed: it may be gone.
+        self._folder = os.getcwd() if policy_file is None else ""
 
     @classmethod
     def of(cls, policy: Policy) -> Optional["RevokedList"]:
@@ -514,8 +515,10 @@ def _named_by_hand(file: str, document: Dict[str, Any], text: str, name: str) ->
         by_hand = f'Write revokedList: "{name}" under "checks" yourself'
         proposals = propose(text, "revokedList", name)
         replace_text(file, _new_text(file, text, document, proposals, yaml, by_hand))
-    except (PolicyError, OSError) as e:
+    except PolicyError as e:
         return str(e)
+    except OSError as e:
+        return f"cannot change {file}: {e.strerror or e}"
     return None
 
 

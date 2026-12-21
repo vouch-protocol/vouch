@@ -1190,12 +1190,15 @@ def _own_key_resolver():
     return resolve
 
 
-def _status_fetch(url: str) -> Any:
+def _status_fetch(url: str, **options: Any) -> Any:
     """Fetch a status list through the guarded fetcher (the status list
     module's, looked up on each call)."""
     from vouch.status import list as status_list_module
 
-    return status_list_module._default_fetch(url)
+    return status_list_module._default_fetch(url, **options)
+
+
+_status_fetch.shares_cache = True  # type: ignore[attr-defined]
 
 
 def _verify_policy():
