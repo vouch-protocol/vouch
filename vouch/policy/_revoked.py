@@ -274,6 +274,8 @@ class Revocation:
       was: the list the policy meant before.
       moved: the policy was changed to say where the list is.
       stops: how many entries the list held that this server let in before.
+      first: there was no list, and the policy does not name one, so nobody
+        can tell whether there has been one.
     """
 
     path: str
@@ -285,6 +287,7 @@ class Revocation:
     was: str = ""
     moved: bool = False
     stops: int = 0
+    first: bool = False
 
 
 def change(
@@ -310,6 +313,7 @@ def change(
         other = held.beside()
         also = None
         with _also_locked(held.path, policy_file, new):
+            first = named is None and not _is_there(held.path)
             fresh = new and not os.path.exists(held.path)
             before = [] if fresh and not _leads_nowhere(held.path) else held.entries()
             theirs: List[Dict[str, str]] = []
@@ -345,6 +349,7 @@ def change(
             missed=(0, "") if other is None else (len(_not_among(after, theirs)), other.path),
             also=also,
             was=held.path,
+            first=first,
         )
 
 
@@ -365,9 +370,9 @@ def use_list(policy_file: str, to: str, *, new: bool = False) -> Revocation:
     """Have the policy in ``policy_file`` use the list at ``to`` (a file, or
     the folder for it), for example one that several servers share. What this
     server's list holds comes over. A list that is not there is made with
-    ``new``, or when it goes into the policy's own folder. Any other may be
-    one that went missing, and servers that share it refuse calls until it is
-    back: an empty one would let in everybody it stopped.
+    ``new`` only. It may be one that went missing, and servers that share it
+    refuse calls until it is back: an empty one would let in everybody it
+    stopped.
 
     Raises:
       RevokedListGone: that list is not there, or the one this server uses is
@@ -386,14 +391,13 @@ def use_list(policy_file: str, to: str, *, new: bool = False) -> Revocation:
         _refuse_mounted_alone(held)
         same = os.path.realpath(held.path) == os.path.realpath(to)
         # An empty one in place of one that is gone lets everybody in.
-        ours = [] if new and same and not os.path.lexists(to) else held.entries()
+        ours = [] if new and same and not _is_there(to) else held.entries()
         sources = [(ours, held.path)]
         beside = wanted.beside()
         if beside is not None and not same and beside.path != held.path:
             sources.append((_not_among(ours, beside.entries()), beside.path))
-        new = new or _within(os.path.dirname(to), _folder_of(policy_file))
         with _also_locked(to, policy_file, new):
-            fresh = not os.path.lexists(to)
+            fresh = not _is_there(to)
             if fresh and not new:
                 raise RevokedListGone(to)
             before = [] if fresh else wanted.entries()
@@ -428,6 +432,16 @@ def _as_the_policy_says(policy_file: str, path: str) -> str:
         above, _, _ = above.rpartition(os.sep)
     real = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
     return os.path.relpath(real, folder) if _within(os.path.dirname(real), folder) else path
+
+
+def _is_there(path: str) -> bool:
+    """:func:`os.path.lexists`, but a folder that this user may not look into
+    is an error. What is in there is not known, so it is not called gone."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
 
 
 def _folder_of(policy_file: str) -> str:
@@ -498,7 +512,7 @@ def _also_locked(path: str, policy_file: str, make: bool = False) -> Iterator[No
     if folder == _folder_of(policy_file):
         yield
         return
-    if not os.path.isdir(folder):
+    if not _is_there(folder):
         if not make:
             raise RevokedListGone(path)
         os.makedirs(folder, exist_ok=True)

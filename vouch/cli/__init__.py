@@ -2702,7 +2702,7 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         where = e.filename or path
         print(f"Error: cannot change {where}: {e.strerror or e}", file=sys.stderr)
         if e.errno in (errno.EACCES, errno.EPERM) and where is not None:
-            _say_who_may_write(args, where)
+            _say_who_may_write(args, path, where)
         return 1
     if done is not None:
         print(f"{'Revoked' if done.changed else 'Already revoked'}: {name}")
@@ -2718,7 +2718,12 @@ def cmd_revoke(args: argparse.Namespace) -> int:
                 new += f". To stop the agent: {_revoke_command(args, entry['delegatee'])}"
             print(f"   {new}")
         print(f"   To take it back: {_undo_command(args, entry)}")
-        _say_what_came_over(done)
+        if done.first:
+            print(
+                "   This made a new list. If there was one before, put it back: it says who else "
+                "is stopped."
+            )
+        _say_what_came_over(args, done)
         _say_the_rest(args, done)
         if stranger is not None:
             print(
@@ -2737,30 +2742,37 @@ def _revoke_command(args: argparse.Namespace, *words: str) -> str:
     return " ".join(shlex.quote(w) for w in ("vouch", "revoke", *words, *policy))
 
 
-def _say_who_may_write(args: argparse.Namespace, where: str) -> None:
-    """What to do when this user may not write at ``where``: a folder, or one
-    that is not there and could not be made."""
-    from vouch.policy._revoked import list_file
+def _say_who_may_write(args: argparse.Namespace, policy: Optional[str], where: str) -> None:
+    """What to do when this user may not write (or look) at ``where``."""
+    from vouch.policy._revoked import _is_there, list_file
 
-    wanted = list_file(args.list) if args.list else None
-    folder = None if wanted is None else os.path.dirname(os.path.realpath(wanted))
-    if wanted is None or folder is None or os.path.lexists(wanted):
-        with contextlib.suppress(OSError, AttributeError):  # Windows has no user numbers
-            if os.stat(where).st_uid != os.geteuid():
-                print(
-                    "   It belongs to another user. Run this command as that user", file=sys.stderr
-                )
+    if os.name != "posix":
         return
-    if os.path.isdir(folder) and os.path.realpath(where) != folder:
-        return  # it is the policy that this user may not change
-    own = os.path.join(folder, "vouch") if os.path.isdir(folder) else folder
+    wanted = list_file(args.list) if args.list else None
+    own = None
+    if wanted is not None and args.new_list and policy is not None:
+        folder = os.path.dirname(os.path.realpath(wanted))
+        own = os.path.join(folder, "vouch") if os.path.isdir(folder) else folder
+        try:
+            taken = _is_there(wanted) or _is_there(own)
+        except OSError:
+            taken = True  # somewhere this user may not look
+        own = None if taken else own  # what is there is somebody's
+        if not os.access(os.path.dirname(os.path.realpath(policy)), os.W_OK):
+            own, where = None, policy  # nor may it change the policy
+    if own is None:
+        with contextlib.suppress(OSError):
+            if os.stat(where).st_uid == os.geteuid():
+                return
+        print("   Run this command as the user it belongs to", file=sys.stderr)
+        return
     print(
         "   This user may not write there. Give the list a folder of its own: "
         f'sudo install -d -o "$(id -u)" {shlex.quote(own)}',
         file=sys.stderr,
     )
     again = _revoke_command(
-        args, "--list", os.path.join(own, os.path.basename(wanted)), "--new-list"
+        args, "--list", os.path.join(own, os.path.basename(str(wanted))), "--new-list"
     )
     print(f"   Then: {again}", file=sys.stderr)
 
@@ -2776,7 +2788,7 @@ def _set_up_list(args: argparse.Namespace, path: str) -> int:
     to = args.list or None
     done = change(path, None, new=True) if to is None else use_list(path, to, new=args.new_list)
     print(f"{'Made the list' if done.changed else 'The list is there already'}: {done.path}")
-    _say_what_came_over(done)
+    _say_what_came_over(args, done)
     if done.by_hand is not None and to is not None:
         print(f"Error: {done.by_hand}. Until then this server reads {done.was}", file=sys.stderr)
         return 1
@@ -2788,14 +2800,17 @@ def _set_up_list(args: argparse.Namespace, path: str) -> int:
         print("   in there. A release without it lets in everybody on this list.")
         folder = os.path.dirname(done.path)
         if not _inside(folder, os.path.dirname(os.path.realpath(path))):
-            # A folder that a link next to the policy leads to is needed where
-            # the link leads.
-            named = load_policy(path, env={}).checks.revoked_list or ""
-            folder = folder if os.path.isabs(named) else os.path.realpath(folder)
-            mount = shlex.quote(f"{folder}:{folder}:ro")
-            print(f"   A server in a container also needs that folder: -v {mount}")
-        if os.path.isfile(done.was):
-            print(f"   If another server uses {done.was} too, run the same command there.")
+            needed = [folder]
+            if not os.path.isabs(load_policy(path, env={}).checks.revoked_list or ""):
+                # A link next to the policy leads there, perhaps by way of the
+                # folders above both.
+                needed = [os.path.realpath(folder), os.path.dirname(os.path.realpath(path))]
+            mounts = " ".join(f"-v {shlex.quote(f'{one}:{one}:ro')}" for one in needed)
+            also = "that folder" if len(needed) == 1 else "both folders, each at its own path"
+            print(f"   A server in a container also needs {also}: {mounts}")
+        if os.path.isfile(done.was) and not os.path.samefile(done.was, done.path):
+            there = shlex.join(["vouch", "revoke", "--list", os.path.abspath(done.path)])
+            print(f"   If another server uses {done.was} too, run this in its folder: {there}")
     print("   Start the server again, once: it reads its policy when it starts.")
     _say_the_rest(args, done)
     return 0
@@ -2805,10 +2820,11 @@ def _inside(folder: str, outer: str) -> bool:
     return os.path.join(os.path.realpath(folder), "").startswith(os.path.join(outer, ""))
 
 
-def _say_what_came_over(done: Any) -> None:
+def _say_what_came_over(args: argparse.Namespace, done: Any) -> None:
     count = "one agent or grant" if done.stops == 1 else f"{done.stops} agents or grants"
-    if done.stops:
-        print(f"   It stops {count} that this server let in until now. To see them: vouch revoke")
+    if done.stops and done.by_hand is None:
+        see = _revoke_command(args)
+        print(f"   It stops {count} that this server let in until now. To see them: {see}")
     for count, other in done.taken:
         what = "one agent or grant" if count == 1 else f"{count} agents or grants"
         print(f"   It took over {what} from {other}.")
@@ -3089,6 +3105,7 @@ def _what_to_revoke(
             command = _revoke_command(args, delegatee)
             print(f"   To stop the agent it names: {command}", file=sys.stderr)
             return None, [], None
+    if not args.undo:
         stranger = _from_a_stranger(held[0] if isinstance(held, list) else grant, policy)
     facts = {"issuer": issuer, "delegatee": delegatee, "until": grant.get("validUntil")}
     entry = {
@@ -3099,16 +3116,17 @@ def _what_to_revoke(
     return entry, slots, stranger
 
 
-def _from_a_stranger(first: Dict[str, Any], policy: Any) -> Optional[str]:
+def _from_a_stranger(first: Any, policy: Any) -> Optional[str]:
     """The giver of ``first`` when the policy says whose grants count, and
     theirs do not. Where any caller may call, a grant still counts only from a
     root. A grant that was passed on names the one it came from by its content
     alone, so nothing is said about it."""
     from vouch.policy._revoked import _same
 
-    if policy is None:
+    subject = first.get("credentialSubject") if isinstance(first, dict) else None
+    if policy is None or not isinstance(subject, dict):
         return None
-    subject, giver = first.get("credentialSubject") or {}, _issuer_name(first)
+    giver = _issuer_name(first)
     trusted = policy.trust.chain_roots()
     if giver is None or "parentGrantDigest" in subject or subject.get("delegationChain"):
         return None

@@ -164,6 +164,17 @@ def test_with_a_server_policy_at_hand_both_are_done(run, owner, agent, home):
     assert ask(agent, grant, owner) == "grant revoked"
 
 
+def test_a_server_that_takes_no_grant_from_the_owner_says_so(run, owner, agent):
+    """The agent may get in there in another way, and goes on doing so."""
+    give(run, agent)
+    policy = {"version": 1, "trust": {"roots": [Signer.from_keypair(generate_identity()).did]}}
+    Path("vouch-policy.json").write_text(json.dumps({**policy, "rules": []}))
+    os.chmod("vouch-policy.json", 0o600)
+    code, said, note = run("revoke", "grant.json")
+    assert code == 0 and f"takes no grant from {owner.did}" in note
+    assert f"To stop the agent: vouch revoke {agent.did}" in note
+
+
 def test_undo_alone_says_it_took_nothing_back(run, owner, agent):
     grant, _ = give(run, agent)
     assert run("revoke", "grant.json")[0] == 0
