@@ -973,7 +973,8 @@ export interface SpiffeBindingsOptions {
   trustDomains?: Iterable<string>;
   /**
    * `did -> public key`, to check the bindings of agents that are not a did:key with keys of your own choice
-   * instead. While it gives no key, that agent's bindings do not count; it is asked again at the agent's next call.
+   * instead. A key it gives counts for five minutes, and then it is asked again. While it gives no key, that
+   * agent's bindings do not count; it is asked again at the agent's next call.
    */
   keyResolver?: KeyResolver;
   /** Also accept a binding that comes with the call, verified at that moment. Off by default. */
@@ -983,8 +984,9 @@ export interface SpiffeBindingsOptions {
 }
 
 /**
- * A binding a guard keeps. One whose signature is not `checked` waits for its agent's key, which the guard has
- * when that agent calls. `told`: the log has said that it does not count.
+ * A binding a guard keeps. `checked`: its agent is a did:key and signed it, which stays so. `asked`: when the
+ * `keyResolver` last gave a key that signed it (ms). One with neither is checked at the agent's call. `told`: the
+ * reasons the log has given for it not counting.
  */
 interface Kept {
   binding: unknown;
@@ -992,7 +994,29 @@ interface Kept {
   validUntil: string;
   spiffeId: string;
   checked: boolean;
-  told?: boolean;
+  asked?: number;
+  told: Set<string | undefined>;
+}
+
+/** How long a key that a `keyResolver` gave counts before it is asked again (ms). */
+const KEY_COUNTS_FOR = 5 * 60 * 1000;
+
+/** `resolver` for the length of one call: each key is looked up once, however many bindings the agent has. */
+function askedOnce(resolver: KeyResolver): KeyResolver {
+  const answers = new Map<string, { key?: ReturnType<KeyResolver>; error?: unknown }>();
+  return (did) => {
+    let answer = answers.get(did);
+    if (answer === undefined) {
+      try {
+        answer = { key: resolver(did) };
+      } catch (error) {
+        answer = { error };
+      }
+      answers.set(did, answer);
+    }
+    if ('error' in answer) throw answer.error;
+    return answer.key as ReturnType<KeyResolver>;
+  };
 }
 
 const MAX_BINDINGS_BYTES = 8 * 1024 * 1024;
@@ -1110,9 +1134,8 @@ export class SpiffeBindings {
     });
     // A did:key holds its key. Any other key may be found later: a lookup that
     // fails now is made again when the agent calls.
-    const waits =
-      check.reason === REASON_BINDING_KEY_UNRESOLVED &&
-      (this.resolver !== undefined || !check.did?.startsWith('did:key:'));
+    const holdsKey = check.did?.startsWith('did:key:') === true;
+    const waits = check.reason === REASON_BINDING_KEY_UNRESOLVED && (this.resolver !== undefined || !holdsKey);
     if (!check.valid && !waits) throw new SpiffeError(check.reason ?? REASON_BINDING_MALFORMED);
     const { validFrom, validUntil } = binding as { validFrom: string; validUntil: string };
     if (waits) {
@@ -1121,7 +1144,15 @@ export class SpiffeBindings {
       checkDomain(check.spiffeId as string, this.trust);
     }
     const list = kept.get(check.did as string) ?? [];
-    list.push({ binding, validFrom, validUntil, spiffeId: check.spiffeId as string, checked: check.valid });
+    list.push({
+      binding,
+      validFrom,
+      validUntil,
+      spiffeId: check.spiffeId as string,
+      checked: check.valid && holdsKey,
+      asked: check.valid && !holdsKey ? Date.now() : undefined,
+      told: new Set(),
+    });
     kept.set(check.did as string, list);
     return check;
   }
@@ -1143,22 +1174,33 @@ export class SpiffeBindings {
     return { held, wrong };
   }
 
-  /** Whether `kept` is signed by `did`, whose call was checked with `key`. The log says once when it is not. */
-  private signed(kept: Kept, did: string, key: crypto.KeyObject | undefined): boolean {
+  /**
+   * Whether `kept` is signed by `did`, whose call was checked with `key`. The log says why not, once for each
+   * reason.
+   */
+  private signed(
+    kept: Kept,
+    did: string,
+    key: crypto.KeyObject | undefined,
+    resolver: KeyResolver | undefined,
+    moment: number,
+  ): boolean {
     if (kept.checked) return true;
+    if (kept.asked !== undefined && Math.abs(moment - kept.asked) <= KEY_COUNTS_FOR) return true;
     const check = verifyBinding(kept.binding, {
       publicKey: key,
-      keyResolver: this.resolver,
+      keyResolver: resolver,
       trustDomains: this.trust ?? undefined,
       maxLifetimeSeconds: this.max,
       checkWindow: false,
     });
+    // The agent's own key may change from call to call. The answer of your
+    // keyResolver is kept for a while.
+    kept.asked = check.valid && resolver !== undefined ? moment : undefined;
     if (check.valid) {
-      // The agent's own key may change from call to call; the answer of your
-      // keyResolver is kept, as it is for a binding read with it.
-      kept.checked = this.resolver !== undefined;
-    } else if (!kept.told) {
-      kept.told = true;
+      kept.told.clear();
+    } else if (!kept.told.has(check.reason)) {
+      kept.told.add(check.reason);
       const by = SHOWABLE_DID.test(did) ? `, by ${did}` : '';
       const next = check.reason === REASON_BINDING_SIGNATURE ? '. If the agent has a new key, run vouch bind again' : '';
       // eslint-disable-next-line no-console
@@ -1223,17 +1265,23 @@ export class SpiffeBindings {
     if (this.trust !== null && !this.trust.has(parseSpiffeId(peer).trustDomain)) return DETAIL_TRUST_DOMAIN;
     const moment = options.now ?? new Date();
     const key = this.resolver ? undefined : keyOf(options.issuerKey);
+    const resolver = this.resolver && askedOnce(this.resolver);
     const kept = this.kept(did);
-    const bound = kept
-      .filter((k) => windowState(moment, k.validFrom, k.validUntil, this.skew) === 'ok' && this.signed(k, did, key))
-      .map((k) => k.spiffeId);
+    const current = kept.filter((k) => windowState(moment, k.validFrom, k.validUntil, this.skew) === 'ok');
+    const bound: string[] = [];
+    // The bindings that name this workspace come first: one of them is enough.
+    for (const k of [...current.filter((c) => c.spiffeId === peer), ...current.filter((c) => c.spiffeId !== peer)]) {
+      if (!this.signed(k, did, key, resolver, moment.getTime())) continue;
+      if (k.spiffeId === peer) return undefined;
+      bound.push(k.spiffeId);
+    }
     let stale = kept.length > 0 && bound.length === 0;
     const presented = options.presented;
     if (presented !== undefined && presented !== null && this.acceptPresented) {
       if (!options.postQuantum) {
         const check = verifyBinding(presented, {
           publicKey: key,
-          keyResolver: this.resolver,
+          keyResolver: resolver,
           trustDomains: this.trust ?? undefined,
           now: moment,
           clockSkewSeconds: this.skew,

@@ -354,13 +354,11 @@ def _build_guard(guard: Optional[Guard], policy: Optional[Policy]) -> Guard:
 _LOCAL_NAMES = ("localhost", "127.0.0.1", "[::1]")
 
 
-def _answers_to(names: Sequence[str], had: Any = None) -> Any:
-    """The SDK's setting for the names a server is called by: each on its
-    default port and on any other, or on the one port it gives. This machine's
-    own names stay, and so does what ``had`` (such a setting) allows. None on
-    an SDK release that does not look at names."""
+def _names(given: Sequence[str]) -> List[str]:
+    """The Host headers of a server called by ``given``: each name on its
+    default port and on any other, or on the one port it gives."""
     hosts: List[str] = []
-    for name in (*names, *_LOCAL_NAMES):
+    for name in given:
         if not isinstance(name, str) or not name or set(name) & set("/@* \t\r\n"):
             raise ValueError(
                 "hostname= is one name, such as tools.example.org, with no https:// and no *"
@@ -368,62 +366,53 @@ def _answers_to(names: Sequence[str], had: Any = None) -> Any:
         name = name.lower()  # as clients send it
         port = name.rpartition(":")[2] if not name.endswith("]") else name
         hosts += [name] if port != name else [name, f"{name}:*"]
+    return hosts
+
+
+def _name_server(server: Any, hostname: Optional[str], network: Any) -> None:
+    """Have a server answer to ``hostname`` and to the names its policy lists
+    (``network``), and take calls from the web pages the policy lists. What
+    its own setting allows stays, and so do this machine's own names.
+
+    Raises:
+      ValueError: ``hostname`` is no name, or would not count.
+    """
+    given = ([] if hostname is None else [hostname]) + list(network.allowed_hosts)
+    hosts = _names((*given, *_LOCAL_NAMES)) if given else []
+    if not given and not network.allowed_origins:
+        return
     try:
         from mcp.server.transport_security import TransportSecuritySettings
-    except ImportError:  # before mcp 1.10
-        return None
+    except ImportError:  # before mcp 1.10, which answers to every name
+        return
+    what = "allowedHosts" if given else "allowedOrigins"
+
+    def do_not_count(why: str) -> None:
+        if hostname is not None:
+            raise ValueError(f"hostname= {why}")
+        logger.warning("Vouch Protocol: the policy's network.%s %s", what, why)
+
+    settings = getattr(server, "settings", None)
+    if not hasattr(settings, "transport_security"):
+        return do_not_count(
+            "does not reach this kind of server. Give the names where you make its web app "
+            "(transport_security=)"
+        )
+    had = settings.transport_security
+    looks = getattr(had, "enable_dns_rebinding_protection", False)
+    if hostname is None and (had is not None or not given) and not looks:
+        return  # its owner turned the check off, or it takes calls from everywhere
+    if getattr(server, "_session_manager", None) is not None:
+        return do_not_count(
+            "comes too late: the server's web app is made already. Call guard_server() before "
+            "streamable_http_app()"
+        )
     origins = [f"{scheme}://{host}" for host in hosts for scheme in ("https", "http")]
-    return TransportSecuritySettings(
+    origins += network.allowed_origins
+    settings.transport_security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=list(dict.fromkeys([*getattr(had, "allowed_hosts", ()), *hosts])),
         allowed_origins=list(dict.fromkeys([*getattr(had, "allowed_origins", ()), *origins])),
-    )
-
-
-def _names_do_not_count(hostname: Optional[str], why: str) -> None:
-    """An error for a ``hostname=`` that would not count, and a line in the
-    log for the names of a policy."""
-    if hostname is not None:
-        raise ValueError(f"hostname= {why}")
-    logger.warning("Vouch Protocol: the policy's network.allowedHosts %s", why)
-
-
-_NAMED_ELSEWHERE = (
-    "does not reach this kind of server. Give the names where you make its web app "
-    "(transport_security=)"
-)
-
-
-def _name_server(server: Any, hostname: Optional[str], names: Sequence[str]) -> None:
-    """Have a server that is already built answer to ``hostname``, or to the
-    names its policy lists.
-
-    Raises:
-      ValueError: ``hostname`` would not count.
-    """
-    if hostname is None and not names:
-        return
-    settings = getattr(server, "settings", None)
-    if not hasattr(settings, "transport_security"):
-        return _names_do_not_count(hostname, _NAMED_ELSEWHERE)
-    if getattr(server, "_session_manager", None) is not None:
-        return _names_do_not_count(
-            hostname,
-            "comes too late: the server's web app is made already. Call guard_server() before "
-            "streamable_http_app()",
-        )
-    had = settings.transport_security
-    if hostname is not None or getattr(had, "enable_dns_rebinding_protection", True):
-        names = [hostname] if hostname is not None else names
-        settings.transport_security = _answers_to(names, had)
-
-
-def _takes_names() -> bool:
-    """Whether the SDK's server takes the names it answers to when it is built
-    (mcp 1.x does)."""
-    parameters = inspect.signature(_BaseServer.__init__).parameters
-    return "transport_security" in parameters or any(
-        p.kind is p.VAR_KEYWORD for p in parameters.values()
     )
 
 
@@ -449,7 +438,9 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
     ``hostname=`` is the name callers reach the server by, such as
     ``"tools.example.org"``, on any port. The SDK answers to no name but
     ``localhost`` until it is told one, here or in the policy's
-    ``network.allowedHosts``. ``localhost`` goes on working.
+    ``network.allowedHosts``. (With another ``host=`` than this machine's own,
+    it answers to every name until then.) ``localhost`` goes on working. The
+    web pages in the policy's ``network.allowedOrigins`` may call it too.
 
     The server refuses to start while a tool reached the SDK without this
     server's guard, and refuses a call to such a tool.
@@ -467,17 +458,10 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
     ) -> None:
         prebuilt = kwargs.pop("tools", None)
         built = _build_guard(guard, policy)
-        named = kwargs.get("transport_security")
-        if hostname is not None and named is not None:
+        if hostname is not None and kwargs.get("transport_security") is not None:
             raise ValueError("pass hostname= or transport_security=, not both")
-        names = [hostname] if hostname is not None else built.policy.network.allowed_hosts
-        if names and getattr(named, "enable_dns_rebinding_protection", True):
-            allowed = _answers_to(names, named)
-            if allowed is not None and not _takes_names():
-                _names_do_not_count(hostname, _NAMED_ELSEWHERE)
-            elif allowed is not None:
-                kwargs["transport_security"] = allowed
         super().__init__(*args, **kwargs)
+        _name_server(self, hostname, built.policy.network)
         self._vouch_guard = built
         self._vouch_settings = {"hostname": hostname}
         self._vouch_peer = check_peer_reader(self._vouch_guard, peer_certificate)
@@ -1524,7 +1508,7 @@ def guard_server(
             raise TypeError(f"{type(server).__name__} has no call_tool to guard; use FastMCP")
     guard = _build_guard(guard, policy)
     peer_certificate = check_peer_reader(guard, peer_certificate)
-    _name_server(server, hostname, guard.policy.network.allowed_hosts)
+    _name_server(server, hostname, guard.policy.network)
     target = guard.policy.target or getattr(server, "name", None) or "mcp"
 
     async def with_defaults(name: str, payload: Dict[str, Any]) -> Dict[str, Any]:

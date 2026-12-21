@@ -82,6 +82,8 @@ func TestRefusesWhatTheOperatorsGrantDoesNotCover(t *testing.T) {
 	spends := intentFor("read", grantRS+"/1")
 	spends["amount"] = 11
 	inside := intentFor("read", grantRS+"/1")
+	strange := readGrant(t, p.root, midDID, nil)
+	strange["credentialSubject"].(map[string]any)["intent"].(map[string]any)["delegatee"] = "did:web:evil\n\x1b[31mRED"
 	cases := []struct {
 		name, grant, want string
 		intent            map[string]any
@@ -92,6 +94,7 @@ func TestRefusesWhatTheOperatorsGrantDoesNotCover(t *testing.T) {
 		{"over the cap", grantFile(t, capped), "maxSpend", spends},
 		{"no amount under a cap", grantFile(t, capped), "maxSpend", inside},
 		{"for another agent", grantFile(t, readGrant(t, p.root, midDID, nil)), "is for " + midDID, inside},
+		{"for a strange name", grantFile(t, strange), "is for a DID with unusual characters", inside},
 		{"empty", "", "set but empty", inside},
 		{"the grant itself", string(mustJSON(t, good)), "takes the path", inside},
 		{"missing", filepath.Join(t.TempDir(), "none.json"), "no such file", inside},
@@ -106,6 +109,9 @@ func TestRefusesWhatTheOperatorsGrantDoesNotCover(t *testing.T) {
 		code, body := signAsOperatorSet(t, p, serverConfig{}, c.grant, map[string]any{"intent": c.intent})
 		if code != http.StatusForbidden || !strings.Contains(body, c.want) {
 			t.Errorf("%s: want 403 with %q, got %d %s", c.name, c.want, code, body)
+		}
+		if strings.Contains(body, "RED") {
+			t.Errorf("%s: a strange name was repeated: %s", c.name, body)
 		}
 	}
 }

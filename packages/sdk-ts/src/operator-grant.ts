@@ -186,6 +186,11 @@ export function grantedIntent(parent: unknown): Record<string, unknown> {
   return intent && typeof intent === 'object' ? (intent as Record<string, unknown>) : {};
 }
 
+/** A DID read from a file, for a message or the log. One with characters no DID needs is not repeated. */
+function shown(did: string): string {
+  return /^did:[a-z0-9]+:[A-Za-z0-9._:%-]{1,200}$/.test(did) ? did : 'a DID with unusual characters (not shown)';
+}
+
 /** The DID an `Agent`, a `Signer` or another signer signs as, when it says so. */
 function didOf(signer: unknown): string | undefined {
   const known = signer as { getDid?: () => unknown; did?: unknown };
@@ -220,7 +225,7 @@ export async function grantFor(signer: unknown, parent?: unknown): Promise<Under
     const own = ownIdentity();
     if (own.did !== undefined && !same(own.did, did) && !(own.key && own.key === (await keyOf(signer)))) {
       tellOnce(
-        `vouch: ${GRANT_ENV} is for ${named}, so ${did} does not sign under it. ` +
+        `vouch: ${GRANT_ENV} is for ${shown(named)}, so ${shown(did)} does not sign under it. ` +
           'To sign under a grant of its own, give it as the parent',
       );
       return NO_GRANT;
@@ -233,7 +238,7 @@ export async function grantFor(signer: unknown, parent?: unknown): Promise<Under
   if (forAnother) {
     tellOnce(`vouch: the grant ${GRANT_ENV} names is ${found.file}`);
     throw new OperatorGrantError(
-      `the grant ${GRANT_ENV} names is for ${named}, and this signs as ${did}`,
+      `the grant ${GRANT_ENV} names is for ${shown(named)}, and this signs as ${shown(did)}`,
       found.file,
     );
   }

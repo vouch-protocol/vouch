@@ -238,6 +238,13 @@ func TestTheSVIDChainVectors(t *testing.T) {
 }
 
 func TestParseWorkloadID(t *testing.T) {
+	long := "spiffe://example.org/" + strings.Repeat("a", 2048-len("spiffe://example.org/"))
+	if _, err := spiffe.ParseWorkloadID(long); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := spiffe.ParseWorkloadID(long + "a"); reason(err) != spiffe.ReasonSpiffeIDMalformed {
+		t.Fatalf("a longer one than the standard asks for: %v", err)
+	}
 	if _, err := spiffe.ParseWorkloadID(peer); err != nil {
 		t.Fatal(err)
 	}
@@ -374,10 +381,15 @@ func spiffeGuard(t *testing.T, issuer string, bindings []map[string]any, o spiff
 
 func guardFor(t *testing.T, issuer string, options ...signer.GuardOption) *signer.Guard {
 	t.Helper()
+	return guardTrusting(t, map[string]any{"issuers": []any{issuer}}, options...)
+}
+
+func guardTrusting(t *testing.T, trust map[string]any, options ...signer.GuardOption) *signer.Guard {
+	t.Helper()
 	doc := map[string]any{
 		"version": 1,
 		"target":  "files",
-		"trust":   map[string]any{"issuers": []any{issuer}},
+		"trust":   trust,
 		"checks":  map[string]any{"revocation": false},
 		"rules":   []any{map[string]any{"did": "*", "allow": []any{map[string]any{"action": "*", "target": "*", "resource": "**"}}}},
 	}
@@ -467,6 +479,46 @@ func TestAnExpiredBindingAndPresentedBindings(t *testing.T) {
 	}
 	if _, err := spiffe.NewBindings([]map[string]any{forged}, spiffe.BindingsOptions{}); reason(err) != spiffe.ReasonBindingSignature {
 		t.Fatalf("a forged binding was loaded: %v", err)
+	}
+}
+
+// A binding carries the Ed25519 proof alone, so one that came with the call
+// does not count for an agent that must sign with a post-quantum key too. The
+// refusal says so in the words the Python and TypeScript guards use.
+func TestAPresentedBindingUnderAPostQuantumRule(t *testing.T) {
+	a := newAgent(t)
+	s, err := signer.New(signer.Config{DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed, _ := s.PublicKeyMultikey()
+	ml, err := s.PublicKeyMLDSA44Multikey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	trust := map[string]any{"keys": map[string]any{a.did: map[string]any{"ed25519": ed, "mldsa44": ml}}}
+	binding := a.bind(t, peer, time.Now())
+	for _, tc := range []struct {
+		loaded []map[string]any
+		sent   any
+		detail string
+	}{
+		{nil, nil, spiffe.DetailNoBinding},
+		{nil, roundTrip(binding), spiffe.DetailBindingInvalid},
+		{[]map[string]any{binding}, nil, ""},
+	} {
+		held, err := spiffe.NewBindings(tc.loaded, spiffe.BindingsOptions{AcceptPresented: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := guardTrusting(t, trust, signer.WithGuardPeerCheck(held))
+		cred, err := s.SignHybrid(signer.SignOptions{Intent: map[string]any{"action": "read", "target": "files", "resource": "reports/q3"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := check(g, cred, peer, tc.sent); d.Allowed != (tc.detail == "") || d.Detail != tc.detail {
+			t.Errorf("sent %v: %+v", tc.sent != nil, d)
+		}
 	}
 }
 
@@ -789,6 +841,39 @@ func TestAWaitingBinding(t *testing.T) {
 	want("its answer is kept", held, peer, nil, "")
 	if asked != before {
 		t.Fatal("it was asked again")
+	}
+	// For five minutes. Then it is asked again, and with no key the binding
+	// does not count.
+	down = true
+	for _, tc := range []struct {
+		after  time.Duration
+		detail string
+	}{{4 * time.Minute, ""}, {6 * time.Minute, spiffe.DetailBindingInvalid}, {4 * time.Minute, spiffe.DetailBindingInvalid}} {
+		if got := held.Refusal(did, peer, nil, nil, live.Add(tc.after)); got != tc.detail {
+			t.Fatalf("after %s: %q", tc.after, got)
+		}
+	}
+	// One look-up for a call, however many bindings the agent has, and one
+	// line in the log for each reason.
+	raw, _ = json.Marshal([]any{binding, forged, own.bind(t, "spiffe://example.org/third", live)})
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	said.Reset()
+	for _, down = range []bool{true, false} {
+		want("three bindings", held, "spiffe://example.org/none", nil,
+			map[bool]string{true: spiffe.DetailBindingInvalid, false: spiffe.DetailMismatch}[down])
+		asked = 0
+		want("three bindings, again", held, otherPeer, nil,
+			map[bool]string{true: spiffe.DetailBindingInvalid, false: spiffe.DetailMismatch}[down])
+		if asked != 1 {
+			t.Fatalf("asked %d times for one call", asked)
+		}
+	}
+	for _, why := range []string{spiffe.ReasonBindingKey, spiffe.ReasonBindingSignature} {
+		if n := strings.Count(said.String(), why+" ("+otherPeer); n != 1 {
+			t.Fatalf("%s: said %d times: %s", why, n, said.String())
+		}
 	}
 	// The resolver is asked in place of the key the call was checked with.
 	theirs, err := spiffe.NewBindings([]map[string]any{thief.bind(t, peer, live)}, spiffe.BindingsOptions{})

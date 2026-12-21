@@ -1275,18 +1275,42 @@ def _check_domain(spiffe_id: str, accepted: Optional[frozenset]) -> None:
 _MAX_BINDINGS_BYTES = 8 * 1024 * 1024
 
 
+#: How long a key that a ``key_resolver`` gave counts before it is asked again.
+_KEY_COUNTS_FOR = timedelta(minutes=5)
+
+
+def _asked_once(resolver: Callable[[str], Any]) -> Callable[[str], Any]:
+    """``resolver`` for the length of one call: each key is looked up once,
+    however many bindings the agent has."""
+    answers: Dict[str, Any] = {}
+
+    def ask(did: str) -> Any:
+        if did not in answers:
+            try:
+                answers[did] = resolver(did)
+            except Exception as exc:  # noqa: BLE001 - raised again below
+                answers[did] = exc
+        if isinstance(answers[did], Exception):
+            raise answers[did]
+        return answers[did]
+
+    return ask
+
+
 @dataclass
 class _Held:
-    """A binding a guard keeps. One whose signature is not ``checked`` waits
-    for its agent's key, which the guard has when that agent calls. ``told``:
-    the log has said that it does not count."""
+    """A binding a guard keeps. ``checked``: its agent is a did:key and signed
+    it, which stays so. ``asked``: when the ``key_resolver`` last gave a key
+    that signed it. One with neither is checked at the agent's call. ``told``:
+    the reasons the log has given for it not counting."""
 
-    binding: Dict[str, Any]
+    binding: Any
     valid_from: str
     valid_until: str
     spiffe_id: str
     checked: bool
-    told: bool = False
+    asked: Optional[datetime] = None
+    told: Tuple[str, ...] = ()
 
 
 _Kept = Dict[str, List[_Held]]
@@ -1302,7 +1326,7 @@ def _read_bindings(path: str) -> bytes:
 def _bindings_in(text: bytes) -> List[Any]:
     """The bindings in a file: a list of them, or one."""
     try:
-        held = json.loads(text)
+        held = json.loads(text.decode("utf-8-sig"))
     except (ValueError, RecursionError):
         raise ValueError("it is not JSON") from None
     if isinstance(held, dict):
@@ -1334,7 +1358,8 @@ class SpiffeBindings:
       trust_domains: when given, the only trust domains accepted, for the
         peer and for the bindings.
       key_resolver: ``did -> public key``, to check the bindings of agents
-        that are not a did:key with keys of your own choice instead. While it
+        that are not a did:key with keys of your own choice instead. A key it
+        gives counts for five minutes, and then it is asked again. While it
         gives no key, that agent's bindings do not count; it is asked again at
         the agent's next call.
       accept_presented: also accept a binding that arrives with the call
@@ -1404,8 +1429,9 @@ class SpiffeBindings:
         )
         # A did:key holds its key. Any other key may be found later: a lookup
         # that fails now is made again when the agent calls.
+        holds_key = str(check.did).startswith("did:key:")
         waits = check.reason == REASON_BINDING_KEY_UNRESOLVED and (
-            self._resolver is not None or not str(check.did).startswith("did:key:")
+            self._resolver is not None or not holds_key
         )
         if not check.valid and not waits:
             raise SpiffeError(check.reason or REASON_BINDING_MALFORMED)
@@ -1416,7 +1442,12 @@ class SpiffeBindings:
             _check_domain(check.spiffe_id, self._trust)
         kept.setdefault(check.did, []).append(
             _Held(
-                binding, binding["validFrom"], binding["validUntil"], check.spiffe_id, check.valid
+                binding,
+                binding["validFrom"],
+                binding["validUntil"],
+                check.spiffe_id,
+                checked=check.valid and holds_key,
+                asked=timefmt.resolve_now(None) if check.valid and not holds_key else None,
             )
         )
         return check
@@ -1466,27 +1497,30 @@ class SpiffeBindings:
     def _kept(self, did: str) -> List[_Held]:
         return self._by_did.get(did, []) + self._in_the_file().get(did, [])
 
-    def _signed(self, held: _Held, did: str, key: Any) -> bool:
+    def _signed(self, held: _Held, did: str, key: Any, resolver: Any, moment: datetime) -> bool:
         """Whether ``held`` is signed by ``did``, whose call was checked with
-        ``key``. The log says once when it is not."""
+        ``key``. The log says why not, once for each reason."""
         if held.checked:
+            return True
+        if held.asked is not None and abs(moment - held.asked) <= _KEY_COUNTS_FOR:
             return True
         check = verify_binding(
             held.binding,
             public_key=key,
-            key_resolver=self._resolver,
+            key_resolver=resolver,
             trust_domains=self._trust,
             max_lifetime_seconds=self._max,
             check_window=False,
         )
+        # The agent's own key may change from call to call. The answer of your
+        # key_resolver is kept for a while.
+        held.asked = moment if check.valid and resolver is not None else None
         if check.valid:
-            # The agent's own key may change from call to call; the answer of
-            # your key_resolver is kept, as it is for a binding read with it.
-            held.checked = self._resolver is not None
-        elif not held.told:
+            held.told = ()
+        elif check.reason not in held.told:
             from vouch.verifier import showable_did
 
-            held.told = True
+            held.told += (check.reason,)
             logger.warning(
                 "Vouch Protocol: a SPIFFE binding does not count: %s (%s%s)%s",
                 check.reason,
@@ -1534,19 +1568,28 @@ class SpiffeBindings:
         moment = timefmt.resolve_now(now)
         key = issuer_key if self._resolver is None else None
 
+        resolver = None if self._resolver is None else _asked_once(self._resolver)
+
         kept = self._kept(did)
-        bound: List[str] = [
-            held.spiffe_id
+        current = [
+            held
             for held in kept
             if timefmt.window_state(moment, held.valid_from, held.valid_until, self._skew) == "ok"
-            and self._signed(held, did, key)
         ]
+        # The bindings that name this workspace come first: one of them is enough.
+        current.sort(key=lambda held: held.spiffe_id != peer)
+        bound: List[str] = []
+        for held in current:
+            if self._signed(held, did, key, resolver, moment):
+                if held.spiffe_id == peer:
+                    return None
+                bound.append(held.spiffe_id)
         stale = bool(kept) and not bound
         if presented is not None and self._accept_presented and not post_quantum:
             check = verify_binding(
                 presented,
                 public_key=key,
-                key_resolver=self._resolver,
+                key_resolver=resolver,
                 trust_domains=self._trust,
                 now=moment,
                 clock_skew_seconds=self._skew,

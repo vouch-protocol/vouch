@@ -232,15 +232,71 @@ def test_a_key_that_could_not_be_looked_up_is_asked_for_again(tmp_path, caplog):
     assert len(_said(caplog, "does not count: binding_key_unresolved")) == 1
     down[0] = False
     assert held.refusal(*billing) is None
-    # What it answered is kept.
+    # What it answered is kept for five minutes.
     before = len(asked)
     down[0] = True
     assert held.refusal(*billing) is None and len(asked) == before
+    now = datetime.now(timezone.utc)
+    soon, later = now + timedelta(minutes=4), now + timedelta(minutes=6)
+    assert held.refusal(*billing, now=soon) is None and len(asked) == before
+    assert held.refusal(*billing, now=later) == spiffe.DETAIL_BINDING_INVALID
+    assert held.refusal(*billing, now=soon) == spiffe.DETAIL_BINDING_INVALID
+    assert len(_said(caplog, "does not count: binding_key_unresolved")) == 2
     # The same when it is down as the server starts, and for a did:key.
     held = spiffe.SpiffeBindings(site.path, key_resolver=look_up)
     assert held.refusal(*billing) == spiffe.DETAIL_BINDING_INVALID
     down[0] = False
     assert held.refusal(*billing) is None
+
+
+def test_a_key_is_looked_up_once_for_a_call(tmp_path):
+    """However many bindings the agent has; the one that names the caller's
+    workspace is looked at first, and it is enough."""
+    site = _Site(tmp_path)
+    names = [f"spiffe://example.org/{n}" for n in range(9)]
+    asked, answer = [], [None]
+
+    def look_up(did):
+        asked.append(did)
+        return answer[0]
+
+    made = [spiffe.issue_binding(site.signer, name) for name in names]
+    held = spiffe.SpiffeBindings(key_resolver=look_up, accept_presented=True)
+    for binding in made:
+        held.add(binding)
+    for sent in (None, made[0]):
+        asked.clear()
+        assert held.refusal(site.did, names[4], presented=sent) == spiffe.DETAIL_BINDING_INVALID
+        assert asked == [site.did]
+    answer[0] = site.signer.get_public_key_multikey()
+    asked.clear()
+    assert held.refusal(site.did, names[4]) is None
+    assert asked == [site.did]
+    assert held.refusal(site.did, "spiffe://example.org/none") == spiffe.DETAIL_MISMATCH
+
+
+def test_a_binding_in_the_file_must_be_utf_8(tmp_path):
+    """As for the TypeScript and Go guards."""
+    site = _Site(tmp_path)
+    binding = spiffe.issue_binding(site.signer, "spiffe://example.org/billing")
+    site.path.write_text(json.dumps([binding]), encoding="utf-8-sig")
+    assert spiffe.SpiffeBindings(site.path).spiffe_ids(site.did)
+    site.path.write_text(json.dumps([binding]), encoding="utf-16")
+    with pytest.raises(ValueError, match="it is not JSON"):
+        spiffe.SpiffeBindings(site.path)
+
+
+def test_the_log_gives_each_reason_once(tmp_path, caplog):
+    site, thief = _Site(tmp_path), _Site(tmp_path)
+    forged = spiffe.issue_binding(thief.signer, "spiffe://example.org/billing")
+    key = [None]
+    held = spiffe.SpiffeBindings(key_resolver=lambda did: key[0])
+    held.add(forged)
+    for key[0] in (None, site.signer.get_public_key_multikey()):
+        for _ in range(3):
+            assert held.refusal(site.did, "spiffe://example.org/billing") is not None
+    for why in ("binding_key_unresolved", "binding_signature_invalid"):
+        assert len(_said(caplog, f"does not count: {why}")) == 1
 
 
 def test_your_own_key_resolver_decides_whose_binding_counts(tmp_path):
@@ -551,3 +607,44 @@ def test_a_guard_that_checks_no_workspace_refuses_a_call_that_names_one():
         said = guard.check(signed, Call("read", "reports/q3", peer_spiffe_id=peer))
         assert (said.allowed, said.detail) == (False, DETAIL_NO_WORKSPACE_CHECK)
     assert guard.check(signed, Call("read", "reports/q3")).allowed
+
+
+def test_a_file_in_shared_memory_is_a_file(at_home):
+    """``/dev/shm`` holds files, though its name begins as a device's does."""
+    import os
+    import tempfile
+
+    if not os.path.isdir("/dev/shm") or os.path.realpath("/dev/shm") != "/dev/shm":
+        pytest.skip("no shared memory folder here")
+    folder, run, did = at_home
+    _workspace_file(folder)
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as shared:
+        file = f"{shared}/bindings.json"
+        for name, said in (("workspace.pem", "Wrote"), ("spiffe://example.org/bob", "Added to")):
+            code, out, _ = run("bind", name, "--out", file)
+            assert code == 0 and f"{said} {file}" in out
+        assert len(spiffe.SpiffeBindings(file).spiffe_ids(did)) == 2
+
+
+def test_vouch_delegate_writes_the_grant_alone_to_a_pipe(at_home):
+    import os
+    import subprocess
+    import sys
+
+    from vouch import Agent
+
+    folder, _run, did = at_home
+    helper = Agent(persist=False).did
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    words = ["--to", helper, "--action", "read", "--resource", "reports", "--out", "/dev/stdout"]
+    done = subprocess.run(
+        [sys.executable, "-m", "vouch.cli", "delegate", *words],
+        cwd=folder,
+        env={**os.environ, "PYTHONPATH": root},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout)["issuer"] == did
+    assert "written to: /dev/stdout" in done.stderr

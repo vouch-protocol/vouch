@@ -710,6 +710,19 @@ describe('files in place of values', () => {
       const before = asked;
       expect(held.refusal(did, OTHER)).toBe(DETAIL_MISMATCH);
       expect(asked).toBe(before + 1); // the forged one alone: the other's answer is kept
+      // For five minutes. Then it is asked again, and with no key the binding does not count.
+      down = true;
+      const minutes = (n: number) => new Date(Date.now() + n * 60_000);
+      expect(held.refusal(did, PEER, { now: minutes(4) })).toBeUndefined();
+      expect(held.refusal(did, PEER, { now: minutes(6) })).toBe(DETAIL_BINDING_INVALID);
+      expect(held.refusal(did, PEER, { now: minutes(4) })).toBe(DETAIL_BINDING_INVALID);
+      // One look-up for a call, however many bindings the agent has, and one line in the log for each reason.
+      asked = 0;
+      expect(held.refusal(did, PEER, { now: minutes(6) })).toBe(DETAIL_BINDING_INVALID);
+      expect(asked).toBe(1);
+      const reasons = said.filter((line) => line.includes(OTHER)).map((line) => /count: (\w+)/.exec(line)?.[1]);
+      expect(reasons).toEqual(['binding_key_unresolved', 'binding_signature_invalid']);
+      down = false;
       // Your own resolver is asked in place of the call's key.
       expect(() => new SpiffeBindings([bind(thief, PEER)], { keyResolver })).toThrow('binding_signature_invalid');
       const issuerKey = (await Agent.create(undefined, { persist: false })).did.slice('did:key:'.length);

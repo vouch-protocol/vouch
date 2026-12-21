@@ -1593,7 +1593,8 @@ def cmd_delegate(args: argparse.Namespace) -> int:
         if not _write_json_file(out, args.out):
             return 1
         kind = "Grant" if parent is None else "Grant chain"
-        print(f"{kind} for {args.to} written to: {args.out}")
+        say = sys.stderr if _is_a_stream(args.out) else sys.stdout
+        print(f"{kind} for {args.to} written to: {args.out}", file=say)
     else:
         print(json.dumps(out, separators=(",", ":")))
     start, end = (
@@ -3058,7 +3059,8 @@ def _load_stored_signer(target_did, flag: str = "--did"):
 def _is_a_stream(path: str) -> bool:
     """True for a pipe or a device, and for a program's own open file
     (``/dev/stdout``), which has no place of its own to put a new file in."""
-    if os.path.abspath(path).startswith(("/dev/", "/proc/")):
+    named = os.path.abspath(path)
+    if named.startswith(("/dev/", "/proc/")) and os.path.realpath(path) != named:
         return True
     return os.path.exists(path) and not os.path.isfile(path)
 

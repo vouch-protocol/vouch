@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -50,9 +51,21 @@ func operatorGrant(source, did string) (parent any, err error) {
 		return nil, fmt.Errorf("the grant %s names cannot be used: %w", grantEnv, err)
 	}
 	if named := delegateeOf(parent); named != "" && !sameAgent(named, did) {
-		return nil, fmt.Errorf("the grant %s names is for %s, and this signs as %s", grantEnv, clip(named), did)
+		return nil, fmt.Errorf("the grant %s names is for %s, and this signs as %s", grantEnv, shownDID(named), did)
 	}
 	return parent, nil
+}
+
+// plainDID is a DID that can stand in a message or a log line as it is.
+var plainDID = regexp.MustCompile(`^did:[a-z0-9]+:[A-Za-z0-9._:%-]{1,200}$`)
+
+// shownDID is a DID read from a file, for a message. One with characters no DID
+// needs is not repeated.
+func shownDID(did string) string {
+	if plainDID.MatchString(did) {
+		return did
+	}
+	return "a DID with unusual characters (not shown)"
 }
 
 // grantAtStart is why no request can be signed under the grant now, as far as

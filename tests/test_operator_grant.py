@@ -703,14 +703,23 @@ def test_the_signer_server_hands_on_the_whole_chain(process, server):
     assert "'to' is required" in server.delegate(**given)
 
 
-def test_a_grant_cannot_write_to_the_terminal_through_its_delegatee(process):
+def test_a_grant_cannot_write_to_the_terminal_through_its_delegatee(process, caplog):
     grant = json.loads(process.path.read_text())
     one = grant[-1] if isinstance(grant, list) else grant
     one["credentialSubject"]["intent"]["delegatee"] = "did:web:evil\n\x1b[31mRED"
     process.path.write_text(json.dumps(grant))
-    with pytest.raises(_operator_grant.OperatorGrantError, match="is for another agent") as said:
+    unnamed = "is for a DID with unusual characters"
+    with pytest.raises(_operator_grant.OperatorGrantError, match=unnamed) as said:
         _operator_grant.grant_at_start(str(process.path), process.me.did)
     assert "RED" not in str(said.value)
+    given = {"action": "read", "target": "files", "resource": "reports/q3"}
+    with pytest.raises(_operator_grant.OperatorGrantError, match=unnamed) as said:
+        process.me.sign(**given)
+    assert "RED" not in str(said.value)
+    # Another signer of the process does not use it, and the log says so.
+    with caplog.at_level(logging.WARNING):
+        Agent(persist=False).sign(**given)
+    assert unnamed in caplog.text and "RED" not in caplog.text
 
 
 def test_the_signer_server_says_at_the_start_that_the_grant_is_unusable(process, server, caplog):

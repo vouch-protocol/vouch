@@ -475,7 +475,7 @@ mcp = FastMCP(
 app = mcp.streamable_http_app()
 ```
 
-`hostname` is the name your callers use, on any port. The MCP library answers only to `localhost` until it's told a name, and `localhost` goes on working. `guard_server` takes `hostname=` too. In its place, the policy can list the names in `network.allowedHosts`.
+`hostname` is the name your callers use, on any port. The MCP library answers only to `localhost` until it's told a name, and `localhost` goes on working. `guard_server` takes `hostname=` too. The policy can list names too, in `network.allowedHosts`, and the web pages that may call the server in `network.allowedOrigins`.
 
 Uvicorn checks the client's certificate but doesn't pass it on to your app. Add one class to its command, and it does:
 

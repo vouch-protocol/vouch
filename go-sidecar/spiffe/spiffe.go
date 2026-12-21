@@ -109,10 +109,14 @@ func ReasonOf(err error) string {
 // SPIFFE IDs and SVIDs
 // ---------------------------------------------------------------------------
 
+// maxIDBytes is the longest SPIFFE ID the SPIFFE standard asks a reader to
+// take.
+const maxIDBytes = 2048
+
 // ParseWorkloadID parses a SPIFFE ID that names a workload (it has a path).
 func ParseWorkloadID(text string) (spiffeid.ID, error) {
 	id, err := spiffeid.FromString(text)
-	if err != nil || id.Path() == "" {
+	if err != nil || id.Path() == "" || len(text) > maxIDBytes {
 		return spiffeid.ID{}, refuse(ReasonSpiffeIDMalformed)
 	}
 	return id, nil
@@ -606,14 +610,42 @@ func containsString(list []string, want string) bool {
 // The guard option
 // ---------------------------------------------------------------------------
 
-// kept is a binding a guard keeps. One whose signature is not checked waits
-// for its agent's key, which the guard has when that agent calls. told: the
-// log has said that it does not count.
+// kept is a binding a guard keeps. checked: its agent is a did:key and signed
+// it, which stays so. asked: when the KeyResolver last gave a key that signed
+// it (Unix nanoseconds, 0 for never). One with neither is checked at the
+// agent's call. told: the reasons the log has given for it not counting.
 type kept struct {
-	binding       map[string]any
-	spiffeID      string
-	from, until   time.Time
-	checked, told atomic.Bool
+	binding     map[string]any
+	spiffeID    string
+	from, until time.Time
+	checked     bool
+	asked       atomic.Int64
+	told        sync.Map
+}
+
+// keyCountsFor is how long a key that a KeyResolver gave counts before it is
+// asked again.
+const keyCountsFor = 5 * time.Minute
+
+// askedOnce is resolver for the length of one call: each key is looked up
+// once, however many bindings the agent has.
+func askedOnce(resolver signer.KeyResolver) signer.KeyResolver {
+	if resolver == nil {
+		return nil
+	}
+	type answer struct {
+		key ed25519.PublicKey
+		err error
+	}
+	answers := map[string]answer{}
+	return func(did string) (ed25519.PublicKey, error) {
+		known, asked := answers[did]
+		if !asked {
+			known.key, known.err = resolver(did)
+			answers[did] = known
+		}
+		return known.key, known.err
+	}
 }
 
 // Bindings are the bindings a guard accepts (signer.WithGuardPeerCheck).
@@ -641,8 +673,9 @@ type BindingsOptions struct {
 	TrustDomains []string
 	// KeyResolver, when set, finds the key of an agent that is not a did:key:
 	// its binding is then checked with that key, and not with the one its
-	// call was checked with. While it gives no key, that agent's bindings do
-	// not count; it is asked again at the agent's next call.
+	// call was checked with. A key it gives counts for five minutes, and then
+	// it is asked again. While it gives no key, that agent's bindings do not
+	// count; it is asked again at the agent's next call.
 	KeyResolver signer.KeyResolver
 	// AcceptPresented also accepts a binding that came with the call
 	// (GuardCall.SpiffeBinding), verified then. Off by default.
@@ -803,27 +836,42 @@ func (b *Bindings) verified(binding map[string]any) (string, *kept, error) {
 		return "", nil, refuse(reason)
 	}
 	one := &kept{binding: binding, spiffeID: check.SpiffeID, from: check.ValidFrom, until: check.ValidUntil}
-	one.checked.Store(check.Valid)
+	if signer.IsDIDKey(check.DID) {
+		one.checked = check.Valid
+	} else if check.Valid {
+		one.asked.Store(time.Now().UnixNano())
+	}
 	return check.DID, one, nil
 }
 
 // signed reports whether k is signed by did, whose call was checked with key.
-// The log says once when it is not.
-func (b *Bindings) signed(k *kept, did string, key ed25519.PublicKey) bool {
-	if k.checked.Load() {
+// The log says why not, once for each reason.
+func (b *Bindings) signed(k *kept, did string, key ed25519.PublicKey, resolver signer.KeyResolver, now time.Time) bool {
+	if k.checked {
+		return true
+	}
+	if asked := k.asked.Load(); asked != 0 && now.Sub(time.Unix(0, asked)).Abs() <= keyCountsFor {
 		return true
 	}
 	opts := b.opts
 	opts.SkipWindow = true
-	if opts.KeyResolver == nil {
+	opts.KeyResolver = resolver
+	if resolver == nil {
 		opts.PublicKey = key
 	}
 	check := VerifyBinding(k.binding, opts)
+	// The agent's own key may change from call to call. The answer of the
+	// KeyResolver is kept for a while.
+	if check.Valid && resolver != nil {
+		k.asked.Store(now.UnixNano())
+	} else {
+		k.asked.Store(0)
+	}
 	if check.Valid {
-		// The agent's own key may change from call to call; the answer of the
-		// KeyResolver is kept, as it is for a binding read with it.
-		k.checked.Store(opts.KeyResolver != nil)
-	} else if !k.told.Swap(true) {
+		k.told.Clear()
+		return true
+	}
+	if _, told := k.told.LoadOrStore(check.Reason, true); !told {
 		by, next := "", ""
 		if showable.MatchString(did) {
 			by = ", by " + did
@@ -833,7 +881,7 @@ func (b *Bindings) signed(k *kept, did string, key ed25519.PublicKey) bool {
 		}
 		log.Printf("Vouch Protocol: a SPIFFE binding does not count: %s (%s%s)%s", check.Reason, k.spiffeID, by, next)
 	}
-	return check.Valid
+	return false
 }
 
 // heldFor is what is kept for did now.
@@ -878,10 +926,21 @@ func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, issuerKey
 	if skew == 0 {
 		skew = 30 * time.Second
 	}
+	resolver := askedOnce(b.opts.KeyResolver)
 	held := b.heldFor(issuer)
 	var bound []string
-	for _, k := range held {
-		if !now.Add(skew).Before(k.from) && !now.Add(-skew).After(k.until) && b.signed(k, issuer, issuerKey) {
+	// The bindings that name this workspace come first: one of them is enough.
+	for _, naming := range []bool{true, false} {
+		for _, k := range held {
+			if (k.spiffeID == peer.String()) != naming || now.Add(skew).Before(k.from) || now.Add(-skew).After(k.until) {
+				continue
+			}
+			if !b.signed(k, issuer, issuerKey, resolver, now) {
+				continue
+			}
+			if naming {
+				return ""
+			}
 			bound = append(bound, k.spiffeID)
 		}
 	}
@@ -889,7 +948,8 @@ func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, issuerKey
 	if presented != nil && b.acceptPresented {
 		opts := b.opts
 		opts.Now = now
-		if opts.KeyResolver == nil {
+		opts.KeyResolver = resolver
+		if resolver == nil {
 			opts.PublicKey = issuerKey
 		}
 		check := VerifyBinding(presented, opts)

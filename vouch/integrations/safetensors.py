@@ -248,7 +248,8 @@ def sign_safetensors(
         out_path: Where to write the signed file. Defaults to ``path`` (in place).
         name: Human label for the model.
         parent_credential: Optional grant, or grant chain (a list of grants,
-            root first), to sign under (delegation).
+            root first), to sign under (delegation). Left out, it is signed
+            under no grant: the one ``VOUCH_GRANT`` names is for tool calls.
         hybrid: Issue under the post-quantum hybrid profile when True.
         valid_seconds: Optional validity window override.
 

@@ -170,6 +170,14 @@ def read_operator_grant(source: str) -> Tuple[str, Union[Dict[str, Any], List[An
     raise OperatorGrantError(f"the grant {GRANT_ENV} names cannot be used: {why}", path)
 
 
+def _shown(did: str) -> str:
+    """A DID read from a file, for a message or the log. One with characters no
+    DID needs is not repeated."""
+    from vouch.verifier import showable_did
+
+    return did if showable_did(did) else "a DID with unusual characters (not shown)"
+
+
 def _same(one: str, other: str) -> bool:
     """Whether two DIDs could name one agent. Letter case is ignored, so a
     did:web written two ways is one agent; signing makes the exact check."""
@@ -241,7 +249,7 @@ def grant_for(
         process = _own_did(key)
         if process is not None and not _same(process, did):
             text = (
-                f"{GRANT_ENV} is for {named}, so {did} does not sign under it. "
+                f"{GRANT_ENV} is for {_shown(named)}, so {_shown(did)} does not sign under it. "
                 "To sign under a grant of its own, give it as the parent"
             )
             (tell or _tell_once)(text)
@@ -252,7 +260,8 @@ def grant_for(
     if did is not None and named is not None and not _same(named, did):
         _tell_once(f"The grant {GRANT_ENV} names is {path}")
         raise OperatorGrantError(
-            f"the grant {GRANT_ENV} names is for {named}, and this signs as {did}", path
+            f"the grant {GRANT_ENV} names is for {_shown(named)}, and this signs as {_shown(did)}",
+            path,
         )
     return Under(grant, f" under the grant {GRANT_ENV} names", path)
 
@@ -265,14 +274,12 @@ def grant_at_start(source: str, did: Optional[str]) -> str:
     Raises:
       OperatorGrantError: no call can be signed under it now.
     """
-    from vouch.verifier import showable_did
-
     path, grant = read_operator_grant(source)
     named = _delegatee(grant)
     if did is not None and named is not None and not _same(named, did):
-        named = named if showable_did(named) else "another agent"
         raise OperatorGrantError(
-            f"the grant {GRANT_ENV} names is for {named}, and this signs as {did}", path
+            f"the grant {GRANT_ENV} names is for {_shown(named)}, and this signs as {_shown(did)}",
+            path,
         )
     now = datetime.now(timezone.utc)
     for one in grant if isinstance(grant, list) else [grant]:

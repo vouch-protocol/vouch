@@ -648,6 +648,46 @@ def test_a_policys_names_join_the_servers_own_setting(site):
         assert server.settings.transport_security == off
 
 
+def test_a_name_in_the_code_joins_the_policys(site):
+    from vouch.policy import resolve_policy
+
+    network = {"allowedHosts": [HOST], "allowedOrigins": ["https://app.example"]}
+    policy = resolve_policy({**site.policy, "network": network})
+
+    def guard():
+        return Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings))
+
+    other = "other.example.org"
+    for made in (
+        lambda: _named(site, guard=guard(), hostname=other),
+        lambda: _built(site, guard=guard(), hostname=other).streamable_http_app(),
+        # The server's own setting may be a plain dict.
+        lambda: _named(site, guard=guard(), transport_security={"allowed_hosts": [other]}),
+    ):
+        with serving(made(), site) as port:
+            for host in (HOST, other, f"localhost:{port}"):
+                assert call(site, port, "alice", site.alice, Host=host) == "read q3"
+            for origin, answer in (("https://app.example", 200), ("https://evil.example", 403)):
+                sent = send(site, port, "alice", signed_call(site.alice), Host=HOST, Origin=origin)
+                assert sent[0] == answer, origin
+
+
+def test_a_policy_that_lists_web_pages_alone(site):
+    """They may call a server that looks at names. One that answers to every
+    name goes on doing so."""
+    from vouch.policy import resolve_policy
+
+    policy = resolve_policy({**site.policy, "network": {"allowedOrigins": ["https://app.example"]}})
+    made = {}
+    for host in ("127.0.0.1", "0.0.0.0"):
+        guard = Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings))
+        server = FastMCP("files", guard=guard, peer_certificate=site.reader(), host=host)
+        made[host] = server.settings.transport_security
+    assert "https://app.example" in made["127.0.0.1"].allowed_origins
+    assert made["127.0.0.1"].allowed_hosts == ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+    assert made["0.0.0.0"] is None
+
+
 def test_the_low_level_server_says_that_its_names_do_not_count(site, caplog):
     from mcp.server.lowlevel import Server
 
@@ -667,14 +707,16 @@ def test_the_same_hostname_twice_is_no_error(site):
 
 def test_an_sdk_whose_server_takes_no_names(site, monkeypatch, caplog):
     """mcp 2.x takes them where its web app is made."""
+    from types import SimpleNamespace
+
     from vouch.guard import mcp as guarded
     from vouch.policy import resolve_policy
 
-    monkeypatch.setattr(guarded, "_takes_names", lambda: False)
-    with pytest.raises(ValueError, match="where you make its web app"):
-        FastMCP("files", guard=site.guard(), hostname=HOST)
+    server = SimpleNamespace(settings=SimpleNamespace())
     policy = resolve_policy({**site.policy, "network": {"allowedHosts": [HOST]}})
-    FastMCP("files", guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)))
+    with pytest.raises(ValueError, match="where you make its web app"):
+        guarded._name_server(server, HOST, policy.network)
+    guarded._name_server(server, None, policy.network)
     assert "allowedHosts does not reach this kind of server" in caplog.text
 
 

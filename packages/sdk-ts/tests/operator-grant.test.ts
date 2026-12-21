@@ -224,6 +224,18 @@ describe.each([
     expect(warned.join()).toContain(file);
   });
 
+  it('does not repeat a strange name a grant gives', async () => {
+    const strange = JSON.parse(JSON.stringify(await hand()));
+    strange.credentialSubject.intent.delegatee = 'did:web:evil\n\u001b[31mRED';
+    fs.writeFileSync(file, JSON.stringify(strange));
+    const { refused } = await call(wrap, 'read');
+    expect(refused).toContain('is for a DID with unusual characters');
+    const other = await Agent.create(undefined, { persist: false });
+    expect((await call(wrap, 'read', { signer: other })).ran).toBe(1);
+    expect(warned.join()).toContain('is for a DID with unusual characters');
+    expect(`${refused}${warned.join()}`).not.toContain('RED');
+  });
+
   it('says what to write when a tool does not name its resource', async () => {
     const bare = { resource: undefined };
     const whole = await call(wrap, 'read', bare, { count: 3, name: 'reports/q3' });

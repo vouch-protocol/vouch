@@ -246,11 +246,17 @@ type GuardCall struct {
 // has verified and before it is marked used. spiffe.Bindings is one: it
 // requires the caller's mTLS SPIFFE ID to be the one the credential's
 // verified issuer bound itself to. Refusal returns "" to allow, or a fixed
-// detail; the guard then refuses with "untrusted issuer". issuerKey is the
-// Ed25519 key the credential was checked with.
+// detail; the guard then refuses with "untrusted issuer". binding is the one
+// that came with the call, nil for none (one that cannot count for this issuer
+// is something that is no binding). issuerKey is the Ed25519 key the credential
+// was checked with.
 type PeerCheck interface {
 	Refusal(issuer, peerSpiffeID string, binding any, issuerKey ed25519.PublicKey, now time.Time) string
 }
+
+// notCounted stands in for a binding that came with a call and cannot count,
+// so the peer check answers as for any other that does not verify.
+type notCounted struct{}
 
 // GuardDecision is a guard's answer for one call.
 type GuardDecision struct {
@@ -578,8 +584,8 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		// came with the call. (A call with a post-quantum proof whose key is
 		// not pinned did not verify above.)
 		presented := call.SpiffeBinding
-		if p.postQuantumRequired(passport.Issuer) {
-			presented = nil
+		if presented != nil && p.postQuantumRequired(passport.Issuer) {
+			presented = notCounted{}
 		}
 		if detail := g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, g.now().UTC()); detail != "" {
 			return GuardDecision{Reason: GuardReasonUntrustedIssuer, Detail: detail, Issuer: shown, Passport: passport}
