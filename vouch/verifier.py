@@ -38,7 +38,18 @@ import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Container,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Tuple,
+    Union,
+)
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -51,6 +62,7 @@ from vouch import _corecall, _forksafe
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
 from vouch.did import web as did_web, webvh as did_webvh
 from vouch import timefmt
+from vouch.net.hosts import check_did, check_list_url
 
 # REASON_PARENT_MISMATCH ("delegation_parent_mismatch") is re-exported here
 # with the other refusal reasons.
@@ -518,6 +530,9 @@ class _KeySource:
     A did:webvh log is checked against ``webvh_record`` (the highest version
     seen per DID; None keeps no record) and fetched with ``did_log_fetcher``
     when one is given.
+
+    With ``fetch_hosts`` (a policy's ``network.fetchHosts``), DID documents and
+    status lists come from those hosts only.
     """
 
     def __init__(
@@ -533,7 +548,9 @@ class _KeySource:
         webvh_record: Optional[Any] = None,
         did_log_fetcher: Optional[Callable[[str], Any]] = None,
         slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
+        fetch_hosts: Container[str] = (),
     ) -> None:
+        self.fetch_hosts = fetch_hosts
         self._trusted = dict(trusted_keys or {})
         self._resolver = key_resolver
         self._ml_resolver = mldsa44_key_resolver
@@ -568,6 +585,8 @@ class _KeySource:
                 return None
             timeout = min(self._fetch_timeout, remaining)
             try:
+                if self.fetch_hosts:
+                    check_did(did, self.fetch_hosts)
                 if self._loader is not None:
                     self._documents[did] = self._loader(did, timeout)
                 else:
@@ -1370,6 +1389,7 @@ class Verifier:
         slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
         as_grant: bool = False,
         revoked_list: Optional[str] = None,
+        fetch_hosts: Container[str] = (),
     ) -> VerifyOutcome:
         """
         Verify a Verifiable Credential issued under Vouch Protocol v1.0.
@@ -1481,6 +1501,8 @@ class Verifier:
             keeps): what it names is refused, and so is everything when the
             text is not such a list. ``vouch.verify(policy=...)`` reads the
             policy's own.
+          fetch_hosts: The only hosts to fetch DID documents and status lists
+            from, as in a policy's ``network.fetchHosts``. Default: any.
 
         Returns:
           A :class:`VerifyOutcome`: unpacks as `(is_valid, CredentialPassport
@@ -1510,6 +1532,7 @@ class Verifier:
                 fetch_budget_seconds=fetch_budget_seconds,
                 webvh_record=_webvh_record(did_webvh_record),
                 did_log_fetcher=_log_fetcher(did_log_fetcher),
+                fetch_hosts=fetch_hosts,
             ),
             trusted_roots=trusted_roots,
             moment=moment,
@@ -1940,6 +1963,8 @@ def _fetch_status_list(
         return None
     checks: Dict[str, Any] = {"validate": validate, "usable": validate}
     try:
+        if source.fetch_hosts:
+            check_list_url(url, source.fetch_hosts)
         if getattr(status_fetch, "shares_cache", False) is True:
             fetched = status_fetch(url, timeout=source.remaining(), **checks)
         elif status_fetch is not None:
@@ -2398,6 +2423,7 @@ def verify(
         if credential is None:
             return _refuse("there is no credential to verify")
 
+    fetch_hosts: Container[str] = ()
     if policy is not None:
         from vouch.policy._revoked import joined
 
@@ -2436,6 +2462,8 @@ def verify(
             options["slhdsa128_key_resolver"], slhdsa128_key_resolver
         )
 
+        fetch_hosts = options["fetch_hosts"]
+
     return Verifier.verify(
         credential,
         public_key=public_key,
@@ -2462,6 +2490,7 @@ def verify(
         slhdsa128_key_resolver=slhdsa128_key_resolver,
         as_grant=as_grant,
         revoked_list=revoked_list,
+        fetch_hosts=fetch_hosts,
     )
 
 
@@ -2538,7 +2567,8 @@ def _policy_options(
       credential's proofs must include).
     - ``checks``: ``requireResource``, ``chain`` ("required" refuses a
       credential without a chain), ``revocation`` (status checks).
-    - ``network``: ``didResolution``, ``fetchBudget``, ``replayStore``.
+    - ``network``: ``didResolution``, ``fetchHosts``, ``fetchBudget``,
+      ``replayStore``.
     """
     from vouch.policy import replay_store_for, resolve_policy
     from vouch.policy._revoked import RevokedList
@@ -2639,6 +2669,7 @@ def _policy_options(
         "check_status": policy.checks.revocation,
         "revoked_list": revoked.text() if revoked is not None else None,
         "allow_did_resolution": policy.network.did_resolution,
+        "fetch_hosts": policy.network.fetch_hosts,
         "fetch_budget_seconds": policy.network.fetch_budget,
         # The policy names this issuer (or accepts any issuer), which pins
         # a did:key issuer.

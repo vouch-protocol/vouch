@@ -673,23 +673,40 @@ def test_fetch_hosts_accepts_a_listed_subdomain_and_a_listed_port(monkeypatch):
         assert g.check(signed(signer), call()).allowed, domain
 
 
-def test_a_status_list_on_an_unlisted_port_is_not_fetched():
+def _asked_for_the_list_at(url):
+    """What a guard whose policy lists status.acme.com asked for."""
     asked = []
 
-    def fetch(url):
-        asked.append(url)
+    def fetch(u):
+        asked.append(u)
         return {}
 
+    did, signer = identity()
     g = guard(
-        {"allowAnyIssuer": True},
+        {"issuers": [did]},
         status_fetch=fetch,
         network={"fetchHosts": ["status.acme.com"]},
+        checks={"revocation": True},
     )
-    fetcher = g._status_fetcher("routine")
-    for url in ("https://status.acme.com:8443/list", "https://x.status.acme.com/list"):
-        with pytest.raises(ValueError, match="fetchHosts"):
-            fetcher(url)
-    assert asked == []
+    entry = {
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "3",
+        "statusListCredential": url,
+    }
+    assert g.check(signed(signer, credential_status=entry), call()).reason == (
+        "revocation status unavailable"
+    )
+    return asked
+
+
+@pytest.mark.parametrize(
+    "url", ["https://status.acme.com:8443/list", "https://x.status.acme.com/list"]
+)
+def test_a_status_list_on_an_unlisted_port_is_not_fetched(url):
+    assert _asked_for_the_list_at(url) == []
+    listed = "https://status.acme.com/list"
+    assert _asked_for_the_list_at(listed) == [listed]
 
 
 def _sealed_call(signer, executed, deposited_at, escrow):
@@ -1144,20 +1161,7 @@ def test_required_chain_applies_to_a_root_too():
     ],
 )
 def test_a_status_list_url_must_be_https_with_no_user_name(url):
-    asked = []
-
-    def fetch(u):
-        asked.append(u)
-        return {}
-
-    g = guard(
-        {"allowAnyIssuer": True},
-        status_fetch=fetch,
-        network={"fetchHosts": ["status.acme.com"]},
-    )
-    with pytest.raises(ValueError, match="https"):
-        g._status_fetcher("routine")(url)
-    assert asked == []
+    assert _asked_for_the_list_at(url) == []
 
 
 def test_a_pinned_did_web_outside_fetch_hosts_is_never_fetched(did_web_docs):

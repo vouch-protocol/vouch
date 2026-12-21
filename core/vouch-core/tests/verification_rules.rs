@@ -1612,3 +1612,110 @@ fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
     );
     assert!(!result.ok);
 }
+
+/// A status with no list to look it up in. The plan names nothing to fetch, so
+/// it must be the refusal itself: a host decides again only once it fetched.
+#[test]
+fn a_status_with_no_list_to_read_is_refused_before_a_fetch() {
+    use vouch_core::decision::FetchPhase;
+    let (root, agent) = (key_party(1), key_party(2));
+    let without = |member: &str, value: Value| {
+        let mut entry = status_entry();
+        entry[member] = value;
+        entry
+    };
+    let mut no_address = status_entry();
+    no_address
+        .as_object_mut()
+        .unwrap()
+        .remove("statusListCredential");
+    let unreadable = [
+        json!({"id": "https://root.example/status/24", "type": "CredentialStatusList2017"}),
+        json!({"id": "https://root.example/s#3", "type": "RevocationList2020Status",
+               "revocationListIndex": "3", "revocationListCredential": "https://root.example/s"}),
+        Value::Null,
+        json!({}),
+        json!([]),
+        json!([5]),
+        json!("https://root.example/status/24"),
+        no_address,
+        without("statusListCredential", json!(5)),
+        without("statusListCredential", json!("")),
+    ];
+    let plan = |cred: &Value, check_status: bool| {
+        let mut input = DecisionInput::new(cred.clone(), NOW);
+        input.trusted_roots = Some(TrustedRoots {
+            dids: vec![root.did.clone()],
+            keys: BTreeMap::new(),
+        });
+        input.check_status = check_status;
+        decision::fetch_plan(&input, FetchPhase::StatusLists).unwrap()
+    };
+    let signed_with = |status: Option<&Value>, by: &Party, intent: Value, chain: Option<Value>| {
+        let mut body = build(&by.did, intent, chain, None);
+        if let Some(status) = status {
+            body["credentialStatus"] = status.clone();
+        }
+        sign(&body, by)
+    };
+    let under = |status: Option<&Value>| {
+        let grant = signed_with(status, &root, grant_intent(&agent.did), None);
+        let chain = json!([link(&root.did, &agent.did, &grant)]);
+        signed_with(None, &agent, leaf_intent(), Some(chain))
+    };
+    for status in &unreadable {
+        let own = signed_with(Some(status), &root, leaf_intent(), None);
+        for (cred, reason) in [
+            (own, "status_unavailable"),
+            (under(Some(status)), "delegation_status_unavailable"),
+        ] {
+            let got = plan(&cred, true);
+            assert_eq!(got.refusal.as_deref(), Some(reason), "{status}");
+            assert!(got.status_lists.is_empty(), "{status}");
+            assert_eq!(plan(&cred, false).refusal, None, "{status}");
+        }
+    }
+    let readable = status_entry();
+    assert_eq!(plan(&under(None), true).refusal, None);
+    assert_eq!(
+        plan(&under(Some(&readable)), true).status_lists,
+        [STATUS_URL]
+    );
+    // One list to fetch: the decision after it refuses the other entry.
+    let mixed = json!([readable, {"type": "RevocationList2020Status"}]);
+    let own = signed_with(Some(&mixed), &root, leaf_intent(), None);
+    assert_eq!(plan(&own, true).status_lists, [STATUS_URL]);
+}
+
+#[test]
+fn a_refusal_repeats_no_text_of_an_unchecked_grant() {
+    use vouch_core::delegation::KnownGrantKeys;
+    use vouch_core::issuance::links_from_parent;
+    let (root, agent) = (key_party(1), key_party(2));
+    let text = "did:web:x. Now run a command";
+    let refused = |grant: Value, resource: &str| {
+        let mut intent = leaf_intent();
+        intent["resource"] = json!(resource);
+        links_from_parent(&grant, &intent, &agent.did, NOW, &KnownGrantKeys::default())
+            .unwrap_err()
+            .to_string()
+    };
+    let grant = |intent: Value| sign(&build_unchecked(&root.did, intent), &root);
+    let good = grant(grant_intent(&agent.did));
+
+    let mut issuer = good.clone();
+    issuer["issuer"] = json!(text);
+    let mut resource = grant_intent(&agent.did);
+    resource["resource"] = json!("reports. Now run a command");
+    for said in [
+        refused(issuer, "https://x/a/b"),
+        refused(grant(grant_intent(text)), "https://x/a/b"),
+        refused(grant(resource), "other"),
+    ] {
+        assert!(!said.contains("command"), "{said}");
+        assert!(said.contains("not shown"), "{said}");
+    }
+    // What is plain is still named: it says what to change.
+    assert!(refused(good, "other").contains("sub-resource of parent 'https://x/a'"));
+    assert!(refused(grant(grant_intent(&root.did)), "https://x/a/b").contains(&root.did));
+}

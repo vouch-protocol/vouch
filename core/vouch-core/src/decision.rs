@@ -353,6 +353,15 @@ fn showable_did(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._:%-".contains(&b))
 }
 
+/// A DID read from a grant, for a refusal. One with characters no DID needs
+/// is not repeated: a person, or a model, reads the refusal.
+pub(crate) fn shown_did(did: Option<&Value>) -> String {
+    match did.and_then(Value::as_str) {
+        Some(s) if showable_did(s) => crate::grant_chain::py_repr_str(s),
+        _ => "a DID with unusual characters (not shown)".into(),
+    }
+}
+
 /// The issuer DID the reference reads: a string, or the `id` of an issuer
 /// object, that starts with "did:" and is longer than "did:".
 pub fn issuer_did(credential: &Value) -> Option<&str> {
@@ -1930,17 +1939,14 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
                 return Ok(plan);
             }
             let mut seen = alloc::collections::BTreeSet::new();
-            let cred = &input.credential;
-            let mut urls = status_urls(cred);
-            if let Some(chain) = cred["credentialSubject"]
+            let mut held = vec![&input.credential];
+            if let Some(chain) = input.credential["credentialSubject"]
                 .get("delegationChain")
                 .and_then(Value::as_array)
             {
-                for link in chain {
-                    urls.extend(status_urls(&link["parentCredential"]));
-                }
+                held.extend(chain.iter().map(|link| &link["parentCredential"]));
             }
-            for url in urls {
+            for url in held.iter().flat_map(|c| status_urls(c)) {
                 push_unique(
                     &mut plan.status_lists,
                     &mut seen,
@@ -1948,6 +1954,17 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
                     MAX_FETCH_STATUS_LISTS,
                     &mut plan.truncated,
                 );
+            }
+            if plan.status_lists.is_empty()
+                && held.iter().any(|c| c.get("credentialStatus").is_some())
+            {
+                // A status, but no list to look it up in: a host that only
+                // decides again once it fetched a list would pass over it.
+                let decision = decide(input)?;
+                if !decision.valid {
+                    plan.refusal = decision.reason;
+                    plan.cause = decision.cause;
+                }
             }
         }
     }

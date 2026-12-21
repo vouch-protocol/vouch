@@ -610,6 +610,29 @@ class TestStatusListFetcher:
         assert second == credential
         assert calls["count"] == 1  # cached the second time
 
+    def test_the_kept_lists_have_a_limit_in_bytes(self):
+        import json
+
+        body = json.dumps(self._build_credential_response()).encode()
+        asked = []
+
+        def handler(url):
+            asked.append(url)
+            return body
+
+        fetcher = self._make_fetcher(handler, max_cache_bytes=3 * len(body))
+        urls = [f"https://issuer.example/status/{n}" for n in range(10)]
+        for url in urls:
+            fetcher.get(url)
+        assert list(fetcher._cache) == urls[-3:]
+        # One read again takes no more room than it did.
+        for _ in range(5):
+            fetcher.get(urls[-1], force_refresh=True)
+        assert set(fetcher._cache) == set(urls[-3:])
+        # One larger than the limit is used and not kept.
+        small = self._make_fetcher(handler, max_cache_bytes=len(body) - 1)
+        assert small.get(urls[0]) == json.loads(body) and not small._cache
+
     def test_force_refresh_skips_cache(self):
         import json
 

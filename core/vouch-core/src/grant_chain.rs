@@ -955,9 +955,9 @@ pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>,
                 "Delegation refused: grant {} of the grant chain names delegatee {}, but grant \
                  {} is issued by {}",
                 j + 1,
-                py_repr_str(delegatee),
+                crate::decision::shown_did(Some(&delegatee.into())),
                 j + 2,
-                py_repr(next_issuer)
+                crate::decision::shown_did(next_issuer)
             )));
         }
     }

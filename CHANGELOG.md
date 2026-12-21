@@ -129,7 +129,7 @@ Eleven more things to know before you upgrade:
 - An identity file that is damaged, or that you may not open, is named by every command that needs it, and by the signers and the sidecar. `vouch init` makes no new identity beside it until you move that file away.
 - The first start of the Python sidecar no longer hangs for a minute when one of the download server's addresses is down. After five seconds it goes on to the next one.
 - Sign a status list again, put it on your web server, and a Python guard uses it at the next call when the copy it kept is too old for that call. On 4.3.0 it could go on saying no for up to five minutes. The TypeScript and Go guards did this already.
-- The MCP signer's `check_revocation` takes a grant, or a whole grant chain, and looks at every grant in it. It used to call a grant invalid when it lasts longer than an hour or names no target.
+- The MCP signer's `check_revocation` takes a grant, or a whole grant chain, and looks at every grant in it. It used to call a grant invalid when it lasts longer than an hour or names no target. When the website that holds an agent's key does not answer, it says `UNAVAILABLE`.
 
 ### Removed
 
@@ -141,6 +141,9 @@ Eleven more things to know before you upgrade:
 - A grant that was stopped stays stopped when its issuer signs the same grant again.
 - `vouch delegate --status-list` never gives two grants the same place in a list, not even after the first one ended.
 - The Python and TypeScript guards read `network.fetchHosts` exactly. A subdomain of a listed host, or the same host on another port, is outside the list, and a status list is fetched only from a listed host and port.
+- `network.fetchHosts` counts in `vouch.verify(policy=...)` and in the MCP signer's checks too: a DID document or a status list on any other host is not fetched. `Verifier.verify` takes the hosts as `fetch_hosts=`.
+- A credential whose status names no status list the verifier can read, such as a status of an older type, is refused.
+- The Python status list fetcher keeps at most 64 MiB of lists (`max_cache_bytes`).
 - A SPIFFE binding that comes with a call does not count when `credential.requireSuites` names a post-quantum suite, in the Python, TypeScript and Go guards, the same as when the policy sets `requirePostQuantum` or pins a post-quantum key.
 - On a tier whose policy sets `intentSealMaxAge`, the Python and TypeScript guards refuse a call unless its credential carries an escrow receipt for its intent that verifies under the guard's escrow key (`escrow_key` in Python, `escrowKey` in TypeScript) and was made no longer ago than the tier allows, and after the last heartbeat when the guard is told it (`last_pulse`, `lastPulse`). The reason is `intent not fresh`. A guard with no escrow key refuses every call on such a tier.
 - No tier asks for an intent seal unless the policy file sets `intentSealMaxAge` for it. The Python and TypeScript policy loaders no longer fill in 300 seconds for `sensitive` and 60 seconds for `critical`.

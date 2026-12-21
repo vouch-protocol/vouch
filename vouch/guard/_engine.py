@@ -65,6 +65,7 @@ from typing import (
 from vouch import _forksafe
 from vouch._template import TemplateError
 from vouch.exceptions import PolicyError
+from vouch.net.hosts import did_host, host_listed
 from vouch.policy import MAX_LIFETIME_LIMIT, Policy, replay_store_for
 from vouch.policy._revoked import RevokedList
 
@@ -670,7 +671,7 @@ class Guard:
             outside = [
                 h
                 for h in _web_hosts(credential, self._pinned)
-                if not _host_listed(h, p.network.fetch_hosts)
+                if not host_listed(h, p.network.fetch_hosts)
             ]
             if outside:
                 return _deny(
@@ -901,15 +902,8 @@ class Guard:
         slh_keys = {did: key.slhdsa128 for did, key in pinned.items() if key.slhdsa128}
         documents = self._documents
         fetch = self._did_fetch
-        fetch_hosts = p.network.fetch_hosts
 
         def loader(did: str, timeout: float) -> Any:
-            # Every DID document fetch, a pinned DID's included, stays inside
-            # network.fetchHosts when the policy names any.
-            if fetch_hosts:
-                host = _did_web_host(did)
-                if host is None or not _host_listed(host, fetch_hosts):
-                    raise ValueError("the DID document host is not in network.fetchHosts")
             if fetch is not None:
                 from vouch.did.web import DIDDocument
 
@@ -927,6 +921,7 @@ class Guard:
                 fetch_budget_seconds=p.network.fetch_budget,
                 document_loader=loader,
                 webvh_record=v._webvh_record(None),
+                fetch_hosts=p.network.fetch_hosts,
             )
             outcome = v._verify(
                 text if text is not None else credential,
@@ -969,30 +964,16 @@ class Guard:
 
     def _status_fetcher(self, tier: str) -> Optional[Callable[[str], Dict[str, Any]]]:
         """The status list fetch for one check: the host's fetch or the
-        default one, refusing a list older than the tier's ``statusMaxAge``
-        or served from a host outside ``network.fetchHosts``."""
+        default one, refusing a list older than the tier's ``statusMaxAge``."""
         p = self._policy
         base = self._status_fetch
         max_age = p.freshness.tier(tier).status_max_age
-        hosts = p.network.fetch_hosts
         clock = self._now
 
         if base is None and not p.network.did_resolution:
             return None  # offline: the verifier refuses a status it cannot read
 
         def fetch(url: str, usable: Any = None, **options: Any) -> Dict[str, Any]:
-            if hosts:
-                from urllib.parse import urlsplit
-
-                parts = urlsplit(url)
-                # Only an https URL with no user name or password is fetched.
-                if parts.scheme.lower() != "https" or "@" in parts.netloc:
-                    raise ValueError("a status list URL is https with no user name or password")
-                host = (parts.hostname or "").lower()
-                if parts.port is not None:
-                    host = f"{host}:{parts.port}"
-                if not _host_listed(host, hosts):
-                    raise ValueError("the status list host is not in network.fetchHosts")
             if base is not None:
                 document = base(url)
             else:
@@ -1567,30 +1548,6 @@ class _CheckSlots:
                     self._per_host.pop(host, None)
 
 
-def _did_web_host(did: Any, pinned: Container[str] = ()) -> Optional[str]:
-    """The host a did:web document or did:webvh log is fetched from, lower
-    case, or None for any other DID and for a pinned one."""
-    if not isinstance(did, str) or did in pinned:
-        return None
-    if did.startswith("did:webvh:"):
-        from vouch.did import webvh as did_webvh
-
-        try:
-            parsed = did_webvh.parse_did_webvh(did)
-        except ValueError:
-            return None
-        host = parsed.host if parsed.port is None else f"{parsed.host}:{parsed.port}"
-        return host.lower()
-    if not did.startswith("did:web:"):
-        return None
-    from vouch.did import web as did_web
-
-    try:
-        return did_web.extract_domain_from_did_web(did).lower()
-    except Exception:  # noqa: BLE001 - not a did:web the verifier would fetch
-        return None
-
-
 def _host_group(host: str) -> str:
     """The key an unnamed did:web host is counted under: its last two DNS
     labels, without the port. An IP address counts as itself."""
@@ -1606,17 +1563,6 @@ def _host_group(host: str) -> str:
         pass
     labels = [label for label in name.rstrip(".").split(".") if label]
     return ".".join(labels[-2:]) if labels else name
-
-
-def _host_listed(host: str, hosts: Container[str]) -> bool:
-    """True when ``host`` (lower case, with its port when it has one) is in
-    ``network.fetchHosts`` exactly. A name with no port and the same name on
-    port 443 are one host; a subdomain or any other port is a different one."""
-    if host in hosts:
-        return True
-    if host.endswith(":443"):
-        return host[: -len(":443")] in hosts
-    return f"{host}:443" in hosts
 
 
 def _credential_dids(credential: Dict[str, Any]) -> List[Any]:
@@ -1638,7 +1584,7 @@ def _web_hosts(credential: Dict[str, Any], pinned: Container[str] = ()) -> Tuple
     each delegation link's, once each."""
     keys: "OrderedDict[str, None]" = OrderedDict()
     for did in _credential_dids(credential):
-        host = _did_web_host(did, pinned)
+        host = did_host(did, pinned)
         if host is not None:
             keys[host] = None
     return tuple(keys)
@@ -1652,7 +1598,7 @@ def _fetch_hosts(
     under :func:`_host_group`."""
     keys: "OrderedDict[str, None]" = OrderedDict()
     for did in _credential_dids(credential):
-        host = _did_web_host(did, pinned)
+        host = did_host(did, pinned)
         if host is None:
             continue
         keys[host if did in named else _host_group(host)] = None

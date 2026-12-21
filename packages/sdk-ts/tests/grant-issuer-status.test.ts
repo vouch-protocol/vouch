@@ -76,3 +76,54 @@ describe('a pinned grant issuer that publishes a post-quantum key', () => {
     expect((await run(pq)).isValid).toBe(true);
   });
 });
+
+describe('a status with no list to read', () => {
+  const at = { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '3' };
+  const unreadable: Array<[string, unknown]> = [
+    ['an older type', { id: 'https://root.example/status/24', type: 'CredentialStatusList2017' }],
+    ['null', null],
+    ['an empty object', {}],
+    ['an empty list', []],
+    ['text', 'https://root.example/status/24'],
+    ['no address', at],
+    ['an empty address', { ...at, statusListCredential: '' }],
+    ['a number for an address', { ...at, statusListCredential: 5 }],
+  ];
+
+  it.each(unreadable)('is refused, on a call and on a grant: %s', async (_name, status) => {
+    const party = () => {
+      const key = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
+      const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(key.x, 'base64url')))}`;
+      return { did, signer: new Signer({ privateKey: key as never, did }) };
+    };
+    const [root, agent] = [party(), party()];
+    const intent = { action: 'read', target: 't', resource: 'https://api.example/x' };
+    const signed = async (extra: Obj, withStatus: boolean) => {
+      const body = buildVouchCredential({
+        issuerDid: root.did,
+        intent: { ...intent, ...extra } as never,
+        validSeconds: 300,
+      }) as unknown as Obj;
+      return root.signer.attachProof(withStatus ? { ...body, credentialStatus: status } : body);
+    };
+    const check = async (credential: unknown, more: Obj = {}) =>
+      new Verifier().checkVouchCredential(credential as never, {
+        trustedRoots: [root.did],
+        fetchStatusList: async () => {
+          throw new Error('nothing to fetch');
+        },
+        replayStore: false,
+        ...more,
+      } as never);
+    const call = async (withStatus: boolean) =>
+      agent.signer.sign({
+        intent: intent as never,
+        parentCredential: (await signed({ delegatee: agent.did }, withStatus)) as never,
+      });
+    expect((await check(await signed({}, false))).isValid).toBe(true);
+    expect((await check(await call(false))).isValid).toBe(true);
+    expect((await check(await signed({}, true))).error).toBe('status_unavailable');
+    expect((await check(await call(true))).error).toBe('delegation_status_unavailable');
+    expect((await check(await call(true), { checkStatus: false })).isValid).toBe(true);
+  });
+});

@@ -89,7 +89,7 @@ import stat
 import sys
 import threading
 import time
-from typing import Annotated, Any, Dict, Iterator, List, Optional, Tuple
+from typing import Annotated, Any, Dict, Iterator, List, Optional, Set, Tuple
 
 # The official MCP Python SDK renamed its high-level server class for the
 # 2026-07-28 protocol revision: mcp>=2.0 ships ``mcp.server.MCPServer``
@@ -130,7 +130,10 @@ from vouch.autosign import (
     sign_intent,
 )
 from vouch.delegation.grants import is_grant_intent
+from vouch.did import webvh as did_webvh
+from vouch.net.hosts import did_host
 from vouch.policy._revoked import RevokedList, refused_by, words
+from vouch.verifier import REASON_NO_KEY
 
 
 def _as_text(value: Any) -> Any:
@@ -1458,6 +1461,8 @@ def check_revocation(credential_json: JsonText) -> str:
     broken = _broken_chain(chain) if len(chain) > 1 else None
     if broken is not None:
         return f"INVALID: {broken}, so its status was not trusted."
+    if len(_status_lists(chain)) > MAX_STATUS_LISTS:
+        return f"UNAVAILABLE: these grants name more than {MAX_STATUS_LISTS} status lists."
 
     # The first grant first. One that does not verify ends it: nobody vouches
     # for what is below it, so nothing is looked up for that.
@@ -1473,7 +1478,12 @@ def check_revocation(credential_json: JsonText) -> str:
             break
         if outcome[0]:
             continue
-        answer = _STATUS_ANSWERS.get((outcome.reason or "").replace("delegation_", "", 1))
+        reason = (outcome.reason or "").replace("delegation_", "", 1)
+        answer = _STATUS_ANSWERS.get(reason)
+        if reason in (REASON_NO_KEY, "issuer_key_unresolved") and _looks_up_a_key(one):
+            # Its site may be down, or the time for look-ups may be over.
+            found.append("UNAVAILABLE")
+            break
         if answer is None:
             why = _why_refused(outcome)
             why = f" ({why})" if why else ""
@@ -1499,6 +1509,38 @@ _STATUS_ANSWERS = {
     "suspended": "SUSPENDED",
     "status_unavailable": "UNAVAILABLE",
 }
+
+
+#: The most status lists one answer looks up, as a guard does for one call.
+MAX_STATUS_LISTS = 32
+
+
+def _status_lists(chain: List[Dict[str, Any]]) -> Set[str]:
+    """The addresses of every status list these credentials name."""
+    entries = []
+    for one in _with_grants_above(chain):
+        status = one.get("credentialStatus")
+        entries += _dicts(status if isinstance(status, list) else [status])
+    urls = (entry.get("statusListCredential") for entry in entries)
+    return {url for url in urls if isinstance(url, str)}
+
+
+def _looks_up_a_key(credential: Dict[str, Any]) -> bool:
+    """Whether some issuer here publishes its key on a website."""
+    issuers = [_claimed_issuer(one) for one in _with_grants_above([credential])]
+    return any(did_host(did) is not None for did in issuers)
+
+
+class _Unpinned:
+    """The versions of did:webvh logs seen so far. A verification keeps those
+    of its trusted roots for good; the issuers of a chain handed to a tool are
+    not worth that."""
+
+    def get(self, did: str) -> Any:
+        return did_webvh.DEFAULT_RECORD.get(did)
+
+    def put(self, did: str, version_id: str) -> None:
+        did_webvh.DEFAULT_RECORD.put(did, version_id)
 
 
 def _statement(credential: Dict[str, Any]) -> Dict[str, Any]:
@@ -1583,6 +1625,7 @@ def _with_status(credential: Dict[str, Any], *, start: Optional[str], budget: fl
         status_fetch=_status_fetch,
         fetch_budget_seconds=max(0.0, budget),
         trusted_roots=None if start is None else [start, _claimed_issuer(credential)],
+        did_webvh_record=None if start is None else _Unpinned(),
         # Reading the status does not use the credential up.
         replay_store=False,
     )
@@ -2449,6 +2492,9 @@ def check_trust(
         subject_public_key=subject_key,
     )
     if not voucher_ok:
+        if voucher_reason.startswith("voucher_malformed:"):
+            # The rest repeats what an unchecked voucher says.
+            voucher_reason = "voucher_malformed"
         return f"DENY\n  reason:    {voucher_reason}{clock}"
     # A voucher may name several validators as its issuers.
     signed_by = voucher["issuer"] if isinstance(voucher["issuer"], list) else [voucher["issuer"]]

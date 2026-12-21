@@ -19,7 +19,7 @@ use crate::data_integrity::{self, BuildProofOptions};
 use crate::decision::{known_grant_keys, KNOWN_KEY_MEMBERS};
 use crate::delegation::{self, KnownGrantKeys, Unchecked};
 use crate::error::{CoreError, Result};
-use crate::grant_chain::{self, py_repr, py_repr_str};
+use crate::grant_chain::{self, py_repr_str};
 use crate::time::parse_protocol_time_ns;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -241,7 +241,7 @@ fn check_grant_proofs(
                 } else {
                     PARENT_SIGNATURE_INVALID
                 };
-                let from = py_repr(grant.get("issuer"));
+                let from = crate::decision::shown_did(grant.get("issuer"));
                 return Err(refused(format!("{refusal} (issued by {from}: {reason})")));
             }
         }
@@ -274,6 +274,16 @@ fn is_arguments(resource: &str) -> bool {
             serde_json::from_str::<Value>(resource),
             Ok(Value::Object(_))
         )
+}
+
+/// A grant's resource, for a refusal: not repeated when it could be read as
+/// something else, such as a sentence.
+fn shown_resource(resource: &str) -> String {
+    if resource.len() <= 256 && resource.bytes().all(|b| b.is_ascii_graphic() && b != b'`') {
+        py_repr_str(resource)
+    } else {
+        "(not shown: it is long, or has spaces or unusual characters)".into()
+    }
 }
 
 /// The delegation links for signing `intent` under `parent` (a grant naming
@@ -311,7 +321,7 @@ pub fn links_from_parent(
                 "Delegation violates resource-narrowing rule: child resource {} is not a \
                  sub-resource of parent {}{}",
                 py_repr_str(c),
-                py_repr_str(p),
+                shown_resource(p),
                 if is_arguments(c) && !is_arguments(p) {
                     ARGUMENTS_NOTE
                 } else {
@@ -337,7 +347,7 @@ pub fn links_from_parent(
     if delegatee.and_then(Value::as_str) != Some(signer_did) {
         return Err(refused(format!(
             "Delegation refused: the parent grant names delegatee {}, not this signer {}",
-            py_repr(delegatee),
+            crate::decision::shown_did(delegatee),
             py_repr_str(signer_did)
         )));
     }

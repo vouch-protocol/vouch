@@ -893,7 +893,7 @@ Limits on other tools:
   - The server keeps the last epoch across restarts in `$VOUCH_DIR/mcp` (`~/.vouch/mcp` by default).
 - `delegate` needs rules that give the delegatee the same action and target, and a rule ending in `**` for the resource and everything under it (`resource/*` isn't enough).
 
-`check_revocation` looks at a credential's status list only for an issuer the server trusts (the policy's trust section, or the server itself).
+`check_revocation` looks up status lists only for a credential, or a grant chain, that starts at an issuer the server trusts (the policy's trust section, or the server itself). Then it reads the list of every grant in it, 32 lists at most, and only from the hosts in the policy's `network.fetchHosts` when that names any.
 
 1. It verifies the credential.
 2. Then it verifies the status list its issuer signed.
