@@ -19,9 +19,6 @@ from vouch.exceptions import PolicyError
 from vouch.servers import _connection as saved
 from vouch.servers._connection import ConnectError
 
-#: The most tools listed on the screen. All of them are in the saved file.
-_SHOWN = 100
-
 _SETTING = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=.*", re.DOTALL)
 
 
@@ -61,19 +58,21 @@ def _list() -> int:
 
 def _where(connection: Mapping[str, Any]) -> str:
     """Where the server is, for the screen: a setting in the command, such as
-    ``API_KEY=...``, is shown without its value."""
+    ``API_KEY=...``, is shown without its value, and so is what an address
+    holds after a ``?``."""
     command = connection.get("command")
     if command is None:
-        return _plain(connection["url"])
+        address, asks, _query = connection["url"].partition("?")
+        return _plain(address + (asks and "?..."))
     return _plain(shlex.join(_SETTING.sub(r"\1=...", word) for word in command))
 
 
 # -- which server, and how to sign for it -------------------------------------------
 
 
-def _which(args: argparse.Namespace) -> Tuple[Dict[str, Any], str]:
-    """The connection these words name, with what is saved for it, and the
-    words that name it again."""
+def _which(args: argparse.Namespace) -> Tuple[Dict[str, Any], Optional[str]]:
+    """The connection these words name, with what is saved for it, and the name
+    it is saved under, if it is."""
     words = list(args.server)
     first = words[0]
     if len(words) == 1 and saved.is_name(first):
@@ -83,19 +82,58 @@ def _which(args: argparse.Namespace) -> Tuple[Dict[str, Any], str]:
             pass
     if len(words) == 1 and "://" in first:
         server: Dict[str, Any] = {"url": saved.server_url(first)}
-        again = shlex.quote(first)
     else:
-        program = shutil.which(os.path.expanduser(first))
+        # The assistant starts it from another folder, and with another PATH.
+        server = {"command": _full_paths(words), "cwd": os.getcwd()}
+    name = saved.name_of(server)
+    return (server, None) if name is None else (saved.read(name), name)
+
+
+def _full_paths(words: List[str]) -> List[str]:
+    """A command with its program named by its full path, and the program that
+    ``env NAME=VALUE ...`` starts too."""
+    out = list(words)
+    for place, word in enumerate(words):
+        program = shutil.which(os.path.expanduser(word))
         if program is None:
+            if place:
+                return out  # env says so itself
             raise ConnectError(
-                f"no saved connection and no program is called {_plain(first)}. To connect: vouch "
+                f"no saved connection and no program is called {_plain(word)}. To connect: vouch "
                 "connect https://tools.example.org/mcp, or vouch connect -- python3 server.py"
             )
-        # The assistant starts it from another folder, and with another PATH.
-        server = {"command": [os.path.abspath(program), *words[1:]], "cwd": os.getcwd()}
-        again = f"-- {shlex.join(words)}"
-    name = saved.name_of(server)
-    return (server, again) if name is None else (saved.read(name), name)
+        out[place] = os.path.abspath(program)
+        if os.path.basename(word) != "env":
+            return out
+        break
+    for place, word in enumerate(words[1:], 1):
+        if _SETTING.match(word) is None:
+            if not word.startswith("-"):
+                program = shutil.which(os.path.expanduser(word))
+                out[place] = word if program is None else os.path.abspath(program)
+            break
+    return out
+
+
+def _command(args: argparse.Namespace, target: str) -> str:
+    """This command again, with every option it had, and ``target``."""
+    options = {
+        "--target": target,
+        "--name": args.name,
+        "--policy": args.policy,
+        "--cert": args.cert,
+        "--cert-key": args.cert_key,
+        "--ca": args.ca,
+    }
+    words = ["vouch", "connect"]
+    for option, value in options.items():
+        words += [] if value is None else [option, value]
+    for text in args.resource or []:
+        words += ["--resource", text]
+    words += ["--save"] if args.save else []
+    words += args.server if "://" in args.server[0] else ["--", *args.server]
+    grant = os.environ.get("VOUCH_GRANT")
+    return ("" if grant is None else f"VOUCH_GRANT={shlex.quote(grant)} ") + shlex.join(words)
 
 
 def _with_options(connection: Dict[str, Any], args: argparse.Namespace) -> Dict[str, Any]:
@@ -174,7 +212,7 @@ def _set_up(args: argparse.Namespace) -> int:
     from vouch.autosign import NO_IDENTITY_PROBLEM, identity_problem, resolve_signer
     from vouch.servers import connect
 
-    before, _again = _which(args)
+    before, _name = _which(args)
     connection = _with_options(before, args)
     saved.use_settings(connection)
     policy = _policy(args)
@@ -209,6 +247,11 @@ def _set_up(args: argparse.Namespace) -> int:
         print(f"   Under no grant. To use one: {GRANT_ENV}=grant.json vouch connect {name}")
     if policy is not None:
         print(f"   Inside the policy {_plain(policy.source)}")
+    if not seen.checks:
+        print(
+            "   This server does not say that it checks signatures. If it does not, whoever can "
+            "reach it can use its tools, and signing changes nothing. Ask its owner"
+        )
     if seen.target is not None and seen.target != target:
         print(
             f"   The server says that it is {json.dumps(_plain(seen.target), ensure_ascii=False)}, "
@@ -245,12 +288,10 @@ def _look(connection: Mapping[str, Any]) -> Any:
 
 def _say_the_target(args: argparse.Namespace, seen: Any) -> str:
     says = _plain(seen.target or seen.name)
-    words = list(args.server)
-    command = shlex.quote(words[0]) if "://" in words[0] else f"-- {shlex.join(words)}"
     return (
         "say which server this is, by the name its owner uses, so that nobody else can use what "
-        f"you sign: --target NAME. This one calls itself {says!r}. If that is right: vouch connect "
-        f"--target {shlex.quote(says)} {command}"
+        f"you sign: --target NAME. This one calls itself {says!r}. If that is right: "
+        f"{_command(args, says)}"
     )
 
 
@@ -259,7 +300,7 @@ def _tools(
 ) -> Dict[str, Dict[str, Any]]:
     """What each tool's calls are signed for: what ``--resource`` says, now or
     when it was saved, else what the server says now, which the screen shows."""
-    from vouch.servers.connect import published
+    from vouch.servers.connect import accepted, published
 
     given = _templates(args)
     chosen = {tool: spec for tool, spec in held.items() if spec.get("yours")}
@@ -270,13 +311,16 @@ def _tools(
     for tool, spec in {**chosen, **given}.items():
         if tool in out and spec:
             out[tool] = {**out[tool], "resource": spec["resource"], "yours": True}
-    return out
+    return {tool: accepted(spec) for tool, spec in out.items()}
 
 
 def _words(spec: Mapping[str, Any]) -> str:
     text = _plain(spec["resource"]) if spec.get("resource") else "its arguments"
     if spec.get("amount"):
         text += f", and spends its {_plain(spec['amount'])}"
+    for name, value in spec.get("defaults", {}).items():
+        filled = json.dumps(value, ensure_ascii=False)
+        text += f", with {_plain(name)} = {_plain(filled)} when a call leaves it out"
     return text
 
 
@@ -293,7 +337,7 @@ def _show(
         print("   It has no tools")
         return
     width = min(max(len(_plain(name)) for name in tools), 32)
-    for name in list(tools)[:_SHOWN]:
+    for name in tools:  # all of them: what is signed is what the owner saw
         notes: List[str] = []
         if before is not None and name not in before:
             notes.append("new")
@@ -312,11 +356,9 @@ def _show(
             f"   {_plain(name):<{width}}  signed for {_words(tools[name])}"
             + (f"  ({note})" if note else "")
         )
-    if len(tools) > _SHOWN:
-        print(f"   and {len(tools) - _SHOWN} more")
     gone = [_plain(name) for name in before or {} if name not in tools]
     if gone:
-        print(f"   No longer there: {', '.join(gone[:_SHOWN])}")
+        print(f"   No longer there: {', '.join(gone)}")
 
 
 # -- for the assistant ----------------------------------------------------------------
@@ -324,15 +366,27 @@ def _show(
 
 def _serve(args: argparse.Namespace) -> int:
     from vouch._operator_grant import GRANT_ENV, OperatorGrantError, grant_at_start
-    from vouch.autosign import NO_IDENTITY_PROBLEM, identity_problem, resolve_signer
+    from vouch.autosign import (
+        NO_IDENTITY_PROBLEM,
+        identity_problem,
+        reset_default_signer,
+        resolve_signer,
+    )
     from vouch.servers import connect
 
     # Only messages go to stdout.
     logging.basicConfig(
         level=logging.WARNING, stream=sys.stderr, format="vouch connect: %(message)s"
     )
-    connection, again = _which(args)
+    connection, name = _which(args)
     connection = _with_options(connection, args)
+    from_outside = {setting for setting in saved.SETTINGS if setting in os.environ}
+    grant = connection.get("settings", {}).get(GRANT_ENV)
+    if grant is not None and os.environ.get(GRANT_ENV, grant) != grant:
+        logging.getLogger("vouch.connect").warning(
+            "The grant is the one this was started with (%s), not the saved one",
+            _plain(os.environ[GRANT_ENV]),
+        )
     saved.use_settings(connection)
     policy = _policy(args)
     target = args.target or connection.get("target") or _granted_target()
@@ -356,18 +410,54 @@ def _serve(args: argparse.Namespace) -> int:
             logging.getLogger("vouch.connect").warning(
                 "%s%s. No call is signed until that is put right", e, where
             )
-    tools = dict(connection.get("tools", {}))
-    for tool, spec in _templates(args).items():
-        tools[tool] = {**tools.get(tool, {}), **spec}  # here nothing after the = changes nothing
-    by = connect.CallSigner(target, tools, policy=policy, set_up=f"vouch connect {again}")
+    held = [connection]
+
+    def renew(by: Any) -> None:
+        """Take over what the owner saved since: with ``vouch connect`` in a
+        terminal, while the assistant runs."""
+        try:
+            now, its_name = _which(args)
+        except (ConnectError, OSError):  # taken out, or damaged: what was accepted counts
+            return
+        now = _with_options(now, args)
+        if its_name is None or now == held[0]:
+            return
+        settings = now.get("settings", {})
+        for setting in set(saved.SETTINGS) - from_outside - {"VOUCH_DIR"}:
+            if setting in settings:
+                os.environ[setting] = settings[setting]
+            else:
+                os.environ.pop(setting, None)
+        reset_default_signer()
+        by.policy = _policy(args)
+        by.target = args.target or now["target"]
+        by.tools = _with_templates(now, args)
+        by.set_up = f"vouch connect {its_name}"
+        held[0] = now
+
+    # The words of one that is not saved may hold a secret, and the model reads
+    # what a refusal says.
+    again = "the vouch connect command this assistant starts"
+    if name is not None or ("url" in connection and "?" not in connection["url"]):
+        again = f"vouch connect {name or shlex.quote(connection['url'])}"
+    by = connect.CallSigner(
+        target, _with_templates(connection, args), policy=policy, set_up=again, renew=renew
+    )
     if connect.run(lambda: connect.serve(connection, by)):
         return 0
     print(
         "No MCP client is at the other end. Your assistant starts this command itself. To set "
-        f"the connection up from a script: vouch connect --save {again}",
+        "the connection up from a script, add --save to it",
         file=sys.stderr,
     )
     return 1
+
+
+def _with_templates(connection: Mapping[str, Any], args: argparse.Namespace) -> Dict[str, Any]:
+    tools = dict(connection.get("tools", {}))
+    for tool, spec in _templates(args).items():
+        tools[tool] = {**tools.get(tool, {}), **spec}  # here nothing after the = changes nothing
+    return tools
 
 
 __all__ = ["cmd_connect"]

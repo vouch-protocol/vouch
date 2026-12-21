@@ -7298,7 +7298,15 @@ def main(argv: "list[str] | None" = None) -> int:
     from vouch.cli import _examples
 
     _examples.attach(parser)
-    args = parser.parse_args(argv)
+    args, rest = parser.parse_known_args(argv)
+    if rest:
+        problem = f"unrecognized arguments: {' '.join(rest)}"
+        if args.command == "connect" and "--" not in raw_args:
+            problem += (
+                ". For a server that is a program, write -- before it: vouch connect -- python3 "
+                "server.py"
+            )
+        parser.error(problem)
 
     setup_logging(args.verbose if hasattr(args, "verbose") else False)
 

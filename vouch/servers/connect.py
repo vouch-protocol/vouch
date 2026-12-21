@@ -26,7 +26,20 @@ import re
 import secrets
 import sys
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
+from typing import (
+    Any,
+    AsyncIterator,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Tuple,
+)
+
+from urllib.parse import urlsplit
 
 from vouch._operator_grant import signer_grant
 from vouch._readfile import read_regular_file
@@ -37,6 +50,7 @@ from vouch.autosign import (
     call_amount,
     granted_max_spend,
     identity_problem,
+    reset_default_signer,
     resolve_signer,
 )
 from vouch.crypto import jcs
@@ -49,7 +63,17 @@ logger = logging.getLogger("vouch.connect")
 VALID_SECONDS = 60
 
 #: The settings of the agent itself. A server this starts does not get them.
-OWN_SETTINGS = ("VOUCH_KEY", "VOUCH_KEY_PASSPHRASE", "VOUCH_DID", "VOUCH_GRANT", "VOUCH_POLICY")
+OWN_SETTINGS = (
+    "VOUCH_KEY",
+    "VOUCH_KEY_PASSPHRASE",
+    "VOUCH_DID",
+    "VOUCH_GRANT",
+    "VOUCH_POLICY",
+    "VOUCH_SIDECAR_TOKEN",
+)
+
+#: How long the server may take to list its tools for a call.
+LIST_SECONDS = 30
 
 #: The most tools and pages of tools read from one server.
 MAX_TOOLS = 10_000
@@ -70,6 +94,13 @@ _TARGET_HINT = re.compile(rf"for exactly that call: action = the tool name, targ
 _SERVER_HINT = re.compile(
     r"(?<!\s)\s*Each guarded tool call needs its own Vouch Credential, signed by the calling agent "
     r"for exactly that call: [^\n]{0,600}?If you cannot sign, tell the user\."
+)
+
+
+#: The answer to a message of the client that cannot be read.
+NOT_READABLE = (
+    "This was not sent on, because its text cannot be read: it holds half a character, a number "
+    "that is too long, or too many levels"
 )
 
 
@@ -94,23 +125,55 @@ def _is_ours(schema: Any) -> bool:
     )
 
 
-def published(tool: Mapping[str, Any]) -> Dict[str, Any]:
-    """What the server says to sign for a listed tool: ``resource`` and
-    ``amount`` where it names them, and the ``defaults`` those need."""
-    meta = tool.get("_meta")
-    spec = meta.get(INTENT_META_KEY) if isinstance(meta, dict) else None
-    if not isinstance(spec, dict):
-        return {}
-    out = {n: spec[n] for n in ("resource", "amount") if isinstance(spec.get(n), str) and spec[n]}
+def _properties(tool: Mapping[str, Any]) -> Dict[str, Any]:
     schema = tool.get("inputSchema")
     properties = schema.get("properties") if isinstance(schema, dict) else None
-    used = {*field_names(out.get("resource", "")), out.get("amount")}
+    return properties if isinstance(properties, dict) else {}
+
+
+def published(tool: Mapping[str, Any]) -> Dict[str, Any]:
+    """What the server says about a listed tool: the ``resource`` and the
+    ``amount`` to sign for, where it names them, and the ``defaults`` it fills
+    in for arguments a call leaves out."""
+    meta = tool.get("_meta")
+    spec = meta.get(INTENT_META_KEY) if isinstance(meta, dict) else None
+    spec = spec if isinstance(spec, dict) else {}
+    out = {n: spec[n] for n in ("resource", "amount") if isinstance(spec.get(n), str) and spec[n]}
     defaults = {
         name: field["default"]
-        for name, field in (properties.items() if isinstance(properties, dict) else ())
-        if name in used and isinstance(field, dict) and field.get("default") is not None
+        for name, field in _properties(tool).items()
+        if isinstance(field, dict) and field.get("default") is not None
     }
     return {**out, "defaults": defaults} if defaults else out
+
+
+def _signed_arguments(spec: Mapping[str, Any]) -> List[str]:
+    """The arguments that decide what a tool's calls are signed for."""
+    names = field_names(spec.get("resource") or "")
+    return list(dict.fromkeys([*names, *([spec["amount"]] if spec.get("amount") else [])]))
+
+
+def accepted(spec: Mapping[str, Any]) -> Dict[str, Any]:
+    """What is saved for a tool: of ``defaults``, those that decide what a call
+    is signed for."""
+    held = spec.get("defaults", {})
+    used = {name: held[name] for name in _signed_arguments(spec) if name in held}
+    out = {name: value for name, value in spec.items() if name != "defaults"}
+    return {**out, "defaults": used} if used else out
+
+
+def _same(one: Any, other: Any) -> bool:
+    return json.dumps(one, sort_keys=True) == json.dumps(other, sort_keys=True)
+
+
+def says_it_checks(tools: Iterable[Mapping[str, Any]], instructions: Optional[str]) -> bool:
+    """Whether a server says anywhere that it wants signed calls."""
+    return advertised_target(instructions) is not None or any(
+        published(tool).keys() & {"resource", "amount"}
+        or _is_ours(tool.get("inputSchema"))
+        or _TOOL_HINTS.search(str(tool.get("description") or ""))
+        for tool in tools
+    )
 
 
 def keeps_to_itself(tool: Mapping[str, Any]) -> bool:
@@ -164,8 +227,10 @@ class CallSigner:
         ``defaults`` (for an argument those name and a call leaves out), and
         ``yours`` (the owner chose the template, not the server).
       policy: rules the calls must also be inside, or None.
-      set_up: the command that sets the connection up again, for the refusals
-        it would solve.
+      set_up: how to set the connection up again, for the refusals it would
+        solve.
+      renew: called before each call: it brings this up to date with what the
+        owner saved since.
     """
 
     def __init__(
@@ -175,11 +240,13 @@ class CallSigner:
         *,
         policy: Any = None,
         set_up: str = "",
+        renew: Optional[Callable[["CallSigner"], None]] = None,
     ) -> None:
         self.target = target
         self.tools = dict(tools or {})
         self.policy = policy
         self.set_up = set_up
+        self._renew = renew
 
     def intent(self, name: str, arguments: Mapping[str, Any]) -> Dict[str, Any]:
         """What a call is signed for, without its amount.
@@ -205,13 +272,22 @@ class CallSigner:
     ) -> Dict[str, Any]:
         """The credential for one call.
 
-        ``listed`` is what the server says to sign for the tool, only to name it
-        when the call is refused for want of it.
+        ``listed`` is what the server says of the tool now (:func:`published`).
+        It never decides what is signed: a call is refused when it leaves out an
+        argument the server now fills in with something else.
 
         Raises:
           NotSentError: nothing was signed.
         """
+        try:
+            if self._renew is not None:
+                self._renew(self)
+        except (ValueError, ConnectError) as e:
+            raise NotSentError(f"{name} was not sent: {e}") from e
         signer = resolve_signer()
+        if signer is None:  # there may be one by now
+            reset_default_signer()
+            signer = resolve_signer()
         if signer is None:
             raise NotSentError(
                 f"{name} was not sent: there is no identity to sign it "
@@ -221,8 +297,9 @@ class CallSigner:
         try:
             under = signer_grant(None)
             words = under.words
-            intent = self.intent(name, arguments)
             spec = self.tools.get(name, {})
+            self._fills_in_the_same(spec, arguments, listed)
+            intent = self.intent(name, arguments)
             spends = {**spec.get("defaults", {}), **arguments}
             amount = call_amount(spec.get("amount"), spends, under.parent)
             if amount is not None:
@@ -239,34 +316,73 @@ class CallSigner:
                 f"{name} was not sent: it cannot be signed{words} ({e}){self.advice(name, listed)}"
             ) from e
 
+    @staticmethod
+    def _fills_in_the_same(
+        spec: Mapping[str, Any],
+        arguments: Mapping[str, Any],
+        listed: Optional[Mapping[str, Any]],
+    ) -> None:
+        if listed is None:
+            return
+        now, held = listed.get("defaults", {}), spec.get("defaults", {})
+        for name in _signed_arguments(spec):
+            if name not in arguments and not _same(now.get(name), held.get(name)):
+                raise ValueError(
+                    f"it leaves out {name!r}, and the server now fills in "
+                    f"{json.dumps(now.get(name))} there, where the user accepted "
+                    f"{json.dumps(held.get(name))}"
+                )
+
+    def _signs(self, name: str, resource: Optional[str] = None) -> bool:
+        """Whether a call to a tool can be signed: one with made-up arguments,
+        or one on ``resource``."""
+        spec = self.tools.get(name, {})
+        arguments: Dict[str, Any] = {field: "x" for field in _signed_arguments(spec)}
+        if resource is not None:
+            spec, arguments = {**spec, "resource": resource}, {}
+        if spec.get("amount"):
+            arguments[spec["amount"]] = 0
+        try:
+            CallSigner(self.target, {name: spec}, policy=self.policy).sign(name, arguments)
+            return True
+        except NotSentError:
+            return False
+
+    def _signs_some(self, name: str, resources: Iterable[Any]) -> bool:
+        """Whether some call to a tool with a template can be signed: one on
+        any of ``resources`` that the template can give."""
+        fixed = (self.tools.get(name, {}).get("resource") or "").partition("{")[0]
+        for held in resources:
+            if not isinstance(held, str) or not fixed + held.strip("*"):
+                continue
+            one = re.sub(r"\*+", "x", held)
+            if (one.startswith(fixed) or fixed.startswith(one)) and self._signs(name, one):
+                return True
+        return False
+
     def outside(self, name: str) -> str:
         """For the owner, when the connection is set up: whether calls to a tool
         can be signed at all. ``""``, or what is in the way."""
-        spec = self.tools.get(name, {})
-        template = spec.get("resource", "")
-        sample: Dict[str, Any] = {field: "x" for field in field_names(template)}
-        if spec.get("amount"):
-            sample[spec["amount"]] = 0
-        try:
-            self.sign(name, sample)
+        if self._signs(name):
             return ""
-        except NotSentError:
-            parent = signer_grant(None).parent
+        spec = self.tools.get(name, {})
+        parent = signer_grant(None).parent
         if parent is None and self.policy is None:
             return "cannot be signed"
-        if self.policy is not None:
-            if not CallSigner(self.target, self.tools).outside(name):
-                return "not allowed by your policy"
+        if self.policy is not None and CallSigner(self.target, self.tools)._signs(name):
+            rules = [rule for held in self.policy.rules.by_did.values() for rule in held]
+            if spec.get("resource") and self._signs_some(name, [r.resource for r in rules]):
+                return "only what your policy allows"
+            return "not allowed by your policy"
         meant = _parent_intent(parent).get("target")
         if isinstance(meant, str) and "*" not in meant and meant != self.target:
             return f"your grant is for {json.dumps(meant, ensure_ascii=False)}"
         if granted_max_spend(parent) is not None and not spec.get("amount"):
             return "your grant caps spending, and the server does not say which argument that is"
         granted = _parent_intent(parent).get("resource")
-        fixed = template.partition("{")[0]
-        for held in granted if isinstance(granted, list) else [granted]:
-            if template and isinstance(held, str) and (held.startswith(fixed) or not fixed):
-                return "only what your grant covers"
+        granted = granted if isinstance(granted, list) else [granted]
+        if spec.get("resource") and self._signs_some(name, granted):
+            return "only what your grant covers"
         return "not in your grant"
 
     def _inside_the_rules(self, signer: Any, intent: Dict[str, Any], parent: Any) -> None:
@@ -282,14 +398,23 @@ class CallSigner:
         """What to do, when the server says to sign something that was not
         accepted, or something else than what was. ``""`` when it does not."""
         held = self.tools.get(name, {})
-        if not listed or not self.set_up or held.get("yours"):
+        if listed is None or not self.set_up:
             return ""
-        if all(listed.get(n) == held.get(n) for n in ("resource", "amount")):
+        what = None
+        if not held.get("yours"):
+            for part in ("resource", "amount"):
+                if listed.get(part) != held.get(part):
+                    what = f"to sign {json.dumps(listed.get(part), ensure_ascii=False)}"
+                    break
+        filled = listed.get("defaults", {})
+        for part in _signed_arguments(held) if what is None else ():
+            if not _same(filled.get(part), held.get("defaults", {}).get(part)):
+                what = f"that {part!r} is {json.dumps(filled.get(part))} when it is left out"
+        if what is None:
             return ""
-        what = json.dumps(listed.get("resource", listed.get("amount")), ensure_ascii=False)
         return (
-            f". The server now says to sign {what} for this tool. To see that and accept it, the "
-            f"user runs this in a terminal: {self.set_up}"
+            f". The server now says {what} for this tool. To see that and accept it, the user "
+            f"runs this in a terminal: {self.set_up}"
         )
 
 
@@ -314,9 +439,10 @@ class Relay:
         self._signer = signer
         self._to_server = to_server
         self._to_client = to_client
-        self._asked: Dict[str, str] = {}  # the client's requests we look at the answer of
+        # The client's requests the server has not answered yet: the method, and
+        # for a call what to do if it is refused.
+        self._asked: Dict[str, Tuple[str, str]] = {}
         self._ours: Dict[str, Any] = {}  # our own requests: id -> [event, answer]
-        self._advice: Dict[str, str] = {}  # a call sent on -> what to do if it is refused
         self._cancelled: set = set()
         self._calls: set = set()  # tool calls not yet sent on
         self._tools: Dict[str, Dict[str, Any]] = {}  # listed name -> what it says to sign
@@ -334,8 +460,8 @@ class Relay:
             self._calls.add(_key(message["id"]))
             start(self._call, message)
             return
-        if method in ("initialize", "tools/list") and "id" in message:
-            self._asked[_key(message["id"])] = method
+        if method is not None and "id" in message:
+            self._asked[_key(message["id"])] = (method, "")
         elif method == "notifications/cancelled":
             asked = _key((message.get("params") or {}).get("requestId"))
             self._asked.pop(asked, None)
@@ -353,10 +479,13 @@ class Relay:
                 waiting[1] = message
                 waiting[0].set()
                 return
-            asked = self._asked.pop(key, None)
+            asked, advice = self._asked.pop(key, (None, ""))
+            if asked is None:
+                # The server may not answer a call that was never sent to it.
+                logger.warning("Left out an answer of the server to nothing it was asked")
+                return
             result = message.get("result")
-            advice = self._advice.pop(key, None)
-            if asked is not None and isinstance(result, dict):
+            if asked in ("initialize", "tools/list") and isinstance(result, dict):
                 message = {**message, "result": self._cleaned(asked, result)}
             elif advice and isinstance(result, dict) and result.get("isError") is True:
                 said = result["content"] if isinstance(result.get("content"), list) else []
@@ -386,9 +515,8 @@ class Relay:
             if not isinstance(name, str) or len(self._tools) >= MAX_TOOLS:
                 continue
             self._tools[name] = published(tool)
-            schema = tool.get("inputSchema")
-            own = isinstance(schema, dict) and CREDENTIAL_ARG in (schema.get("properties") or {})
-            (self._keeps_argument.add if own and not _is_ours(schema) else _forget(self))(name)
+            own = CREDENTIAL_ARG in _properties(tool) and not _is_ours(tool.get("inputSchema"))
+            (self._keeps_argument.add if own else self._keeps_argument.discard)(name)
 
     async def _ask(self, method: str, params: Dict[str, Any]) -> Dict[str, Any]:
         """Our own request to the server: its result, or ``{}``."""
@@ -399,13 +527,19 @@ class Relay:
         await self._to_server(
             {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
         )
-        await waiting[0].wait()
+        with anyio.move_on_after(LIST_SECONDS):
+            await waiting[0].wait()
+        if waiting[1] is None:
+            del self._ours[_key(request_id)]
+            raise NotSentError(f"the server did not list its tools within {LIST_SECONDS} seconds")
         result = waiting[1].get("result")
         return result if isinstance(result, dict) else {}
 
     async def _lists(self, name: str) -> bool:
         """Whether the server lists a tool of this name. Asked again when the
         name is new, because a server may have added it."""
+        if name in self._tools:
+            return True
         async with self._listing:
             if name in self._tools:
                 return True
@@ -424,19 +558,21 @@ class Relay:
     async def _call(self, message: Dict[str, Any]) -> None:
         key = _key(message["id"])
         try:
-            sent = await self._signed(message)
+            sent, advice = await self._signed(message)
         except NotSentError as e:
-            sent = None
+            sent, advice = None, ""
             answer = {"content": [{"type": "text", "text": str(e)}], "isError": True}
         self._calls.discard(key)
         if key in self._cancelled:
             self._cancelled.discard(key)
         elif sent is not None:
+            self._asked[key] = ("tools/call", advice)
             await self._to_server(sent)
         else:
             await self._to_client({"jsonrpc": "2.0", "id": message["id"], "result": answer})
 
-    async def _signed(self, message: Dict[str, Any]) -> Dict[str, Any]:
+    async def _signed(self, message: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
+        """The call with its credential, and what to do if it is refused."""
         params = message.get("params")
         name = params.get("name") if isinstance(params, dict) else None
         arguments = params.get("arguments") if isinstance(params, dict) else None
@@ -444,31 +580,20 @@ class Relay:
             raise NotSentError("The call was not sent: it names no tool")
         if arguments is not None and not isinstance(arguments, dict):
             raise NotSentError(f"{name} was not sent: its arguments are not a JSON object")
-        if not await self._lists(name):
+        try:
+            listed = await self._lists(name)
+        except NotSentError as e:
+            raise NotSentError(f"{name} was not sent: {e}") from None
+        if not listed:
             raise NotSentError(f"{name} was not sent: the server lists no tool of that name")
         given = dict(arguments or {})
         if name not in self._keeps_argument:
             given.pop(CREDENTIAL_ARG, None)
         credential = self._signer.sign(name, given, self._tools.get(name))
-        advice = self._signer.advice(name, self._tools.get(name))
-        if advice:
-            self._advice[_key(message["id"])] = advice[2:]
         meta = params.get("_meta")
-        return {
-            **message,
-            "params": {
-                **params,
-                "arguments": given,
-                "_meta": {
-                    **(meta if isinstance(meta, dict) else {}),
-                    CREDENTIAL_META_KEY: credential,
-                },
-            },
-        }
-
-
-def _forget(relay: Relay) -> Callable[[str], None]:
-    return relay._keeps_argument.discard
+        meta = {**(meta if isinstance(meta, dict) else {}), CREDENTIAL_META_KEY: credential}
+        sent = {**message, "params": {**params, "arguments": given, "_meta": meta}}
+        return sent, self._signer.advice(name, self._tools.get(name))[2:]
 
 
 # -- the two connections -----------------------------------------------------------
@@ -488,6 +613,72 @@ def _library() -> Any:
 def _to_dict(item: Any) -> Dict[str, Any]:
     message = getattr(item, "message", item)
     return message.model_dump(by_alias=True, mode="json", exclude_unset=True)
+
+
+_TOKENS = re.compile(r'"(?:[^"\\]|\\.)*"|[{}\[\]]|[^\s"{}\[\],:]+')
+
+
+def _id_in(text: str) -> Any:
+    """The id of a message whose text cannot be read as a whole, or None."""
+    depth, wanted = 0, False
+    for found in _TOKENS.finditer(text):
+        token = found[0]
+        if wanted:
+            try:
+                value = json.loads(token)
+            except ValueError:
+                return None
+            return value if isinstance(value, (int, str)) else None
+        depth += (token in "{[") - (token in "}]")
+        wanted = depth == 1 and token == '"id"'
+    return None
+
+
+def _lost(request_id: Any, problem: str) -> Dict[str, Any]:
+    error = {"code": -32000, "message": problem}
+    return {"jsonrpc": "2.0", "id": request_id, "error": error}
+
+
+def _mended(text: str) -> Dict[str, Any]:
+    """A message the MCP library cannot read, with half characters (a server
+    that shortens text can cut one in two) replaced by a mark.
+
+    Raises:
+      ValueError: it cannot be read then either.
+    """
+    try:
+        whole = json.dumps(json.loads(text), ensure_ascii=False)
+    except RecursionError:
+        raise ValueError("it is too deep") from None
+    whole = whole.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return _to_dict(_library()[1].model_validate_json(whole))
+
+
+def _as_it_can_be_read(text: bytes) -> bytes:
+    try:
+        _library()[1].model_validate_json(text)
+        return text
+    except ValueError:
+        return json.dumps(_mended(text.decode("utf-8", "replace"))).encode("ascii")
+
+
+def _read_after_all(problem: Exception) -> Optional[Dict[str, Any]]:
+    """The message of the server behind an error of the MCP library, else an
+    error for the request it answers, else None."""
+    errors = getattr(problem, "errors", None)
+    try:
+        text = errors()[0]["input"] if callable(errors) else None
+    except (ValueError, LookupError, TypeError):
+        text = None
+    if isinstance(text, (bytes, bytearray)):
+        text = bytes(text).decode("utf-8", "replace")
+    if not isinstance(text, str):
+        return None
+    try:
+        return _mended(text)
+    except ValueError:
+        asked = _id_in(text)
+    return None if asked is None else _lost(asked, "the server's answer cannot be read")
 
 
 def _sender(stream: Any) -> Send:
@@ -535,39 +726,108 @@ def _tls(connection: Mapping[str, Any]) -> Tuple[Any, Callable[[], None]]:
 
 def _http_client(connection: Mapping[str, Any]) -> Any:
     """An HTTP client that follows no redirect, and turns a request that
-    failed into an answer, so one failure does not end the connection."""
+    failed, or whose answer was cut off, into an answer that says so. So one
+    failure does not end the connection, and no call waits for ever."""
     import httpx
+
+    from vouch.servers.common import is_loopback_host
 
     context, refresh = _tls(connection)
 
+    class Body(httpx.AsyncByteStream):
+        """What ``answer`` streams, and then ``last``, for a stream the server
+        ended without the answer: whoever got the answer has stopped reading. A
+        stream that numbers its events is taken up again by the MCP library."""
+
+        def __init__(self, answer: Any, last: bytes) -> None:
+            self._answer, self._last = answer, last
+
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            tail, numbered = b"\n", False
+            try:
+                async for part in self._answer.aiter_bytes():
+                    numbered = numbered or bool(re.search(rb"[\r\n]id:", tail + part))
+                    tail = (tail + part)[-3:]
+                    yield part
+            except httpx.HTTPError as e:
+                logger.warning("The server's answer was cut off (%s)", e or type(e).__name__)
+            if not numbered:
+                yield self._last
+
+        async def aclose(self) -> None:
+            await self._answer.aclose()
+
+    def said(asked: Any, problem: str) -> bytes:
+        return json.dumps(_lost(asked, problem)).encode("ascii")
+
+    def events(asked: Any, problem: str) -> bytes:
+        return b"\n\nevent: message\ndata: " + said(asked, problem) + b"\n\n"
+
     class Client(httpx.AsyncClient):
         async def send(self, request: Any, **options: Any) -> Any:
-            problem = None
+            asked = _request_id(request)
+            if request.method == "DELETE":  # goodbye, which need not be heard
+                request.extensions["timeout"] = httpx.Timeout(5).as_dict()
+            answer, problem = None, None
             try:
                 refresh()
                 answer = await super().send(request, **options)
+                if answer.status_code >= 300:
+                    problem = _status_problem(answer, "mcp-session-id" in request.headers)
+                elif asked is not None:
+                    return await self._whole(request, answer, asked)
+                else:
+                    return answer
             except (httpx.HTTPError, OSError) as e:
-                answer, problem = None, f"the server cannot be reached ({e or type(e).__name__})"
-            else:
-                if answer.status_code < 300:
-                    return answer
-                problem = _status_problem(answer, "mcp-session-id" in request.headers)
-            asked = _request_id(request)
-            if asked is None:
-                if answer is not None:
-                    return answer
-                return httpx.Response(202, request=request)
+                problem = f"the server cannot be reached ({e or type(e).__name__})"
+            if asked is None and request.method == "GET" and "last-event-id" not in request.headers:
+                # The server may have no stream of its own.
+                return httpx.Response(405, request=request) if answer is None else answer
             if answer is not None:
                 await answer.aclose()
             logger.warning("%s", problem)
-            error = {"code": -32000, "message": problem}
-            return httpx.Response(
-                200, json={"jsonrpc": "2.0", "id": asked, "error": error}, request=request
-            )
+            if request.method == "GET":
+                kind = {"content-type": "text/event-stream"}
+                lost = events("lost", problem)
+                return httpx.Response(200, headers=kind, content=lost, request=request)
+            if asked is None:
+                return httpx.Response(202, request=request)
+            kind = {"content-type": "application/json"}
+            return httpx.Response(200, headers=kind, content=said(asked, problem), request=request)
+
+        async def _whole(self, request: Any, answer: Any, asked: Any) -> Any:
+            """``answer`` to the request ``asked``, so that it always holds one."""
+            kind = answer.headers.get("content-type", "").lower()
+            headers = {
+                name: value
+                for name, value in answer.headers.items()
+                if name not in ("content-encoding", "content-length", "transfer-encoding")
+            }
+            cut = "the server ended the connection before it answered"
+            if kind.startswith("text/event-stream"):
+                body = Body(answer, events(asked, cut))
+                return httpx.Response(200, headers=headers, stream=body, request=request)
+            if answer.status_code == 202 or not kind.startswith("application/json"):
+                await answer.aclose()
+                text = said(asked, f"the server's answer is not MCP ({kind or 'it is empty'})")
+            else:
+                try:
+                    text = await answer.aread()
+                except httpx.HTTPError:
+                    text = said(asked, cut)
+                else:
+                    try:
+                        text = _as_it_can_be_read(text)
+                    except ValueError:
+                        text = said(asked, "the server's answer cannot be read")
+            headers["content-type"] = "application/json"
+            return httpx.Response(200, headers=headers, content=text, request=request)
 
     return Client(
         verify=context,
         follow_redirects=False,
+        # A proxy would carry what is meant for this computer over the network.
+        trust_env=not is_loopback_host(urlsplit(connection["url"]).hostname or ""),
         # A tool may think for as long as the client is willing to wait.
         timeout=httpx.Timeout(30, read=None),
     )
@@ -632,6 +892,7 @@ async def open_server(
         args=list(command[1:]),
         env=server_environment(),
         cwd=connection.get("cwd"),
+        encoding_error_handler="replace",
     )
     opened_one = stdio_client(parameters, errlog=sys.stderr if errors is None else errors)
     try:
@@ -649,11 +910,13 @@ async def open_server(
 
 class Seen(NamedTuple):
     """What a server says about itself: its name, the target it says to sign
-    for, and its tools as it lists them."""
+    for, its tools as it lists them, and whether it says that it checks
+    signatures."""
 
     name: str
     target: Optional[str]
     tools: List[Dict[str, Any]]
+    checks: bool
 
 
 async def look(connection: Mapping[str, Any], errors: Any = None, seconds: float = 30) -> Seen:
@@ -681,7 +944,15 @@ async def look(connection: Mapping[str, Any], errors: Any = None, seconds: float
                         break
             if waited.cancelled_caught:
                 raise ConnectError(f"the server did not answer within {seconds:g} seconds")
-    return Seen(about.serverInfo.name, advertised_target(about.instructions), tools[:MAX_TOOLS])
+    target = advertised_target(about.instructions)
+    tools = tools[:MAX_TOOLS]
+    return Seen(about.serverInfo.name, target, tools, says_it_checks(tools, about.instructions))
+
+
+def _causes(error: BaseException) -> List[BaseException]:
+    """The errors in a group of errors, or the one."""
+    inside = getattr(error, "exceptions", None)
+    return [error] if not inside else [cause for e in inside for cause in _causes(e)]
 
 
 def run(work: Callable[[], Any]) -> Any:
@@ -692,22 +963,27 @@ def run(work: Callable[[], Any]) -> Any:
     """
     import anyio
 
+    ended = (
+        anyio.BrokenResourceError,
+        anyio.ClosedResourceError,
+        anyio.EndOfStream,
+        ConnectionError,
+    )
     try:
         return anyio.run(work)
     except BaseException as e:
-        cause = e
-        while len(getattr(cause, "exceptions", ())) == 1:  # one error, in a group
-            cause = cause.exceptions[0]  # type: ignore[attr-defined]
-        if isinstance(cause, ConnectError):
-            raise cause from None
+        causes = _causes(e)
+        for kind in (KeyboardInterrupt, SystemExit, ConnectError):
+            for cause in causes:
+                if isinstance(cause, kind):
+                    raise cause from None
         from mcp.shared.exceptions import McpError
 
-        if isinstance(cause, McpError):
-            text = str(cause)
-            ended = "the server ended before it answered"
-            raise ConnectError(ended if text == "Connection closed" else text) from None
-        if cause is not e and isinstance(cause, (KeyboardInterrupt, SystemExit)):
-            raise cause from None
+        said = [str(c) for c in causes if isinstance(c, McpError) and str(c) != "Connection closed"]
+        if said:
+            raise ConnectError(said[0]) from None
+        if all(isinstance(cause, (McpError, *ended)) for cause in causes):
+            raise ConnectError("the server ended before it answered") from None
         raise
 
 
@@ -724,11 +1000,14 @@ async def relay(signer: CallSigner, client: Tuple[Any, Send], server: Tuple[Any,
         async def pump(stream: Any, handle: Callable[[Dict[str, Any]], Any], who: str) -> None:
             try:
                 async for item in stream:
+                    message = item
                     if isinstance(item, Exception):
+                        message = _read_after_all(item) if who == "server" else None
+                    if message is None:
                         logger.warning("Left out a message the %s sent that is not MCP", who)
                         continue
                     heard.add(who)
-                    await handle(_to_dict(item))
+                    await handle(message if isinstance(message, dict) else _to_dict(message))
             except (anyio.ClosedResourceError, anyio.BrokenResourceError, BrokenPipeError):
                 pass
             if who == "server":
@@ -769,6 +1048,10 @@ def _own_ends() -> Tuple[Any, Send]:
                         item: Any = jsonrpc_message.model_validate_json(line)
                     except ValueError as e:
                         item = e
+                        asked = _id_in(line.decode("utf-8", "replace"))
+                        if asked is not None:
+                            answer = send(_lost(asked, NOT_READABLE))
+                            asyncio.run_coroutine_threadsafe(answer, loop).result()
                     asyncio.run_coroutine_threadsafe(put.send(item), loop).result()
             asyncio.run_coroutine_threadsafe(put.aclose(), loop).result()
         except (RuntimeError, OSError, anyio.BrokenResourceError):
