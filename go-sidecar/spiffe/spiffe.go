@@ -30,7 +30,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,6 +43,7 @@ import (
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -147,7 +147,7 @@ func X509SVIDFacts(chain []*x509.Certificate, bundles x509bundle.Source, trustDo
 		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
 	}
 	id, err := x509svid.IDFromCert(leaf)
-	if err != nil || id.Path() == "" {
+	if err != nil || id.Path() == "" || len(id.String()) > maxIDBytes {
 		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
 	}
 	// The leaf's own window. A certificate above it counts only when it is
@@ -266,7 +266,7 @@ func JWTSVIDFacts(token string, bundles jwtbundle.Source, audience []string, now
 	if now.After(svid.Expiry) {
 		return SVIDFacts{}, refuse(ReasonSVIDExpired)
 	}
-	if svid.ID.Path() == "" {
+	if svid.ID.Path() == "" || len(svid.ID.String()) > maxIDBytes {
 		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
 	}
 	return SVIDFacts{ID: svid.ID, Kind: "jwt", NotAfter: svid.Expiry}, nil
@@ -610,10 +610,10 @@ func containsString(list []string, want string) bool {
 // The guard option
 // ---------------------------------------------------------------------------
 
-// kept is a binding a guard keeps. checked: its agent is a did:key and signed
-// it, which stays so. asked: when the KeyResolver last gave a key that signed
-// it (Unix nanoseconds, 0 for never). One with neither is checked at the
-// agent's call. told: the reasons the log has given for it not counting.
+// kept is a binding a guard keeps. checked: the did:key it names signed it,
+// which stays so. asked: when it was last checked with an answer of the
+// KeyResolver (Unix nanoseconds, 0 for never). One with neither is checked at
+// the agent's call. told: the reasons the log has given for it not counting.
 type kept struct {
 	binding     map[string]any
 	spiffeID    string
@@ -628,8 +628,9 @@ type kept struct {
 const keyCountsFor = 5 * time.Minute
 
 // askedOnce is resolver for the length of one call: each key is looked up
-// once, however many bindings the agent has.
-func askedOnce(resolver signer.KeyResolver) signer.KeyResolver {
+// once, however many bindings the agent has. only, when not empty, is the one
+// agent to look up.
+func askedOnce(resolver signer.KeyResolver, only string) signer.KeyResolver {
 	if resolver == nil {
 		return nil
 	}
@@ -639,6 +640,9 @@ func askedOnce(resolver signer.KeyResolver) signer.KeyResolver {
 	}
 	answers := map[string]answer{}
 	return func(did string) (ed25519.PublicKey, error) {
+		if only != "" && did != only {
+			return nil, nil
+		}
 		known, asked := answers[did]
 		if !asked {
 			known.key, known.err = resolver(did)
@@ -671,11 +675,12 @@ type BindingsOptions struct {
 	// TrustDomains, when not empty, are the only trust domains accepted, for
 	// the peer and for the bindings.
 	TrustDomains []string
-	// KeyResolver, when set, finds the key of an agent that is not a did:key:
-	// its binding is then checked with that key, and not with the one its
-	// call was checked with. A key it gives counts for five minutes, and then
-	// it is asked again. While it gives no key, that agent's bindings do not
-	// count; it is asked again at the agent's next call.
+	// KeyResolver is a look-up of your own, to check bindings with its keys
+	// instead. A key it gives counts for five minutes, and then it is asked
+	// again. While it gives no key, that agent's bindings do not count; it is
+	// asked again at the agent's next call. (A did:key holds its own key. For
+	// one, an answer may only agree with that key, and an error still
+	// refuses.)
 	KeyResolver signer.KeyResolver
 	// AcceptPresented also accepts a binding that came with the call
 	// (GuardCall.SpiffeBinding), verified then. Off by default.
@@ -731,7 +736,7 @@ func LoadBindings(path string, o BindingsOptions) (*Bindings, error) {
 	if b.file, err = filepath.Abs(path); err != nil {
 		return nil, err
 	}
-	_, wrong, err := b.readFile()
+	_, wrong, err := b.readFile(askedOnce(o.KeyResolver, ""))
 	if err == nil && len(wrong) > 0 {
 		err = wrong[0]
 	}
@@ -742,8 +747,9 @@ func LoadBindings(path string, o BindingsOptions) (*Bindings, error) {
 }
 
 // readFile is what the file holds now, and why each other binding in it does
-// not count, when it has not said so before.
-func (b *Bindings) readFile() (map[string][]*kept, []error, error) {
+// not count, when it has not said so before. Without resolver, the key of an
+// agent that is not a did:key is looked up when that agent calls.
+func (b *Bindings) readFile(resolver signer.KeyResolver) (map[string][]*kept, []error, error) {
 	// A pipe would keep a call waiting, and a device never ends: it is opened
 	// without waiting, then looked at.
 	f, err := os.OpenFile(b.file, os.O_RDONLY|syscall.O_NONBLOCK, 0)
@@ -782,10 +788,10 @@ func (b *Bindings) readFile() (map[string][]*kept, []error, error) {
 	var wrong []error
 	for i, entry := range list {
 		binding, _ := entry.(map[string]any)
-		did, one, err := b.verified(binding)
+		did, one, err := b.verified(binding, resolver)
 		if err != nil {
 			by := ""
-			if issuer, _ := binding["issuer"].(string); showable.MatchString(issuer) {
+			if issuer, _ := binding["issuer"].(string); shown.Plain(issuer) {
 				by = ", by " + issuer
 			}
 			wrong = append(wrong, fmt.Errorf("%w (number %d%s)", err, i+1, by))
@@ -799,13 +805,10 @@ func (b *Bindings) readFile() (map[string][]*kept, []error, error) {
 	return held, wrong, nil
 }
 
-// showable is a DID that can stand in a log line as it is.
-var showable = regexp.MustCompile(`^did:[!-~]{1,250}$`)
-
 // Add verifies a binding (all but its window) and keeps it. For an agent that
 // is not a did:key the signature is checked when it calls.
 func (b *Bindings) Add(binding map[string]any) error {
-	did, one, err := b.verified(binding)
+	did, one, err := b.verified(binding, b.opts.KeyResolver)
 	if err != nil {
 		return err
 	}
@@ -816,9 +819,10 @@ func (b *Bindings) Add(binding map[string]any) error {
 }
 
 // verified checks a binding (all but its window) and says whose it is.
-func (b *Bindings) verified(binding map[string]any) (string, *kept, error) {
+func (b *Bindings) verified(binding map[string]any, resolver signer.KeyResolver) (string, *kept, error) {
 	opts := b.opts
 	opts.SkipWindow = true
+	opts.KeyResolver = resolver
 	check := VerifyBinding(binding, opts)
 	reason := check.Reason
 	// A did:key holds its key. Any other key may be found later: a lookup that
@@ -836,9 +840,8 @@ func (b *Bindings) verified(binding map[string]any) (string, *kept, error) {
 		return "", nil, refuse(reason)
 	}
 	one := &kept{binding: binding, spiffeID: check.SpiffeID, from: check.ValidFrom, until: check.ValidUntil}
-	if signer.IsDIDKey(check.DID) {
-		one.checked = check.Valid
-	} else if check.Valid {
+	one.checked = check.Valid && b.opts.KeyResolver == nil
+	if check.Valid && resolver != nil {
 		one.asked.Store(time.Now().UnixNano())
 	}
 	return check.DID, one, nil
@@ -873,7 +876,7 @@ func (b *Bindings) signed(k *kept, did string, key ed25519.PublicKey, resolver s
 	}
 	if _, told := k.told.LoadOrStore(check.Reason, true); !told {
 		by, next := "", ""
-		if showable.MatchString(did) {
+		if shown.Plain(did) {
 			by = ", by " + did
 		}
 		if check.Reason == ReasonBindingSignature {
@@ -889,7 +892,7 @@ func (b *Bindings) heldFor(did string) []*kept {
 	var inFile map[string][]*kept
 	var why string
 	if b.file != "" {
-		held, wrong, err := b.readFile()
+		held, wrong, err := b.readFile(nil)
 		if err != nil {
 			why = err.Error()
 		}
@@ -926,7 +929,7 @@ func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, issuerKey
 	if skew == 0 {
 		skew = 30 * time.Second
 	}
-	resolver := askedOnce(b.opts.KeyResolver)
+	resolver := askedOnce(b.opts.KeyResolver, issuer)
 	held := b.heldFor(issuer)
 	var bound []string
 	// The bindings that name this workspace come first: one of them is enough.

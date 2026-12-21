@@ -234,6 +234,12 @@ describe.each([
     expect((await call(wrap, 'read', { signer: other })).ran).toBe(1);
     expect(warned.join()).toContain('is for a DID with unusual characters');
     expect(`${refused}${warned.join()}`).not.toContain('RED');
+    // This agent's own DID with something behind it is another name.
+    strange.credentialSubject.intent.delegatee = `${me.did}#\n\u001b[31mRED`;
+    fs.writeFileSync(file, JSON.stringify(strange));
+    const again = await call(wrap, 'read');
+    expect(again.refused).toContain('is for a DID with unusual characters');
+    expect(`${again.refused}${warned.join()}`).not.toContain('RED');
   });
 
   it('says what to write when a tool does not name its resource', async () => {

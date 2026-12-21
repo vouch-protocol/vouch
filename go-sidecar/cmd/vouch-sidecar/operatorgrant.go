@@ -7,12 +7,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"time"
 	"unicode/utf8"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -51,21 +51,9 @@ func operatorGrant(source, did string) (parent any, err error) {
 		return nil, fmt.Errorf("the grant %s names cannot be used: %w", grantEnv, err)
 	}
 	if named := delegateeOf(parent); named != "" && !sameAgent(named, did) {
-		return nil, fmt.Errorf("the grant %s names is for %s, and this signs as %s", grantEnv, shownDID(named), did)
+		return nil, fmt.Errorf("the grant %s names is for %s, and this signs as %s", grantEnv, shown.DID(named), did)
 	}
 	return parent, nil
-}
-
-// plainDID is a DID that can stand in a message or a log line as it is.
-var plainDID = regexp.MustCompile(`^did:[a-z0-9]+:[A-Za-z0-9._:%-]{1,200}$`)
-
-// shownDID is a DID read from a file, for a message. One with characters no DID
-// needs is not repeated.
-func shownDID(did string) string {
-	if plainDID.MatchString(did) {
-		return did
-	}
-	return "a DID with unusual characters (not shown)"
 }
 
 // grantAtStart is why no request can be signed under the grant now, as far as
@@ -152,12 +140,8 @@ func delegateeOf(parent any) string {
 
 // sameAgent reports whether two DIDs could name one agent. Letter case is
 // ignored, so a did:web written two ways is one agent; signing makes the
-// exact check.
-func sameAgent(one, other string) bool {
-	one, _, _ = strings.Cut(one, "#")
-	other, _, _ = strings.Cut(other, "#")
-	return strings.EqualFold(one, other)
-}
+// exact check. (One key of an agent, did:web:a#key-1, is no agent.)
+func sameAgent(one, other string) bool { return strings.EqualFold(one, other) }
 
 // chainFor is the grant chain to hand the delegatee of made: the grants above
 // it, root first, then made. Under the operator's grant the caller never held

@@ -28,6 +28,7 @@ import { DID_ENV, KEY_ENV, didKeyFor, keySpec, loadPrivateKey } from './keysourc
 import { fullPath, readRegularFile } from './readfile';
 import type { SignOptions } from './types';
 import type { VouchCredential } from './vc';
+import { shownDid } from './verifier';
 
 export const GRANT_ENV = 'VOUCH_GRANT';
 
@@ -151,10 +152,11 @@ function readGrant(source: string): { file: string; grant: Parent } {
 
 /**
  * Whether two DIDs could name one agent. Letter case is ignored, so a did:web
- * written two ways is one agent; signing makes the exact check.
+ * written two ways is one agent; signing makes the exact check. (One key of an
+ * agent, `did:web:a#key-1`, is no agent.)
  */
 function same(one: string, other: string): boolean {
-  return one.split('#')[0].toLowerCase() === other.split('#')[0].toLowerCase();
+  return one.toLowerCase() === other.toLowerCase();
 }
 
 let ownKey: { source: string; did?: string; key?: string } | undefined;
@@ -184,11 +186,6 @@ export function grantedIntent(parent: unknown): Record<string, unknown> {
   const grant = Array.isArray(parent) ? parent[parent.length - 1] : parent;
   const intent = (grant as { credentialSubject?: { intent?: unknown } } | null | undefined)?.credentialSubject?.intent;
   return intent && typeof intent === 'object' ? (intent as Record<string, unknown>) : {};
-}
-
-/** A DID read from a file, for a message or the log. One with characters no DID needs is not repeated. */
-function shown(did: string): string {
-  return /^did:[a-z0-9]+:[A-Za-z0-9._:%-]{1,200}$/.test(did) ? did : 'a DID with unusual characters (not shown)';
 }
 
 /** The DID an `Agent`, a `Signer` or another signer signs as, when it says so. */
@@ -225,7 +222,7 @@ export async function grantFor(signer: unknown, parent?: unknown): Promise<Under
     const own = ownIdentity();
     if (own.did !== undefined && !same(own.did, did) && !(own.key && own.key === (await keyOf(signer)))) {
       tellOnce(
-        `vouch: ${GRANT_ENV} is for ${shown(named)}, so ${shown(did)} does not sign under it. ` +
+        `vouch: ${GRANT_ENV} is for ${shownDid(named)}, so ${shownDid(did)} does not sign under it. ` +
           'To sign under a grant of its own, give it as the parent',
       );
       return NO_GRANT;
@@ -238,7 +235,7 @@ export async function grantFor(signer: unknown, parent?: unknown): Promise<Under
   if (forAnother) {
     tellOnce(`vouch: the grant ${GRANT_ENV} names is ${found.file}`);
     throw new OperatorGrantError(
-      `the grant ${GRANT_ENV} names is for ${shown(named)}, and this signs as ${shown(did)}`,
+      `the grant ${GRANT_ENV} names is for ${shownDid(named)}, and this signs as ${shownDid(did)}`,
       found.file,
     );
   }

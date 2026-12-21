@@ -369,6 +369,33 @@ def _names(given: Sequence[str]) -> List[str]:
     return hosts
 
 
+def _let_pages_call(server: Any, origins: Sequence[str]) -> None:
+    """Have the web apps ``server`` makes answer a browser that asks whether a
+    page from one of ``origins`` may call. Without that answer the browser
+    does not send the call."""
+
+    def answering(make: Any) -> Any:
+        @functools.wraps(make)
+        def made(*args: Any, **kwargs: Any) -> Any:
+            from starlette.middleware.cors import CORSMiddleware
+
+            app = make(*args, **kwargs)
+            app.add_middleware(
+                CORSMiddleware,
+                allow_origins=list(origins),
+                allow_methods=["GET", "POST", "DELETE"],
+                allow_headers=["*"],
+                expose_headers=["Mcp-Session-Id"],
+            )
+            return app
+
+        return made
+
+    for name in ("streamable_http_app", "sse_app"):
+        if callable(getattr(server, name, None)):
+            setattr(server, name, answering(getattr(server, name)))
+
+
 def _name_server(server: Any, hostname: Optional[str], network: Any) -> None:
     """Have a server answer to ``hostname`` and to the names its policy lists
     (``network``), and take calls from the web pages the policy lists. What
@@ -379,11 +406,8 @@ def _name_server(server: Any, hostname: Optional[str], network: Any) -> None:
     """
     given = ([] if hostname is None else [hostname]) + list(network.allowed_hosts)
     hosts = _names((*given, *_LOCAL_NAMES)) if given else []
-    if not given and not network.allowed_origins:
-        return
-    try:
-        from mcp.server.transport_security import TransportSecuritySettings
-    except ImportError:  # before mcp 1.10, which answers to every name
+    pages = network.allowed_origins
+    if not given and not pages:
         return
     what = "allowedHosts" if given else "allowedOrigins"
 
@@ -393,6 +417,17 @@ def _name_server(server: Any, hostname: Optional[str], network: Any) -> None:
         logger.warning("Vouch Protocol: the policy's network.%s %s", what, why)
 
     settings = getattr(server, "settings", None)
+    if getattr(server, "_session_manager", None) is not None:
+        return do_not_count(
+            "comes too late: the server's web app is made already. Call guard_server() before "
+            "streamable_http_app() and sse_app()"
+        )
+    if pages:
+        _let_pages_call(server, pages)
+    try:
+        from mcp.server.transport_security import TransportSecuritySettings
+    except ImportError:  # before mcp 1.10, which answers to every name
+        return
     if not hasattr(settings, "transport_security"):
         return do_not_count(
             "does not reach this kind of server. Give the names where you make its web app "
@@ -402,17 +437,13 @@ def _name_server(server: Any, hostname: Optional[str], network: Any) -> None:
     looks = getattr(had, "enable_dns_rebinding_protection", False)
     if hostname is None and (had is not None or not given) and not looks:
         return  # its owner turned the check off, or it takes calls from everywhere
-    if getattr(server, "_session_manager", None) is not None:
-        return do_not_count(
-            "comes too late: the server's web app is made already. Call guard_server() before "
-            "streamable_http_app()"
-        )
     origins = [f"{scheme}://{host}" for host in hosts for scheme in ("https", "http")]
-    origins += network.allowed_origins
     settings.transport_security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=list(dict.fromkeys([*getattr(had, "allowed_hosts", ()), *hosts])),
-        allowed_origins=list(dict.fromkeys([*getattr(had, "allowed_origins", ()), *origins])),
+        allowed_origins=list(
+            dict.fromkeys([*getattr(had, "allowed_origins", ()), *origins, *pages])
+        ),
     )
 
 
@@ -440,7 +471,8 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
     ``localhost`` until it is told one, here or in the policy's
     ``network.allowedHosts``. (With another ``host=`` than this machine's own,
     it answers to every name until then.) ``localhost`` goes on working. The
-    web pages in the policy's ``network.allowedOrigins`` may call it too.
+    web pages the policy lists in ``network.allowedOrigins`` may call it from a
+    browser.
 
     The server refuses to start while a tool reached the SDK without this
     server's guard, and refuses a call to such a tool.
@@ -1435,7 +1467,8 @@ def guard_server(
     caller's workspace from its client certificate, for a guard built with
     ``spiffe=``. ``hostname`` is the name callers reach the server by, as there.
     Guard the server before you make its web app (``streamable_http_app()``,
-    ``sse_app()``): a web app keeps the names it was made with.
+    ``sse_app()``): a web app keeps the names it was made with. (An app that
+    ``sse_app()`` made earlier cannot be noticed here.)
 
     Any other object with a ``call_tool`` method is guarded through that
     method, which only protects it when every call goes through it.

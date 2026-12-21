@@ -672,6 +672,45 @@ def test_a_name_in_the_code_joins_the_policys(site):
                 assert sent[0] == answer, origin
 
 
+def test_a_browser_may_call_from_a_listed_page(site):
+    """A browser first asks whether the page may call, and reads the answer."""
+    from starlette.testclient import TestClient
+
+    from vouch.policy import resolve_policy
+
+    page = "https://app.example"
+    policy = resolve_policy({**site.policy, "network": {"allowedOrigins": [page]}})
+
+    def guard():
+        return Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings))
+
+    ask = {
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type,mcp-protocol-version",
+    }
+    head = {"Accept": "application/json, text/event-stream", "Mcp-Protocol-Version": "2025-06-18"}
+    listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    for app in (
+        _named(site, guard=guard()),
+        _named(site, guard=guard(), host="0.0.0.0"),
+        _named(site, guard=guard(), hostname=HOST),
+        _built(site, guard=guard()).streamable_http_app(),
+    ):
+        with TestClient(app, base_url="http://localhost:8000") as browser:
+            asked = browser.options("/mcp", headers={"Origin": page, **ask})
+            assert asked.status_code == 200
+            assert asked.headers["access-control-allow-origin"] == page
+            sent = browser.post("/mcp", json=listing, headers={"Origin": page, **head})
+            assert sent.status_code == 200, sent.text
+            assert sent.headers["access-control-allow-origin"] == page
+            other = {"Origin": "https://evil.example"}
+            asked = browser.options("/mcp", headers={**other, **ask})
+            assert asked.status_code == 400
+            assert "access-control-allow-origin" not in asked.headers
+            sent = browser.post("/mcp", json=listing, headers={**other, **head})
+            assert "access-control-allow-origin" not in sent.headers
+
+
 def test_a_policy_that_lists_web_pages_alone(site):
     """They may call a server that looks at names. One that answers to every
     name goes on doing so."""

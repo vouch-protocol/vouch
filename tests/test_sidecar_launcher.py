@@ -946,3 +946,54 @@ def test_the_cached_binary_run_is_the_file_that_was_hashed(tmp_path, monkeypatch
         launcher.main(["--version"])
     assert len(ran) == 1 and isinstance(ran[0], int)
     assert os.pread(ran[0], len(original) + 1, 0) == original
+
+
+def test_an_address_that_does_not_answer_is_given_up_soon(monkeypatch):
+    """The download host has several addresses, tried one after the other."""
+    import socket
+
+    waited = []
+
+    def no_answer(address, timeout=None, source_address=None, **_options):
+        waited.append(timeout)
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(socket, "create_connection", no_answer)
+    with pytest.raises(launcher.DownloadRefused, match="could not be downloaded"):
+        launcher._fetch("https://example.org/vouch-sidecar", 100, lambda chunk: None)
+    assert waited == [launcher._CONNECT_SECONDS]
+
+
+def test_a_download_host_needs_a_certificate_this_machine_trusts(tmp_path):
+    import http.server
+    import ssl
+    import threading
+    from datetime import datetime, timedelta, timezone
+
+    pytest.importorskip("cryptography")
+    from _spiffe_kit import Authority
+    from cryptography.hazmat.primitives import serialization as ser
+
+    now = datetime.now(timezone.utc)
+    hour = timedelta(hours=1)
+    cert, key = Authority(now=now).svid(
+        dns=["localhost"], uris=[], not_before=now - hour, not_after=now + hour
+    )
+    pem = tmp_path / "server.pem"
+    pem.write_bytes(
+        cert.public_bytes(ser.Encoding.PEM)
+        + key.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.PKCS8, ser.NoEncryption())
+    )
+    server = http.server.HTTPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(str(pem))
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.handle_error = lambda *_: None
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"https://localhost:{server.server_address[1]}/vouch-sidecar"
+        with pytest.raises(launcher.DownloadRefused, match="(?i)certificate"):
+            launcher._fetch(url, 100, lambda chunk: None)
+    finally:
+        server.shutdown()
+        server.server_close()

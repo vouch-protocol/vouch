@@ -53,6 +53,7 @@ from vouch.verifier import (
     REASON_NO_KEY,
     REASON_UNPINNED_DID_KEY,
     showable_did,
+    shown_did,
     verify as resolve_and_verify,
 )
 from vouch.trusted_roots import TrustedRootError
@@ -1681,7 +1682,7 @@ def cmd_bind(args: argparse.Namespace) -> int:
                 )
 
             kept = [one for one in held if not said_before(one)]
-            if not _write_json_file([*kept, binding], out):
+            if not _write_json_file([*kept, binding], out, anew=True):
                 return 1
     except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         print(f"Error: {out} is not JSON. Move it away, or name another --out", file=sys.stderr)
@@ -1749,13 +1750,6 @@ def _read_credential_argument(token: str) -> str:
     return text
 
 
-def _shown(did: Any) -> str:
-    """A DID read from a file, as `vouch verify` prints it. One with characters
-    no DID needs is not repeated: it could change the screen, or a command
-    someone pastes."""
-    return did if showable_did(did) else "a DID with unusual characters (not shown)"
-
-
 def _plain(text: Any) -> str:
     """Text read from a file, on one line and without control characters."""
     return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in str(text))
@@ -1774,7 +1768,7 @@ def _trust_lines(did: Any) -> List[str]:
 def _no_key_lines(did: str, signed: str, can_pass_key: bool) -> List[str]:
     """What `vouch verify` says when no key was found for ``did``: who it is,
     where its key is looked for, and how to fix it."""
-    lines = [f"   Reason: no key was found for {_shown(did)}, which signed {signed}"]
+    lines = [f"   Reason: no key was found for {shown_did(did)}, which signed {signed}"]
     if not showable_did(did):
         return lines
     if did.startswith("did:web:"):
@@ -2261,7 +2255,7 @@ def _chain_reason(grants: List[Any], reason: str) -> List[str]:
         ).reason
         if detail == REASON_NO_KEY:
             return _no_key_lines(issuer, "a grant in the chain", can_pass_key=False)
-        return [f"   Reason: the grant from {_shown(issuer)} was refused: {detail}"]
+        return [f"   Reason: the grant from {shown_did(issuer)} was refused: {detail}"]
     if found and int(found.group(1)) and not _names_parent_grant(grants[int(found.group(1))]):
         return [
             f"   Reason: {_nth(int(found.group(1)))} was not made under the one before it, so this "
@@ -2291,8 +2285,8 @@ def _chain_reason(grants: List[Any], reason: str) -> List[str]:
         return [f"   Reason: {lower} is valid outside the time of the one before it"]
     if "child issuer" in said:
         return [
-            f"   Reason: {lower} is signed by {_shown(_credential_issuer(grants[int(link.group(1)) + 1]))}, "
-            f"and {upper} was given to {_shown(_delegatee_of(grants[int(link.group(1))]))}"
+            f"   Reason: {lower} is signed by {shown_did(_credential_issuer(grants[int(link.group(1)) + 1]))}, "
+            f"and {upper} was given to {shown_did(_delegatee_of(grants[int(link.group(1))]))}"
         ]
     return [f"   Reason: {_plain(reason)}"]
 
@@ -3056,23 +3050,51 @@ def _load_stored_signer(target_did, flag: str = "--did"):
     return Signer.from_keypair(keys)
 
 
+_OWN_FILE = re.compile(r"/dev/(?:std(in|out|err)|fd/([0-9]{1,9}))|/proc/self/fd/([0-9]{1,9})")
+
+
+def _own_file(path: str) -> Optional[int]:
+    """The number of this program's open file that ``path`` names, such as 1
+    for ``/dev/stdout``, or None."""
+    named = _OWN_FILE.fullmatch(os.path.abspath(path)) if os.name == "posix" else None
+    if named is None:
+        return None
+    if named[1]:
+        return ("in", "out", "err").index(named[1])
+    return int(named[2] or named[3])
+
+
 def _is_a_stream(path: str) -> bool:
-    """True for a pipe or a device, and for a program's own open file
+    """True for a pipe, a device, and a program's own open file
     (``/dev/stdout``), which has no place of its own to put a new file in."""
-    named = os.path.abspath(path)
-    if named.startswith(("/dev/", "/proc/")) and os.path.realpath(path) != named:
+    if _own_file(path) is not None or os.path.abspath(path).startswith("/proc/"):
         return True
     return os.path.exists(path) and not os.path.isfile(path)
 
 
-def _write_json_file(obj, path) -> bool:
+def _write_own_file(number: int, text: str, anew: bool) -> None:
+    """Write to this program's open file ``number``, after what the shell and
+    other commands have put there. ``anew``: in place of what is there, when it
+    is a file."""
+    sys.stdout.flush()
+    with os.fdopen(os.dup(number), "w") as f:
+        if anew and stat.S_ISREG(os.fstat(number).st_mode):
+            os.ftruncate(number, 0)
+            os.lseek(number, 0, os.SEEK_SET)
+        f.write(text)
+
+
+def _write_json_file(obj, path, anew: bool = False) -> bool:
     """Write ``obj`` as pretty JSON to ``path``, in one step: a program that
     reads the file at that moment (an agent its grant) sees the old one or the
-    new one, never a half. Returns True on success."""
+    new one, never a half. To this program's own output it is added, unless
+    ``anew``. Returns True on success."""
     text = json.dumps(obj, indent=2)
     try:
-        # /dev/stdout on a pipe names something with no path of its own, so
-        # what is there is looked at by the name that was given.
+        own = _own_file(path)
+        if own is not None:
+            _write_own_file(own, text + "\n", anew)
+            return True
         old = os.stat(path) if os.path.exists(path) else None
         real = os.path.realpath(path)
         folder = os.path.dirname(real)

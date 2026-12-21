@@ -675,6 +675,67 @@ describe('files in place of values', () => {
     expect(await ask([binding])).toMatchObject({ allowed: true });
   });
 
+  test('a changed file asks for no key until the agent calls, and a new key may arrive a little later', () => {
+    const did = 'did:web:agent.example';
+    const other = 'did:web:other.example';
+    const pair = () => crypto.generateKeyPairSync('ed25519');
+    const [first, second] = [pair(), pair()];
+    const bind = (keys: typeof first, id: string, who = did) =>
+      issueBinding({ did: who, verificationMethod: `${who}#key-1`, privateKey: keys.privateKey }, id);
+    const said: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: string) => void said.push(line));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bindings-'));
+    const file = path.join(home, 'bindings.json');
+    try {
+      const asked: string[] = [];
+      let answer = first.publicKey;
+      const keyResolver = (who: string) => {
+        asked.push(who);
+        return answer;
+      };
+      fs.writeFileSync(file, JSON.stringify([bind(first, PEER)]));
+      const held = new SpiffeBindings(file, { keyResolver });
+      expect(held.refusal(did, PEER)).toBeUndefined();
+      asked.length = 0;
+      const more = Array.from({ length: 5 }, (_, i) => bind(second, `spiffe://example.org/${i}`));
+      const all = [bind(second, PEER), ...more, bind(second, 'spiffe://example.org/other', other)];
+      fs.writeFileSync(file, JSON.stringify(all));
+      expect(held.refusal(did, PEER)).toBe(DETAIL_BINDING_INVALID);
+      expect(asked).toEqual([did]);
+      expect(said.join()).toContain('binding_signature_invalid');
+      answer = second.publicKey;
+      expect(held.refusal(did, PEER)).toBeUndefined();
+      // A binding that comes with a call and names another agent looks up nobody.
+      asked.length = 0;
+      const sent = new SpiffeBindings([], { keyResolver, acceptPresented: true });
+      expect(sent.refusal(did, PEER, { presented: bind(second, PEER, other) })).toBe(DETAIL_BINDING_INVALID);
+      expect(asked).toEqual([]);
+    } finally {
+      spy.mockRestore();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('a did:key agent and a lookup that fails: the same answer whenever it failed', async () => {
+    const { did, signer } = await agent();
+    const binding = issueBinding(signer, PEER);
+    for (const atStart of [false, true]) {
+      let down = atStart;
+      const keyResolver = () => {
+        if (down) throw new Error('timeout');
+        return null;
+      };
+      const held = new SpiffeBindings([], { keyResolver });
+      held.add(binding);
+      down = false;
+      expect(held.refusal(did, PEER)).toBeUndefined();
+      down = true;
+      expect(held.refusal(did, PEER)).toBeUndefined();
+      const now = new Date(Date.now() + 6 * 60_000);
+      expect(held.refusal(did, PEER, { now })).toBe(DETAIL_BINDING_INVALID);
+    }
+  });
+
   test('a waiting binding: what takes no key is checked first, a failed lookup is made again, the log says it once', async () => {
     const did = 'did:web:agent.example';
     const pair = () => crypto.generateKeyPairSync('ed25519');

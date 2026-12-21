@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import ipaddress
 import json
 import os
@@ -94,6 +95,9 @@ PLATFORMS = (
 _MAX_BINARY_BYTES = 256 * 1024 * 1024
 _MAX_CHECKSUMS_BYTES = 64 * 1024
 _TIMEOUT_SECONDS = 60
+# A download host has several addresses. One that does not answer is given up
+# after this long, and the next one is tried.
+_CONNECT_SECONDS = 5
 _MAX_REDIRECTS = 5
 # Each pattern must match the whole text (fullmatch): "$" would also let a
 # trailing newline through.
@@ -378,7 +382,24 @@ class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_OPENER = urllib.request.build_opener(_CheckedRedirects)
+class _Connection(http.client.HTTPSConnection):
+    """Waits less long for an answer from an address than for the download."""
+
+    def connect(self) -> None:
+        patience, self.timeout = self.timeout, _CONNECT_SECONDS
+        try:
+            super().connect()
+        finally:
+            self.timeout = patience
+        self.sock.settimeout(patience)
+
+
+class _HTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):  # type: ignore[no-untyped-def]
+        return self.do_open(_Connection, req)
+
+
+_OPENER = urllib.request.build_opener(_CheckedRedirects, _HTTPS)
 
 
 def _fetch(url: str, limit: int, sink: Callable[[bytes], None]) -> None:

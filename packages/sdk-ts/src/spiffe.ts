@@ -36,6 +36,7 @@ import { ed25519KeyFromDidKey } from './did-resolve';
 import { canonicalize } from './jcs';
 import { fullPath, readRegularFile } from './readfile';
 import { formatProtocolTime, isProtocolTime, parseProtocolTime, windowState, checkClockSkew } from './timefmt';
+import { showableDid } from './verifier';
 
 export const BINDING_TYPE = 'VouchSpiffeBinding';
 export const DEFAULT_BINDING_SECONDS = 24 * 3600;
@@ -972,9 +973,10 @@ export interface SpiffeBindingsOptions {
   /** When given, the only trust domains accepted, for the peer and the bindings. */
   trustDomains?: Iterable<string>;
   /**
-   * `did -> public key`, to check the bindings of agents that are not a did:key with keys of your own choice
-   * instead. A key it gives counts for five minutes, and then it is asked again. While it gives no key, that
-   * agent's bindings do not count; it is asked again at the agent's next call.
+   * `did -> public key`: a look-up of your own, to check bindings with its keys instead. A key it gives counts for
+   * five minutes, and then it is asked again. While it gives no key, that agent's bindings do not count; it is
+   * asked again at the agent's next call. (A did:key holds its own key. For one, an answer may only agree with
+   * that key, and an error still refuses.)
    */
   keyResolver?: KeyResolver;
   /** Also accept a binding that comes with the call, verified at that moment. Off by default. */
@@ -984,8 +986,8 @@ export interface SpiffeBindingsOptions {
 }
 
 /**
- * A binding a guard keeps. `checked`: its agent is a did:key and signed it, which stays so. `asked`: when the
- * `keyResolver` last gave a key that signed it (ms). One with neither is checked at the agent's call. `told`: the
+ * A binding a guard keeps. `checked`: the did:key it names signed it, which stays so. `asked`: when it was last
+ * checked with an answer of the `keyResolver` (ms). One with neither is checked at the agent's call. `told`: the
  * reasons the log has given for it not counting.
  */
 interface Kept {
@@ -1001,10 +1003,14 @@ interface Kept {
 /** How long a key that a `keyResolver` gave counts before it is asked again (ms). */
 const KEY_COUNTS_FOR = 5 * 60 * 1000;
 
-/** `resolver` for the length of one call: each key is looked up once, however many bindings the agent has. */
-function askedOnce(resolver: KeyResolver): KeyResolver {
+/**
+ * `resolver` for the length of one call: each key is looked up once, however many bindings the agent has. `only`:
+ * the one agent to look up.
+ */
+function askedOnce(resolver: KeyResolver, only?: string): KeyResolver {
   const answers = new Map<string, { key?: ReturnType<KeyResolver>; error?: unknown }>();
   return (did) => {
+    if (only !== undefined && did !== only) return null;
     let answer = answers.get(did);
     if (answer === undefined) {
       try {
@@ -1020,9 +1026,6 @@ function askedOnce(resolver: KeyResolver): KeyResolver {
 }
 
 const MAX_BINDINGS_BYTES = 8 * 1024 * 1024;
-
-/** A DID that can stand in a log line as it is. */
-const SHOWABLE_DID = /^did:[!-~]{1,250}$/;
 
 function readBindings(file: string): string {
   const raw = readRegularFile(file, MAX_BINDINGS_BYTES);
@@ -1109,7 +1112,7 @@ export class SpiffeBindings {
     if (typeof bindings === 'string') {
       this.file = fullPath(bindings);
       const text = readBindings(this.file);
-      const { held, wrong } = this.verified(bindingsIn(text));
+      const { held, wrong } = this.verified(bindingsIn(text), this.resolver && askedOnce(this.resolver));
       if (wrong.length > 0) throw wrong[0];
       this.read = { text, held };
       return;
@@ -1122,20 +1125,21 @@ export class SpiffeBindings {
    * one whose agent is not a did:key says `binding_key_unresolved`: its signature is checked when that agent calls.
    */
   add(binding: unknown): BindingCheck {
-    return this.addTo(this.byDid, binding);
+    return this.addTo(this.byDid, binding, this.resolver);
   }
 
-  private addTo(kept: Map<string, Kept[]>, binding: unknown): BindingCheck {
+  private addTo(kept: Map<string, Kept[]>, binding: unknown, resolver?: KeyResolver): BindingCheck {
     const check = verifyBinding(binding, {
-      keyResolver: this.resolver,
+      keyResolver: resolver,
       trustDomains: this.trust ?? undefined,
       maxLifetimeSeconds: this.max,
       checkWindow: false,
     });
     // A did:key holds its key. Any other key may be found later: a lookup that
     // fails now is made again when the agent calls.
-    const holdsKey = check.did?.startsWith('did:key:') === true;
-    const waits = check.reason === REASON_BINDING_KEY_UNRESOLVED && (this.resolver !== undefined || !holdsKey);
+    const waits =
+      check.reason === REASON_BINDING_KEY_UNRESOLVED &&
+      (this.resolver !== undefined || !check.did?.startsWith('did:key:'));
     if (!check.valid && !waits) throw new SpiffeError(check.reason ?? REASON_BINDING_MALFORMED);
     const { validFrom, validUntil } = binding as { validFrom: string; validUntil: string };
     if (waits) {
@@ -1149,25 +1153,31 @@ export class SpiffeBindings {
       validFrom,
       validUntil,
       spiffeId: check.spiffeId as string,
-      checked: check.valid && holdsKey,
-      asked: check.valid && !holdsKey ? Date.now() : undefined,
+      checked: check.valid && this.resolver === undefined,
+      asked: check.valid && resolver !== undefined ? Date.now() : undefined,
       told: new Set(),
     });
     kept.set(check.did as string, list);
     return check;
   }
 
-  /** The bindings that count, and why each other one does not. */
-  private verified(bindings: readonly unknown[]): { held: Map<string, Kept[]>; wrong: SpiffeError[] } {
+  /**
+   * The bindings that count, and why each other one does not. Without `resolver`, the key of an agent that is not
+   * a did:key is looked up when that agent calls.
+   */
+  private verified(
+    bindings: readonly unknown[],
+    resolver?: KeyResolver,
+  ): { held: Map<string, Kept[]>; wrong: SpiffeError[] } {
     const held = new Map<string, Kept[]>();
     const wrong: SpiffeError[] = [];
     bindings.forEach((binding, i) => {
       try {
-        this.addTo(held, binding);
+        this.addTo(held, binding, resolver);
       } catch (error) {
         if (!(error instanceof SpiffeError)) throw error;
         const issuer = (binding as Obj | null)?.issuer;
-        const by = typeof issuer === 'string' && SHOWABLE_DID.test(issuer) ? `, by ${issuer}` : '';
+        const by = showableDid(issuer) ? `, by ${issuer}` : '';
         wrong.push(new SpiffeError(error.reason, `number ${i + 1} in ${this.file}${by}`));
       }
     });
@@ -1201,7 +1211,7 @@ export class SpiffeBindings {
       kept.told.clear();
     } else if (!kept.told.has(check.reason)) {
       kept.told.add(check.reason);
-      const by = SHOWABLE_DID.test(did) ? `, by ${did}` : '';
+      const by = showableDid(did) ? `, by ${did}` : '';
       const next = check.reason === REASON_BINDING_SIGNATURE ? '. If the agent has a new key, run vouch bind again' : '';
       // eslint-disable-next-line no-console
       console.error(`Vouch Protocol: a SPIFFE binding does not count: ${check.reason} (${kept.spiffeId}${by})${next}`);
@@ -1265,7 +1275,7 @@ export class SpiffeBindings {
     if (this.trust !== null && !this.trust.has(parseSpiffeId(peer).trustDomain)) return DETAIL_TRUST_DOMAIN;
     const moment = options.now ?? new Date();
     const key = this.resolver ? undefined : keyOf(options.issuerKey);
-    const resolver = this.resolver && askedOnce(this.resolver);
+    const resolver = this.resolver && askedOnce(this.resolver, did);
     const kept = this.kept(did);
     const current = kept.filter((k) => windowState(moment, k.validFrom, k.validUntil, this.skew) === 'ok');
     const bound: string[] = [];

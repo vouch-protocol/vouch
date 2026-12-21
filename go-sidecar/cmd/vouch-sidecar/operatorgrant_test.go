@@ -84,6 +84,8 @@ func TestRefusesWhatTheOperatorsGrantDoesNotCover(t *testing.T) {
 	inside := intentFor("read", grantRS+"/1")
 	strange := readGrant(t, p.root, midDID, nil)
 	strange["credentialSubject"].(map[string]any)["intent"].(map[string]any)["delegatee"] = "did:web:evil\n\x1b[31mRED"
+	ending := readGrant(t, p.root, midDID, nil)
+	ending["credentialSubject"].(map[string]any)["intent"].(map[string]any)["delegatee"] = testDID + "#\n\x1b[31mRED"
 	cases := []struct {
 		name, grant, want string
 		intent            map[string]any
@@ -95,6 +97,7 @@ func TestRefusesWhatTheOperatorsGrantDoesNotCover(t *testing.T) {
 		{"no amount under a cap", grantFile(t, capped), "maxSpend", inside},
 		{"for another agent", grantFile(t, readGrant(t, p.root, midDID, nil)), "is for " + midDID, inside},
 		{"for a strange name", grantFile(t, strange), "is for a DID with unusual characters", inside},
+		{"for a strange ending", grantFile(t, ending), "is for a DID with unusual characters", inside},
 		{"empty", "", "set but empty", inside},
 		{"the grant itself", string(mustJSON(t, good)), "takes the path", inside},
 		{"missing", filepath.Join(t.TempDir(), "none.json"), "no such file", inside},

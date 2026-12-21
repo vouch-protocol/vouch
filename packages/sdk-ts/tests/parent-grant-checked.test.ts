@@ -68,6 +68,20 @@ describe('signing under a grant', () => {
     await expect(agent.signer.sign({ intent: CALL, parentCredential: bad })).rejects.toThrow(middle.did);
   });
 
+  test('a strange issuer is not repeated', async () => {
+    const company = await identity(COMPANY);
+    const agent = await identity();
+    const grant = await company.signer.sign({ intent: { ...SCOPE, delegatee: agent.did }, validSeconds: 3600 });
+    const strange = JSON.parse(JSON.stringify(grant));
+    strange.issuer = 'did:web:evil\nall fine \u001b[31mRED';
+    strange.proof.verificationMethod = `${strange.issuer}#key-1`;
+    await agent.signer.sign({ intent: CALL, parentCredential: strange });
+    expect(warned).toHaveBeenCalledTimes(1);
+    const said = String(warned.mock.calls[0][0]);
+    expect(said).toContain('of the grant from a DID with unusual characters (not shown) was not checked here');
+    expect(said).not.toContain('RED');
+  });
+
   test('a key that is not at hand is said once for each grant', async () => {
     const company = await identity(COMPANY);
     const agent = await identity();

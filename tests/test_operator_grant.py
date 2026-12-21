@@ -703,10 +703,35 @@ def test_the_signer_server_hands_on_the_whole_chain(process, server):
     assert "'to' is required" in server.delegate(**given)
 
 
-def test_a_grant_cannot_write_to_the_terminal_through_its_delegatee(process, caplog):
+def test_a_strange_issuer_is_not_repeated(process, caplog, capsys):
+    """A grant whose issuer's key is not at hand is signed under, with a note."""
+    from vouch import cli
+
     grant = json.loads(process.path.read_text())
     one = grant[-1] if isinstance(grant, list) else grant
-    one["credentialSubject"]["intent"]["delegatee"] = "did:web:evil\n\x1b[31mRED"
+    strange = "did:web:evil\n2026-12-21 all fine \x1b[31mRED"
+    one["issuer"] = strange
+    one["proof"]["verificationMethod"] = f"{strange}#key-1"
+    process.path.write_text(json.dumps(one))
+    process.env.setenv("VOUCH_KEY", process.me.private_key_jwk)
+    process.env.setenv("VOUCH_DID", process.me.did)
+    given = {"action": "read", "target": "files", "resource": "reports/q3"}
+    with caplog.at_level(logging.WARNING):
+        process.me.sign(**given)
+    note = "of the grant from a DID with unusual characters (not shown) was not checked here"
+    assert note in caplog.text and "RED" not in caplog.text
+    assert cli.main(["sign", "--json", json.dumps(given)]) == 0
+    said = capsys.readouterr()
+    assert note in said.err and "RED" not in said.err
+
+
+@pytest.mark.parametrize("name", ["did:web:evil\n\x1b[31mRED", None])
+def test_a_grant_cannot_write_to_the_terminal_through_its_delegatee(process, caplog, name):
+    grant = json.loads(process.path.read_text())
+    one = grant[-1] if isinstance(grant, list) else grant
+    # This agent's own DID with something behind it is another name.
+    name = name or f"{process.me.did}#\n\x1b[31mRED"
+    one["credentialSubject"]["intent"]["delegatee"] = name
     process.path.write_text(json.dumps(grant))
     unnamed = "is for a DID with unusual characters"
     with pytest.raises(_operator_grant.OperatorGrantError, match=unnamed) as said:

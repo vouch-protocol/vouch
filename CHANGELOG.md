@@ -23,7 +23,7 @@ Eight more things to know before you upgrade:
 - A `"*"` rule is for the callers `trust` accepts. The sidecar or the MCP signer that reads the file signs by such a rule only when its own DID is one of those callers, or when it signs under a grant that starts at a root. Otherwise give the signer a rule for its own DID (`vouch policy init --signer --action ACTION` writes one), or send the grant it signs under (`parentCredential` to the sidecar, `parent` to the MCP signer's `sign` and `delegate`).
 - The MCP signer's `delegate` hands authority only to a DID that a rule names.
 - Under a grant that caps spending (`maxSpend`), an action must state what it spends in `intent.amount`, 0 when it spends nothing. On 4.3.0 an action that left it out was accepted.
-- `network.allowedHosts` in the policy now counts for a Python MCP server too. If yours has it, make sure it lists every name your callers use. Any other name gets the answer 421. `localhost` always works. If web pages call the server, list where they are served in `network.allowedOrigins`.
+- `network.allowedHosts` in the policy now counts for a Python MCP server too. If yours has it, make sure it lists every name your callers use. Any other name gets the answer 421. `localhost` always works. If web pages call the server, list where they are served in `network.allowedOrigins`, such as `https://app.example.com`. The server then tells the browser that those pages may call it.
 - A guard that is told a caller's workspace (`peer_spiffe_id`, `peerSpiffeId`, or Go's `CallFromRequest`) and was given no bindings to compare it with now refuses the call. It used to let it through. Give the guard its bindings: `spiffe=SpiffeBindings("bindings.json")` in Python, `spiffe: new SpiffeBindings('bindings.json')` in TypeScript, `signer.WithGuardPeerCheck(...)` in Go.
 - In Go, a `signer.PeerCheck` that you wrote yourself has to take one more value: the agent's key.
 - The sidecar issues a grant only when a rule allows everything under its resource, because the grant covers all of that. A rule for `reports` alone no longer lets it hand on `reports`: write `reports/**`.
@@ -105,6 +105,7 @@ Eight more things to know before you upgrade:
 - `@vouch-protocol-official/mcp-guard` works with `@modelcontextprotocol/sdk` 1.24 or later and with zod 3.25 and 4.
 - Rust: `links_from_parent` takes the keys at hand and the time, `IssueRequest` has `known_keys`, and a `delegation_links` request needs `now`.
 - Key material passed through the C ABI, UniFFI and the Python extension (key generation, SLH-DSA public keys, authority-state signing and threshold signing shares) is wiped after use.
+- The first start of the Python sidecar no longer hangs for a minute when one of the download server's addresses is down. After five seconds it goes on to the next one.
 
 ### Removed
 

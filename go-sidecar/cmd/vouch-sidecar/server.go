@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -757,7 +758,7 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		opts.GrantKeys = signer.GrantKeys{Keys: h.grantKeys}
 		opts.OnUncheckedGrant = func(unchecked signer.UncheckedGrant) {
 			h.log.Warn("a grant was signed under without checking it: the key of its issuer is not in the policy (trust.keys)",
-				"issuer", clip(unchecked.DID), "not_checked", unchecked.What, "grant", unchecked.GrantDigest)
+				"issuer", shown.DID(unchecked.DID), "not_checked", unchecked.What, "grant", unchecked.GrantDigest)
 		}
 		if _, err := signer.DelegationLinksWith(parent, intent, h.cfg.did, opts.GrantKeys); err != nil {
 			h.refuse(w, r, http.StatusForbidden, err.Error()+h.whichGrant())

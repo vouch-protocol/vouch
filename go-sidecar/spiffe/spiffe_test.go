@@ -145,6 +145,7 @@ func TestX509SVIDChecks(t *testing.T) {
 	foreign, _ := evil.svid(t, "spiffe://evil.example/agent", now.Add(-time.Minute), now.Add(time.Hour))
 	bare, _ := ca.svid(t, "spiffe://example.org", now.Add(-time.Minute), now.Add(time.Hour))
 	none, _ := ca.svid(t, "", now.Add(-time.Minute), now.Add(time.Hour))
+	long, _ := ca.svid(t, "spiffe://example.org/"+strings.Repeat("a", 2048), now.Add(-time.Minute), now.Add(time.Hour))
 	cases := []struct {
 		name string
 		cert *x509.Certificate
@@ -158,6 +159,7 @@ func TestX509SVIDChecks(t *testing.T) {
 		{"trust domain not the one asked", good, spiffeid.RequireTrustDomainFromString("other.org"), spiffe.ReasonTrustDomain},
 		{"no path", bare, spiffeid.TrustDomain{}, spiffe.ReasonSVIDMalformed},
 		{"no SPIFFE ID", none, spiffeid.TrustDomain{}, spiffe.ReasonSVIDMalformed},
+		{"a longer ID than the standard asks for", long, spiffeid.TrustDomain{}, spiffe.ReasonSVIDMalformed},
 	}
 	for _, c := range cases {
 		_, err := spiffe.X509SVIDFacts([]*x509.Certificate{c.cert}, ca.bundle(), c.td, now)
@@ -729,6 +731,96 @@ func TestAFileOfBindingsIsReadAgainAtEveryCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("added in code", b.did, otherPeer, "")
+}
+
+// After a change of the file no key is asked for until its agent calls, and a
+// new key may reach the owner's look-up a little later than the binding.
+func TestAChangedFileAsksForNoKeyUntilTheAgentCalls(t *testing.T) {
+	const did, another = "did:web:agent.example", "did:web:other.example"
+	first, second, other := newAgent(t), newAgent(t), newAgent(t)
+	first.did, first.vm, second.did, second.vm = did, did+"#key-1", did, did+"#key-1"
+	other.did, other.vm = another, another+"#key-1"
+	live := time.Now()
+	var said bytes.Buffer
+	log.SetOutput(&said)
+	defer log.SetOutput(os.Stderr)
+	var asked []string
+	answer := first.key.Public().(ed25519.PublicKey)
+	resolver := func(who string) (ed25519.PublicKey, error) {
+		asked = append(asked, who)
+		return answer, nil
+	}
+	file := filepath.Join(t.TempDir(), "bindings.json")
+	write := func(all ...any) {
+		t.Helper()
+		raw, err := json.Marshal(all)
+		if err = errors.Join(err, os.WriteFile(file, raw, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(first.bind(t, peer, live))
+	held, err := spiffe.LoadBindings(file, spiffe.BindingsOptions{KeyResolver: resolver})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := func(what, detail string) {
+		t.Helper()
+		if got := held.Refusal(did, peer, nil, nil, live); got != detail {
+			t.Fatalf("%s: got %q, want %q", what, got, detail)
+		}
+	}
+	want("bound", "")
+	all := []any{second.bind(t, peer, live), other.bind(t, otherPeer, live)}
+	for _, name := range []string{"a", "b", "c", "d", "e"} {
+		all = append(all, second.bind(t, "spiffe://example.org/"+name, live))
+	}
+	write(all...)
+	asked = nil
+	want("the new key is not known yet", spiffe.DetailBindingInvalid)
+	if len(asked) != 1 || asked[0] != did {
+		t.Fatalf("asked for %v", asked)
+	}
+	if !strings.Contains(said.String(), spiffe.ReasonBindingSignature) {
+		t.Fatalf("said %s", said.String())
+	}
+	answer = second.key.Public().(ed25519.PublicKey)
+	want("the new key is known", "")
+	// A binding that comes with a call and names another agent looks up nobody.
+	asked = nil
+	sent, err := spiffe.NewBindings(nil, spiffe.BindingsOptions{KeyResolver: resolver, AcceptPresented: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sent.Refusal(did, otherPeer, other.bind(t, otherPeer, live), nil, live); got != spiffe.DetailBindingInvalid || len(asked) != 0 {
+		t.Fatalf("got %q, asked for %v", got, asked)
+	}
+}
+
+// The answer for a did:key agent is the same whenever a look-up failed.
+func TestADidKeyAgentAndALookUpThatFails(t *testing.T) {
+	a, live := newAgent(t), time.Now()
+	for _, atStart := range []bool{false, true} {
+		down := atStart
+		held, err := spiffe.NewBindings(nil, spiffe.BindingsOptions{KeyResolver: func(string) (ed25519.PublicKey, error) {
+			if down {
+				return nil, errors.New("timeout")
+			}
+			return nil, nil
+		}})
+		if err = errors.Join(err, held.Add(a.bind(t, peer, live))); err != nil {
+			t.Fatal(err)
+		}
+		down = false
+		for _, tc := range []struct {
+			after  time.Duration
+			detail string
+		}{{0, ""}, {time.Minute, ""}, {6 * time.Minute, spiffe.DetailBindingInvalid}} {
+			if got := held.Refusal(a.did, peer, nil, nil, live.Add(tc.after)); got != tc.detail {
+				t.Fatalf("down at the start: %v, after %s: %q", atStart, tc.after, got)
+			}
+			down = true
+		}
+	}
 }
 
 // An agent at a domain (did:web) is bound with the key its calls are checked

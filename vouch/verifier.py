@@ -111,6 +111,13 @@ def showable_did(did: Any) -> bool:
     return isinstance(did, str) and _SHOWABLE_DID.fullmatch(did) is not None
 
 
+def shown_did(did: Any) -> str:
+    """A DID read from a file or a call, for a message or the log. One with
+    characters no DID needs is not repeated: it could change the screen, the
+    log, or a command someone pastes."""
+    return did if showable_did(did) else "a DID with unusual characters (not shown)"
+
+
 def untrusted_root_reason(root: Optional[str], *, roots_given: bool) -> str:
     """The refusal for a delegation chain whose starting point is not trusted.
 

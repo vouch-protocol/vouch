@@ -275,8 +275,76 @@ def test_a_key_is_looked_up_once_for_a_call(tmp_path):
     assert held.refusal(site.did, "spiffe://example.org/none") == spiffe.DETAIL_MISMATCH
 
 
+def test_a_changed_file_asks_for_no_key_until_the_agent_calls(tmp_path, caplog):
+    """An agent gets a new key and binds itself again, and the owner's look-up
+    learns the key a little later: the binding counts from then on. A change
+    of the file looks up no other agent, and this one once."""
+    site = _Site(tmp_path)
+    billing = (site.did, "spiffe://example.org/billing")
+    old = site.signer.get_public_key_multikey()
+    asked, answer = [], [old]
+
+    def look_up(did):
+        asked.append(did)
+        return answer[0]
+
+    site.path.write_text(json.dumps([spiffe.issue_binding(site.signer, billing[1])]))
+    held = spiffe.SpiffeBindings(site.path, key_resolver=look_up)
+    assert held.refusal(*billing) is None
+    site.new_key()
+    other = _Site(tmp_path)
+    other.did = "did:web:other.example.org"
+    other.new_key()
+    names = [billing[1], *(f"spiffe://example.org/{n}" for n in range(5))]
+    made = [spiffe.issue_binding(site.signer, name) for name in names]
+    made.append(spiffe.issue_binding(other.signer, "spiffe://example.org/other"))
+    asked.clear()
+    site.path.write_text(json.dumps(made))
+    assert held.refusal(*billing) == spiffe.DETAIL_BINDING_INVALID
+    assert asked == [site.did]
+    assert _said(caplog, "binding_signature_invalid")
+    answer[0] = site.signer.get_public_key_multikey()
+    assert held.refusal(*billing) is None
+
+
+def test_a_sent_binding_looks_up_nobody_but_the_caller(tmp_path):
+    site, other = _Site(tmp_path), _Site(tmp_path)
+    other.did = "did:web:other.example.org"
+    other.new_key()
+    asked = []
+    held = spiffe.SpiffeBindings(key_resolver=asked.append, accept_presented=True)
+    sent = spiffe.issue_binding(other.signer, "spiffe://example.org/billing")
+    said = held.refusal(site.did, "spiffe://example.org/billing", presented=sent)
+    assert (said, asked) == (spiffe.DETAIL_BINDING_INVALID, [])
+
+
+def test_a_did_key_agent_and_a_look_up_that_fails(tmp_path):
+    """The same answer whenever the look-up failed: at the start, or later."""
+    from vouch import Agent
+
+    agent, name = Agent(persist=False), "spiffe://example.org/alice"
+    down = [False]
+
+    def look_up(did):
+        if down[0]:
+            raise TimeoutError
+        return None
+
+    binding = spiffe.issue_binding(agent, name)
+    later = datetime.now(timezone.utc) + timedelta(minutes=6)
+    for down[0] in (False, True):
+        held = spiffe.SpiffeBindings(key_resolver=look_up)
+        held.add(binding)
+        down[0] = False
+        assert held.refusal(agent.did, name) is None
+        down[0] = True
+        assert held.refusal(agent.did, name) is None
+        assert held.refusal(agent.did, name, now=later) == spiffe.DETAIL_BINDING_INVALID
+
+
 def test_a_binding_in_the_file_must_be_utf_8(tmp_path):
-    """As for the TypeScript and Go guards."""
+    """As for the TypeScript and Go guards: one binding with a damaged letter
+    is left out alone, and a file in another encoding is no list."""
     site = _Site(tmp_path)
     binding = spiffe.issue_binding(site.signer, "spiffe://example.org/billing")
     site.path.write_text(json.dumps([binding]), encoding="utf-8-sig")
@@ -284,6 +352,13 @@ def test_a_binding_in_the_file_must_be_utf_8(tmp_path):
     site.path.write_text(json.dumps([binding]), encoding="utf-16")
     with pytest.raises(ValueError, match="it is not JSON"):
         spiffe.SpiffeBindings(site.path)
+    site.path.write_text("[]")
+    held = spiffe.SpiffeBindings(site.path)
+    damaged = {**binding, "note": "é"}
+    text = json.dumps([damaged, binding], ensure_ascii=False)
+    site.path.write_text(text, encoding="latin-1")
+    key = site.signer.get_public_key_multikey()
+    assert held.refusal(site.did, "spiffe://example.org/billing", issuer_key=key) is None
 
 
 def test_the_log_gives_each_reason_once(tmp_path, caplog):
@@ -648,3 +723,42 @@ def test_vouch_delegate_writes_the_grant_alone_to_a_pipe(at_home):
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)["issuer"] == did
     assert "written to: /dev/stdout" in done.stderr
+
+
+def test_what_goes_to_the_output_is_added_to_it(at_home):
+    """``{ echo first; vouch delegate --out /dev/stdout; echo last; } > all.txt``
+    and ``>> all.txt``."""
+    import os
+    import subprocess
+    import sys
+
+    from vouch import Agent
+
+    folder, _run, did = at_home
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    words = ["delegate", "--to", Agent(persist=False).did, "--action", "read"]
+    words += ["--resource", "reports", "--out"]
+    everything = folder / "all.txt"
+    for mode in ("w", "a"):
+        for name in ("/dev/stdout", "/dev/fd/1", "/proc/self/fd/1"):
+            if not os.path.exists(name):
+                continue
+            everything.write_text("before\n")
+            with open(everything, mode) as out:
+                out.write("first\n")
+                out.flush()
+                subprocess.run(
+                    [sys.executable, "-m", "vouch.cli", *words, name],
+                    cwd=folder,
+                    env={**os.environ, "PYTHONPATH": root},
+                    stdout=out,
+                    stderr=subprocess.PIPE,
+                    timeout=60,
+                    check=True,
+                )
+                out.seek(0, 2)
+                out.write("last\n")
+            text = everything.read_text()
+            start, end = ("first\n", "last\n") if mode == "w" else ("before\nfirst\n", "last\n")
+            assert text.startswith(start) and text.endswith(end), (mode, name, text)
+            assert json.loads(text[len(start) : -len(end)])["issuer"] == did
