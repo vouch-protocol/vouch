@@ -1763,9 +1763,9 @@ def _new_did_key_identity() -> Any:
 
 def _keystore_files(key_dir: str) -> List[str]:
     """The keystore's *.json entries that are regular files. Anything else (a
-    directory, a link, a FIFO) is not an identity, so it is passed over
-    without a word, like a hidden file, by the same rule as
-    KeyManager.list_identities."""
+    directory, a link, a FIFO) is not an identity, so it is passed over, by
+    the same rule as KeyManager.list_identities. A link to a file is named
+    when no identity is found beside it (KeyManager.file_problem)."""
     import stat
 
     files = []
