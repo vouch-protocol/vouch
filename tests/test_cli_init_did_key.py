@@ -614,6 +614,7 @@ def test_delegate_and_sign_under_a_did_key_grant(temp_keystore, capsys, tmp_path
         valid_for="8h",
         out=str(grant_path),
         status_list=None,
+        new_list=False,
         key=None,
         did=None,
     )

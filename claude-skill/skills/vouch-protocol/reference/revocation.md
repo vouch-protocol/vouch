@@ -35,11 +35,13 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
   the MCP signer.
 - Once there is a list, a missing or damaged one refuses every call, so nobody
   gets back in by accident.
-- Several servers can read one list. In the folder of each server's policy, run
-  `vouch revoke --list /srv/vouch/vouch-revoked.json`, then start that server
-  again, once. The command makes the file and writes its path in the policy, as
-  `checks.revokedList`. Whoever is stopped at one of the servers is then stopped
-  at all of them. The servers must run as one user, or root must own the file.
+- Several servers can read one list. In the folder of the first server's
+  policy, run `vouch revoke --list /srv/vouch/vouch-revoked.json --new-list`,
+  which makes the file. For each other server, run it without `--new-list`. Then
+  start that server again, once. The command writes the file's path in the
+  policy, as `checks.revokedList`. Whoever is stopped at one of the servers is
+  then stopped at all of them. The servers must run as one user, or root must
+  own the file.
 - In a container, mount the folder the policy is in and not the file alone:
   `-v "$PWD:/policy:ro" -e VOUCH_POLICY=/policy/vouch-policy.json`. Run
   `vouch revoke` in that folder, outside the container. In Kubernetes, put both

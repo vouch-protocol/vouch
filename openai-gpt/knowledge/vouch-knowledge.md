@@ -1532,11 +1532,13 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
   the MCP signer.
 - Once there is a list, a missing or damaged one refuses every call, so nobody
   gets back in by accident.
-- Several servers can read one list. In the folder of each server's policy, run
-  `vouch revoke --list /srv/vouch/vouch-revoked.json`, then start that server
-  again, once. The command makes the file and writes its path in the policy, as
-  `checks.revokedList`. Whoever is stopped at one of the servers is then stopped
-  at all of them. The servers must run as one user, or root must own the file.
+- Several servers can read one list. In the folder of the first server's
+  policy, run `vouch revoke --list /srv/vouch/vouch-revoked.json --new-list`,
+  which makes the file. For each other server, run it without `--new-list`. Then
+  start that server again, once. The command writes the file's path in the
+  policy, as `checks.revokedList`. Whoever is stopped at one of the servers is
+  then stopped at all of them. The servers must run as one user, or root must
+  own the file.
 - In a container, mount the folder the policy is in and not the file alone:
   `-v "$PWD:/policy:ro" -e VOUCH_POLICY=/policy/vouch-policy.json`. Run
   `vouch revoke` in that folder, outside the container. In Kubernetes, put both
@@ -7577,7 +7579,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 - `--undo`: Use it to let an agent or a grant in again at this server. A grant you took back in a list on your website stays taken back: give the agent a new grant.
 - `--list [FILE]`: Use it when several servers are to share one list, or when each release of your server gets a new folder. Run it in the folder of each server's policy, then start that server again. Whoever is stopped stays stopped. It changes the policy, so put the same line in the copy you deploy from.
-- `--new-list`: Use it when the policy names a list and there never was one. When a list went missing, put it back: a new one stops nobody.
+- `--new-list`: Use it with --list the first time, to make the list that your servers share, or alone when the policy names a list and there never was one. When a list went missing, put it back: a new one stops nobody.
 - `--refresh`: Use it once a month when you publish a list of grants on your website (vouch delegate --status-list). It signs the list again for 30 days and says which file to put on your web server.
 - `--policy FILE`: Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else.
 

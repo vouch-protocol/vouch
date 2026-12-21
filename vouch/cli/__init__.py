@@ -2601,13 +2601,13 @@ def cmd_revoke(args: argparse.Namespace) -> int:
     path = None
     broken: List[str] = []  # records of published lists that cannot be read
     try:
-        if args.list is not None and (args.what or args.undo or args.new_list or args.refresh):
+        if args.list is not None and (args.what or args.undo or args.refresh):
             print("Error: --list stands alone: vouch revoke --list FILE", file=sys.stderr)
             return 1
         if re.match(r"did:|https?://", args.list or "", re.IGNORECASE):
             print(
-                f"Error: {_plain(args.list)} is not a file. To stop that agent: vouch revoke "
-                f"{shlex.quote(args.list)}",
+                f"Error: {_plain(args.list)} is not a file. To stop that agent: "
+                f"{_revoke_command(args, args.list)}",
                 file=sys.stderr,
             )
             return 1
@@ -2629,11 +2629,12 @@ def cmd_revoke(args: argparse.Namespace) -> int:
             if path is None:
                 print("Error: there is no server policy here", file=sys.stderr)
                 return _no_server_policy()
-            return _set_up_list(path, args.list or None)
+            return _set_up_list(args, path)
         if args.what is None:
             if args.undo:
                 print(
-                    "Error: say what to take off the list: vouch revoke --undo DID", file=sys.stderr
+                    f"Error: say what to take off the list: {_revoke_command(args, '--undo', 'DID')}",
+                    file=sys.stderr,
                 )
                 return 1
             lists = list(all_lists(broken))
@@ -2642,7 +2643,7 @@ def cmd_revoke(args: argparse.Namespace) -> int:
                 return _no_server_policy()
             _print_lists(lists)
             if policy is not None:
-                _print_revoked(RevokedList.of(policy))
+                _print_revoked(args, RevokedList.of(policy))
             return _say_broken(broken)
         entry, slots, stranger = _what_to_revoke(args, policy, broken)
         if entry is None:
@@ -2678,16 +2679,19 @@ def cmd_revoke(args: argparse.Namespace) -> int:
             print(f"Error: {e.path} is a link that leads nowhere", file=sys.stderr)
             print("   Put back the file it leads to: it says who is stopped", file=sys.stderr)
             return 1
-        print(f"Error: there is no file {e.path}, the revoked list of {path}", file=sys.stderr)
+        used = RevokedList.of(load_policy(str(path), env={}))
+        other = used is None or used.path != e.path  # one that --list names, to be used from now on
+        whose = "" if other else f", the revoked list of {path}"
+        print(f"Error: there is no file {e.path}{whose}", file=sys.stderr)
         print(
-            "   If it went missing, put it back: an empty one would let in everyone it stopped",
+            f"   If it went missing{' and other servers use it' if other else ''}, put it back: "
+            "an empty one would let in everyone it stopped",
             file=sys.stderr,
         )
         again = [args.what] if args.what is not None and not args.undo else []
-        command = ["vouch", "revoke", *again, "--new-list"]
-        command += ["--policy", args.policy] if args.policy else []
+        again = ["--list", args.list] if other else again
         print(
-            f"   If there never was one, start it: {' '.join(map(shlex.quote, command))}",
+            f"   If there never was one, start it: {_revoke_command(args, *again, '--new-list')}",
             file=sys.stderr,
         )
         return 1
@@ -2697,12 +2701,8 @@ def cmd_revoke(args: argparse.Namespace) -> int:
     except OSError as e:
         where = e.filename or path
         print(f"Error: cannot change {where}: {e.strerror or e}", file=sys.stderr)
-        if e.errno == errno.EACCES and where is not None and os.path.isdir(where):
-            print(
-                f"   This user may not write there. If the folder is meant for your servers: "
-                f'sudo chown "$(id -u)" {shlex.quote(where)}',
-                file=sys.stderr,
-            )
+        if e.errno in (errno.EACCES, errno.EPERM) and where is not None:
+            _say_who_may_write(args, where)
         return 1
     if done is not None:
         print(f"{'Revoked' if done.changed else 'Already revoked'}: {name}")
@@ -2715,29 +2715,66 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         if grant:
             new = "A new grant to the same agent works"
             if showable_did(entry.get("delegatee")):
-                new += f". To stop the agent: vouch revoke {entry['delegatee']}"
+                new += f". To stop the agent: {_revoke_command(args, entry['delegatee'])}"
             print(f"   {new}")
         print(f"   To take it back: {_undo_command(args, entry)}")
         _say_what_came_over(done)
-        _say_the_rest(done)
-        if stranger:
+        _say_the_rest(args, done)
+        if stranger is not None:
             print(
-                f"Note: this server takes no grant from {_plain(entry['issuer'])}. So if the agent "
-                f"gets in here, it is with another one. To stop the agent: vouch revoke "
-                f"{shlex.quote(entry['delegatee'])}",
+                f"Note: this server takes no grant from {_plain(stranger)}. So if the agent gets "
+                "in here, it is not with this grant. To stop the agent: "
+                f"{_revoke_command(args, entry['delegatee'])}",
                 file=sys.stderr,
             )
     failed = _turn_on(slots, name, grant, done is not None)
     return _say_broken(broken) or failed
 
 
-def _set_up_list(path: str, to: Optional[str]) -> int:
+def _revoke_command(args: argparse.Namespace, *words: str) -> str:
+    """`vouch revoke` with ``words``, for the policy this command was for."""
+    policy = ["--policy", args.policy] if args.policy else []
+    return " ".join(shlex.quote(w) for w in ("vouch", "revoke", *words, *policy))
+
+
+def _say_who_may_write(args: argparse.Namespace, where: str) -> None:
+    """What to do when this user may not write at ``where``: a folder, or one
+    that is not there and could not be made."""
+    from vouch.policy._revoked import list_file
+
+    wanted = list_file(args.list) if args.list else None
+    folder = None if wanted is None else os.path.dirname(os.path.realpath(wanted))
+    if wanted is None or folder is None or os.path.lexists(wanted):
+        with contextlib.suppress(OSError, AttributeError):  # Windows has no user numbers
+            if os.stat(where).st_uid != os.geteuid():
+                print(
+                    "   It belongs to another user. Run this command as that user", file=sys.stderr
+                )
+        return
+    if os.path.isdir(folder) and os.path.realpath(where) != folder:
+        return  # it is the policy that this user may not change
+    own = os.path.join(folder, "vouch") if os.path.isdir(folder) else folder
+    print(
+        "   This user may not write there. Give the list a folder of its own: "
+        f'sudo install -d -o "$(id -u)" {shlex.quote(own)}',
+        file=sys.stderr,
+    )
+    again = _revoke_command(
+        args, "--list", os.path.join(own, os.path.basename(wanted)), "--new-list"
+    )
+    print(f"   Then: {again}", file=sys.stderr)
+
+
+def _set_up_list(args: argparse.Namespace, path: str) -> int:
     """`vouch revoke --list FILE`: keep this server's list there, for example
-    one that several servers share. `--new-list`: make the one the policy
-    names. Whoever is stopped now stays stopped."""
+    one that several servers share. With `--new-list` it is made there, and
+    `--new-list` alone makes the one the policy names. Whoever is stopped now
+    stays stopped."""
+    from vouch.policy import load_policy
     from vouch.policy._revoked import change, use_list
 
-    done = change(path, None, new=True) if to is None else use_list(path, to)
+    to = args.list or None
+    done = change(path, None, new=True) if to is None else use_list(path, to, new=args.new_list)
     print(f"{'Made the list' if done.changed else 'The list is there already'}: {done.path}")
     _say_what_came_over(done)
     if done.by_hand is not None and to is not None:
@@ -2751,10 +2788,16 @@ def _set_up_list(path: str, to: Optional[str]) -> int:
         print("   in there. A release without it lets in everybody on this list.")
         folder = os.path.dirname(done.path)
         if not _inside(folder, os.path.dirname(os.path.realpath(path))):
+            # A folder that a link next to the policy leads to is needed where
+            # the link leads.
+            named = load_policy(path, env={}).checks.revoked_list or ""
+            folder = folder if os.path.isabs(named) else os.path.realpath(folder)
             mount = shlex.quote(f"{folder}:{folder}:ro")
             print(f"   A server in a container also needs that folder: -v {mount}")
+        if os.path.isfile(done.was):
+            print(f"   If another server uses {done.was} too, run the same command there.")
     print("   Start the server again, once: it reads its policy when it starts.")
-    _say_the_rest(done)
+    _say_the_rest(args, done)
     return 0
 
 
@@ -2763,6 +2806,9 @@ def _inside(folder: str, outer: str) -> bool:
 
 
 def _say_what_came_over(done: Any) -> None:
+    count = "one agent or grant" if done.stops == 1 else f"{done.stops} agents or grants"
+    if done.stops:
+        print(f"   It stops {count} that this server let in until now. To see them: vouch revoke")
     for count, other in done.taken:
         what = "one agent or grant" if count == 1 else f"{count} agents or grants"
         print(f"   It took over {what} from {other}.")
@@ -2776,14 +2822,15 @@ def _say_broken(problems: List[str]) -> int:
     return 1 if problems else 0
 
 
-def _say_the_rest(done: Any) -> None:
+def _say_the_rest(args: argparse.Namespace, done: Any) -> None:
     """Say so when a list next to the policy does not count, and when the
     policy could not be made to name its revoked list."""
     from vouch.policy._revoked import still_there
 
     missed, other = done.missed
     if missed:
-        print(f"Note: {still_there(other, missed, done.path)}", file=sys.stderr)
+        more = f" --policy {shlex.quote(args.policy)}" if args.policy else ""
+        print(f"Note: {still_there(other, missed, done.path, more)}", file=sys.stderr)
     if done.by_hand is None:
         return
     print(f"Note: {done.by_hand}", file=sys.stderr)
@@ -2951,20 +2998,18 @@ def _print_lists(lists: List[Any]) -> None:
 
 
 def _undo_command(args: argparse.Namespace, entry: Dict[str, str]) -> str:
-    words = ["vouch", "revoke", "--undo", entry.get("did") or args.what]
-    if args.policy:
-        words += ["--policy", args.policy]
-    return " ".join(shlex.quote(w) for w in words)
+    return _revoke_command(args, "--undo", entry.get("did") or args.what)
 
 
 def _day(moment: str) -> str:
     return moment[:16].replace("T", " ") + " UTC"
 
 
-def _print_revoked(revoked: Optional[Any]) -> None:
+def _print_revoked(args: argparse.Namespace, revoked: Optional[Any]) -> None:
     entries = revoked.entries() if revoked is not None else []
     if not entries:
-        print("Nothing is revoked at this server. To revoke an agent: vouch revoke did:key:...")
+        one = _revoke_command(args, "did:key:...")
+        print(f"Nothing is revoked at this server. To revoke an agent: {one}")
         return
     print(f"Revoked at this server ({revoked.path}):")
     for entry in entries:
@@ -2976,16 +3021,16 @@ def _print_revoked(revoked: Optional[Any]) -> None:
         given += f" to {entry['delegatee']}" if entry.get("delegatee") else ""
         ends = f", ends {entry['until'][:10]}" if entry.get("until") else ""
         print(f"   {entry['grant']} (a grant{given}{ends}){since}")
-    print("To take one off: vouch revoke --undo, then its first word here")
+    print(f"To take one off: {_revoke_command(args, '--undo')}, then its first word here")
 
 
 def _what_to_revoke(
     args: argparse.Namespace, policy: Any, broken: List[str]
-) -> Tuple[Optional[Dict[str, str]], List[Any], bool]:
+) -> Tuple[Optional[Dict[str, str]], List[Any], Optional[str]]:
     """The list entry for what was typed (an agent's DID, a domain, or a file
     with a grant), its slots in the lists this computer publishes (``broken``
-    takes those that cannot be read), and whether it is a grant from somebody
-    this server takes none from. No entry on error (the error is printed)."""
+    takes those that cannot be read), and the giver of the grant when this
+    server takes none from them. No entry on error (the error is printed)."""
     from vouch.delegation.grants import _rule
     from vouch.policy._edit import typed_root
     from vouch.status._issued import slots_for
@@ -2994,44 +3039,42 @@ def _what_to_revoke(
     what = args.what.strip()
     now = {"at": format_protocol_time(utc_now())}
     if args.undo and re.fullmatch(r"uEi[A-Za-z0-9_-]{44}", what):
-        return {"grant": what}, slots_for(broken, grant=what), False
+        return {"grant": what}, slots_for(broken, grant=what), None
     if not os.path.isfile(what) and not what.endswith(".json"):
         try:
             did = typed_root(what)
         except TrustedRootError as e:
             print(f"Error: {e}", file=sys.stderr)
             print("   Give an agent's DID, or the file its grant is in", file=sys.stderr)
-            return None, [], False
+            return None, [], None
         if not re.match(r"did:|https://", what, re.IGNORECASE):
             # A mistyped file name reads like a domain, and the grant in the
             # file would go on working.
-            undo = " --undo" if args.undo else ""
+            undo = ["--undo"] if args.undo else []
             print(f"Error: there is no file {_plain(what)}", file=sys.stderr)
-            print(
-                f"   If you mean the agent at that domain: vouch revoke{undo} {shlex.quote(did)}",
-                file=sys.stderr,
-            )
-            return None, [], False
-        return {"did": did, **now}, slots_for(broken, did=did), False
+            command = _revoke_command(args, *undo, did)
+            print(f"   If you mean the agent at that domain: {command}", file=sys.stderr)
+            return None, [], None
+        return {"did": did, **now}, slots_for(broken, did=did), None
     held = _read_parent_file(what)
     if held is None:
-        return None, [], False
+        return None, [], None
     grant = held[-1] if isinstance(held, list) and held else held
     subject = grant.get("credentialSubject") if isinstance(grant, dict) else None
     intent = subject.get("intent") if isinstance(subject, dict) else None
     if not isinstance(intent, dict):
         print(f"Error: {what} holds no grant", file=sys.stderr)
-        return None, [], False
+        return None, [], None
     delegatee, issuer = intent.get("delegatee"), _issuer_name(grant)
     if not isinstance(delegatee, str):
         print(
             f"Error: {what} holds a signed call, which works for a few minutes at most. To stop "
-            "the agent that signed it: " + f"vouch revoke {shlex.quote(issuer or 'did:...')}",
+            f"the agent that signed it: {_revoke_command(args, issuer or 'did:...')}",
             file=sys.stderr,
         )
-        return None, [], False
+        return None, [], None
     digest = _rule("contentDigest", grant=grant)
-    slots, stranger = slots_for(broken, grant=digest), False
+    slots, stranger = slots_for(broken, grant=digest), None
     if not args.undo and not slots:
         # A copy that someone changed is another grant to the server, and
         # revoking it would leave the real one working. One with a slot here
@@ -3043,11 +3086,9 @@ def _what_to_revoke(
                 f"as its issuer signed it ({problem})",
                 file=sys.stderr,
             )
-            print(
-                f"   To stop the agent it names: vouch revoke {shlex.quote(delegatee)}",
-                file=sys.stderr,
-            )
-            return None, [], False
+            command = _revoke_command(args, delegatee)
+            print(f"   To stop the agent it names: {command}", file=sys.stderr)
+            return None, [], None
         stranger = _from_a_stranger(held[0] if isinstance(held, list) else grant, policy)
     facts = {"issuer": issuer, "delegatee": delegatee, "until": grant.get("validUntil")}
     entry = {
@@ -3058,21 +3099,23 @@ def _what_to_revoke(
     return entry, slots, stranger
 
 
-def _from_a_stranger(first: Dict[str, Any], policy: Any) -> bool:
-    """True when the policy says whom to trust, and the giver of ``first`` is
-    not among them. A grant that was passed on names the one it came from by
-    its content alone, so nothing is said about it."""
+def _from_a_stranger(first: Dict[str, Any], policy: Any) -> Optional[str]:
+    """The giver of ``first`` when the policy says whose grants count, and
+    theirs do not. Where any caller may call, a grant still counts only from a
+    root. A grant that was passed on names the one it came from by its content
+    alone, so nothing is said about it."""
     from vouch.policy._revoked import _same
 
-    if policy is None or policy.trust.allow_any_issuer:
-        return False
+    if policy is None:
+        return None
     subject, giver = first.get("credentialSubject") or {}, _issuer_name(first)
     trusted = policy.trust.chain_roots()
-    if not trusted or giver is None or "parentGrantDigest" in subject:
-        return False
-    return not subject.get("delegationChain") and not any(
-        _same({"did": did}, {"did": giver}) for did in trusted
-    )
+    if giver is None or "parentGrantDigest" in subject or subject.get("delegationChain"):
+        return None
+    if not trusted and not policy.trust.allow_any_issuer:
+        return None
+    known = any(_same({"did": did}, {"did": giver}) for did in trusted)
+    return None if known else giver
 
 
 def _issuer_name(credential: Dict[str, Any]) -> Optional[str]:
@@ -3304,6 +3347,34 @@ def _add_to_client(client: str, policy: str, settings: Dict[str, str]) -> str:
     return f"{adds}{given} -- {shlex.quote(_vouch_program())} mcp-signer{policy}"
 
 
+def _revoked_list_named_in(file: str) -> Optional[str]:
+    """What the policy in ``file`` says of its list of who is stopped.
+
+    Raises:
+      PolicyError: it cannot be read, but there may be such a line.
+    """
+    from vouch.policy._file import MAX_POLICY_BYTES, parse_policy_text
+
+    if not os.path.isfile(file):
+        return None
+    raw = b"revokedList"  # what cannot be read may have the line
+    try:
+        with open(file, "rb") as f:
+            raw = f.read(MAX_POLICY_BYTES)
+        yaml = file.lower().endswith((".yaml", ".yml"))
+        checks = (parse_policy_text(raw, file, yaml=yaml)[0].get("checks")) or {}
+        named = checks.get("revokedList")
+        return named if isinstance(named, str) else None
+    except (PolicyError, AttributeError, OSError) as e:
+        if b"revokedList" not in raw:
+            return None
+        raise PolicyError(
+            f"{file} may name a list of who is stopped (checks.revokedList), and it cannot be "
+            f"read: {e}. A new policy without that line lets them in again. Put the file right, "
+            "or delete it"
+        ) from None
+
+
 def _policy_init(args: argparse.Namespace) -> int:
     from vouch.policy import Policy
     from vouch.policy._edit import allow_signing, is_personal, one_at_a_time, replace_text
@@ -3361,7 +3432,7 @@ def _policy_init(args: argparse.Namespace) -> int:
             if name in DEFAULT_POLICY_FILES:
                 names += [os.path.join(folder, n) for n in DEFAULT_POLICY_FILES if n != name]
             there = next((name for name in names if os.path.lexists(name)), None)
-            added = None
+            added = kept = None
             goes_to = there if there and own is not None and not args.force else path
             if cloud and (is_personal(goes_to) or goes_to.lower().endswith((".yaml", ".yml"))):
                 print(
@@ -3377,6 +3448,11 @@ def _policy_init(args: argparse.Namespace) -> int:
                 path, is_yaml = there, there.lower().endswith((".yaml", ".yml"))
                 added = allow_signing(there, own, starter["rules"][0]["allow"])
             else:
+                kept = None if there is None else _revoked_list_named_in(there)
+                if kept is not None:
+                    # Without the line, everybody on that list gets in again.
+                    starter.setdefault("checks", {})["revokedList"] = kept
+                    text = document_text(starter, yaml=is_yaml)
                 replace_text(path, text, private=True)
     except (PolicyError, TrustedRootError) as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -3386,6 +3462,8 @@ def _policy_init(args: argparse.Namespace) -> int:
         return 1
     if added is None:
         print(f"Wrote {path}")
+        if kept is not None:
+            print(f"   Kept from before: checks.revokedList, the list of who is stopped ({kept})")
     else:
         print(f"Added to {path}" if added else f"{path} says so already")
     if there and there != path:
@@ -5989,7 +6067,7 @@ def main(argv: "list[str] | None" = None) -> int:
     p_revoke.add_argument(
         "--new-list",
         action="store_true",
-        help="Make the list the policy names, when there never was one",
+        help="Make the list when there never was one: the list --list names, else the policy's",
     )
     p_revoke.add_argument(
         "--refresh",

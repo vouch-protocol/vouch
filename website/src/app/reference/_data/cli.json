@@ -1083,11 +1083,11 @@
             "--new-list"
           ],
           "positional": false,
-          "help": "Make the list the policy names, when there never was one",
+          "help": "Make the list when there never was one: the list --list names, else the policy's",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when the policy names a list and there never was one. When a list went missing, put it back: a new one stops nobody."
+          "useWhen": "Use it with --list the first time, to make the list that your servers share, or alone when the policy names a list and there never was one. When a list went missing, put it back: a new one stops nobody."
         },
         {
           "name": "--refresh",

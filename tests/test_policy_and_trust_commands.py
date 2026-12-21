@@ -1572,3 +1572,30 @@ def test_yaml_with_an_anchor_says_why(capsys):
         handle.write("version: 1\ntrust:\n  roots: &r [a.com]\n")
     code, _, err = run(capsys, "policy", "check", "p.yaml")
     assert code == 1 and "anchors, aliases and merge keys are not allowed" in err
+
+
+@pytest.mark.parametrize("old", ["vouch-policy.json", "vouch-policy.yaml"])
+def test_a_policy_written_anew_keeps_its_list_of_who_is_stopped(tmp_path, capsys, monkeypatch, old):
+    monkeypatch.chdir(tmp_path)
+    if old.endswith("yaml"):
+        pytest.importorskip("yaml")
+    line = "/srv/vouch/vouch-revoked.json"
+    texts = {
+        "json": '{"version": 1, "checks": {"revokedList": "%s"}}',
+        "yaml": "version: 1\nchecks:\n  revokedList: %s\n",
+    }
+    again = ("policy", "init", "--root", ROOT, "--force")
+    policy = tmp_path / old
+    policy.write_text(texts[old.rpartition(".")[2]] % line)
+    policy.chmod(0o600)
+    code, out, _ = run(capsys, *again)
+    assert code == 0 and "Kept from before: checks.revokedList" in out and line in out
+    assert load_policy("vouch-policy.json").checks.revoked_list == line
+    # One that cannot be read, and may name such a list, is not written over.
+    policy = tmp_path / "vouch-policy.json"
+    policy.write_text('{"checks": {"revokedList": ')
+    code, out, err = run(capsys, *again)
+    assert code == 1 and "lets them in again" in err and "delete it" in err
+    policy.write_text("{")
+    assert run(capsys, *again)[0] == 0
+    assert load_policy("vouch-policy.json").checks.revoked_list is None

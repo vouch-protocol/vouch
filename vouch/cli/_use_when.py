@@ -324,7 +324,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "the same line in the copy you deploy from."
         ),
         "--new-list": (
-            "Use it when the policy names a list and there never was one. When a list went "
+            "Use it with --list the first time, to make the list that your servers share, or "
+            "alone when the policy names a list and there never was one. When a list went "
             "missing, put it back: a new one stops nobody."
         ),
         "--refresh": (

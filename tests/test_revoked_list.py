@@ -11,6 +11,7 @@ import copy
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import stat
@@ -359,23 +360,24 @@ def test_servers_come_to_share_a_list_with_one_command(world, run, tmp_path, cap
     second = ("--policy", str(other / "vouch-policy.json"))
     assert run("revoke", world.agent)[0] == 0
     assert run("revoke", world.helper, *second)[0] == 0
-    code, said, note = run("revoke", "--list", str(shared))
+    code, said, note = run("revoke", "--list", str(shared), "--new-list")
     assert (code, note) == (0, "") and f"Made the list: {shared / LIST}" in said
+    assert f"If another server uses {world.folder / LIST} too, run the same" in said
     assert f"took over one agent or grant from {world.folder / LIST}" in said
     assert "Start the server again" in said
     assert verdict(world.guard().check(world.by_agent(), world.call)) == AGENT
     assert "lets in" not in caplog.text
     code, said, _ = run("revoke", "--list", str(shared / LIST), *second)
     assert code == 0 and "The list is there already" in said and "took over one" in said
+    assert "It stops one agent or grant that this server let in until now" in said
     listing = run("revoke")[1]
     assert world.agent in listing and world.helper in listing
     # Again, from a folder of its own, changes nothing.
     before = (shared / LIST).read_text()
     code, said, _ = run("revoke", "--list", str(shared / LIST))
     assert code == 0 and "took over" not in said and (shared / LIST).read_text() == before
-    # A folder that is not there, and words that do not go together.
-    assert "mkdir -p" in run("revoke", "--list", str(tmp_path / "none" / LIST))[2]
-    for words in ((world.agent,), ("--undo",), ("--refresh",), ("--new-list",)):
+    # Words that do not go together.
+    for words in ((world.agent,), ("--undo",), ("--refresh",)):
         code, _, note = run("revoke", *words, "--list", str(shared / LIST))
         assert code == 1 and "--list stands alone" in note
 
@@ -385,13 +387,27 @@ def test_a_shared_list_that_went_missing_is_never_made_again(world, run, tmp_pat
     shared = tmp_path / "shared"
     shared.mkdir()
     assert run("revoke", world.agent)[0] == 0
-    assert run("revoke", "--list", str(shared))[0] == 0
+    assert run("revoke", "--list", str(shared), "--new-list")[0] == 0
     Path(LIST).unlink()
     guard = world.guard()
     (shared / LIST).rename(tmp_path / "away.json")
     for word in (str(shared), str(shared / LIST)):
         code, said, note = run("revoke", "--list", word)
         assert code == 1 and said == "" and "put it back" in note
+        assert f"the revoked list of {world.policy}" in note
+    # A server that is only now to use it, in the folder it is in or without one.
+    third = tmp_path / "third"
+    third.mkdir()
+    (third / "vouch-policy.json").write_text('{"version": 1}')
+    (third / "vouch-policy.json").chmod(0o600)
+    named = ("--policy", str(third / "vouch-policy.json"))
+    before = (third / "vouch-policy.json").read_text()
+    for word in (str(shared), f"{tmp_path}/none/"):
+        code, said, note = run("revoke", "--list", word, *named)
+        assert code == 1 and said == "" and "went missing and other servers use it" in note
+        assert f"start it: vouch revoke --list {word} --new-list {' '.join(named)}" in note
+    assert (third / "vouch-policy.json").read_text() == before
+    assert not (tmp_path / "none").exists()
     assert not (shared / LIST).exists()
     assert verdict(guard.check(world.by_agent(), world.call)) == UNUSABLE
     (tmp_path / "away.json").rename(shared / LIST)
@@ -401,7 +417,7 @@ def test_a_shared_list_that_went_missing_is_never_made_again(world, run, tmp_pat
 def test_who_is_let_in_after_a_move_stays_let_in(world, run, tmp_path, caplog):
     shared = tmp_path / LIST
     assert run("revoke", world.agent)[0] == 0
-    assert run("revoke", "--list", str(shared))[0] == 0
+    assert run("revoke", "--list", str(shared), "--new-list")[0] == 0
     code, said, note = run("revoke", "--undo", world.agent)
     assert (code, note) == (0, "") and f"Taken off {world.folder / LIST} too" in said
     guard = world.guard()
@@ -434,8 +450,9 @@ def test_who_is_let_in_after_a_move_stays_let_in(world, run, tmp_path, caplog):
 def test_a_move_says_what_else_has_to_change(world, run, tmp_path):
     shared = tmp_path / "shared lists"
     shared.mkdir()
-    code, said, _ = run("revoke", "--list", str(shared))
+    code, said, _ = run("revoke", "--list", str(shared), "--new-list")
     assert code == 0 and f"Changed {world.policy}: checks.revokedList" in said
+    assert "If another server uses" not in said  # there was no list yet
     assert "A release without it lets in everybody on this list" in said
     assert f"-v '{shared}:{shared}:ro'" in said
     said = run("revoke", "--list", str(shared))[1]
@@ -446,7 +463,7 @@ def test_a_list_in_the_servers_folder_goes_where_the_folder_goes(world, run, tmp
     """Into a container, for example."""
     shared = tmp_path / LIST
     assert run("revoke", world.agent)[0] == 0
-    assert run("revoke", "--list", str(shared))[0] == 0
+    assert run("revoke", "--list", str(shared), "--new-list")[0] == 0
     code, said, _ = run("revoke", "--list", LIST)
     assert code == 0 and "-v " not in said
     assert load_policy(str(world.policy)).checks.revoked_list == LIST
@@ -464,20 +481,95 @@ def test_list_takes_a_file_a_folder_or_nothing(world, run, tmp_path):
     for word in (world.helper, "https://agent.example.com"):
         code, said, note = run("revoke", "--list", word)
         assert code == 1 and said == "" and f"vouch revoke {word}" in note
-    # A folder that is not there, by the look of it.
-    code, _, note = run("revoke", "--list", f"{tmp_path}/none/")
-    assert code == 1 and f"mkdir -p {tmp_path}/none" in note
-    assert not (tmp_path / "none").exists()
+    # A folder that is not there yet is made for a new list.
+    code, said, _ = run("revoke", "--list", f"{tmp_path}/new/one/", "--new-list")
+    assert code == 0 and f"Made the list: {tmp_path}/new/one/{LIST}" in said
+    assert verdict(world.guard().check(world.by_agent(), world.call)) == AGENT
 
 
 @posix
 @pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="root may write anywhere")
-def test_a_folder_of_somebody_else_is_named(world, run, tmp_path):
+def test_a_folder_that_this_user_may_not_write(world, run, tmp_path, monkeypatch):
     shared = tmp_path / "shared"
     shared.mkdir(mode=0o500)
-    code, _, note = run("revoke", "--list", str(shared))
+    new = ("--list", str(shared), "--new-list")
+    code, _, note = run("revoke", *new)
     assert code == 1 and f"cannot change {shared}: Permission denied" in note
-    assert ".tmp" not in note and f'sudo chown "$(id -u)" {shared}' in note
+    # The folder may be one like /etc: it is never given to this user.
+    assert ".tmp" not in note and "chown" not in note
+    assert f'sudo install -d -o "$(id -u)" {shared}/vouch' in note
+    assert f"Then: vouch revoke --list {shared}/vouch/{LIST} --new-list" in note
+    # One that is not there and cannot be made.
+    code, _, note = run("revoke", "--list", f"{shared}/ours/", "--new-list")
+    assert code == 1 and f'sudo install -d -o "$(id -u)" {shared}/ours' in note
+    assert f"--list {shared}/ours/{LIST} --new-list" in note
+    # A list that somebody else keeps there: their folder is no use to this one.
+    shared.chmod(0o700)
+    (shared / LIST).write_text('{"version": 1, "revoked": []}')
+    shared.chmod(0o500)
+    assert run("revoke", world.agent)[0] == 0
+    code, _, note = run("revoke", "--list", str(shared))
+    assert code == 1 and "sudo" not in note
+    monkeypatch.setattr(os, "geteuid", lambda: 54321)
+    code, _, note = run("revoke", "--list", str(shared))
+    assert code == 1 and "belongs to another user" in note and "sudo" not in note
+    shared.chmod(0o700)
+
+
+def test_a_folder_that_each_release_links_to(world, run, tmp_path, monkeypatch):
+    """releases/5/shared leads to one folder for all, and release 5 is deleted."""
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    for release in ("5", "6"):
+        folder = tmp_path / "releases" / release
+        folder.mkdir(parents=True)
+        shutil.copy2(world.policy, folder)
+        (folder / "shared").symlink_to("../../shared")
+    (tmp_path / "current").symlink_to("releases/5")
+    for start in (tmp_path / "releases" / "5", tmp_path / "current"):
+        monkeypatch.chdir(start)
+        for word in ("shared/", f"{tmp_path}/current/shared/{LIST}"):
+            shutil.copy2(world.policy, start)
+            (shared / LIST).unlink(missing_ok=True)
+            code, said, _ = run("revoke", "--list", word, "--new-list")
+            assert code == 0 and f"-v {shared}:{shared}:ro" in said
+            policy = tmp_path / "releases" / "5" / "vouch-policy.json"
+            assert load_policy(str(policy)).checks.revoked_list == f"shared/{LIST}"
+    assert run("revoke", world.agent)[0] == 0
+    six = tmp_path / "releases" / "6" / "vouch-policy.json"
+    shutil.copy2(policy, six)
+    guard = world.guard(load_policy(str(six)))
+    monkeypatch.chdir(tmp_path)
+    shutil.rmtree(tmp_path / "releases" / "5")
+    assert verdict(guard.check(world.by_agent(), world.call)) == AGENT
+
+
+@posix
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="root may write anywhere")
+def test_undo_says_what_it_did_when_the_old_list_cannot_be_changed(world, run, tmp_path):
+    assert run("revoke", world.agent)[0] == 0
+    assert run("revoke", "--list", str(tmp_path / LIST), "--new-list")[0] == 0
+    world.folder.chmod(0o500)
+    try:
+        code, said, _ = run("revoke", "--undo", world.agent)
+    finally:
+        world.folder.chmod(0o700)
+    assert code == 0 and "No longer revoked" in said and "Taken off" in said
+    assert f"Taken off {world.folder / LIST} too" not in said
+
+
+def test_every_command_it_prints_is_for_the_same_server(world, run, tmp_path, monkeypatch):
+    """From another folder, with --policy."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    named = ("--policy", str(world.policy))
+    said = [run("revoke", *words, *named) for words in ((), ("--list", world.agent), ("--undo",))]
+    said.append(run("revoke", world.agent, *named))
+    Path(world.folder, LIST).unlink()
+    said.append(run("revoke", world.agent, *named))
+    printed = re.findall(r"vouch revoke [^\n]*", "\n".join(out + err for _, out, err in said))
+    assert len(printed) >= 5 and all(str(world.policy) in line for line in printed), printed
 
 
 def test_a_policy_to_change_by_hand_goes_on_reading_its_own_list(world, run, tmp_path):
@@ -486,7 +578,7 @@ def test_a_policy_to_change_by_hand_goes_on_reading_its_own_list(world, run, tmp
     policy.write_text("version: 1\nchecks: {chain: auto}\n")
     policy.chmod(0o600)
     named = ("--policy", str(policy))
-    code, said, note = run("revoke", "--list", str(tmp_path / LIST), *named)
+    code, said, note = run("revoke", "--list", str(tmp_path / LIST), "--new-list", *named)
     assert code == 1 and "no longer reads" not in said and "Changed" not in said
     assert f"Until then this server reads {world.folder / LIST}" in note
 
@@ -504,7 +596,7 @@ def test_the_policy_keeps_its_look_when_its_list_moves(world, run, tmp_path, yam
     named = ("--policy", str(world.policy))
     assert run("revoke", "--new-list", *named)[0] == 0
     there = tmp_path / "it's \\ here.json"
-    assert run("revoke", "--list", str(there), *named)[0] == 0
+    assert run("revoke", "--list", str(there), "--new-list", *named)[0] == 0
     old = "a b.json" if yaml else '"a b.json"'
     assert world.policy.read_text() == text.replace(old, json.dumps(str(there)))
     assert load_policy(str(world.policy)).checks.revoked_list == str(there)
@@ -547,6 +639,11 @@ def test_a_grant_from_a_stranger_is_not_the_one_to_stop(world, run):
     assert code == 0 and f"takes no grant from {stranger.did}" in note
     assert f"To stop the agent: vouch revoke {world.agent}" in note
     assert guard.check(world.by_agent(), world.call).allowed
+    # A file with the whole chain: the giver that counts is the first one.
+    chain = world.file("chain.json", [made_up, world.passed_on])
+    note = run("revoke", chain)[2]
+    assert note == "" or f"takes no grant from {stranger.did}" in note
+    assert run("revoke", "--undo", chain)[0] == 0
     # One that was passed on comes from the agent, whom the policy does not name.
     code, _, note = run("revoke", world.file("passed.json", world.passed_on))
     assert (code, note) == (0, "")
@@ -563,6 +660,8 @@ def test_whom_a_server_takes_grants_from_is_what_its_guard_says(world, run):
         ({"issuers": [world.agent], "keys": pinned}, True),
         ({"issuers": [world.agent, world.company]}, True),
         ({"roots": [world.helper], "issuers": [world.company]}, False),
+        ({"allowAnyIssuer": True}, False),
+        ({"allowAnyIssuer": True, "roots": [world.company]}, True),
     ):
         world.write_policy()
         world.policy.write_text(json.dumps({**document, "trust": trust}))
