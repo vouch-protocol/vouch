@@ -803,8 +803,18 @@ export class EncryptedFileKeyStore implements KeyStore {
     if (!safe) throw new Error(`DID does not yield a safe filename: ${JSON.stringify(did)}`);
     const file = inFolder(this.keyDir, `${safe}.json`);
     if (isLink(file)) {
+      const opens = (() => {
+        try {
+          fs.accessSync(file, fs.constants.R_OK);
+          return true;
+        } catch {
+          return false;
+        }
+      })();
       throw new IdentityError(
-        `the identity file ${file} is a link, and links are not followed there. Put the file itself in its place`
+        opens
+          ? `the identity file ${file} is a link, and links are not followed there. Put the file itself in its place`
+          : `the identity file ${file} is a link that leads to no file that can be opened. Put the file itself in its place, or remove the link`
       );
     }
     if (path.dirname(realpathLoose(file)) !== realpathLoose(this.keyDir)) {

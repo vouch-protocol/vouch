@@ -256,7 +256,7 @@ describe('a key folder named through a link and ".."', () => {
     expect((await store(undefined, keyDir).load(identity.did)).privateKeyJwk).toBe(identity.privateKeyJwk);
     // A link inside the folder that leads out of it is still refused.
     fs.symlinkSync(path.join(dir, 'elsewhere.json'), path.join(dir, 'real', 'keys', 'did-web-out.example.json'));
-    expect(() => store(undefined, keyDir).filename('did:web:out.example')).toThrow('is a link, and links are not followed there');
+    expect(() => store(undefined, keyDir).filename('did:web:out.example')).toThrow('is a link');
   });
 });
 

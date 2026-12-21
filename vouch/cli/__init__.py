@@ -637,11 +637,15 @@ def _print_env_exports(keys: KeyPair, note: str) -> None:
 def _may_hold_an_identity(km: KeyManager) -> bool:
     """Whether something here cannot be read that may be the identity that is
     looked for. A new one in its place would be noticed late. Says so."""
-    from vouch.keys import _IS_A_LINK
+    from vouch.keys import _IS_A_LINK, _LEADS_NOWHERE
 
     problem = km.file_problem()
     if problem is not None:
-        then = "" if problem.endswith(_IS_A_LINK) else " To make one, move that away first."
+        then = (
+            ""
+            if problem.endswith((_IS_A_LINK, _LEADS_NOWHERE))
+            else " To make one, move that away first."
+        )
         print(f"❌ Error: {problem}. No new identity was made.{then}", file=sys.stderr)
     return problem is not None
 
@@ -1098,21 +1102,26 @@ def _saved_identity_did(
     did: Optional[str],
     none_message: str = "Error: No identity found. Run 'vouch init' to create one.",
     flag: str = "--did",
+    reads_key: bool = False,
 ) -> Optional[str]:
     """The saved identity a command works on: ``did`` (or VOUCH_DID) when it
     is saved, else the only identity in the keystore. None when there is none
     to pick (the error is already printed): with several saved and none named,
     it lists them and the flag to pass, and never picks one itself."""
+    from vouch.keys import with_key_advice
+
     did = did or os.environ.get("VOUCH_DID") or None
     if did:
         if km.get_public_key(did) is None:
             why = km.file_problem(did) or f"no identity is saved for {did}"
-            print(f"Error: {why}", file=sys.stderr)
+            print(f"Error: {with_key_advice(why) if reads_key else why}", file=sys.stderr)
             return None
         return did
     saved = _saved_dids(km)
     if not saved:
         problem = km.file_problem()
+        if problem is not None and reads_key:
+            problem = with_key_advice(problem)
         print(none_message if problem is None else f"Error: {problem}", file=sys.stderr)
         return None
     if len(saved) > 1:
@@ -1338,6 +1347,7 @@ def _signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
         km,
         args.did,
         none_message="Error: No identity found. Run 'vouch init' or set VOUCH_KEY",
+        reads_key=True,
     )
     if did is None:
         return None
@@ -4209,7 +4219,7 @@ def _own_did(given: Optional[str]) -> Optional[str]:
             if named:
                 return named
             raise KeySourceError("VOUCH_KEY names a key in a KMS: set VOUCH_DID to its DID")
-        return _saved_identity_did(KeyManager(), given)
+        return _saved_identity_did(KeyManager(), given, reads_key=True)
     except (KeySourceError, OSError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return None
@@ -5979,6 +5989,20 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
         return keyring
 
     rewrite_in_place = False
+    locked = False
+
+    def opened(load: Any, name: str) -> Any:
+        """An identity, opened with the passphrase when it has one."""
+        nonlocal locked
+        try:
+            return load(None)
+        except IdentityLockedError:
+            locked = True
+        try:
+            return load(passphrase_from_env())
+        except IdentityLockedError:
+            return load(ask(name))
+
     try:
         if args.from_bridge_keyring:
             pem = keyring_module().get_password(
@@ -6012,16 +6036,12 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
             if problem is not None:
                 raise keyfile.KeyFileError(problem)
             manager = KeyManager()
-            try:
-                pair = manager.load_identity(args.from_keystore, passphrase_from_env())
-            except IdentityLockedError:
-                pair = manager.load_identity(args.from_keystore, ask(args.from_keystore))
+            pair = opened(
+                lambda p: manager.load_identity(args.from_keystore, p), args.from_keystore
+            )
             keys = keyfile.from_key_pair(pair, args.did)
         else:
-            try:
-                pair = load_identity_file(args.file, passphrase_from_env())
-            except IdentityLockedError:
-                pair = load_identity_file(args.file, ask(args.file))
+            pair = opened(lambda p: load_identity_file(args.file, p), args.file)
             keys = keyfile.from_key_pair(pair, args.did)
 
         if args.out:
@@ -6032,6 +6052,12 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
                     f"{args.out} already exists; choose a new name"
                 ) from None
             print(f"Wrote the key file for {keys.did} to {args.out} (readable only by you).")
+            if locked:
+                print(
+                    "The new file has no passphrase: anyone who can read it can sign as "
+                    f"{keys.did}. To keep the key locked away, save it in the system keyring "
+                    "instead: leave out --out."
+                )
             print(f"Start the sidecar with: vouch sidecar --key {args.out}")
         else:
             keyring = keyring_module()

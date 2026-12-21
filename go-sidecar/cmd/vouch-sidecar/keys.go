@@ -17,10 +17,10 @@ import (
 	"sort"
 	"strings"
 	"syscall"
-	"unicode/utf8"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -558,9 +558,15 @@ func linkProblem(path string) error {
 	if err != nil || info.Mode()&os.ModeSymlink == 0 {
 		return nil
 	}
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return fmt.Errorf("the identity file %s is a link that leads to no file that can be opened. "+
+			"Put the file itself in its place, or remove the link", path)
+	}
+	file.Close()
 	return fmt.Errorf("the identity file %s is a link, and links are not followed there. "+
 		"Put the file itself in its place, or convert it with `vouch keys convert <file> --out <key file>` "+
-		"and set VOUCH_KEY to the new file", path)
+		"and set VOUCH_KEY to the new file, which has no passphrase", path)
 }
 
 // linkIsHarmless tells whether a link among the saved identities hides none:
@@ -591,12 +597,25 @@ func linkIsHarmless(path string) bool {
 	if err != nil {
 		return false
 	}
-	if !bytes.HasPrefix(bytes.TrimLeft(text, " \t\r\n"), []byte("{")) {
+	start := bytes.TrimLeft(bytes.TrimPrefix(text, []byte("\xef\xbb\xbf")), " \t\r\n")
+	if len(start) == 0 || bytes.HasPrefix(start, []byte("\xff\xfe")) || bytes.HasPrefix(start, []byte("\xfe\xff")) {
+		return false // emptied, or UTF-16: it may be a saved identity that was damaged
+	}
+	if start[0] != '{' {
 		return true
 	}
-	var data any
-	if len(text) > maxIdentityFileBytes || !utf8.Valid(text) || json.Unmarshal(text, &data) != nil {
+	if len(text) > maxIdentityFileBytes {
+		return false
+	}
+	// Read as the reference reads it (_load_json_text), numbers kept as text.
+	if p := pyjson.Check(text, jwkTextRules); p != pyjson.None && p != pyjson.NotUnicode {
 		return false // a saved identity cut short, say
+	}
+	decoder := json.NewDecoder(bytes.NewReader(text))
+	decoder.UseNumber()
+	var data any
+	if decoder.Decode(&data) != nil {
+		return false
 	}
 	return !holdsAPrivateKey(data)
 }
@@ -605,7 +624,10 @@ func linkIsHarmless(path string) bool {
 // an identity file (open or locked), a key file, or a JWK.
 func holdsAPrivateKey(data any) bool {
 	waiting, seen := []any{data}, 0
-	for len(waiting) > 0 && seen < 100_000 {
+	for len(waiting) > 0 {
+		if seen == 100_000 {
+			return true // too much to look through: it may hold one
+		}
 		item := waiting[len(waiting)-1]
 		waiting = waiting[:len(waiting)-1]
 		seen++

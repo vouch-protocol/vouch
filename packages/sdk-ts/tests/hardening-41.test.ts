@@ -202,6 +202,24 @@ describe('private key files are checked on the opened file', () => {
     expect(seen.length).toBe(255);
   });
 
+  it('never takes the current folder for an empty home folder', () => {
+    const [home, token] = [process.env.HOME, process.env.VOUCH_SIDECAR_TOKEN];
+    const here = process.cwd();
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-here-'));
+    fs.mkdirSync(path.join(folder, '.vouch'));
+    fs.writeFileSync(path.join(folder, '.vouch', 'sidecar-token'), 'here\n', { mode: 0o600 });
+    process.chdir(folder);
+    process.env.HOME = '';
+    delete process.env.VOUCH_SIDECAR_TOKEN;
+    try {
+      expect(resolveSidecarToken()).toBeUndefined();
+    } finally {
+      process.chdir(here);
+      process.env.HOME = home;
+      if (token !== undefined) process.env.VOUCH_SIDECAR_TOKEN = token;
+    }
+  });
+
   (posix ? it : it.skip)('names a linked identity, says how to sign with it, and takes away only the link', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-linked-'));
     const identity = await generateIdentity('a.example');

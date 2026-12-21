@@ -677,6 +677,17 @@ test('the log blames a status list only for a refusal over a list', async () => 
   const oneLate = async (url: string) => late(url === fresh ? 950 : 0).then(() => statusFetch(url));
   published.set(old, { ...(published.get(fresh) as object) });
   expect(await refused({ fetchBudget: '1s' }, { statusFetch: oneLate })).toEqual([unavailable, unfit]);
+  // The first list takes all the time there is: the second is never asked for.
+  const firstSlow = async (url: string) => late(url === fresh ? 1010 : 0).then(() => statusFetch(url));
+  const busy = async (url: string) => {
+    if (url === fresh) {
+      const until = Date.now() + 1005;
+      while (Date.now() < until);
+    }
+    return statusFetch(url);
+  };
+  expect(await refused({ fetchBudget: '1s' }, { statusFetch: firstSlow })).toEqual([unavailable, away]);
+  expect(await refused({ fetchBudget: '1s' }, { statusFetch: busy })).toEqual([unavailable, away]);
   expect(await refused({ didResolution: false }, {})).toEqual([
     unavailable,
     'nothing fetches status lists here: give the guard a statusFetch function',

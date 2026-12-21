@@ -8745,7 +8745,7 @@
       "id": "cl-44-a-link-in-the-keys-folder-is-not-followed",
       "source": "CHANGELOG.md",
       "line": 292,
-      "text": "A link in `~/.vouch/keys` is not followed, and the message says so.",
+      "text": "A link in `~/.vouch/keys` that may lead to a key is not followed, and the message says so.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_link_among_the_saved_identities_is_named",
         "go-sidecar/cmd/vouch-sidecar::TestALinkAmongTheSavedIdentitiesIsNamed",
@@ -8789,6 +8789,21 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-44-the-new-file-has-no-passphrase",
+      "source": "CHANGELOG.md",
+      "line": 292,
+      "text": "The new file has no passphrase.",
+      "tests": [
+        "tests/test_keyfile.py::test_convert_an_identity_file_and_a_bare_jwk",
+        "tests/test_key_file_permissions.py::test_a_link_among_the_saved_identities_is_named",
+        "go-sidecar/cmd/vouch-sidecar::TestALinkAmongTheSavedIdentitiesIsNamed"
+      ],
+      "languages": [
+        "go",
+        "python"
       ]
     },
     {

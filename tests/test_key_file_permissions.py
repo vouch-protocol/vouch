@@ -248,7 +248,7 @@ def test_a_link_among_the_saved_identities_is_named(tmp_path, monkeypatch):
         assert (
             str(refused.value)
             == said
-            + ", or convert it with `vouch keys convert <file> --out <key file>` and set VOUCH_KEY to the new file"
+            + ", or convert it with `vouch keys convert <file> --out <key file>` and set VOUCH_KEY to the new file, which has no passphrase"
         )
     # That advice works: the file it leads to, converted, is a key file.
     from vouch.keys.source import KeySourceError, load_private_key, parse_key_spec
@@ -273,7 +273,9 @@ def test_a_link_among_the_saved_identities_is_named(tmp_path, monkeypatch):
     assert store.file_problem() is None and store.load_identity(keys.did).did == keys.did
     link.unlink()
     link.symlink_to(file)  # it leads nowhere: a disk that is not there, say
-    assert store.file_problem() == store.file_problem(keys.did) == said
+    nowhere = f"the identity file {link} is a link that leads to no file that can be opened. "
+    nowhere += "Put the file itself in its place, or remove the link"
+    assert store.file_problem() == store.file_problem(keys.did) == nowhere
 
 
 def test_a_link_that_hides_no_identity_stops_nothing(tmp_path, monkeypatch, capsys):
@@ -315,7 +317,13 @@ def test_a_link_that_hides_no_identity_stops_nothing(tmp_path, monkeypatch, caps
     "text, named",
     [
         ("host-1", False),
-        ("", False),
+        ("", True),  # an identity that was emptied, say
+        ("\xef\xbb\xbf", True),
+        ("\xff\xfe{\x00", True),  # UTF-16
+        ('\xef\xbb\xbf{"private_key": 1}', True),
+        ('{"loss": NaN}', True),  # not JSON the identity reader reads
+        ('\x0c{"theme": "dark"}', False),
+        ('{"b": {"private_key": 1}, "a": [' + "0," * 150_000 + "0]}", True),
         ('{"theme": "dark"}', False),
         ('{"id": "did:web:a.example", "verificationMethod": []}', False),  # a DID document
         ('{"id": 5, "did": "did:web:x"}', False),
@@ -359,11 +367,25 @@ def test_init_with_a_linked_identity_says_only_what_helps(tmp_path, monkeypatch,
         code = cli.cmd_init(SimpleNamespace(domain=domain, env=False, yes=True, did=None))
         err = capsys.readouterr().err
         assert code == 1 and err.startswith("❌ Error: the identity file "), err
+        assert code == 1 and err.startswith("❌ Error: the identity file "), err
         assert (
             "is a link, and links are not followed there. Put the file itself in its place" in err
         )
         assert "VOUCH_KEY" not in err and "move that away" not in err and "generating" not in err
     assert len(list(folder.iterdir())) == 1
+    # A command that reads VOUCH_KEY also says how to sign with it as it is.
+    code = cli.main(["sign", "hello"])
+    assert (
+        code == 1
+        and "set VOUCH_KEY to the new file, which has no passphrase" in capsys.readouterr().err
+    )
+    # One that leads nowhere says how to go on.
+    (tmp_path / "real" / "did-web-a.example.json").unlink()
+    assert cli.cmd_init(SimpleNamespace(domain=None, env=False, yes=True, did=None)) == 1
+    assert (
+        "leads to no file that can be opened. Put the file itself in its place, or remove the link"
+        in (capsys.readouterr().err)
+    )
 
 
 def test_a_key_is_opened_only_where_the_system_opens_it(key_path, tmp_path, monkeypatch):

@@ -237,7 +237,7 @@ func TestALinkAmongTheSavedIdentitiesIsNamed(t *testing.T) {
 	}
 	for _, did := range []string{"", testDID} {
 		_, err := resolveIdentity(keyOptions{did: did, keystoreDir: store})
-		if err == nil || !strings.Contains(err.Error(), link+" is a link, and links are not followed there. Put the file itself in its place, or convert it") {
+		if err == nil || !strings.Contains(err.Error(), link+" is a link, and links are not followed there. Put the file itself in its place, or convert it") || !strings.HasSuffix(err.Error(), "to the new file, which has no passphrase") {
 			t.Errorf("did %q: %v", did, err)
 		}
 	}
@@ -261,15 +261,21 @@ func TestALinkThatHidesNoIdentityIsPassedOver(t *testing.T) {
 		t.Errorf("harmless links: %v", err)
 	}
 	for text, named := range map[string]bool{
-		"": false,
-		`{"id": "did:web:a.example", "verificationMethod": []}`:        false,
-		`{"id": 5, "did": "did:web:x"}`:                                false,
-		`{"id": "did:web:a.example", "private_key": "{}"}`:             true,
-		`{"id": "did:web:a.example", "encrypted": true, "cipher": {}}`: true,
-		`{"verificationMethod": [{"secretKeyMultibase": "z3u2"}]}`:     true,
-		`{"kty": "OKP", "d": "x"}`:                                     true,
-		`{"id": "did:web:a.example", "private_k`:                       true,
-		"{\"a\": \"\xff\"}":                                            true,
+		"":                                 true,
+		"\xef\xbb\xbf":                     true,
+		"\xff\xfe{\x00":                    true,
+		"\xef\xbb\xbf{\"private_key\": 1}": true,
+		`{"loss": NaN}`:                    true,
+		"\x0c{\"theme\": \"dark\"}":        false,
+		`{"b": {"private_key": 1}, "a": [` + strings.Repeat("0,", 150_000) + "0]}": true,
+		`{"id": "did:web:a.example", "verificationMethod": []}`:                    false,
+		`{"id": 5, "did": "did:web:x"}`:                                            false,
+		`{"id": "did:web:a.example", "private_key": "{}"}`:                         true,
+		`{"id": "did:web:a.example", "encrypted": true, "cipher": {}}`:             true,
+		`{"verificationMethod": [{"secretKeyMultibase": "z3u2"}]}`:                 true,
+		`{"kty": "OKP", "d": "x"}`:                                                 true,
+		`{"id": "did:web:a.example", "private_k`:                                   true,
+		"{\"a\": \"\xff\"}":                                                        true,
 	} {
 		one := t.TempDir()
 		if err := os.WriteFile(filepath.Join(outside, "target"), []byte(text), 0o600); err != nil {
@@ -286,14 +292,14 @@ func TestALinkThatHidesNoIdentityIsPassedOver(t *testing.T) {
 	if err := os.Symlink("x.json", filepath.Join(loop, "x.json")); err != nil {
 		t.Fatal(err)
 	}
-	if err := keystoreProblem(loop); err == nil || !strings.Contains(err.Error(), "x.json is a link") {
+	if err := keystoreProblem(loop); err == nil || !strings.Contains(err.Error(), "x.json is a link that leads to no file that can be opened. Put the file itself in its place, or remove the link") {
 		t.Errorf("a loop: %v", err)
 	}
 	gone := filepath.Join(store, "gone.json")
 	if err := os.Symlink(filepath.Join(outside, "nowhere"), gone); err != nil {
 		t.Fatal(err)
 	}
-	if err := keystoreProblem(store); err == nil || !strings.Contains(err.Error(), gone+" is a link") {
+	if err := keystoreProblem(store); err == nil || !strings.Contains(err.Error(), gone+" is a link that leads to no file") {
 		t.Errorf("a link that leads nowhere: %v", err)
 	}
 }

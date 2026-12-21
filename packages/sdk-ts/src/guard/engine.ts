@@ -97,6 +97,8 @@ export const REASON_INTENT = 'intent not fresh';
 // when one was fetched and nothing was wrong with the list itself.
 const LIST_NOT_USED = [REASON_STATUS_UNAVAILABLE, REASON_GRANT_STATUS_UNAVAILABLE];
 const LIST_NOT_FETCHED = 'the status list could not be fetched';
+/** In `unusable`: a list the verifier had no time left to ask for. */
+const NOT_ASKED_FOR = '\u0000not asked for';
 const NOTHING_FETCHES = 'nothing fetches status lists here: give the guard a statusFetch function';
 const LIST_DOES_NOT_FIT =
   'the status list does not fit this credential: it has expired, its signature is wrong, or it is another list';
@@ -823,7 +825,6 @@ export class Guard {
     // Why a status list was not used, for the log only.
     const unusable: string[] = [];
     const fetchStatusList = this.statusFetcher(tier, unusable);
-    const started = Date.now();
     let result;
     try {
       result = await Verifier.verify(text ?? credential, undefined, p.credential.clockSkew, {
@@ -858,12 +859,10 @@ export class Guard {
       const entry = (listed === '' ? this.revoked?.problem : undefined) ?? result.revokedEntry;
       let note = entry ? `revoked_list:${entry}` : result.cause;
       if (note === undefined && LIST_NOT_USED.includes(refusal.reason ?? '')) {
-        note = unusable.find((why) => why !== '');
+        note = unusable.find((why) => why !== '' && why !== NOT_ASKED_FOR);
         if (note === undefined && !fetchStatusList) note = NOTHING_FETCHES;
         // The time for the fetches of one check ran out before a list was asked for.
-        else if (note === undefined && unusable.length === 0 && Date.now() - started >= p.network.fetchBudget * 1000) {
-          note = LIST_NOT_FETCHED;
-        }
+        else if (note === undefined && unusable.includes(NOT_ASKED_FOR)) note = LIST_NOT_FETCHED;
         else if (note === undefined && unusable.length > 0) note = LIST_DOES_NOT_FIT;
       }
       return [withExtra(refusal, { note }), undefined, undefined];
@@ -915,7 +914,7 @@ export class Guard {
       unusable.push(why);
       throw new Error(why);
     };
-    return async (url: string) => {
+    const fetch = async (url: string) => {
       // Only https, and a host that every URL reader takes for the same one.
       if (!/^https:\/\/[^/?#@\\\s]+([/?#]|$)/i.test(url)) refuse('a status list URL is https with no user name or password');
       const parsed = new URL(url);
@@ -938,6 +937,7 @@ export class Guard {
       }
       return document;
     };
+    return Object.assign(fetch, { notAskedFor: () => unusable.push(NOT_ASKED_FOR) });
   }
 
   /**

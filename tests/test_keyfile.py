@@ -169,7 +169,11 @@ def test_convert_an_identity_file_and_a_bare_jwk(keystore, tmp_path, capsys):
         del os.environ["VOUCH_KEY_PASSPHRASE"]
     assert keyfile.load(str(out)).ed25519_seed == keyfile.from_key_pair(pair).ed25519_seed
     assert oct(out.stat().st_mode & 0o777) == "0o600"
-    assert "vouch sidecar --key" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert "vouch sidecar --key" in said
+    # The identity had a passphrase, and the key file has none: that is said.
+    assert "The new file has no passphrase: anyone who can read it can sign as" in said
+    assert '"secretKeyMultibase"' in out.read_text()
     # Never overwrites.
     assert cli.main(["keys", "convert", "--from-keystore", DID, "--out", str(out)]) == 1
     # A bare JWK needs its DID.
@@ -182,6 +186,7 @@ def test_convert_an_identity_file_and_a_bare_jwk(keystore, tmp_path, capsys):
         == 0
     )
     assert keyfile.load(str(tmp_path / "k2.json")).did == DID
+    assert "no passphrase" not in capsys.readouterr().out  # it had none to lose
     # A DID that contradicts the identity file is refused.
     assert (
         cli.main(

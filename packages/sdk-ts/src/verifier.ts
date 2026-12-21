@@ -423,7 +423,11 @@ class FetchBudget {
   wrap(fetcher: JsonFetcher | undefined, maxBytes: number, maxValues: number): JsonFetcher {
     return async (url: string) => {
       const left = this.remaining();
-      if (left <= 0) throw new Error('the fetch time for this verification is used up');
+      if (left <= 0) {
+        // A fetcher may want to know: a guard says so in its log.
+        (fetcher as { notAskedFor?: (url: string) => void } | undefined)?.notAskedFor?.(url);
+        throw new Error('the fetch time for this verification is used up');
+      }
       if (!fetcher) return safeFetchJson(url, { timeoutMs: left, maxBytes, maxValues });
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {

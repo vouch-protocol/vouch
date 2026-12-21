@@ -289,7 +289,7 @@ If a grant or a list is refused over its signatures, the guard's log says which 
 - A private key file that other users can read or change is refused in Python, TypeScript and Go, on every system but Windows. The message shows the `chmod 600` that fixes it. Before, you got a warning and the file was used.
   - A file that belongs to root is used when only root and the file's group can open it. That is how Kubernetes hands over a key. A more open one is refused, and the message names the two settings to change.
   - The same holds for a saved identity, for the sidecar's saved token and for the media server's token. Each must be an ordinary file that belongs to you, or to root as above.
-  - You can name a key file through a link. The link must belong to you or to root, and so must a link that it leads to. A link in `~/.vouch/keys` is not followed, and the message says so. Put the file itself there. To sign with it where it is, convert it with `vouch keys convert` and set `VOUCH_KEY` to the new file.
+  - You can name a key file through a link. The link must belong to you or to root, and so must a link that it leads to. A link in `~/.vouch/keys` that may lead to a key is not followed, and the message says so. Put the file itself there. To sign with it where it is, convert it with `vouch keys convert` and set `VOUCH_KEY` to the new file. The new file has no passphrase.
 - `vouch sidecar` and `vouch-sidecar-ts` are stricter about the program they download and run:
   - They never follow a download from https to plain http, not even to this machine.
   - They refuse a version or a pinned hash with anything after it.

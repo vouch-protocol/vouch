@@ -101,7 +101,10 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
   if (!fs || !os || !path) return undefined;
   let file: string;
   try {
-    file = path.join(os.homedir(), '.vouch', 'sidecar-token');
+    const home = os.homedir();
+    // An empty HOME is no folder: the current one is never taken for it.
+    if (!home || !path.isAbsolute(home)) return undefined;
+    file = path.join(home, '.vouch', 'sidecar-token');
   } catch {
     return undefined; // no home folder, so no saved token
   }

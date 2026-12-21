@@ -535,6 +535,8 @@ def _file_problem(path: str, named: bool = False) -> Optional[str]:
         if os.path.islink(path):
             if not named and _link_is_harmless(path):
                 return None
+            if not os.access(path, os.R_OK):  # it leads nowhere, or to what cannot be opened
+                return f"the identity file {path} {_LEADS_NOWHERE}"
             return f"the identity file {path} {_IS_A_LINK}"
         if not os.path.isfile(path):
             return None
@@ -573,13 +575,17 @@ def _link_is_harmless(path: str) -> bool:
             os.close(fd)
     except OSError:
         return False
-    if not raw.lstrip().startswith(b"{"):
+    text = raw[3:] if raw.startswith(b"\xef\xbb\xbf") else raw
+    text = text.lstrip(b" \t\r\n")
+    if not text or text.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return False  # emptied, or UTF-16: it may be a saved identity that was damaged
+    if not text.startswith(b"{"):
         return True
     if len(raw) > _MAX_IDENTITY_FILE_BYTES:
         return False
     try:
-        data = json.loads(raw.decode("utf-8"))
-    except (ValueError, RecursionError):
+        data = _load_json_text(raw.decode("utf-8"))
+    except (_JSONProblem, UnicodeDecodeError):
         return False  # a saved identity cut short, say
     return not _holds_a_private_key(data)
 
@@ -592,7 +598,9 @@ _PRIVATE_MEMBERS = ("private_key", "cipher", "secretKeyMultibase", "privateKeyJw
 def _holds_a_private_key(data: Any) -> bool:
     """Whether JSON data holds a private key, at any depth."""
     waiting, seen = [data], 0
-    while waiting and seen < 100_000:
+    while waiting:
+        if seen == 100_000:
+            return True  # too much to look through: it may hold one
         item = waiting.pop()
         seen += 1
         if isinstance(item, dict):
@@ -607,10 +615,13 @@ def _holds_a_private_key(data: Any) -> bool:
 #: What is said of a link among the saved identities.
 _IS_A_LINK = "is a link, and links are not followed there. Put the file itself in its place"
 
-#: What a program that also reads VOUCH_KEY adds to it.
+#: What is said of one that leads to no file that can be opened.
+_LEADS_NOWHERE = "is a link that leads to no file that can be opened. Put the file itself in its place, or remove the link"
+
+#: What a program that also reads VOUCH_KEY adds to the first.
 _OR_CONVERT_IT = (
     ", or convert it with `vouch keys convert <file> --out <key file>` and set VOUCH_KEY to "
-    "the new file"
+    "the new file, which has no passphrase"
 )
 
 
@@ -622,7 +633,9 @@ def with_key_advice(problem: str) -> str:
 
 def _how_bad(problem: str) -> int:
     """0 for a damaged file, 1 for one that cannot be opened, 2 for a link."""
-    return 2 if problem.endswith(_IS_A_LINK) else int("cannot be opened" in problem)
+    if problem.endswith((_IS_A_LINK, _LEADS_NOWHERE)):
+        return 2
+    return int("cannot be opened" in problem)
 
 
 def keystore_problem(did: Optional[str] = None, links: bool = True) -> Optional[str]:
@@ -1039,7 +1052,8 @@ class KeyManager:
         """
         path = self._path_named_for(did)
         if os.path.islink(path):
-            raise IdentityError(f"the identity file {path} {_IS_A_LINK}")
+            said = _IS_A_LINK if os.access(path, os.R_OK) else _LEADS_NOWHERE
+            raise IdentityError(f"the identity file {path} {said}")
         # Defense in depth: the resolved path must stay inside key_dir.
         if os.path.dirname(os.path.realpath(path)) != os.path.realpath(self.key_dir):
             raise ValueError(f"unsafe key path for DID {did!r}")

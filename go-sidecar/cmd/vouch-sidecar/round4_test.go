@@ -38,7 +38,7 @@ func TestKeystoreLinkLoopsAnswerAtOnce(t *testing.T) {
 	folder := filepath.Join(home, "keys")
 
 	for name, c := range map[string]struct{ dir, want string }{
-		"entry":  {entry, "did-web-x.example.json is a link, and links are not followed there"},
+		"entry":  {entry, "did-web-x.example.json is a link that leads to no file that can be opened"},
 		"folder": {folder, "cannot use the keystore " + folder + ": it is not a folder, or it is a link that loops or leads nowhere"},
 	} {
 		for _, flag := range []string{did, ""} {
