@@ -951,6 +951,6 @@ def test_an_origin_counts_as_a_browser_writes_it():
         "https://app.example.com",
         "http://a.example",
         "http://a.example:443",
-        "https://b.example:08443",
+        "https://b.example:8443",
         "chrome-extension://" + "a" * 32,
     )

@@ -807,10 +807,14 @@ func asABrowserSends(origin string) string {
 	origin = strings.ToLower(origin)
 	scheme, rest, _ := strings.Cut(origin, "://")
 	host, port, _ := strings.Cut(rest, ":")
-	if n, err := strconv.Atoi(port); err == nil && (scheme == "http" && n == 80 || scheme == "https" && n == 443) {
+	n, err := strconv.Atoi(port)
+	if err != nil {
+		return origin
+	}
+	if scheme == "http" && n == 80 || scheme == "https" && n == 443 {
 		return scheme + "://" + host
 	}
-	return origin
+	return scheme + "://" + host + ":" + strconv.Itoa(n)
 }
 
 func (r *reader) multikey(v interface{}, pointer, want string) bool {

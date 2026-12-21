@@ -581,13 +581,15 @@ _REPLAY_RE = re.compile(r"^(memory|(redis|rediss|unix)://.+)$", re.DOTALL)
 
 
 def _as_a_browser_sends(origin: str) -> str:
-    """``origin`` in small letters, without the port that goes without saying."""
+    """``origin`` in small letters, and its port as a browser writes it: left
+    out when it goes without saying."""
     origin = origin.lower()
     scheme, _, rest = origin.partition("://")
     host, colon, port = rest.partition(":")
-    if colon and int(port) == {"http": 80, "https": 443}.get(scheme):
-        return f"{scheme}://{host}"
-    return origin
+    if not colon:
+        return origin
+    usual = int(port) == {"http": 80, "https": 443}.get(scheme)
+    return f"{scheme}://{host}" if usual else f"{scheme}://{host}:{int(port)}"
 
 
 _URL_RE = re.compile(r"^https?://")

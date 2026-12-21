@@ -26,14 +26,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/spiffe/go-spiffe/v2/bundle/jwtbundle"
@@ -43,6 +41,7 @@ import (
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/readfile"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -750,19 +749,7 @@ func LoadBindings(path string, o BindingsOptions) (*Bindings, error) {
 // not count, when it has not said so before. Without resolver, the key of an
 // agent that is not a did:key is looked up when that agent calls.
 func (b *Bindings) readFile(resolver signer.KeyResolver) (map[string][]*kept, []error, error) {
-	// A pipe would keep a call waiting, and a device never ends: it is opened
-	// without waiting, then looked at.
-	f, err := os.OpenFile(b.file, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer f.Close()
-	if info, err := f.Stat(); err != nil {
-		return nil, nil, err
-	} else if !info.Mode().IsRegular() {
-		return nil, nil, errors.New("it is not a file")
-	}
-	text, err := io.ReadAll(io.LimitReader(f, maxBindingsBytes+1))
+	text, err := readfile.Regular(b.file, maxBindingsBytes)
 	if err != nil {
 		return nil, nil, err
 	}

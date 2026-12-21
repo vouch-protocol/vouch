@@ -17,7 +17,7 @@ Do this before you upgrade the servers that check calls. It matters only for a D
 
 If a grant or a list is refused over its proofs, the guard's log line says which: `a proof whose key is not known` (it carries a proof for a key the issuer does not publish: publish that key, or sign again without it) or `a post-quantum proof is missing` (the issuer publishes a key it did not sign with: sign again with every key it publishes). The caller is told only that the credential did not verify.
 
-Eight more things to know before you upgrade:
+Nine more things to know before you upgrade:
 
 - `vouch trust` and `vouch untrust` in a folder with a `vouch-policy.json` now change that file. On 4.3.0 they always changed your own policy in `~/.vouch`.
 - A `"*"` rule is for the callers `trust` accepts. The sidecar or the MCP signer that reads the file signs by such a rule only when its own DID is one of those callers, or when it signs under a grant that starts at a root. Otherwise give the signer a rule for its own DID (`vouch policy init --signer --action ACTION` writes one), or send the grant it signs under (`parentCredential` to the sidecar, `parent` to the MCP signer's `sign` and `delegate`).
@@ -25,6 +25,7 @@ Eight more things to know before you upgrade:
 - Under a grant that caps spending (`maxSpend`), an action must state what it spends in `intent.amount`, 0 when it spends nothing. On 4.3.0 an action that left it out was accepted.
 - `network.allowedHosts` in the policy now counts for a Python MCP server too. If yours has it, make sure it lists every name your callers use. Any other name gets the answer 421. `localhost` always works. If web pages call the server, list where they are served in `network.allowedOrigins`, such as `https://app.example.com`. The server then tells the browser that those pages may call it. If a web server in front of yours tells the browser that already, take it out there.
 - A guard that is told a caller's workspace (`peer_spiffe_id`, `peerSpiffeId`, or Go's `CallFromRequest`) and was given no bindings to compare it with now refuses the call. It used to let it through. Give the guard its bindings: `spiffe=SpiffeBindings("bindings.json")` in Python, `spiffe: new SpiffeBindings('bindings.json')` in TypeScript, `signer.WithGuardPeerCheck(...)` in Go.
+- A `key_resolver=` you give to `SpiffeBindings` is asked again while your server runs, once its last answer is five minutes old. If it has no answer then, the call is refused. On 4.3.0 it was asked only when the server started. For an agent at a domain (did:web) you no longer need one.
 - In Go, a `signer.PeerCheck` that you wrote yourself has to take one more value: the agent's key.
 - The sidecar issues a grant only when a rule allows everything under its resource, because the grant covers all of that. A rule for `reports` alone no longer lets it hand on `reports`: write `reports/**`.
 

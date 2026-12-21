@@ -316,7 +316,7 @@ func TestAnOriginCountsAsABrowserWritesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"https://app.example.com", "http://a.example", "http://a.example:443", "https://b.example:08443",
+	want := []string{"https://app.example.com", "http://a.example", "http://a.example:443", "https://b.example:8443",
 		"chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
 	if !reflect.DeepEqual(p.Network.AllowedOrigins, want) {
 		t.Fatal(p.Network.AllowedOrigins)

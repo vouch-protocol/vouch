@@ -620,6 +620,19 @@ def test_a_policys_names_that_come_too_late_are_said_in_the_log(site, caplog):
     guard_server(late, guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)))
     assert late.settings.transport_security is before
     assert "allowedHosts comes too late" in caplog.text
+    # Each setting that is lost is named, and no other: with the check of names
+    # turned off, the names do not matter.
+    network = {"allowedHosts": [HOST], "allowedOrigins": ["https://app.example.com"]}
+    policy = resolve_policy({**site.policy, "network": network})
+    for checks, lost in ((True, {"allowedHosts", "allowedOrigins"}), (False, {"allowedOrigins"})):
+        caplog.clear()
+        late = SdkFastMCP("files")
+        late.settings.transport_security = TransportSecuritySettings(
+            enable_dns_rebinding_protection=checks
+        )
+        late.streamable_http_app()
+        guard_server(late, guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)))
+        assert set(re.findall(r"network\.(\w+) comes too late", caplog.text)) == lost
 
 
 def test_a_policys_names_join_the_servers_own_setting(site):

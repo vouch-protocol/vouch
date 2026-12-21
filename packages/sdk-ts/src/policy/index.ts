@@ -212,8 +212,9 @@ const ORIGIN_RE = /^(https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?|chrome-extension:\/
 /** `origin` in small letters, without the port that goes without saying. */
 function asABrowserSends(origin: string): string {
   const small = origin.toLowerCase();
-  const [, scheme, host, port] = /^(https?):\/\/([^:]+):(\d+)$/.exec(small) ?? [];
-  return Number(port) === (scheme === 'http' ? 80 : 443) ? `${scheme}://${host}` : small;
+  const [found, scheme, host, port] = /^(https?):\/\/([^:]+):(\d+)$/.exec(small) ?? [];
+  if (found === undefined) return small;
+  return Number(port) === (scheme === 'http' ? 80 : 443) ? `${scheme}://${host}` : `${scheme}://${host}:${Number(port)}`;
 }
 
 const MULTIKEY_RE = /^z[1-9A-HJ-NP-Za-km-z]+$/;

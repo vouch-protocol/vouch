@@ -546,7 +546,7 @@ test('an origin in the policy counts as a browser writes it', () => {
     'https://app.example.com',
     'http://a.example',
     'http://a.example:443',
-    'https://b.example:08443',
+    'https://b.example:8443',
     extension,
   ]);
 });

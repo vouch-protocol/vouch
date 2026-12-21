@@ -798,22 +798,30 @@ def _which_grant(under: Under) -> str:
     return "" if under.path is None else f" (the grant {GRANT_ENV} names)"
 
 
-def _outside_grant(signer: Any, action: str, target: str, resource: str) -> Optional[str]:
-    """Why the grant ``VOUCH_GRANT`` names does not cover this, else None. For
-    what cannot carry the grant itself: it is checked like a call, by signing
-    one that is not handed out."""
+def _under_grant(
+    signer: Any, action: str, target: str, resource: str, valid_seconds: int
+) -> "tuple[int, Optional[str]]":
+    """``(how long it may last, None)`` for what cannot carry the grant that
+    ``VOUCH_GRANT`` names, else ``(0, why the grant does not cover it)``. It is
+    checked like a call that spends nothing, by signing one that is not handed
+    out, and it ends no later than the grant."""
     under = NO_GRANT
     try:
         under = _operator_grant(signer)
-        if under.parent is not None:
-            signer.sign(
-                {"action": action, "target": target, "resource": resource},
-                parent_credential=under.parent,
-                key_resolver=_policy().trust.keys.get,
-            )
+        if under.parent is None:
+            return valid_seconds, None
+        call = signer.sign(
+            {"action": action, "target": target, "resource": resource, "amount": 0},
+            valid_seconds=valid_seconds,
+            parent_credential=under.parent,
+            key_resolver=_policy().trust.keys.get,
+        )
     except ValueError as exc:
-        return f"Error: {exc}{_which_grant(under)}"
-    return None
+        return 0, f"Error: {exc}{_which_grant(under)}"
+    from vouch.timefmt import parse_protocol_time
+
+    start, end = (parse_protocol_time(call[name]) for name in ("validFrom", "validUntil"))
+    return int((end - start).total_seconds()), None
 
 
 def _parent_argument(parent: Any) -> "tuple[Any, Optional[str]]":
@@ -1285,9 +1293,10 @@ def create_session(
     problem = _session_values_problem(decay_lambda, initial_trust)
     if problem is not None:
         return problem
-    refusal = _signing_refusal(
-        signer.get_did(), "create_session", "session", purpose
-    ) or _outside_grant(signer, "create_session", "session", purpose)
+    call = ("create_session", "session", purpose)
+    refusal = _signing_refusal(signer.get_did(), *call)
+    if refusal is None:
+        valid_seconds, refusal = _under_grant(signer, *call, valid_seconds)
     if refusal is not None:
         return refusal
     try:
@@ -2307,8 +2316,11 @@ def disclose_ai_origin(content_hash: str, content_ref: Optional[str] = None) -> 
         )
         if refusal is not None:
             return refusal
+        intent = {"action": "disclose", "target": target, "resource": content_hash}
+        if under.parent is not None:
+            intent["amount"] = 0  # a grant with a cap wants to know what it spends
         credential = signer.sign(
-            intent={"action": "disclose", "target": target, "resource": content_hash},
+            intent=intent,
             valid_seconds=valid_seconds,
             parent_credential=under.parent,
             key_resolver=_policy().trust.keys.get,
@@ -2420,9 +2432,10 @@ def create_authority_state(
             return f"Error: subject_did {e}."
     max_step = _authority_epoch_max_step()
     subject = subject_did or signer.did
-    refusal = _signing_refusal(
-        signer.get_did(), "create_authority_state", "authority-state", f"{subject}/{status}"
-    ) or _outside_grant(signer, "create_authority_state", "authority-state", f"{subject}/{status}")
+    call = ("create_authority_state", "authority-state", f"{subject}/{status}")
+    refusal = _signing_refusal(signer.get_did(), *call)
+    if refusal is None:
+        valid_seconds, refusal = _under_grant(signer, *call, valid_seconds)
     if refusal is not None:
         return refusal
     key = (signer.get_did(), subject)

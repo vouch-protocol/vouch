@@ -4,6 +4,19 @@ from __future__ import annotations
 
 import os
 import stat
+from typing import Callable
+
+
+def _settled(read: Callable[[], bytes]) -> bytes:
+    """What ``read`` gives once it gives the same twice: the owner of a file may
+    be writing it at this moment."""
+    text = read()
+    for _ in range(50):
+        again = read()
+        if again == text:
+            break
+        text = again
+    return text
 
 
 def read_regular_file(path: str, limit: int) -> bytes:
@@ -20,8 +33,12 @@ def read_regular_file(path: str, limit: int) -> bytes:
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError("it is not a file")
-        with open(fd, "rb", closefd=False) as handle:
-            return handle.read(limit + 1)
+
+        def read() -> bytes:
+            os.lseek(fd, 0, os.SEEK_SET)
+            return os.read(fd, min(os.fstat(fd).st_size, limit) + 1)
+
+        return _settled(read)
     finally:
         os.close(fd)
 

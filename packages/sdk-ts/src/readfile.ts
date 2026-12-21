@@ -8,6 +8,17 @@ export function fullPath(file: string): string {
   return path.resolve(file === '~' || file.startsWith('~/') ? os.homedir() + file.slice(1) : file);
 }
 
+/** What `read` gives once it gives the same twice: the owner of a file may be writing it at this moment. */
+export function settled(read: () => Buffer): Buffer {
+  let text = read();
+  for (let i = 0; i < 50; i += 1) {
+    const again = read();
+    if (again.equals(text)) break;
+    text = again;
+  }
+  return text;
+}
+
 /**
  * What `file` holds, at most `limit` + 1 bytes of it. A pipe would keep the
  * caller waiting, and a device never ends. So it is opened without waiting,
@@ -19,15 +30,10 @@ export function readRegularFile(file: string, limit: number): Buffer {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   try {
     if (!fs.fstatSync(fd).isFile()) throw new Error('it is not a file');
-    const parts: Buffer[] = [];
-    for (let left = limit + 1; left > 0; ) {
-      const part = Buffer.alloc(Math.min(left, 64 * 1024));
-      const read = fs.readSync(fd, part, 0, part.length, null);
-      if (read === 0) break;
-      parts.push(part.subarray(0, read));
-      left -= read;
-    }
-    return Buffer.concat(parts);
+    return settled(() => {
+      const text = Buffer.alloc(Math.min(fs.fstatSync(fd).size, limit) + 1);
+      return text.subarray(0, fs.readSync(fd, text, 0, text.length, 0));
+    });
   } finally {
     fs.closeSync(fd);
   }

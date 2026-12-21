@@ -4,14 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/readfile"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -82,19 +81,7 @@ func grantAtStart(source, did string, now time.Time) error {
 }
 
 func readGrantFile(path string) (any, error) {
-	// A pipe would be empty the second time, and must not keep a request
-	// waiting: it is opened without waiting, then looked at.
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, plainFileError(err)
-	}
-	defer file.Close()
-	if info, err := file.Stat(); err != nil {
-		return nil, plainFileError(err)
-	} else if !info.Mode().IsRegular() {
-		return nil, errors.New("it is not a file")
-	}
-	raw, err := io.ReadAll(io.LimitReader(file, maxGrantFileBytes+1))
+	raw, err := readfile.Regular(path, maxGrantFileBytes)
 	if err != nil {
 		return nil, plainFileError(err)
 	}

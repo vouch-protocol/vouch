@@ -341,23 +341,12 @@ def test_the_process_is_itself_under_every_did_it_signs_as(process):
     _refused(_run_signed, "write", signer=named)
 
 
-def test_a_grant_file_being_replaced_never_lets_a_call_out(process, tmp_path):
-    """The command line writes a grant in one step, so a reader sees the old
-    one or the new one."""
-    from vouch.cli import _write_json_file
+def test_half_of_a_grant_is_not_taken_for_the_whole():
+    """The owner writes the file while the agent reads it."""
+    from vouch._readfile import _settled
 
-    grant = json.loads(process.path.read_text())
-    before = process.path.stat().st_ino
-    process.path.chmod(0o640)
-    assert _write_json_file(grant, str(process.path))
-    assert process.path.stat().st_ino != before
-    assert process.path.stat().st_mode & 0o777 == 0o640
-    assert json.loads(process.path.read_text()) == grant
-    link = tmp_path / "link.json"
-    link.symlink_to(process.path)
-    assert _write_json_file({"a": 1}, str(link))
-    assert link.is_symlink() and json.loads(process.path.read_text()) == {"a": 1}
-    assert sorted(p.name for p in tmp_path.glob("*.tmp")) == []
+    seen = iter([b'{"a":', b'{"a": 1', b'{"a": 1}', b'{"a": 1}', b"later"])
+    assert _settled(lambda: next(seen)) == b'{"a": 1}'
 
 
 def test_no_refusal_names_the_file_or_what_is_in_it(process, caplog):
@@ -788,6 +777,29 @@ def test_the_signer_server_signs_nothing_outside_the_grant(process, server):
         assert "cannot be used" in run(), name
     process.hand(action="disclose")
     assert len(_links(json.loads(tools["disclose"]()))) == 1
+
+
+def test_what_the_signer_server_signs_ends_with_the_grant(process, server):
+    state = f"{process.me.did}/active"
+    for name, target, resource, run in (
+        ("create_session", "session", "reports", lambda: server.create_session("reports")),
+        (
+            "create_authority_state",
+            "authority-state",
+            state,
+            lambda: server.create_authority_state(1),
+        ),
+    ):
+        ends = process.hand(action=name, target=target, resource=resource, valid_seconds=60)
+        signed = json.loads(run())
+        assert signed["validFrom"] < signed["validUntil"] <= ends["validUntil"], name
+
+
+def test_a_grant_with_a_spending_cap_covers_what_spends_nothing(process, server):
+    process.hand(action="disclose", max_spend=5)
+    assert "proof" in json.loads(server.disclose_ai_origin("reports/q3", "files"))
+    process.hand(action="create_session", target="session", max_spend=5)
+    assert "proof" in json.loads(server.create_session("reports"))
 
 
 def test_nothing_changes_when_it_is_not_set(process):

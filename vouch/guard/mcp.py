@@ -411,12 +411,14 @@ def _name_server(server: Any, hostname: Optional[str], network: Any) -> None:
     pages = network.allowed_origins
     if not given and not pages:
         return
-    what = "allowedHosts" if given else "allowedOrigins"
 
     def do_not_count(why: str) -> None:
         if hostname is not None:
             raise ValueError(f"hostname= {why}")
-        logger.warning("Vouch Protocol: the policy's network.%s %s", what, why)
+        if given and not any_name:
+            logger.warning("Vouch Protocol: the policy's network.allowedHosts %s", why)
+        if pages:
+            logger.warning("Vouch Protocol: the policy's network.allowedOrigins %s", why)
 
     settings = getattr(server, "settings", None)
     had = getattr(settings, "transport_security", None)
