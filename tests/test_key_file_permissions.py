@@ -238,13 +238,23 @@ def test_a_link_among_the_saved_identities_is_named(tmp_path, monkeypatch):
     link = tmp_path / "keys" / file.name
     link.symlink_to(file)
     said = f"the identity file {link} is a link, and links are not followed there. "
-    said += "Put the file itself in its place, or name a key file with VOUCH_KEY"
+    said += "Put the file itself in its place"
     assert store.file_problem() == said
     assert store.file_problem(keys.did) == store.file_problem()
     monkeypatch.setattr(server_common, "KeyManager", lambda: store)
     for environ in ({}, {server_common.DID_ENV: keys.did}):
-        with pytest.raises(server_common.SetupError, match="is a link, and links are not"):
+        with pytest.raises(server_common.SetupError) as refused:
             server_common.resolve_identity(environ=environ)
+        assert (
+            str(refused.value)
+            == said
+            + ", or convert it with `vouch keys convert <file> --out <key file>` and set VOUCH_KEY to the new file"
+        )
+    # That advice works: the file it leads to, converted, is a key file.
+    from vouch.keys.source import KeySourceError, load_private_key, parse_key_spec
+
+    with pytest.raises(KeySourceError, match="convert it once with `vouch keys convert"):
+        load_private_key(parse_key_spec(str(file)))
     for use in (store.load_identity, store._get_filename):
         with pytest.raises(IdentityError) as refused:
             use(keys.did)
@@ -292,6 +302,68 @@ def test_a_link_that_hides_no_identity_stops_nothing(tmp_path, monkeypatch, caps
     os.rename(saved, folder / "moved.json")
     saved.symlink_to("moved.json")
     assert "is a link" in store.file_problem(keys.did)
+    with pytest.raises(IdentityError, match="is a link"):
+        store.load_identity(keys.did)
+    # Taking it away takes only the link.
+    from vouch.keys.store import EncryptedFileKeyStore
+
+    EncryptedFileKeyStore(str(folder)).delete(keys.did)
+    assert not os.path.lexists(saved) and (folder / "moved.json").exists()
+
+
+@pytest.mark.parametrize(
+    "text, named",
+    [
+        ("host-1", False),
+        ("", False),
+        ('{"theme": "dark"}', False),
+        ('{"id": "did:web:a.example", "verificationMethod": []}', False),  # a DID document
+        ('{"id": 5, "did": "did:web:x"}', False),
+        ('{"id": "did:web:a.example", "public_key": "{}", "private_key": "{}"}', True),
+        ('{"id": "did:web:a.example", "encrypted": true, "cipher": {}}', True),
+        ('{"verificationMethod": [{"secretKeyMultibase": "z3u2"}]}', True),  # a key file
+        ('{"kty": "OKP", "d": "x"}', True),
+        ('{"id": "did:web:a.example", "private_k', True),  # an identity cut short
+        ('{"a": "\xff"}', True),  # text that is not UTF-8
+    ],
+)
+def test_a_link_counts_when_what_it_leads_to_may_be_an_identity(tmp_path, text, named):
+    folder = tmp_path / "keys"
+    folder.mkdir()
+    target = tmp_path / "target"
+    target.write_bytes(text.encode("latin-1"))
+    (folder / "a.json").symlink_to(target)
+    problem = KeyManager(str(folder)).file_problem()
+    assert (problem is not None) == named, problem
+
+
+def test_a_loop_of_links_among_the_identities_is_named(tmp_path):
+    folder = tmp_path / "keys"
+    folder.mkdir()
+    (folder / "x.json").symlink_to("x.json")
+    assert "x.json is a link" in KeyManager(str(folder)).file_problem()
+
+
+def test_init_with_a_linked_identity_says_only_what_helps(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from vouch import cli
+
+    KeyManager(str(tmp_path / "real")).save_identity(generate_identity("a.example"))
+    folder, real = tmp_path / "keys", KeyManager.__init__
+    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=None: real(self, str(folder)))
+    monkeypatch.delenv("VOUCH_DID", raising=False)
+    folder.mkdir()
+    (folder / "did-web-a.example.json").symlink_to(tmp_path / "real" / "did-web-a.example.json")
+    for domain in (None, "a.example"):
+        code = cli.cmd_init(SimpleNamespace(domain=domain, env=False, yes=True, did=None))
+        err = capsys.readouterr().err
+        assert code == 1 and err.startswith("❌ Error: the identity file "), err
+        assert (
+            "is a link, and links are not followed there. Put the file itself in its place" in err
+        )
+        assert "VOUCH_KEY" not in err and "move that away" not in err and "generating" not in err
+    assert len(list(folder.iterdir())) == 1
 
 
 def test_a_key_is_opened_only_where_the_system_opens_it(key_path, tmp_path, monkeypatch):
@@ -373,7 +445,7 @@ def test_two_media_servers_that_start_at_once_have_one_token(tmp_path, monkeypat
     assert time.monotonic() - started < 1
 
 
-def test_the_saved_sidecar_token_is_read_only_when_private(tmp_path, monkeypatch):
+def test_the_saved_sidecar_token_is_read_only_when_private(tmp_path, monkeypatch, caplog):
     from vouch.servers.sidecar.client import SidecarClient
 
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -389,8 +461,9 @@ def test_the_saved_sidecar_token_is_read_only_when_private(tmp_path, monkeypatch
     if os.geteuid() == 0:
         return  # root opens everything
     token.chmod(0)
-    with pytest.raises(keyfile.KeyFileError, match="cannot be opened: give it to your user"):
-        SidecarClient()
+    with caplog.at_level("WARNING"):  # a sidecar that needs a token says so itself
+        assert SidecarClient().token is None
+    assert "cannot be opened, so no token is sent: give it to your user" in caplog.text
     # In a home folder that is somebody else's there is none of ours.
     token.parent.chmod(0)
     try:

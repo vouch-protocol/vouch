@@ -549,27 +549,75 @@ def _file_problem(path: str, named: bool = False) -> Optional[str]:
 
 def _link_is_harmless(path: str) -> bool:
     """Whether a link among the saved identities hides none: it leads to
-    another file here, which counts itself, or to something that is no
-    identity. One that leads nowhere, or to what cannot be opened, may."""
+    another file here, which counts itself, or to something that holds no
+    private key, such as a note or a DID document. One that leads nowhere, to
+    what cannot be opened, or to JSON text that cannot be read may hide one.
+    The Go sidecar uses the same rule (linkIsHarmless)."""
+    import stat
+
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return True
+    except OSError:
+        return False
     target = os.path.realpath(path)
     folder, name = os.path.split(target)
-    if folder == os.path.realpath(os.path.dirname(path)) and os.path.isfile(target):
+    if folder == os.path.realpath(os.path.dirname(path)):
         if name.endswith(".json") and not name.startswith("."):
             return True
     try:
-        data = _read_json_file(path, follow_links=True)
-    except IdentityError:
-        return True
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        try:
+            raw = _read_whole(fd, _MAX_IDENTITY_FILE_BYTES)
+        finally:
+            os.close(fd)
     except OSError:
         return False
-    return not isinstance(data.get("id") or data.get("did"), str)
+    if not raw.lstrip().startswith(b"{"):
+        return True
+    if len(raw) > _MAX_IDENTITY_FILE_BYTES:
+        return False
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return False  # a saved identity cut short, say
+    return not _holds_a_private_key(data)
+
+
+#: Members that only a file holding a private key has: an identity file
+#: (open or locked), a key file, or a JWK.
+_PRIVATE_MEMBERS = ("private_key", "cipher", "secretKeyMultibase", "privateKeyJwk")
+
+
+def _holds_a_private_key(data: Any) -> bool:
+    """Whether JSON data holds a private key, at any depth."""
+    waiting, seen = [data], 0
+    while waiting and seen < 100_000:
+        item = waiting.pop()
+        seen += 1
+        if isinstance(item, dict):
+            if any(name in item for name in _PRIVATE_MEMBERS) or ("kty" in item and "d" in item):
+                return True
+            waiting.extend(item.values())
+        elif isinstance(item, list):
+            waiting.extend(item)
+    return False
 
 
 #: What is said of a link among the saved identities.
-_IS_A_LINK = (
-    "is a link, and links are not followed there. Put the file itself in its place, "
-    "or name a key file with VOUCH_KEY"
+_IS_A_LINK = "is a link, and links are not followed there. Put the file itself in its place"
+
+#: What a program that also reads VOUCH_KEY adds to it.
+_OR_CONVERT_IT = (
+    ", or convert it with `vouch keys convert <file> --out <key file>` and set VOUCH_KEY to "
+    "the new file"
 )
+
+
+def with_key_advice(problem: str) -> str:
+    """``problem``, with how to sign with a linked identity as it is, for a
+    program that reads VOUCH_KEY."""
+    return problem + _OR_CONVERT_IT if problem.endswith(_IS_A_LINK) else problem
 
 
 def _how_bad(problem: str) -> int:

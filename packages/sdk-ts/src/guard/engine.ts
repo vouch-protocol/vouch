@@ -860,8 +860,10 @@ export class Guard {
       if (note === undefined && LIST_NOT_USED.includes(refusal.reason ?? '')) {
         note = unusable.find((why) => why !== '');
         if (note === undefined && !fetchStatusList) note = NOTHING_FETCHES;
-        // The time for the fetches of one check ran out before this one began.
-        else if (note === undefined && Date.now() - started >= p.network.fetchBudget * 1000) note = LIST_NOT_FETCHED;
+        // The time for the fetches of one check ran out before a list was asked for.
+        else if (note === undefined && unusable.length === 0 && Date.now() - started >= p.network.fetchBudget * 1000) {
+          note = LIST_NOT_FETCHED;
+        }
         else if (note === undefined && unusable.length > 0) note = LIST_DOES_NOT_FIT;
       }
       return [withExtra(refusal, { note }), undefined, undefined];

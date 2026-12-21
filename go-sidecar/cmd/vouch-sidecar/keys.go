@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
@@ -558,12 +559,15 @@ func linkProblem(path string) error {
 		return nil
 	}
 	return fmt.Errorf("the identity file %s is a link, and links are not followed there. "+
-		"Put the file itself in its place, or name a key file with VOUCH_KEY", path)
+		"Put the file itself in its place, or convert it with `vouch keys convert <file> --out <key file>` "+
+		"and set VOUCH_KEY to the new file", path)
 }
 
 // linkIsHarmless tells whether a link among the saved identities hides none:
 // it leads to another file there, which counts itself, or to something that
-// is no identity. One that leads nowhere, or to what cannot be opened, may.
+// holds no private key, such as a note or a DID document. One that leads
+// nowhere, to what cannot be opened, or to JSON text that cannot be read may
+// hide one. The rule of the reference (_link_is_harmless).
 func linkIsHarmless(path string) bool {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -578,7 +582,7 @@ func linkIsHarmless(path string) bool {
 		strings.HasSuffix(name, ".json") && !strings.HasPrefix(name, ".") {
 		return true
 	}
-	file, err := os.Open(target)
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return false
 	}
@@ -587,13 +591,44 @@ func linkIsHarmless(path string) bool {
 	if err != nil {
 		return false
 	}
-	var top map[string]any
-	if json.Unmarshal(text, &top) != nil {
+	if !bytes.HasPrefix(bytes.TrimLeft(text, " \t\r\n"), []byte("{")) {
 		return true
 	}
-	_, id := top["id"].(string)
-	_, did := top["did"].(string)
-	return !id && !did
+	var data any
+	if len(text) > maxIdentityFileBytes || !utf8.Valid(text) || json.Unmarshal(text, &data) != nil {
+		return false // a saved identity cut short, say
+	}
+	return !holdsAPrivateKey(data)
+}
+
+// holdsAPrivateKey tells whether JSON data holds a private key at any depth:
+// an identity file (open or locked), a key file, or a JWK.
+func holdsAPrivateKey(data any) bool {
+	waiting, seen := []any{data}, 0
+	for len(waiting) > 0 && seen < 100_000 {
+		item := waiting[len(waiting)-1]
+		waiting = waiting[:len(waiting)-1]
+		seen++
+		switch v := item.(type) {
+		case map[string]any:
+			for _, name := range []string{"private_key", "cipher", "secretKeyMultibase", "privateKeyJwk"} {
+				if _, ok := v[name]; ok {
+					return true
+				}
+			}
+			_, kty := v["kty"]
+			_, d := v["d"]
+			if kty && d {
+				return true
+			}
+			for _, each := range v {
+				waiting = append(waiting, each)
+			}
+		case []any:
+			waiting = append(waiting, v...)
+		}
+	}
+	return false
 }
 
 // keystoreProblem says why a keystore that seems empty may hold an identity

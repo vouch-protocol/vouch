@@ -202,6 +202,24 @@ describe('private key files are checked on the opened file', () => {
     expect(seen.length).toBe(255);
   });
 
+  (posix ? it : it.skip)('names a linked identity, says how to sign with it, and takes away only the link', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-linked-'));
+    const identity = await generateIdentity('a.example');
+    await new EncryptedFileKeyStore({ keyDir: path.join(dir, 'real') }).save(identity);
+    const real = path.join(dir, 'real', 'did-web-a.example.json');
+    fs.mkdirSync(path.join(dir, 'keys'));
+    const link = path.join(dir, 'keys', 'did-web-a.example.json');
+    fs.symlinkSync(real, link);
+    const store = new EncryptedFileKeyStore({ keyDir: path.join(dir, 'keys') });
+    await expect(store.load(identity.did)).rejects.toThrow(
+      `the identity file ${link} is a link, and links are not followed there. Put the file itself in its place`
+    );
+    expect(() => loadPrivateKey({ kind: 'file', value: real } as never)).toThrow(/convert it once with `vouch keys convert/);
+    await store.delete(identity.did);
+    expect(fs.existsSync(link) || fs.existsSync(real)).toBe(true);
+    expect(() => fs.lstatSync(link)).toThrow();
+  });
+
   (posix ? it : it.skip)('refuses a FIFO in place of a key file without waiting', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-keymode-'));
     const fifo = path.join(dir, 'agent.key.json');
@@ -224,7 +242,13 @@ describe('private key files are checked on the opened file', () => {
       expect(() => resolveSidecarToken()).toThrow(/private file/);
       if (process.geteuid?.() !== 0) {
         fs.chmodSync(token, 0);
-        expect(() => resolveSidecarToken()).toThrow(/cannot be opened: give it to your user/);
+        const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+          expect(resolveSidecarToken()).toBeUndefined(); // a sidecar that needs one says so
+          expect(String(warned.mock.calls[0]?.[0])).toMatch(/cannot be opened, so no token is sent/);
+        } finally {
+          warned.mockRestore();
+        }
         // In a home folder that is somebody else's there is none of ours.
         fs.chmodSync(path.dirname(token), 0);
         expect(resolveSidecarToken()).toBeUndefined();

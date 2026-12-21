@@ -414,6 +414,7 @@ function fromKeyFileText(text: string, where: string): LoadedKey {
     keys = readKeyFile(stripped);
   } catch (error) {
     // Fixed text: never echo what the file holds.
+    if ((error as Error).message === OLDER_FORMAT) throw new KeySourceError(`VOUCH_KEY: ${where}: ${OLDER_FORMAT}`);
     throw new KeySourceError(`VOUCH_KEY: ${where} is not a key file (${(error as Error).name})`);
   }
   const out: LoadedKey = { privateKeyJwk: ed25519SeedToJwk(keys.ed25519Seed), did: keys.did };

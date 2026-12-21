@@ -804,8 +804,7 @@ export class EncryptedFileKeyStore implements KeyStore {
     const file = inFolder(this.keyDir, `${safe}.json`);
     if (isLink(file)) {
       throw new IdentityError(
-        `the identity file ${file} is a link, and links are not followed there. Put the file itself in its place, ` +
-          'or name a key file with VOUCH_KEY'
+        `the identity file ${file} is a link, and links are not followed there. Put the file itself in its place`
       );
     }
     if (path.dirname(realpathLoose(file)) !== realpathLoose(this.keyDir)) {
@@ -1268,6 +1267,11 @@ export class EncryptedFileKeyStore implements KeyStore {
    *   system error that stopped the file from being read.
    */
   async delete(did: string): Promise<void> {
+    const safe = did.replace(/[^A-Za-z0-9._-]/gu, '-').replace(/^\.+|\.+$/g, '');
+    if (safe && isLink(inFolder(this.keyDir, `${safe}.json`))) {
+      fs.rmSync(inFolder(this.keyDir, `${safe}.json`)); // only the link goes
+      return;
+    }
     const file = this.locate(did);
     let info: fs.Stats;
     try {

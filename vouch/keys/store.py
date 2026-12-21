@@ -115,6 +115,10 @@ class EncryptedFileKeyStore:
         return [entry["did"] for entry in self._manager.list_identities()]
 
     def delete(self, did: str) -> None:
+        path = self._manager._path_named_for(did)
+        if os.path.islink(path):  # only the link goes
+            os.remove(path)
+            return
         path = self._manager._get_filename(did)
         if os.path.exists(path):
             os.remove(path)

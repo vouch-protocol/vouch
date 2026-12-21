@@ -127,6 +127,9 @@ def identity_problem() -> Optional[str]:
 
 def _refuse_identity(problem: str) -> None:
     """Record and log why no saved identity is used."""
+    from vouch.keys import with_key_advice
+
+    problem = with_key_advice(problem)
     global _IDENTITY_PROBLEM
     _IDENTITY_PROBLEM = problem
     logger.error("Vouch autosign: %s. Tool calls are not signed until then.", problem)

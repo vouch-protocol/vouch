@@ -22,6 +22,7 @@ extension in).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import urllib.error
 import urllib.request
@@ -33,6 +34,8 @@ from vouch.delegation.grants import delegation_links as delegation_links
 DEFAULT_URL = "http://127.0.0.1:8877"
 TOKEN_ENV = "VOUCH_SIDECAR_TOKEN"
 URL_ENV = "VOUCH_SIDECAR_URL"
+
+logger = logging.getLogger(__name__)
 
 
 class SidecarError(RuntimeError):
@@ -68,12 +71,13 @@ def _saved_token() -> Optional[str]:
     except KeyFileError as e:
         raise KeyFileError(f"~/.vouch/sidecar-token is not used: {e}") from None
     except PermissionError:
-        if not os.path.lexists(path):
-            return None  # the folder is somebody else's, so no token of ours is in it
-        raise KeyFileError(
-            "~/.vouch/sidecar-token cannot be opened: give it to your user (chown), or set "
-            "VOUCH_SIDECAR_TOKEN"
-        ) from None
+        if os.path.lexists(path):  # not when the folder is somebody else's
+            # A sidecar that needs a token says so when it is asked.
+            logger.warning(
+                "~/.vouch/sidecar-token cannot be opened, so no token is sent: give it to your "
+                "user (chown), or set VOUCH_SIDECAR_TOKEN"
+            )
+        return None
     except OSError:
         return None
     try:

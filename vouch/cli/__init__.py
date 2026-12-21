@@ -637,12 +637,12 @@ def _print_env_exports(keys: KeyPair, note: str) -> None:
 def _may_hold_an_identity(km: KeyManager) -> bool:
     """Whether something here cannot be read that may be the identity that is
     looked for. A new one in its place would be noticed late. Says so."""
+    from vouch.keys import _IS_A_LINK
+
     problem = km.file_problem()
     if problem is not None:
-        print(
-            f"❌ Error: {problem}. No new identity was made. To make one, move that away first.",
-            file=sys.stderr,
-        )
+        then = "" if problem.endswith(_IS_A_LINK) else " To make one, move that away first."
+        print(f"❌ Error: {problem}. No new identity was made.{then}", file=sys.stderr)
     return problem is not None
 
 
@@ -1085,6 +1085,9 @@ def cmd_init(args: argparse.Namespace) -> int:
         _print_agent_quickstart(keys, several=several)
         return 0
 
+    except IdentityError as e:  # a saved identity under that name cannot be used
+        print(f"❌ Error: {e}", file=sys.stderr)
+        return 1
     except Exception as e:
         print(f"Error generating keys: {type(e).__name__}: {e}", file=sys.stderr)
         return 1

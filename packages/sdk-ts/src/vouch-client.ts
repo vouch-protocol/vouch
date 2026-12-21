@@ -99,7 +99,12 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
   const os = nodeModule('os');
   const path = nodeModule('path');
   if (!fs || !os || !path) return undefined;
-  const file = path.join(os.homedir(), '.vouch', 'sidecar-token');
+  let file: string;
+  try {
+    file = path.join(os.homedir(), '.vouch', 'sidecar-token');
+  } catch {
+    return undefined; // no home folder, so no saved token
+  }
   const posix = globalThis.process.platform !== 'win32';
   const uid = typeof globalThis.process.geteuid === 'function' ? globalThis.process.geteuid() : undefined;
   let fd: number;
@@ -113,10 +118,10 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
     if (e instanceof SidecarError) throw e;
     // One that is there and cannot be opened is said, not passed over. When
     // even that cannot be told, the folder is somebody else's.
+    // A sidecar that needs a token says so when it is asked.
     if ((e as NodeJS.ErrnoException).code === 'EACCES' && canBeSeen(fs, file)) {
-      throw new SidecarError(
-        0,
-        `${TOKEN_FILE} cannot be opened: give it to your user (chown), or set VOUCH_SIDECAR_TOKEN`
+      console.warn(
+        `${TOKEN_FILE} cannot be opened, so no token is sent: give it to your user (chown), or set VOUCH_SIDECAR_TOKEN`
       );
     }
     return undefined; // no saved token

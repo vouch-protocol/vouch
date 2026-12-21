@@ -237,7 +237,7 @@ func TestALinkAmongTheSavedIdentitiesIsNamed(t *testing.T) {
 	}
 	for _, did := range []string{"", testDID} {
 		_, err := resolveIdentity(keyOptions{did: did, keystoreDir: store})
-		if err == nil || !strings.Contains(err.Error(), link+" is a link, and links are not followed there. Put the file itself in its place, or name a key file with VOUCH_KEY") {
+		if err == nil || !strings.Contains(err.Error(), link+" is a link, and links are not followed there. Put the file itself in its place, or convert it") {
 			t.Errorf("did %q: %v", did, err)
 		}
 	}
@@ -259,6 +259,35 @@ func TestALinkThatHidesNoIdentityIsPassedOver(t *testing.T) {
 	}
 	if err := keystoreProblem(store); err != nil {
 		t.Errorf("harmless links: %v", err)
+	}
+	for text, named := range map[string]bool{
+		"": false,
+		`{"id": "did:web:a.example", "verificationMethod": []}`:        false,
+		`{"id": 5, "did": "did:web:x"}`:                                false,
+		`{"id": "did:web:a.example", "private_key": "{}"}`:             true,
+		`{"id": "did:web:a.example", "encrypted": true, "cipher": {}}`: true,
+		`{"verificationMethod": [{"secretKeyMultibase": "z3u2"}]}`:     true,
+		`{"kty": "OKP", "d": "x"}`:                                     true,
+		`{"id": "did:web:a.example", "private_k`:                       true,
+		"{\"a\": \"\xff\"}":                                            true,
+	} {
+		one := t.TempDir()
+		if err := os.WriteFile(filepath.Join(outside, "target"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(outside, "target"), filepath.Join(one, "a.json")); err != nil {
+			t.Fatal(err)
+		}
+		if err := keystoreProblem(one); (err != nil) != named {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+	loop := t.TempDir()
+	if err := os.Symlink("x.json", filepath.Join(loop, "x.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := keystoreProblem(loop); err == nil || !strings.Contains(err.Error(), "x.json is a link") {
+		t.Errorf("a loop: %v", err)
 	}
 	gone := filepath.Join(store, "gone.json")
 	if err := os.Symlink(filepath.Join(outside, "nowhere"), gone); err != nil {
