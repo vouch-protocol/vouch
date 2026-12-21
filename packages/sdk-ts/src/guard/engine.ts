@@ -44,6 +44,7 @@ import {
   tierOf,
   type Policy,
 } from '../policy';
+import { RevokedList } from '../policy/revoked';
 import { type ReplayStore } from '../replay';
 import { type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
 import { safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
@@ -120,6 +121,10 @@ export const DETAIL_AMOUNT = 'intent.amount does not match the amount this call 
 export const DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare";
 // Detail under "authority not fresh".
 export const DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current authority epoch";
+// Details for a refusal by this server's own revoked list.
+export const DETAIL_REVOKED_AGENT = 'this server revoked the agent, or one above it';
+export const DETAIL_REVOKED_GRANT = 'this server revoked it';
+export const DETAIL_REVOKED_LIST = "this server's revoked list cannot be used";
 /** The server reads which workspace a call comes from, and its guard was built without `spiffe`. */
 export const DETAIL_NO_WORKSPACE_CHECK = 'this server does not check which workspace a call comes from';
 
@@ -152,6 +157,9 @@ const FIXED_DETAILS = new Set([
   DETAIL_CALL_AMOUNT,
   DETAIL_GRANT_EPOCH,
   DETAIL_NO_WORKSPACE_CHECK,
+  DETAIL_REVOKED_AGENT,
+  DETAIL_REVOKED_GRANT,
+  DETAIL_REVOKED_LIST,
 ]);
 
 /** Every reason a guard can give (the rules' reasons included). */
@@ -194,7 +202,16 @@ const STATUS_REFUSALS: Record<string, string> = {
   delegation_revoked: REASON_GRANT_REVOKED,
   delegation_suspended: REASON_GRANT_SUSPENDED,
   delegation_status_unavailable: REASON_GRANT_STATUS_UNAVAILABLE,
+  // This server's own revoked list (vouch revoke).
+  'revoked_here:agent': REASON_REVOKED,
+  'revoked_here:grant': REASON_GRANT_REVOKED,
+  revoked_list_unavailable: REASON_STATUS_UNAVAILABLE,
   'this credential was already used': REASON_ALREADY_USED,
+};
+const REVOKED_HERE: Record<string, string> = {
+  'revoked_here:agent': DETAIL_REVOKED_AGENT,
+  'revoked_here:grant': DETAIL_REVOKED_GRANT,
+  revoked_list_unavailable: DETAIL_REVOKED_LIST,
 };
 
 const MAX_NESTING = 64;
@@ -450,6 +467,8 @@ export class Guard {
   private readonly named: Set<string>;
   /** The trusted heartbeat validators' keys, `{DID: Multikey}`. */
   private readonly validators: Record<string, string>;
+  private readonly revoked: RevokedList | undefined;
+  private readonly revokedCount: number;
   /** Where grant epochs are checked against, or undefined when they are not. */
   private readonly epochs: EpochSource | undefined;
 
@@ -484,6 +503,10 @@ export class Guard {
       }
       this.store = defaultReplayStore();
     }
+    // The agents and grants this server revoked for itself. A list that cannot
+    // be used stops the start; later it refuses every call.
+    this.revoked = RevokedList.of(policy);
+    this.revokedCount = this.revoked?.count() ?? 0;
     this.named = new Set([...policy.trust.issuers, ...policy.trust.keys.keys(), ...policy.trust.roots]);
   }
 
@@ -498,7 +521,8 @@ export class Guard {
     const issuers = new Set([...p.trust.issuers, ...p.trust.keys.keys()]).size;
     return (
       `target=${p.target ?? '-'}, policy=${p.source}, issuers=${issuers}, roots=${p.trust.roots.length}, ` +
-      `chain=${chainRequired(p) || p.trust.roots.length > 0 ? 'required' : 'optional'}, replay=memory`
+      `chain=${chainRequired(p) || p.trust.roots.length > 0 ? 'required' : 'optional'}, replay=memory` +
+      (this.revokedCount > 0 ? `, revoked=${this.revokedCount}` : '')
     );
   }
 
@@ -805,6 +829,7 @@ export class Guard {
         chainRequiredOutsideRoots: false,
         // This engine decides issuer trust itself (step 2).
         requirePinnedDidKey: false,
+        revokedList: this.revoked?.text(),
       });
     } catch (error) {
       return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note: error instanceof Error ? error.name : 'Error' }), undefined, undefined];
@@ -813,7 +838,8 @@ export class Guard {
       let refusal = verifyRefusal(result.error);
       if (result.error === REASON_REPLICA_CHAIN_TOO_LONG) refusal = withExtra(refusal, { note: REASON_REPLICA_CHAIN_TOO_LONG });
       // Which proof a grant or a status list was refused over, for the log only.
-      return [withExtra(refusal, { note: result.cause }), undefined, undefined];
+      const note = result.revokedEntry ? `revoked_list:${result.revokedEntry}` : result.cause;
+      return [withExtra(refusal, { note }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
     if (passport.issuer !== claimed) return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), undefined, undefined];
@@ -1123,7 +1149,7 @@ function validatorKeys(policy: Policy): Record<string, string> {
 }
 
 function verifyRefusal(reason: string | undefined): Decision {
-  if (reason !== undefined && Object.prototype.hasOwnProperty.call(STATUS_REFUSALS, reason)) return deny(STATUS_REFUSALS[reason]);
+  if (reason !== undefined && Object.prototype.hasOwnProperty.call(STATUS_REFUSALS, reason)) return deny(STATUS_REFUSALS[reason], REVOKED_HERE[reason]);
   if (reason !== undefined && STORE_FAILURES.has(reason)) return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE);
   if (typeof reason === 'string') {
     if (reason === 'delegation_expired') return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_EXPIRED);

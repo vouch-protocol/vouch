@@ -1,0 +1,132 @@
+/**
+ * The agents and grants a server has revoked for itself.
+ *
+ * `vouch revoke` (from the Python package) writes them to
+ * `vouch-revoked.json`, next to the server's policy (or where
+ * `checks.revokedList` in the policy says). A guard reads the file again for
+ * each call, so a change counts from the next call on.
+ *
+ * What a usable list is, and what it refuses, is decided in the Rust core
+ * (core/vouch-core/src/revoked_list.rs), the same for every SDK. This module
+ * finds the file and reads it, by the rules of vouch/policy/_revoked.py.
+ */
+
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+import { core } from '../core';
+import { PolicyError, readOwnFile, type Policy } from './index';
+
+/** The list's name when the policy does not say. */
+export const DEFAULT_REVOKED_LIST = 'vouch-revoked.json';
+
+/** The lists this process has read. One that is gone afterwards is refused. */
+const seen = new Set<string>();
+
+/** The revoked list of one policy, read again on every use. */
+export class RevokedList {
+  private readonly folder = process.cwd();
+  private told: string | undefined;
+
+  private constructor(
+    private readonly policyFile: string | undefined,
+    private readonly named: string | undefined,
+  ) {}
+
+  /**
+   * The list of `policy`: undefined for one that was built in code and names
+   * no list, which has no folder to look in.
+   */
+  static of(policy: Policy): RevokedList | undefined {
+    const file = policy.source.startsWith('<') ? undefined : path.resolve(policy.source);
+    const named = policy.checks.revokedList;
+    return file === undefined && named === undefined ? undefined : new RevokedList(file, named);
+  }
+
+  /**
+   * Where the list is. The policy's folder is the one of the file a link
+   * leads to, so the command and the server always mean one place.
+   */
+  get path(): string {
+    let folder = this.folder;
+    if (this.policyFile !== undefined) {
+      let real = this.policyFile;
+      try {
+        real = fs.realpathSync(real);
+      } catch {
+        // The policy file itself is gone: the folder it was in still counts.
+      }
+      folder = path.dirname(real);
+    }
+    return path.resolve(folder, this.named ?? DEFAULT_REVOKED_LIST);
+  }
+
+  /**
+   * The list's text, or undefined when there has never been one.
+   *
+   * @throws PolicyError it is gone, or cannot be read.
+   */
+  read(): string | undefined {
+    const file = this.path;
+    const raw = readOwnFile(file, 'revoked list');
+    if (raw === undefined) {
+      if (this.named === undefined && !seen.has(file) && !isLink(file)) return undefined;
+      throw new PolicyError(
+        `${file}: the revoked list is gone, so every call is refused. Put the file back. To start ` +
+          'with an empty list, take checks.revokedList out of the policy and start the server again',
+      );
+    }
+    seen.add(file);
+    try {
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
+    } catch {
+      throw new PolicyError(`${file}: the revoked list is not UTF-8 text`);
+    }
+  }
+
+  /**
+   * {@link read} for a call: text that is no list, which refuses the call,
+   * when the list cannot be read. The log says why, once.
+   */
+  text(): string | undefined {
+    let text: string | undefined;
+    let problem: string | undefined;
+    try {
+      text = this.read();
+    } catch (error) {
+      text = '';
+      problem = (error as Error).message;
+    }
+    if (problem !== this.told) {
+      this.told = problem;
+      if (problem !== undefined) console.error(`vouch: ${problem}`);
+    }
+    return text;
+  }
+
+  /**
+   * How many agents and grants the list names, checked.
+   *
+   * @throws PolicyError it is gone, cannot be read, or is damaged.
+   */
+  count(): number {
+    const text = this.read();
+    if (text === undefined) return 0;
+    const answer = JSON.parse(core().grantChainRules(JSON.stringify({ fn: 'readRevokedList', text }))) as {
+      ok?: unknown[];
+      error?: string;
+    };
+    if (answer.error !== undefined) throw new PolicyError(`${this.path}: the revoked list cannot be used: ${answer.error}`);
+    return answer.ok!.length;
+  }
+}
+
+/** A link that leads nowhere: there is a name for the list, and no list. */
+function isLink(file: string): boolean {
+  try {
+    fs.lstatSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}

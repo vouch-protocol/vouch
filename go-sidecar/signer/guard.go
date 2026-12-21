@@ -66,7 +66,11 @@ const (
 	// GuardDetailNoWorkspaceCheck: the server reads which workspace a call
 	// comes from, and its guard was built without WithGuardPeerCheck.
 	GuardDetailNoWorkspaceCheck = "this server does not check which workspace a call comes from"
-	guardMaxNesting             = 64
+	// Details for a refusal by this server's own revoked list.
+	GuardDetailRevokedAgent = "this server revoked the agent, or one above it"
+	GuardDetailRevokedGrant = "this server revoked it"
+	GuardDetailRevokedList  = "this server's revoked list cannot be used"
+	guardMaxNesting         = 64
 )
 
 var guardStatusRefusals = map[string]string{
@@ -77,6 +81,15 @@ var guardStatusRefusals = map[string]string{
 	"delegation_suspended":             GuardReasonGrantSuspended,
 	"delegation_status_unavailable":    GuardReasonGrantStatusUnavailable,
 	"this credential was already used": GuardReasonAlreadyUsed,
+	RevokedAgent:                       GuardReasonRevoked,
+	RevokedGrant:                       GuardReasonGrantRevoked,
+	RevokedListUnavailable:             GuardReasonStatusUnavailable,
+}
+
+var guardRevokedDetails = map[string]string{
+	RevokedAgent:           GuardDetailRevokedAgent,
+	RevokedGrant:           GuardDetailRevokedGrant,
+	RevokedListUnavailable: GuardDetailRevokedList,
 }
 
 // RuleCheck answers whether a DID may take one action: the policy's rules
@@ -205,6 +218,9 @@ type GuardPolicy struct {
 	Quorum            int64
 	Rules             RuleCheck
 	Source            string
+	// Revoked is the server's own list of revoked agents and grants, or nil
+	// for none. It is asked for every call.
+	Revoked GuardRevokedList
 }
 
 // GuardCall is one call, as the guard sees it.
@@ -366,6 +382,17 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	}
 	if p.ChainRequired && len(p.Roots) == 0 {
 		return nil, fmt.Errorf("%w: a chain is required but trust.roots is empty, so nothing says where a chain may start", ErrGuardPolicy)
+	}
+	if p.Revoked != nil {
+		// A list that cannot be used stops the start; later it refuses every
+		// call.
+		text, listed, err := p.Revoked.Read()
+		if err == nil && listed {
+			_, _, err = RevokedMatch(text)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%w: the revoked list cannot be used: %v", ErrGuardPolicy, err)
+		}
 	}
 	if p.MaxLifetime == 0 {
 		p.MaxLifetime = 3600
@@ -916,6 +943,18 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		}
 		opts = append(opts, WithStatusFetcher(fetch))
 	}
+	var listProblem string
+	if p.Revoked != nil {
+		// Text that is no list refuses the call, when there is one and it
+		// cannot be read.
+		text, listed, err := p.Revoked.Read()
+		if err != nil {
+			text, listed, listProblem = "", true, err.Error()
+		}
+		if listed {
+			opts = append(opts, WithRevokedList(text))
+		}
+	}
 	outcome, err := VerifyWithOutcome(credential, opts...)
 	ok, passport, reason := outcome.Valid, outcome.Passport, outcome.Reason
 	if err != nil && reason == "" {
@@ -928,6 +967,11 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		// Which proof a grant or a status list was refused over, for the log
 		// only.
 		d.Note = outcome.Cause
+		if reason == RevokedListUnavailable && listProblem != "" {
+			d.Note = "revoked_list:" + listProblem
+		} else if outcome.RevokedEntry != "" {
+			d.Note = "revoked_list:" + outcome.RevokedEntry
+		}
 		return &d, nil, nil
 	}
 	if passport.Issuer != claimed {
@@ -1059,7 +1103,7 @@ func (g *Guard) chainRoots() []string {
 
 func guardVerifyRefusal(reason string) GuardDecision {
 	if r, ok := guardStatusRefusals[reason]; ok {
-		return guardDeny(r, "")
+		return guardDeny(r, guardRevokedDetails[reason])
 	}
 	switch {
 	case reason == ErrReplayStore.Error():

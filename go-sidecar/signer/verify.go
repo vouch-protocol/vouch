@@ -208,6 +208,8 @@ type verifyConfig struct {
 	limitOut          *string
 	causeOut          *string
 	keyOut            *string
+	revokedList       *string
+	revokedOut        *string
 	err               error
 }
 
@@ -525,14 +527,17 @@ type VerifyOutcome struct {
 	// IssuerKey is the Ed25519 key a valid credential was checked with (a
 	// Multikey).
 	IssuerKey string
+	// RevokedEntry is the DID or the grant's digest on the server's own
+	// revoked list that refused it (WithRevokedList).
+	RevokedEntry string
 }
 
 // VerifyWithOutcome is VerifyWithReason returning a VerifyOutcome, which
 // also names the budget limit a refusal reached. err is as for VerifyWith.
 func VerifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyOutcome, error) {
-	var limit, cause, key string
+	var limit, cause, key, entry string
 	all := append(append([]VerifyOption(nil), opts...), func(c *verifyConfig) {
-		c.limitOut, c.causeOut, c.keyOut = &limit, &cause, &key
+		c.limitOut, c.causeOut, c.keyOut, c.revokedOut = &limit, &cause, &key, &entry
 	})
 	ok, passport, reason, err := VerifyWithReason(credential, all...)
 	if ok {
@@ -540,7 +545,10 @@ func VerifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyO
 	} else {
 		key = ""
 	}
-	return VerifyOutcome{Valid: ok, Passport: passport, Reason: reason, Limit: limit, Cause: cause, IssuerKey: key}, err
+	return VerifyOutcome{
+		Valid: ok, Passport: passport, Reason: reason, Limit: limit, Cause: cause,
+		IssuerKey: key, RevokedEntry: entry,
+	}, err
 }
 
 // WithGrantRole checks the credential as a delegation grant on its own (for
@@ -693,6 +701,7 @@ type coreDecision struct {
 	Reason   *string         `json:"reason"`
 	Limit    string          `json:"limit"`
 	Cause    string          `json:"cause"`
+	Revoked  string          `json:"revokedEntry"`
 	Passport json.RawMessage `json:"passport"`
 	Key      string          `json:"issuerKey"`
 	Replay   *struct {
@@ -986,10 +995,18 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	// for a credential whose signatures and chain have verified.
 	var decision coreDecision
 	request["checkStatus"] = false
-	if err := ask(core.VerifyDecision, request, &decision); err != nil {
+	if cfg.revokedList != nil {
+		request["revokedList"] = *cfg.revokedList
+	}
+	err := ask(core.VerifyDecision, request, &decision)
+	delete(request, "revokedList")
+	if err != nil {
 		return failed(err)
 	}
 	if !decision.Valid {
+		if cfg.revokedOut != nil {
+			*cfg.revokedOut = decision.Revoked
+		}
 		return verdict(reasonText(decision.Reason), decision.Limit, decision.Cause)
 	}
 	// A did:key carries its own key, so anyone can make one: it is accepted

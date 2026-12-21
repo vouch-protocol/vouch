@@ -78,6 +78,27 @@ func loadSidecarPolicy(path string) (sidecarSettings, error) {
 	return out, nil
 }
 
+// revokedRefusal is why the operator's own revoked list ("vouch revoke") stops
+// this signature, or "": the sidecar's DID is on it, or the grant it would sign
+// under, or whoever it would hand its authority to.
+func revokedRefusal(p *policy.Policy, did string, parent, delegatee any) string {
+	about := []map[string]any{{"issuer": did}}
+	switch given := parent.(type) {
+	case map[string]any:
+		about = append(about, given)
+	case []any:
+		for _, grant := range given {
+			if g, ok := grant.(map[string]any); ok {
+				about = append(about, g)
+			}
+		}
+	}
+	if to, ok := delegatee.(string); ok {
+		about = append(about, map[string]any{"issuer": to})
+	}
+	return p.RevokedList().Refuses(about...)
+}
+
 // policyRefusal is why the policy does not let this sidecar sign the intent,
 // or "" when it does: the rules must allow the sidecar's own DID the action on
 // the target and the resource (see policy.SignerRules for the "*" rules),

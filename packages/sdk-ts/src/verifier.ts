@@ -246,6 +246,12 @@ export interface VerifyOptions {
    */
   chainRequiredOutsideRoots?: boolean;
   /**
+   * The text of a revoked list (the file `vouch revoke` keeps): what it names
+   * is refused, and so is everything when the text is not such a list. A guard
+   * reads the list of its own policy.
+   */
+  revokedList?: string;
+  /**
    * Check the credential as a delegation grant on its own (for example a
    * root grant a host publishes), which may leave `intent.target` out.
    * Default false: the credential is the one presented to act on and must
@@ -364,10 +370,16 @@ export async function rememberOnce(
 function refuse(error: string, answer?: unknown): CredentialVerificationResult {
   const out: CredentialVerificationResult = { isValid: false, passport: null, error };
   // A budget refusal names the limit reached ("size" or "depth").
-  const { limit, cause } = (answer && typeof answer === 'object' ? answer : {}) as { limit?: unknown; cause?: unknown };
+  const { limit, cause, revokedEntry } = (answer && typeof answer === 'object' ? answer : {}) as {
+    limit?: unknown;
+    cause?: unknown;
+    revokedEntry?: unknown;
+  };
   if (typeof limit === 'string') out.limit = limit;
   // Which proof a grant or a status list was refused over.
   if (typeof cause === 'string') out.cause = cause;
+  // What the server's own revoked list names.
+  if (typeof revokedEntry === 'string') out.revokedEntry = revokedEntry;
   return out;
 }
 
@@ -1247,7 +1259,11 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
 
   // 3. The decision, without status first: status lists are fetched only
   // for a credential whose signatures and chain have verified.
-  let decision = ask<CoreDecision>(core().verifyDecision, { ...request, checkStatus: false });
+  let decision = ask<CoreDecision>(core().verifyDecision, {
+    ...request,
+    checkStatus: false,
+    ...(options.revokedList !== undefined && { revokedList: options.revokedList }),
+  });
   if (typeof decision === 'string') return refuse(decision);
   if (!decision.valid) return refuse(decision.reason ?? 'the credential did not verify', decision);
   if (

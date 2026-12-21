@@ -100,7 +100,7 @@ export interface Policy {
     requireSuites: string[];
     maxBytes: number;
   };
-  checks: { revocation: boolean; chain: 'auto' | 'required' | 'optional'; requireResource: boolean };
+  checks: { revocation: boolean; chain: 'auto' | 'required' | 'optional'; requireResource: boolean; revokedList?: string };
   rules: RuleSet;
   freshness: { defaultTier: string; authorityEpochMaxStep: number; tiers: Map<string, TierPolicy> };
   network: {
@@ -763,7 +763,7 @@ export function policyFromObject(
   };
 
   // checks
-  const ch = r.obj(doc.checks, '/checks', ['revocation', 'chain', 'requireResource']);
+  const ch = r.obj(doc.checks, '/checks', ['revocation', 'chain', 'requireResource', 'revokedList']);
   let chain = (own(ch, 'chain') ? ch.chain : 'auto') as Policy['checks']['chain'];
   if (!['auto', 'required', 'optional'].includes(chain)) {
     r.err('/checks/chain', 'must be "auto", "required" or "optional"');
@@ -773,6 +773,8 @@ export function policyFromObject(
     revocation: r.bool(ch, 'revocation', '/checks', true),
     chain,
     requireResource: r.bool(ch, 'requireResource', '/checks', true),
+    // The file `vouch revoke` keeps, when the policy names it.
+    revokedList: own(ch, 'revokedList') ? r.name(ch.revokedList, '/checks/revokedList') : undefined,
   };
 
   const rules = readRules(r, doc, target, own(doc, 'target'));
@@ -977,27 +979,40 @@ function noPolicyMessage(cli: boolean): string {
 
 /** Read the policy file under the file rules (regular file, 1 MiB, owner-only writes). */
 export function readPolicyBytes(file: string): Buffer {
+  const raw = readOwnFile(file, 'policy file');
+  if (raw === undefined) {
+    throw new PolicyError(
+      `${file}: there is no such file. To make it: pip install vouch-protocol, then ` +
+        `vouch policy init ${shellQuote(file)} --root yourcompany.com`,
+    );
+  }
+  return raw;
+}
+
+/**
+ * Read a file only this user (or root) can change, under the policy file's
+ * rules: a regular file of at most 1 MiB. `kind` names it in the errors.
+ *
+ * @returns its bytes, or undefined when there is no such file.
+ * @throws PolicyError it cannot be read, or breaks a rule.
+ */
+export function readOwnFile(file: string, kind: string): Buffer | undefined {
   let fd: number;
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? 'Error';
-    if (code === 'ENOENT') {
-      throw new PolicyError(
-        `${file}: there is no such file. To make it: pip install vouch-protocol, then ` +
-          `vouch policy init ${shellQuote(file)} --root yourcompany.com`,
-      );
-    }
-    throw new PolicyError(`${file}: cannot read the policy file (${code})`);
+    if (code === 'ENOENT') return undefined;
+    throw new PolicyError(`${file}: cannot read the ${kind} (${code})`);
   }
   try {
     const st = fs.fstatSync(fd);
-    if (!st.isFile()) throw new PolicyError(`${file}: cannot read the policy file (not a regular file)`);
+    if (!st.isFile()) throw new PolicyError(`${file}: cannot read the ${kind} (not a regular file)`);
     if (othersCanWrite(st)) {
       const fix = ownedByAnother(st) ? 'it belongs to another user' : `to fix it, run: chmod go-w ${shellQuote(file)}`;
-      throw new PolicyError(`${file}: policy file can be changed by other users (${fix})`);
+      throw new PolicyError(`${file}: ${kind} can be changed by other users (${fix})`);
     }
-    if (st.size > MAX_POLICY_BYTES) throw new PolicyError(`${file}: policy file is larger than 1 MiB`);
+    if (st.size > MAX_POLICY_BYTES) throw new PolicyError(`${file}: ${kind} is larger than 1 MiB`);
     const buf = Buffer.alloc(MAX_POLICY_BYTES + 1);
     let total = 0;
     for (;;) {
@@ -1006,7 +1021,7 @@ export function readPolicyBytes(file: string): Buffer {
       total += n;
       if (total > MAX_POLICY_BYTES) break;
     }
-    if (total > MAX_POLICY_BYTES) throw new PolicyError(`${file}: policy file is larger than 1 MiB`);
+    if (total > MAX_POLICY_BYTES) throw new PolicyError(`${file}: ${kind} is larger than 1 MiB`);
     return buf.subarray(0, total);
   } finally {
     fs.closeSync(fd);

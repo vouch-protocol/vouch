@@ -220,6 +220,9 @@ func main() {
 	if err := settings.policy.CheckSigner(id.did); err != nil {
 		fatal(err)
 	}
+	if err := settings.policy.RevokedList().Check(); err != nil {
+		fatal(err)
+	}
 
 	level := slog.LevelInfo
 	if *verbose {

@@ -38,7 +38,7 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		tiers[name] = gt
 	}
 	rules := p.Rules
-	return signer.GuardPolicy{
+	out := signer.GuardPolicy{
 		Target:                  p.Target,
 		Issuers:                 append([]string(nil), p.Issuers...),
 		Keys:                    keys,
@@ -67,6 +67,10 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		},
 		Source: p.Source,
 	}
+	if list := p.RevokedList(); list != nil {
+		out.Revoked = list
+	}
+	return out
 }
 
 // Guard builds the guard this policy describes (signer.NewGuard).

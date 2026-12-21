@@ -216,6 +216,15 @@
           "examples": [
             false
           ]
+        },
+        "revokedList": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "The file with the agents and grants this server has revoked, kept by the vouch revoke command and read again for each call. A name without a folder is in the policy's own folder. Without this setting vouch-revoked.json there is read when it exists. Once it is set, a missing file refuses every call.",
+          "examples": [
+            "vouch-revoked.json"
+          ]
         }
       },
       "description": "Which checks run on every credential: revocation status, delegation chains, and whether a resource must be named."

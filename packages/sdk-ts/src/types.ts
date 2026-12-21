@@ -99,6 +99,8 @@ export interface CredentialVerificationResult {
    * not known" or "a post-quantum proof is missing". `error` is the same with and without it.
    */
   cause?: string;
+  /** The DID or the grant's digest on the server's own revoked list (`vouch revoke`) that refused it. */
+  revokedEntry?: string;
 }
 
 /**
