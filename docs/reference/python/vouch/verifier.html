@@ -74,6 +74,9 @@
                     <a class="function" href="#showable_did">showable_did</a>
             </li>
             <li>
+                    <a class="function" href="#shown_did">shown_did</a>
+            </li>
+            <li>
                     <a class="function" href="#untrusted_root_reason">untrusted_root_reason</a>
             </li>
             <li>
@@ -551,6 +554,23 @@ the chain is resolved only after the grant that names it has verified;</li>
     
             <div class="docstring"><p>True for a DID made of plain characters and not too long, which is safe
 to print and to put in a command someone may paste into a shell.</p>
+</div>
+
+
+                </section>
+                <section id="shown_did">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">shown_did</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#shown_did"></a>
+    
+            <div class="docstring"><p>A DID read from a file or a call, for a message or the log. One with
+characters no DID needs is not repeated: it could change the screen, the
+log, or a command someone pastes.</p>
 </div>
 
 

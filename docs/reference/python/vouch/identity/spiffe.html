@@ -243,14 +243,15 @@ be logged and traced without echoing what the caller sent.</p>
     </div>
     <a class="headerlink" href="#SpiffeError"></a>
     
-            <div class="docstring"><p>A SPIFFE ID, SVID or binding was refused. <code><a href="#SpiffeError.reason">reason</a></code> is a fixed code.</p>
+            <div class="docstring"><p>A SPIFFE ID, SVID or binding was refused. <code><a href="#SpiffeError.reason">reason</a></code> is a fixed code;
+the message also says which one it was about, when there are several.</p>
 </div>
 
 
                             <div id="SpiffeError.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">SpiffeError</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">reason</span><span class="p">:</span> <span class="nb">str</span></span>)</span>
+        <span class="name">SpiffeError</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">about</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -533,12 +534,22 @@ issuer, that names exactly that SPIFFE ID. Otherwise it refuses with
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
-<li><strong>bindings:</strong>  binding credentials to accept. Each is verified when added
-(its signature and shape now, its window at every check).</li>
+<li><strong>bindings:</strong>  the file that holds them, such as <code>"bindings.json"</code> (what
+<code>vouch bind</code> writes), or the binding credentials themselves. A file
+is read again at every check, so a new binding counts at once and one
+that is taken out stops at once. Each binding is verified when it is
+read or added (its signature and shape then, its window at every
+check). For an agent that is not a did:key the signature is checked
+when it calls, with the key its call was checked with; the log says so
+once when that one does not verify.</li>
 <li><strong>trust_domains:</strong>  when given, the only trust domains accepted, for the
 peer and for the bindings.</li>
-<li><strong>key_resolver:</strong>  <code>did -&gt; public key</code> for bindings by agents that are not
-did:key (for example the guard policy's pinned keys).</li>
+<li><strong>key_resolver:</strong>  <code>did -&gt; public key</code>: a look-up of your own, to check
+bindings with its keys instead. A key it gives counts for five
+minutes, and then it is asked again. While it gives no key, that
+agent's bindings do not count; it is asked again at the agent's next
+call. (A did:key holds its own key. For one, an answer may only agree
+with that key, and an error still refuses.)</li>
 <li><strong>accept_presented:</strong>  also accept a binding that arrives with the call
 (<code>Call.spiffe_binding</code>), verified at that moment. Off by default:
 the server's own list is the safer source.</li>
@@ -548,7 +559,11 @@ the server's own list is the safer source.</li>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>SpiffeError:</strong>  a binding given here does not verify.</li>
+<li><strong>SpiffeError:</strong>  a binding given here does not verify. (While the program
+runs, one that does not verify is left out, the others go on
+counting, and the log names it.)</li>
+<li><strong>OSError:</strong>  the file cannot be read.</li>
+<li><strong>ValueError:</strong>  the file holds no list of bindings.</li>
 </ul>
 </div>
 
@@ -556,7 +571,7 @@ the server's own list is the safer source.</li>
                             <div id="SpiffeBindings.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">SpiffeBindings</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">bindings</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trust_domains</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">accept_presented</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">max_lifetime_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2592000</span></span>)</span>
+        <span class="name">SpiffeBindings</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">bindings</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trust_domains</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">accept_presented</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">max_lifetime_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2592000</span></span>)</span>
 
         
     </div>
@@ -575,7 +590,9 @@ the server's own list is the safer source.</li>
     </div>
     <a class="headerlink" href="#SpiffeBindings.add"></a>
     
-            <div class="docstring"><p>Verify a binding's shape and signature and keep it.</p>
+            <div class="docstring"><p>Verify a binding's shape and signature and keep it. The answer for
+one whose agent is not a did:key says <code>binding_key_unresolved</code>: its
+signature is checked when that agent calls.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -605,7 +622,7 @@ the server's own list is the safer source.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">refusal</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">presented</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">refusal</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">presented</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">issuer_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -614,10 +631,14 @@ the server's own list is the safer source.</li>
             <div class="docstring"><p>None when <code><a href="#peer_spiffe_id">peer_spiffe_id</a></code> is bound to <code>did</code>, else the fixed
 detail of the refusal.</p>
 
-<p><code>post_quantum</code>: the issuer's credentials must carry a post-quantum
-proof (its post-quantum key is pinned, or the policy requires one). A
-binding carries the Ed25519 proof alone, so for such an issuer only a
-binding configured here counts; one that came with the call does not.</p>
+<p><code>issuer_key</code>: the key <code>did</code>'s call was checked with. The binding of
+an agent that is not a did:key must be signed with it.</p>
+
+<p><code>post_quantum</code>: the issuer signs with a post-quantum key too (its
+call carried such a proof, that key is pinned, or the policy requires
+one). A binding carries the Ed25519 proof alone, so for such an issuer
+only a binding configured here counts; one that came with the call
+does not.</p>
 </div>
 
 
@@ -759,8 +780,9 @@ SPIFFE trust bundle; give <code>bundle</code> to check the chain here as well.</
     
             <div class="docstring"><p>Opt-in: read the mTLS peer's SPIFFE ID from the TLS connection itself.</p>
 
-<p>Give it to a guard adapter (<code>RouteGuard(guard, peer_certificate=...)</code>)
-and the adapter reads the caller's verified client certificate from the
+<p>Give it to a guard adapter (<code>peer_certificate=</code> on
+<code>vouch.guard.mcp.FastMCP</code>, <code>guard_server</code> or
+<code>vouch.guard.fastapi.RouteGuard</code>) and the adapter reads the caller's verified client certificate from the
 ASGI scope, takes its one SPIFFE URI SAN, and puts that ID on the call.
 The rules, all of them refusals:</p>
 
@@ -777,7 +799,8 @@ trust domain (a federated partner, say) cannot mint IDs for this one.</li>
 </ul>
 
 <p>Any refusal leaves the call with no peer identity, so a guard given
-<code>spiffe=</code> refuses it with <code>no SPIFFE ID from the mTLS peer</code>.</p>
+<code>spiffe=</code> refuses it with <code>no SPIFFE ID from the mTLS peer</code>. The log
+says why, once, and what to change.</p>
 
 <p>No bundle, no reader: an empty <code>bundles</code> raises <code>ValueError</code>.</p>
 
@@ -785,9 +808,10 @@ trust domain (a federated partner, say) cannot mint IDs for this one.</li>
 
 <ul>
 <li><strong>bundles:</strong>  <code>{trust domain: trust bundle}</code> for each trust domain you
-accept, such as <code>{"example.org": [ca_cert]}</code>. A bundle is what
-<code><a href="#x509_svid_facts">x509_svid_facts()</a></code> takes: a py-spiffe <code>X509Bundle</code>,
-<code>cryptography</code> certificates or PEM.</li>
+accept, such as <code>{"example.org": "workspaces-ca.pem"}</code>. A bundle is
+the path of a PEM file, read once, or what <code><a href="#x509_svid_facts">x509_svid_facts()</a></code>
+takes: a py-spiffe <code>X509Bundle</code>, <code>cryptography</code> certificates or
+PEM.</li>
 </ul>
 </div>
 
@@ -856,9 +880,10 @@ or as <code><a href="#x509_svid_facts">x509_svid_facts()</a></code>.</li>
     
             <div class="docstring"><p>The ASGI <code>tls</code> extension for a connection, for server integrators.</p>
 
-<p>Common ASGI servers (uvicorn, Hypercorn, Daphne, Granian) do not fill the
-<code>tls</code> extension with a client certificate today. A server hook or a
-protocol subclass can, with this: pass it the connection's
+<p>On uvicorn, <code>vouch.integrations.uvicorn_tls.HTTPProtocol</code> does this for
+you. Other ASGI servers (Hypercorn, Daphne, Granian) do not fill the
+<code>tls</code> extension with a client certificate today either. A server hook or
+a protocol subclass can, with this: pass it the connection's
 <code>ssl.SSLObject</code> (<code>transport.get_extra_info("ssl_object")</code>) and set
 <code>scope["extensions"]["tls"]</code> to the result.</p>
 
@@ -924,8 +949,9 @@ usable, or as <code><a href="#x509_svid_facts">x509_svid_facts()</a></code> / <c
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
-<li><strong>signer:</strong>  the agent's <code><a href="../../vouch.html#Signer">vouch.Signer</a></code> (it must hold its Ed25519
-key, or sign through a backend).</li>
+<li><strong>signer:</strong>  the agent, as a <code><a href="../../vouch.html#Signer">vouch.Signer</a></code> or a
+<code><a href="../../vouch.html#Agent">vouch.Agent</a></code> (it must hold its Ed25519 key, or sign through a
+backend).</li>
 <li><strong>svid:</strong>  the workload's checked SVID (<code><a href="#fetch_svid">fetch_svid()</a></code>,
 <code><a href="#x509_svid_facts">x509_svid_facts()</a></code>, <code><a href="#jwt_svid_facts">jwt_svid_facts()</a></code>), or a SPIFFE ID
 string when the caller has checked it some other way.</li>

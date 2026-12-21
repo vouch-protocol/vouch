@@ -747,7 +747,7 @@ leaves the process unless you turn it on.</li>
 a template such as <code>"calendar:{user}"</code> filled from the
 call's arguments, or a function of the arguments. Default:
 the granted target under <code>parent</code>, else <code>"adk:tool"</code>.</li>
-<li><strong>signer:</strong>  A Signer to use. Without one (and without a key), the
+<li><strong>signer:</strong>  A Signer or an Agent to use. Without one (and without a key), the
 identity <code>vouch init</code> saved is used.</li>
 <li><strong>parent:</strong>  A delegation grant (or the grant chain this agent was
 handed). Every call is signed under it, and a call outside it

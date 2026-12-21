@@ -155,9 +155,10 @@ the body as <code>vouch_credential</code> when the function declares that
 parameter. Then the function runs unchanged. An <code>async def</code> stays a
 coroutine function: it is signed when awaited.</p>
 
-<p>Without <code>parent</code>, a signing failure is logged and the call runs
-unsigned. With <code>parent</code> (a delegation grant), a call that cannot be
-signed under the grant is not run: <code><a href="#SigningRefusedError">SigningRefusedError</a></code> is raised.</p>
+<p>Without a grant, a signing failure is logged and the call runs unsigned.
+With one (<code>parent</code>, or the file the environment variable <code>VOUCH_GRANT</code>
+names), a call that cannot be signed under it is not run:
+<code><a href="#SigningRefusedError">SigningRefusedError</a></code> is raised.</p>
 
 <p>Each call is signed once. Signing a signed function again changes the
 settings you give and keeps every other one, the grant and the signer
@@ -239,7 +240,8 @@ that caps spending. Give 0 for an action that spends nothing.</p>
 <p>Pass <code>parent</code> (a delegation grant credential from <code>delegate()</code>, or
 the grant chain a delegatee was handed) to chain this credential under it;
 the protocol's resource-narrowing rule (§9.3) is enforced - a child can
-only narrow the granted authority.</p>
+only narrow the granted authority. Without it, the grant the environment
+variable <code>VOUCH_GRANT</code> names is used, when there is one.</p>
 
 <p>With <code>post_quantum</code> the credential carries the post-quantum proof set
 (<code>Signer.sign_hybrid()</code>), for a verifier that pins the agent's
@@ -255,7 +257,8 @@ could be resolved (the call still proceeds - unsigned, loudly logged).</p>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  the intent reaches outside <code>parent</code> (the narrowing rule).</li>
+<li><strong>ValueError:</strong>  the intent reaches outside the grant (the narrowing rule), or
+<code>VOUCH_GRANT</code> names no usable grant.</li>
 </ul>
 
 <h6 id="example">Example:</h6>

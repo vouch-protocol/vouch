@@ -275,7 +275,8 @@ the directory layout breaks verification.</p>
 <li><strong>path:</strong>  Path to the model file or directory.</li>
 <li><strong>name:</strong>  Human label for the model. Defaults to the basename of <code>path</code>.</li>
 <li><strong>parent_credential:</strong>  Optional grant, or grant chain (a list of grants,
-root first), to sign under (delegation).</li>
+root first), to sign under (delegation). Left out, it is signed
+under no grant: the one <code>VOUCH_GRANT</code> names is for tool calls.</li>
 <li><strong>hybrid:</strong>  Issue under the post-quantum hybrid profile when True.</li>
 <li><strong>valid_seconds:</strong>  Optional validity window override.</li>
 </ul>

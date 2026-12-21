@@ -132,7 +132,7 @@ about to run:</p>
 <ol>
 <li>Sign the call as a Vouch Credential, with the agent's identity: the tool's
 name is the action, plus a target and the call's resource.</li>
-<li>Under a grant (<code>parent=</code>), sign it as a link of that grant's chain, with
+<li>Under a grant (<code>parent=</code>, or the file <code>VOUCH_GRANT</code> names), sign it as a link of that grant's chain, with
 the call's <code>amount</code> when the grant caps spend (<code>maxSpend</code>).</li>
 <li>When the call cannot be signed (no identity, outside the grant, over the
 cap, an expired grant, a key that fails), the tool does not run. The model

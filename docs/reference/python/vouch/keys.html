@@ -180,6 +180,9 @@
 
             </li>
             <li>
+                    <a class="function" href="#keystore_problem">keystore_problem</a>
+            </li>
+            <li>
                     <a class="function" href="#load_identity_file">load_identity_file</a>
             </li>
             <li>
@@ -223,6 +226,12 @@
                         </li>
                         <li>
                                 <a class="function" href="#KeyManager.get_public_key">get_public_key</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#KeyManager.file_problem">file_problem</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#KeyManager.damaged">damaged</a>
                         </li>
                         <li>
                                 <a class="function" href="#KeyManager.list_identities">list_identities</a>
@@ -781,6 +790,23 @@ change, or it belongs to another user. It is not used.</p>
 
 
                 </section>
+                <section id="keystore_problem">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">keystore_problem</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#keystore_problem"></a>
+    
+            <div class="docstring"><p>Why the saved identities, or the one for <code>did</code>, cannot be told: the
+folder cannot be used, or a file in it cannot be read. None when nothing
+is wrong, also when no identity was ever saved.</p>
+</div>
+
+
+                </section>
                 <section id="load_identity_file">
                     <div class="attr function">
             
@@ -1100,6 +1126,39 @@ does not hold that identity.</p>
 
 <p>The public key is stored in the clear even when the private key is
 encrypted, so no password is needed.</p>
+</div>
+
+
+                            </div>
+                            <div id="KeyManager.file_problem" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">file_problem</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#KeyManager.file_problem"></a>
+    
+            <div class="docstring"><p>What is wrong with the identity file for <code>did</code>, in words, or None.
+Without <code>did</code>: with the first of all the files here that has a
+problem, a damaged one before one that cannot be opened.</p>
+</div>
+
+
+                            </div>
+                            <div id="KeyManager.damaged" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">damaged</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#KeyManager.damaged"></a>
+    
+            <div class="docstring"><p>The first damaged identity file, in words, or None. While there is
+one, no signer starts with a saved identity.</p>
 </div>
 
 

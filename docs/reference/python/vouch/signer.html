@@ -823,14 +823,15 @@ ok, who = <a href="../vouch.html#verify">vouch.verify</a>(signed, keys.public_ke
 <li><strong>valid_seconds:</strong>  optional validity window override.</li>
 <li><strong>reputation_score:</strong>  optional self-reported score in [0, 100].</li>
 <li><strong>parent_credential:</strong>  optional grant, or grant chain (a list of grants,
-root first), to chain this credential under.</li>
+root first), to chain this credential under. Left out, it is the
+grant the environment variable <code>VOUCH_GRANT</code> names, when there is
+one.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
-  <p>A signed Vouch Credential dict, identical to what
-  <code><a href="#Signer.from_keypair">Signer.from_keypair</a>(keypair)<a href="#sign">.sign</a>(...)</code> returns.</p>
+  <p>A signed Vouch Credential dict, as <code><a href="#Signer.sign">Signer.sign</a></code> returns it.</p>
 </blockquote>
 
 <h6 id="example">Example:</h6>

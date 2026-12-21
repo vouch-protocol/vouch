@@ -44,6 +44,9 @@
                                 <a class="variable" href="#Guard.replay_store">replay_store</a>
                         </li>
                         <li>
+                                <a class="variable" href="#Guard.checks_workspace">checks_workspace</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#Guard.describe">describe</a>
                         </li>
                         <li>
@@ -472,6 +475,19 @@ live needs nothing.</li>
 
 
                             </div>
+                            <div id="Guard.checks_workspace" class="classattr">
+                                <div class="attr variable">
+            <span class="name">checks_workspace</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Guard.checks_workspace"></a>
+    
+            <div class="docstring"><p>True when it checks which workspace each call comes from (<code>spiffe=</code>).</p>
+</div>
+
+
+                            </div>
                             <div id="Guard.describe" class="classattr">
                                 <div class="attr function">
             
@@ -551,8 +567,8 @@ policy's default.</li>
 <li><strong>resource_error:</strong>  set by an adapter that could not compute the resource
 (the error's type name, for the log only).</li>
 <li><strong>peer_spiffe_id:</strong>  the caller's SPIFFE ID, read from its verified mTLS
-certificate (<code><a href="identity/spiffe.html#peer_spiffe_id">vouch.identity.spiffe.peer_spiffe_id</a></code>). Used only by
-a guard given <code>spiffe=</code>.</li>
+certificate (<code><a href="identity/spiffe.html#peer_spiffe_id">vouch.identity.spiffe.peer_spiffe_id</a></code>). A guard
+built without <code>spiffe=</code> does not check it, so it refuses the call.</li>
 <li><strong>spiffe_binding:</strong>  a <code>VouchSpiffeBinding</code> that came with the call. Used
 only by a guard whose bindings accept presented ones.</li>
 <li><strong>amount:</strong>  what this call really spends, read by the tool from its own

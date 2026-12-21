@@ -37,7 +37,12 @@
 <div class="tsd-signature"><span class="tsd-kind-property">clockSkewSeconds</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="keyresolver"><code class="tsd-tag">Optional</code><span>key<wbr/>Resolver</span><a href="#keyresolver" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
-<div class="tsd-signature"><span class="tsd-kind-property">keyResolver</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">KeyResolver</span></div></section>
+<div class="tsd-signature"><span class="tsd-kind-property">keyResolver</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">KeyResolver</span></div>
+<div class="tsd-comment tsd-typography"><p><code>did -&gt; public key</code>: a look-up of your own, to check bindings with its keys instead. A key it gives counts for
+five minutes, and then it is asked again. While it gives no key, that agent's bindings do not count; it is
+asked again at the agent's next call. (A did:key holds its own key. For one, an answer may only agree with
+that key, and an error still refuses.)</p>
+</div></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="maxlifetimeseconds"><code class="tsd-tag">Optional</code><span>max<wbr/>Lifetime<wbr/>Seconds</span><a href="#maxlifetimeseconds" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">maxLifetimeSeconds</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div></section>

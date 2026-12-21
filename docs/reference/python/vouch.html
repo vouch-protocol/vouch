@@ -195,6 +195,9 @@
                                 <a class="variable" href="#Guard.replay_store">replay_store</a>
                         </li>
                         <li>
+                                <a class="variable" href="#Guard.checks_workspace">checks_workspace</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#Guard.describe">describe</a>
                         </li>
                         <li>
@@ -1142,7 +1145,8 @@ opt-in action so it does not leak by accident.</p>
     
             <div class="docstring"><p>Sign an intent as a Vouch Credential. Same return as
 <code><a href="#Signer.sign">Signer.sign()</a></code>; <code>parent_credential</code> is a grant or a grant chain
-(a list of grants, root first).</p>
+(a list of grants, root first). Left out, it is the grant the
+environment variable <code>VOUCH_GRANT</code> names, when there is one.</p>
 </div>
 
 
@@ -1151,7 +1155,7 @@ opt-in action so it does not leak by accident.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">delegate</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_spend</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">delegate</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_spend</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
 
         
     </div>
@@ -1170,6 +1174,10 @@ delegatee then states it: <code>sign(..., amount=50)</code>.</p>
 grant chain it was handed) as <code>parent_credential</code>. The result is a
 sub-grant that names its parent grant by digest; hand the delegatee
 <code><a href="#grant_chain">vouch.grant_chain</a>(parent_credential, sub_grant)</code>.</p>
+
+<p>When the environment variable <code>VOUCH_GRANT</code> names the grant this
+agent holds, leave <code>parent_credential</code> out: what comes back is then
+the whole chain (a list), ready to hand to the delegatee.</p>
 </div>
 
 
@@ -1419,8 +1427,8 @@ policy's default.</li>
 <li><strong>resource_error:</strong>  set by an adapter that could not compute the resource
 (the error's type name, for the log only).</li>
 <li><strong>peer_spiffe_id:</strong>  the caller's SPIFFE ID, read from its verified mTLS
-certificate (<code><a href="vouch/identity/spiffe.html#peer_spiffe_id">vouch.identity.spiffe.peer_spiffe_id</a></code>). Used only by
-a guard given <code>spiffe=</code>.</li>
+certificate (<code><a href="vouch/identity/spiffe.html#peer_spiffe_id">vouch.identity.spiffe.peer_spiffe_id</a></code>). A guard
+built without <code>spiffe=</code> does not check it, so it refuses the call.</li>
 <li><strong>spiffe_binding:</strong>  a <code>VouchSpiffeBinding</code> that came with the call. Used
 only by a guard whose bindings accept presented ones.</li>
 <li><strong>amount:</strong>  what this call really spends, read by the tool from its own
@@ -1915,6 +1923,19 @@ live needs nothing.</li>
     <a class="headerlink" href="#Guard.replay_store"></a>
     
             <div class="docstring"><p>Where used credentials are remembered (network.replayStore).</p>
+</div>
+
+
+                            </div>
+                            <div id="Guard.checks_workspace" class="classattr">
+                                <div class="attr variable">
+            <span class="name">checks_workspace</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Guard.checks_workspace"></a>
+    
+            <div class="docstring"><p>True when it checks which workspace each call comes from (<code>spiffe=</code>).</p>
 </div>
 
 
@@ -6106,7 +6127,7 @@ that call could not be signed (no identity to sign as).</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">delegate</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#Signer">Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_spend</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">delegate</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#Signer">Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_spend</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -6143,19 +6164,25 @@ handed, a list with the root first) as <code>parent</code>. The result is a
 sub-grant that names its parent grant by digest; hand the delegatee
 <code><a href="#grant_chain">vouch.grant_chain</a>(parent, sub_grant)</code>.</p>
 
+<p>When the environment variable <code>VOUCH_GRANT</code> names the grant this agent
+holds, leave <code>parent</code> out: the sub-grant is made under that grant, and
+what comes back is the whole chain (a list), ready to hand to <code>to</code>.</p>
+
 <p><code>max_spend</code> caps what each action under the grant may spend: it becomes
 <code>policy.maxSpend</code>, and an action signed under the grant then states its
 <code>amount</code>, which must be at most the cap (pass <code>amount=</code> to
 <code><a href="#signed">signed()</a></code> or <code><a href="#sign_tools">sign_tools()</a></code>). <code>policy</code> sets the grant's other
 policy keys; a sub-grant may only make them stricter.</p>
 
-<p>Returns the signed grant credential, or <code>None</code> if no identity resolved.</p>
+<p>Returns the signed grant credential (under <code>VOUCH_GRANT</code>, the grant
+chain), or <code>None</code> if no identity resolved.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  <code>max_spend</code> is not a finite number of zero or more, or
-<code>policy</code> is not a dict.</li>
+<li><strong>ValueError:</strong>  <code>max_spend</code> is not a finite number of zero or more,
+<code>policy</code> is not a dict, the grant reaches outside the one it is made
+under, or <code>VOUCH_GRANT</code> names no usable grant.</li>
 </ul>
 
 <h6 id="example">Example:</h6>
@@ -6531,14 +6558,15 @@ ok, who = <a href="#verify">vouch.verify</a>(signed, keys.public_key_jwk)
 <li><strong>valid_seconds:</strong>  optional validity window override.</li>
 <li><strong>reputation_score:</strong>  optional self-reported score in [0, 100].</li>
 <li><strong>parent_credential:</strong>  optional grant, or grant chain (a list of grants,
-root first), to chain this credential under.</li>
+root first), to chain this credential under. Left out, it is the
+grant the environment variable <code>VOUCH_GRANT</code> names, when there is
+one.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
-  <p>A signed Vouch Credential dict, identical to what
-  <code><a href="#Signer.from_keypair">Signer.from_keypair</a>(keypair)<a href="#sign">.sign</a>(...)</code> returns.</p>
+  <p>A signed Vouch Credential dict, as <code><a href="#Signer.sign">Signer.sign</a></code> returns it.</p>
 </blockquote>
 
 <h6 id="example">Example:</h6>
@@ -6581,7 +6609,8 @@ that caps spending. Give 0 for an action that spends nothing.</p>
 <p>Pass <code>parent</code> (a delegation grant credential from <code><a href="#delegate">delegate()</a></code>, or
 the grant chain a delegatee was handed) to chain this credential under it;
 the protocol's resource-narrowing rule (§9.3) is enforced - a child can
-only narrow the granted authority.</p>
+only narrow the granted authority. Without it, the grant the environment
+variable <code>VOUCH_GRANT</code> names is used, when there is one.</p>
 
 <p>With <code>post_quantum</code> the credential carries the post-quantum proof set
 (<code><a href="#Signer.sign_hybrid">Signer.sign_hybrid()</a></code>), for a verifier that pins the agent's
@@ -6597,7 +6626,8 @@ could be resolved (the call still proceeds - unsigned, loudly logged).</p>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  the intent reaches outside <code>parent</code> (the narrowing rule).</li>
+<li><strong>ValueError:</strong>  the intent reaches outside the grant (the narrowing rule), or
+<code>VOUCH_GRANT</code> names no usable grant.</li>
 </ul>
 
 <h6 id="example">Example:</h6>
@@ -6721,9 +6751,10 @@ the body as <code>vouch_credential</code> when the function declares that
 parameter. Then the function runs unchanged. An <code>async def</code> stays a
 coroutine function: it is signed when awaited.</p>
 
-<p>Without <code>parent</code>, a signing failure is logged and the call runs
-unsigned. With <code>parent</code> (a delegation grant), a call that cannot be
-signed under the grant is not run: <code>SigningRefusedError</code> is raised.</p>
+<p>Without a grant, a signing failure is logged and the call runs unsigned.
+With one (<code>parent</code>, or the file the environment variable <code>VOUCH_GRANT</code>
+names), a call that cannot be signed under it is not run:
+<code>SigningRefusedError</code> is raised.</p>
 
 <p>Each call is signed once. Signing a signed function again changes the
 settings you give and keeps every other one, the grant and the signer

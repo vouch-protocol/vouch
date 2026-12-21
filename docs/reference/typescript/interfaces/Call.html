@@ -67,7 +67,7 @@ needs the amount stated.</p>
 <h3 class="tsd-anchor-link" id="peerspiffeid"><code class="tsd-tag">Optional</code><span>peer<wbr/>Spiffe<wbr/>Id</span><a href="#peerspiffeid" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">peerSpiffeId</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span></div>
 <div class="tsd-comment tsd-typography"><p>The caller's SPIFFE ID, read from its verified mTLS certificate
-(<code>peerSpiffeIdFromSocket</code>). Used only by a guard given <code>spiffe</code>.</p>
+(<code>peerSpiffeIdFromSocket</code>). A guard built without <code>spiffe</code> does not check it, so it refuses the call.</p>
 </div></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="resource"><span>resource</span><a href="#resource" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>

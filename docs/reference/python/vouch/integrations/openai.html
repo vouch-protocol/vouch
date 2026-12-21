@@ -211,7 +211,8 @@ the parsed arguments (<code><a href="../guard.html#call_resource">vouch.guard.ca
 
 <ul>
 <li><strong>target:</strong>  the receiving service's target (its policy's <code>target</code>);
-default <code>openai:tool</code>.</li>
+default the target of the grant <code>VOUCH_GRANT</code> names, else
+<code>openai:tool</code>.</li>
 <li><strong>resource:</strong>  a resource string to sign instead of the arguments' JCS (the
 receiver must compute the same string).</li>
 </ul>
