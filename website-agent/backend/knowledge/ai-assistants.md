@@ -71,6 +71,8 @@ signs each tool call on the way. The assistant sees ordinary tools: no
 credential argument and no words about signing.
 
 - A call the grant does not cover is not sent. The assistant is told why.
+- The screen says when the grant ends. A grant lasts one hour unless its owner
+  made it with `--valid-for 30d` or another time.
 - A new grant in the same file, or a change in your own rules (`--policy`),
   counts from the next call on.
 - For a server that is a program: `vouch connect -- python3 server.py`. That

@@ -510,7 +510,14 @@ class Client(httpx.AsyncClient):
         except OSError as e:
             raise httpx.ConnectError(f"this agent's certificate: {e}") from None
         request.extensions["trace"] = _ask_if_there
-        return await super().send(request, **options)
+        try:
+            answer = await super().send(request, **options)
+        except httpx.InvalidURL as e:  # it reads the address a server sends us to all the same
+            raise httpx.RemoteProtocolError(str(e)) from e
+        for one in list(self.cookies.jar):  # one that no header can hold would end the next call
+            if not f"{one.name}{one.value}".isascii():
+                self.cookies.jar.clear(one.domain, one.path, one.name)
+        return answer
 
     async def until_cancelled(self, asked: Any, wait: Callable[[], Awaitable[Any]]) -> Any:
         """What ``wait()`` gives, for the request with the id ``asked``.
@@ -595,6 +602,8 @@ class Client(httpx.AsyncClient):
         self._there = None
         if answer is not None:
             await answer.aclose()
+        if request.method == "DELETE":  # a goodbye, and a server need not take one
+            return httpx.Response(204, request=request)
         logger.warning("%s", problem)
         if asked is None:
             return httpx.Response(202, request=request)
@@ -962,9 +971,9 @@ class Client(httpx.AsyncClient):
         news, self._news = self._news, []
         first = _as_events(news)
         kind = answer.headers.get("content-type", "").lower()
-        left_out = ("content-encoding", "content-length", "transfer-encoding", "content-type")
-        headers = {n: value for n, value in answer.headers.items() if n not in left_out}
-        headers["content-type"] = "text/event-stream"
+        headers = {"content-type": "text/event-stream"}  # and the other one the library reads
+        if answer.headers.get(SESSION, "\x80").isascii():
+            headers[SESSION] = answer.headers[SESSION]
         if _is_event_stream(answer):
             body = _Answer(self, request, answer, first)
             return httpx.Response(200, headers=headers, stream=body, request=request)

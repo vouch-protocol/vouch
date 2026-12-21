@@ -34,7 +34,7 @@ from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 from mcp.shared.exceptions import McpError  # noqa: E402
 
-from vouch import Agent, autosign  # noqa: E402
+from vouch import Agent, _operator_grant, autosign  # noqa: E402
 from vouch.cli import main as cli_main  # noqa: E402
 from vouch.cli._connect import _where as saved_where  # noqa: E402
 from vouch.guard._resource import CREDENTIAL_META_KEY  # noqa: E402
@@ -505,6 +505,24 @@ def test_a_grant_that_cannot_be_used_stops_the_set_up(place, run):
     assert not os.path.exists(saved.folder())
 
 
+def test_the_screen_says_when_the_grant_ends(place, run):
+    until = json.loads(place.grant.read_text())["validUntil"]
+    said = f"Under the grant {place.grant}. It ends {until[:16].replace('T', ' ')} UTC\n"
+    assert said in run("--save", *place.command)[1]
+    # With a grant that was passed on, the first one that ends.
+    helper = Agent(persist=False)
+    short = {"action": "buy", "target": "files", "resource": "reports", "to": helper.did}
+    first = place.owner.delegate(**short, valid_seconds=600)
+    second = helper.delegate(
+        **{**short, "to": place.me.did}, valid_seconds=300, parent_credential=first
+    )
+    place.write(place.grant, [{**first, "validUntil": "2030-01-01T00:00:00Z"}, second])
+    until = second["validUntil"][:16].replace("T", " ")
+    assert _operator_grant.ends_at(str(place.grant)) == f"{until} UTC"
+    place.write(place.grant, {**first, "validUntil": 5})
+    assert _operator_grant.ends_at(str(place.grant)) == ""
+
+
 def test_a_grant_that_caps_spending(place, run):
     place.hand(max_spend=10)
     code, out, _ = run("--save", *place.command)
@@ -557,6 +575,27 @@ def test_a_policy_narrows_it_and_a_revoked_agent_signs_nothing(place, run):
 
     # The policy is saved with the rest.
     talk(work, "files")
+
+
+@pytest.mark.parametrize("damage", ["9" * 400, "[" * 200 + "]" * 200], ids=["number", "levels"])
+def test_a_damaged_grant_is_not_called_revoked(place, damage):
+    mine = place.folder / "mine.json"
+    allow = {"action": "*", "target": "*", "resource": "**"}
+    place.write(mine, {"version": 1, "rules": [{"did": place.me.did, "allow": [allow]}]})
+    other = {"version": 1, "revoked": [{"did": place.owner.did}]}
+    place.write(place.folder / "vouch-revoked.json", other)
+    tools = {"read_report": {"resource": "reports"}}
+    by = connect.CallSigner("files", tools, policy=load_policy(str(mine)))
+    text = place.grant.read_text()
+    with pytest.raises(connect.NotSentError, match="your own revoked list .* names this agent"):
+        by.sign("read_report", {})  # the owner's grant
+    other["revoked"][0]["did"] = "did:web:somebody.example"
+    place.write(place.folder / "vouch-revoked.json", other)
+    by.sign("read_report", {})
+    place.grant.write_text(text[:-1] + f', "more": {damage}}}')
+    with pytest.raises(connect.NotSentError) as refused:
+        by.sign("read_report", {})
+    assert "revoked" not in str(refused.value)
 
 
 def test_what_the_owner_changes_in_the_policy_counts_at_once(place, run):
@@ -2452,6 +2491,8 @@ def test_a_part_of_a_password_is_not_shown(place, run):
         ),
         ("https://me:word#secret-key@other.example/mcp", "which is not a web address"),
         ("https://other.example:secret-key/mcp", "which is not a web address"),
+        ("https:secret-key", "which is not a web address"),
+        ("mailto:secret-key@other.example", "which is not a web address"),
     ],
 )
 def test_a_key_in_the_address_a_server_sends_us_to_is_not_shown(place, run, broken, address, words):
@@ -2507,9 +2548,44 @@ def test_the_printed_lines_hold_the_way_out_of_a_company(place, run, monkeypatch
     _, out, _ = run(*site)
     assert "secret-word" not in out and "It also needs VOUCH_KEY and https_proxy, which you" in out
     assert "SSL_CERT_FILE" not in run(*site, "--ca", "ca.pem")[1]
+    # A small one that is empty counts too: there is no proxy then.
+    place.env.setenv("https_proxy", "")
+    assert "PROXY" not in run(*site)[1]
+    place.env.delenv("https_proxy")
     # A server on this computer, or one that this starts, is not reached that way.
-    for server in (["http://127.0.0.1:9/mcp"], place.command):
-        assert "PROXY" not in run("--save", "--target", "here", *server)[1]
+    for server, checked in (
+        (["https://localhost:9/mcp"], True),
+        (["http://127.0.0.1:9/mcp"], False),
+        (place.command, False),
+    ):
+        _, out, _ = run("--save", "--target", "here", *server)
+        assert "PROXY" not in out and ("SSL_CERT_FILE" in out) is checked
+
+
+def test_a_letter_that_no_header_should_hold(place, broken):
+    """In a header, or in a cookie that would come back with the next call."""
+
+    class Named(Broken):
+        def send_response(self, *how):
+            super().send_response(*how)
+            for name, value in (("x-user", "José"), ("set-cookie", "name=José")):
+                self.send_header(name, value.encode().decode("latin-1"))
+
+    broken.RequestHandlerClass = Named
+
+    async def work(session):
+        await session.list_tools()
+        return [await said(session, "read") for _ in range(2)]
+
+    assert talk(work, broken.address, "--target", "files") == [(False, "report")] * 2
+
+
+def test_a_server_that_takes_no_goodbye(place, run, broken, caplog):
+    for status in (405, 404):
+        goodbye = {"do_DELETE": lambda self, status=status: self.answer(status)}
+        broken.RequestHandlerClass = type("Stays", (Broken,), goodbye)
+        code, out, err = run("--save", broken.address, "--target", "files")
+        assert code == 0 and err == "" and "ermination" not in caplog.text, caplog.text
 
 
 def test_a_wrong_path_in_the_address(place, run, broken):
@@ -2850,6 +2926,56 @@ for line in sys.stdin:
 
     words = ("--target", "files", "--", sys.executable, "odd.py")
     assert talk(work, *words) == (False, "ran \ufffd")
+
+
+def test_a_program_that_prints_a_word_of_its_own(place):
+    """Many do. It is one line in the log, and none on the owner's screen."""
+    noisy = place.server / "noisy.py"
+    noisy.write_text("print('Starting \\x1b[1m...', flush=True)\n" + SERVER)
+    words = [sys.executable, "-m", "vouch.cli", "connect"]
+    quiet = {"stdin": subprocess.DEVNULL, "capture_output": True, "text": True, "timeout": 60}
+    set_up = subprocess.run([*words, "--save", "--", sys.executable, "noisy.py"], **quiet)
+    assert set_up.returncode == 0 and set_up.stderr == ""
+    log = place.folder / "log"
+    with open(log, "w") as errors:
+        command = StdioServerParameters(
+            command=words[0], args=[*words[1:], "files"], env=dict(os.environ)
+        )
+
+        async def go():
+            async with stdio_client(command, errlog=errors) as streams:
+                async with ClientSession(*streams) as session:
+                    await session.initialize()
+                    return await said(session, "read_report", path="q3")
+
+        assert asyncio.run(asyncio.wait_for(go(), 60)) == (False, "report q3")
+    text = log.read_text()
+    assert r"sent, as it is not MCP: 'Starting \x1b[1m...'" in text and "Traceback" not in text
+
+
+@pytest.mark.parametrize(
+    "about, words",
+    [
+        ({}, "the server does not answer as MCP says (protocolVersion: Field required)"),
+        ({"protocolVersion": "2099-01-01"}, "2099-01-01. A newer MCP library may know it: pip"),
+        (None, "the server does not answer as MCP says (tools.0.inputSchema: Field required)"),
+    ],
+)
+def test_a_server_that_does_not_answer_as_mcp_says(place, run, about, words):
+    known = {"protocolVersion": "2025-06-18"} if about is None else about
+    rest = {"capabilities": {}, "serverInfo": {"name": "x", "version": "1"}} if known else {}
+    answers = {"initialize": {**known, **rest}, "tools/list": {"tools": [{"name": "read"}]}}
+    text = f"""
+        import json, sys
+        for line in sys.stdin:
+            asked = json.loads(line)
+            if "id" in asked:
+                result = {answers!r}[asked["method"]]
+                print(json.dumps({{"jsonrpc": "2.0", "id": asked["id"], "result": result}}), flush=True)
+    """
+    (place.server / "odd.py").write_text(textwrap.dedent(text))
+    code, _, err = run("--save", "--target", "files", "--", sys.executable, "odd.py")
+    assert code == 1 and words in err and err.startswith("Error: ") and "Traceback" not in err
 
 
 def test_a_call_that_cannot_be_read_gets_an_answer(place):

@@ -3124,8 +3124,10 @@ vouch whoami
 The owner makes the grant for that DID and sends you the file:
 
 \`\`\`bash
-vouch delegate --to did:key:z6Mk... --action read_report --target files --resource reports --out grant.json
+vouch delegate --to did:key:z6Mk... --action read_report --target files --resource reports --valid-for 30d --out grant.json
 \`\`\`
+
+This grant ends after 30 days. Without \`--valid-for\`, a grant ends after one hour.
 
 ## Connect
 
@@ -3139,7 +3141,7 @@ It connects once and shows what it will sign for you:
 Connected to files (https://tools.example.org/mcp)
    read_report  signed for reports/{path}
    pay          signed for its arguments, and spends its amount  (not in your grant)
-   Under the grant /home/you/grant.json
+   Under the grant /home/you/grant.json. It ends 2027-01-20 17:00 UTC
 Saved as files. Add it to your assistant:
    Codex: codex mcp add files -- /home/you/.local/bin/vouch connect files
    Claude Code: claude mcp add files --scope user -- /home/you/.local/bin/vouch connect files

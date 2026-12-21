@@ -49,7 +49,7 @@ Eleven more things to know before you upgrade:
   - `FastMCP(hostname="tools.example.org")` is the name your callers use. The MCP library answers only to `localhost` until it is told one. `guard_server` takes `hostname=` too. In its place, your policy can list the names in `network.allowedHosts`.
   - A server that reads the workspace but was given no bindings does not start, and the error shows the line to add.
 - Codex, Claude Code and other assistants can use a protected MCP server. Run `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp` once, and add the line it prints to your assistant. Every tool call is then signed on its way to the server. The assistant sees ordinary tools and never touches a credential.
-  - It shows you what each tool's calls will be signed for, and marks what your grant does not cover.
+  - It shows you what each tool's calls will be signed for, marks what your grant does not cover, and says when your grant ends.
   - A call that cannot be signed is not sent, and the assistant is told why.
   - What you saw is what is signed. If the server asks for something else later, nothing changes until you run the command again.
   - If the server fills in another value than the one you saw, such as another amount, a call that leaves it out is not signed.

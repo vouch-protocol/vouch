@@ -206,14 +206,20 @@ def _grant_start(policy: Any, parent: Any) -> Tuple[Optional[str], Optional[str]
     return (issuer.get("id") if isinstance(issuer, dict) else issuer), None
 
 
-def revoked_words(policy: Any, did: str, parent: Any = None) -> Optional[str]:
-    """Words for the refusal when the operator revoked ``did``, or a grant it
-    would sign under (``vouch revoke``), else None."""
+def _revoked(policy: Any, did: str, parent: Any) -> Optional[Tuple[str, str]]:
+    """What the revoked list says of ``did`` and the grant it would sign
+    under, or None."""
     revoked = RevokedList.of(policy)
     if revoked is None:
         return None
     grants = list(parent) if isinstance(parent, (list, tuple)) else [parent]
-    found = refused_by(revoked.text(), {"issuer": did}, *grants)
+    return refused_by(revoked.text(), {"issuer": did}, *grants)
+
+
+def revoked_words(policy: Any, did: str, parent: Any = None) -> Optional[str]:
+    """Words for the refusal when the operator revoked ``did``, or a grant it
+    would sign under (``vouch revoke``), else None."""
+    found = _revoked(policy, did, parent)
     return None if found is None else words(*found)
 
 
@@ -255,7 +261,10 @@ def signing_refusal(
 def signing_problem(policy: Any, did: str, intent: Dict[str, Any], parent: Any) -> Optional[str]:
     """Why the policy does not let the signer ``did`` sign the call ``intent``
     describes, in one line that says what the owner can do, or None."""
-    if revoked_words(policy, did, parent) is not None:
+    revoked = _revoked(policy, did, parent)
+    if revoked is not None:
+        if revoked[0] == "malformed_credential":
+            return "the grant is damaged"
         yours = RevokedList.of(policy)  # the owner's own, and no server's
         named = f"your own revoked list ({yours.path}) names this agent, or a grant it signs under"
         return yours.problem or named

@@ -745,6 +745,19 @@ class Relay:
 # -- the two connections -----------------------------------------------------------
 
 
+def _without_a_traceback(record: logging.LogRecord) -> bool:
+    """The library writes one for each line of a server program that is no
+    message, such as "Starting...". What is said of it here is one line."""
+    return not record.exc_info
+
+
+def _line_of(problem: Any) -> str:
+    """The line a server program printed that is no message, for the log."""
+    errors = getattr(problem, "errors", None)
+    line = errors()[0].get("input") if callable(errors) else None
+    return f": {line[:80]!a}" if isinstance(line, str) else ""
+
+
 def _sender(stream: Any) -> Send:
     session_message, jsonrpc_message = library()
 
@@ -794,6 +807,7 @@ async def open_server(
         return
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
+    logging.getLogger("mcp.client.stdio").addFilter(_without_a_traceback)
     command = connection["command"]
     parameters = StdioServerParameters(
         command=command[0],
@@ -892,6 +906,17 @@ def run(work: Callable[[], Any]) -> Any:
             raise ConnectError(said[0]) from None
         if all(isinstance(cause, (McpError, *ended)) for cause in causes):
             raise ConnectError("the server ended before it answered") from None
+        for cause in causes:
+            if isinstance(cause, ValueError) and callable(getattr(cause, "errors", None)):
+                wrong = cause.errors()[0]
+                part = ".".join(str(place) for place in wrong["loc"])
+                raise ConnectError(
+                    f"the server does not answer as MCP says ({part}: {wrong['msg']})"
+                ) from None
+            if isinstance(cause, RuntimeError) and "protocol version" in str(cause):
+                raise ConnectError(
+                    f"{cause}. A newer MCP library may know it: pip install --upgrade mcp"
+                ) from None
         raise
 
 
@@ -912,7 +937,8 @@ async def relay(signer: CallSigner, client: Tuple[Any, Send], server: Tuple[Any,
                     if isinstance(item, Exception):
                         message = read_after_all(item) if who == "server" else None
                     if message is None:
-                        logger.warning("Left out a message the %s sent that is not MCP", who)
+                        line = _line_of(item) if who == "server" else ""
+                        logger.warning("Left out what the %s sent, as it is not MCP%s", who, line)
                         continue
                     heard.add(who)
                     await handle(message if isinstance(message, dict) else to_dict(message))

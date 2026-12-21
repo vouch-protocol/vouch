@@ -227,7 +227,7 @@ def _granted_target() -> Optional[str]:
 
 
 def _set_up(args: argparse.Namespace) -> int:
-    from vouch._operator_grant import GRANT_ENV, grant_at_start
+    from vouch._operator_grant import GRANT_ENV, ends_at, grant_at_start
     from vouch.autosign import NO_IDENTITY_PROBLEM, identity_problem, resolve_signer
     from vouch.servers import connect
 
@@ -264,7 +264,9 @@ def _set_up(args: argparse.Namespace) -> int:
     asks = {t.get("name") for t in seen.tools if connect.keeps_to_itself(t)}
     _show(by, tools, held if "target" in before else None, asks)
     if source is not None:
-        print(f"   Under the grant {_plain(os.environ[GRANT_ENV])}")
+        grant = os.environ[GRANT_ENV]
+        ends = ends_at(grant)
+        print(f"   Under the grant {_plain(grant)}" + (ends and f". It ends {ends}"))
     else:
         print(f"   Under no grant. To use one: {GRANT_ENV}=grant.json vouch connect {name}")
     if policy is not None:
@@ -312,14 +314,16 @@ def _way_out(connection: Mapping[str, Any]) -> Dict[str, str]:
     from vouch.servers.common import is_loopback_host
 
     url = connection.get("url")
-    if url is None or is_loopback_host(urlsplit(url).hostname or ""):
+    if url is None:
         return {}
     out: Dict[str, str] = {}
-    for name in ("https_proxy", "all_proxy", "no_proxy"):  # these small ones come first
-        name = name if os.environ.get(name) else name.upper()
+    here = is_loopback_host(urlsplit(url).hostname or "")  # reached without a proxy
+    for name in () if here else ("https_proxy", "all_proxy", "no_proxy"):
+        name = name if name in os.environ else name.upper()  # an empty small one counts too
         if os.environ.get(name) and (out or name.lower() != "no_proxy"):
             out[name] = os.environ[name]
-    for name in ("SSL_CERT_FILE", "SSL_CERT_DIR") if connection.get("ca") is None else ():
+    checked = urlsplit(url).scheme == "https" and connection.get("ca") is None
+    for name in ("SSL_CERT_FILE", "SSL_CERT_DIR") if checked else ():
         if os.environ.get(name):
             out[name] = os.path.abspath(os.environ[name])
     return out
