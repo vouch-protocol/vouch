@@ -643,8 +643,40 @@ test('the log blames a status list only for a refusal over a list', async () => 
   expect(await decide(...entries)).toEqual(['credential revoked', undefined]);
   // A list that is about another address.
   published.set(fresh, { ...(published.get(old) as object), validFrom: new Date().toISOString() });
-  const unfit = 'the status list is not one that can be used for this credential';
+  const unfit =
+    'the status list does not fit this credential: it has expired, its signature is wrong, or it is another list';
   expect(await decide(entries[0])).toEqual([unavailable, unfit]);
+
+  // Out of time: during the second fetch, and before it.
+  await publish(fresh, false);
+  await publish(old, false);
+  const away = 'the status list could not be fetched';
+  const silent = () => new Promise<never>(() => undefined);
+  const late = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const refused = async (network: object, options: object) => {
+    const quick = policyFromObject(
+      { version: 1, target: TARGET, trust: { issuers: [did] }, checks: { revocation: true }, rules: ALL, network },
+      { env: {} },
+    );
+    const unsigned = buildVouchCredential({
+      issuerDid: did,
+      intent: intent(),
+      validSeconds: 300,
+      credentialStatus: entries as never,
+    });
+    const signed = await signer.attachProof(unsigned as unknown as Record<string, unknown>);
+    const g = new Guard(quick, { replayStore: new MemoryReplayStore(), ...options });
+    const d = await g.check(JSON.stringify(signed), { action: 'read', resource: 'reports/q3' });
+    return [d.reason, d.note];
+  };
+  const second = async (url: string) => (url === fresh ? statusFetch(url) : silent());
+  expect(await refused({ fetchBudget: '1s' }, { statusFetch: second })).toEqual([unavailable, away]);
+  const lazy = async (url: string) => late(url === fresh ? 300 : 900).then(() => statusFetch(url));
+  expect(await refused({ fetchBudget: '1s' }, { statusFetch: lazy })).toEqual([unavailable, away]);
+  expect(await refused({ didResolution: false }, {})).toEqual([
+    unavailable,
+    'nothing fetches status lists here: give the guard a statusFetch function',
+  ]);
 });
 
 test('an origin in the policy counts as a browser writes it', () => {

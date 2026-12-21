@@ -280,10 +280,12 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	}
 
 	path, err := keystorePath(dir, did)
-	if err != nil {
+	if path != "" {
 		if err := linkProblem(path); err != nil {
 			return identity{}, err
 		}
+	}
+	if err != nil {
 		// A DID that makes no usable file name has no saved identity.
 		return identity{}, noKeyError(did, dir)
 	}
@@ -549,17 +551,49 @@ func listKeystore(dir string) []string {
 	return dids
 }
 
-// linkProblem says that a saved identity is a link to a file, or nil.
+// linkProblem says that a saved identity is a link, or nil.
 func linkProblem(path string) error {
 	info, err := os.Lstat(path)
 	if err != nil || info.Mode()&os.ModeSymlink == 0 {
 		return nil
 	}
-	if there, err := os.Stat(path); err != nil || !there.Mode().IsRegular() {
-		return nil
-	}
 	return fmt.Errorf("the identity file %s is a link, and links are not followed there. "+
-		"Put the file itself in its place", path)
+		"Put the file itself in its place, or name a key file with VOUCH_KEY", path)
+}
+
+// linkIsHarmless tells whether a link among the saved identities hides none:
+// it leads to another file there, which counts itself, or to something that
+// is no identity. One that leads nowhere, or to what cannot be opened, may.
+func linkIsHarmless(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	if !info.Mode().IsRegular() {
+		return true
+	}
+	target := realpathLoose(path)
+	name := filepath.Base(target)
+	if filepath.Dir(target) == realpathLoose(filepath.Dir(path)) &&
+		strings.HasSuffix(name, ".json") && !strings.HasPrefix(name, ".") {
+		return true
+	}
+	file, err := os.Open(target)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	text, err := io.ReadAll(io.LimitReader(file, maxIdentityFileBytes+1))
+	if err != nil {
+		return false
+	}
+	var top map[string]any
+	if json.Unmarshal(text, &top) != nil {
+		return true
+	}
+	_, id := top["id"].(string)
+	_, did := top["did"].(string)
+	return !id && !did
 }
 
 // keystoreProblem says why a keystore that seems empty may hold an identity
@@ -583,7 +617,7 @@ func keystoreProblem(dir string) error {
 		}
 		path := filepath.Join(dir, name)
 		if entry.Type()&os.ModeSymlink != 0 {
-			if link == nil {
+			if link == nil && !linkIsHarmless(path) {
 				link = linkProblem(path)
 			}
 			continue

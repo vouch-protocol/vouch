@@ -379,8 +379,8 @@ def check_link_owner(path: str) -> None:
         return
     import stat
 
-    path = path.rstrip("/") or path  # "link/" is looked at as what it leads to
     for _ in range(_MAX_LINK_HOPS):
+        path = path.rstrip("/") or path  # "link/" is looked at as what it leads to
         try:
             st = os.lstat(path)
             if not stat.S_ISLNK(st.st_mode):

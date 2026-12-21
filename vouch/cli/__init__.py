@@ -3753,7 +3753,8 @@ def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
         if is_did_key:
             ours = did_key_for(key) == did
         elif file_did != did:
-            renamed = shell_did == did and did not in held and keystore_problem(did) is None
+            unreadable = keystore_problem(did, links=False)
+            renamed = shell_did == did and did not in held and unreadable is None
             ours = renamed or (file_did is None and shell_did in (None, did))
         else:
             ours = True

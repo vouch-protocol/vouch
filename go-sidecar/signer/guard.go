@@ -981,7 +981,7 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		} else if d.Note == "" && (d.Reason == GuardReasonStatusUnavailable || d.Reason == GuardReasonGrantStatusUnavailable) {
 			d.Note = unusable
 			if unusable == "" && handedOn {
-				d.Note = "the status list is not one that can be used for this credential"
+				d.Note = "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list"
 			}
 		}
 		return &d, nil, nil

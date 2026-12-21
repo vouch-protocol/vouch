@@ -67,6 +67,13 @@ def _saved_token() -> Optional[str]:
         return None
     except KeyFileError as e:
         raise KeyFileError(f"~/.vouch/sidecar-token is not used: {e}") from None
+    except PermissionError:
+        if not os.path.lexists(path):
+            return None  # the folder is somebody else's, so no token of ours is in it
+        raise KeyFileError(
+            "~/.vouch/sidecar-token cannot be opened: give it to your user (chown), or set "
+            "VOUCH_SIDECAR_TOKEN"
+        ) from None
     except OSError:
         return None
     try:

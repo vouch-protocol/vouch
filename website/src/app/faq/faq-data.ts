@@ -1212,7 +1212,7 @@ spec:
               defaultMode: 0440   # root and that group, nobody else
 \`\`\`
 
-Does the same pod keep other key files on a disk of its own? Then add \`fsGroupChangePolicy: OnRootMismatch\` under \`fsGroup\`, so that Kubernetes leaves those files private. The first start still opens them once. After it, run \`chmod 600\` on those files and \`chmod 700\` on their folder.
+Does the same pod keep other key files on a disk of its own? Then add \`fsGroupChangePolicy: OnRootMismatch\` under \`fsGroup\`, so that Kubernetes leaves those files private. The first start still opens them once. After it, run \`chmod 600\` on those files. Leave the top folder of that disk as it is, or Kubernetes opens them again at the next start.
 
 Windows is not affected.`,
       },

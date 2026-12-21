@@ -1253,6 +1253,7 @@ def test_the_log_blames_a_list_only_for_a_refusal_over_a_list():
         assert not decision.allowed and decision.detail is None
         return decision.reason, decision.note
 
+    unavailable = "revocation status unavailable"
     away = "the status list could not be fetched"
     assert decide(entries[0]) == ("revocation status unavailable", away)
     last_year = datetime.now(timezone.utc) - timedelta(days=365)
@@ -1265,8 +1266,29 @@ def test_the_log_blames_a_list_only_for_a_refusal_over_a_list():
     assert decide(*entries) == ("credential revoked", None)
     # A list of somebody else's, about the same entry.
     published[new] = identity()[1].sign_status_list(StatusList(new, "revocation"))
-    unfit = "the status list is not one that can be used for this credential"
+    unfit = (
+        "the status list does not fit this credential: it has expired, its signature is wrong, "
+        "or it is another list"
+    )
     assert decide(entries[0]) == ("revocation status unavailable", unfit)
+    # The first list takes all the time there is, so the second is not asked for.
+    published[new] = signer.sign_status_list(StatusList(new, "revocation"))
+    published[old] = signer.sign_status_list(lists[old])
+
+    def slow(url):
+        time.sleep(1.05)
+        return published[url]
+
+    def refused(**settings):
+        g = guard({"issuers": [did]}, checks={"revocation": True}, **settings)
+        decision = g.check(signed(signer, credential_status=entries), call())
+        return decision.reason, decision.note
+
+    assert refused(status_fetch=slow, network={"fetchBudget": "1s"}) == (unavailable, away)
+    assert refused(network={"didResolution": False}) == (
+        unavailable,
+        "nothing fetches status lists here: give the guard a status_fetch function",
+    )
 
 
 def test_a_pinned_did_web_outside_fetch_hosts_is_never_fetched(did_web_docs):

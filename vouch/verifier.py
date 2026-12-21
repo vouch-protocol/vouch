@@ -571,6 +571,7 @@ class _KeySource:
         self._webvh_record = webvh_record
         self._did_log_fetcher = did_log_fetcher
         self._unread = False  # some DID document was not read
+        self.list_not_asked_for = False  # there was no time left for a status list
 
     def remaining(self) -> float:
         """Seconds of fetch time left for this verification."""
@@ -1987,6 +1988,7 @@ def _fetch_status_list(
     if status_fetch is None and not source._allow_resolution:
         return None
     if source.remaining() <= 0:
+        source.list_not_asked_for = True
         return None
     checks: Dict[str, Any] = {"validate": validate, "usable": validate}
     try:

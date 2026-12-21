@@ -237,9 +237,35 @@ func TestALinkAmongTheSavedIdentitiesIsNamed(t *testing.T) {
 	}
 	for _, did := range []string{"", testDID} {
 		_, err := resolveIdentity(keyOptions{did: did, keystoreDir: store})
-		if err == nil || !strings.Contains(err.Error(), link+" is a link, and links are not followed there. Put the file itself in its place") {
+		if err == nil || !strings.Contains(err.Error(), link+" is a link, and links are not followed there. Put the file itself in its place, or name a key file with VOUCH_KEY") {
 			t.Errorf("did %q: %v", did, err)
 		}
+	}
+}
+
+// A link that hides no identity stops nothing; one that may hide one is named.
+func TestALinkThatHidesNoIdentityIsPassedOver(t *testing.T) {
+	outside, store := t.TempDir(), t.TempDir()
+	for name, text := range map[string]string{"notes": "host-1", "settings": `{"theme": "dark"}`} {
+		if err := os.WriteFile(filepath.Join(outside, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(outside, name), filepath.Join(store, name+".json")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(store, "folder.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := keystoreProblem(store); err != nil {
+		t.Errorf("harmless links: %v", err)
+	}
+	gone := filepath.Join(store, "gone.json")
+	if err := os.Symlink(filepath.Join(outside, "nowhere"), gone); err != nil {
+		t.Fatal(err)
+	}
+	if err := keystoreProblem(store); err == nil || !strings.Contains(err.Error(), gone+" is a link") {
+		t.Errorf("a link that leads nowhere: %v", err)
 	}
 }
 

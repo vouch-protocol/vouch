@@ -222,6 +222,14 @@ describe('private key files are checked on the opened file', () => {
       expect(resolveSidecarToken()).toBe('secret-token');
       fs.chmodSync(token, 0o644);
       expect(() => resolveSidecarToken()).toThrow(/private file/);
+      if (process.geteuid?.() !== 0) {
+        fs.chmodSync(token, 0);
+        expect(() => resolveSidecarToken()).toThrow(/cannot be opened: give it to your user/);
+        // In a home folder that is somebody else's there is none of ours.
+        fs.chmodSync(path.dirname(token), 0);
+        expect(resolveSidecarToken()).toBeUndefined();
+        fs.chmodSync(path.dirname(token), 0o700);
+      }
       fs.chmodSync(token, 0o600);
 
       // A link of one's own to somebody else's link: refused like a direct one.

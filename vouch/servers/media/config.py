@@ -37,6 +37,7 @@ import json
 import os
 import secrets
 import stat
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
@@ -274,13 +275,25 @@ def _read_token(path: str) -> str:
     this account can read it, or root handed it over, as Kubernetes does."""
     from vouch.keys.keyfile import KeyFileError, read_private_file, said_of
 
-    try:
-        token = read_private_file(path, 64 * 1024).decode("utf-8").strip()
-    except KeyFileError as e:
-        raise BridgeConfigError(said_of("the media server token file", path, str(e))) from None
-    if not token:
-        raise BridgeConfigError(f"the media server token file {path} is empty")
-    return token
+    until = time.monotonic() + _TOKEN_SECONDS
+    while True:
+        try:
+            raw = read_private_file(path, _MAX_TOKEN_BYTES)
+        except KeyFileError as e:
+            raise BridgeConfigError(said_of("the media server token file", path, str(e))) from None
+        if len(raw) > _MAX_TOKEN_BYTES:
+            raise BridgeConfigError(f"the media server token file {path} is too large for a token")
+        token = raw.decode("utf-8").strip()
+        if token:
+            return token
+        # Another process may have made it a moment ago and be writing it now.
+        if time.monotonic() > until:
+            raise BridgeConfigError(f"the media server token file {path} is empty")
+        time.sleep(0.02)
+
+
+_MAX_TOKEN_BYTES = 64 * 1024
+_TOKEN_SECONDS = 1.0
 
 
 def load_or_create_token(path: str) -> str:
@@ -306,8 +319,13 @@ def load_or_create_token(path: str) -> str:
     nofollow = getattr(os, "O_NOFOLLOW", 0)
     try:
         parent = os.path.dirname(path)
-        if parent:
-            os.makedirs(parent, mode=0o700, exist_ok=True)
+        if parent and not os.path.isdir(parent):
+            try:
+                os.makedirs(parent, mode=0o700, exist_ok=True)
+            except FileExistsError:  # a file, or a link that leads nowhere
+                raise BridgeConfigError(
+                    f"the media server token file {path} cannot be made: {parent} is not a folder"
+                ) from None
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o600)
     except FileExistsError:
         # Another process made it first: use theirs.

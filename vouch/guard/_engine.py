@@ -939,6 +939,7 @@ class Guard:
                 webvh_record=v._webvh_record(None),
                 fetch_hosts=p.network.fetch_hosts,
             )
+            status_fetch = self._status_fetcher(tier, unusable)
             outcome = v._verify(
                 text if text is not None else credential,
                 explicit_key=None,
@@ -952,7 +953,7 @@ class Guard:
                 require_suites=p.credential.require_suites,
                 expected_resource=None,
                 check_status=p.checks.revocation,
-                status_fetch=self._status_fetcher(tier, unusable),
+                status_fetch=status_fetch,
                 replay_store=None,
                 max_depth=None,
                 chain_outside_roots=False,
@@ -974,8 +975,14 @@ class Guard:
             if listed == "" and self._revoked is not None:
                 entry = self._revoked.problem or entry
             note = f"revoked_list:{entry}" if entry else getattr(outcome, "cause", None)
-            if note is None and refusal.reason in _LIST_NOT_USED and unusable:
-                note = next(filter(None, unusable), _LIST_DOES_NOT_FIT)
+            if note is None and refusal.reason in _LIST_NOT_USED:
+                note = next(filter(None, unusable), None)
+                if note is None and status_fetch is None:
+                    note = _NOTHING_FETCHES
+                elif note is None and source.list_not_asked_for:
+                    note = _LIST_NOT_FETCHED
+                elif note is None and unusable:
+                    note = _LIST_DOES_NOT_FIT
             return _with(refusal, note=note), None, None
         if passport.iss != claimed:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), None, None
@@ -1011,7 +1018,7 @@ class Guard:
             try:
                 document = get(url, usable, options)
             except Exception:
-                unusable.append("the status list could not be fetched")
+                unusable.append(_LIST_NOT_FETCHED)
                 raise
             holds(_check_age, document, clock(), max_age)
             unusable.append("")
@@ -1308,7 +1315,12 @@ def _with(decision: Decision, **extra: Any) -> Decision:
 #: The refusals over a status list that was not used, and what the log says
 #: when one was fetched and nothing was wrong with the list itself.
 _LIST_NOT_USED = (REASON_STATUS_UNAVAILABLE, REASON_GRANT_STATUS_UNAVAILABLE)
-_LIST_DOES_NOT_FIT = "the status list is not one that can be used for this credential"
+_LIST_NOT_FETCHED = "the status list could not be fetched"
+_NOTHING_FETCHES = "nothing fetches status lists here: give the guard a status_fetch function"
+_LIST_DOES_NOT_FIT = (
+    "the status list does not fit this credential: it has expired, its signature is wrong, "
+    "or it is another list"
+)
 
 
 def _verify_refusal(reason: Optional[str]) -> Decision:

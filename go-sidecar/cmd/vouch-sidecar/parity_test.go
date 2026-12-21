@@ -376,7 +376,7 @@ func TestKeyPathFollowsLinksToARegularFile(t *testing.T) {
 	path, _ := keystorePath(store, testDID)
 	os.WriteFile(filepath.Join(store, "real"), identityFile(t, testDID, seedOf(5)), 0o600)
 	os.Symlink(filepath.Join(store, "real"), path)
-	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "is a link, and links are not followed there") {
 		t.Fatalf("a linked keystore file: %v", err)
 	}
 	os.Remove(path)

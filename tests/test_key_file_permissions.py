@@ -7,7 +7,13 @@ import os
 
 import pytest
 
-from vouch.keys import IdentityExposedError, KeyManager, generate_identity, keyfile
+from vouch.keys import (
+    IdentityError,
+    IdentityExposedError,
+    KeyManager,
+    generate_identity,
+    keyfile,
+)
 from vouch.keys.source import KeySourceError, load_private_key, parse_key_spec
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="mode bits are POSIX")
@@ -232,12 +238,18 @@ def test_a_link_among_the_saved_identities_is_named(tmp_path, monkeypatch):
     link = tmp_path / "keys" / file.name
     link.symlink_to(file)
     said = f"the identity file {link} is a link, and links are not followed there. "
-    assert store.file_problem() == said + "Put the file itself in its place"
+    said += "Put the file itself in its place, or name a key file with VOUCH_KEY"
+    assert store.file_problem() == said
     assert store.file_problem(keys.did) == store.file_problem()
     monkeypatch.setattr(server_common, "KeyManager", lambda: store)
     for environ in ({}, {server_common.DID_ENV: keys.did}):
         with pytest.raises(server_common.SetupError, match="is a link, and links are not"):
             server_common.resolve_identity(environ=environ)
+    for use in (store.load_identity, store._get_filename):
+        with pytest.raises(IdentityError) as refused:
+            use(keys.did)
+        assert str(refused.value) == said
+    assert store.get_public_key(keys.did) is None
     # Beside an identity that can be used it changes nothing, and a problem
     # with a real file is named before it.
     other = generate_identity("other.example")
@@ -250,8 +262,58 @@ def test_a_link_among_the_saved_identities_is_named(tmp_path, monkeypatch):
     file.rename(link)  # what the message says to do
     assert store.file_problem() is None and store.load_identity(keys.did).did == keys.did
     link.unlink()
-    link.symlink_to(file)
-    assert store.file_problem() is None  # it leads nowhere
+    link.symlink_to(file)  # it leads nowhere: a disk that is not there, say
+    assert store.file_problem() == store.file_problem(keys.did) == said
+
+
+def test_a_link_that_hides_no_identity_stops_nothing(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from vouch import cli
+
+    folder, real = tmp_path / "keys", KeyManager.__init__
+    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=None: real(self, str(folder)))
+    monkeypatch.delenv("VOUCH_DID", raising=False)
+    store = KeyManager()
+    (tmp_path / "notes.txt").write_text("host-1")
+    (tmp_path / "settings.json").write_text('{"theme": "dark"}')
+    (folder / "notes.json").symlink_to(tmp_path / "notes.txt")
+    (folder / "settings.json").symlink_to(tmp_path / "settings.json")
+    (folder / "folder.json").symlink_to(tmp_path)
+    assert store.file_problem() is None
+    assert cli.cmd_init(SimpleNamespace(domain=None, env=False, yes=True, did=None)) in (0, None)
+    assert len(store.list_identities()) == 1, capsys.readouterr()
+    keys = generate_identity("agent.example")
+    store.save_identity(keys)
+    saved = folder / "did-web-agent.example.json"
+    (folder / "current.json").symlink_to(saved.name)  # the file it leads to counts itself
+    assert store.file_problem() is None
+    # Under the name of the identity that is looked for, any link is named.
+    os.rename(saved, folder / "moved.json")
+    saved.symlink_to("moved.json")
+    assert "is a link" in store.file_problem(keys.did)
+
+
+def test_a_key_is_opened_only_where_the_system_opens_it(key_path, tmp_path, monkeypatch):
+    aside = tmp_path / "aside.json"
+    aside.symlink_to(key_path)
+    for path in (f"{key_path}/.", f"{aside}/.", f"{key_path}/../{os.path.basename(key_path)}"):
+        with pytest.raises((KeySourceError, OSError)):
+            load_private_key(parse_key_spec(path))
+    # A link of one's own to somebody else's, with a slash behind it.
+    first = tmp_path / "first.json"
+    first.symlink_to(f"{aside}/")
+    real_lstat = os.lstat
+
+    def lstat(path, *args, **kwargs):
+        st = real_lstat(path, *args, **kwargs)
+        if os.fspath(path) != str(aside):
+            return st
+        return os.stat_result(st[:4] + (os.geteuid() + 1,) + st[5:10])
+
+    monkeypatch.setattr(os, "lstat", lstat)
+    with pytest.raises(keyfile.KeyFileError, match="link that belongs to another user"):
+        keyfile.check_link_owner(str(first))
 
 
 def test_the_media_token_follows_the_rules_of_a_key_file(tmp_path, monkeypatch):
@@ -280,6 +342,35 @@ def test_the_media_token_follows_the_rules_of_a_key_file(tmp_path, monkeypatch):
     os.mkfifo(path)  # refused at once, not waited for
     with pytest.raises(BridgeConfigError, match="is not a regular file"):
         load_or_create_token(path)
+    os.unlink(path)
+    with open(path, "w") as f:
+        f.write("t" * (64 * 1024 + 1))
+    os.chmod(path, 0o600)
+    with pytest.raises(BridgeConfigError, match="too large for a token"):
+        load_or_create_token(path)
+    # The folder is a link to one that is not there.
+    (tmp_path / "gone").symlink_to(tmp_path / "nowhere")
+    with pytest.raises(BridgeConfigError, match="gone is not a folder"):
+        load_or_create_token(str(tmp_path / "gone" / "token"))
+
+
+def test_two_media_servers_that_start_at_once_have_one_token(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from vouch.servers.media import config
+
+    path = tmp_path / "token"
+    path.touch(mode=0o600)  # the other one has made it, and not written it yet
+    threading.Timer(0.1, path.write_text, ["theirs\n"]).start()
+    assert config.load_or_create_token(str(path)) == "theirs"
+    # One that stays empty is said in the end.
+    path.write_text("")
+    monkeypatch.setattr(config, "_TOKEN_SECONDS", 0.05)
+    started = time.monotonic()
+    with pytest.raises(config.BridgeConfigError, match="is empty"):
+        config.load_or_create_token(str(path))
+    assert time.monotonic() - started < 1
 
 
 def test_the_saved_sidecar_token_is_read_only_when_private(tmp_path, monkeypatch):
@@ -295,3 +386,14 @@ def test_the_saved_sidecar_token_is_read_only_when_private(tmp_path, monkeypatch
     token.chmod(0o644)
     with pytest.raises(keyfile.KeyFileError, match="read by other users"):
         SidecarClient()
+    if os.geteuid() == 0:
+        return  # root opens everything
+    token.chmod(0)
+    with pytest.raises(keyfile.KeyFileError, match="cannot be opened: give it to your user"):
+        SidecarClient()
+    # In a home folder that is somebody else's there is none of ours.
+    token.parent.chmod(0)
+    try:
+        assert SidecarClient().token is None
+    finally:
+        token.parent.chmod(0o700)

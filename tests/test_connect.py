@@ -1296,9 +1296,15 @@ class Numbered(Broken):
         self.answer(status, body, "text/event-stream", len(body) + 9999)
         self.close_connection = True
 
+    def send_header(self, name, value):
+        super().send_header(name, value)
+        if (name, value) == ("content-type", "text/event-stream") and self.server.balancer:
+            super().send_header("set-cookie", f"lb={self.server.balancer}")
+
     def do_GET(self):
         last = self.headers.get("last-event-id")
         self.server.heard.append(("GET", last))
+        self.server.cookies.append(self.headers.get("cookie"))
         if last is None:
             self.answer(405)
             self.close_connection = True
@@ -1344,6 +1350,7 @@ def numbered(broken):
     broken.RequestHandlerClass = Numbered
     broken.how, broken.session, broken.started = [], "s1", []
     broken.unknown, broken.closed, broken.odd = (404,), False, None
+    broken.balancer, broken.cookies = None, []
     return broken
 
 
@@ -1375,6 +1382,13 @@ def test_an_answer_that_breaks_off_is_had_from_where_it_broke_off(numbered):
     out = calls_with(numbered, note, *cuts, answer_of(3))
     assert out == "the report"
     assert [last for what, last in numbered.heard if what == "GET" and last] == list("1111222")
+
+
+def test_the_rest_of_an_answer_goes_to_the_server_its_cookie_names(numbered):
+    """A load balancer says it with the answer that broke off."""
+    numbered.balancer = "server-2"
+    assert calls_with(numbered, b"id: 1\nretry: 5\ndata:\n\n", answer_of(2)) == "the report"
+    assert numbered.cookies[-1] == "lb=server-2"
 
 
 def test_an_answer_that_cannot_be_had_any_more_ends_in_an_error(numbered):

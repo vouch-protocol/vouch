@@ -5,7 +5,6 @@ Handles secure storage, encryption, and retrieval of agent identities.
 Uses Scrypt for key derivation and ChaCha20Poly1305 for authenticated encryption.
 """
 
-import errno
 import os
 import re
 import json
@@ -14,6 +13,7 @@ import hmac
 import hashlib
 import contextlib
 import base64
+import errno
 import glob
 import logging
 import secrets
@@ -527,14 +527,17 @@ def _read_whole(fd: int, limit: int) -> bytes:
     return b"".join(chunks)
 
 
-def _file_problem(path: str) -> Optional[str]:
+def _file_problem(path: str, named: bool = False) -> Optional[str]:
     """Why an identity file does not count: it cannot be opened, or its text
-    was cut short, say. None for one that is fine, or that is none."""
+    was cut short, say. None for one that is fine, or that is none. Any link
+    counts under the name of the identity that is looked for (``named``)."""
     try:
+        if os.path.islink(path):
+            if not named and _link_is_harmless(path):
+                return None
+            return f"the identity file {path} {_IS_A_LINK}"
         if not os.path.isfile(path):
             return None
-        if os.path.islink(path):
-            return f"the identity file {path} {_IS_A_LINK}"
         with open(path, "rb") as f:
             json.loads(f.read().decode("utf-8"))
     except OSError as e:
@@ -544,8 +547,29 @@ def _file_problem(path: str) -> Optional[str]:
     return None
 
 
+def _link_is_harmless(path: str) -> bool:
+    """Whether a link among the saved identities hides none: it leads to
+    another file here, which counts itself, or to something that is no
+    identity. One that leads nowhere, or to what cannot be opened, may."""
+    target = os.path.realpath(path)
+    folder, name = os.path.split(target)
+    if folder == os.path.realpath(os.path.dirname(path)) and os.path.isfile(target):
+        if name.endswith(".json") and not name.startswith("."):
+            return True
+    try:
+        data = _read_json_file(path, follow_links=True)
+    except IdentityError:
+        return True
+    except OSError:
+        return False
+    return not isinstance(data.get("id") or data.get("did"), str)
+
+
 #: What is said of a link among the saved identities.
-_IS_A_LINK = "is a link, and links are not followed there. Put the file itself in its place"
+_IS_A_LINK = (
+    "is a link, and links are not followed there. Put the file itself in its place, "
+    "or name a key file with VOUCH_KEY"
+)
 
 
 def _how_bad(problem: str) -> int:
@@ -553,12 +577,14 @@ def _how_bad(problem: str) -> int:
     return 2 if problem.endswith(_IS_A_LINK) else int("cannot be opened" in problem)
 
 
-def keystore_problem(did: Optional[str] = None) -> Optional[str]:
+def keystore_problem(did: Optional[str] = None, links: bool = True) -> Optional[str]:
     """Why the saved identities, or the one for ``did``, cannot be told: the
     folder cannot be used, or a file in it cannot be read. None when nothing
-    is wrong, also when no identity was ever saved."""
+    is wrong, also when no identity was ever saved. Without ``links``, a link
+    in place of a file is no reason."""
     try:
-        return KeyManager().file_problem(did)
+        found = KeyManager().file_problem(did)
+        return None if found is not None and not links and _how_bad(found) == 2 else found
     except OSError as e:
         above = os.path.dirname(KEYS_DIR)
         shut = os.path.isdir(above) and not os.access(above, os.X_OK)
@@ -603,6 +629,12 @@ def _read_json_file(
         except KeyFileError as e:
             raise IdentityExposedError(str(e)) from None
     if follow_links:
+        try:  # what the system cannot open is not opened here, such as "file/."
+            os.stat(path.rstrip("/") or path)
+        except OSError as e:
+            if e.errno == errno.ELOOP:
+                raise _damaged("it is not a regular file") from None
+            raise
         target = os.path.realpath(path)
         expected = os.lstat(target)  # FileNotFoundError when the link leads nowhere
         if not stat.S_ISREG(expected.st_mode):
@@ -958,6 +990,8 @@ class KeyManager:
         scheme (':' becomes '-'), so existing files keep their names.
         """
         path = self._path_named_for(did)
+        if os.path.islink(path):
+            raise IdentityError(f"the identity file {path} {_IS_A_LINK}")
         # Defense in depth: the resolved path must stay inside key_dir.
         if os.path.dirname(os.path.realpath(path)) != os.path.realpath(self.key_dir):
             raise ValueError(f"unsafe key path for DID {did!r}")
@@ -1361,8 +1395,8 @@ class KeyManager:
             paths = [self._path_named_for(did)] if did else self._files()
         except ValueError:
             return None
-        found = [problem for problem in map(_file_problem, paths) if problem is not None]
-        return min(found, key=_how_bad, default=None)
+        found = [_file_problem(path, named=bool(did)) for path in paths]
+        return min(filter(None, found), key=_how_bad, default=None)
 
     def damaged(self) -> Optional[str]:
         """The first damaged identity file, in words, or None. While there is

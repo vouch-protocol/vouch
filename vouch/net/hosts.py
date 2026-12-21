@@ -90,9 +90,13 @@ def check_list_url(url: str, hosts: Container[str]) -> None:
       ValueError: it is not, or the URL is not https, or holds a user name.
     """
     check_plain_https(url)
-    parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
-    if parts.port is not None:
-        host = f"{host}:{parts.port}"
+    not_listed = "the status list host is not in network.fetchHosts"
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        if parts.port is not None:
+            host = f"{host}:{parts.port}"
+    except ValueError:  # its message holds the caller's own words
+        raise ValueError(not_listed) from None
     if not host_listed(host, hosts):
-        raise ValueError("the status list host is not in network.fetchHosts")
+        raise ValueError(not_listed)

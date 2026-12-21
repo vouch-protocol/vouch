@@ -156,7 +156,7 @@ func TestTheLogBlamesAListOnlyForARefusalOverAList(t *testing.T) {
 	publish(fresh, fresh, true, time.Now())
 	expect("revoked by the first", []any{entry(fresh), entry(old)}, true, GuardReasonRevoked, "")
 	publish(fresh, old, false, time.Now()) // a list that is about another address
-	expect("another list", entry(fresh), true, unavailable, "the status list is not one that can be used for this credential")
+	expect("another list", entry(fresh), true, unavailable, "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list")
 }
 
 // urlHost writes an IPv6 literal with its port in brackets, the way

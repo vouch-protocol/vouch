@@ -802,6 +802,12 @@ export class EncryptedFileKeyStore implements KeyStore {
     const safe = did.replace(/[^A-Za-z0-9._-]/gu, '-').replace(/^\.+|\.+$/g, '');
     if (!safe) throw new Error(`DID does not yield a safe filename: ${JSON.stringify(did)}`);
     const file = inFolder(this.keyDir, `${safe}.json`);
+    if (isLink(file)) {
+      throw new IdentityError(
+        `the identity file ${file} is a link, and links are not followed there. Put the file itself in its place, ` +
+          'or name a key file with VOUCH_KEY'
+      );
+    }
     if (path.dirname(realpathLoose(file)) !== realpathLoose(this.keyDir)) {
       throw new Error(`unsafe key path for DID ${JSON.stringify(did)}`);
     }
@@ -1289,6 +1295,15 @@ export class EncryptedFileKeyStore implements KeyStore {
       }
     }
     fs.rmSync(file);
+  }
+}
+
+/** True when `file` is itself a link, wherever it leads. */
+function isLink(file: string): boolean {
+  try {
+    return fs.lstatSync(file).isSymbolicLink();
+  } catch {
+    return false;
   }
 }
 
