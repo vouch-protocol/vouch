@@ -308,3 +308,17 @@ func TestRuleMatching(t *testing.T) {
 		t.Error("no rules: unknown did")
 	}
 }
+
+func TestAnOriginCountsAsABrowserWritesIt(t *testing.T) {
+	p, err := Parse([]byte(`{"version": 1, "network": {"allowedOrigins": ["https://App.Example.com",
+		"https://app.example.com:443", "http://a.example:80", "http://a.example:443", "https://b.example:08443",
+		"chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}}`), "vouch-policy.json", noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"https://app.example.com", "http://a.example", "http://a.example:443", "https://b.example:08443",
+		"chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+	if !reflect.DeepEqual(p.Network.AllowedOrigins, want) {
+		t.Fatal(p.Network.AllowedOrigins)
+	}
+}

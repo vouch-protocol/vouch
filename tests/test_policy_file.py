@@ -941,3 +941,16 @@ def test_error_vectors(case):
     except PolicyError as e:
         got = str(e).splitlines()
     assert sorted(got) == sorted(case["errors"])
+
+
+def test_an_origin_counts_as_a_browser_writes_it():
+    listed = ["https://App.Example.com", "https://app.example.com:443", "http://a.example:80"]
+    listed += ["http://a.example:443", "https://b.example:08443", "chrome-extension://" + "a" * 32]
+    policy = Policy.from_dict({"version": 1, "network": {"allowedOrigins": listed}})
+    assert policy.network.allowed_origins == (
+        "https://app.example.com",
+        "http://a.example",
+        "http://a.example:443",
+        "https://b.example:08443",
+        "chrome-extension://" + "a" * 32,
+    )

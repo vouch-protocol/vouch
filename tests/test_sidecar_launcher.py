@@ -964,6 +964,19 @@ def test_an_address_that_does_not_answer_is_given_up_soon(monkeypatch):
     assert waited == [launcher._CONNECT_SECONDS]
 
 
+def test_only_the_first_answer_is_waited_for_so_shortly(monkeypatch):
+    """A proxy may need longer to find the way, and so may the download."""
+    import socket
+
+    ours, theirs = socket.socketpair()
+    monkeypatch.setattr(socket, "create_connection", lambda *_a, **_k: ours)
+    with ours, theirs:
+        launcher._reach(("example.org", 443), 60)
+        assert ours.gettimeout() == 60
+    made = launcher._Connection("example.org", timeout=60)
+    assert made._create_connection is launcher._reach
+
+
 def test_a_download_host_needs_a_certificate_this_machine_trusts(tmp_path):
     import http.server
     import ssl

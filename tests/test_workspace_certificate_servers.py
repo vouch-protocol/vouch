@@ -534,8 +534,8 @@ def test_a_resumed_connection_keeps_its_workspace(site, build):
 # -- the name callers use ----------------------------------------------------------------
 
 
-def _named(site, **settings):
-    server = FastMCP(
+def _named(site, made=FastMCP, **settings):
+    server = made(
         "files", peer_certificate=site.reader(), json_response=True, stateless_http=True, **settings
     )
 
@@ -679,10 +679,22 @@ def test_a_browser_may_call_from_a_listed_page(site):
     from vouch.policy import resolve_policy
 
     page = "https://app.example"
-    policy = resolve_policy({**site.policy, "network": {"allowedOrigins": [page]}})
+    # However it is written: a browser sends small letters and no usual port.
+    policy = resolve_policy(
+        {**site.policy, "network": {"allowedOrigins": ["https://App.Example:443"]}}
+    )
 
     def guard():
         return Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings))
+
+    class Wrapped(FastMCP):
+        def streamable_http_app(self):
+            inner = super().streamable_http_app()
+
+            async def app(scope, receive, send):
+                await inner(scope, receive, send)
+
+            return app
 
     ask = {
         "Access-Control-Request-Method": "POST",
@@ -695,6 +707,7 @@ def test_a_browser_may_call_from_a_listed_page(site):
         _named(site, guard=guard(), host="0.0.0.0"),
         _named(site, guard=guard(), hostname=HOST),
         _built(site, guard=guard()).streamable_http_app(),
+        _named(site, made=Wrapped, guard=guard()),
     ):
         with TestClient(app, base_url="http://localhost:8000") as browser:
             asked = browser.options("/mcp", headers={"Origin": page, **ask})
@@ -725,6 +738,24 @@ def test_a_policy_that_lists_web_pages_alone(site):
     assert "https://app.example" in made["127.0.0.1"].allowed_origins
     assert made["127.0.0.1"].allowed_hosts == ["127.0.0.1:*", "localhost:*", "[::1]:*"]
     assert made["0.0.0.0"] is None
+
+
+def test_a_server_that_answers_to_every_name_has_nothing_to_be_told(site, caplog):
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    from vouch.policy import resolve_policy
+
+    policy = resolve_policy({**site.policy, "network": {"allowedHosts": [HOST]}})
+    off = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    server = SdkFastMCP("files", transport_security=off)
+    server.streamable_http_app()
+    guard_server(
+        server,
+        guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)),
+        peer_certificate=site.reader(),
+    )
+    assert "allowedHosts" not in caplog.text
+    assert server.settings.transport_security == off
 
 
 def test_the_low_level_server_says_that_its_names_do_not_count(site, caplog):

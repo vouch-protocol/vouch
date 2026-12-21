@@ -581,6 +581,64 @@ def test_vouch_bind_refuses_what_a_server_would_not_take(at_home):
     assert (folder / "policy.json").read_text() == '{"version": 1}'
 
 
+def test_a_file_that_is_written_again_keeps_its_readers(at_home):
+    """A server in the file's group, or on its access list, reads the new one."""
+    import os
+    import stat
+
+    if os.name != "posix":
+        pytest.skip("groups of POSIX")
+    folder, run, _did = at_home
+    _workspace_file(folder)
+    out = folder / "bindings.json"
+    assert run("bind", "workspace.pem")[0] == 0
+    others = [g for g in os.getgroups() if g != out.stat().st_gid]
+    if others:
+        os.chown(out, -1, others[0])
+    out.chmod(0o640)
+    marked = hasattr(os, "setxattr")
+    if marked:
+        try:
+            os.setxattr(out, "user.vouch", b"kept")
+        except OSError:  # a file system without them
+            marked = False
+    before = out.stat()
+    assert run("bind", "workspace.pem")[0] == 0
+    after = out.stat()
+    assert after.st_ino != before.st_ino  # in one step
+    assert (after.st_gid, stat.S_IMODE(after.st_mode)) == (before.st_gid, 0o640)
+    assert not marked or os.getxattr(out, "user.vouch") == b"kept"
+
+    # A second name of the file goes on naming the same one.
+    os.link(out, folder / "also.json")
+    out.write_text("[]")
+    assert run("bind", "workspace.pem")[0] == 0
+    assert (folder / "also.json").read_text() == out.read_text() != "[]"
+
+
+@pytest.mark.parametrize("refused", ["replace", "fchown"])
+def test_a_file_that_cannot_be_replaced_is_written_where_it_is(at_home, monkeypatch, refused):
+    """One that is mounted by itself in a container, and one in a group this
+    user cannot give it."""
+    import errno
+    import os
+
+    folder, run, _did = at_home
+    _workspace_file(folder)
+    out = folder / "bindings.json"
+    assert run("bind", "workspace.pem")[0] == 0
+    before = out.stat().st_ino
+    out.write_text("[]")
+
+    def refuse(*_args):
+        raise OSError(errno.EBUSY if refused == "replace" else errno.EPERM, "no")
+
+    monkeypatch.setattr(os, refused, refuse)
+    assert run("bind", "workspace.pem")[0] == 0
+    assert out.stat().st_ino == before and json.loads(out.read_text())
+    assert [p.name for p in folder.glob("bindings.json.*")] == []
+
+
 def test_vouch_bind_writes_to_a_pipe(at_home):
     """``--out /dev/stdout | next command`` and ``--out >(command)``."""
     import os

@@ -578,6 +578,18 @@ _ORIGIN_RE = re.compile(
 _MULTIKEY_RE = re.compile(r"^z[1-9A-HJ-NP-Za-km-z]+$")
 _SLHDSA128_MULTIKEY_RE = re.compile(r"^u[A-Za-z0-9_-]{46}$")
 _REPLAY_RE = re.compile(r"^(memory|(redis|rediss|unix)://.+)$", re.DOTALL)
+
+
+def _as_a_browser_sends(origin: str) -> str:
+    """``origin`` in small letters, without the port that goes without saying."""
+    origin = origin.lower()
+    scheme, _, rest = origin.partition("://")
+    host, colon, port = rest.partition(":")
+    if colon and int(port) == {"http": 80, "https": 443}.get(scheme):
+        return f"{scheme}://{host}"
+    return origin
+
+
 _URL_RE = re.compile(r"^https?://")
 _NAME_MAX = 256
 _LIST_MAX = 10000
@@ -828,8 +840,8 @@ class _Reader:
             if not isinstance(item, str) or not _ORIGIN_RE.fullmatch(item):
                 self.err(f"{pointer}/{key}/{i}", 'is not an origin like "https://app.example.com"')
                 continue
-            out.append(item)
-        return tuple(out)
+            out.append(_as_a_browser_sends(item))
+        return tuple(dict.fromkeys(out))
 
     def multikey(self, value: Any, pointer: str, kind: str) -> Optional[str]:
         from vouch.crypto.ed25519_check import WeakKeyError

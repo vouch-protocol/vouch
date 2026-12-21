@@ -380,13 +380,15 @@ def _let_pages_call(server: Any, origins: Sequence[str]) -> None:
             from starlette.middleware.cors import CORSMiddleware
 
             app = make(*args, **kwargs)
-            app.add_middleware(
-                CORSMiddleware,
-                allow_origins=list(origins),
-                allow_methods=["GET", "POST", "DELETE"],
-                allow_headers=["*"],
-                expose_headers=["Mcp-Session-Id"],
-            )
+            answers: Dict[str, Any] = {
+                "allow_origins": list(origins),
+                "allow_methods": ["GET", "POST", "DELETE"],
+                "allow_headers": ["*"],
+                "expose_headers": ["Mcp-Session-Id"],
+            }
+            if not hasattr(app, "add_middleware"):  # one that is wrapped already
+                return CORSMiddleware(app, **answers)
+            app.add_middleware(CORSMiddleware, **answers)
             return app
 
         return made
@@ -417,6 +419,12 @@ def _name_server(server: Any, hostname: Optional[str], network: Any) -> None:
         logger.warning("Vouch Protocol: the policy's network.%s %s", what, why)
 
     settings = getattr(server, "settings", None)
+    had = getattr(settings, "transport_security", None)
+    looks = getattr(had, "enable_dns_rebinding_protection", False)
+    # Its owner turned the check of names off, or it takes calls from everywhere.
+    any_name = hostname is None and (had is not None or not given) and not looks
+    if any_name and not pages:
+        return
     if getattr(server, "_session_manager", None) is not None:
         return do_not_count(
             "comes too late: the server's web app is made already. Call guard_server() before "
@@ -433,10 +441,8 @@ def _name_server(server: Any, hostname: Optional[str], network: Any) -> None:
             "does not reach this kind of server. Give the names where you make its web app "
             "(transport_security=)"
         )
-    had = settings.transport_security
-    looks = getattr(had, "enable_dns_rebinding_protection", False)
-    if hostname is None and (had is not None or not given) and not looks:
-        return  # its owner turned the check off, or it takes calls from everywhere
+    if any_name:
+        return
     origins = [f"{scheme}://{host}" for host in hosts for scheme in ("https", "http")]
     settings.transport_security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True,

@@ -3076,7 +3076,8 @@ def _write_own_file(number: int, text: str, anew: bool) -> None:
     """Write to this program's open file ``number``, after what the shell and
     other commands have put there. ``anew``: in place of what is there, when it
     is a file."""
-    sys.stdout.flush()
+    if sys.stdout is not None:
+        sys.stdout.flush()
     with os.fdopen(os.dup(number), "w") as f:
         if anew and stat.S_ISREG(os.fstat(number).st_mode):
             os.ftruncate(number, 0)
@@ -3084,10 +3085,31 @@ def _write_own_file(number: int, text: str, anew: bool) -> None:
         f.write(text)
 
 
+def _same_readers(f, path: str, old: os.stat_result) -> None:
+    """Give the new file ``f`` the owner, the group, the mode and the access
+    list of the file at ``path``, so whoever could read that one still can.
+
+    Raises:
+      PermissionError: this user cannot give it one of them.
+    """
+    if os.name != "posix":
+        return
+    try:
+        os.fchown(f.fileno(), old.st_uid, old.st_gid)
+        os.fchmod(f.fileno(), stat.S_IMODE(old.st_mode))
+        if hasattr(os, "listxattr"):
+            for name in os.listxattr(path):
+                os.setxattr(f.fileno(), name, os.getxattr(path, name))
+    except OSError as e:
+        if e.errno != errno.ENOTSUP:
+            raise PermissionError(errno.EPERM, "its readers cannot be kept", path) from None
+
+
 def _write_json_file(obj, path, anew: bool = False) -> bool:
-    """Write ``obj`` as pretty JSON to ``path``, in one step: a program that
-    reads the file at that moment (an agent its grant) sees the old one or the
-    new one, never a half. To this program's own output it is added, unless
+    """Write ``obj`` as pretty JSON to ``path``, in one step where that can be
+    done: a program that reads the file at that moment (an agent its grant)
+    sees the old one or the new one, never a half. Whoever could read the old
+    one can read the new one. To this program's own output it is added, unless
     ``anew``. Returns True on success."""
     text = json.dumps(obj, indent=2)
     try:
@@ -3101,19 +3123,26 @@ def _write_json_file(obj, path, anew: bool = False) -> bool:
         if old is None and not os.path.isdir(folder):
             raise FileNotFoundError(errno.ENOENT, "there is no such folder", folder)
         aside = None
-        # A device, and a file somebody else owns, are written where they are.
-        mine = old is None or os.name != "posix" or old.st_uid == os.geteuid()
+        # A device, a file somebody else owns and one with a second name are
+        # written where they are.
+        mine = (
+            old is None or os.name != "posix" or (old.st_uid == os.geteuid() and old.st_nlink == 1)
+        )
         if mine and not _is_a_stream(path):
             aside = f"{real}.{os.getpid()}.tmp"
         try:
             if aside is None:
                 raise PermissionError
             with open(aside, "x") as f:
+                if old is not None:
+                    _same_readers(f, real, old)
                 f.write(text)
-            if old is not None:
-                os.chmod(aside, stat.S_IMODE(old.st_mode))
             os.replace(aside, real)
-        except PermissionError:  # a folder that takes no new files
+        except OSError as e:
+            # A folder that takes no new files, a file whose readers cannot be
+            # kept, and one that is mounted by itself in a container.
+            if not isinstance(e, PermissionError) and e.errno != errno.EBUSY:
+                raise
             with open(path, "w") as f:
                 f.write(text)
         finally:

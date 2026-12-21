@@ -57,6 +57,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -64,7 +65,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Callable, Dict, List, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 BINARY_ENV = "VOUCH_SIDECAR_BIN"
 BINARY_NAME = "vouch-sidecar"
@@ -382,16 +383,19 @@ class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-class _Connection(http.client.HTTPSConnection):
-    """Waits less long for an answer from an address than for the download."""
+def _reach(address, timeout, source_address=None):  # type: ignore[no-untyped-def]
+    found = socket.create_connection(address, _CONNECT_SECONDS, source_address)
+    found.settimeout(timeout)
+    return found
 
-    def connect(self) -> None:
-        patience, self.timeout = self.timeout, _CONNECT_SECONDS
-        try:
-            super().connect()
-        finally:
-            self.timeout = patience
-        self.sock.settimeout(patience)
+
+class _Connection(http.client.HTTPSConnection):
+    """Waits less long for an address to answer than for the download, or for
+    a proxy that has to find the way first."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _reach
 
 
 class _HTTPS(urllib.request.HTTPSHandler):

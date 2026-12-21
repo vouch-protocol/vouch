@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -793,9 +794,23 @@ func (r *reader) origins(s obj, key, p string) []string {
 			r.err(fmt.Sprintf("%s/%s/%d", p, key, i), `is not an origin like "https://app.example.com"`)
 			continue
 		}
-		out = append(out, o)
+		if o = asABrowserSends(o); !slices.Contains(out, o) {
+			out = append(out, o)
+		}
 	}
 	return out
+}
+
+// asABrowserSends is origin in small letters, without the port that goes
+// without saying.
+func asABrowserSends(origin string) string {
+	origin = strings.ToLower(origin)
+	scheme, rest, _ := strings.Cut(origin, "://")
+	host, port, _ := strings.Cut(rest, ":")
+	if n, err := strconv.Atoi(port); err == nil && (scheme == "http" && n == 80 || scheme == "https" && n == 443) {
+		return scheme + "://" + host
+	}
+	return origin
 }
 
 func (r *reader) multikey(v interface{}, pointer, want string) bool {

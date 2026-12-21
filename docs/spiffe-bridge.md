@@ -196,7 +196,7 @@ app = mcp.streamable_http_app()
 - `workspaces-ca.pem` holds the authority that signs your workspaces' certificates. It is read when the server starts.
 - `hostname` is the name your callers use, on any port. The MCP library answers only to `localhost` until it is told a name, and says 421 to the rest. `localhost` goes on working, for a health check on the same machine.
 
-`guard_server(server, guard=..., peer_certificate=..., hostname=...)` does the same for a server you already have. The policy file can list names too, in `network.allowedHosts`. If web pages call the server, list where they are served in `network.allowedOrigins`, such as `https://app.example.com`. The server then tells the browser that those pages may call it.
+`guard_server(server, guard=..., peer_certificate=..., hostname=...)` does the same for a server you already have. The policy file can list names too, in `network.allowedHosts`.
 
 **4. Start it.** Uvicorn checks the client's certificate, but it does not pass it on to your app. One class does that:
 

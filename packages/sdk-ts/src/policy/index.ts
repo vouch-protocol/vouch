@@ -208,6 +208,14 @@ const UNIT: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
 const DID_RE = /^did:[a-z0-9]+:\S+$/;
 const HOST_RE = /^[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 const ORIGIN_RE = /^(https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?|chrome-extension:\/\/[a-p]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+/** `origin` in small letters, without the port that goes without saying. */
+function asABrowserSends(origin: string): string {
+  const small = origin.toLowerCase();
+  const [, scheme, host, port] = /^(https?):\/\/([^:]+):(\d+)$/.exec(small) ?? [];
+  return Number(port) === (scheme === 'http' ? 80 : 443) ? `${scheme}://${host}` : small;
+}
+
 const MULTIKEY_RE = /^z[1-9A-HJ-NP-Za-km-z]+$/;
 const SLHDSA128_MULTIKEY_RE = /^u[A-Za-z0-9_-]{46}$/;
 const REPLAY_RE = /^(memory|(redis|rediss|unix):\/\/[\s\S]+)$/;
@@ -510,9 +518,9 @@ class Reader {
         this.err(`${p}/${key}/${i}`, 'is not an origin like "https://app.example.com"');
         return;
       }
-      out.push(item);
+      out.push(asABrowserSends(item));
     });
-    return out;
+    return [...new Set(out)];
   }
 
   multikey(
