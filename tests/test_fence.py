@@ -250,7 +250,7 @@ def test_any_grant_touching_the_key_store_is_refused(layout, relative):
     policy = fence.FencePolicy(
         workspace=str(layout.workspace), read_only=(str(layout.home / relative),)
     )
-    with pytest.raises(fence.FenceError, match="inside the fence"):
+    with pytest.raises(fence.FenceError, match="(in|out)side the fence"):
         fence.plan_fence([sys.executable], policy)
 
 
@@ -300,7 +300,31 @@ def test_keys_kept_in_the_workspace_are_protected_too(layout, monkeypatch, name)
     fence.plan_fence([sys.executable], policy)
     monkeypatch.chdir(layout.workspace)
     monkeypatch.setenv(name, "id" if name == "VOUCH_DIR" else "id/keys/agent.json")
-    with pytest.raises(fence.FenceError, match="inside the fence, where the agent can read it"):
+    refused = pytest.raises(fence.FenceError, match="inside the fence, where the agent can read it")
+    with refused:
+        fence.plan_fence([sys.executable], policy)
+    # The same when a launcher gives this agent settings of its own.
+    settings = {name: os.environ[name]}
+    monkeypatch.delenv(name)
+    fence.plan_fence([sys.executable], policy)
+    with refused:
+        fence.plan_fence([sys.executable], policy, env=settings)
+    with refused:
+        fence.run_fenced([sys.executable, "-c", ""], policy, env=settings, allow_unfenced=True)
+
+
+def test_a_key_folder_that_is_a_link_into_the_workspace(layout):
+    (layout.home / ".vouch" / "keys").rename(layout.workspace / "mine")
+    (layout.home / ".vouch" / "keys").symlink_to(layout.workspace / "mine")
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    with pytest.raises(fence.FenceError, match="mine inside the fence"):
+        fence.plan_fence([sys.executable], policy)
+
+
+def test_a_workspace_in_the_folder_of_the_keys_is_told_what_is_wrong(layout, monkeypatch):
+    monkeypatch.setenv("VOUCH_DIR", str(layout.root))
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    with pytest.raises(fence.FenceError, match="choose a folder that is not in there"):
         fence.plan_fence([sys.executable], policy)
 
 

@@ -35,7 +35,7 @@ workspace. Inside the agent:
 
 ```python
 open("notes.txt").read()                    # fine, it is in the workspace
-open("/etc/passwd").read()                  # PermissionError
+open("/home/you/.bashrc").read()            # PermissionError
 open("/home/you/.vouch/keys/agent.key")     # PermissionError
 ```
 

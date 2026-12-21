@@ -713,8 +713,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "folder. Give only the folder it needs."
         ),
         "--protect PATH": (
-            "Use it to keep one spot outside the fence even when the workspace would include it, "
-            "for example ~/.ssh or a .env file inside the project."
+            "Use it to name a file or folder the agent must never reach, for example ~/.ssh or a "
+            ".env file. The command does not start when the fence would contain it."
         ),
         "--drop-env NAME": (
             "Use it to hide a secret the agent should not see, such as AWS_SECRET_ACCESS_KEY. The"

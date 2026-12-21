@@ -981,18 +981,19 @@ def _overlaps(first: str, second: str) -> bool:
     return _is_within(first, second) or _is_within(second, first)
 
 
-def _protected_paths(policy: FencePolicy) -> Tuple[str, ...]:
-    """Return the real paths that must stay outside the fence."""
-    home = os.path.expanduser("~")
-    candidates = [
-        # Keep in step with vouch.keys.VOUCH_DIR and vouch.cli.PRIVATE_KEY_PATH.
-        os.path.join(home, ".vouch"),
-        vouch_dir(),
-        os.path.join(home, ".ssh", "vouch_signing"),
-    ]
-    key = (os.environ.get("VOUCH_KEY") or "").strip()
-    if os.path.isfile(os.path.expanduser(key)):
-        candidates.append(key)
+def _protected_paths(
+    policy: FencePolicy, environ: Optional[Mapping[str, str]] = None
+) -> Tuple[str, ...]:
+    """Return the real paths that must stay outside the fence, also those that
+    ``environ`` (the launch's own settings) names."""
+    # Keep in step with vouch.keys.VOUCH_DIR and vouch.cli.PRIVATE_KEY_PATH.
+    candidates = [os.path.join("~", ".ssh", "vouch_signing")]
+    settings = (os.environ, os.environ if environ is None else environ)
+    for folder in (os.path.join("~", ".vouch"), *(vouch_dir(env) for env in settings)):
+        # Each may be a link to somewhere else.
+        candidates += [folder, os.path.join(folder, "keys"), os.path.join(folder, "keyfiles")]
+    keys = [(env.get("VOUCH_KEY") or "").strip() for env in settings]
+    candidates += [key for key in keys if os.path.isfile(os.path.expanduser(key))]
     candidates.extend(policy.protect)
     resolved: List[str] = []
     for candidate in candidates:
@@ -1047,7 +1048,9 @@ def _close_prepared(prepared: Sequence[_Prepared]) -> None:
             item.fd = None
 
 
-def _prepare(policy: FencePolicy, abi: int, temp_dir: Optional[str]) -> List[_Prepared]:
+def _prepare(
+    policy: FencePolicy, abi: int, temp_dir: Optional[str], environ: Mapping[str, str]
+) -> List[_Prepared]:
     """Resolve the policy into grants, refusing any that expose a protected path."""
     requests: List[Tuple[str, str, bool]] = [(policy.workspace, KIND_WORKSPACE, True)]
     if temp_dir is not None:
@@ -1060,7 +1063,7 @@ def _prepare(policy: FencePolicy, abi: int, temp_dir: Optional[str]) -> List[_Pr
         requests.extend((path, KIND_READ_ONLY, False) for path in _SYSTEM_READ_ONLY)
         requests.extend((path, KIND_DEVICE, False) for path in _SYSTEM_DEVICES)
 
-    protected = _protected_paths(policy)
+    protected = _protected_paths(policy, environ)
     prepared: List[_Prepared] = []
     try:
         for path, kind, required in requests:
@@ -1069,6 +1072,11 @@ def _prepare(policy: FencePolicy, abi: int, temp_dir: Optional[str]) -> List[_Pr
                 continue
             prepared.append(item)
             for secret in protected:
+                if _is_within(item.grant.path, secret) and item.grant.path != secret:
+                    raise FenceError(
+                        "path %r is inside %s, which always stays outside the fence; choose a "
+                        "folder that is not in there" % (path, secret)
+                    )
                 if _overlaps(item.grant.path, secret):
                     raise FenceError(
                         "path %r would put %s inside the fence, where the agent can read it; "
@@ -1437,7 +1445,7 @@ def _make_plan(
         landlock_abi_used=abi_used,
         workspace=prepared[0].grant.path,
         grants=tuple(item.grant for item in prepared),
-        protected=_protected_paths(policy),
+        protected=_protected_paths(policy, environ),
         executable=executable,
         executable_sha256=_sha256_file(executable),
         argument_count=len(argv) - 1,
@@ -2745,7 +2753,7 @@ def plan_fence(
     environ = dict(os.environ if env is None else env)
     abi_kernel = landlock_abi()
     abi_used = min(abi_kernel, MAX_LANDLOCK_ABI)
-    prepared = _prepare(policy, abi_used, None)
+    prepared = _prepare(policy, abi_used, None, environ)
     try:
         plan, _ = _make_plan(
             prepared, policy, argv, environ, abi_kernel, abi_used, os.getcwd(), None
@@ -2888,7 +2896,7 @@ def run_fenced(
     _filter_settings: Dict[str, Any] = {}
     launcher = (os.getpid(), os.getpgrp())
     try:
-        prepared = _prepare(policy, abi_used, temp_dir)
+        prepared = _prepare(policy, abi_used, temp_dir, environ)
         try:
             plan, child_env = _make_plan(
                 prepared, policy, argv, environ, abi_kernel, abi_used, launch_cwd, temp_dir

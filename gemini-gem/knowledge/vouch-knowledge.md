@@ -7651,7 +7651,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--ro PATH`: Use it when the agent must read something outside the workspace, such as a shared dataset. It can read the path but not change it.
 - `--rx PATH`: Use it when the agent needs a program that lives outside the workspace, such as a Python virtual environment or a toolchain. It can read and run it.
 - `--rw PATH`: Use it when the agent must write somewhere outside the workspace, such as an output folder. Give only the folder it needs.
-- `--protect PATH`: Use it to keep one spot outside the fence even when the workspace would include it, for example ~/.ssh or a .env file inside the project.
+- `--protect PATH`: Use it to name a file or folder the agent must never reach, for example ~/.ssh or a .env file. The command does not start when the fence would contain it.
 - `--drop-env NAME`: Use it to hide a secret the agent should not see, such as AWS_SECRET_ACCESS_KEY. The variable is removed from the agent's environment. Repeat for several.
 - `--no-system-paths`: Use it when you want a tighter fence and list every folder the agent may touch yourself. The system runtime folders are left out, so add what it needs with --rx.
 - `--allow-unfenced`: Use it when you must run on a machine whose kernel cannot enforce the fence, such as an old Linux. The command runs without the fence, so only use it for an agent you already trust.

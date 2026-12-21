@@ -848,7 +848,8 @@ export class EncryptedFileKeyStore implements KeyStore {
    * Saving an identity that is already saved (the same DID and the same
    * keys) changes nothing and resolves to where it is. A different identity
    * is never written over a saved file: the save fails with
-   * IdentityExistsError instead.
+   * IdentityExistsError instead. It also fails while the DID's identity is
+   * still where an earlier release put it.
    */
   async save(identity: StoredIdentity): Promise<string> {
     if (!identity.did) throw new Error('Cannot store an identity without a DID');
@@ -862,6 +863,8 @@ export class EncryptedFileKeyStore implements KeyStore {
     }
     for (const row of rows) checkStoredKey(row);
 
+    const elsewhere = pathExists(this.locate(identity.did)) ? null : this.missing(identity.did);
+    if (elsewhere instanceof IdentityError) throw elsewhere;
     fs.mkdirSync(this.keyDir, { recursive: true, mode: 0o700 });
     const file = this.filename(identity.did);
     const held = this.locate(identity.did);

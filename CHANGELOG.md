@@ -17,7 +17,7 @@ Do this before you upgrade the servers that check calls. It matters only for a D
 
 If a grant or a list is refused over its proofs, the guard's log line says which: `a proof whose key is not known` (it carries a proof for a key the issuer does not publish: publish that key, or sign again without it) or `a post-quantum proof is missing` (the issuer publishes a key it did not sign with: sign again with every key it publishes). The caller is told only that the credential did not verify.
 
-Ten more things to know before you upgrade:
+Eleven more things to know before you upgrade:
 
 - `vouch trust` and `vouch untrust` in a folder with a `vouch-policy.json` now change that file. On 4.3.0 they always changed your own policy in `~/.vouch`.
 - A `"*"` rule is for the callers `trust` accepts. The sidecar or the MCP signer that reads the file signs by such a rule only when its own DID is one of those callers, or when it signs under a grant that starts at a root. Otherwise give the signer a rule for its own DID (`vouch policy init --signer --action ACTION` writes one), or send the grant it signs under (`parentCredential` to the sidecar, `parent` to the MCP signer's `sign` and `delegate`).
@@ -29,6 +29,7 @@ Ten more things to know before you upgrade:
 - In Go, a `signer.PeerCheck` that you wrote yourself has to take one more value: the agent's key.
 - The sidecar issues a grant only when a rule allows everything under its resource, because the grant covers all of that. A rule for `reports` alone no longer lets it hand on `reports`: write `reports/**`.
 - If you set `VOUCH_DIR` for the sidecar or the TypeScript SDK, your identity may still be in `~/.vouch/keys`. Move it to `keys` in the folder you named. The TypeScript SDK stops and prints the command for it; it does not make a new key.
+- `vouch run` does not start when the folder that `VOUCH_DIR` names, or the key file that `VOUCH_KEY` names, is inside the workspace. Move it out first.
 
 ### Added
 

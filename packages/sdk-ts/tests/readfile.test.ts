@@ -52,6 +52,8 @@ it('does not make a new key while the saved one is still in ~/.vouch', async () 
     process.env.VOUCH_DIR = path.join(home, "my agent's");
     const lost = await Agent.create('agent.example.com').catch((e: Error) => e);
     expect(String(lost)).toMatch(/is saved in .*\.vouch\/keys, and VOUCH_DIR now makes/);
+    const inMemory = await Agent.create('agent.example.com', { persist: false });
+    await expect(inMemory.save(undefined, { password: 'x' })).rejects.toThrow(/is saved in/);
     expect(fs.existsSync(path.join(process.env.VOUCH_DIR, 'keys'))).toBe(false);
     // The command it prints is the whole fix.
     execSync(String(lost).split('Move it: ')[1]);

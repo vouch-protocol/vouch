@@ -2723,7 +2723,7 @@
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it to keep one spot outside the fence even when the workspace would include it, for example ~/.ssh or a .env file inside the project."
+          "useWhen": "Use it to name a file or folder the agent must never reach, for example ~/.ssh or a .env file. The command does not start when the fence would contain it."
         },
         {
           "name": "--drop-env NAME",
