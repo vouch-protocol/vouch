@@ -21,6 +21,7 @@ from vouch.replay import MemoryNonceTracker
 
 ISSUER = "did:web:partner.example"
 ROOT = "did:web:yourcompany.com"
+SOURCE = str(Path(__file__).resolve().parents[1])
 posix = pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 
 
@@ -1058,6 +1059,124 @@ def test_signer_with_a_cloud_key_is_the_sidecar(capsys, no_identity, monkeypatch
     assert " VOUCH_KEY=kms:aws:" in out and "vouch sidecar\n" in out and "mcp" not in out
     code, out, err = run(capsys, "policy", "init", "--signer", "--action", "read", "mine.yaml")
     assert code == 1 and "only vouch sidecar signs with" in err and not Path("mine.yaml").exists()
+    assert run(capsys, "policy", "init", "--signer", "--action", "read", "signer-policy")[0] == 0
+
+
+SIGN = ("policy", "init", "--signer", "--action", "read", "--force")
+
+
+def _signs_as(command, extra):
+    """The DID and the public key a signer started by a printed line has."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env.update({**extra, **settings_in(command), "PYTHONPATH": SOURCE})
+    code = (
+        "import json; from vouch.autosign import resolve_signer; s = resolve_signer(); "
+        "print(s and json.dumps([s.did, s.get_public_key_multikey()]))"
+    )
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    return json.loads(done.stdout or "null")
+
+
+@pytest.fixture
+def two(tmp_path, monkeypatch):
+    """A saved identity X, and the key file of another one, Y, in VOUCH_KEY."""
+    from vouch.keys import KeyManager, generate_identity
+    from vouch.keys.keyfile import from_key_pair, save
+
+    for name in ("VOUCH_KEY", "VOUCH_DID", "VOUCH_KEY_PASSPHRASE", "VOUCH_POLICY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("VOUCH_DIR", str(tmp_path / "vouch"))
+    folder, real = str(tmp_path / "vouch" / "keys"), KeyManager.__init__
+    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=folder: real(self, folder))
+    x, y = generate_identity("x.example.com"), generate_identity("y.example.com")
+    KeyManager().save_identity(x)
+    save(str(tmp_path / "y.json"), from_key_pair(y))
+    monkeypatch.setenv("VOUCH_KEY", str(tmp_path / "y.json"))
+    return x, y
+
+
+def test_signer_lines_name_the_one_that_was_asked_for(capsys, two, monkeypatch, tmp_path):
+    """Whatever this shell is set to, also in a client started from it."""
+    x, y = two
+    file = {"VOUCH_KEY": os.environ["VOUCH_KEY"]}
+    for shell in (file, {**file, "VOUCH_DID": y.did}, {"VOUCH_KEY": "", "VOUCH_DID": x.did}):
+        for name, value in shell.items():
+            monkeypatch.setenv(name, value)
+        for asked, want in (((), y if shell["VOUCH_KEY"] else x), (("--did", x.did), x)):
+            code, out, err = run(capsys, *SIGN, *asked)
+            assert code == 0, err
+            command = client_lines(out)["Codex"]
+            assert [_signs_as(command, e)[0] for e in ({}, shell)] == [want.did] * 2
+    monkeypatch.setenv("VOUCH_KEY", str(tmp_path / "y.json"))
+    # VOUCH_DID gives a key file another name; the sidecar takes only its own.
+    monkeypatch.setenv("VOUCH_DID", "did:web:z.example.com")
+    code, out, err = run(capsys, *SIGN)
+    assert code == 0 and "vouch mcp-signer" in out and "vouch sidecar" not in out
+    monkeypatch.setenv("VOUCH_DID", y.did)
+    assert "Or the sidecar: " in run(capsys, *SIGN)[1]
+
+
+def test_signer_of_a_domain_with_a_new_key_in_a_bare_file(capsys, two, monkeypatch, tmp_path):
+    from vouch import Signer
+    from vouch.keys import generate_identity
+
+    x, _ = two
+    new = generate_identity("x.example.com")
+    (tmp_path / "new.jwk").write_text(new.private_key_jwk)
+    (tmp_path / "new.jwk").chmod(0o600)
+    monkeypatch.setenv("VOUCH_KEY", str(tmp_path / "new.jwk"))
+    code, out, err = run(capsys, *SIGN, "--did", x.did)
+    assert code == 0 and "vouch sidecar" not in out, err
+    for command in client_lines(out).values():
+        key = Signer.from_keypair(new).get_public_key_multikey()
+        assert _signs_as(command, {}) == [x.did, key]
+
+
+def test_a_signers_policy_for_another_computer(capsys, two, monkeypatch, tmp_path):
+    """--did with no key for it here: the policy is written, and no line that
+    would sign with some other key."""
+    from vouch.keys import KeyManager
+
+    (tmp_path / "vouch" / "keys" / "torn.json").write_text("{")
+    for key in (os.environ["VOUCH_KEY"], "ephemeral", ""):
+        monkeypatch.setenv("VOUCH_KEY", key)
+        code, out, err = run(capsys, *SIGN, "--did", "did:web:srv.example")
+        assert code == 0, err
+        assert "This computer has no key for it" in out and not client_lines(out)
+        assert "vouch mcp-signer --policy vouch-policy.json" in out
+
+    def refused(self, key_dir=None):
+        raise PermissionError("cannot use the keystore")
+
+    monkeypatch.setattr(KeyManager, "__init__", refused)
+    assert run(capsys, *SIGN, "--did", "did:web:srv.example")[0] == 0
+
+
+def test_the_personal_policy_when_another_one_is_in_use(capsys, me, monkeypatch, tmp_path):
+    from vouch.policy._file import cli_policy_path
+
+    monkeypatch.setenv("VOUCH_DIR", str(tmp_path / "mine"))
+    personal = cli_policy_path(os.environ)
+    assert "--policy" not in run(capsys, *SIGN, personal)[1]
+    monkeypatch.setenv("VOUCH_POLICY", "other.json")
+    assert f"mcp-signer --policy {personal}" in run(capsys, *SIGN, personal)[1]
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a normal user")
+def test_an_identity_that_cannot_be_opened_is_not_called_missing(capsys, me, monkeypatch):
+    from vouch.keys import KeyManager
+
+    (file,) = Path(KeyManager().key_dir).glob("*.json")
+    file.chmod(0)
+    for named in (None, me):
+        if named:
+            monkeypatch.setenv("VOUCH_DID", named)
+        code, _, err = run(capsys, "whoami")
+        assert code == 1 and f"{file} cannot be opened: Permission denied" in err
+    file.chmod(0o600)
+    file.write_text("{")
+    code, _, err = run(capsys, "whoami")
+    assert code == 1 and f"{file} cannot be read. Restore it from a backup" in err
 
 
 def test_a_damaged_identity_is_not_called_missing(capsys, me):
@@ -1234,10 +1353,13 @@ def test_a_signer_file_with_a_target_of_its_own_gets_no_second_copy(capsys, me):
 
 
 def test_signer_for_a_did_says_how_to_start_as_it(capsys, me, monkeypatch):
+    from vouch.keys import KeyManager, generate_identity
+
     argv = ["policy", "init", "--signer", "--action", "read", "--did"]
     out = run(capsys, *argv, me)[1]
     assert "VOUCH_DID" not in out
     monkeypatch.setenv("VOUCH_DID", me)
+    KeyManager().save_identity(generate_identity("other.example"))
     out = run(capsys, *argv, "did:web:other.example", "o.json")[1]
     assert "VOUCH_DID=did:web:other.example vouch mcp-signer --policy" in out
     assert "VOUCH_DID=did:web:other.example vouch sidecar --policy o.json" in out

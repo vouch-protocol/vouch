@@ -28,7 +28,7 @@ import importlib.util
 import base64
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Tuple, Union
 
 from jwcrypto import jwk
 from cryptography.hazmat.primitives import serialization
@@ -1057,13 +1057,14 @@ def _saved_identity_did(
     did = did or os.environ.get("VOUCH_DID") or None
     if did:
         if km.get_public_key(did) is None:
-            print(f"Error: no identity is saved for {did}", file=sys.stderr)
+            why = km.file_problem(did) or f"no identity is saved for {did}"
+            print(f"Error: {why}", file=sys.stderr)
             return None
         return did
     saved = _saved_dids(km)
     if not saved:
-        damaged = km.damaged_files()
-        print(f"Error: {_restore(damaged[0])}" if damaged else none_message, file=sys.stderr)
+        problem = km.file_problem()
+        print(none_message if problem is None else f"Error: {problem}", file=sys.stderr)
         return None
     if len(saved) > 1:
         print(
@@ -2558,54 +2559,74 @@ def _starter_policy(
     return policy
 
 
-def _restore(path: str) -> str:
-    return f"the identity file {path} cannot be read. Restore it from a backup"
+class _SignerHere(NamedTuple):
+    """How a signer started somewhere else is told to be an identity of this
+    computer: the settings it needs, the names of those that hold a secret
+    (never printed, nor put in a client's settings file), and whether the
+    sidecar can take the key as it is."""
+
+    settings: Dict[str, str]
+    secret: List[str]
+    sidecar: bool = True
 
 
-def _settings_of_this_shell(did: str) -> Tuple[Dict[str, str], List[str]]:
-    """What a signer started somewhere else has to be told, to be the ``did`` it
-    is here: which folder and which identity. And the names of the settings it
-    also needs and that hold a secret: those are never printed, nor put in a
-    client's settings file."""
+def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
+    """What a signer has to be told to sign as ``did``: which folder, which key
+    and which identity. None when this computer has no key for it."""
     from vouch.keys.source import KeySourceError, did_key_for, key_spec, load_private_key
 
     settings: Dict[str, str] = {}
-    secret: List[str] = []
     folder = os.environ.get("VOUCH_DIR")
     if folder:
         settings["VOUCH_DIR"] = os.path.abspath(os.path.expanduser(folder))
     try:
-        held = {entry.get("did"): entry for entry in KeyManager().list_identities()}
+        km = KeyManager()
+        held = {entry.get("did"): entry for entry in km.list_identities()}
     except OSError:
-        held = {}
-    spec = key_spec()
-    if spec is not None and did in held:
-        named: Optional[str] = os.environ.get("VOUCH_DID")
-        same = False
-        if spec.kind in ("inline", "file", "keyring"):
-            key, file_did = load_private_key(spec, passphrase_from_env())
-            named = named or file_did or did_key_for(key)
+        km, held = None, {}
+    spec, shell_did = key_spec(), os.environ.get("VOUCH_DID") or None
+
+    # Whether VOUCH_KEY is the key of this DID. A key that names no DID is the
+    # key of the one that was given, as in every command that signs.
+    ours, sidecar = False, True
+    if spec is not None and spec.kind == "kms":
+        ours = shell_did in (None, did)
+    elif spec is not None and spec.kind != "ephemeral":
+        key, file_did = load_private_key(spec, passphrase_from_env())
+        named = did_key_for(key) if did.startswith("did:key:") else did
+        ours = (shell_did or file_did or named) == did
+        # The sidecar takes no other name for a key file than the file's own.
+        bare = spec.kind == "inline" and not spec.value.lstrip().startswith("{")
+        sidecar = file_did == did or (file_did is None and bare)
+        if ours and did in held and km is not None:
             # The saved one may hold the key this domain had before.
-            public = json.loads(KeyManager().get_public_key(did) or "{}")
-            same = json.loads(key).get("x") == public.get("x")
-        if named != did or same:
-            spec = None  # the saved identity is all it takes
-    if spec is None:
-        damaged = KeyManager().damaged_files()
-        if damaged:
-            raise KeySourceError(_restore(damaged[0]))
-    if spec is not None and spec.kind == "inline":
-        secret.append("VOUCH_KEY")
-    elif spec is not None:
+            try:
+                public = json.loads(km.get_public_key(did) or "{}")
+            except ValueError:
+                public = {}
+            if json.loads(key).get("x") == public.get("x"):
+                spec, ours = None, False
+    if ours and spec is not None:
+        settings["VOUCH_DID"] = did
+        if spec.kind == "inline":
+            return _SignerHere(settings, ["VOUCH_KEY"], sidecar)
         is_file = spec.kind == "file"
         settings["VOUCH_KEY"] = (
             os.path.abspath(spec.value) if is_file else f"{spec.kind}:{spec.value}"
         )
-    if spec is not None or list(held) != [did]:
+        return _SignerHere(settings, [], sidecar)
+
+    problem = None if km is None else km.damaged() if did in held else km.file_problem(did)
+    if problem is not None:
+        raise KeySourceError(problem)
+    if did not in held:
+        return None
+    if list(held) != [did] or shell_did not in (None, did):
         settings["VOUCH_DID"] = did
-    if spec is None and held.get(did, {}).get("encrypted"):
-        secret.append("VOUCH_KEY_PASSPHRASE")
-    return settings, secret
+    if spec is not None:
+        settings["VOUCH_KEY"] = ""  # the one set here is another identity's
+    locked = held[did].get("encrypted")
+    return _SignerHere(settings, ["VOUCH_KEY_PASSPHRASE"] if locked else [])
 
 
 def _vouch_program() -> str:
@@ -2655,11 +2676,11 @@ def _policy_init(args: argparse.Namespace) -> int:
         if own is None:
             return 1
         try:
-            settings, secret = _settings_of_this_shell(own)
+            here = _settings_of_this_shell(own)
         except KeySourceError as e:
             print(f"Error: {e}", file=sys.stderr)
             return 1
-        cloud = settings.get("VOUCH_KEY", "").startswith("kms:")
+        cloud = here is not None and here.settings.get("VOUCH_KEY", "").startswith("kms:")
     elif args.did:
         print(
             "Error: --did goes with --signer: it names whose signing the rule is for",
@@ -2684,7 +2705,7 @@ def _policy_init(args: argparse.Namespace) -> int:
             there = next((name for name in names if os.path.lexists(name)), None)
             added = None
             goes_to = there if there and own is not None and not args.force else path
-            if cloud and (is_personal(goes_to) or not goes_to.lower().endswith(".json")):
+            if cloud and (is_personal(goes_to) or goes_to.lower().endswith((".yaml", ".yml"))):
                 print(
                     "Error: VOUCH_KEY names a cloud key, which only vouch sidecar signs with. It "
                     f"reads a JSON policy of its own, so {goes_to} is of no use to it: name another "
@@ -2725,8 +2746,17 @@ def _policy_init(args: argparse.Namespace) -> int:
         print(f"   On: {targets}, {resources}")
         if added is not None:
             print("   A server that is running reads it when it starts again.")
-        mcp = "" if is_personal(path) else f" --policy {shlex.quote(os.path.abspath(path))}"
+        found = is_personal(path) and not os.environ.get("VOUCH_POLICY")
+        mcp = "" if found else f" --policy {shlex.quote(os.path.abspath(path))}"
         by_sidecar = not is_personal(path) and not is_yaml  # which reads JSON only
+        if here is None:
+            print(
+                "   This computer has no key for it. Take the policy to where that key is, and "
+                f"start the signer there: vouch mcp-signer --policy {shlex.quote(path)}"
+                + (f" (or vouch sidecar --policy {shlex.quote(path)})" if by_sidecar else "")
+            )
+            return 0
+        settings, secret, by_sidecar = here.settings, here.secret, by_sidecar and here.sidecar
         if importlib.util.find_spec("mcp") is None and not cloud:
             print('   First: pip install "vouch-protocol[mcp-signer]"')
         # A line without the grant would start a signer that no grant holds, so
