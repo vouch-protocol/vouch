@@ -33,7 +33,7 @@ import anyio
 import httpx
 
 from vouch._readfile import read_regular_file
-from vouch.servers._connection import ConnectError
+from vouch.servers._connection import ConnectError, shown_address
 
 logger = logging.getLogger("vouch.connect")
 
@@ -71,6 +71,10 @@ _SILENCE["TCP_USER_TIMEOUT"] = 120_000  # and what was sent was not received, in
 #: long the first of these goes on, when each try takes long.
 TRIES = 10
 TRYING_SECONDS = 60
+#: How long each of those tries waits for the first word, in seconds. Many
+#: servers say something every 15 seconds. The last try waits longer.
+FIRST_BYTE_SECONDS = 20
+LAST_TRY_SECONDS = 60
 
 #: What a server says that will take the request later: the connection it had
 #: is not gone for it yet, or it has too much to do.
@@ -497,6 +501,7 @@ class Client(httpx.AsyncClient):
         self._away = False  # the last try to open it reached no server
         self._held_up = 0  # calls that wait for it
         self._trying: Any = None  # the scope of a GET without an answer, and since when
+        self._there: Optional[float] = None  # since when the server answers calls again
 
     async def _send(self, request: Any, **options: Any) -> Any:
         try:
@@ -566,6 +571,7 @@ class Client(httpx.AsyncClient):
             if method == "initialize" and answer.status_code < 300:
                 self._hello, self._session = request, answer.headers.get(SESSION)
             if answer.status_code < 300:
+                self._there = self._there or time.monotonic()
                 return answer if asked is None else await self._whole(request, answer)
             problem = _status_problem(answer, SESSION in request.headers)
             if answer.status_code >= 500:
@@ -585,6 +591,7 @@ class Client(httpx.AsyncClient):
                 key = key_of((message.get("params") or {}).get("requestId"))
                 if key in self._waiting:
                     self._waiting[key].cancel()
+        self._there = None
         if answer is not None:
             await answer.aclose()
         logger.warning("%s", problem)
@@ -798,7 +805,7 @@ class Client(httpx.AsyncClient):
             session, stream, wait = self._session, _Stream(self), 0.0
             with anyio.CancelScope() as self._listening:  # cancelled when a new session starts
                 while True:
-                    stream.opened, stream.gave = None, False
+                    stream.opened, stream.gave, self._there = None, False, None
                     try:
                         if not await self._hear_once(request, session, stream, put):
                             self._heard.set()
@@ -868,13 +875,16 @@ class Client(httpx.AsyncClient):
 
     async def _until(self, heard: Any) -> None:
         """Wait for the server's own stream. A GET that has had no answer for
-        long may wait for a server that is gone, so it is sent again, once."""
+        long may wait for a server that is gone, so it is sent again. One that
+        was sent while the server answered calls is with the server, and some
+        answer it with their first message only."""
         trying = self._trying
         if trying is not None:
             left = trying[1] + ONE_TRY_SECONDS - time.monotonic()
             with anyio.move_on_after(max(left, 0)):
                 await heard.wait()
-            if trying is self._trying and not heard.is_set():
+            with_it = self._there is not None and self._there < trying[1]
+            if trying is self._trying and not heard.is_set() and not with_it:
                 trying[0].cancel()
         await heard.wait()
 
@@ -929,21 +939,23 @@ class Client(httpx.AsyncClient):
             # connection for a good one, and a network may be away for a while.
             pause = min(1 + stream.empty + attempt, 5)
             await anyio.sleep(max(stream.wait, pause) if attempt else stream.wait or pause)
-            if time.monotonic() > until:
-                break
+            last_one = attempt == TRIES - 1 or time.monotonic() > until
             session, last = request.headers.get(SESSION), {"last-event-id": stream.last}
             asks = _limit(_copy(request, b"", session, **last), None)
             try:
                 # What stands in front of a server that is gone may hold this.
-                with anyio.fail_after(STREAM_SECONDS):
+                # A server may do so too, until it has something to say.
+                with anyio.fail_after(LAST_TRY_SECONDS if last_one else FIRST_BYTE_SECONDS):
                     answer = await self._send(asks, stream=True)
             except (httpx.HTTPError, OSError):  # a TimeoutError is an OSError
+                if last_one:
+                    break
                 continue
             if answer.status_code == 200 and _is_event_stream(answer):
                 return answer
             await answer.aclose()
-            if answer.status_code < 500 and answer.status_code not in _LATER:
-                return None
+            if last_one or (answer.status_code < 500 and answer.status_code not in _LATER):
+                break
         return None
 
     async def _whole(self, request: Any, answer: Any) -> Any:
@@ -1007,9 +1019,10 @@ async def _agreed(answer: Any) -> bool:
 def _status_problem(answer: Any, in_session: bool) -> str:
     code = answer.status_code
     if 300 <= code < 400:
+        address = shown_address(answer.headers.get("location", "?"))
         return (
-            f"the server sends us to another address ({answer.headers.get('location', '?')!r}). "
-            "Connect to the right one by its own address"
+            f"the server sends us to another address ({address!r}). Connect to the right one by "
+            "its own address"
         )
     if code in (401, 403):
         return f"the server refused the connection (HTTP {code})"
@@ -1057,7 +1070,12 @@ def http_client(connection: Mapping[str, Any]) -> Client:
     context, refresh = _tls(connection)
     try:
         return Client(connection, context, refresh)
-    except (ImportError, ValueError, httpx.InvalidURL) as e:
+    except httpx.InvalidURL:  # its words can hold a part of the password
+        raise ConnectError(
+            "the proxy settings here cannot be used: one is not an address (HTTPS_PROXY, "
+            "ALL_PROXY, NO_PROXY). In a password, write / as %2F, # as %23 and ? as %3F"
+        ) from None
+    except (ImportError, ValueError) as e:
         raise ConnectError(
             f"the proxy settings here cannot be used: {e} (HTTPS_PROXY, ALL_PROXY, NO_PROXY)"
         ) from None

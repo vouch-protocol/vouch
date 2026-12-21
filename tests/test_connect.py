@@ -13,6 +13,7 @@ import logging
 import os
 import shlex
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -758,8 +759,49 @@ def test_it_ends_with_the_server(place, run):
 
 
 @pytest.mark.skipif(os.name != "posix", reason="another system ends a program in another way")
-def test_the_servers_program_does_not_stay_behind(place, run):
-    """An assistant that closes ends this process, and not what it started."""
+def test_an_assistant_that_reads_no_more_holds_nothing_up(place, run):
+    """The command still ends when it is told to."""
+    assert run("--save", *place.command)[0] == 0
+    file, started = Path(saved.file_of("files")), place.folder / "started"
+    document = json.loads(file.read_text())
+    text = """
+        import json, os, sys, time
+        note = {"jsonrpc": "2.0", "method": "notifications/message"}
+        note["params"] = {"level": "info", "data": "x" * 9000}
+        for n in range(99):
+            print(json.dumps(note), flush=True)
+            open(sys.argv[1], "w").write(str(n))
+        time.sleep(60)
+    """
+    document["command"] = [sys.executable, "-c", textwrap.dedent(text), str(started)]
+    file.write_text(json.dumps(document))
+    program = subprocess.Popen(
+        [sys.executable, "-m", "vouch.cli", "connect", "files"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        assert program.stdout.read(1) == b"{"
+        until, seen = time.monotonic() + 20, None
+        while seen is None or seen != started.read_text():  # nobody takes more
+            assert time.monotonic() < until
+            seen = started.read_text()
+            time.sleep(0.5)
+        program.terminate()
+        assert program.wait(10) == 0
+    finally:
+        program.kill()
+        program.communicate()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="another system ends a program in another way")
+@pytest.mark.parametrize(
+    "how", [[signal.SIGTERM], [signal.SIGINT, 0.1, signal.SIGTERM, 0.4, signal.SIGKILL]]
+)
+def test_the_servers_program_does_not_stay_behind(place, run, how):
+    """An assistant that closes ends this process, and not what it started.
+    Some give it half a second."""
     assert run("--save", *place.command)[0] == 0
     file, started = Path(saved.file_of("files")), place.folder / "started"
     document = json.loads(file.read_text())
@@ -777,7 +819,11 @@ def test_the_servers_program_does_not_stay_behind(place, run):
         while not (started.exists() and started.read_text().endswith(" ")):
             assert time.monotonic() < until
             time.sleep(0.05)
-        program.terminate()
+        for step in how:
+            if isinstance(step, float):
+                time.sleep(step)
+            else:
+                program.send_signal(step)
         program.wait(20)
         with pytest.raises(ProcessLookupError):
             while time.monotonic() < until:
@@ -1340,7 +1386,8 @@ def test_whether_a_call_may_have_run_is_said(numbered):
 class Asking(Numbered):
     """One that asks questions, on the stream of a call and on its own.
     ``server.own`` holds what each opening of its own stream brings, with the
-    seconds it takes when there is more than one."""
+    seconds it takes when there is more than one. In a list, those are how long
+    nothing comes at all."""
 
     def do_GET(self):
         last, session = self.headers.get("last-event-id"), self.headers.get("mcp-session-id")
@@ -1350,6 +1397,9 @@ class Asking(Numbered):
         part, seconds = self.server.own.pop(0) if self.server.own else 405, 0
         if isinstance(part, tuple):
             seconds, part = part
+        if isinstance(part, list):
+            self.server.stop.wait(part[0])
+            part = part[1]
         if isinstance(part, int):
             time.sleep(seconds)
             return self.answer(part)
@@ -1727,7 +1777,7 @@ def test_an_answer_to_another_request_is_not_the_end(asking):
 
 def test_the_rest_of_an_answer_when_something_in_front_holds_the_request(asking, monkeypatch):
     """It waits for a server that is gone, and the next request reaches it."""
-    monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 0.3)
+    monkeypatch.setattr(_connect_http, "FIRST_BYTE_SECONDS", 0.3)
 
     async def work(post, _client, _group):
         asking.how = [b"id: 5\nretry: 500\ndata:\n\n"]
@@ -1738,8 +1788,23 @@ def test_the_rest_of_an_answer_when_something_in_front_holds_the_request(asking,
     assert "result" in directly(asking, work)[-1]
     assert time.monotonic() - since < 5
     monkeypatch.setattr(_connect_http, "TRYING_SECONDS", 0)
+    monkeypatch.setattr(_connect_http, "LAST_TRY_SECONDS", 0.3)
     asking.heard.clear()
-    assert "may have run" in str(directly(asking, work)) and opened(asking) == []
+    assert "may have run" in str(directly(asking, work)) and opened(asking) == ["5"]
+
+
+def test_the_rest_of_an_answer_when_the_server_has_nothing_to_say_yet(asking, monkeypatch):
+    """Some send the head of an answer together with its first message. The last
+    try waits for that, however long the ones before it took."""
+    monkeypatch.setattr(_connect_http, "FIRST_BYTE_SECONDS", 0.3)
+    monkeypatch.setattr(_connect_http, "TRYING_SECONDS", 1)
+
+    async def work(post, _client, _group):
+        asking.how = [b"id: 5\nretry: 500\ndata:\n\n"]
+        asking.own = [[1.5, answer_of(6)]] * 9
+        return await post(id=2, method="tools/call")
+
+    assert "result" in directly(asking, work)[-1]
 
 
 def test_the_rest_of_an_answer_is_asked_for_while_the_network_is_away(asking, monkeypatch):
@@ -1927,6 +1992,19 @@ def test_a_call_asks_again_for_a_stream_that_has_no_answer_for_long(asking, monk
     (took,) = listening(asking, 2.5, 1.5)
     names = [one[0] for one in asking.heard]
     assert names[-4:] == [*["GET"] * 3, "tools/call"] and took < 0.5
+
+
+def test_a_stream_the_server_has_is_not_asked_for_again(asking, monkeypatch):
+    """It was sent while the server answered calls, so it is with the server,
+    which may answer with its first question only. One who drops it then loses
+    the question."""
+    monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 0.8)
+    monkeypatch.setattr(_connect_http, "ONE_TRY_SECONDS", 0.3)
+    asking.own = [(0.3, b""), 503, *[[9, question(6, "two")]] * 9]
+    listening(asking, 5, 0.9, 2.4, 3.2, 4)
+    names = [one[0] for one in asking.heard if one[0] in ("GET", "tools/call")]
+    # The third was sent before the server was there: the fourth is the last.
+    assert names == [*["GET"] * 3, "tools/call", "GET", *["tools/call"] * 3]
 
 
 def test_a_call_asks_again_for_a_stream_that_never_opened_yet(asking):
@@ -2314,6 +2392,26 @@ def test_proxy_settings_that_cannot_be_used(place, run, name, value):
     assert code == 1 and "the proxy settings here cannot be used: " in err and "NO_PROXY" in err
 
 
+def test_a_part_of_a_password_is_not_shown(place, run):
+    """A ``#`` in a password ends the address there, so what is left is none."""
+    place.env.setenv("HTTPS_PROXY", "http://me:secret-half#other@proxy.example:8080")
+    code, _, err = run("--save", "https://tools.example.org/mcp", "--target", "files")
+    assert code == 1 and "secret-half" not in err and "write / as %2F, # as %23" in err
+
+
+def test_a_key_in_the_address_a_server_sends_us_to_is_not_shown(place, run, broken):
+    def moved(self):
+        self.send_response(307)
+        self.send_header("location", "https://me:word@other.example/mcp?key=secret-key#part")
+        self.send_header("content-length", "0")
+        self.end_headers()
+
+    broken.RequestHandlerClass = type("Moved", (Broken,), {"do_POST": moved})
+    code, _, err = run("--save", broken.address, "--target", "files")
+    assert code == 1 and "secret-key" not in err and "word" not in err
+    assert "sends us to another address ('https://...@other.example/mcp?...')" in err
+
+
 def test_a_wrong_path_in_the_address(place, run, broken):
     broken.RequestHandlerClass = type(
         "Other", (Broken,), {"do_POST": lambda self: self.answer(404, b"Not Found", "text/plain")}
@@ -2506,6 +2604,18 @@ def test_the_notes_do_not_blame_the_grant_for_what_the_policy_refuses(place, run
         ("reports/{path}", "reports/a", "reports/b/**", "not allowed by your policy"),
         ("{path}", "a/b", "**/c/**/d", "only what your grant and your policy allow"),
         ("fixed", "", "fixed", ""),
+        ("https://a.example/{path}", "https://a.example/v1", None, "only what your grant covers"),
+        ("file:///srv/{path}", "file:///srv/a", None, "only what your grant covers"),
+        ("/srv/{path}", "/srv/a", None, "only what your grant covers"),
+        ("/srv/{path}", "/etc", None, "not in your grant"),
+        ("{path}", "/srv/a", None, "only what your grant covers"),
+        ("{url}", "", "https://a.example/**", "only what your policy allows"),
+        ("reports/{path}/", "reports/a", None, "only what your grant covers"),
+        ("reports/{name}.pdf", "", "reports/2026-*", "only what your policy allows"),
+        ("reports/{name}.pdf", "", "reports/*.csv", "not allowed by your policy"),
+        ("a-{one}-b-{two}", "", "a-q-b-*", "only what your policy allows"),
+        ("reports/{path}", "", "reports/x", "only what your policy allows"),
+        ("reports/{path}", "reports/x", None, "only what your grant covers"),
     ],
 )
 def test_a_note_is_true_of_a_call_that_can_be_made(place, template, granted, allowed, note):
@@ -2529,6 +2639,12 @@ def test_what_two_patterns_have_in_common_is_found_in_a_moment():
     assert both(many, others) == () and both((*many, "**"), (*others, "**"))
     assert both(("a", "b"), ("a", "c")) == () and both((), ("**",)) == ((),)
     assert both(("a*",), ("ab",)) == (("ab",),)
+    # The server writes its own templates: none of them keeps the owner waiting.
+    fields = "".join(f"{{f{n}}}-" for n in range(12))
+    for template in (f"{fields}b", "{a}{b}{c}{d}{e}{f}{g}{h}{i}{j}/x", "/".join("{a}-{b}" * 200)):
+        assert not list(connect._calls_for(template, [("-" * 40 + "c",), ("**", "c")]))
+    assert connect._covers("*-" * 200 + "a", "-" * 4000) is False
+    assert connect._covers("a*b*c", "a-b-b-c") and not connect._covers("ab*bc", "abc")
     assert time.monotonic() - since < 1
 
 

@@ -68,8 +68,7 @@ def _where(connection: Mapping[str, Any]) -> str:
     holds after a ``?``."""
     command = connection.get("command")
     if command is None:
-        address, asks, _query = connection["url"].partition("?")
-        return _plain(address + (asks and "?..."))
+        return _plain(saved.shown_address(connection["url"]))
     return _plain(shlex.join(_SETTING.sub(r"\1=...", word) for word in command))
 
 

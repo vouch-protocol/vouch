@@ -69,6 +69,13 @@ def server_url(text: str) -> str:
     return text
 
 
+def shown_address(url: str) -> str:
+    """An address for the screen and for a log: a key can stand after a ``?``,
+    and a password before an ``@``."""
+    address, asks, _query = url.partition("#")[0].partition("?")
+    return re.sub(r"//[^/]*@", "//...@", address) + (asks and "?...")
+
+
 def _problem(document: Any) -> Optional[str]:
     if not isinstance(document, dict) or document.get("version") != 1:
         return "no version 1"
