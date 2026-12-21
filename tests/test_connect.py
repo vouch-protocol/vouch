@@ -13,6 +13,7 @@ import logging
 import os
 import shlex
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -1201,10 +1202,10 @@ def calls_with(site, *streams):
     return talk(work, site.address, "--target", "files")
 
 
-def answer_of(number, text="the report"):
-    """The answer to the third request of a client."""
+def answer_of(number, text="the report", to=2):
+    """The answer to a request of a client, the third one."""
     result = {"content": [{"type": "text", "text": text}]}
-    whole = json.dumps({"jsonrpc": "2.0", "id": 2, "result": result})
+    whole = json.dumps({"jsonrpc": "2.0", "id": to, "result": result})
     return f"id: {number}\ndata: {whole}\n\n".encode()
 
 
@@ -1338,9 +1339,16 @@ class Asking(Numbered):
         self.server.cookies.append((asked.get("method"), session, self.headers.get("cookie")))
         if "method" not in asked:
             self.server.heard.append(("answer", session, asked["id"]))
+            self.server.said.append("error" if "error" in asked else "yes")
             return self.answer(self.server.takes.pop(0) if self.server.takes else 202)
         if asked["method"] == "tools/call" and self.server.held:
-            self.stream(self.server.held.pop(0))
+            part = self.server.held.pop(0)
+            if isinstance(part, tuple):  # what comes later
+                self.stream(b"")
+                time.sleep(part[0])
+                self.wfile.write(part[1])
+                return
+            self.stream(part)
             self.server.stop.wait(30)
             return
         if asked["method"] == "initialize" and self.server.started:
@@ -1364,6 +1372,7 @@ def asking(numbered):
     numbered.own, numbered.cookies, numbered.slow = [], [], 0
     numbered.takes = []  # what the user's answers get
     numbered.held = []  # what the stream of a call brings that is never ended
+    numbered.said = []  # what the user's answers are
     return numbered
 
 
@@ -1505,6 +1514,56 @@ def test_a_yes_is_not_sent_again_once_nobody_waits_for_it(asking, asks_on, then,
         assert "error" in ends[0][-1]
 
 
+@pytest.mark.parametrize("other", ["answered before", "answered later", "still open"])
+def test_the_user_stops_one_of_two_calls_when_either_may_have_asked(asking, other, monkeypatch):
+    """The server asks on its own stream, which does not say for which call."""
+    monkeypatch.setattr(_connect_http, "TRIES", 6)
+
+    async def work(post, client, group):
+        ends = []
+        asking.takes = [503] * 3
+        seconds = {"answered before": 0.5, "answered later": 1.2, "still open": 9}[other]
+        asking.held = [b"", (seconds, answer_of(1, to=4))]
+        asking.own = [question(3, "Delete the draft?")]
+
+        async def call(number):
+            ends.append(await post(id=number, method="tools/call"))
+
+        async def listen():
+            async with client.stream("GET", asking.address) as answer:
+                async for _ in answer.aiter_lines():
+                    pass
+
+        for number in (2, 4):
+            group.start_soon(call, number)
+            await anyio.sleep(0.1)
+        group.start_soon(listen)
+        while not client._questions:
+            await anyio.sleep(0.01)
+        (yes,) = client._questions
+        if other == "answered before":
+            while not ends:
+                await anyio.sleep(0.01)
+        if other != "answered later":
+            await post(id=yes, result={"action": "accept"})
+            await anyio.sleep(0.2)
+        assert asking.said == [] if other == "answered later" else ["yes"]
+        await post(method="notifications/cancelled", params={"requestId": 2})
+        await anyio.sleep(2)
+        return yes, ends
+
+    yes, ends = directly(asking, work)
+    if other == "answered before":  # nobody waits for the yes any more
+        assert asking.said == ["yes"]
+    elif other == "answered later":  # and then nobody does
+        (stopped,), (gone, last) = ends
+        assert "error" in stopped and "result" in last
+        assert gone["method"] == "notifications/cancelled"
+        assert gone["params"] == {"requestId": int(yes)}
+    else:  # the call that is open gets a no
+        assert asking.said[0] == "yes" and set(asking.said[1:]) == {"error"}
+
+
 def test_what_the_server_asks_outside_a_call_stays_open(asking):
     """A call that is lost has nothing to do with it."""
 
@@ -1545,15 +1604,26 @@ def test_a_yes_is_sent_again_without_a_session_while_the_call_is_open(asking):
     assert answers_heard(asking) == 2
 
 
-@pytest.mark.parametrize("takes, sent", [([503, 409, 429], 4), ([400], 1)])
-def test_the_users_answer_is_sent_until_the_server_has_it(asking, takes, sent, monkeypatch):
+@pytest.mark.parametrize(
+    "takes, is_open, sent", [([503, 409, 429], True, 4), ([400], True, 1), ([503] * 9, False, 1)]
+)
+def test_the_users_answer_is_sent_until_the_server_has_it(
+    asking, takes, is_open, sent, monkeypatch
+):
+    """Or until the call that asked has its answer."""
     real = anyio.sleep
     monkeypatch.setattr(_connect_http.anyio, "sleep", lambda s: real(min(s, 0.05)))
 
-    async def work(post, client, _group):
-        asking.takes, asking.how = list(takes), [question(3, "Which one?") + answer_of(1)]
-        asks, _ = await post(id=2, method="tools/call")
-        await post(id=asks["id"], result={"action": "accept"})
+    async def work(post, client, group):
+        asking.takes = list(takes)
+        if is_open:
+            asking.held = [question(3, "Which one?")]
+        else:
+            asking.how = [question(3, "Which one?") + answer_of(1)]
+        group.start_soon(functools.partial(post, id=2, method="tools/call"))
+        while not client._questions or (client._calls and not is_open):
+            await real(0.01)
+        await post(id=next(iter(client._questions)), result={"action": "accept"})
         await real(0.8)
 
     directly(asking, work)
@@ -1591,6 +1661,23 @@ def test_an_answer_to_another_request_is_not_the_end(asking):
 
     (end,) = directly(asking, work)
     assert end["id"] == 2
+
+
+def test_the_rest_of_an_answer_is_asked_for_while_the_network_is_away(asking, monkeypatch):
+    """For about 40 seconds."""
+    real, waits = anyio.sleep, []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+        await real(0)
+
+    async def work(post, _client, _group):
+        asking.how, asking.own = [b"id: 5\ndata:\n\n"], [503] * 99
+        monkeypatch.setattr(_connect_http.anyio, "sleep", sleep)
+        return await post(id=2, method="tools/call")
+
+    assert "may have run" in str(directly(asking, work))
+    assert waits == [1, 2, 3, 4, *[5] * 6]
 
 
 @pytest.mark.parametrize("nothing", [b"", b": connected\n\n"])
@@ -1727,14 +1814,65 @@ def listening(site, seconds, *calls):
 
 
 @pytest.mark.parametrize("held_before", [False, True])
-def test_a_server_that_ends_its_own_stream_at_once_holds_up_one_call(
-    asking, monkeypatch, held_before
+@pytest.mark.parametrize("then", [b"", b"id: 5\nretry: 500\ndata:\n\n", 409, 500])
+def test_a_server_that_does_not_hold_its_own_stream_open_holds_up_one_call(
+    asking, monkeypatch, held_before, then
 ):
-    """At most: only when it once held the stream open."""
+    """At most: only when it once did."""
     monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 0.5)
-    asking.own = [*[(0.3, b"")] * held_before, *[b""] * 99]
+    monkeypatch.setattr(_connect_http, "ONE_TRY_SECONDS", 0.4)
+    asking.own = [*[(0.3, b"")] * held_before, *[then] * 99]
     first, *others = listening(asking, 4, 0.5, 2, 3.3)
     assert (first >= 0.5) is held_before and len(others) == 2 and max(others) < 0.3
+
+
+def test_a_server_that_does_not_say_whether_it_has_a_stream_holds_up_two_calls(asking, monkeypatch):
+    monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 0.5)
+    monkeypatch.setattr(_connect_http, "ONE_TRY_SECONDS", 0.3)
+    asking.own = [(0.3, b""), (20, 500)]
+    took = listening(asking, 4, 0.5, 1.5, 2.5, 3.3)
+    assert [round(one, 1) for one in took] == [0.5, 0.3, 0.0, 0.0]
+
+
+def test_a_server_that_holds_the_old_stream_has_not_forgotten_the_event(asking, monkeypatch):
+    """It gives nothing after the event for as long as it does, and says 409 to
+    one who asks without it. What it asks in between is had with the event."""
+    monkeypatch.setattr(_connect_http, "AGAIN_SECONDS", 0.05)
+
+    async def work(post, client, group):
+        first = (0.3, question(5, "one", "id: 5\n"))
+        asking.own = [first, *[b""] * 3, 409, *[b""] * 6, question(7, "two")]
+        asking.held = [b""]
+        group.start_soon(functools.partial(post, id=2, method="tools/call"))
+        await anyio.sleep(0.1)
+        async with client.stream("GET", asking.address) as answer:
+            async for line in answer.aiter_lines():
+                if "two" in line:
+                    return
+
+    since = time.monotonic()
+    directly(asking, work)
+    assert time.monotonic() - since < 5
+    assert opened(asking) == [None, *["5"] * 3, None, *["5"] * 7]
+
+
+def test_a_connection_that_is_gone_is_noticed(asking):
+    """The computer asks whether the other end is still there: a router can
+    forget a connection, and tell nobody."""
+
+    async def work(_post, client, _group):
+        message = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+        request = client.build_request("POST", asking.address, json=message)
+        answer = await client._send(request, stream=True)
+        held = answer.extensions["network_stream"].get_extra_info("socket")
+        out = [held.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE)]
+        if hasattr(socket, "TCP_KEEPIDLE"):
+            out.append(held.getsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE))
+        await answer.aclose()
+        return out
+
+    on, *seconds = directly(asking, work)
+    assert on and seconds in ([], [30])
 
 
 def test_a_stream_that_is_cut_early_is_still_worth_waiting_for(asking, monkeypatch):
@@ -2183,6 +2321,42 @@ def test_the_notes_say_what_can_be_signed(place, run):
         place.write(mine, {"version": 1, "rules": [{"did": place.me.did, "allow": [allow]}]})
         _, out, _ = run("--save", "--policy", str(mine), *place.command)
         assert f"{LEFT_OUT}  ({note}" in out, resource
+
+
+def test_the_notes_do_not_blame_the_grant_for_what_the_policy_refuses(place, run):
+    place.hand(resource="reports/eu")
+    mine = place.folder / "mine.json"
+    allow = {"action": "read_report", "target": "files", "resource": "**"}
+    for allowed, note in (
+        (allow, "not allowed by your policy"),
+        ({**allow, "action": "buy"}, "only what your grant covers"),
+        (
+            {**allow, "action": "buy", "resource": "reports/eu/open/**"},
+            "only what your grant and your policy allow",
+        ),
+        ({**allow, "action": "buy", "resource": "reports/us/**"}, "not allowed by your policy"),
+    ):
+        place.write(mine, {"version": 1, "rules": [{"did": place.me.did, "allow": [allowed]}]})
+        _, out, _ = run("--save", "--policy", str(mine), *place.command)
+        assert f"{{path}}, and spends its cost  ({note})" in out, (allowed, out)
+
+
+def test_a_grant_that_ends_while_the_assistant_runs(place, run):
+    """The refusal says what to do, and a new grant in its place counts."""
+    assert run("--save", *place.command)[0] == 0
+
+    async def work(session):
+        out = [await said(session, "buy", path="a", cost=1)]
+        place.hand(valid_seconds=1)
+        await anyio.sleep(1.6)
+        out.append(await said(session, "buy", path="b", cost=1))
+        place.hand()
+        return [*out, await said(session, "buy", path="c", cost=1)]
+
+    first, (wrong, why), last = talk(work, "files")
+    assert first == (False, "bought a for 1") and last == (False, "bought c for 1")
+    assert wrong and "buy was not sent: the grant VOUCH_GRANT names ended at 20" in why
+    assert f"Put a new one in its place ({place.grant})" in why
 
 
 def test_the_command_to_type_again_keeps_every_option(place, run):

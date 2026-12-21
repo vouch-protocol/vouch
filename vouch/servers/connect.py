@@ -39,7 +39,13 @@ from typing import (
     Tuple,
 )
 
-from vouch._operator_grant import signer_grant
+from vouch._operator_grant import (
+    NO_GRANT,
+    OperatorGrantError,
+    Under,
+    grant_at_start,
+    signer_grant,
+)
 from vouch._template import field_names, fill_template
 from vouch.autosign import (
     NO_IDENTITY_PROBLEM,
@@ -224,6 +230,17 @@ def advertised_target(instructions: Optional[str]) -> Optional[str]:
 # -- signing one call --------------------------------------------------------------
 
 
+def _grant_over(under: Under, signer: Any) -> str:
+    """What to do when the grant ``VOUCH_GRANT`` names has ended, or has not
+    begun. ``""`` when that is not what is wrong with it."""
+    try:
+        if under.path is not None:
+            grant_at_start(under.path, signer.get_did())
+    except OperatorGrantError as e:
+        return f"{e} ({under.path})"
+    return ""
+
+
 class CallSigner:
     """Signs the calls to one server.
 
@@ -300,10 +317,9 @@ class CallSigner:
                 f"{name} was not sent: there is no identity to sign it "
                 f"({identity_problem() or NO_IDENTITY_PROBLEM})"
             )
-        words = ""
+        under = NO_GRANT
         try:
             under = signer_grant(None)
-            words = under.words
             spec = self.tools.get(name, {})
             self._fills_in_the_same(spec, arguments, listed)
             intent = self.intent(name, arguments)
@@ -319,9 +335,8 @@ class CallSigner:
                 key_resolver=None if self.policy is None else self.policy.trust.keys.get,
             )
         except ValueError as e:
-            raise NotSentError(
-                f"{name} was not sent: it cannot be signed{words}: {e}{self.advice(name, listed)}"
-            ) from e
+            why = _grant_over(under, signer) or f"it cannot be signed{under.words}: {e}"
+            raise NotSentError(f"{name} was not sent: {why}{self.advice(name, listed)}") from e
 
     @staticmethod
     def _fills_in_the_same(
@@ -384,9 +399,11 @@ class CallSigner:
         parent = signer_grant(None).parent
         if parent is None and self.policy is None:
             return "cannot be signed"
-        if self.policy is not None and CallSigner(self.target, self.tools)._signs(name):
-            rules = [rule for held in self.policy.rules.by_did.values() for rule in held]
-            if spec.get("resource") and self._signs_some(name, [r.resource for r in rules]):
+        by_did = {} if self.policy is None else self.policy.rules.by_did
+        rules = [rule.resource for held in by_did.values() for rule in held]
+        without_policy = CallSigner(self.target, self.tools)
+        if self.policy is not None and without_policy._signs(name):
+            if spec.get("resource") and self._signs_some(name, rules):
                 return "only what your policy allows"
             return "not allowed by your policy"
         meant = _parent_intent(parent).get("target")
@@ -396,8 +413,13 @@ class CallSigner:
             return "your grant caps spending, and the server does not say which argument that is"
         granted = _parent_intent(parent).get("resource")
         granted = granted if isinstance(granted, list) else [granted]
-        if spec.get("resource") and self._signs_some(name, granted, below=True):
-            return "only what your grant covers"
+        if spec.get("resource"):
+            if self._signs_some(name, granted, below=True):
+                return "only what your grant covers"
+            if self._signs_some(name, rules):
+                return "only what your grant and your policy allow"
+            if without_policy._signs_some(name, granted, below=True):
+                return "not allowed by your policy"
         return "not in your grant"
 
     def _inside_the_rules(self, signer: Any, intent: Dict[str, Any], parent: Any) -> None:
