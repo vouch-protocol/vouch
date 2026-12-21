@@ -178,7 +178,8 @@ def still_there(path: str, missed: int, named: str) -> str:
     who = "one agent or grant" if missed == 1 else f"{missed} agents or grants"
     return (
         f"{path} stops {who} that this server lets in, because the policy names another list "
-        f"({named}). To take that over: vouch revoke --new-list"
+        f"({named}). To stop them here too: vouch revoke --new-list. To let one in for good: "
+        "vouch revoke --undo DID"
     )
 
 
@@ -194,7 +195,8 @@ class RevokedListGone(PolicyError):
         self.path = path
         super().__init__(
             f"{path}: the revoked list is not there, so every call is refused. Put the file "
-            "back. If there never was one, start it: vouch revoke --new-list"
+            "back. In a container, mount the folder it is in, at the same path. If there never "
+            "was one, start it: vouch revoke --new-list"
         )
 
 
@@ -264,16 +266,23 @@ class Revocation:
       changed: the list now differs.
       by_hand: why the policy could not be made to say where the list is,
         when it does not.
-      taken: how many entries came over from another list, and from which.
+      taken: how many entries came over from each other list.
       missed: how many the list next to the policy has that this one, which
         the policy names in its place, has not, and that list.
+      also: the list next to the policy, when the entry was taken off there
+        too.
+      was: the list the policy meant before.
+      moved: the policy was changed to say where the list is.
     """
 
     path: str
     changed: bool
     by_hand: Optional[str] = None
-    taken: Tuple[int, str] = (0, "")
+    taken: Tuple[Tuple[int, str], ...] = ()
     missed: Tuple[int, str] = (0, "")
+    also: Optional[str] = None
+    was: str = ""
+    moved: bool = False
 
 
 def change(
@@ -282,7 +291,7 @@ def change(
     """Put ``entry`` (a ``did`` or a ``grant``) on the list of the policy in
     ``policy_file``, or take it off again. With ``new`` the list is made where
     the policy says there is one and there is none, and what a list next to
-    the policy still holds comes over.
+    the policy still holds comes over. What is taken off goes from both.
 
     Raises:
       PolicyError: the policy or the list does not load, or belongs to another
@@ -297,15 +306,14 @@ def change(
         held = RevokedList(policy_file, named)
         _refuse_mounted_alone(held)
         other = held.beside()
+        also = None
         with _also_locked(held.path, policy_file):
             fresh = new and not os.path.exists(held.path)
             before = [] if fresh and not _leads_nowhere(held.path) else held.entries()
-            missed = (
-                []
-                if other is None
-                else _not_among(before, other.entries() if new else _seen(other))
-            )
-            taken = missed if new else []
+            theirs: List[Dict[str, str]] = []
+            if other is not None:
+                theirs = other.entries() if new else _seen(other)
+            taken = _not_among(before, theirs) if new else []
             after = [old for old in before + taken if entry is None or not _same(old, entry)]
             changed = len(after) != len(before) + len(taken)
             if entry is not None and not undo:
@@ -313,48 +321,83 @@ def change(
                 after.append(entry)
             if changed or fresh or taken:
                 replace_text(held.path, _list_text(after), like=policy_file)
-        counts = {} if other is None else {"taken" if new else "missed": (len(missed), other.path)}
+            if other is not None and undo and entry is not None:
+                # Else the next start would call it one that is let in by mistake.
+                left = [old for old in theirs if not _same(old, entry)]
+                if len(left) != len(theirs):
+                    replace_text(other.path, _list_text(left), like=policy_file)
+                    theirs, also = left, other.path
         by_hand = None
         if named is None and not (undo and not before):
             # From now on the policy says there is a list, so one that is
             # deleted refuses calls and never quietly lets them in.
             by_hand = _named_by_hand(policy_file, document, text, DEFAULT_NAME)
-        return Revocation(held.path, changed or fresh, by_hand, **counts)
+        return Revocation(
+            held.path,
+            changed or fresh,
+            by_hand,
+            taken=((len(taken), other.path),) if taken and other is not None else (),
+            missed=(0, "") if other is None else (len(_not_among(after, theirs)), other.path),
+            also=also,
+            was=held.path,
+        )
 
 
 def use_list(policy_file: str, to: str) -> Revocation:
-    """Have the policy in ``policy_file`` use the list at ``to``, for example
-    one that several servers share. It is made when it is not there, and what
-    this server's list holds comes over.
+    """Have the policy in ``policy_file`` use the list at ``to`` (a file, or
+    the folder for it), for example one that several servers share. It is made
+    when it is not there, and what this server's list holds comes over.
 
     Raises:
+      RevokedListGone: the policy means that list already, and it went missing.
       PolicyError: the policy or a list does not load, or belongs to another
         user. All is left as it was.
       OSError: a file could not be written. It is left as it was.
     """
     from vouch.policy._edit import one_at_a_time, replace_text
 
-    to = os.path.abspath(os.path.expanduser(to))
-    if os.path.isdir(to):
+    given = os.path.expanduser(to)
+    to = os.path.abspath(given)
+    if given.endswith(("/", os.sep)) or os.path.isdir(to):
         to = os.path.join(to, DEFAULT_NAME)
     with one_at_a_time(policy_file):
         document, text = _policy_document(policy_file)
         named = (document.get("checks") or {}).get("revokedList")
         held, wanted = RevokedList(policy_file, named), RevokedList(policy_file, to)
         _refuse_mounted_alone(held)
+        ours = held.entries()  # an empty one in place of one that is gone lets everybody in
+        sources = [(ours, held.path)]
         same = os.path.realpath(held.path) == os.path.realpath(to)
-        ours = [] if same else held.entries()
         beside = wanted.beside()
-        if beside is not None and beside.path != held.path:
-            ours += _not_among(ours, beside.entries())
+        if beside is not None and not same and beside.path != held.path:
+            sources.append((_not_among(ours, beside.entries()), beside.path))
         with _also_locked(to, policy_file):
             fresh = not os.path.lexists(to)
             before = [] if fresh else wanted.entries()
-            taken = _not_among(before, ours)
-            if fresh or taken:
-                replace_text(to, _list_text(before + taken), like=policy_file)
-        by_hand = None if named == to else _named_by_hand(policy_file, document, text, to)
-        return Revocation(to, fresh, by_hand, taken=(len(taken), held.path))
+            come = [(_not_among(before, theirs), path) for theirs, path in sources]
+            after = before + [entry for entries, _ in come for entry in entries]
+            if fresh or len(after) != len(before):
+                replace_text(to, _list_text(after), like=policy_file)
+        name = _as_the_policy_says(policy_file, to)
+        by_hand = None if named == name else _named_by_hand(policy_file, document, text, name)
+        there = [] if beside is None or not same else _not_among(after, _seen(beside))
+        return Revocation(
+            to,
+            fresh,
+            by_hand,
+            taken=tuple((len(entries), path) for entries, path in come if entries),
+            missed=(len(there), "" if beside is None else beside.path),
+            was=held.path,
+            moved=named != name and by_hand is None,
+        )
+
+
+def _as_the_policy_says(policy_file: str, path: str) -> str:
+    """How the policy names the list at ``path``: from its own folder when it
+    is in there, so that the folder can be moved, or mounted elsewhere."""
+    folder = os.path.join(os.path.dirname(os.path.realpath(policy_file)), "")
+    real = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+    return os.path.relpath(real, folder) if real.startswith(folder) else path
 
 
 def _refuse_mounted_alone(held: RevokedList) -> None:

@@ -7861,6 +7861,30 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "cl-44-a-shared-list-that-went-missing-is-not-made-again",
+      "source": "CHANGELOG.md",
+      "line": 55,
+      "text": "A shared list that went missing is never made again by itself: every call is refused until you put it back.",
+      "tests": [
+        "tests/test_revoked_list.py::test_a_shared_list_that_went_missing_is_never_made_again"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-44-a-grant-from-a-stranger-is-not-the-one-to-stop",
+      "source": "CHANGELOG.md",
+      "line": 56,
+      "text": "A grant from somebody your server does not trust is never the one that let the agent in.",
+      "tests": [
+        "tests/test_revoked_list.py::test_a_grant_from_a_stranger_is_not_the_one_to_stop"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }

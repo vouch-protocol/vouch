@@ -380,6 +380,117 @@ def test_servers_come_to_share_a_list_with_one_command(world, run, tmp_path, cap
         assert code == 1 and "--list stands alone" in note
 
 
+def test_a_shared_list_that_went_missing_is_never_made_again(world, run, tmp_path):
+    """A disk that is not there, and a script that says --list each time."""
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    assert run("revoke", world.agent)[0] == 0
+    assert run("revoke", "--list", str(shared))[0] == 0
+    Path(LIST).unlink()
+    guard = world.guard()
+    (shared / LIST).rename(tmp_path / "away.json")
+    for word in (str(shared), str(shared / LIST)):
+        code, said, note = run("revoke", "--list", word)
+        assert code == 1 and said == "" and "put it back" in note
+    assert not (shared / LIST).exists()
+    assert verdict(guard.check(world.by_agent(), world.call)) == UNUSABLE
+    (tmp_path / "away.json").rename(shared / LIST)
+    assert verdict(guard.check(world.by_agent(), world.call)) == AGENT
+
+
+def test_who_is_let_in_after_a_move_stays_let_in(world, run, tmp_path, caplog):
+    shared = tmp_path / LIST
+    assert run("revoke", world.agent)[0] == 0
+    assert run("revoke", "--list", str(shared))[0] == 0
+    code, said, note = run("revoke", "--undo", world.agent)
+    assert (code, note) == (0, "") and f"Taken off {world.folder / LIST} too" in said
+    guard = world.guard()
+    assert caplog.text == ""
+    for words in (("--list", str(shared)), ("--new-list",), (world.helper, "--new-list")):
+        code, said, note = run("revoke", *words)
+        assert (code, note) == (0, "") and "took over" not in said, words
+        assert guard.check(world.by_agent(), world.call).allowed
+    # Another server took it off the shared list: here it is on the old one still.
+    old = {"version": 1, "revoked": [{"did": world.agent}]}
+    Path(LIST).write_text(json.dumps(old))
+    world.guard()
+    assert "To let one in for good: vouch revoke --undo DID" in caplog.text
+    # Asking for the list that counts already takes nothing over, and says so.
+    code, said, note = run("revoke", "--list", str(shared))
+    assert code == 0 and "took over" not in said and "stops one agent" in note
+    code, said, note = run("revoke", "--undo", world.agent)
+    assert code == 0 and "Not on the list" in note and f"Taken off {world.folder / LIST}" in said
+    # The one that was just stopped is no longer one that is let in.
+    Path(LIST).write_text(json.dumps(old))
+    code, said, note = run("revoke", world.agent)
+    assert (code, note) == (0, "") and "Revoked" in said
+    # What a new list takes over is said here too.
+    Path(LIST).write_text(json.dumps({"version": 1, "revoked": [{"did": world.company}]}))
+    code, said, note = run("revoke", world.agent, "--new-list")
+    assert code == 0 and "Already revoked" in said
+    assert f"took over one agent or grant from {world.folder / LIST}" in said
+
+
+def test_a_move_says_what_else_has_to_change(world, run, tmp_path):
+    shared = tmp_path / "shared lists"
+    shared.mkdir()
+    code, said, _ = run("revoke", "--list", str(shared))
+    assert code == 0 and f"Changed {world.policy}: checks.revokedList" in said
+    assert "A release without it lets in everybody on this list" in said
+    assert f"-v '{shared}:{shared}:ro'" in said
+    said = run("revoke", "--list", str(shared))[1]
+    assert "Changed" not in said
+
+
+def test_a_list_in_the_servers_folder_goes_where_the_folder_goes(world, run, tmp_path):
+    """Into a container, for example."""
+    shared = tmp_path / LIST
+    assert run("revoke", world.agent)[0] == 0
+    assert run("revoke", "--list", str(shared))[0] == 0
+    code, said, _ = run("revoke", "--list", LIST)
+    assert code == 0 and "-v " not in said
+    assert load_policy(str(world.policy)).checks.revoked_list == LIST
+    moved = tmp_path / "policy"
+    world.folder.rename(moved)
+    guard = world.guard(load_policy(str(moved / "vouch-policy.json")))
+    assert verdict(guard.check(world.by_agent(), world.call)) == AGENT
+
+
+def test_list_takes_a_file_a_folder_or_nothing(world, run, tmp_path):
+    assert run("revoke", world.agent)[0] == 0
+    # What most people type to see the list.
+    code, said, _ = run("revoke", "--list")
+    assert code == 0 and world.agent in said and said == run("revoke")[1]
+    for word in (world.helper, "https://agent.example.com"):
+        code, said, note = run("revoke", "--list", word)
+        assert code == 1 and said == "" and f"vouch revoke {word}" in note
+    # A folder that is not there, by the look of it.
+    code, _, note = run("revoke", "--list", f"{tmp_path}/none/")
+    assert code == 1 and f"mkdir -p {tmp_path}/none" in note
+    assert not (tmp_path / "none").exists()
+
+
+@posix
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="root may write anywhere")
+def test_a_folder_of_somebody_else_is_named(world, run, tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir(mode=0o500)
+    code, _, note = run("revoke", "--list", str(shared))
+    assert code == 1 and f"cannot change {shared}: Permission denied" in note
+    assert ".tmp" not in note and f'sudo chown "$(id -u)" {shared}' in note
+
+
+def test_a_policy_to_change_by_hand_goes_on_reading_its_own_list(world, run, tmp_path):
+    pytest.importorskip("yaml")
+    policy = world.folder / "vouch-policy.yaml"
+    policy.write_text("version: 1\nchecks: {chain: auto}\n")
+    policy.chmod(0o600)
+    named = ("--policy", str(policy))
+    code, said, note = run("revoke", "--list", str(tmp_path / LIST), *named)
+    assert code == 1 and "no longer reads" not in said and "Changed" not in said
+    assert f"Until then this server reads {world.folder / LIST}" in note
+
+
 @pytest.mark.parametrize("yaml", [False, True])
 def test_the_policy_keeps_its_look_when_its_list_moves(world, run, tmp_path, yaml):
     if yaml:
@@ -432,13 +543,34 @@ def test_a_grant_from_a_stranger_is_not_the_one_to_stop(world, run):
     guard = world.guard()
     _, stranger = identity()
     made_up = world.give(stranger, world.agent)
-    code, said, note = run("revoke", world.file("grant.json", made_up))
-    assert code == 1 and said == "" and "nothing was revoked" in note
+    code, _, note = run("revoke", world.file("grant.json", made_up))
+    assert code == 0 and f"takes no grant from {stranger.did}" in note
     assert f"To stop the agent: vouch revoke {world.agent}" in note
-    assert guard.check(world.by_agent(), world.call).allowed and not Path(LIST).exists()
+    assert guard.check(world.by_agent(), world.call).allowed
     # One that was passed on comes from the agent, whom the policy does not name.
-    assert run("revoke", world.file("passed.json", world.passed_on))[0] == 0
+    code, _, note = run("revoke", world.file("passed.json", world.passed_on))
+    assert (code, note) == (0, "")
     assert verdict(guard.check(world.by_helper(), world.call)) == GRANT
+
+
+def test_whom_a_server_takes_grants_from_is_what_its_guard_says(world, run):
+    """Without roots it is the issuers, and those whose keys are pinned. With
+    roots it is they alone."""
+    document = json.loads(world.policy.read_text())
+    grant = world.file("grant.json", world.grant)
+    pinned = {world.company: {"ed25519": world.company_signer.get_public_key_multikey()}}
+    for trust, taken in (
+        ({"issuers": [world.agent], "keys": pinned}, True),
+        ({"issuers": [world.agent, world.company]}, True),
+        ({"roots": [world.helper], "issuers": [world.company]}, False),
+    ):
+        world.write_policy()
+        world.policy.write_text(json.dumps({**document, "trust": trust}))
+        _revoked._SEEN.clear()
+        assert world.guard().check(world.by_agent(), world.call).allowed is taken, trust
+        code, _, note = run("revoke", grant)
+        assert code == 0 and ("takes no grant" in note) is not taken, trust
+        assert run("revoke", "--undo", grant)[0] == 0
 
 
 @posix

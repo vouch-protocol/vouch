@@ -110,7 +110,8 @@ func (l *RevokedList) read() (text string, listed bool, err error) {
 			return "", false, nil
 		}
 		return "", true, newError(path + ": the revoked list is not there, so every call is refused. Put the file " +
-			"back. If there never was one, start it: vouch revoke --new-list")
+			"back. In a container, mount the folder it is in, at the same path. If there never was one, start it: " +
+			"vouch revoke --new-list")
 	}
 	if err != nil {
 		return "", true, err
@@ -210,7 +211,8 @@ func (l *RevokedList) sayStillThere(text string) {
 	}
 	if missed > 0 {
 		log.Printf("Vouch Protocol: %s stops %s that this server lets in, because the policy names another list (%s). "+
-			"To take that over: vouch revoke --new-list", other.Path(), who, l.Path())
+			"To stop them here too: vouch revoke --new-list. To let one in for good: vouch revoke --undo DID",
+			other.Path(), who, l.Path())
 	}
 }
 

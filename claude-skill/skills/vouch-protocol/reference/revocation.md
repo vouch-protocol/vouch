@@ -45,6 +45,11 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
   `vouch revoke` in that folder, outside the container. In Kubernetes, put both
   files in the ConfigMap.
 - If each release gets a new folder, keep the list outside it, in the same way.
+  Then put the line the command wrote, `checks.revokedList`, in the policy in
+  your repository too. A release whose policy lacks that line does not read the
+  list, and lets in everybody on it.
+- A list outside the policy's folder has to be mounted into a container too, at
+  the same path: `-v /srv/vouch:/srv/vouch:ro`.
 - A policy written in code has no folder, so it has no list. Save it as
   `vouch-policy.json`, or give it the full path of a list that another server
   keeps.

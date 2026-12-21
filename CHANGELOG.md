@@ -53,9 +53,9 @@ Eleven more things to know before you upgrade:
   - `vouch revoke` lists what is stopped, and `--undo` lets it in again.
   - The list is a file next to the policy, `vouch-revoked.json`. The guards in Python, TypeScript and Go read it at each call, and so do the sidecar, the MCP signer and the heartbeat validator.
   - If you built the policy in code, name the file in `checks.revokedList`.
-  - Several servers can share one list. In the folder of each server's policy, run `vouch revoke --list /srv/vouch/vouch-revoked.json`, then start that server again, once. Whoever is stopped at one of the servers is then stopped at all of them.
-  - If you change `checks.revokedList` by hand, a list left next to the policy no longer counts. The server names it in its log when it starts, and `vouch revoke --new-list` takes over what it holds.
-  - A grant from somebody your server does not trust is never the one it let in. `vouch revoke` says so when you give it such a file, and prints the command that stops the agent.
+  - Several servers can share one list. In the folder of each server's policy, run `vouch revoke --list /srv/vouch/vouch-revoked.json`, then start that server again, once. Whoever is stopped at one of the servers is then stopped at all of them. The command writes `checks.revokedList` in the policy. If you deploy that file from a repository, put the line in there too.
+  - If you change `checks.revokedList` by hand, a list left next to the policy no longer counts. The server names it in its log when it starts, and `vouch revoke --new-list` takes over what it holds. A shared list that went missing is never made again by itself: every call is refused until you put it back.
+  - A grant from somebody your server does not trust is never the one that let the agent in. `vouch revoke` says so when you give it such a file, and prints the command that stops the agent.
   - In a container, mount the folder your policy is in, not the file alone. The examples in the guides do that now. A server that has only the file says so in its log.
   - `vouch verify` and `vouch agent verify` refuse what the list names too.
   - Upgrade a server to 4.4 before you write `checks.revokedList` in its policy. A server on 4.3 does not know that line and does not start with it, and it does not read `vouch-revoked.json` at all.

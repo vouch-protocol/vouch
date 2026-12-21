@@ -81,8 +81,8 @@ export class RevokedList {
       const known = seen.has(file) || (this.policyFile !== undefined && seen.has(this.policyFile));
       if (this.named === undefined && !known && !isLink(file)) return undefined;
       throw new PolicyError(
-        `${file}: the revoked list is not there, so every call is refused. Put the file back. If there ` +
-          'never was one, start it: vouch revoke --new-list',
+        `${file}: the revoked list is not there, so every call is refused. Put the file back. In a ` +
+          'container, mount the folder it is in, at the same path. If there never was one, start it: vouch revoke --new-list',
       );
     }
     seen.add(file);
@@ -138,8 +138,8 @@ export class RevokedList {
         if (missed > 0) {
           console.error(
             `vouch: ${other.path} stops ${missed === 1 ? 'one agent or grant' : `${missed} agents or grants`} that ` +
-              `this server lets in, because the policy names another list (${this.path}). To take that over: ` +
-              'vouch revoke --new-list',
+              `this server lets in, because the policy names another list (${this.path}). To stop them here too: ` +
+              'vouch revoke --new-list. To let one in for good: vouch revoke --undo DID',
           );
         }
       } catch (error) {

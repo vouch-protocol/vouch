@@ -381,7 +381,11 @@ def replace_text(
             with contextlib.suppress(OSError):
                 os.unlink(os.path.join(folder, entry))
     temporary = f"{real}.{os.urandom(8).hex()}.tmp"
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except OSError as e:
+        # Its name means nothing to anybody. The folder is what does not let us in.
+        raise OSError(e.errno, e.strerror, folder) from None
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
             if old is not None and os.name == "posix":

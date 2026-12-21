@@ -1040,7 +1040,7 @@
       "path": "revoke",
       "summary": "Stop an agent, or one grant, at this server, or list what is stopped",
       "description": "",
-      "usage": "vouch revoke [-h] [--undo] [--list FILE] [--new-list] [--refresh] [--policy FILE] [what]",
+      "usage": "vouch revoke [-h] [--undo] [--list [FILE]] [--new-list] [--refresh] [--policy FILE] [what]",
       "group": false,
       "source": "python",
       "options": [
@@ -1066,7 +1066,7 @@
           "useWhen": "Use it to let an agent or a grant in again at this server. A grant you took back in a list on your website stays taken back: give the agent a new grant."
         },
         {
-          "name": "--list FILE",
+          "name": "--list [FILE]",
           "flags": [
             "--list"
           ],
@@ -1075,7 +1075,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when several servers are to share one list, or when each release of your server gets a new folder. Run it in the folder of each server's policy, then start that server again. Whoever is stopped stays stopped."
+          "useWhen": "Use it when several servers are to share one list, or when each release of your server gets a new folder. Run it in the folder of each server's policy, then start that server again. Whoever is stopped stays stopped. It changes the policy, so put the same line in the copy you deploy from."
         },
         {
           "name": "--new-list",
