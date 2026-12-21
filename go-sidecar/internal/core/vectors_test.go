@@ -288,3 +288,50 @@ func TestTrustEntropyVector(t *testing.T) {
 		t.Fatalf("a voucher that is not a SessionVoucher: %v", err)
 	}
 }
+
+// TestRevokedListVector is a server's own list of revoked agents and grants
+// (test-vectors/revoked-list): what each list says to one call.
+func TestRevokedListVector(t *testing.T) {
+	var v struct {
+		Credential   json.RawMessage `json:"credential"`
+		Now          json.RawMessage `json:"now"`
+		TrustedRoots json.RawMessage `json:"trustedRoots"`
+		ResolvedKeys json.RawMessage `json:"resolvedKeys"`
+		Cases        []struct {
+			Name        string `json:"name"`
+			RevokedList string `json:"revokedList"`
+			Expect      struct {
+				Valid  bool    `json:"valid"`
+				Reason *string `json:"reason"`
+				Entry  *string `json:"entry"`
+			} `json:"expect"`
+		} `json:"cases"`
+	}
+	loadVector(t, "revoked-list/vector.json", &v)
+	if len(v.Cases) < 30 {
+		t.Fatalf("only %d cases", len(v.Cases))
+	}
+	for _, c := range v.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			answer, err := call1raw(fnVerifyDecision, requestText(t, map[string]any{
+				"credential": v.Credential, "now": v.Now, "trustedRoots": v.TrustedRoots,
+				"resolvedKeys": v.ResolvedKeys, "checkStatus": false, "revokedList": c.RevokedList,
+			}), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Valid        bool    `json:"valid"`
+				Reason       *string `json:"reason"`
+				RevokedEntry *string `json:"revokedEntry"`
+			}
+			if err := json.Unmarshal([]byte(answer), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Valid != c.Expect.Valid || !reflect.DeepEqual(got.Reason, c.Expect.Reason) ||
+				!reflect.DeepEqual(got.RevokedEntry, c.Expect.Entry) {
+				t.Fatalf("got %s, want %+v", answer, c.Expect)
+			}
+		})
+	}
+}

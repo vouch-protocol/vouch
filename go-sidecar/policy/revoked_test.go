@@ -1,0 +1,291 @@
+package policy_test
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/policy"
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
+)
+
+// A server's own revoked list ("vouch revoke"). What a list refuses is in
+// test-vectors/revoked-list; here, that a guard reads the file again for each
+// call and never leaves it out.
+
+type revokedWorld struct {
+	t                      *testing.T
+	folder, policyFile     string
+	company, agent, helper *signer.Signer
+	grant                  map[string]any
+}
+
+func party(t *testing.T) *signer.Signer {
+	t.Helper()
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	did, err := signer.DIDKeyFromEd25519(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: key.Seed(), DefaultExpirySeconds: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func newRevokedWorld(t *testing.T) *revokedWorld {
+	t.Helper()
+	folder, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &revokedWorld{t: t, folder: folder, company: party(t), agent: party(t), helper: party(t)}
+	w.policyFile = filepath.Join(folder, "vouch-policy.json")
+	w.writePolicy(nil)
+	w.grant = w.give(w.company, w.agent)
+	return w
+}
+
+func (w *revokedWorld) document(checks map[string]any) []byte {
+	doc := map[string]any{
+		"version": 1, "target": "files",
+		"trust": map[string]any{"roots": []any{w.company.DID()}},
+		"rules": []any{map[string]any{"did": "*", "allow": []any{map[string]any{"action": "read", "resource": "reports/**"}}}},
+	}
+	if checks != nil {
+		doc["checks"] = checks
+	}
+	raw, _ := json.Marshal(doc)
+	return raw
+}
+
+func (w *revokedWorld) put(path string, raw []byte) {
+	w.t.Helper()
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *revokedWorld) writePolicy(checks map[string]any) { w.put(w.policyFile, w.document(checks)) }
+
+func (w *revokedWorld) list() string { return filepath.Join(w.folder, "vouch-revoked.json") }
+
+func (w *revokedWorld) revoke(entries ...map[string]any) {
+	held := []any{}
+	for _, e := range entries {
+		held = append(held, e)
+	}
+	raw, _ := json.Marshal(map[string]any{"version": 1, "revoked": held})
+	w.put(w.list(), raw)
+}
+
+func (w *revokedWorld) give(from, to *signer.Signer) map[string]any {
+	w.t.Helper()
+	signed, err := from.Sign(signer.SignOptions{ValidSeconds: 600, Intent: map[string]any{
+		"action": "read", "target": "files", "resource": "reports", "delegatee": to.DID(),
+	}})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return signed
+}
+
+func (w *revokedWorld) call(grant map[string]any) map[string]any {
+	w.t.Helper()
+	signed, err := w.agent.Sign(signer.SignOptions{
+		Intent:      map[string]any{"action": "read", "target": "files", "resource": "reports/q3"},
+		ParentChain: []map[string]any{grant},
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return signed
+}
+
+func (w *revokedWorld) guard(options ...signer.GuardOption) (*signer.Guard, error) {
+	p, err := policy.Load(w.policyFile)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return guardOf(p, options...)
+}
+
+func guardOf(p *policy.Policy, options ...signer.GuardOption) (*signer.Guard, error) {
+	base := []signer.GuardOption{signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)), signer.WithGuardLog(nil)}
+	return p.Guard(append(base, options...)...)
+}
+
+func (w *revokedWorld) ask(g *signer.Guard, signed map[string]any) string {
+	d := g.Check(signed, signer.GuardCall{Action: "read", Resource: "reports/q3"})
+	if d.Allowed {
+		return "allowed"
+	}
+	return d.Reason + ": " + d.Detail
+}
+
+const (
+	saidAgent    = "credential revoked: this server revoked the agent, or one above it"
+	saidGrant    = "grant revoked: this server revoked it"
+	saidUnusable = "revocation status unavailable: this server's revoked list cannot be used"
+)
+
+func must(t *testing.T, g *signer.Guard, err error) *signer.Guard {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func TestARevokedAgentOrGrantIsRefusedFromTheNextCallOn(t *testing.T) {
+	w := newRevokedWorld(t)
+	g, err := w.guard()
+	must(t, g, err)
+	expect := func(want string, grant map[string]any) {
+		t.Helper()
+		if got := w.ask(g, w.call(grant)); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	expect("allowed", w.grant)
+	w.revoke(map[string]any{"did": w.agent.DID()})
+	expect(saidAgent, w.grant)
+	w.revoke(map[string]any{"did": w.company.DID()})
+	expect(saidAgent, w.grant)
+	bare := map[string]any{} // the grant without its proof is what the list holds
+	for k, v := range w.grant {
+		if k != "proof" {
+			bare[k] = v
+		}
+	}
+	digest, err := signer.GrantDigest(bare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.revoke(map[string]any{"grant": digest})
+	expect(saidGrant, w.grant)
+	expect("allowed", w.give(w.company, w.agent))
+	w.revoke(map[string]any{"did": w.helper.DID()})
+	expect("allowed", w.grant)
+
+	// A refused call is not used up.
+	signed := w.call(w.grant)
+	w.revoke(map[string]any{"did": w.agent.DID()})
+	if got := w.ask(g, signed); got != saidAgent {
+		t.Fatal(got)
+	}
+	w.revoke()
+	if got := w.ask(g, signed); got != "allowed" {
+		t.Fatal(got)
+	}
+	if got := w.ask(g, signed); !strings.HasPrefix(got, "credential already used") {
+		t.Fatal(got)
+	}
+}
+
+func TestARevokedListThatIsGoneRefusesEveryCall(t *testing.T) {
+	w := newRevokedWorld(t)
+	var lines []string
+	g, err := w.guard(signer.WithGuardLog(func(line string, _ signer.GuardDecision) { lines = append(lines, line) }))
+	must(t, g, err)
+	w.revoke()
+	if got := w.ask(g, w.call(w.grant)); got != "allowed" {
+		t.Fatal(got)
+	}
+	if err := os.Remove(w.list()); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if got := w.ask(g, w.call(w.grant)); got != saidUnusable {
+			t.Fatal(got)
+		}
+	}
+	// The log says which file, and what to do.
+	if said := lines[len(lines)-1]; !strings.Contains(said, w.list()+": the revoked list is gone") || !strings.Contains(said, "Put the file back") {
+		t.Fatal(said)
+	}
+	// A policy that names a list needs it at the start.
+	w.writePolicy(map[string]any{"revokedList": "ours.json"})
+	if _, err := w.guard(); err == nil || !strings.Contains(err.Error(), "is gone") {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"version": 1, "revoked": []any{map[string]any{"did": w.agent.DID()}}})
+	w.put(filepath.Join(w.folder, "ours.json"), raw)
+	g, err = w.guard()
+	if got := w.ask(must(t, g, err), w.call(w.grant)); got != saidAgent {
+		t.Fatal(got)
+	}
+}
+
+func TestARevokedListThatCannotBeUsedRefusesEveryCallAndStopsAStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links and permissions of POSIX")
+	}
+	w := newRevokedWorld(t)
+	g, err := w.guard()
+	must(t, g, err)
+	for name, broken := range map[string]func() error{
+		"text":  func() error { return os.WriteFile(w.list(), []byte("x"), 0o600) },
+		"entry": func() error { return os.WriteFile(w.list(), []byte(`{"version":1,"revoked":[{"tool":"x"}]}`), 0o600) },
+		"big": func() error {
+			return os.WriteFile(w.list(), []byte(`{"version":1,"revoked":[]}`+strings.Repeat(" ", 1<<20)), 0o600)
+		},
+		"not text": func() error { return os.WriteFile(w.list(), []byte{0xff, 0xfe}, 0o600) },
+		"folder":   func() error { return os.Mkdir(w.list(), 0o700) },
+		"link":     func() error { return os.Symlink("nowhere", w.list()) },
+		"open": func() error {
+			w.revoke()
+			return os.Chmod(w.list(), 0o666)
+		},
+	} {
+		if err := os.RemoveAll(w.list()); err != nil {
+			t.Fatal(err)
+		}
+		if err := broken(); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.ask(g, w.call(w.grant)); got != saidUnusable {
+			t.Errorf("%s: %s", name, got)
+		}
+		if _, err := w.guard(); err == nil {
+			t.Errorf("%s: the guard started", name)
+		}
+	}
+}
+
+func TestAPolicyBuiltInCodeHasNoListUnlessItNamesOne(t *testing.T) {
+	w := newRevokedWorld(t)
+	w.revoke(map[string]any{"did": w.agent.DID()})
+	for want, checks := range map[string]map[string]any{"allowed": nil, saidAgent: {"revokedList": w.list()}} {
+		p, err := policy.Parse(w.document(checks), "<code>", func(string) string { return "" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := guardOf(p)
+		if got := w.ask(must(t, g, err), w.call(w.grant)); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	// A linked policy uses the list beside the real file.
+	linked := filepath.Join(t.TempDir(), "vouch-policy.json")
+	if err := os.Symlink(w.policyFile, linked); err != nil {
+		t.Fatal(err)
+	}
+	w.policyFile = linked
+	g, err := w.guard()
+	if got := w.ask(must(t, g, err), w.call(w.grant)); got != saidAgent {
+		t.Fatal(got)
+	}
+}
