@@ -185,6 +185,24 @@ func TestKeystorePathCannotLeaveTheFolder(t *testing.T) {
 	}
 }
 
+func TestTheKeystoreIsInVouchDir(t *testing.T) {
+	// `vouch init` with VOUCH_DIR set saves the identity there, and the sidecar
+	// line it prints carries the same setting.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for set, want := range map[string]string{
+		"":              filepath.Join(home, ".vouch", "keys"),
+		"~/second":      filepath.Join(home, "second", "keys"),
+		"/srv/vouch":    "/srv/vouch/keys",
+		" /srv/vouch\n": "/srv/vouch/keys",
+	} {
+		t.Setenv("VOUCH_DIR", set)
+		if got := defaultKeystoreDir(); got != want {
+			t.Fatalf("VOUCH_DIR=%q: %s, want %s", set, got, want)
+		}
+	}
+}
+
 func TestKeystorePathMatchesVouchInit(t *testing.T) {
 	// `vouch init` turns every character outside [A-Za-z0-9._-] into a hyphen.
 	cases := map[string]string{

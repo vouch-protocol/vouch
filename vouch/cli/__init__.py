@@ -21,6 +21,7 @@ import shutil
 import stat
 import logging
 import subprocess
+import time
 import webbrowser
 import hashlib
 import importlib.util
@@ -1698,6 +1699,11 @@ def cmd_bind(args: argparse.Namespace) -> int:
     print(f"   Until {binding['validUntil'][:16].replace('T', ' ')} UTC{longer}", file=say)
     if in_a_file:
         print(f"   The server reads this file: SpiffeBindings({json.dumps(os.path.basename(out))})")
+        if not held:
+            print(
+                "   One file holds all your agents. If the server has one already, copy it here "
+                "first and run this again: it adds to it"
+            )
     return 0
 
 
@@ -3093,6 +3099,7 @@ def _write_over(path: str, text: str) -> None:
     changes nothing."""
     data = text.encode("utf-8")
     with open(path, "r+b", buffering=0) as f:
+        _hold(f)
         size = os.fstat(f.fileno()).st_size
         try:
             if len(data) > size:
@@ -3104,6 +3111,25 @@ def _write_over(path: str, text: str) -> None:
         f.seek(0)
         _write_all(f, data + b" " * (size - len(data)))
         f.truncate(len(data))
+
+
+def _hold(f: Any) -> None:
+    """Keep other commands of this program from writing to ``f`` until it is
+    closed. One that is held for longer than two seconds is written anyway."""
+    if os.name != "posix":  # pragma: no cover - no such lock there
+        return
+    import fcntl
+
+    until = time.monotonic() + 2
+    while True:
+        try:
+            return fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() >= until:
+                return
+            time.sleep(0.02)
+        except OSError:  # a file system without locks
+            return
 
 
 def _write_all(f: Any, data: bytes) -> None:

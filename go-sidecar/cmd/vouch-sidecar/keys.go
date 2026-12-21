@@ -19,6 +19,7 @@ import (
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -222,13 +223,14 @@ func reconcileDID(flagDID, fileDID string) (string, error) {
 // Keystore
 // ---------------------------------------------------------------------------
 
-// defaultKeystoreDir is where `vouch init` and `vouch onboard` save identities.
+// defaultKeystoreDir is where `vouch init` and `vouch onboard` save identities:
+// the folder keys in $VOUCH_DIR, default ~/.vouch.
 func defaultKeystoreDir() string {
-	home, err := os.UserHomeDir()
+	dir, err := policy.VouchDir(os.Getenv)
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".vouch", "keys")
+	return filepath.Join(dir, "keys")
 }
 
 // isFolder says whether path is a folder, or a link to one.

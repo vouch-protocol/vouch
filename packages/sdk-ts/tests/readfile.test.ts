@@ -4,6 +4,7 @@ import * as path from 'path';
 
 import { expect, it } from 'vitest';
 
+import { EncryptedFileKeyStore } from '../src/keystore';
 import { readRegularFile, settled } from '../src/readfile';
 
 it('does not take half of a text for the whole while its owner writes it', () => {
@@ -19,4 +20,19 @@ it('reads a plain file and no more than it was asked to', () => {
   expect(readRegularFile(file, 1 << 20)).toHaveLength(90000);
   expect(() => readRegularFile(folder, 10)).toThrow(/not a file|EISDIR/);
   fs.rmSync(folder, { recursive: true });
+});
+
+it('looks for identities where `vouch init` saved them', () => {
+  const before = process.env.VOUCH_DIR;
+  try {
+    process.env.VOUCH_DIR = '/srv/vouch';
+    expect(new EncryptedFileKeyStore().directory).toBe('/srv/vouch/keys');
+    process.env.VOUCH_DIR = '~/second';
+    expect(new EncryptedFileKeyStore().directory).toBe(path.join(os.homedir(), 'second', 'keys'));
+    delete process.env.VOUCH_DIR;
+    expect(new EncryptedFileKeyStore().directory).toBe(path.join(os.homedir(), '.vouch', 'keys'));
+  } finally {
+    if (before === undefined) delete process.env.VOUCH_DIR;
+    else process.env.VOUCH_DIR = before;
+  }
 });

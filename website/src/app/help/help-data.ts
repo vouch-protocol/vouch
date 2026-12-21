@@ -3687,7 +3687,9 @@ await checkRequest(guard, request, { action: 'read', peerCertificate: { socket: 
 vouch bind alice.pem --valid-for 30d
 \`\`\`
 
-It writes \`bindings.json\`. Put that file next to the server. Run it again when the agent gets a new key, or when the binding is about to end.
+It writes \`bindings.json\`. Put that file next to the server.
+
+One file holds all your agents. For the next agent, a new key, or a binding that is about to end, copy the server's \`bindings.json\` to the folder where that agent's identity is, run \`vouch bind\` there, and put the file back. The command adds to the file and keeps the others.
 
 **2. Say whose agents may call.** \`yourcompany.com\` is who gives your agents their grants:
 
@@ -3730,7 +3732,7 @@ uvicorn server:app --http vouch.integrations.uvicorn_tls:HTTPProtocol --ssl-keyf
 - \`--ssl-ca-certs\` is the authority that signs your workspaces' certificates.
 - \`--ssl-cert-reqs 2\` means every client must show a certificate.
 
-To run several workers, add \`--workers 2\` and give \`FastMCP\` \`stateless_http=True\`. Each worker is a program of its own, and a session would live in one of them only.
+To run several workers, add \`--workers 2\` and give \`FastMCP\` \`stateless_http=True\`. Each worker is a program of its own, and a session would live in one of them only. Each one also remembers by itself which signed calls it has seen. Give them one memory in the policy, so that a signed call runs once in all of them together: \`"network": {"replayStore": "redis://localhost:6379"}\` (needs the \`redis\` extra).
 
 Now a call signed by Alice's agent works from Alice's workspace, and is refused from any other. The [full guide](https://github.com/vouch-protocol/vouch/blob/main/docs/spiffe-bridge.md) has the agent's side too, and the same server in TypeScript.
 

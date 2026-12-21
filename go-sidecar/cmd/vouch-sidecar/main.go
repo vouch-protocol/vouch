@@ -38,7 +38,7 @@
 // (allowedOrigins) and the Host names it answers to (allowedHosts).
 //
 // The sidecar signs as the identity `vouch init` saved in the keystore
-// (~/.vouch/keys): the one for --did (or VOUCH_DID), or the only one there.
+// (~/.vouch/keys, or keys in $VOUCH_DIR): the one for --did (or VOUCH_DID), or the only one there.
 // VOUCH_KEY (or --key, which wins) names another key: a Multikey key file,
 // keyring:<did> for the key file saved for <did> in the operating system's
 // keyring (`vouch keys convert <file> --to-keyring` saves one), kms:aws:<key>

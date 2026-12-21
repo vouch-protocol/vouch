@@ -628,6 +628,44 @@ def test_a_full_disk_leaves_the_file_as_it_was(at_home, monkeypatch):
     assert code == 1 and "No space left" in said and out.read_text() == "[]"
 
 
+def test_two_commands_at_once_leave_one_whole_file(tmp_path):
+    import subprocess
+    import sys
+
+    path = tmp_path / "grant.json"
+    path.write_text("{}")
+    program = (
+        "import sys; from vouch import cli\n"
+        "print('ready', flush=True); sys.stdin.readline()\n"
+        "for n in range(150): cli._write_over(sys.argv[1], sys.argv[2] * int(sys.argv[3]))"
+    )
+    started = [
+        subprocess.Popen(
+            [sys.executable, "-c", program, str(path), letter, size],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for letter, size in (("a", "9000"), ("b", "31"))
+    ]
+    for one in started:
+        assert one.stdout.readline() == "ready\n"
+    for one in started:
+        one.stdin.write("go\n")
+        one.stdin.flush()
+    for one in started:
+        one.communicate(timeout=60)
+        assert one.returncode == 0
+    assert path.read_text() in ("a" * 9000, "b" * 31)
+
+
+def test_the_first_binding_says_that_one_file_holds_them_all(at_home):
+    folder, run, _did = at_home
+    _workspace_file(folder)
+    first, second = (run("bind", "workspace.pem")[1] for _ in range(2))
+    assert "One file holds all your agents" in first and "One file" not in second
+
+
 def test_vouch_bind_writes_to_a_pipe(at_home):
     """``--out /dev/stdout | next command`` and ``--out >(command)``."""
     import os

@@ -163,7 +163,9 @@ route_guard = RouteGuard(
 vouch bind alice.pem --valid-for 30d
 ```
 
-It signs the binding and writes it to `bindings.json`. Run it again for another agent, or before the 30 days are over. Then put the file next to the server.
+It signs the binding and writes it to `bindings.json`. Then put the file next to the server.
+
+One file holds all your agents. For the next agent, or to renew this one before the 30 days are over, copy the server's `bindings.json` to the folder where that agent's identity is, run `vouch bind` there, and put the file back. The command adds to the file and keeps the others.
 
 **2. Say whose agents may call.** The server needs a policy file, like every guarded server. `yourcompany.com` is who gives your agents their grants:
 
@@ -251,7 +253,7 @@ VOUCH_GRANT=grant.json python alice.py
 
 The same call sent from another workspace is refused.
 
-To run several workers, add `--workers 2` to the command and give `FastMCP` `stateless_http=True`. Each worker is a program of its own. A session would live in one of them, and the next call may reach another.
+To run several workers, add `--workers 2` to the command and give `FastMCP` `stateless_http=True`. Each worker is a program of its own. A session would live in one of them, and the next call may reach another. Each one also remembers by itself which signed calls it has seen. Give them one memory in the policy, so that a signed call runs once in all of them together: `"network": {"replayStore": "redis://localhost:6379"}`. For that, install `vouch-protocol[redis]`.
 
 A few things to know:
 

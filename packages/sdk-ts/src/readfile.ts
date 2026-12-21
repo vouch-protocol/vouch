@@ -38,3 +38,11 @@ export function readRegularFile(file: string, limit: number): Buffer {
     fs.closeSync(fd);
   }
 }
+
+/** Vouch Protocol's own folder: `$VOUCH_DIR`, default `~/.vouch`. */
+export function vouchDir(env: Record<string, string | undefined> = process.env): string {
+  const value = (env.VOUCH_DIR ?? '').trim();
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  if (!value) return path.join(home, '.vouch');
+  return value.startsWith('~') ? path.join(home, value.slice(1)) : value;
+}

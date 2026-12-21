@@ -1266,14 +1266,23 @@ func utf8Valid(b []byte) bool {
 	return utf8.Valid(b)
 }
 
-// CLIPolicyPath is $VOUCH_DIR/policy.json (default ~/.vouch/policy.json). The
-// sidecar is a service and never reads it; it is here for tools that do.
-func CLIPolicyPath(getenv func(string) string) string {
+// VouchDir is Vouch Protocol's own folder: $VOUCH_DIR, default ~/.vouch.
+func VouchDir(getenv func(string) string) (string, error) {
 	dir := strings.TrimSpace(getenv("VOUCH_DIR"))
 	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".vouch")
+		dir = "~/.vouch"
 	}
+	if dir != "~" && !strings.HasPrefix(dir, "~/") {
+		return dir, nil
+	}
+	home, err := os.UserHomeDir()
+	return filepath.Join(home, dir[1:]), err
+}
+
+// CLIPolicyPath is policy.json in VouchDir. The sidecar is a service and never
+// reads it; it is here for tools that do.
+func CLIPolicyPath(getenv func(string) string) string {
+	dir, _ := VouchDir(getenv)
 	return filepath.Join(dir, "policy.json")
 }
 

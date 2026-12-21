@@ -27,10 +27,10 @@
 
 import * as crypto from 'crypto';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 
 import { linkOwnerProblem, privateFileProblem } from './file-mode';
+import { vouchDir } from './readfile';
 import { slhdsa128PublicKey } from './data-integrity-hybrid';
 import { mldsa44KeysMatch } from './mldsa44-check';
 import { b58decode, decode as decodeMultikey, encodeMLDSA44Public, multicodecVarint } from './multikey';
@@ -768,7 +768,8 @@ export interface SavedIdentityEntry {
 }
 
 /**
- * The identity files under ~/.vouch/keys, in the layout `vouch init` writes.
+ * The identity files under ~/.vouch/keys (or `keys` in `$VOUCH_DIR`), in the
+ * layout `vouch init` writes.
  *
  * With a `password`, the private keys are sealed with scrypt +
  * ChaCha20-Poly1305. With no password they are written in plaintext and a
@@ -780,7 +781,7 @@ export class EncryptedFileKeyStore implements KeyStore {
   private readonly password?: string;
 
   constructor(opts?: { keyDir?: string; password?: string }) {
-    this.keyDir = opts?.keyDir ?? path.join(os.homedir(), '.vouch', 'keys');
+    this.keyDir = opts?.keyDir ?? path.join(vouchDir(), 'keys');
     this.password = opts?.password;
   }
 

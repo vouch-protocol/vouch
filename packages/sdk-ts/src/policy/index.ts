@@ -10,11 +10,11 @@
  */
 
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 
 import { othersCanWrite, ownedByAnother } from '../file-mode';
 import { b58decode, decode as decodeMultikey } from '../multikey';
+import { vouchDir } from '../readfile';
 import { normalizeRoot } from '../trusted-roots';
 import { ANY, RuleError, RuleSet, TIERS, loadPolicyRules, normalizePattern } from './rules';
 import {
@@ -946,13 +946,7 @@ export function checkSigner(policy: Policy, did: string): void {
 
 // -- finding and reading the file ---------------------------------------------
 
-/** Vouch Protocol's own folder: `$VOUCH_DIR`, default `~/.vouch`. */
-export function vouchDir(env: Record<string, string | undefined> = process.env): string {
-  const value = (env.VOUCH_DIR ?? '').trim();
-  const home = env.HOME || env.USERPROFILE || os.homedir();
-  if (!value) return path.join(home, '.vouch');
-  return value.startsWith('~') ? path.join(home, value.slice(1)) : value;
-}
+export { vouchDir };
 
 /** The command-line tools' personal policy: `$VOUCH_DIR/policy.json`. */
 export function cliPolicyPath(env: Record<string, string | undefined> = process.env): string {
