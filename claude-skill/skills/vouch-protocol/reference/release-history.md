@@ -47,7 +47,8 @@ Recommend pinning to the middle number:
 
 Upgrade verifiers before signers. Pacing records and escrow receipts from a 4.3
 signer need a 4.3 verifier. A 4.3 server accepts calls and grants signed on 4.4,
-but it does not read the list that `vouch revoke` writes.
+but it does not read the list that `vouch revoke` writes. If it asks for a
+post-quantum signature, the status list needs `post_quantum=True`.
 
 ## v4.6
 

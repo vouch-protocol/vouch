@@ -39,6 +39,27 @@ def test_a_key_file_other_users_can_read_is_refused(key_path, mode):
         keyfile.load(key_path)
 
 
+def _file_of(uid, mode):
+    return os.stat_result((0o100000 | mode, 1, 1, 1, uid, 65532, 2, 0, 0, 0))
+
+
+def test_a_key_file_from_root_is_for_its_group_only(monkeypatch):
+    """Root may hand a program its key, as Kubernetes does with a Secret."""
+    monkeypatch.setattr(os, "geteuid", lambda: 65532)
+    for mode in (0o440, 0o400, 0o640):
+        keyfile.check_private_stat(_file_of(0, mode))
+    for mode in (0o644, 0o444, 0o660, 0o441):
+        with pytest.raises(keyfile.KeyFileError, match="fsGroup on the pod"):
+            keyfile.check_private_stat(_file_of(0, mode))
+    with pytest.raises(keyfile.KeyFileError, match="belongs to another user"):
+        keyfile.check_private_stat(_file_of(1234, 0o440))
+    with pytest.raises(keyfile.KeyFileError, match="chmod 600"):
+        keyfile.check_private_stat(_file_of(65532, 0o440))
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    with pytest.raises(keyfile.KeyFileError, match="chmod 600"):
+        keyfile.check_private_stat(_file_of(0, 0o440))
+
+
 def test_a_world_writable_key_file_is_refused(key_path):
     os.chmod(key_path, 0o666)
     with pytest.raises(KeySourceError, match="changed by other users"):

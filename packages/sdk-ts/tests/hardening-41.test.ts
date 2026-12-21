@@ -11,6 +11,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { KeySourceError, Signer, buildVouchCredential, encodeEd25519Public, verify } from '../src';
+import { privateFileProblem } from '../src/file-mode';
 import { KEY_FILE_READABLE, KEY_FILE_WRITABLE, checkKeyFileMode, loadPrivateKey } from '../src/keysource';
 import { EncryptedFileKeyStore, IdentityExposedError } from '../src/keystore';
 import { generateIdentity } from '../src/signer';
@@ -128,6 +129,21 @@ describe('private key files are checked on the opened file', () => {
     try {
       expect(() => checkKeyFileMode(file)).toThrow(/belongs to another user/);
       expect(() => loadPrivateKey({ kind: 'file', value: file } as never)).toThrow(/belongs to another user/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  (posix ? it : it.skip)("uses root's key file when only its group can read it", () => {
+    const spy = vi.spyOn(process, 'geteuid').mockReturnValue(65532);
+    const file = (uid: number, mode: number) => ({ uid, gid: 65532, mode, isFile: () => true }) as fs.Stats;
+    try {
+      for (const mode of [0o440, 0o400, 0o640]) expect(privateFileProblem(file(0, mode))).toBeNull();
+      for (const mode of [0o644, 0o444, 0o660, 0o441]) expect(privateFileProblem(file(0, mode))).toMatch(/fsGroup on the pod/);
+      expect(privateFileProblem(file(1234, 0o440))).toMatch(/belongs to another user/);
+      expect(privateFileProblem(file(65532, 0o440))).toMatch(/chmod 600/);
+      spy.mockReturnValue(0);
+      expect(privateFileProblem(file(0, 0o440))).toMatch(/chmod 600/);
     } finally {
       spy.mockRestore();
     }

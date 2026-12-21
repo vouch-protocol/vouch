@@ -457,7 +457,9 @@ Verification works across both.
   `trust.keys`
 - DID not resolvable: see "No key to check the signature with" above
 - Key file unreadable: check permissions and ownership
-- "The key file can be read by other users, so it is not used": on Linux and macOS a private key file must be readable only by its owner. Run `chmod 600` on it (or set `defaultMode: 0400` on a Kubernetes Secret)
+- "The key file can be read by other users, so it is not used": on Linux and macOS a private key file must be readable only by its owner. Run `chmod 600` on it.
+  On Kubernetes, the file belongs to root: set `defaultMode: 0440` on the Secret and
+  `fsGroup` in the pod's `securityContext`, so that only root and that group can read it
 - Identity file reported as damaged: restore the file from a backup. The Python,
   Go and TypeScript readers all refuse the same files, and the message says why:
   - "its 'encrypted' member is not true or false"

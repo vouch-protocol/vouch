@@ -478,8 +478,13 @@ The key is mounted as a Secret into the sidecar container only. Kubernetes mount
 each Secret file as a link. `--key` follows it, then checks that the file it
 points to is a regular file of at most 1 MiB.
 
+The file belongs to root there. `defaultMode` and `fsGroup` let the sidecar read
+it, and nobody else. Without them the sidecar does not start, and says so.
+
 ```yaml
 spec:
+    securityContext:
+        fsGroup: 65532
     containers:
         - name: llm-app
           image: your-llm-app
@@ -497,6 +502,7 @@ spec:
         - name: vouch-key
           secret:
               secretName: vouch-agent-key
+              defaultMode: 0440
         - name: vouch-policy
           configMap:
               name: vouch-policy

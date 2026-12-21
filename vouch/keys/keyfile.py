@@ -310,6 +310,11 @@ KEY_FILE_WRITABLE = (
 KEY_FILE_NOT_OWNED = (
     "the key file belongs to another user, so it is not used; it must belong to you"
 )
+#: Why a key file that root handed over is refused.
+KEY_FILE_FROM_ROOT = (
+    "the key file belongs to root and its permissions are too open, so it is not used; run "
+    "chmod 640 on it, or in Kubernetes set defaultMode: 0440 on the Secret and fsGroup on the pod"
+)
 #: Why a key file reached through another user's link is refused.
 KEY_FILE_LINK_NOT_OWNED = (
     "the key file is reached through a link that belongs to another user, so it is not used"
@@ -319,7 +324,9 @@ KEY_FILE_LINK_NOT_OWNED = (
 def check_private_stat(st: os.stat_result) -> None:
     """The owner-only rule on an opened key file's ``fstat``: a regular file,
     owned by the current user, with no permission at all for the group or
-    other users (mode 0600 or 0400). POSIX only.
+    other users (mode 0600 or 0400). Root may hand a program its key too, as
+    Kubernetes does: a file of root's that its group may read, and nobody else
+    (mode 0640 or less). POSIX only.
 
     Raises:
       KeyFileError: the file breaks the rule.
@@ -330,9 +337,13 @@ def check_private_stat(st: os.stat_result) -> None:
 
     if not stat.S_ISREG(st.st_mode):
         raise KeyFileError("the key file is not a regular file")
-    if st.st_uid != os.geteuid():
-        raise KeyFileError(KEY_FILE_NOT_OWNED)
     mode = st.st_mode
+    if st.st_uid != os.geteuid():
+        if st.st_uid != 0:
+            raise KeyFileError(KEY_FILE_NOT_OWNED)
+        if mode & 0o037:
+            raise KeyFileError(KEY_FILE_FROM_ROOT)
+        return
     if mode & 0o022 or _others_can_write(st):
         raise KeyFileError(KEY_FILE_WRITABLE)
     if mode & 0o077:

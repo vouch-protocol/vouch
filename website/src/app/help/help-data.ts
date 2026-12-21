@@ -539,7 +539,7 @@ Then add it to your project from the local repository:
 \`\`\`kotlin
 // build.gradle.kts
 repositories { mavenLocal(); mavenCentral() }
-dependencies { implementation("io.github.vouch-protocol:vouch-core:4.2.0") }
+dependencies { implementation("io.github.vouch-protocol:vouch-core:4.4.0") }
 \`\`\`
 
 The native library for your machine is inside the jar, so it loads with no extra setup.
@@ -4169,7 +4169,11 @@ The [CHANGELOG](https://github.com/vouch-protocol/vouch/blob/main/CHANGELOG.md) 
 - **Changed**: what works in another way. In 4.4, for example, \`vouch trust\` changes the \`vouch-policy.json\` in your folder when there is one.
 - **Security-relevant behaviour**: what is now refused because it was made the weaker way. In 4.4, for example, an action under a grant with a spending limit must say what it spends.
 
-Ordinary credentials and grants signed on 4.3 still verify on 4.4.
+Credentials and grants signed on 4.3 still verify on 4.4. Look at three things first:
+
+- **A status list** may need a new signature.
+- **A grant you signed with two keys** may need one too. The CHANGELOG shows how for both.
+- **Under a spending limit**, each action must now say what it spends.
 
 ## Why 4.4 and not 5.0 or 4.3.1
 
@@ -4194,7 +4198,9 @@ npm install @vouch-protocol-official/sdk@~5.4.0
 
 ## Upgrade verifiers first
 
-Upgrade the services that check credentials before the ones that sign. A 4.3 server accepts calls and grants signed on 4.4. But it doesn't read the list that \`vouch revoke\` writes, so upgrade your servers before you count on it.
+Upgrade the services that check credentials before the ones that sign. A 4.3 server accepts calls and grants signed on 4.4. If that server asks for a post-quantum signature, sign your status list with \`post_quantum=True\`.
+
+A 4.3 server doesn't read the list that \`vouch revoke\` writes, so upgrade your servers before you count on it.
 `,
       },
     ],

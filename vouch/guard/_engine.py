@@ -61,6 +61,7 @@ from typing import (
     Tuple,
     Union,
 )
+from urllib.parse import urlsplit
 
 from vouch import _forksafe
 from vouch._template import TemplateError
@@ -991,6 +992,9 @@ class Guard:
 
         def fetch(url: str, usable: Any = None, **options: Any) -> Dict[str, Any]:
             if base is not None:
+                at = urlsplit(url)
+                if at.scheme != "https" or "@" in at.netloc:
+                    raise ValueError("a status list URL is https with no user name or password")
                 document = base(url)
             else:
                 from vouch.status.list import _default_fetch

@@ -2595,8 +2595,13 @@ The key is mounted as a Secret into the sidecar container only. Kubernetes mount
 each Secret file as a link. `--key` follows it, then checks that the file it
 points to is a regular file of at most 1 MiB.
 
+The file belongs to root there. `defaultMode` and `fsGroup` let the sidecar read
+it, and nobody else. Without them the sidecar does not start, and says so.
+
 ```yaml
 spec:
+    securityContext:
+        fsGroup: 65532
     containers:
         - name: llm-app
           image: your-llm-app
@@ -2614,6 +2619,7 @@ spec:
         - name: vouch-key
           secret:
               secretName: vouch-agent-key
+              defaultMode: 0440
         - name: vouch-policy
           configMap:
               name: vouch-policy
@@ -8299,7 +8305,9 @@ Verification works across both.
   `trust.keys`
 - DID not resolvable: see "No key to check the signature with" above
 - Key file unreadable: check permissions and ownership
-- "The key file can be read by other users, so it is not used": on Linux and macOS a private key file must be readable only by its owner. Run `chmod 600` on it (or set `defaultMode: 0400` on a Kubernetes Secret)
+- "The key file can be read by other users, so it is not used": on Linux and macOS a private key file must be readable only by its owner. Run `chmod 600` on it.
+  On Kubernetes, the file belongs to root: set `defaultMode: 0440` on the Secret and
+  `fsGroup` in the pod's `securityContext`, so that only root and that group can read it
 - Identity file reported as damaged: restore the file from a backup. The Python,
   Go and TypeScript readers all refuse the same files, and the message says why:
   - "its 'encrypted' member is not true or false"
@@ -13491,7 +13499,8 @@ Recommend pinning to the middle number:
 
 Upgrade verifiers before signers. Pacing records and escrow receipts from a 4.3
 signer need a 4.3 verifier. A 4.3 server accepts calls and grants signed on 4.4,
-but it does not read the list that `vouch revoke` writes.
+but it does not read the list that `vouch revoke` writes. If it asks for a
+post-quantum signature, the status list needs `post_quantum=True`.
 
 ### v4.6
 

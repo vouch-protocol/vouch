@@ -887,12 +887,12 @@ export class Guard {
     const hosts = p.network.fetchHosts;
     if (!base && !p.network.didResolution) return undefined; // offline: the verifier refuses
     return async (url: string) => {
+      const parsed = new URL(url);
+      // Only an https URL with no user name or password is fetched.
+      if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '') {
+        throw new Error('a status list URL is https with no user name or password');
+      }
       if (hosts.length > 0) {
-        const parsed = new URL(url);
-        // Only an https URL with no user name or password is fetched.
-        if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '') {
-          throw new Error('a status list URL is https with no user name or password');
-        }
         const host = parsed.hostname.toLowerCase() + (parsed.port ? `:${parsed.port}` : '');
         if (!hostListed(host, hosts)) throw new Error('the status list host is not in network.fetchHosts');
       }

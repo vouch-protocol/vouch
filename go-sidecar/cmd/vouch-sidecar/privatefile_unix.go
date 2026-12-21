@@ -38,15 +38,23 @@ func checkLinkOwner(info os.FileInfo) error {
 // checkOpenedPrivateFile checks an open private file by its descriptor's
 // fstat: a regular file, owned by this user, that grants its group and
 // other users nothing (0600 or 0400). One others may change is said so
-// first, since someone else could swap in their own key.
+// first, since someone else could swap in their own key. Root may hand a
+// program its key too, as Kubernetes does: a file of root's that its group
+// may read, and nobody else (0640 or less).
 func checkOpenedPrivateFile(info os.FileInfo) error {
 	if !info.Mode().IsRegular() {
 		return &privateFileError{problem: privateFileNotRegular}
 	}
-	if uid, ok := ownerUID(info); !ok || uid != uint32(currentUID()) {
-		return &privateFileError{problem: privateFileNotOwned}
-	}
 	perm := info.Mode().Perm()
+	if uid, ok := ownerUID(info); !ok || uid != uint32(currentUID()) {
+		if !ok || uid != 0 {
+			return &privateFileError{problem: privateFileNotOwned}
+		}
+		if perm&0o037 != 0 {
+			return &privateFileError{problem: privateFileFromRoot}
+		}
+		return nil
+	}
 	if perm&0o022 != 0 || policy.OthersCanWrite(info) {
 		return &privateFileError{problem: privateFileWritable}
 	}

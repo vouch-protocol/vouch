@@ -11,11 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading to 4.4
 
-Look through these before you upgrade the servers that check calls.
+Look through these before you upgrade the servers that check calls. Some words first: a grant is a signed permission. A status list is the file on your website that says which grants you took back. A DID is an agent's name. A proof is a signature.
 
-- **Your policy has `network.allowedHosts`.** It now counts for a Python MCP server too. Make sure it lists every name your callers use, because any other name gets the answer 421. `localhost` always works. If web pages call the server, list where they are served in `network.allowedOrigins`, such as `https://app.example.com`. The server then tells the browser that those pages may call it. If a web server in front of yours tells the browser that already, take it out there.
+- **Your policy has `network.allowedHosts`.** It now counts for a Python MCP server too. Make sure it lists every name your callers use, because any other name gets the answer 421. An IP address counts as a name too, such as the one a health check uses. `localhost` always works. If web pages call the server, list where they are served in `network.allowedOrigins`, such as `https://app.example.com`. The server then tells the browser that those pages may call it. If a web server in front of yours tells the browser that already, take it out there.
 - **You use `vouch trust` or `vouch untrust`.** In a folder with a `vouch-policy.json` they now change that file. On 4.3.0 they always changed your own policy in `~/.vouch`.
-- **You run the sidecar or the MCP signer.** A `"*"` rule is for the callers that `trust` accepts. The signer signs by it only when its own DID is one of those callers, or when it signs under a grant that starts at a root. Otherwise give it a rule for its own DID: `vouch policy init --signer --action ACTION` writes one. Or send the grant it signs under: `parentCredential` to the sidecar, `parent` to the `sign` and `delegate` tools of the MCP signer.
+- **You run the sidecar or the MCP signer.** On 4.3.0 a rule for `"*"` let your own signer sign too. Now it does that only when `trust` in your policy accepts the signer's own DID, or when it signs under a grant that starts at a root. Otherwise it refuses with `unknown did`. To fix it, run `vouch policy init --signer --action ACTION`, which writes a rule for your signer. Or send the grant it signs under: `parentCredential` to the sidecar, `parent` to the `sign` and `delegate` tools of the MCP signer.
 - **You use the `delegate` tool of the MCP signer.** It gives a grant only to a DID that a rule names.
 - **Your sidecar gives grants.** It does so only when a rule allows everything under the grant's resource, because the grant covers all of that. To let it hand on `reports`, write the rule for `reports/**`.
 - **You set `VOUCH_DIR` for the sidecar or the TypeScript SDK.** Your identity may still be in `~/.vouch/keys`. Move it to `keys` in the folder you named. The TypeScript SDK stops and prints the command for it; it does not make a new key.
@@ -24,27 +24,30 @@ Look through these before you upgrade the servers that check calls.
 - **You tell a guard which workspace a call came from** (`peer_spiffe_id`, `peerSpiffeId`, or Go's `CallFromRequest`). It now refuses the call when it has no bindings to compare that with. It used to let it through. Give the guard its bindings: `spiffe=SpiffeBindings("bindings.json")` in Python, `spiffe: new SpiffeBindings('bindings.json')` in TypeScript, `signer.WithGuardPeerCheck(...)` in Go.
 - **You give `SpiffeBindings` a `key_resolver=`** (`keyResolver` in TypeScript, `KeyResolver` in Go). It is now asked again while your server runs, once its last answer is five minutes old. If it has no answer then, the call is refused. On 4.3.0 it was asked only when the server started. For an agent at a domain (did:web) you no longer need one.
 - **You wrote a `signer.PeerCheck` of your own in Go.** It has to take one more value: the agent's key.
-- **You sign grants or status lists with a post-quantum key.** Read the next part first.
+- **Your key is in a file.** Only you may be able to read it. Run `chmod 600` on it. On 4.3.0 you got a warning; now the file is refused. In Kubernetes, add `defaultMode: 0440` to the Secret and `fsGroup` to the pod's `securityContext`.
+- **You keep stopped agents in Redis.** Give `RedisRevocationStore` a normal client with a time limit: `redis.Redis.from_url(url, socket_timeout=2)`. With an async client the guard does not start.
+- **You put somebody's did:web key in `trust.keys`, and their DID document also lists a post-quantum key.** They must now sign everything with both keys, their calls too. Or they take the second key out of the document.
+- **You publish a status list, or you signed a grant with `sign_hybrid`.** Read the next part first, also if you never chose a post-quantum key. On 4.3.0 `vouch init` made one for you, and `sign_status_list` used it by itself.
 
-**If you sign with a post-quantum key**
+**If you publish a status list, or use a post-quantum key**
 
-Each DID now signs all its grants and status lists in one way. Pick one of these before you upgrade your servers. Every step works on 4.3.0.
+All grants and lists from one signer must now carry the same signatures: one for each key that signer publishes. Pick one of these before you upgrade your servers. Every step works on 4.3.0.
 
 - **The normal key alone.** This is the default, and right for almost everyone. It is also the way for a did:key, and for a did:web whose document lists only the Ed25519 key.
   1. Sign your status list again and publish it: `signer.sign_status_list(lst, post_quantum=False)` on 4.3.0, `signer.sign_status_list(lst)` on 4.4.
   2. If you signed a grant with both proofs (`sign_hybrid`, `signHybrid`, `SignHybrid`), issue it again with `sign`, and the grants under it too.
   3. Leave your ML-DSA-44 key out of `trust.keys`.
 - **The normal key and ML-DSA-44 together.** Keep this order. If you publish the key first, every grant that has only the normal signature is refused, on 4.3.0 too.
-  1. Sign every grant with both proofs, and the list with `post_quantum=True`.
+  1. Sign every grant with both proofs, and the list with `post_quantum=True`. On 4.4 you must write that every time you sign the list: on 4.3.0 a plain `sign_status_list(lst)` used both keys, and now it uses the normal one.
   2. Then publish the ML-DSA-44 key in your DID document, or pin it in `trust.keys`.
 - **You also have an SLH-DSA key.** Keep this order.
   1. Publish a DID document with the Ed25519 key only.
   2. Issue the grants again with `suites=["mldsa44-jcs-2024"]`, and the list with `post_quantum=True`. On 4.4, give the list the same `suites=`.
-  3. Publish the document with the Ed25519 and ML-DSA-44 keys.
+  3. Publish the document with the Ed25519 and ML-DSA-44 keys. `vouch did-document --post-quantum` writes all three, so take the `#key-3` entry out.
   4. Upgrade the servers.
   5. To use the third key after that, publish it, and issue every grant and list again with all three proofs. Calls are refused while you do this. That is so whenever you add a post-quantum key after the upgrade.
 
-If a grant or a list is refused over its signatures, the guard's log says which of the two it is. The caller is told only that the credential did not verify.
+If a grant or a list is refused over its signatures, the guard's log says which of the two it is. The caller is told less: `credential did not verify` for a grant, `grant status unavailable` for a list.
 
 - `a proof whose key is not known`: it was signed with a key you do not publish. Publish that key, or sign again without it.
 - `a post-quantum proof is missing`: you publish a key you did not sign with. Sign again with every key you publish.
@@ -229,7 +232,7 @@ If a grant or a list is refused over its signatures, the guard's log says which 
 **Stopped agents and grants you took back**
 
 - When you sign a status list again and put it on your web server, a Python guard uses it at the next call that needs a newer one. On 4.3.0 it could go on saying no for up to five minutes.
-- An assistant can now ask whether a grant, or any grant above it, was taken back. On 4.3.0 it was told that most grants are invalid, because they last longer than a single call. When a website it needs does not answer, it says so.
+- An assistant can now ask whether a grant, or any grant above it, was taken back, with the `check_revocation` tool. On 4.3.0 it was told that most grants are invalid, because they last longer than an hour or name no target. When a website it needs does not answer, it says so.
 - Once a server has a list of stopped agents, a list that is missing, damaged or not understood refuses every call. A server does not start with a list it cannot use.
 - A grant that was stopped stays stopped when its issuer signs the same grant again.
 - `vouch delegate --status-list` never gives two grants the same place in a list, not even after the first one ended.
@@ -278,11 +281,12 @@ If a grant or a list is refused over its signatures, the guard's log says which 
 **A fresh yes for the most sensitive calls**
 
 - `intentSealMaxAge` in the policy says how fresh the sealed intent of a call must be. A guard then refuses a call with `intent not fresh` unless its credential carries a receipt for it from your escrow, signed with the key you gave the guard (`escrow_key` in Python, `escrowKey` in TypeScript). The receipt must be recent enough, and newer than the last heartbeat when the guard is told of one (`last_pulse`, `lastPulse`). A guard with no escrow key refuses every call on such a tier.
-- No tier asks for this unless your policy sets it. Before, `sensitive` had 300 seconds and `critical` had 60 by themselves. The core has no such default any more either. The two values are still there to choose (`reference_requirement` in Python, `referenceIntentMaxAge` in TypeScript, `ReferenceRequirement` in Go).
+- No tier asks for this unless your policy sets it. On 4.3.0 the policy said 300 seconds for `sensitive` and 60 for `critical`, but no Python or TypeScript guard checked it. The core has no such default any more either. The two values are still there to choose (`reference_requirement` in Python, `referenceIntentMaxAge` in TypeScript, `ReferenceRequirement` in Go).
 
 **Files and downloads**
 
 - A private key file that other users can read or change is refused in Python, TypeScript and Go, on every system but Windows. The message shows the `chmod 600` that fixes it. Before, you got a warning and the file was used.
+  - A file that belongs to root is used when only root and the file's group can open it. That is how Kubernetes hands over a key. A more open one is refused, and the message names the two settings to change.
   - The same holds for saved identities and for the sidecar's saved token. Each must be an ordinary file that belongs to you. A link to one must belong to you or to root. A pipe in its place is refused at once.
 - `vouch sidecar` and `vouch-sidecar-ts` are stricter about the program they download and run:
   - They never follow a download from https to plain http, not even to this machine.

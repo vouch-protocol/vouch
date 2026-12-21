@@ -673,7 +673,7 @@ def test_fetch_hosts_accepts_a_listed_subdomain_and_a_listed_port(monkeypatch):
         assert g.check(signed(signer), call()).allowed, domain
 
 
-def _asked_for_the_list_at(url):
+def _asked_for_the_list_at(url, network=None):
     """What a guard whose policy lists status.acme.com asked for."""
     asked = []
 
@@ -685,7 +685,7 @@ def _asked_for_the_list_at(url):
     g = guard(
         {"issuers": [did]},
         status_fetch=fetch,
-        network={"fetchHosts": ["status.acme.com"]},
+        network={"fetchHosts": ["status.acme.com"]} if network is None else network,
         checks={"revocation": True},
     )
     entry = {
@@ -1216,6 +1216,8 @@ def test_required_chain_applies_to_a_root_too():
 )
 def test_a_status_list_url_must_be_https_with_no_user_name(url):
     assert _asked_for_the_list_at(url) == []
+    # Also when the policy lists no hosts and the guard has its own fetch.
+    assert _asked_for_the_list_at(url, network={}) == []
 
 
 def test_a_pinned_did_web_outside_fetch_hosts_is_never_fetched(did_web_docs):

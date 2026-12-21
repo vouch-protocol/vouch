@@ -93,6 +93,43 @@ func TestPrivateFilesOwnedBySomeoneElseAreRefused(t *testing.T) {
 	}
 }
 
+// Root may hand a program its key, as Kubernetes does: a file of root's that
+// its group may read, and nobody else.
+func TestAKeyFileFromRootIsForItsGroupOnly(t *testing.T) {
+	me := currentUID
+	t.Cleanup(func() { currentUID = me })
+	currentUID = func() int { return 65532 }
+	for mode, want := range map[os.FileMode]string{
+		0o440: "", 0o400: "", 0o640: "",
+		0o644: "fsGroup on the pod", 0o444: "fsGroup on the pod", 0o660: "fsGroup on the pod", 0o441: "fsGroup on the pod",
+	} {
+		err := checkOpenedPrivateFile(ownedBy{uid: 0, mode: mode})
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("root's file, mode %#o: %v", mode, err)
+		}
+	}
+	if err := checkOpenedPrivateFile(ownedBy{uid: 1234, mode: 0o440}); err == nil || !strings.Contains(err.Error(), "owned by another user") {
+		t.Errorf("someone else's file: %v", err)
+	}
+	if err := checkOpenedPrivateFile(ownedBy{uid: 65532, mode: 0o440}); err == nil || !strings.Contains(err.Error(), "chmod 600") {
+		t.Errorf("one's own file that a group can read: %v", err)
+	}
+	currentUID = func() int { return 0 }
+	if err := checkOpenedPrivateFile(ownedBy{uid: 0, mode: 0o440}); err == nil || !strings.Contains(err.Error(), "chmod 600") {
+		t.Errorf("root's own file that a group can read: %v", err)
+	}
+}
+
+// ownedBy is a file of the user uid.
+type ownedBy struct {
+	os.FileInfo
+	uid  uint32
+	mode os.FileMode
+}
+
+func (f ownedBy) Mode() os.FileMode { return f.mode }
+func (f ownedBy) Sys() any          { return &syscall.Stat_t{Uid: f.uid, Mode: uint32(f.mode)} }
+
 // A key file reached through a link is used only when the link itself is
 // owned by this user or by root: anyone else could point it elsewhere.
 func TestALinkToAKeyFileMustBeOwnedByThisUserOrRoot(t *testing.T) {

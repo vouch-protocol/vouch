@@ -40,6 +40,10 @@ export function othersCanWrite(st: fs.Stats): boolean {
 
 /** Why a key file owned by another user is refused. */
 export const KEY_FILE_NOT_OWNED = 'the key file belongs to another user, so it is not used; it must belong to you';
+/** Why a key file that root handed over is refused. */
+export const KEY_FILE_FROM_ROOT =
+  'the key file belongs to root and its permissions are too open, so it is not used; run ' +
+  'chmod 640 on it, or in Kubernetes set defaultMode: 0440 on the Secret and fsGroup on the pod';
 /** Why a key file reached through another user's link is refused. */
 export const KEY_FILE_LINK_NOT_OWNED =
   'the key file is reached through a link that belongs to another user, so it is not used';
@@ -53,13 +57,18 @@ export const KEY_FILE_WRITABLE =
 /**
  * The owner-only rule on an opened key file's `fstat`, or null when it holds:
  * a regular file, owned by the current user, with no permission at all for
- * the group or other users (mode 0600 or 0400). Always null on Windows.
+ * the group or other users (mode 0600 or 0400). Root may hand a program its
+ * key too, as Kubernetes does: a file of root's that its group may read, and
+ * nobody else (mode 0640 or less). Always null on Windows.
  */
 export function privateFileProblem(st: fs.Stats): string | null {
   if (process.platform === 'win32') return null;
   if (!st.isFile()) return 'the key file is not a regular file';
   const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
-  if (uid !== undefined && st.uid !== uid) return KEY_FILE_NOT_OWNED;
+  if (uid !== undefined && st.uid !== uid) {
+    if (st.uid !== 0) return KEY_FILE_NOT_OWNED;
+    return st.mode & 0o037 ? KEY_FILE_FROM_ROOT : null;
+  }
   if (st.mode & 0o022 || othersCanWrite(st)) return KEY_FILE_WRITABLE;
   if (st.mode & 0o077) return KEY_FILE_READABLE;
   return null;

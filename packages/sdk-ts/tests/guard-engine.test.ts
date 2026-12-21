@@ -540,30 +540,33 @@ describe('network.fetchHosts on every fetch', () => {
     'https://user@status.acme.com/list',
     'https://user:secret@status.acme.com/list',
   ])('a status list URL %s is refused', async (url) => {
-    const asked: string[] = [];
-    const policy = policyFromObject(
-      {
-        version: 1,
-        target: TARGET,
-        trust: { allowAnyIssuer: true },
-        checks: { revocation: false },
-        network: { fetchHosts: ['status.acme.com'] },
-        rules: ALL,
-      },
-      { env: {} },
-    );
-    const g = new Guard(policy, {
-      replayStore: new MemoryReplayStore(),
-      statusFetch: async (u: string) => {
-        asked.push(u);
-        return {};
-      },
-    });
-    const fetcher = (g as unknown as { statusFetcher(tier: string): (u: string) => Promise<unknown> }).statusFetcher(
-      'routine',
-    );
-    await expect(fetcher(url)).rejects.toThrow(/https/);
-    expect(asked).toEqual([]);
+    // With hosts listed, and with none.
+    for (const network of [{ fetchHosts: ['status.acme.com'] }, {}]) {
+      const asked: string[] = [];
+      const policy = policyFromObject(
+        {
+          version: 1,
+          target: TARGET,
+          trust: { allowAnyIssuer: true },
+          checks: { revocation: false },
+          network,
+          rules: ALL,
+        },
+        { env: {} },
+      );
+      const g = new Guard(policy, {
+        replayStore: new MemoryReplayStore(),
+        statusFetch: async (u: string) => {
+          asked.push(u);
+          return {};
+        },
+      });
+      const fetcher = (g as unknown as { statusFetcher(tier: string): (u: string) => Promise<unknown> }).statusFetcher(
+        'routine',
+      );
+      await expect(fetcher(url)).rejects.toThrow(/https/);
+      expect(asked).toEqual([]);
+    }
   });
 });
 

@@ -1199,7 +1199,20 @@ Fix it with one command:
 chmod 600 path/to/key.json
 \`\`\`
 
-On Kubernetes, set \`defaultMode: 0400\` on the Secret that holds the key. Windows is not affected.`,
+On Kubernetes, a key from a Secret belongs to root. That is fine, as long as only your pod's group can read it. Two lines do that:
+
+\`\`\`yaml
+spec:
+    securityContext:
+        fsGroup: 65532        # your pod's group
+    volumes:
+        - name: vouch-key
+          secret:
+              secretName: vouch-agent-key
+              defaultMode: 0440   # root and that group, nobody else
+\`\`\`
+
+Windows is not affected.`,
       },
       {
         q: 'My call is refused with "credential not readable". What is wrong?',

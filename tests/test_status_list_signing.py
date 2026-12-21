@@ -98,6 +98,13 @@ def test_the_default_list_works_for_a_did_key_issuer(post_quantum):
     _expect(issuer, True)
 
 
+def test_a_list_signed_with_a_key_nobody_published_has_to_be_signed_again():
+    """`vouch init` saves a post-quantum key, and 4.3.0 used it for every list."""
+    issuer = Issuer(post_quantum=True)
+    _expect(issuer, False, post_quantum=True)
+    _expect(issuer, True, post_quantum=False)
+
+
 def test_the_default_list_works_for_a_did_web_whose_document_has_one_key():
     issuer = Issuer("issuer.example", post_quantum=True)
     _expect(issuer, True, document=issuer.document())

@@ -14,6 +14,7 @@ const (
 	privateFileReadable privateFileProblem = iota + 1
 	privateFileWritable
 	privateFileNotOwned
+	privateFileFromRoot
 	privateFileLinkNotOwned
 	privateFileNotRegular
 )
@@ -23,7 +24,9 @@ const (
 type privateFileError struct{ problem privateFileProblem }
 
 const (
-	keyFileNotOwned     = "the key file is owned by another user, so it is not used"
+	keyFileNotOwned = "the key file is owned by another user, so it is not used"
+	keyFileFromRoot = "the key file belongs to root and its permissions are too open, so it is not used; run " +
+		"chmod 640 on it, or in Kubernetes set defaultMode: 0440 on the Secret and fsGroup on the pod"
 	keyFileLinkNotOwned = "the link to the key file is owned by another user, so it is not used"
 )
 
@@ -35,6 +38,8 @@ func (e *privateFileError) Error() string {
 		return keyFileWritable
 	case privateFileNotOwned:
 		return keyFileNotOwned
+	case privateFileFromRoot:
+		return keyFileFromRoot
 	case privateFileLinkNotOwned:
 		return keyFileLinkNotOwned
 	}
