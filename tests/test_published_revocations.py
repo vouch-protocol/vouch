@@ -498,6 +498,31 @@ def test_a_new_list_on_the_website_counts_at_the_next_call(run, owner, agent, mo
         fetcher.invalidate()
 
 
+def test_a_kept_list_is_fetched_again_when_its_issuer_has_a_new_key(monkeypatch):
+    """The owner changes their key and signs the list again with the new one.
+    The kept list, signed with the old one, stops nobody."""
+    from vouch import verify
+    from vouch.status.list import build_status_list_entry
+
+    owners = [generate_identity("yourcompany.com") for _ in range(2)]
+    entry = build_status_list_entry(status_list_credential=URL, status_list_index=5)
+    web, asked = types.SimpleNamespace(body=b""), []
+    fetcher = default_fetcher()
+    fetcher.invalidate()
+    monkeypatch.setattr(fetcher, "transport", lambda url, *_: asked.append(url) or web.body)
+    try:
+        for keys in owners:
+            signer = Signer.from_keypair(keys)
+            web.body = json.dumps(signer.sign_status_list(StatusList(status_list_id=URL))).encode()
+            for _ in range(2):
+                signed = signer.sign(INTENT, credential_status=entry)
+                resolve = {keys.did: keys.public_key_jwk}.get
+                assert verify(signed, key_resolver=resolve, allow_did_resolution=True)
+        assert len(asked) == 2
+    finally:
+        fetcher.invalidate()
+
+
 # -- the address and the files -------------------------------------------------------
 
 

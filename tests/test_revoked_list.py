@@ -669,6 +669,9 @@ def test_a_server_goes_on_when_the_folder_it_was_started_in_is_removed(
     listed = _revoked.RevokedList.of(policy)
     assert listed is not None and listed.path == str(world.folder / LIST)
     assert verdict(world.guard(policy).check(world.by_agent(), world.call))[0]
+    # A policy that was built in code, too, when it names the whole path.
+    named = Policy.from_dict({"version": 1, "checks": {"revokedList": str(world.folder / LIST)}})
+    assert _revoked.RevokedList.of(named).path == str(world.folder / LIST)
 
 
 def test_a_full_disk_is_named_by_the_file_that_did_not_fit(world, run, monkeypatch):

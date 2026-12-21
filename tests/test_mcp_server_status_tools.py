@@ -119,6 +119,26 @@ def test_tampered_credential_is_invalid(own, monkeypatch):
     assert notary.check_revocation(json.dumps(cred)).startswith("INVALID")
 
 
+def test_a_grant_is_checked_as_a_grant(own, monkeypatch):
+    """One that lasts a month and names no target is no call, and is active."""
+    _, did, signer = own
+    monkeypatch.setattr(sl, "_default_fetch", _Host(_list(signer, did)))
+    for index, answer in ((5, "ACTIVE"), (7, "REVOKED")):
+        entry = sl.build_status_list_entry(status_list_credential=URL, status_list_index=index)
+        intent = {"action": "read", "resource": "reports", "delegatee": "did:web:agent.example"}
+        grant = signer.sign(intent, valid_seconds=30 * 86400, credential_status=entry)
+        assert notary.check_revocation(json.dumps(grant)) == answer
+    grant["credentialSubject"]["intent"]["resource"] = "all"
+    assert notary.check_revocation(json.dumps(grant)).startswith("INVALID")
+    # As a call, such a long one is refused, and the answer says so.
+    long = signer.sign(
+        {"action": "read", "target": "files", "resource": "r"},
+        valid_seconds=30 * 86400,
+        credential_status=entry,
+    )
+    assert "maxLifetime" in notary.check_revocation(json.dumps(long))
+
+
 def test_not_revocable_and_bad_json(own):
     _, _, signer = own
     plain = signer.sign(action="read", target="files", resource="reports/q3.txt")
@@ -168,6 +188,32 @@ def test_intent_freshness_checks_signature_and_escrow(own):
         json.dumps(tampered), escrow_public_key=escrow_kp.public_key_jwk, **kwargs
     )
     assert out == "REJECTED (tier=high): invalid_proof"
+
+
+def test_intent_freshness_of_an_agent_that_was_revoked(own, tmp_path):
+    """By its DID, and by the grant it acts under."""
+    _, _, agent = own
+    escrow_kp, _, escrow_signer = _did_key_identity()
+    trust = {"keys": {escrow_signer.did: escrow_signer.get_public_key_multikey()}}
+    cred = _reasoned(agent, escrow_signer, T(10, 0, 10), T(10, 0, 20))
+    listed = tmp_path / "revoked.json"
+
+    def answer():
+        notary._amend_policy(trust=trust, checks={"revokedList": str(listed)})
+        return notary.check_intent_freshness(
+            json.dumps(cred),
+            escrow_public_key=escrow_kp.public_key_jwk,
+            last_pulse="2026-08-02T10:00:00Z",
+            now_iso="2026-08-02T10:00:20Z",
+        )
+
+    listed.write_text('{"version": 1, "revoked": []}')
+    listed.chmod(0o600)
+    assert answer().startswith("FRESH")
+    listed.write_text(json.dumps({"version": 1, "revoked": [{"did": agent.did}]}))
+    assert answer().startswith("REJECTED: this server revoked the agent")
+    listed.write_text("x")
+    assert answer().startswith("REJECTED") and "revoked" in answer()
 
 
 def test_intent_freshness_stale_and_strict_times(own):

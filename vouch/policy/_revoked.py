@@ -59,7 +59,8 @@ class RevokedList:
         self._policy_file = None if policy_file is None else os.path.abspath(policy_file)
         self._named = named
         # Only asked for when it is needed: it may be gone.
-        self._folder = os.getcwd() if policy_file is None else ""
+        alone = policy_file is None and not os.path.isabs(named or "")
+        self._folder = os.getcwd() if alone else ""
 
     @classmethod
     def of(cls, policy: Policy) -> Optional["RevokedList"]:

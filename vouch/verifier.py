@@ -1930,22 +1930,24 @@ def _fetch_status_list(
 
     With the shared fetcher, ``validate`` decides which lists it caches: only
     a list that passes the core's checks is kept, so a bad list is fetched
-    again next time instead of being served from the cache. A ``status_fetch``
+    again next time instead of being served from the cache. So is a kept one
+    that passes no longer, as when its issuer changed keys. A ``status_fetch``
     that ends in the shared fetcher says so with ``shares_cache``, and is told
     the same."""
     if status_fetch is None and not source._allow_resolution:
         return None
     if source.remaining() <= 0:
         return None
+    checks: Dict[str, Any] = {"validate": validate, "usable": validate}
     try:
         if getattr(status_fetch, "shares_cache", False) is True:
-            fetched = status_fetch(url, validate=validate, timeout=source.remaining())
+            fetched = status_fetch(url, timeout=source.remaining(), **checks)
         elif status_fetch is not None:
             fetched = status_fetch(url)
         else:
             from vouch.net.fetch import default_fetcher
 
-            fetched = default_fetcher().get(url, validate=validate, timeout=source.remaining())
+            fetched = default_fetcher().get(url, timeout=source.remaining(), **checks)
     except Exception as e:  # noqa: BLE001 - any fetch failure fails closed
         logger.debug("status list fetch failed: %s", type(e).__name__)
         return None

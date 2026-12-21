@@ -128,6 +128,7 @@ from vouch.autosign import (
     resolve_signer,
     sign_intent,
 )
+from vouch.delegation.grants import is_grant_intent
 from vouch.policy._revoked import RevokedList, refused_by, words
 
 
@@ -1430,11 +1431,18 @@ def check_revocation(credential_json: JsonText) -> str:
         # This tool exists to read the status, so the status check is on
         # here whatever checks.revocation says; every other policy setting
         # (pinned keys, DID resolution, credential limits) applies.
-        policy = dataclasses.replace(
-            policy, checks=dataclasses.replace(policy.checks, revocation=True)
-        )
+        checks = dataclasses.replace(policy.checks, revocation=True)
+        limits = policy.credential
+        subject = credential.get("credentialSubject")
+        grant = is_grant_intent(subject.get("intent") if isinstance(subject, dict) else None)
+        if grant:
+            # A grant is no call: it may last long and leave out what it is for.
+            checks = dataclasses.replace(checks, require_resource=False, chain="auto")
+            limits = dataclasses.replace(limits, max_lifetime=float("inf"))
+        policy = dataclasses.replace(policy, checks=checks, credential=limits)
         outcome = verify_credential(
             credential_json if isinstance(credential_json, str) else credential,
+            as_grant=grant,
             key_resolver=_own_key_resolver(),
             policy=policy,
             check_status=True,
@@ -1454,7 +1462,9 @@ def check_revocation(credential_json: JsonText) -> str:
         return "SUSPENDED"
     if reason == "status_unavailable":
         return "UNAVAILABLE: revocation status could not be checked."
-    return "INVALID: the credential did not verify, so its status was not trusted."
+    said = words(reason, getattr(outcome, "revoked_entry", None)) if reason else None
+    why = f" ({said or reason})" if reason else ""
+    return f"INVALID: the credential did not verify{why}, so its status was not trusted."
 
 
 @mcp.tool()
@@ -1652,6 +1662,10 @@ def check_intent_freshness(
     # an issuer this server does not trust.
     if issuer not in _tool_trusted_issuers():
         return _untrusted_issuer(issuer)
+    listed = RevokedList.of(_policy())
+    found = None if listed is None else refused_by(listed.text(), credential)
+    if found is not None:
+        return f"REJECTED: {words(*found)}"
     # The agent's key comes from the issuer, never from the caller: the
     # caller's key counts only for a did:key that encodes exactly that key.
     agent_key, key_note = _verify_key(issuer, public_key)
