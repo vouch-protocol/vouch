@@ -170,6 +170,10 @@ Eleven more things to know before you upgrade:
 - The Go sidecar checks a grant request before it asks for approval, and remembers a first-use approval for grants only after a grant was signed.
 - Go `VerifyWithOutcome` reports the budget limit reached (`size` or `depth`), and `WithMaxDepth` sets a depth budget.
 
+### Fixed
+
+- `vouch run --grant` on Linux 6.9 and newer: an agent can use process handles (`pidfd_open`) again. Before, every one was refused, so a program that uses them to stop or watch a program it started could not. An agent still cannot signal a process outside its own tree, or take its files.
+
 ## [4.3.0] - 2026-12-06
 
 ### Changed
