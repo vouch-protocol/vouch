@@ -6,7 +6,8 @@
 # This repository's logs and artifacts are public, so the run reports only
 # counts per module (caught, survived, unviable, timed out). Which mutants
 # survived is never printed or uploaded: run cargo-mutants locally to see
-# them. It reports; it never fails.
+# them. A mutant that survives does not fail the run. A part that does not
+# finish does.
 name: Mutation testing
 
 on:
@@ -27,18 +28,26 @@ env:
     --file src/did_document.rs --file src/did_web.rs --file src/credentials.rs
     --file src/issuance.rs --file src/jcs.rs --file src/mldsa_check.rs
     --file src/slh.rs --file src/time.rs
-  SHARDS: "16"
+  # Each part takes about two hours. With 16 parts, some ran into the time
+  # limit and lost their counts.
+  SHARDS: "48"
 
 jobs:
   mutants:
     strategy:
       fail-fast: false
+      # The other checks need machines too.
+      max-parallel: 12
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard:
+          [
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+            16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+            32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
+          ]
     name: shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -61,9 +70,17 @@ jobs:
           # cargo-mutants names each surviving mutant as it runs, so its output
           # goes to a file that is deleted after the counting.
           log="$(mktemp)"
+          # A mutant can make a test ask for memory without end. It then fails,
+          # as it should, and does not take the whole machine down.
+          ulimit -v 10485760
           cargo mutants $MUTATE --in-place --shard "$SHARD/$SHARDS" --baseline skip \
-            --timeout-multiplier 3 --output "$RUNNER_TEMP/shard" --no-shuffle > "$log" 2>&1 || true
+            --timeout-multiplier 3 --output "$RUNNER_TEMP/shard" --no-shuffle > "$log" 2>&1 && code=0 || code=$?
           rm -f "$log"
+          # 2: a mutant survived. 3: a test ran out of time. Both are counts.
+          case "$code" in
+            0 | 2 | 3) ;;
+            *) echo "::error::cargo-mutants stopped with code $code"; exit 1 ;;
+          esac
           python3 - "$RUNNER_TEMP/shard/mutants.out" "$RUNNER_TEMP/counts-$SHARD.json" <<'PY'
           import json, os, sys
           folder, out = sys.argv[1], sys.argv[2]
