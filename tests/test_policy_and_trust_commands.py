@@ -5,8 +5,10 @@ import json
 import os
 import shlex
 import stat
+import subprocess
 import sys
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -1008,7 +1010,7 @@ def test_signer_lines_never_hold_a_secret(capsys, me, monkeypatch, tmp_path):
     assert code == 0, err
     said = out + err
     assert "correct horse" not in said and json.loads(secret)["d"] not in said
-    assert "VOUCH_KEY" in said and "VOUCH_KEY_PASSPHRASE" in said
+    assert "The signer also needs VOUCH_KEY. These lines leave out a secret" in said
     for command in client_lines(out).values():
         named = settings_in(command)
         assert named["VOUCH_DID"] == other.did
@@ -1024,6 +1026,71 @@ def test_signer_says_that_a_locked_identity_needs_its_passphrase(capsys, no_iden
     code, out, err = run(capsys, "policy", "init", "--signer", "--action", "read")
     assert code == 0, err
     assert "The signer also needs VOUCH_KEY_PASSPHRASE. These lines leave out a secret" in out
+
+
+def test_signer_names_the_key_file_when_the_saved_identity_has_another_key(
+    capsys, no_identity, monkeypatch, tmp_path
+):
+    """A domain that changed its key, with the earlier one still saved."""
+    from vouch.keys import KeyManager, generate_identity
+    from vouch.keys.keyfile import from_key_pair, save
+
+    first, second = (generate_identity("agent.example.com") for _ in range(2))
+    KeyManager().save_identity(first)
+    for keys, there in ((second, True), (first, False)):
+        file = tmp_path / f"{there}.json"
+        save(str(file), from_key_pair(keys))
+        monkeypatch.setenv("VOUCH_KEY", str(file))
+        policy = str(tmp_path / f"{there}" / "vouch-policy.json")
+        code, out, err = run(capsys, "policy", "init", "--signer", "--action", "read", policy)
+        assert code == 0, err
+        for command in client_lines(out).values():
+            named = settings_in(command)
+            assert named.get("VOUCH_KEY") == (str(file) if there else None)
+
+
+def test_signer_with_a_cloud_key_is_the_sidecar(capsys, no_identity, monkeypatch):
+    monkeypatch.setenv("VOUCH_KEY", "kms:aws:arn:aws:kms:eu-west-1:1:key/2")
+    monkeypatch.setenv("VOUCH_DID", "did:web:agent.example.com")
+    code, out, err = run(capsys, "policy", "init", "--signer", "--action", "read")
+    assert code == 0, err
+    assert "Start the sidecar, which alone signs with a cloud key: " in out
+    assert " VOUCH_KEY=kms:aws:" in out and "vouch sidecar\n" in out and "mcp" not in out
+    code, out, err = run(capsys, "policy", "init", "--signer", "--action", "read", "mine.yaml")
+    assert code == 1 and "only vouch sidecar signs with" in err and not Path("mine.yaml").exists()
+
+
+def test_a_damaged_identity_is_not_called_missing(capsys, me):
+    from vouch.keys import KeyManager, generate_identity
+
+    folder = Path(KeyManager().key_dir)
+    (file,) = folder.glob("*.json")
+    file.write_text(file.read_text()[:40])
+    for words in (("whoami",), ("policy", "init", "--signer", "--action", "read")):
+        code, _, err = run(capsys, *words)
+        assert code == 1 and f"{file} cannot be read. Restore it from a backup" in err
+        assert "vouch init" not in err
+    # The signer would refuse every call, with another one beside it too.
+    KeyManager().save_identity(generate_identity())
+    code, _, err = run(capsys, "policy", "init", "--signer", "--action", "read")
+    assert (
+        code == 1 and "Restore it from a backup" in err and not Path("vouch-policy.json").exists()
+    )
+
+
+def test_the_line_for_the_key_file_can_be_pasted(tmp_path):
+    folder = tmp_path / "home" / "my keys"
+    env = {**os.environ, "HOME": str(tmp_path / "home"), "VOUCH_DIR": str(folder)}
+    for name in ("VOUCH_KEY", "VOUCH_DID", "VOUCH_KEY_PASSPHRASE"):
+        env.pop(name, None)
+    words = [sys.executable, "-m", "vouch.cli", "init", "--yes"]
+    said = subprocess.run(words, env=env, capture_output=True, text=True, check=True).stdout
+    line = next(line for line in said.splitlines() if "export VOUCH_KEY=" in line)
+    line = line[line.index("export") :]
+    shown = subprocess.run(
+        ["sh", "-c", f'{line}; printf %s "$VOUCH_KEY"'], env=env, capture_output=True, text=True
+    )
+    assert shown.stderr == "" and Path(shown.stdout).parent == folder / "keyfiles"
 
 
 def test_signer_says_what_to_install_first(capsys, me, monkeypatch):

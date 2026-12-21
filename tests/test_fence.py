@@ -341,7 +341,17 @@ def test_a_setting_that_the_agent_reads_from_the_workspace(layout, monkeypatch, 
 def test_an_agent_may_have_a_home_of_its_own_in_the_workspace(layout):
     policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
     for home in (layout.workspace, layout.workspace / ".agent-home"):
-        fence.plan_fence([sys.executable], policy, env={**os.environ, "HOME": str(home)})
+        env = {**os.environ, "HOME": str(home)}
+        fence.plan_fence([sys.executable], policy, env=env)
+        # What an agent leaves there that only looks for an identity.
+        for name in ("keys", "logs"):
+            (home / ".vouch" / name).mkdir(parents=True)
+        (home / ".vouch" / "logs" / "calls.jsonl").write_text("{}")
+        fence.plan_fence([sys.executable], policy, env=env)
+        (home / ".vouch" / "keys" / "mine.json").write_text("{}")
+        with pytest.raises(fence.FenceError, match="inside the fence"):
+            fence.plan_fence([sys.executable], policy, env=env)
+        shutil.rmtree(home / ".vouch")
 
 
 def test_a_key_folder_that_is_a_link_into_the_workspace(layout):

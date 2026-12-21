@@ -1303,6 +1303,20 @@ class KeyManager:
         public_key = data.get("public_key")
         return public_key if isinstance(public_key, str) and public_key else None
 
+    def damaged_files(self) -> List[str]:
+        """The identity files that cannot be read (one was cut short, say),
+        which :meth:`list_identities` passes over."""
+        out = []
+        for path in sorted(glob.glob(os.path.join(glob.escape(self.key_dir), "*.json"))):
+            try:
+                if os.path.isfile(path) and not os.path.islink(path):
+                    _read_json_file(path)
+            except IdentityError:
+                out.append(path)
+            except OSError:
+                continue
+        return out
+
     def list_identities(self) -> List[Dict[str, Any]]:
         """List all stored identities."""
         import stat

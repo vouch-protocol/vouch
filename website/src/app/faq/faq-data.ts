@@ -335,7 +335,7 @@ Key files use one format: JSON with an \`id\` and a \`verificationMethod\` list 
         q: 'What is the policy file?',
         a: `\`vouch-policy.json\` is the one file that tells every Vouch Protocol service what to allow.
 
-The guards, the MCP signer, the validator, the sidecar and the media server all read it. Each one looks for it in this order: the path you pass, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`.
+The guards, the MCP signer, the validator, the sidecar and the media server all read it. Each one looks for it in this order: the path you pass, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`. Only the MCP signer reads \`~/.vouch/policy.json\` in place of the last one, because an assistant can start it in any folder.
 
 \`\`\`bash
 vouch policy init --root yourcompany.com     # for a server: whose agents may call

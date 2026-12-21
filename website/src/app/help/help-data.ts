@@ -6207,7 +6207,7 @@ Every request except the health checks sends the bearer token in \`VOUCH_MEDIA_T
 
 Run the MCP signer server (needs \`pip install "vouch-protocol[mcp-signer]"\`, or \`pip install vouch-mcp-signer\`, which also installs the \`vouch-mcp-signer\` command). It signs only what the policy file's rules allow for its own DID. With \`VOUCH_GRANT=grant.json\` in its environment, it signs nothing that grant doesn't cover.
 
-- \`--policy <PATH>\` the policy file (or \`VOUCH_POLICY\`, or \`./vouch-policy.json\`)
+- \`--policy <PATH>\` the policy file (or \`VOUCH_POLICY\`, or \`~/.vouch/policy.json\`, your own one). It never reads a policy only because it is in the folder it was started in
 - \`--aat-chain <PATH>\`, \`--aat-holder-key <PATH>\`, \`--aat-root-key <PATH>\` take the rules from an AAT delegation chain's leaf, with the holder's key and the root key the chain must start at
 - \`--allow-caller-time\` let a tool caller's \`now_iso\` stand even when it is far from this server's clock
 - \`--traceback\` show the full traceback when the server cannot start

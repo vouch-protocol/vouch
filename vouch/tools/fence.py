@@ -1006,12 +1006,29 @@ def _protected_paths(
         # The agent reads a relative path from the workspace. Where its own
         # settings lead, it may have a home of its own, with no key in it.
         found = [real(path) for path in candidates]
-        resolved += found if env is os.environ else filter(os.path.lexists, found)
-        resolved += filter(os.path.lexists, (real(path, there) for path in candidates))
+        resolved += found if env is os.environ else filter(_holds_something, found)
+        resolved += filter(_holds_something, (real(path, there) for path in candidates))
         key = (env.get("VOUCH_KEY") or "").strip()
         if key:
             resolved += filter(os.path.isfile, (real(key), real(key, there)))
     return tuple(dict.fromkeys(resolved))
+
+
+def _holds_something(path: str) -> bool:
+    """Whether a file is there, or in the key folder that is there. Whoever
+    looks for an identity makes that folder, so an empty one says nothing."""
+    if not os.path.isdir(path):
+        return os.path.lexists(path)
+    for folder in (path, os.path.join(path, "keys"), os.path.join(path, "keyfiles")):
+        try:
+            with os.scandir(folder) as entries:
+                if any(not entry.is_dir() for entry in entries):
+                    return True
+        except FileNotFoundError:
+            continue
+        except OSError:  # one that this user may not look into
+            return True
+    return False
 
 
 def _fd_real_path(fd: int, fallback: str) -> str:
