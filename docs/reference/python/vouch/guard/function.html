@@ -76,7 +76,8 @@ transfer(10, "bob", credential=signed_json)
 runs), else from <code><a href="#incoming_credential">incoming_credential</a></code>, a context variable a transport
 can set. The call binds to the function's name and the JCS of its bound
 arguments (defaults included), unless <code>action=</code> or <code>resource=</code> say
-otherwise. A refusal raises <code><a href="../exceptions.html#Refused">vouch.exceptions.Refused</a></code>. While the body
+otherwise (a credential for the arguments as they were passed, defaults left
+out, counts too). A refusal raises <code><a href="../exceptions.html#Refused">vouch.exceptions.Refused</a></code>. While the body
 runs, <code><a href="#current_passport">current_passport()</a></code> returns the verified passport.</p>
 </div>
 
@@ -88,7 +89,7 @@ runs, <code><a href="#current_passport">current_passport()</a></code> returns th
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">require</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">guard</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Guard">vouch.Guard</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Callable</span><span class="p">[[</span><span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">require</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">guard</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Guard">vouch.Guard</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Callable</span><span class="p">[[</span><span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -102,8 +103,25 @@ runs, <code><a href="#current_passport">current_passport()</a></code> returns th
 <li><strong>guard:</strong>  the <code>Guard</code> that decides.</li>
 <li><strong>action:</strong>  the action the credential must name (default: the function's
 <code>__name__</code>).</li>
-<li><strong>resource:</strong>  maps the bound arguments to the resource string; by default
-their JCS.</li>
+<li><strong>resource:</strong>  what the call acts on, as a template such as
+<code>"accounts/{to}"</code> or a function of the arguments. Leave it out and
+a credential is for exactly these arguments, as JSON.</li>
+<li><strong>amount:</strong>  the argument that holds what a call spends, such as
+<code>"amount"</code>, or a function of the arguments. The credential must then
+state the same <code>intent.amount</code>, so a spending cap (<code>maxSpend</code>) in
+the caller's grant holds for what the call really spends.</li>
+</ul>
+
+<p>Put other decorators on the function first. A function the same guard
+guards already is left as it is.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the function is guarded already, by another guard or with
+other settings, or by an MCP server's <code>tool()</code>, or a guarded
+function is inside it. A second check would find the credential used.
+Or the <code>resource</code> template names something it does not take.</li>
 </ul>
 </div>
 

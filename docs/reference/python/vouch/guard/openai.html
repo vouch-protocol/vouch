@@ -74,13 +74,20 @@ sending side signs the same way: <code><a href="../integrations/openai.html#sign
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check_tool_call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">guard</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Guard">vouch.Guard</a></span>,</span><span class="param">	<span class="n">tool_call</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#Decision">vouch.Decision</a></span>:</span></span>
+        <span class="name">check_tool_call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">guard</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Guard">vouch.Guard</a></span>,</span><span class="param">	<span class="n">tool_call</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#Decision">vouch.Decision</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#check_tool_call"></a>
     
             <div class="docstring"><p>Decide whether <code>credential</code> authorises <code>tool_call</code>.</p>
+
+<p><code>resource</code> (a template such as <code>"reports/{path}"</code>, or a function of the
+arguments) says what the call acts on, so that a grant for <code>reports</code>
+covers it. <code>amount</code> names the argument that holds what the call spends,
+so that a spending cap (<code>maxSpend</code>) in the grant holds for it. The model
+may leave an argument out: one that either of them names and the call does
+not pass refuses the call.</p>
 </div>
 
 

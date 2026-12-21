@@ -15,7 +15,10 @@
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="signermaysign"><span class="tsd-kind-call-signature">signerMaySign</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">policy</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/Policy.html" class="tsd-signature-type tsd-kind-interface">Policy</a><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">did</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><a href="#signermaysign" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>True when a signer with DID <code>did</code> may sign under <code>policy</code>.</p>
+<div class="tsd-comment tsd-typography"><p>True when a signer with DID <code>did</code> may sign something under <code>policy</code>: the
+rules name it, or <code>signing.allowAnyAction</code> is set, or there is a <code>&quot;*&quot;</code> rule
+and the signer is one of the callers <code>trust</code> accepts, or could be with a
+grant from a root.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

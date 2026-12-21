@@ -123,9 +123,9 @@ the standalone <code>vouch-openai</code> package declares <code>openai</code> fo
 
 <p>Each plain callable is wrapped with <code><a href="#signed_tool">signed_tool()</a></code>. An Agents SDK
 <code>FunctionTool</code> is signed in place: the model's JSON arguments are signed
-under the tool's name before the SDK runs it. Anything already signed is
-returned unchanged. Anything else raises <code>TypeError</code>, so a tool is never
-passed through unsigned.</p>
+under the tool's name before the SDK runs it. A tool that is signed
+already keeps every setting you do not give here. Anything else raises
+<code>TypeError</code>, so a tool is never passed through unsigned.</p>
 
 <p>Example::</p>
 

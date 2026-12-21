@@ -71,7 +71,13 @@
                                 <a class="variable" href="#CallSigner.on_refused">on_refused</a>
                         </li>
                         <li>
-                                <a class="variable" href="#CallSigner.default_target">default_target</a>
+                                <a class="variable" href="#CallSigner.has_options">has_options</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#CallSigner.settings">settings</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#CallSigner.over">over</a>
                         </li>
                         <li>
                                 <a class="function" href="#CallSigner.action_for">action_for</a>
@@ -327,15 +333,51 @@ requires one. Needs a signer with its keys in this process.</li>
     
 
                             </div>
-                            <div id="CallSigner.default_target" class="classattr">
+                            <div id="CallSigner.has_options" class="classattr">
                                 <div class="attr variable">
-            <span class="name">default_target</span><span class="annotation">: str</span>
+            <span class="name">has_options</span><span class="annotation">: bool</span>
 
         
     </div>
-    <a class="headerlink" href="#CallSigner.default_target"></a>
+    <a class="headerlink" href="#CallSigner.has_options"></a>
     
+            <div class="docstring"><p>True when a setting was given that a tool signed earlier lacks.</p>
+</div>
+
+
+                            </div>
+                            <div id="CallSigner.settings" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">settings</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#CallSigner.settings"></a>
     
+            <div class="docstring"><p>These settings for the mark of a wrapper that signs <code>tool_name</code>
+(see <code>vouch._wrapped.settings_of()</code>).</p>
+</div>
+
+
+                            </div>
+                            <div id="CallSigner.over" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">over</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">earlier</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="#CallSigner">CallSigner</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#CallSigner.over"></a>
+    
+            <div class="docstring"><p>These settings for a tool that may be signed already: every
+setting that was not given is the one the tool is signed with now, so
+giving one setting never drops another. <code>earlier</code> is what signs the
+tool now: a <code><a href="#CallSigner">CallSigner</a></code>, or the function inside the tool.</p>
+</div>
+
 
                             </div>
                             <div id="CallSigner.action_for" class="classattr">
@@ -357,13 +399,14 @@ requires one. Needs a signer with its keys in this process.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">defaults</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#CallSigner.sign"></a>
     
-            <div class="docstring"><p>Sign one call to <code>tool_name</code> with <code>arguments</code> (a mapping).</p>
+            <div class="docstring"><p>Sign one call to <code>tool_name</code> with <code>arguments</code> (a mapping).
+<code>defaults</code> are what the tool uses for arguments the call leaves out.</p>
 
 <p>Returns the credential. The credential is also published as
 <code><a href="../../vouch.html#current_credential">vouch.current_credential()</a></code> for the tool body to read.</p>
@@ -446,8 +489,16 @@ run context (<code>is_context</code>) or named in <code>skip</code> are not sign
 <code>async def</code> stays async. A refused call returns the refusal text (or
 raises, under <code>on_refused="raise"</code>) and the function does not run.</p>
 
-<p>A function that is signed already is unwrapped first, so its call is
-signed once, with these settings.</p>
+<p>A function that is signed already stays as it is when <code>signing</code> has no
+settings. When it does, they change the ones the function is signed with
+and the others stay, so its call is signed once.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  there are settings, and the signed function is inside
+another decorator.</li>
+</ul>
 </div>
 
 

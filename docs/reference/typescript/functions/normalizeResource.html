@@ -21,7 +21,8 @@ a policy string rather than a path on disk. A server that maps a resource
 onto a real path MUST additionally confine that path to its own root;
 symlinks are outside what this can see.</p>
 <p>Returns null (meaning &quot;invalid, deny&quot;) for a non-string, an empty string,
-control characters, or a path that climbs above its root.</p>
+control characters, a path that climbs above its root, or a <code>.</code> or <code>..</code>
+segment written so that only a server that decodes it would see it.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

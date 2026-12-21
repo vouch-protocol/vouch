@@ -71,6 +71,9 @@
                     <a class="variable" href="#REASON_CHAIN_REQUIRED">REASON_CHAIN_REQUIRED</a>
             </li>
             <li>
+                    <a class="function" href="#showable_did">showable_did</a>
+            </li>
+            <li>
                     <a class="function" href="#untrusted_root_reason">untrusted_root_reason</a>
             </li>
             <li>
@@ -90,6 +93,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#VerifyOutcome.limit">limit</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VerifyOutcome.cause">cause</a>
                         </li>
                         <li>
                                 <a class="variable" href="#VerifyOutcome.valid">valid</a>
@@ -533,6 +539,22 @@ the chain is resolved only after the grant that names it has verified;</li>
     
 
                 </section>
+                <section id="showable_did">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">showable_did</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#showable_did"></a>
+    
+            <div class="docstring"><p>True for a DID made of plain characters and not too long, which is safe
+to print and to put in a command someone may paste into a shell.</p>
+</div>
+
+
+                </section>
                 <section id="untrusted_root_reason">
                     <div class="attr function">
             
@@ -646,6 +668,17 @@ the budget limit reached (<code>"size"</code> or <code>"depth"</code>); otherwis
         
     </div>
     <a class="headerlink" href="#VerifyOutcome.limit"></a>
+    
+    
+
+                            </div>
+                            <div id="VerifyOutcome.cause" class="classattr">
+                                <div class="attr variable">
+            <span class="name">cause</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VerifyOutcome.cause"></a>
     
     
 

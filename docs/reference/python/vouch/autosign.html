@@ -195,6 +195,11 @@ coroutine function: it is signed when awaited.</p>
 unsigned. With <code>parent</code> (a delegation grant), a call that cannot be
 signed under the grant is not run: <code><a href="#SigningRefusedError">SigningRefusedError</a></code> is raised.</p>
 
+<p>Each call is signed once. Signing a signed function again changes the
+settings you give and keeps every other one, the grant and the signer
+included. Only a signed function inside another decorator is refused new
+settings (<code>ValueError</code>): sign it once, on the outside.</p>
+
 <h6 id="example">Example:</h6>
 
 <blockquote>
@@ -310,6 +315,12 @@ call did not pass are left out, <code>**kwargs</code> are spread into the result
 <code>skip</code> (plus <code>vouch_credential</code>) are dropped. When the call does not
 fit the signature, the keyword arguments are kept as given and the
 positional ones go under <code>"args"</code>; the call itself then fails as usual.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  one name has two values, by position and in <code>**kwargs</code>.</li>
+</ul>
 </div>
 
 
@@ -324,15 +335,18 @@ positional ones go under <code>"args"</code>; the call itself then fails as usua
     </div>
     <a class="headerlink" href="#fill_template"></a>
     
-            <div class="docstring"><p>Fill <code>{name}</code> fields in <code>template</code> from a call's arguments.</p>
+            <div class="docstring"><p>Fill the <code>{name}</code> fields of <code>template</code> from a call's arguments.</p>
 
-<p>Only plain <code>{name}</code> fields are filled, each with <code>str()</code> of the named
-argument, so a template can never reach into an argument's attributes.</p>
+<p>Only plain <code>{name}</code> fields are filled, so a template can never reach
+into an argument's attributes.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  the template names an argument the call does not pass.</li>
+<li><strong>TemplateError:</strong>  an argument is missing or null, is not text, a number or a
+boolean, names a place of its own (an absolute path after a <code>/</code>),
+has a <code>.</code> or <code>..</code> part, or makes one with the text around it, or
+holds the character that ends its field.</li>
 </ul>
 </div>
 
@@ -558,7 +572,7 @@ it, that is the action signed, as it is the name the tool is called by.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_intent</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'unspecified'</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'unspecified'</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">extra</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">publish</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">sign_intent</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'unspecified'</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'unspecified'</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">extra</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">publish</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -570,6 +584,9 @@ it, that is the action signed, as it is the name the tool is called by.</p>
 three intent fields required by Specification §5.4.1 (<code>action</code>,
 <code>target</code>, <code>resource</code>) are always populated, defaulting to sensible
 placeholders so a caller can sign with just an action.</p>
+
+<p><code>amount</code> states what the action spends (<code>intent.amount</code>), for a grant
+that caps spending. Give 0 for an action that spends nothing.</p>
 
 <p>Pass <code>parent</code> (a delegation grant credential from <code><a href="#delegate">delegate()</a></code>, or
 the grant chain a delegatee was handed) to chain this credential under it;

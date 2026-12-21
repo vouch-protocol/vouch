@@ -13,7 +13,7 @@
 <section class="tsd-panel">
 <ul class="tsd-signatures">
 <li class="">
-<div class="tsd-signature tsd-anchor-link" id="delegationlinks"><span class="tsd-kind-call-signature">delegationLinks</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">parentCredential</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">currentIntent</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/Intent.html" class="tsd-signature-type tsd-kind-interface">Intent</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">agentDid</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/DelegationLink.html" class="tsd-signature-type tsd-kind-interface">DelegationLink</a><span class="tsd-signature-symbol">[]</span><a href="#delegationlinks" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-signature tsd-anchor-link" id="delegationlinks"><span class="tsd-kind-call-signature">delegationLinks</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">parentCredential</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">currentIntent</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/Intent.html" class="tsd-signature-type tsd-kind-interface">Intent</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">agentDid</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">known</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/DelegationLink.html" class="tsd-signature-type tsd-kind-interface">DelegationLink</a><span class="tsd-signature-symbol">[]</span><a href="#delegationlinks" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Check <code>parentCredential</code> and build the delegation links for
 <code>currentIntent</code> signed under it by <code>agentDid</code>.</p>
@@ -30,13 +30,16 @@ root grant, or an older grant that embeds its chain), or a grant chain: a
 list of grants, root first, whose last grant names this signer. Each link
 embeds its grant (<code>parentCredential</code>) so a verifier can check the grant's
 signature, the linkage, and narrowing from the credential alone.</p>
+<p>Every grant's signature must verify, for each issuer whose key is at hand:
+a did:key is its own key, and <code>known</code> is <code>await knownGrantKeys(parent, { keyResolver, documents })</code> for any other issuer.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
 <ul class="tsd-parameter-list">
 <li><span><span class="tsd-kind-parameter">parentCredential</span>: <span class="tsd-signature-type">unknown</span></span></li>
 <li><span><span class="tsd-kind-parameter">currentIntent</span>: <a href="../interfaces/Intent.html" class="tsd-signature-type tsd-kind-interface">Intent</a></span></li>
-<li><span><span class="tsd-kind-parameter">agentDid</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
+<li><span><span class="tsd-kind-parameter">agentDid</span>: <span class="tsd-signature-type">string</span></span></li>
+<li><span><span class="tsd-kind-parameter">known</span>: <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol"> = {}</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <a href="../interfaces/DelegationLink.html" class="tsd-signature-type tsd-kind-interface">DelegationLink</a><span class="tsd-signature-symbol">[]</span></h4>
 <div class="tsd-comment tsd-typography">
 <div class="tsd-tag-throws">

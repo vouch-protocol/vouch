@@ -95,6 +95,9 @@
                     <a class="function" href="#parent_grants">parent_grants</a>
             </li>
             <li>
+                    <a class="function" href="#check_parent_grants">check_parent_grants</a>
+            </li>
+            <li>
                     <a class="function" href="#is_grant_intent">is_grant_intent</a>
             </li>
     </ul>
@@ -268,7 +271,7 @@ fleet check call into this module, so they agree by construction.</p>
                     <div class="attr variable">
             <span class="name">JSON_LIST_HINT</span>        =
 <input id="JSON_LIST_HINT-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
-            <label class="view-value-button pdoc-button" for="JSON_LIST_HINT-view-value"></label><span class="default_value">&#39;This is a JSON list, such as a grant chain. Pass one grant or one credential instead: a grant chain is checked when you run `vouch verify` on a credential signed under it.&#39;</span>
+            <label class="view-value-button pdoc-button" for="JSON_LIST_HINT-view-value"></label><span class="default_value">&#39;This is a JSON list, such as a grant chain. A grant chain is checked when you use it: pass it to `delegate` as `parent`, or sign under it. To check it by itself, run `vouch verify chain.json` in a terminal.&#39;</span>
 
         
     </div>
@@ -682,6 +685,36 @@ grants, names a parent grant without its ancestors, or embeds a chain
 that is not a list of links carrying grants.</li>
 <li><strong>TypeError:</strong>  the parent is neither a dict nor a list.</li>
 </ul>
+</div>
+
+
+                </section>
+                <section id="check_parent_grants">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_parent_grants</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">documents</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_parent_grants"></a>
+    
+            <div class="docstring"><p>Check the signatures of a grant, or of every grant in a grant chain,
+with the keys at hand. Signing runs the same check by itself, so call this
+only to look at a grant before you use it. Nothing is fetched.</p>
+
+<p>A grant from a did:key is always checked. For any other issuer, pass its
+key (<code>key_resolver</code>, a function of the DID) or its DID document
+(<code>documents</code>, by DID).</p>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p><code>{"refusal": ..., "unchecked": [...]}</code>. <code>refusal</code> is None, or why
+  signing under the grants is refused. <code>unchecked</code> lists what no key was
+  at hand for: <code>{"did", "what", "grantDigest"}</code>, where <code>what</code> is
+  <code>"signature"</code> or <code>"post-quantum proof"</code>.</p>
+</blockquote>
 </div>
 
 

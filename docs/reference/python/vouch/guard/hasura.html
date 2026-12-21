@@ -109,10 +109,9 @@
 
 <p>::</p>
 
-<pre><code>from <a href="../guard.html">vouch.guard</a> import Guard, load_policy
-from <a href="">vouch.guard.hasura</a> import HasuraWebhook
+<pre><code>from <a href="">vouch.guard.hasura</a> import HasuraWebhook
 
-webhook = HasuraWebhook(Guard(load_policy()), resource="https://api.acme.com/v1/graphql")
+webhook = HasuraWebhook(resource="https://api.acme.com/v1/graphql")
 ok, session_vars = webhook.authenticate(request.headers)
 </code></pre>
 
@@ -147,7 +146,8 @@ credential is marked used, so a registry outage never uses a credential up.</p>
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
-<li><strong>guard:</strong>  the guard that decides.</li>
+<li><strong>guard:</strong>  the guard that decides; by default <code>Guard()</code>, which reads the
+policy file.</li>
 <li><strong>resource:</strong>  the GraphQL endpoint URL the agents sign for (required).</li>
 <li><strong>roles:</strong>  the role mapping (default <code><a href="#RoleMapping">RoleMapping</a></code>).</li>
 <li><strong>header:</strong>  the request header that carries the credential.</li>
@@ -158,7 +158,7 @@ credential is marked used, so a registry outage never uses a credential up.</p>
                             <div id="HasuraWebhook.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">HasuraWebhook</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">guard</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Guard">vouch.Guard</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">roles</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#RoleMapping">RoleMapping</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">header</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'Vouch-Credential'</span></span>)</span>
+        <span class="name">HasuraWebhook</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">guard</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Guard">vouch.Guard</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">roles</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#RoleMapping">RoleMapping</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">header</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'Vouch-Credential'</span></span>)</span>
 
         
     </div>
@@ -359,7 +359,7 @@ never widens it).</li>
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
-<li><strong>guard:</strong>  the guard; by default <code>Guard(load_policy())</code>.</li>
+<li><strong>guard:</strong>  the guard; by default <code>Guard()</code>, which reads the policy file.</li>
 <li>**<strong>kwargs:</strong>  passed to <code><a href="#HasuraWebhook">HasuraWebhook</a></code> (<code>resource=</code> is required).</li>
 </ul>
 </div>

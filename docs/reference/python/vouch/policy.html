@@ -83,6 +83,12 @@
                                 <a class="function" href="#Policy.to_dict">to_dict</a>
                         </li>
                         <li>
+                                <a class="function" href="#Policy.signer_rules">signer_rules</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Policy.rules_naming">rules_naming</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#Policy.signer_may_sign">signer_may_sign</a>
                         </li>
                 </ul>
@@ -750,6 +756,43 @@ echoed: a Redis URL shows as <code>"&lt;url&gt;"</code>.</p>
 
 
                             </div>
+                            <div id="Policy.signer_rules" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">signer_rules</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">root</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="policy/rules.html#RuleSet">vouch.policy.rules.RuleSet</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.signer_rules"></a>
+    
+            <div class="docstring"><p>The rules a signer with this DID is held to.</p>
+
+<p>A rule that names the DID always counts. A <code>"*"</code> rule is for the
+callers <code><a href="#Policy.trust">trust</a></code> accepts, so it counts for a signer that is one of
+them: its DID is an issuer, a pinned key or a root (or
+<code>trust.allowAnyIssuer</code> is set), or it signs under a grant that
+starts at a root (<code>root</code>: that root, once the grant's signatures
+are checked).</p>
+</div>
+
+
+                            </div>
+                            <div id="Policy.rules_naming" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">rules_naming</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n"><a href="policy/rules.html#RuleSet">vouch.policy.rules.RuleSet</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.rules_naming"></a>
+    
+            <div class="docstring"><p>The rules that name <code>did</code>, without the <code>"*"</code> ones.</p>
+</div>
+
+
+                            </div>
                             <div id="Policy.signer_may_sign" class="classattr">
                                 <div class="attr function">
             
@@ -760,8 +803,9 @@ echoed: a Redis URL shows as <code>"&lt;url&gt;"</code>.</p>
     </div>
     <a class="headerlink" href="#Policy.signer_may_sign"></a>
     
-            <div class="docstring"><p>True when the rules name <code>did</code> (or have a <code>"*"</code> block), or
-<code>signing.allowAnyAction</code> is set.</p>
+            <div class="docstring"><p>True when a signer with this DID may sign something: the rules name
+it, a <code>"*"</code> rule counts for it or would under a grant (see
+<code><a href="#Policy.signer_rules">signer_rules()</a></code>), or <code>signing.allowAnyAction</code> is set.</p>
 </div>
 
 
