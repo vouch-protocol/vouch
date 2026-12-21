@@ -381,7 +381,7 @@ func TestKeyPathFollowsLinksToARegularFile(t *testing.T) {
 	}
 	os.Remove(path)
 	os.Symlink(filepath.Join(versioned, "key.json"), path)
-	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "no signing key") {
+	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "is a link, and links are not followed there") {
 		t.Fatalf("a keystore link that leads elsewhere: %v", err)
 	}
 }

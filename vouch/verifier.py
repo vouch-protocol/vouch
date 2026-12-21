@@ -1983,14 +1983,14 @@ def _fetch_status_list(
     again next time instead of being served from the cache. So is a kept one
     that passes no longer, as when its issuer changed keys. A ``status_fetch``
     that ends in the shared fetcher says so with ``shares_cache``, and is told
-    the same."""
+    the same. One that holds ``fetch_hosts`` itself says ``checks_hosts``."""
     if status_fetch is None and not source._allow_resolution:
         return None
     if source.remaining() <= 0:
         return None
     checks: Dict[str, Any] = {"validate": validate, "usable": validate}
     try:
-        if source.fetch_hosts:
+        if source.fetch_hosts and getattr(status_fetch, "checks_hosts", False) is not True:
             check_list_url(url, source.fetch_hosts)
         if getattr(status_fetch, "shares_cache", False) is True:
             fetched = status_fetch(url, timeout=source.remaining(), **checks)

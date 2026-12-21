@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from vouch.keys import generate_identity, keyfile
+from vouch.keys import IdentityExposedError, KeyManager, generate_identity, keyfile
 from vouch.keys.source import KeySourceError, load_private_key, parse_key_spec
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="mode bits are POSIX")
@@ -185,6 +185,101 @@ def test_a_fifo_in_place_of_a_key_file_is_refused_without_waiting(tmp_path):
     worker.join(5)
     assert not worker.is_alive(), "opening a FIFO blocked"
     assert errors
+
+
+def test_a_slash_after_a_link_does_not_hide_whose_it_is(key_path, tmp_path, monkeypatch):
+    link = tmp_path / "link.json"
+    link.symlink_to(key_path)
+    keyfile.load(f"{link}/")
+    real_lstat = os.lstat
+
+    def lstat(path, *args, **kwargs):
+        st = real_lstat(path, *args, **kwargs)
+        if os.fspath(path) != str(link):
+            return st
+        return os.stat_result(st[:4] + (os.geteuid() + 1,) + st[5:10])
+
+    monkeypatch.setattr(os, "lstat", lstat)
+    with pytest.raises(keyfile.KeyFileError, match="link that belongs to another user"):
+        keyfile.load(f"{link}/")
+
+
+def test_a_saved_identity_is_named_with_the_command_that_fixes_it(tmp_path):
+    folder = tmp_path / "my keys"
+    store = KeyManager(str(folder))
+    keys = generate_identity("agent.example")
+    store.save_identity(keys)
+    (path,) = folder.glob("*.json")
+    path.chmod(0o640)
+    with pytest.raises(IdentityExposedError) as refused:
+        store.load_identity(keys.did)
+    assert str(refused.value) == (
+        f"the identity file {path} can be read by other users, so it is not used; "
+        f"run chmod 600 '{path}'"
+    )
+    path.chmod(0o600)
+    assert store.load_identity(keys.did).did == keys.did
+
+
+def test_a_link_among_the_saved_identities_is_named(tmp_path, monkeypatch):
+    from vouch.servers import common as server_common
+
+    outside = KeyManager(str(tmp_path / "outside"))
+    keys = generate_identity("agent.example")
+    outside.save_identity(keys)
+    (file,) = (tmp_path / "outside").glob("*.json")
+    store = KeyManager(str(tmp_path / "keys"))
+    link = tmp_path / "keys" / file.name
+    link.symlink_to(file)
+    said = f"the identity file {link} is a link, and links are not followed there. "
+    assert store.file_problem() == said + "Put the file itself in its place"
+    assert store.file_problem(keys.did) == store.file_problem()
+    monkeypatch.setattr(server_common, "KeyManager", lambda: store)
+    for environ in ({}, {server_common.DID_ENV: keys.did}):
+        with pytest.raises(server_common.SetupError, match="is a link, and links are not"):
+            server_common.resolve_identity(environ=environ)
+    # Beside an identity that can be used it changes nothing, and a problem
+    # with a real file is named before it.
+    other = generate_identity("other.example")
+    store.save_identity(other)
+    assert store.damaged() is None and store.load_identity(other.did).did == other.did
+    (tmp_path / "keys" / "cut.json").write_text("{")
+    assert "cut.json cannot be read" in store.file_problem()
+    (tmp_path / "keys" / "cut.json").unlink()
+    link.unlink()
+    file.rename(link)  # what the message says to do
+    assert store.file_problem() is None and store.load_identity(keys.did).did == keys.did
+    link.unlink()
+    link.symlink_to(file)
+    assert store.file_problem() is None  # it leads nowhere
+
+
+def test_the_media_token_follows_the_rules_of_a_key_file(tmp_path, monkeypatch):
+    from vouch.servers.media.config import BridgeConfigError, load_or_create_token
+
+    path = str(tmp_path / "media" / "token")
+    token = load_or_create_token(path)
+    assert os.stat(path).st_mode & 0o777 == 0o600 and load_or_create_token(path) == token
+    # As Kubernetes mounts a Secret: a link to a link.
+    second, first = tmp_path / "second", tmp_path / "first"
+    second.symlink_to(path)
+    first.symlink_to("second")
+    assert load_or_create_token(str(first)) == token
+    os.chmod(path, 0o640)
+    with pytest.raises(BridgeConfigError, match=f"token file {first} can be read by other users"):
+        load_or_create_token(str(first))
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "fstat", lambda fd: _file_of(0, 0o440))
+        assert load_or_create_token(path) == token
+        patched.setattr(os, "fstat", lambda fd: _file_of(0, 0o644))
+        with pytest.raises(BridgeConfigError, match="belongs to root"):
+            load_or_create_token(path)
+    os.unlink(path)
+    with pytest.raises(BridgeConfigError, match="a link that leads nowhere"):
+        load_or_create_token(str(first))
+    os.mkfifo(path)  # refused at once, not waited for
+    with pytest.raises(BridgeConfigError, match="is not a regular file"):
+        load_or_create_token(path)
 
 
 def test_the_saved_sidecar_token_is_read_only_when_private(tmp_path, monkeypatch):

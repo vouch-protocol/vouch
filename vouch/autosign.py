@@ -46,6 +46,7 @@ from vouch._operator_grant import OperatorGrantError, Under, signer_grant
 from vouch._template import TemplateError, field_names, fill_template, plain_number
 from vouch.keys import (
     IdentityDamagedError,
+    IdentityExposedError,
     IdentityError,
     KeyManager,
     WrongPasswordError,
@@ -249,6 +250,9 @@ def _signer_from_keystore(
         return None, True
     except WrongPasswordError:
         _refuse_identity(f"VOUCH_KEY_PASSPHRASE is not the passphrase of {did}")
+        return None, True
+    except IdentityExposedError as e:
+        _refuse_identity(str(e))
         return None, True
     except (IdentityError, OSError) as e:
         _refuse_identity(f"the identity {did} cannot be read ({e})")

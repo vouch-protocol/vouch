@@ -29,7 +29,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { linkOwnerProblem, privateFileProblem } from './file-mode';
+import { aboutIdentity, linkOwnerProblem, privateFileProblem } from './file-mode';
 import { shellQuote, vouchDir } from './readfile';
 import { slhdsa128PublicKey } from './data-integrity-hybrid';
 import { mldsa44KeysMatch } from './mldsa44-check';
@@ -455,7 +455,7 @@ export function readIdentityFile(
     if (opts.ownerOnly) {
       // The file holds a private key: only its owner may read or change it.
       const problem = privateFileProblem(info);
-      if (problem) throw new IdentityExposedError(problem);
+      if (problem) throw new IdentityExposedError(opts.followLinks ? problem : aboutIdentity(problem, file));
     }
     if (info.size > MAX_IDENTITY_FILE_BYTES) throw damaged('it is too large');
     const buffer = Buffer.alloc(MAX_IDENTITY_FILE_BYTES + 1);

@@ -673,7 +673,12 @@ def test_fetch_hosts_accepts_a_listed_subdomain_and_a_listed_port(monkeypatch):
         assert g.check(signed(signer), call()).allowed, domain
 
 
-def _asked_for_the_list_at(url, network=None):
+HTTPS_ONLY = "a status list URL is https with no user name or password"
+NOT_LISTED = "the status list host is not in network.fetchHosts"
+NO_AGE = "the status list has no validFrom, so its age is not known"
+
+
+def _asked_for_the_list_at(url, network=None, note=None):
     """What a guard whose policy lists status.acme.com asked for."""
     asked = []
 
@@ -696,10 +701,9 @@ def _asked_for_the_list_at(url, network=None):
     }
     decision = g.check(signed(signer, credential_status=entry), call())
     assert decision.reason == "revocation status unavailable"
-    if network == {} and not asked:
-        # The log says why; the caller is not told.
-        assert decision.note == "a status list URL is https with no user name or password"
-        assert decision.detail is None
+    # The log says why; the caller is not told.
+    assert decision.note == (NO_AGE if asked else note)
+    assert decision.detail is None
     return asked
 
 
@@ -707,7 +711,7 @@ def _asked_for_the_list_at(url, network=None):
     "url", ["https://status.acme.com:8443/list", "https://x.status.acme.com/list"]
 )
 def test_a_status_list_on_an_unlisted_port_is_not_fetched(url):
-    assert _asked_for_the_list_at(url) == []
+    assert _asked_for_the_list_at(url, note=NOT_LISTED) == []
     listed = "https://status.acme.com/list"
     assert _asked_for_the_list_at(listed) == [listed]
 
@@ -1220,9 +1224,49 @@ def test_required_chain_applies_to_a_root_too():
     ],
 )
 def test_a_status_list_url_must_be_https_with_no_user_name(url):
-    assert _asked_for_the_list_at(url) == []
+    assert _asked_for_the_list_at(url, note=HTTPS_ONLY) == []
     # Also when the policy lists no hosts and the guard has its own fetch.
-    assert _asked_for_the_list_at(url, network={}) == []
+    assert _asked_for_the_list_at(url, network={}, note=HTTPS_ONLY) == []
+
+
+def test_the_log_blames_a_list_only_for_a_refusal_over_a_list():
+    from datetime import datetime, timedelta, timezone
+
+    from vouch.status.list import StatusList, build_status_list_entry
+
+    did, signer = identity()
+    new, old = "https://status.acme.com/new", "https://status.acme.com/old"
+    lists = {url: StatusList(url, "revocation") for url in (new, old)}
+    entries = [
+        build_status_list_entry(status_list_credential=url, status_list_index=3) for url in lists
+    ]
+    published = {}
+
+    def fetch(url):
+        if url not in published:
+            raise TimeoutError("no answer")
+        return published[url]
+
+    def decide(*credential_status):
+        g = guard({"issuers": [did]}, status_fetch=fetch, checks={"revocation": True})
+        decision = g.check(signed(signer, credential_status=list(credential_status)), call())
+        assert not decision.allowed and decision.detail is None
+        return decision.reason, decision.note
+
+    away = "the status list could not be fetched"
+    assert decide(entries[0]) == ("revocation status unavailable", away)
+    last_year = datetime.now(timezone.utc) - timedelta(days=365)
+    published[old] = signer.sign_status_list(lists[old], valid_from=last_year)
+    aged = "the status list is older than this tier accepts"
+    assert decide(entries[1]) == ("revocation status unavailable", aged)
+    # Revoked by the first list: the age of the second one is not why.
+    lists[new].revoke(3)
+    published[new] = signer.sign_status_list(lists[new])
+    assert decide(*entries) == ("credential revoked", None)
+    # A list of somebody else's, about the same entry.
+    published[new] = identity()[1].sign_status_list(StatusList(new, "revocation"))
+    unfit = "the status list is not one that can be used for this credential"
+    assert decide(entries[0]) == ("revocation status unavailable", unfit)
 
 
 def test_a_pinned_did_web_outside_fetch_hosts_is_never_fetched(did_web_docs):

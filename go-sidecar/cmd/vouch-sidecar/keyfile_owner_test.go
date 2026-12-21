@@ -4,6 +4,7 @@ package main
 
 import (
 	"crypto/ed25519"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,10 +79,10 @@ func TestPrivateFilesOwnedBySomeoneElseAreRefused(t *testing.T) {
 	}
 
 	currentUID = someoneElse
-	if _, err := readKeyFile(keyPath); err == nil || !strings.Contains(err.Error(), "owned by another user") {
+	if _, err := readKeyFile(keyPath); err == nil || !strings.Contains(err.Error(), "belongs to another user") {
 		t.Errorf("key file: %v", err)
 	}
-	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "owned by another user") {
+	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "belongs to another user") {
 		t.Errorf("keystore identity: %v", err)
 	}
 	if _, _, err := tokenFromFile(tokenDir); err == nil || !strings.Contains(err.Error(), "owned by another user") {
@@ -108,7 +109,7 @@ func TestAKeyFileFromRootIsForItsGroupOnly(t *testing.T) {
 			t.Errorf("root's file, mode %#o: %v", mode, err)
 		}
 	}
-	if err := checkOpenedPrivateFile(ownedBy{uid: 1234, mode: 0o440}); err == nil || !strings.Contains(err.Error(), "owned by another user") {
+	if err := checkOpenedPrivateFile(ownedBy{uid: 1234, mode: 0o440}); err == nil || !strings.Contains(err.Error(), "belongs to another user") {
 		t.Errorf("someone else's file: %v", err)
 	}
 	if err := checkOpenedPrivateFile(ownedBy{uid: 65532, mode: 0o440}); err == nil || !strings.Contains(err.Error(), "chmod 600") {
@@ -170,9 +171,93 @@ func TestALinkToAKeyFileMustBeOwnedByThisUserOrRoot(t *testing.T) {
 	// Seen as another user (not root), the same link is someone else's.
 	if os.Geteuid() != 0 {
 		currentUID = func() int { return os.Geteuid() + 1 }
-		if _, err := readKeyFile(link); err == nil || !strings.Contains(err.Error(), "owned by another user") {
+		if _, err := readKeyFile(link); err == nil || !strings.Contains(err.Error(), "link that belongs to another user") {
 			t.Fatalf("someone else's link: %v", err)
 		}
+	}
+}
+
+// A relative link is followed the way the system does it: a folder link on the
+// way is followed before "..", so the key is the one the link names.
+func TestARelativeLinkLeadsWhereTheSystemSays(t *testing.T) {
+	home := t.TempDir()
+	key := func(path string, first byte) string {
+		seed := make([]byte, ed25519.SeedSize)
+		seed[0] = first
+		did, err := signer.DIDKeyFromEd25519(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, err := encodeKeyFile(did, seed, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, text, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return did
+	}
+	want := key(filepath.Join(home, "data", "secret", "agent.json"), 5)
+	key(filepath.Join(home, "secret", "agent.json"), 6) // another key of mine
+	if err := os.Mkdir(filepath.Join(home, "data", "keys"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for link, to := range map[string]string{
+		"data/keys/agent.json": "../secret/agent.json",
+		"keys":                 "data/keys",
+	} {
+		if err := os.Symlink(to, filepath.Join(home, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	top, err := readKeyFile(filepath.Join(home, "keys", "agent.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := fmt.Sprintf("%s", top); !strings.Contains(text, want) {
+		t.Errorf("the key of another file was read: %.200s", text)
+	}
+}
+
+// A saved identity that is a link is not followed, and the message says so
+// in place of "no signing key".
+func TestALinkAmongTheSavedIdentitiesIsNamed(t *testing.T) {
+	outside, store := t.TempDir(), t.TempDir()
+	saveIdentity(t, outside, testDID, seedOf(1))
+	files, err := filepath.Glob(filepath.Join(outside, "*.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	link := filepath.Join(store, filepath.Base(files[0]))
+	if err := os.Symlink(files[0], link); err != nil {
+		t.Fatal(err)
+	}
+	for _, did := range []string{"", testDID} {
+		_, err := resolveIdentity(keyOptions{did: did, keystoreDir: store})
+		if err == nil || !strings.Contains(err.Error(), link+" is a link, and links are not followed there. Put the file itself in its place") {
+			t.Errorf("did %q: %v", did, err)
+		}
+	}
+}
+
+// The message for a saved identity names the file and the whole command.
+func TestASavedIdentityIsNamedWithTheCommandThatFixesIt(t *testing.T) {
+	store := filepath.Join(t.TempDir(), "my keys")
+	if err := os.Mkdir(store, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saveIdentity(t, store, testDID, seedOf(1))
+	files, _ := filepath.Glob(filepath.Join(store, "*.json"))
+	if err := os.Chmod(files[0], 0o640); err != nil {
+		t.Fatal(err)
+	}
+	_, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store})
+	want := "the identity file " + files[0] + " can be read by other users, so it is not used; run chmod 600 '" + files[0] + "'"
+	if err == nil || err.Error() != want {
+		t.Errorf("got  %v\nwant %s", err, want)
 	}
 }
 

@@ -530,11 +530,11 @@ def _read_whole(fd: int, limit: int) -> bytes:
 def _file_problem(path: str) -> Optional[str]:
     """Why an identity file does not count: it cannot be opened, or its text
     was cut short, say. None for one that is fine, or that is none."""
-    if not os.path.lexists(path) or os.path.islink(path):
-        return None
     try:
         if not os.path.isfile(path):
             return None
+        if os.path.islink(path):
+            return f"the identity file {path} {_IS_A_LINK}"
         with open(path, "rb") as f:
             json.loads(f.read().decode("utf-8"))
     except OSError as e:
@@ -542,6 +542,15 @@ def _file_problem(path: str) -> Optional[str]:
     except (ValueError, RecursionError):
         return f"the identity file {path} cannot be read. Restore it from a backup"
     return None
+
+
+#: What is said of a link among the saved identities.
+_IS_A_LINK = "is a link, and links are not followed there. Put the file itself in its place"
+
+
+def _how_bad(problem: str) -> int:
+    """0 for a damaged file, 1 for one that cannot be opened, 2 for a link."""
+    return 2 if problem.endswith(_IS_A_LINK) else int("cannot be opened" in problem)
 
 
 def keystore_problem(did: Optional[str] = None) -> Optional[str]:
@@ -579,7 +588,12 @@ def _read_json_file(
     """
     import stat
 
-    from vouch.keys.keyfile import KeyFileError, check_link_owner, check_private_stat
+    from vouch.keys.keyfile import (
+        KeyFileError,
+        check_link_owner,
+        check_private_stat,
+        said_of,
+    )
 
     expected: Optional[os.stat_result] = None
     target = path
@@ -618,7 +632,8 @@ def _read_json_file(
             try:
                 check_private_stat(info)
             except KeyFileError as e:
-                raise IdentityExposedError(str(e)) from None
+                said = str(e) if follow_links else said_of("the identity file", path, str(e))
+                raise IdentityExposedError(said) from None
         if info.st_size > _MAX_IDENTITY_FILE_BYTES:
             raise _damaged("it is too large")
         raw = _read_whole(fd, _MAX_IDENTITY_FILE_BYTES)
@@ -942,14 +957,18 @@ class KeyManager:
         directory via path traversal. For normal DIDs this matches the historic
         scheme (':' becomes '-'), so existing files keep their names.
         """
-        safe_name = re.sub(r"[^A-Za-z0-9._-]", "-", did).strip(".")
-        if not safe_name:
-            raise ValueError(f"DID does not yield a safe filename: {did!r}")
-        path = os.path.join(self.key_dir, f"{safe_name}.json")
+        path = self._path_named_for(did)
         # Defense in depth: the resolved path must stay inside key_dir.
         if os.path.dirname(os.path.realpath(path)) != os.path.realpath(self.key_dir):
             raise ValueError(f"unsafe key path for DID {did!r}")
         return path
+
+    def _path_named_for(self, did: str) -> str:
+        """The path before links are looked at, for telling what is there."""
+        safe_name = re.sub(r"[^A-Za-z0-9._-]", "-", did).strip(".")
+        if not safe_name:
+            raise ValueError(f"DID does not yield a safe filename: {did!r}")
+        return os.path.join(self.key_dir, f"{safe_name}.json")
 
     def save_identity(self, identity: KeyPair, password: Optional[str] = None):
         """
@@ -1335,21 +1354,21 @@ class KeyManager:
     def file_problem(self, did: Optional[str] = None) -> Optional[str]:
         """What is wrong with the identity file for ``did``, in words, or None.
         Without ``did``: with the first of all the files here that has a
-        problem, a damaged one before one that cannot be opened."""
+        problem: a damaged one, else one that cannot be opened, else a link."""
         if not os.access(self.key_dir, os.R_OK | os.X_OK):
             return f"the folder {self.key_dir} cannot be opened: Permission denied"
         try:
-            paths = [self._get_filename(did)] if did else self._files()
+            paths = [self._path_named_for(did)] if did else self._files()
         except ValueError:
             return None
         found = [problem for problem in map(_file_problem, paths) if problem is not None]
-        return min(found, key=lambda one: "cannot be opened" in one, default=None)
+        return min(found, key=_how_bad, default=None)
 
     def damaged(self) -> Optional[str]:
         """The first damaged identity file, in words, or None. While there is
         one, no signer starts with a saved identity."""
         found = self.file_problem()
-        return None if found is None or "cannot be opened" in found else found
+        return None if found is None or _how_bad(found) else found
 
     def _files(self) -> List[str]:
         # The folder's own name is not a pattern: a HOME such as "/home/a[1]"

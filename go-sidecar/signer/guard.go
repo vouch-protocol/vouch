@@ -907,15 +907,19 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		opts = append(opts, WithRequireSuites(p.RequireSuites...))
 	}
 	// Why a status list was not used, for the log only.
-	unusable := ""
+	unusable, handedOn := "", false
 	refuse := func(why string) (map[string]any, error) {
-		unusable = why
+		if unusable == "" {
+			unusable = why
+		}
 		return nil, errors.New(why)
 	}
 	if p.Revocation {
 		fetch := g.status
 		if fetch == nil {
-			fetch = func(string) (map[string]any, error) { return nil, errors.New("no status list fetcher") }
+			fetch = func(string) (map[string]any, error) {
+				return refuse("nothing fetches status lists here: give the guard WithGuardStatusFetcher")
+			}
 		}
 		// A status list older than the tier's statusMaxAge (by its
 		// validFrom) is not used, as in every SDK.
@@ -934,6 +938,7 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 			}
 			list, err := base(url)
 			if err != nil || list == nil {
+				_, _ = refuse("the status list could not be fetched")
 				return list, err
 			}
 			// A list with no readable validFrom could be any age, so the
@@ -949,6 +954,7 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 			if g.now().Sub(issued) > maxAge {
 				return refuse("the status list is older than this tier accepts")
 			}
+			handedOn = true
 			return list, nil
 		}
 		opts = append(opts, WithStatusFetcher(fetch))
@@ -972,8 +978,11 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 			d.Note = "revoked_list:" + listed.problem
 		} else if outcome.RevokedEntry != "" {
 			d.Note = "revoked_list:" + outcome.RevokedEntry
-		} else if d.Note == "" {
+		} else if d.Note == "" && (d.Reason == GuardReasonStatusUnavailable || d.Reason == GuardReasonGrantStatusUnavailable) {
 			d.Note = unusable
+			if unusable == "" && handedOn {
+				d.Note = "the status list is not one that can be used for this credential"
+			}
 		}
 		return &d, nil, nil
 	}

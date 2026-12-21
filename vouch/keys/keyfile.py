@@ -357,6 +357,16 @@ def check_private_stat(st: os.stat_result) -> None:
         raise KeyFileError(KEY_FILE_READABLE)
 
 
+def said_of(what: str, path: str, problem: str) -> str:
+    """``problem`` with a key file, said of another private file: ``what`` it
+    is, at ``path``. Only for a path that cannot be a key somebody mistyped."""
+    import shlex
+
+    return problem.replace("the key file", f"{what} {path}", 1).replace(
+        "make it private with chmod 600", f"run chmod 600 {shlex.quote(path)}"
+    )
+
+
 def check_link_owner(path: str) -> None:
     """A key file named through a link, or through a link to a link: each one
     must belong to the current user or to root, so nobody else can point it at
@@ -369,6 +379,7 @@ def check_link_owner(path: str) -> None:
         return
     import stat
 
+    path = path.rstrip("/") or path  # "link/" is looked at as what it leads to
     for _ in range(_MAX_LINK_HOPS):
         try:
             st = os.lstat(path)

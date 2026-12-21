@@ -281,6 +281,9 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 
 	path, err := keystorePath(dir, did)
 	if err != nil {
+		if err := linkProblem(path); err != nil {
+			return identity{}, err
+		}
 		// A DID that makes no usable file name has no saved identity.
 		return identity{}, noKeyError(did, dir)
 	}
@@ -297,7 +300,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	}
 	var private *privateFileError
 	if errors.As(err, &private) {
-		return identity{}, fmt.Errorf("the keystore file for %s: %w", did, private)
+		return identity{}, errors.New(private.aboutIdentity(path))
 	}
 	if err != nil {
 		return identity{}, identityError(did, err)
@@ -399,7 +402,8 @@ func noKeyError(did, dir string) error {
 
 // keystorePath is the file `vouch init` uses for a DID: every character outside
 // letters, digits, dot, underscore and hyphen becomes a hyphen. The name can
-// therefore never contain a path separator.
+// therefore never contain a path separator. A path that leads elsewhere comes
+// with the error, for telling what is there.
 func keystorePath(dir, did string) (string, error) {
 	var b strings.Builder
 	for _, r := range did {
@@ -419,7 +423,7 @@ func keystorePath(dir, did string) (string, error) {
 	// As in the reference reader, the file must resolve inside the keystore:
 	// a link that leads elsewhere is not an identity saved there.
 	if filepath.Dir(realpathLoose(path)) != realpathLoose(dir) {
-		return "", fmt.Errorf("the keystore file for %q leads outside the keystore", did)
+		return path, fmt.Errorf("the keystore file for %q leads outside the keystore", did)
 	}
 	return path, nil
 }
@@ -545,10 +549,23 @@ func listKeystore(dir string) []string {
 	return dids
 }
 
+// linkProblem says that a saved identity is a link to a file, or nil.
+func linkProblem(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return nil
+	}
+	if there, err := os.Stat(path); err != nil || !there.Mode().IsRegular() {
+		return nil
+	}
+	return fmt.Errorf("the identity file %s is a link, and links are not followed there. "+
+		"Put the file itself in its place", path)
+}
+
 // keystoreProblem says why a keystore that seems empty may hold an identity
 // all the same: the folder or a file in it cannot be opened, or a file is
-// damaged. nil when there is none. As in the reference
-// (KeyManager.file_problem), a damaged file is named first.
+// damaged, or a link. nil when there is none. As in the reference
+// (KeyManager.file_problem), a damaged file is named first and a link last.
 func keystoreProblem(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err == nil {
@@ -558,13 +575,22 @@ func keystoreProblem(dir string) error {
 	if errors.Is(err, fs.ErrPermission) {
 		return fmt.Errorf("the folder %s cannot be opened: %w", dir, plainError(err))
 	}
-	var shut error
+	var shut, link error
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.Type().IsRegular() || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
+		if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
 			continue
 		}
 		path := filepath.Join(dir, name)
+		if entry.Type()&os.ModeSymlink != 0 {
+			if link == nil {
+				link = linkProblem(path)
+			}
+			continue
+		}
+		if !entry.Type().IsRegular() {
+			continue
+		}
 		_, _, err := readIdentityFile(path, false)
 		var damage *damageError
 		switch {
@@ -576,7 +602,10 @@ func keystoreProblem(dir string) error {
 			shut = fmt.Errorf("the identity file %s cannot be opened: %w", path, plainError(err))
 		}
 	}
-	return shut
+	if shut != nil {
+		return shut
+	}
+	return link
 }
 
 // ---------------------------------------------------------------------------

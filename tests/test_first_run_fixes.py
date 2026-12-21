@@ -352,6 +352,21 @@ def test_verify_agent_call_reads_a_did_key_issuer_from_the_did():
     assert verify_agent_call(web, replay_store=False).reasons == ["no_public_key"]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="a program made of a shell script")
+def test_another_program_called_gh_uploads_nothing(tmp_path, monkeypatch, capsys):
+    ran = tmp_path / "ran"
+    gh = tmp_path / "gh"
+    gh.write_text(f'#!/bin/sh\necho "$@" >> {ran}\necho gh 3.0.0\n')
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(cli.webbrowser, "open", lambda url: None)
+    monkeypatch.setattr("builtins.input", lambda *a: "")
+    assert cli._upload_ssh_key("ssh-ed25519 AAAA") is False
+    assert ran.read_text() == "--version\n"
+    gh.write_text(f'#!/bin/sh\necho "$@" >> {ran}\necho "gh version 2.60.0 (2025-01-01)"\n')
+    assert cli._upload_ssh_key("ssh-ed25519 AAAA") is True
+
+
 @pytest.mark.parametrize("uploaded", [True, False])
 def test_git_init_says_verified_once_the_key_is_on_github(monkeypatch, capsys, uploaded):
     monkeypatch.setattr(cli, "_export_vouch_key_to_ssh", lambda: ("ssh-ed25519 AAAA", "did:key:z"))

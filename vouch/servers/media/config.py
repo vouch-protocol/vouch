@@ -269,25 +269,15 @@ def _network() -> Tuple[List[str], List[str]]:
     return list(policy.network.allowed_origins), list(policy.network.allowed_hosts)
 
 
-def _read_token(fd: int, path: str) -> str:
-    """The token in an open token file, after checking only this account
-    can read it."""
-    info = os.fstat(fd)
-    if not stat.S_ISREG(info.st_mode):
-        raise BridgeConfigError(f"the media server token file {path} is not a regular file")
-    if os.name != "nt":
-        # Root may hand it over, readable by one group, as a Kubernetes Secret is.
-        from_root = info.st_uid == 0 and not info.st_mode & 0o037
-        if info.st_uid != os.geteuid() and not from_root:
-            raise BridgeConfigError(
-                f"the media server token file {path} belongs to another account"
-            )
-        if info.st_mode & (stat.S_IRWXG | stat.S_IRWXO) and not from_root:
-            raise BridgeConfigError(
-                f"other accounts can read the media server token file {path}; run chmod 600 {path}"
-            )
-    with os.fdopen(os.dup(fd), "r", encoding="utf-8") as f:
-        token = f.read().strip()
+def _read_token(path: str) -> str:
+    """The token in the file at ``path``, under the rules for a key file: only
+    this account can read it, or root handed it over, as Kubernetes does."""
+    from vouch.keys.keyfile import KeyFileError, read_private_file, said_of
+
+    try:
+        token = read_private_file(path, 64 * 1024).decode("utf-8").strip()
+    except KeyFileError as e:
+        raise BridgeConfigError(said_of("the media server token file", path, str(e))) from None
     if not token:
         raise BridgeConfigError(f"the media server token file {path} is empty")
     return token
@@ -298,26 +288,22 @@ def load_or_create_token(path: str) -> str:
 
     A new token file is created readable and writable by this account only
     (mode 600, in a directory of mode 700). An existing one is used only when
-    it is a regular file owned by this account that no other account can
-    read.
+    no other account can read it, or when root handed it to one group.
 
     Raises:
         BridgeConfigError: the token file cannot be made or read, or other
             accounts can read it.
     """
-    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    cannot = f"the media server token file {path} cannot be read"
     try:
-        fd = os.open(path, os.O_RDONLY | nofollow)
+        return _read_token(path)
     except FileNotFoundError:
-        fd = -1
-    except OSError:
-        raise BridgeConfigError(f"the media server token file {path} cannot be read") from None
-    if fd >= 0:
-        try:
-            return _read_token(fd, path)
-        finally:
-            os.close(fd)
+        if os.path.islink(path):
+            raise BridgeConfigError(f"{cannot}: it is a link that leads nowhere") from None
+    except (OSError, UnicodeDecodeError):
+        raise BridgeConfigError(cannot) from None
     token = secrets.token_urlsafe(32)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
     try:
         parent = os.path.dirname(path)
         if parent:

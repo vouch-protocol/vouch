@@ -1,6 +1,7 @@
 package signer
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -78,6 +79,84 @@ func TestAGuardFetchesStatusListsOnlyOverPlainHTTPS(t *testing.T) {
 			t.Errorf("%s: note %q, detail %q", tc.url, d.Note, d.Detail)
 		}
 	}
+}
+
+// The log says why a list was not used, and only for a refusal over a list.
+func TestTheLogBlamesAListOnlyForARefusalOverAList(t *testing.T) {
+	id, err := GenerateIdentity("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Minute)
+	const fresh, old = "https://status.example/new", "https://status.example/old"
+	published := map[string]map[string]any{}
+	publish := func(at, about string, revoked bool, from time.Time) {
+		list, err := NewStatusList(about, "revocation", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := list.SetStatus(3, revoked); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := BuildStatusListCredential(BuildStatusListCredentialOptions{
+			IssuerDID: s.DID(), StatusList: list, ValidFrom: from, ValidSeconds: 3 * 365 * 86400,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		published[at] = resignWith(t, doc, id.Seed, s.VerificationMethodID())
+	}
+	entry := func(url string) map[string]any {
+		e, err := BuildStatusListEntry(BuildStatusListEntryOptions{StatusListCredential: url, StatusListIndex: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	expect := func(what string, status any, fetches bool, reason, note string) {
+		t.Helper()
+		options := []GuardOption{
+			WithGuardLog(nil), WithGuardReplayStore(NewMemoryReplayStore(10)),
+			WithGuardClock(func() time.Time { return later }),
+		}
+		if fetches {
+			options = append(options, WithGuardStatusFetcher(func(url string) (map[string]any, error) {
+				if published[url] == nil {
+					return nil, errors.New("no answer")
+				}
+				return published[url], nil
+			}))
+		}
+		g, err := NewGuard(GuardPolicy{
+			Target: "api.example", Issuers: []string{s.DID()}, Revocation: true, Rules: allowRules(""),
+		}, options...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cred, err := s.Sign(SignOptions{Intent: map[string]any{"action": "read", "target": "api.example", "resource": "db/x"}, ValidSeconds: 600})
+		if err != nil {
+			t.Fatal(err)
+		}
+		delete(cred, "proof")
+		cred["credentialStatus"] = status
+		d := g.Check(resignWith(t, cred, id.Seed, s.VerificationMethodID()), GuardCall{Action: "read", Resource: "db/x"})
+		if d.Allowed || d.Reason != reason || d.Note != note || d.Detail != "" {
+			t.Errorf("%s: %+v", what, d)
+		}
+	}
+	unavailable := GuardReasonStatusUnavailable
+	expect("no fetcher", entry(fresh), false, unavailable, "nothing fetches status lists here: give the guard WithGuardStatusFetcher")
+	expect("no answer", entry(fresh), true, unavailable, "the status list could not be fetched")
+	publish(old, old, false, time.Now().AddDate(-1, 0, 0))
+	expect("too old", entry(old), true, unavailable, "the status list is older than this tier accepts")
+	publish(fresh, fresh, true, time.Now())
+	expect("revoked by the first", []any{entry(fresh), entry(old)}, true, GuardReasonRevoked, "")
+	publish(fresh, old, false, time.Now()) // a list that is about another address
+	expect("another list", entry(fresh), true, unavailable, "the status list is not one that can be used for this credential")
 }
 
 // urlHost writes an IPv6 literal with its port in brackets, the way

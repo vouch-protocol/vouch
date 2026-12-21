@@ -12,6 +12,8 @@ import {
   REASONS,
   Refused,
   Signer,
+  StatusList,
+  buildStatusListCredential,
   buildStatusListEntry,
   buildVouchCredential,
   callResource,
@@ -596,6 +598,53 @@ test('the log says why a status list was not used', async () => {
   expect(refused.reason).toBe('revocation status unavailable');
   expect(refused.note).toBe('a status list URL is https with no user name or password');
   expect(refused.detail).toBeUndefined();
+});
+
+test('the log blames a status list only for a refusal over a list', async () => {
+  const jwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
+  const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
+  const signer = new Signer({ privateKey: jwk as never, did });
+  const policy = policyFromObject(
+    { version: 1, target: TARGET, trust: { issuers: [did] }, checks: { revocation: true }, rules: ALL },
+    { env: {} },
+  );
+  const [fresh, old] = ['https://status.acme.com/new', 'https://status.acme.com/old'];
+  const entries = [fresh, old].map((url) => buildStatusListEntry({ statusListCredential: url, statusListIndex: 3 }));
+  const published = new Map<string, unknown>();
+  const statusFetch = async (url: string) => {
+    if (!published.has(url)) throw new Error('no answer');
+    return published.get(url) as Record<string, unknown>;
+  };
+  const publish = async (url: string, revoked: boolean, validFrom = new Date()) => {
+    const list = new StatusList({ statusListId: url, statusPurpose: 'revocation' });
+    if (revoked) list.revoke(3);
+    const unsigned = buildStatusListCredential({ issuerDid: did, statusList: list, validFrom });
+    published.set(url, await signer.attachProof(unsigned as unknown as Record<string, unknown>));
+  };
+  const decide = async (...credentialStatus: unknown[]) => {
+    const g = new Guard(policy, { replayStore: new MemoryReplayStore(), statusFetch });
+    const unsigned = buildVouchCredential({
+      issuerDid: did,
+      intent: intent(),
+      validSeconds: 300,
+      credentialStatus: credentialStatus as never,
+    });
+    const signed = await signer.attachProof(unsigned as unknown as Record<string, unknown>);
+    const d = await g.check(JSON.stringify(signed), { action: 'read', resource: 'reports/q3' });
+    expect(d.allowed).toBe(false);
+    expect(d.detail).toBeUndefined();
+    return [d.reason, d.note];
+  };
+  const unavailable = 'revocation status unavailable';
+  expect(await decide(entries[0])).toEqual([unavailable, 'the status list could not be fetched']);
+  await publish(old, false, new Date(Date.now() - 365 * 86400_000));
+  expect(await decide(entries[1])).toEqual([unavailable, 'the status list is older than this tier accepts']);
+  await publish(fresh, true);
+  expect(await decide(...entries)).toEqual(['credential revoked', undefined]);
+  // A list that is about another address.
+  published.set(fresh, { ...(published.get(old) as object), validFrom: new Date().toISOString() });
+  const unfit = 'the status list is not one that can be used for this credential';
+  expect(await decide(entries[0])).toEqual([unavailable, unfit]);
 });
 
 test('an origin in the policy counts as a browser writes it', () => {

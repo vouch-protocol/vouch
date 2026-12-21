@@ -801,19 +801,31 @@ def test_a_token_file_other_accounts_can_read_stops_the_start(settings, tmp_path
     assert started == []
 
 
-def test_a_token_file_that_is_a_link_is_refused(settings, tmp_path):
+def test_a_token_file_reached_through_somebody_elses_link_is_refused(
+    settings, tmp_path, monkeypatch
+):
     import os
 
     from vouch.servers.media.config import BridgeConfigError, load_settings
 
-    if not hasattr(os, "O_NOFOLLOW"):
-        pytest.skip("no O_NOFOLLOW")
+    if os.name != "posix":
+        pytest.skip("whose a link is, is known on POSIX")
     target = tmp_path / "elsewhere"
     target.write_text("linked-token\n")
     target.chmod(0o600)
     (tmp_path / "media-token").symlink_to(target)
     settings(secret=None)
-    with pytest.raises(BridgeConfigError):
+    assert load_settings().bridge_secret == "linked-token"  # one's own link
+    real_lstat = os.lstat
+
+    def lstat(path, *args, **kwargs):
+        st = real_lstat(path, *args, **kwargs)
+        if os.path.basename(os.fspath(path)) != "media-token":
+            return st
+        return os.stat_result(st[:4] + (os.geteuid() + 1,) + st[5:10])
+
+    monkeypatch.setattr(os, "lstat", lstat)
+    with pytest.raises(BridgeConfigError, match="link that belongs to another user"):
         load_settings()
 
 

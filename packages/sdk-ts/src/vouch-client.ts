@@ -19,6 +19,8 @@
  * ```
  */
 
+import { throughForeignLink } from './link-owner';
+
 /** Where a sidecar listens unless told otherwise. */
 export const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:8877';
 
@@ -102,12 +104,9 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
   const uid = typeof globalThis.process.geteuid === 'function' ? globalThis.process.geteuid() : undefined;
   let fd: number;
   try {
-    if (posix) {
-      // The token is a secret: a link to it must be the user's own (or root's).
-      const link = fs.lstatSync(file);
-      if (link.isSymbolicLink() && uid !== undefined && link.uid !== uid && link.uid !== 0) {
-        throw new SidecarError(0, `${TOKEN_FILE} is reached through another user's link, so it is not used`);
-      }
+    // The token is a secret: a link to it must be the user's own (or root's).
+    if (posix && throughForeignLink(fs, file, uid)) {
+      throw new SidecarError(0, `${TOKEN_FILE} is reached through another user's link, so it is not used`);
     }
     fd = fs.openSync(file, posix ? fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0) : 'r');
   } catch (e) {
@@ -119,6 +118,12 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
     const st = fs.fstatSync(fd);
     // Or root's, handed over to one group, as a key file may be.
     const rootGave = st.uid === 0 && !(st.mode & 0o037);
+    if (posix && st.isFile() && st.uid === 0 && !rootGave) {
+      throw new SidecarError(
+        0,
+        `${TOKEN_FILE} belongs to root and its permissions are too open, so it is not used; run chmod 640 on it`
+      );
+    }
     const mine = uid === undefined || st.uid === uid;
     if (posix && (!st.isFile() || !(rootGave || (mine && !(st.mode & 0o077))))) {
       throw new SidecarError(0, `${TOKEN_FILE} must be a private file of yours (chmod 600), so it is not used`);

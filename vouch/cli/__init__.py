@@ -4985,8 +4985,9 @@ def _upload_ssh_key(ssh_public: str) -> bool:
     """
     # Check if gh CLI is available
     try:
-        subprocess.run(["gh", "--version"], capture_output=True, check=True)
-        gh_available = True
+        said = subprocess.run(["gh", "--version"], capture_output=True, text=True, check=True)
+        # Another program of that name would say yes to anything.
+        gh_available = said.stdout.startswith("gh version ")
     except (subprocess.CalledProcessError, FileNotFoundError):
         gh_available = False
 

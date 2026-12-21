@@ -2,7 +2,9 @@
  * Who else can change a file: the rule the policy file and the key file share.
  */
 import * as fs from 'fs';
-import * as path from 'path';
+
+import { throughForeignLink } from './link-owner';
+import { shellQuote } from './readfile';
 
 /** True when the file belongs to a user other than this one and root. */
 export function ownedByAnother(st: fs.Stats): boolean {
@@ -76,6 +78,16 @@ export function privateFileProblem(st: fs.Stats): string | null {
 }
 
 /**
+ * `problem` with a key file, said of the saved identity at `file`. Its path
+ * may be shown: nobody typed it, so it cannot be a key.
+ */
+export function aboutIdentity(problem: string, file: string): string {
+  return problem
+    .replace('the key file', () => `the identity file ${file}`)
+    .replace('make it private with chmod 600', () => `run chmod 600 ${shellQuote(file)}`);
+}
+
+/**
  * A key file named through a link, or through a link to a link: each one must
  * belong to the current user or root, so nobody else can point it at another
  * file. Null when they do, when `file` is not a link, and on Windows.
@@ -83,21 +95,7 @@ export function privateFileProblem(st: fs.Stats): string | null {
 export function linkOwnerProblem(file: string): string | null {
   if (process.platform === 'win32') return null;
   const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
-  let at = file;
-  try {
-    // The system itself stops at 40 links.
-    for (let hops = 0; hops < 255; hops++) {
-      const st = fs.lstatSync(at);
-      if (!st.isSymbolicLink()) return null;
-      if (uid !== undefined && st.uid !== uid && st.uid !== 0) return KEY_FILE_LINK_NOT_OWNED;
-      const to = fs.readlinkSync(at);
-      // Joined as text: path.join would take "a/.." out before a link is followed.
-      at = to.startsWith('/') ? to : `${path.dirname(at)}/${to}`;
-    }
-  } catch {
-    // the open that follows reports it
-  }
-  return null;
+  return throughForeignLink(fs, file, uid) ? KEY_FILE_LINK_NOT_OWNED : null;
 }
 
 /** Thrown by {@link readPrivateFile} when a file breaks the owner-only rule. */

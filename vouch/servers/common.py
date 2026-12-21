@@ -220,11 +220,12 @@ def _identity_from_keystore(
     except FileNotFoundError:
         raise _no_key_error(did) from None
     except IdentityExposedError as e:
-        raise SetupError(f"the identity for {did} is not used: {e}") from None
+        raise SetupError(str(e)) from None
     except IdentityDamagedError as e:
         raise SetupError(f"the identity for {did} is damaged: {e}") from None
-    except ValueError:  # a DID that makes no usable file name
-        raise _no_key_error(did) from None
+    except ValueError:  # its file is a link, or the DID makes no usable file name
+        problem = km.file_problem(did)
+        raise (SetupError(problem) if problem else _no_key_error(did)) from None
     except OSError as e:
         raise SetupError(f"cannot read the identity for {did}: {e.strerror or e}") from None
     if stored.get("id") != did:
