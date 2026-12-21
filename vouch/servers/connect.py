@@ -20,6 +20,8 @@ arguments of the call.
 from __future__ import annotations
 
 import contextlib
+import functools
+import itertools
 import json
 import logging
 import os
@@ -32,6 +34,7 @@ from typing import (
     Callable,
     Dict,
     Iterable,
+    Iterator,
     List,
     Mapping,
     NamedTuple,
@@ -46,7 +49,7 @@ from vouch._operator_grant import (
     grant_at_start,
     signer_grant,
 )
-from vouch._template import field_names, fill_template
+from vouch._template import FIELD, field_names, fill_template
 from vouch.autosign import (
     NO_IDENTITY_PROBLEM,
     _parent_intent,
@@ -241,6 +244,55 @@ def _grant_over(under: Under, signer: Any) -> str:
     return ""
 
 
+#: At most this many calls are tried to find one that can be signed.
+_TRIED = 8
+
+
+@functools.lru_cache(4096)
+def _in_both(one: Tuple[str, ...], other: Tuple[str, ...]) -> Tuple[Tuple[str, ...], ...]:
+    """Patterns for what two patterns have in common, the parts between their
+    slashes one by one: some of them, when there are many."""
+    if not one or not other:
+        return ((),) if set(one + other) <= {"**"} else ()
+    a, b = one[0], other[0]
+    if b == "**":
+        one, other, a, b = other, one, b, a
+    if a == "**":  # it covers nothing here, or the next part of the other one
+        found = [*_in_both(one[1:], other), *((b, *rest) for rest in _in_both(one, other[1:]))]
+        return tuple(dict.fromkeys(found))[:_TRIED]
+    for part, pattern in ((a, b), (b, a)):
+        if re.fullmatch(re.escape(pattern).replace(r"\*", ".*"), part):
+            return tuple((part, *rest) for rest in _in_both(one[1:], other[1:]))
+    return ()
+
+
+def _parts(pattern: str) -> Tuple[str, ...]:
+    return tuple(part for part in pattern.split("/") if part)
+
+
+def _calls_for(template: str, patterns: Iterable[Tuple[str, ...]]) -> Iterator[Dict[str, Any]]:
+    """Arguments that make a template give something each of these covers."""
+    pieces = FIELD.split(template)  # text, name, text, name, ..., text
+    # The last argument can hold slashes. Another one ends where the text goes on.
+    last = len(pieces) - 2
+    reads = "".join(
+        re.escape(piece) if not at % 2 else "(.+)" if at == last else "(.+?)"
+        for at, piece in enumerate(pieces)
+    )
+    shape = "".join(
+        piece if not at % 2 else "*" if at < last else "*/**/*" for at, piece in enumerate(pieces)
+    )
+    covers = [_parts(FIELD.sub("*", template)), _parts(shape)]
+    for pattern in patterns:
+        covers = [both for one in covers for both in _in_both(one, pattern)]
+    for found in dict.fromkeys(covers):
+        for between in ((), ("x",)):
+            whole = [p for part in found for p in (between if part == "**" else (part,))]
+            fits = re.fullmatch(reads, "/".join(whole).replace("*", "x"))
+            if fits is not None:
+                yield dict(zip(pieces[1::2], fits.groups()))
+
+
 class CallSigner:
     """Signs the calls to one server.
 
@@ -336,6 +388,8 @@ class CallSigner:
             )
         except ValueError as e:
             why = _grant_over(under, signer) or f"it cannot be signed{under.words}: {e}"
+            if isinstance(e, OperatorGrantError) and e.path is not None:
+                why = f"{e}. Put a good one there: {e.path}"
             raise NotSentError(f"{name} was not sent: {why}{self.advice(name, listed)}") from e
 
     @staticmethod
@@ -355,13 +409,11 @@ class CallSigner:
                     f"{json.dumps(held.get(name))}"
                 )
 
-    def _signs(self, name: str, resource: Optional[str] = None) -> bool:
-        """Whether a call to a tool can be signed: one with made-up arguments,
-        or one on ``resource``."""
+    def _signs(self, name: str, given: Mapping[str, Any] = {}) -> bool:
+        """Whether a call to a tool can be signed: one with these arguments, and
+        made-up ones for what is left out."""
         spec = self.tools.get(name, {})
-        arguments: Dict[str, Any] = {field: "x" for field in _signed_arguments(spec)}
-        if resource is not None:
-            spec, arguments = {**spec, "resource": resource}, {}
+        arguments = {**{field: "x" for field in _signed_arguments(spec)}, **given}
         if spec.get("amount"):
             arguments[spec["amount"]] = 0
         try:
@@ -370,25 +422,16 @@ class CallSigner:
         except NotSentError:
             return False
 
-    def _signs_some(self, name: str, resources: Iterable[Any], below: bool = False) -> bool:
+    def _signs_some(self, name: str, *held: Iterable[Any]) -> bool:
         """Whether some call to a tool with a template can be signed: one on
-        any of ``resources`` that the template can give, or ``below`` one."""
-        fixed = (self.tools.get(name, {}).get("resource") or "").partition("{")[0]
-        for held in resources:
-            if not isinstance(held, str) or not fixed + held.strip("*"):
-                continue
-            # The parts of the template that do not change stand in for the
-            # first parts that the rule leaves open.
-            parts = held.split("/")
-            for place, part in enumerate(fixed.split("/")[:-1]):
-                if place < len(parts) and parts[place] == "*":
-                    parts[place] = part
-            for text in (held, "/".join(parts)):
-                one = re.sub(r"\*+", "x", text)
-                fits = one.startswith(fixed) or (below and fixed.startswith(one))
-                if fits and self._signs(name, one):
-                    return True
-        return False
+        something that a pattern in each of ``held`` covers."""
+        template = self.tools.get(name, {}).get("resource") or ""
+        patterns = [[_parts(one) for one in each if isinstance(one, str)] for each in held]
+        return any(
+            self._signs(name, call)
+            for together in itertools.product(*patterns)
+            for call in _calls_for(template, together)
+        )
 
     def outside(self, name: str) -> str:
         """For the owner, when the connection is set up: whether calls to a tool
@@ -400,7 +443,7 @@ class CallSigner:
         if parent is None and self.policy is None:
             return "cannot be signed"
         by_did = {} if self.policy is None else self.policy.rules.by_did
-        rules = [rule.resource for held in by_did.values() for rule in held]
+        rules = [rule.resource for allowed in by_did.values() for rule in allowed]
         without_policy = CallSigner(self.target, self.tools)
         if self.policy is not None and without_policy._signs(name):
             if spec.get("resource") and self._signs_some(name, rules):
@@ -413,12 +456,14 @@ class CallSigner:
             return "your grant caps spending, and the server does not say which argument that is"
         granted = _parent_intent(parent).get("resource")
         granted = granted if isinstance(granted, list) else [granted]
+        # A grant covers what is below its resource too.
+        granted = [f"{one}/**" for one in granted if isinstance(one, str)]
         if spec.get("resource"):
-            if self._signs_some(name, granted, below=True):
+            if self._signs_some(name, granted):
                 return "only what your grant covers"
-            if self._signs_some(name, rules):
+            if self._signs_some(name, granted, rules):
                 return "only what your grant and your policy allow"
-            if without_policy._signs_some(name, granted, below=True):
+            if without_policy._signs_some(name, granted):
                 return "not allowed by your policy"
         return "not in your grant"
 
@@ -901,8 +946,21 @@ def _own_ends() -> Tuple[Any, Send]:
 async def serve(connection: Mapping[str, Any], signer: CallSigner) -> bool:
     """Stand in for the real server, over this process's stdin and stdout.
     Whether a client was there at all."""
+    import asyncio
+    import signal
+
+    import anyio
+
+    # An assistant that closes waits for a moment and then ends this process.
+    # The program this started has to end first, or it stays behind.
+    ending = anyio.CancelScope()
+    with contextlib.suppress(AttributeError, NotImplementedError, RuntimeError, ValueError):
+        for one in (signal.SIGTERM, signal.SIGHUP):  # Windows has no such thing
+            asyncio.get_running_loop().add_signal_handler(one, ending.cancel)
     async with open_server(connection) as (messages, stream):
-        return await relay(signer, _own_ends(), (messages, _sender(stream)))
+        with ending:
+            return await relay(signer, _own_ends(), (messages, _sender(stream)))
+    return True
 
 
 __all__ = [

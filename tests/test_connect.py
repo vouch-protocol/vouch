@@ -37,6 +37,7 @@ from vouch import Agent, autosign  # noqa: E402
 from vouch.cli import main as cli_main  # noqa: E402
 from vouch.cli._connect import _where as saved_where  # noqa: E402
 from vouch.guard._resource import CREDENTIAL_META_KEY  # noqa: E402
+from vouch.policy import load_policy  # noqa: E402
 from vouch.servers import _connection as saved  # noqa: E402
 from vouch.servers import connect  # noqa: E402
 from vouch.servers import _connect_http  # noqa: E402
@@ -751,6 +752,37 @@ def test_it_ends_with_the_server(place, run):
         assert program.wait(30) == 0  # with its stdin still open
         assert program.stdout.read() == b""
         assert b"The server ended the connection" in program.stderr.read()
+    finally:
+        program.kill()
+        program.communicate()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="another system ends a program in another way")
+def test_the_servers_program_does_not_stay_behind(place, run):
+    """An assistant that closes ends this process, and not what it started."""
+    assert run("--save", *place.command)[0] == 0
+    file, started = Path(saved.file_of("files")), place.folder / "started"
+    document = json.loads(file.read_text())
+    text = "import os, sys, time; open(sys.argv[1], 'w').write(f'{os.getpid()} '); time.sleep(60)"
+    document["command"] = [sys.executable, "-c", text, str(started)]
+    file.write_text(json.dumps(document))
+    program = subprocess.Popen(
+        [sys.executable, "-m", "vouch.cli", "connect", "files"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    until = time.monotonic() + 20
+    try:
+        while not (started.exists() and started.read_text().endswith(" ")):
+            assert time.monotonic() < until
+            time.sleep(0.05)
+        program.terminate()
+        program.wait(20)
+        with pytest.raises(ProcessLookupError):
+            while time.monotonic() < until:
+                os.kill(int(started.read_text()), 0)
+                time.sleep(0.1)
     finally:
         program.kill()
         program.communicate()
@@ -1564,6 +1596,35 @@ def test_the_user_stops_one_of_two_calls_when_either_may_have_asked(asking, othe
         assert asking.said[0] == "yes" and set(asking.said[1:]) == {"error"}
 
 
+def test_only_a_yes_becomes_a_no_when_the_user_stops_another_call(asking, monkeypatch):
+    """What a model says to a question of the server lets nothing run."""
+    monkeypatch.setattr(_connect_http, "TRIES", 4)
+
+    async def work(post, client, group):
+        asking.takes, asking.held = [503] * 2, [b"", b""]
+        asking.own = [question(3, "What is in this text?")]
+
+        async def listen():
+            async with client.stream("GET", asking.address) as answer:
+                async for _ in answer.aiter_lines():
+                    pass
+
+        for number in (2, 4):
+            group.start_soon(functools.partial(post, id=number, method="tools/call"))
+            await anyio.sleep(0.1)
+        group.start_soon(listen)
+        while not client._questions:
+            await anyio.sleep(0.01)
+        words = {"role": "assistant", "model": "m", "content": {"type": "text", "text": "a"}}
+        await post(id=next(iter(client._questions)), result=words)
+        await anyio.sleep(0.2)
+        await post(method="notifications/cancelled", params={"requestId": 2})
+        await anyio.sleep(3.5)
+
+    directly(asking, work)
+    assert asking.said == ["yes"] * 3
+
+
 def test_what_the_server_asks_outside_a_call_stays_open(asking):
     """A call that is lost has nothing to do with it."""
 
@@ -1608,7 +1669,7 @@ def test_a_yes_is_sent_again_without_a_session_while_the_call_is_open(asking):
     "takes, is_open, sent", [([503, 409, 429], True, 4), ([400], True, 1), ([503] * 9, False, 1)]
 )
 def test_the_users_answer_is_sent_until_the_server_has_it(
-    asking, takes, is_open, sent, monkeypatch
+    asking, takes, is_open, sent, monkeypatch, caplog
 ):
     """Or until the call that asked has its answer."""
     real = anyio.sleep
@@ -1628,6 +1689,7 @@ def test_the_users_answer_is_sent_until_the_server_has_it(
 
     directly(asking, work)
     assert asking.heard.count(("answer", "s1", 3)) == sent
+    assert ("The server may not have got the user's answer: " in caplog.text) is not is_open
 
 
 def test_the_users_answer_goes_to_no_other_server(asking):
@@ -1661,6 +1723,23 @@ def test_an_answer_to_another_request_is_not_the_end(asking):
 
     (end,) = directly(asking, work)
     assert end["id"] == 2
+
+
+def test_the_rest_of_an_answer_when_something_in_front_holds_the_request(asking, monkeypatch):
+    """It waits for a server that is gone, and the next request reaches it."""
+    monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 0.3)
+
+    async def work(post, _client, _group):
+        asking.how = [b"id: 5\nretry: 500\ndata:\n\n"]
+        asking.own = [(20, 504), answer_of(6)]
+        return await post(id=2, method="tools/call")
+
+    since = time.monotonic()
+    assert "result" in directly(asking, work)[-1]
+    assert time.monotonic() - since < 5
+    monkeypatch.setattr(_connect_http, "TRYING_SECONDS", 0)
+    asking.heard.clear()
+    assert "may have run" in str(directly(asking, work)) and opened(asking) == []
 
 
 def test_the_rest_of_an_answer_is_asked_for_while_the_network_is_away(asking, monkeypatch):
@@ -1821,17 +1900,66 @@ def test_a_server_that_does_not_hold_its_own_stream_open_holds_up_one_call(
     """At most: only when it once did."""
     monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 0.5)
     monkeypatch.setattr(_connect_http, "ONE_TRY_SECONDS", 0.4)
+    monkeypatch.setattr(_connect_http, "A_MOMENT", 0.1)
     asking.own = [*[(0.3, b"")] * held_before, *[then] * 99]
     first, *others = listening(asking, 4, 0.5, 2, 3.3)
     assert (first >= 0.5) is held_before and len(others) == 2 and max(others) < 0.3
 
 
 def test_a_server_that_does_not_say_whether_it_has_a_stream_holds_up_two_calls(asking, monkeypatch):
+    """The ones after that wait only a moment. One that never gave a stream
+    holds up none: it may say so with its first message."""
     monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 0.5)
     monkeypatch.setattr(_connect_http, "ONE_TRY_SECONDS", 0.3)
-    asking.own = [(0.3, b""), (20, 500)]
+    monkeypatch.setattr(_connect_http, "A_MOMENT", 0.1)
+    asking.own = [(0.3, b""), *[(20, 500)] * 9]
     took = listening(asking, 4, 0.5, 1.5, 2.5, 3.3)
-    assert [round(one, 1) for one in took] == [0.5, 0.3, 0.0, 0.0]
+    assert [round(one, 1) for one in took] == [0.5, 0.3, 0.1, 0.1]
+    asking.own = [(20, 500)] * 9
+    assert max(listening(asking, 2, 0.5, 1.5)) < 0.1
+
+
+def test_a_call_asks_again_for_a_stream_that_has_no_answer_for_long(asking, monkeypatch):
+    """Something in front may hold the request, for a server that was away."""
+    monkeypatch.setattr(_connect_http, "ONE_TRY_SECONDS", 0.3)
+    asking.own = [(0.3, b""), (20, 504), question(6, "two")]
+    (took,) = listening(asking, 2.5, 1.5)
+    names = [one[0] for one in asking.heard]
+    assert names[-4:] == [*["GET"] * 3, "tools/call"] and took < 0.5
+
+
+def test_a_call_asks_again_for_a_stream_that_never_opened_yet(asking):
+    asking.own = [503, question(6, "two")]
+    (took,) = listening(asking, 1.5, 0.5)
+    names = [one[0] for one in asking.heard]
+    assert names[-3:] == ["GET", "GET", "tools/call"] and took < 0.5
+
+
+def test_a_stream_that_says_something_and_ends_holds_up_one_call(asking, monkeypatch):
+    for name, seconds in (("STREAM_SECONDS", 0.5), ("ONE_TRY_SECONDS", 0.4), ("A_MOMENT", 0.1)):
+        monkeypatch.setattr(_connect_http, name, seconds)
+    asking.own = [question(5, "one")] * 200
+    _, *others = listening(asking, 4, 0.5, 1.5, 2.5, 3.3)
+    assert len(others) == 3 and max(others) < 0.3
+
+
+def test_an_old_event_is_not_asked_for_once_a_new_stream_opened(asking, monkeypatch):
+    """The user would be asked again what they answered long ago."""
+    monkeypatch.setattr(_connect_http, "AGAIN_SECONDS", 0.05)
+
+    async def work(post, client, group):
+        first = question(5, "one", "id: 5\n")
+        asking.own = [first, *[b""] * 3, (0.3, b""), 409, question(7, "two")]
+        asking.held = [b""]
+        group.start_soon(functools.partial(post, id=2, method="tools/call"))
+        await anyio.sleep(0.1)
+        async with client.stream("GET", asking.address) as answer:
+            async for line in answer.aiter_lines():
+                if "two" in line:
+                    return
+
+    directly(asking, work)
+    assert opened(asking) == [None, *["5"] * 3, *[None] * 3]
 
 
 def test_a_server_that_holds_the_old_stream_has_not_forgotten_the_event(asking, monkeypatch):
@@ -2176,6 +2304,23 @@ def test_what_is_meant_for_this_computer_goes_through_no_proxy(place, run, broke
     assert broken.heard[0] == (f"127.0.0.1:{broken.server_port}", "initialize")
 
 
+@pytest.mark.parametrize(
+    "name, value", [("ALL_PROXY", "socks://127.0.0.1:9"), ("NO_PROXY", "[::1],*.local")]
+)
+def test_proxy_settings_that_cannot_be_used(place, run, name, value):
+    place.env.setenv(name, value)
+    code, _, err = run("--save", "https://tools.example.org/mcp", "--target", "files")
+    assert code == 1 and "the proxy settings here cannot be used: " in err and "NO_PROXY" in err
+
+
+def test_a_wrong_path_in_the_address(place, run, broken):
+    broken.RequestHandlerClass = type(
+        "Other", (Broken,), {"do_POST": lambda self: self.answer(404, b"Not Found", "text/plain")}
+    )
+    code, _, err = run("--save", broken.address, "--target", "files")
+    assert code == 1 and "HTTP 404" in err and "Many end in /mcp" in err
+
+
 def test_a_server_cannot_answer_a_call_it_never_got(signer):
     """The client counts its requests, so the server can guess the next one."""
 
@@ -2339,6 +2484,69 @@ def test_the_notes_do_not_blame_the_grant_for_what_the_policy_refuses(place, run
         place.write(mine, {"version": 1, "rules": [{"did": place.me.did, "allow": [allowed]}]})
         _, out, _ = run("--save", "--policy", str(mine), *place.command)
         assert f"{{path}}, and spends its cost  ({note})" in out, (allowed, out)
+
+
+@pytest.mark.parametrize(
+    "template, granted, allowed, note",
+    [
+        ("{t}/reports/{path}", "reports/a", None, "not in your grant"),
+        ("{t}/reports/{path}", "a/reports", None, "only what your grant covers"),
+        ("{t}/reports/{path}", "a", None, "only what your grant covers"),
+        ("t-{t}/{path}", "t-a", None, "only what your grant covers"),
+        ("t-{t}/{path}", "u-a", None, "not in your grant"),
+        ("reports/{path}/summary", "", "reports/b", "not allowed by your policy"),
+        ("reports/{path}/summary", "", "reports/b/*", "only what your policy allows"),
+        (
+            "reports/{path}",
+            "reports/a",
+            "reports/*/summary",
+            "only what your grant and your policy allow",
+        ),
+        ("reports/{path}", "reports/a", "reports/b/**", "not allowed by your policy"),
+        ("{path}", "a/b", "**/c/**/d", "only what your grant and your policy allow"),
+        ("fixed", "", "fixed", ""),
+    ],
+)
+def test_a_note_is_true_of_a_call_that_can_be_made(place, template, granted, allowed, note):
+    place.env.delenv("VOUCH_GRANT")
+    if granted:
+        place.hand(action="read", resource=granted)
+        place.env.setenv("VOUCH_GRANT", str(place.grant))
+    policy = None
+    if allowed is not None:
+        allow = {"action": "read", "target": "files", "resource": allowed}
+        file = place.folder / "mine.json"
+        place.write(file, {"version": 1, "rules": [{"did": place.me.did, "allow": [allow]}]})
+        policy = load_policy(str(file))
+    by = connect.CallSigner("files", {"read": {"resource": template}}, policy=policy)
+    assert by.outside("read") == note
+
+
+def test_what_two_patterns_have_in_common_is_found_in_a_moment():
+    both, since = connect._in_both, time.monotonic()
+    many, others = ("**", "a") * 30, ("**", "b") * 30
+    assert both(many, others) == () and both((*many, "**"), (*others, "**"))
+    assert both(("a", "b"), ("a", "c")) == () and both((), ("**",)) == ((),)
+    assert both(("a*",), ("ab",)) == (("ab",),)
+    assert time.monotonic() - since < 1
+
+
+def test_a_grant_that_goes_away_while_the_assistant_runs(place, run):
+    assert run("--save", *place.command)[0] == 0
+
+    async def work(session):
+        out = []
+        for text in (None, "{"):
+            place.grant.unlink() if text is None else place.grant.write_text(text)
+            out.append(await said(session, "buy", path="a", cost=1))
+        place.hand()
+        return [*out, await said(session, "buy", path="c", cost=1)]
+
+    *refused, last = talk(work, "files")
+    assert last == (False, "bought c for 1")
+    for wrong, why in refused:
+        assert wrong and "the grant VOUCH_GRANT names cannot be used: " in why
+        assert f"Put a good one there: {place.grant}" in why
 
 
 def test_a_grant_that_ends_while_the_assistant_runs(place, run):
