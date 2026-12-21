@@ -1152,8 +1152,12 @@ def test_an_identity_that_cannot_be_read_is_never_missing(capsys, monkeypatch, t
     """Each command says which file it is, and makes none in its place."""
     from vouch import autosign
     from vouch.keys import KeyManager
-    from vouch.servers import mcp_signer
     from vouch.servers.common import SetupError, resolve_identity
+
+    try:
+        from vouch.servers import mcp_signer
+    except ImportError:  # the MCP SDK needs Python 3.10
+        mcp_signer = None
 
     for name in ("VOUCH_KEY", "VOUCH_DID", "VOUCH_KEY_PASSPHRASE", "VOUCH_POLICY"):
         monkeypatch.delenv(name, raising=False)
@@ -1193,7 +1197,8 @@ def test_an_identity_that_cannot_be_read_is_never_missing(capsys, monkeypatch, t
                 monkeypatch.setenv("VOUCH_DID", did)
             autosign.reset_default_signer()
             assert autosign.resolve_signer() is None
-            assert said in mcp_signer._no_identity_message()
+            if mcp_signer is not None:
+                assert said in mcp_signer._no_identity_message()
         # Nor is another identity's key taken for this one's.
         monkeypatch.setenv("VOUCH_KEY", str(other))
         code, out, err = run(capsys, *SIGN)

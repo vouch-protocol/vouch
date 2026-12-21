@@ -525,6 +525,7 @@ def test_openai_tool_calls_take_the_granted_target(process):
 
 
 def test_the_mcp_client_sends_nothing_it_cannot_sign(process):
+    pytest.importorskip("mcp", reason="the MCP client needs the MCP SDK")
     from types import SimpleNamespace
 
     from vouch.integrations.langchain import mcp as module
