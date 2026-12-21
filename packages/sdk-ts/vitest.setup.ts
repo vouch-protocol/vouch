@@ -12,8 +12,20 @@
  * The same goes for the did:webvh reset at the end.
  */
 import { webcrypto } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-import { beforeEach } from 'vitest';
+import { beforeAll, beforeEach } from 'vitest';
+
+// When VOUCH_TEST_NOTES names a folder (scripts/watch_tests.sh sets it), each
+// test process writes there the test it is starting. A test that never
+// finishes can then be named.
+const notes = process.env.VOUCH_TEST_NOTES;
+if (notes) {
+  const note = (text: string): void => writeFileSync(join(notes, String(process.pid)), `${text}\n`);
+  beforeAll((suite) => note(`${suite.file?.name ?? suite.name}, before its tests`));
+  beforeEach((context) => note(`${context.task.file?.name ?? ''} > ${context.task.name}`));
+}
 
 if (typeof (globalThis as { crypto?: unknown }).crypto === 'undefined') {
   Object.defineProperty(globalThis, 'crypto', {
