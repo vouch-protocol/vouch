@@ -194,6 +194,10 @@ class VerifyOutcome(tuple):
     When the policy's own revoked list refused it (``vouch revoke``), it
     carries ``revoked_entry``: the DID or the grant's digest on the list.
 
+    When it was refused for want of a key, ``key_not_listed`` is True if the
+    issuer's DID document was read and does not list the key the proof names.
+    Otherwise the document may not have been read, and may be there later.
+
     Example:
       ```python
       import vouch
@@ -212,6 +216,7 @@ class VerifyOutcome(tuple):
     limit: Optional[str]
     cause: Optional[str]
     revoked_entry: Optional[str]
+    key_not_listed: bool
 
     def __new__(
         cls,
@@ -229,6 +234,7 @@ class VerifyOutcome(tuple):
         outcome.limit = limit
         outcome.cause = cause
         outcome.revoked_entry = revoked_entry
+        outcome.key_not_listed = False
         return outcome
 
     @property
@@ -2008,15 +2014,11 @@ def _resolver_names(source: "_KeySource", did: str) -> bool:
         return False
 
 
-#: The ``cause`` of a refusal for want of a key: the issuer's DID document was
-#: read, and does not list the key the proof names. Without it the document
-#: may not have been read, and may be there later.
-CAUSE_KEY_NOT_LISTED = "key_not_listed"
-
-
-def _with_cause(outcome: VerifyOutcome, source: _KeySource) -> VerifyOutcome:
-    if outcome.reason in _NO_KEY_REASONS and source.read_them_all():
-        outcome.cause = CAUSE_KEY_NOT_LISTED
+def _verified(credential: Any, **options: Any) -> VerifyOutcome:
+    """:func:`_verify_core`, which also says whether a missing key was looked for."""
+    outcome = _verify_core(credential, **options)
+    source: _KeySource = options["source"]
+    outcome.key_not_listed = outcome.reason in _NO_KEY_REASONS and source.read_them_all()
     return outcome
 
 
@@ -2027,9 +2029,9 @@ def _verify(credential: Any, **options: Any) -> VerifyOutcome:
     from vouch import telemetry
 
     if not telemetry.enabled():
-        return _with_cause(_verify_core(credential, **options), options["source"])
+        return _verified(credential, **options)
     with telemetry.operation("vouch.verify", "verify") as op:
-        outcome = _with_cause(_verify_core(credential, **options), options["source"])
+        outcome = _verified(credential, **options)
         op.decision(outcome.valid, outcome.reason)
         passport = outcome.passport
         if outcome.valid and passport is not None:

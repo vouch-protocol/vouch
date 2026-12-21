@@ -7939,20 +7939,6 @@
       ]
     },
     {
-      "id": "vouch-verify-uses-the-policy",
-      "source": "CHANGELOG.md",
-      "line": 0,
-      "text": "It takes the keys the policy pins, asks for the proofs it requires, and looks only where `network` lets it.",
-      "tests": [
-        "tests/test_cli_verify_words.py::test_a_pinned_key_is_the_only_one_vouch_verify_takes",
-        "tests/test_cli_verify_words.py::test_vouch_verify_wants_the_proofs_the_policy_requires",
-        "tests/test_cli_verify_words.py::test_vouch_verify_looks_only_where_the_policy_lets_it"
-      ],
-      "languages": [
-        "python"
-      ]
-    },
-    {
       "id": "freshness-tools-use-the-policy-s-keys",
       "source": "CHANGELOG.md",
       "line": 147,

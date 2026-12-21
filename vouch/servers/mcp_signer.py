@@ -133,7 +133,7 @@ from vouch.delegation.grants import is_grant_intent
 from vouch.did import webvh as did_webvh
 from vouch.net.hosts import did_host
 from vouch.policy._revoked import RevokedList, refused_by, words
-from vouch.verifier import CAUSE_KEY_NOT_LISTED, REASON_NO_KEY
+from vouch.verifier import REASON_NO_KEY
 
 
 def _as_text(value: Any) -> Any:
@@ -1521,7 +1521,7 @@ def check_revocation(credential_json: JsonText) -> str:
         reason = (outcome.reason or "").replace("delegation_", "", 1)
         answer = _STATUS_ANSWERS.get(reason)
         no_key = reason in (REASON_NO_KEY, "issuer_key_unresolved")
-        if no_key and outcome.cause != CAUSE_KEY_NOT_LISTED and _looks_up_a_key(one):
+        if no_key and not outcome.key_not_listed and _looks_up_a_key(one):
             # Its site may be down, or the time for look-ups may be over.
             found.append("UNAVAILABLE")
             break
