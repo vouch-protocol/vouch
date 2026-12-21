@@ -941,6 +941,147 @@ def test_no_tool_takes_a_key_the_policy_does_not_pin(own):
         assert "not the key the policy pins" not in tool(odd, boss.get_public_key_multikey())
 
 
+def _by(did, key=None):
+    return Signer(private_key=key or generate_identity().private_key_jwk, did=did)
+
+
+def _voucher(signers, issuers=None):
+    from vouch.credential import build_session_voucher, sign_session_voucher
+
+    voucher = build_session_voucher(
+        subject_did=_did_key_identity()[1],
+        validator_dids=[one.did for one in issuers or signers],
+        decay_lambda=0.0001,
+        initial_trust=1.0,
+        max_ttl_seconds=600,
+        scope=["agent_actions"],
+        valid_seconds=600,
+    )
+    for one in signers:
+        voucher = sign_session_voucher(voucher, one, co_sign=True)
+    return json.dumps(voucher)
+
+
+def test_a_voucher_of_several_pinned_validators(own, tmp_path):
+    """Any of their keys will do, and one that is stopped no longer counts."""
+    second = generate_identity().private_key_jwk
+    named = [_by(f"did:web:v{n}.example", key) for n, key in ((1, None), (2, second), (3, None))]
+    keys = [one.get_public_key_multikey() for one in named]
+    voucher = _voucher(named[:2], named)
+    revoked = tmp_path / "vouch-revoked.json"
+    pins = {one.did: key for one, key in zip(named, keys)}
+    policy = {
+        "version": 1,
+        "trust": {"keys": pins},
+        "checks": {"revokedList": str(revoked)},
+    }
+    (tmp_path / "p.json").write_text(json.dumps(policy))
+
+    def ask(key, *stopped, voucher=voucher):
+        entries = [{"did": did} for did in stopped]
+        revoked.write_text(json.dumps({"version": 1, "revoked": entries}))
+        for file in (revoked, tmp_path / "p.json"):
+            file.chmod(0o600)
+        notary._use_policy(str(tmp_path / "p.json"))
+        return notary.check_trust(voucher, validator_public_key=key)
+
+    for key in keys[:2]:
+        assert ask(key).startswith("ALLOW"), key
+        assert ask(key, named[2].did).startswith("ALLOW"), key
+    assert "voucher_signature_invalid" in ask(keys[2])
+    assert "this server revoked" in ask(keys[1], named[1].did)
+    # It signed as another, and the key that was given says who it is.
+    forged = _voucher([_by(named[0].did, second)], named)
+    assert "this server revoked" in ask(keys[1], named[1].did, voucher=forged)
+    stranger = _by(named[0].did)
+    said = ask(stranger.get_public_key_multikey(), voucher=_voucher([stranger], named))
+    assert "not the key the policy pins" in said
+
+
+def test_a_key_may_be_given_as_a_did_key(own):
+    from vouch.status.authority import sign_authority_state
+
+    validator = Signer.from_keypair(generate_identity())
+    state = json.dumps(sign_authority_state(validator, 7, subject_did=_did_key_identity()[1]))
+    notary._amend_policy(trust={"keys": {validator.did: validator.get_public_key_multikey()}})
+    voucher = _voucher([validator])
+    assert notary.check_trust(voucher, validator_public_key=validator.did).startswith("ALLOW")
+    assert notary.verify_authority_state(state, validator.did).startswith("VERIFIED")
+    other = Signer.from_keypair(generate_identity()).did
+    assert "policy pins" in notary.check_trust(voucher, validator_public_key=other)
+
+
+@pytest.mark.parametrize(
+    "written", ["Boss.example", "boss.example?x=1", "boss.example%3A443", "boss.example."]
+)
+def test_a_pin_holds_however_the_did_is_written(own, written):
+    from vouch.profiles.robotics.capability import build_physical_scope_credential
+
+    boss = _by("did:web:boss.example").get_public_key_multikey()
+    notary._amend_policy(trust={"keys": {"did:web:boss.example": boss}})
+    thief = _by(f"did:web:{written}")
+    key, robot = thief.get_public_key_multikey(), _did_key_identity()[1]
+    scope = json.dumps(
+        build_physical_scope_credential(thief, subject_did=robot, max_force_n=5, max_speed_mps=1)
+    )
+    for said in (
+        notary.robot_check_action(scope, '{"forceN": 2}', key, issuer_did=thief.did),
+        notary.robot_verify_credential(scope, key, issuer_did=thief.did),
+        notary.check_trust(_voucher([thief]), validator_public_key=key),
+    ):
+        assert "not the key the policy pins" in said, said
+
+
+@pytest.mark.parametrize("asked_by", ["the pin", "the policy"])
+def test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants(own, asked_by):
+    """One who has the Ed25519 key alone is not the issuer."""
+    from vouch.profiles.robotics import migrate_to_pq
+    from vouch.profiles.robotics.capability import build_physical_scope_credential
+    from vouch.status.authority import sign_authority_state
+
+    keys, robot = generate_identity("boss.example", post_quantum=True), _did_key_identity()[1]
+    boss = Signer.from_keypair(keys)
+    # It makes a post-quantum key of its own.
+    thief = Signer(private_key=keys.private_key_jwk, did=keys.did)
+    key, second = boss.get_public_key_multikey(), boss.public_key_mldsa44_multikey()
+    assert thief.public_key_mldsa44_multikey() != second
+    if asked_by == "the pin":
+        notary._amend_policy(trust={"keys": {boss.did: {"ed25519": key, "mldsa44": second}}})
+    else:
+        notary._amend_policy(credential={"requirePostQuantum": True})
+
+    def answers(by, both, given=None):
+        scope = build_physical_scope_credential(
+            by, subject_did=robot, max_force_n=50, max_speed_mps=1
+        )
+        state = sign_authority_state(by, 7, subject_did=robot)
+        if both:
+            scope, state = migrate_to_pq(scope, by), migrate_to_pq(state, by)
+        text = json.dumps(scope)
+        return [
+            notary.robot_verify_credential(text, key, given, issuer_did=boss.did),
+            notary.robot_check_action(text, '{"forceN": 20}', key, issuer_did=boss.did),
+            notary.verify_authority_state(json.dumps(state), key, issuer_did=boss.did),
+        ]
+
+    def first_words(said):
+        return [one.split()[0].strip(":") for one in said]
+
+    no = ["INVALID", "REJECTED", "REJECTED"]
+    for said in (answers(boss, False), answers(thief, False)):
+        assert first_words(said) == no and "a post-quantum proof is required" in said[0], said
+    if asked_by == "the pin":
+        assert first_words(answers(boss, True)) == ["VALID", "ALLOW", "VERIFIED"]
+        assert first_words(answers(boss, True, second)) == ["VALID", "ALLOW", "VERIFIED"]
+        assert first_words(answers(thief, True)) == no
+        said = answers(thief, True, thief.public_key_mldsa44_multikey())
+        assert first_words(said) == no and "not the key the policy pins" in said[0]
+        assert first_words(answers(boss, True, "z6Mk"))[0] == "INVALID"
+    else:  # no key is pinned: only a tool that is given one can check it
+        assert first_words(answers(boss, True, second)) == ["VALID", "REJECTED", "REJECTED"]
+        assert first_words(answers(thief, True, second)) == no
+
+
 def test_a_scope_names_one_robot_by_its_did(own):
     """An id written oddly would not be looked for on the list of the stopped."""
     from vouch.crypto import data_integrity

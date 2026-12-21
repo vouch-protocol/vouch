@@ -382,6 +382,39 @@ def test_vouch_verify_answers_as_a_server_does(capsys, people, monkeypatch):
     assert {name for name, valid in answers if valid} == set(calls)
 
 
+def test_vouch_verify_says_of_a_grant_what_a_server_says_of_its_holder(capsys, people, boss):
+    """VALID when the one who holds it may call, and INVALID when not."""
+    names = dict(people, boss=(boss.did, boss.site))
+    company, a, b, web = (names[name][0] for name in ("company", "a", "b", "boss"))
+    held = []
+    for giver in ("company", "boss"):
+        to_a = grant(names[giver][1], a, seconds=1800)
+        to_b = grant(names["a"][1], b, to_a, 900)
+        held += [("a", to_a, to_a), ("a", [to_a], to_a), ("b", *[grant_chain(to_a, to_b)] * 2)]
+    trusts = [
+        {"roots": [company, web]},
+        {"roots": [company, web], "acceptDelegates": False},
+        {"roots": [company, a], "acceptDelegates": False},
+        {"roots": [web], "issuers": [a], "acceptDelegates": False},
+        {"issuers": [company, web]},
+        {"issuers": [company, web, a]},
+        {"issuers": [company, web, b], "acceptDelegates": False},
+        {"allowAnyIssuer": True},
+        {"allowAnyIssuer": True, "roots": [web]},
+        {"allowAnyIssuer": True, "issuers": [web]},
+    ]
+    answers = set()
+    for trust in trusts:
+        rules = policy(trust=trust)
+        for holder, value, parent in held:
+            call = names[holder][1].sign(CALL, valid_seconds=60, parent_credential=parent)
+            outcome = server_says(call, rules)
+            code, said = verify(capsys, value, "--policy", rules)
+            assert (code == 0) is outcome.valid, (trust, holder, outcome.reason, said)
+            answers.add((holder, outcome.valid))
+    assert len(answers) == 4
+
+
 @pytest.mark.parametrize("trust", ["issuers", "keys", "acceptDelegates"])
 def test_a_policy_that_takes_no_grants_says_so(capsys, people, chain, trust):
     root, grants = chain
@@ -408,6 +441,10 @@ def test_a_policy_that_takes_no_grants_says_so(capsys, people, chain, trust):
         assert verify(capsys, value, "--policy", rules, "--trust", root)[0] == 0
     # Who the policy names may still call.
     assert verify(capsys, people["company"][1].sign(CALL), "--policy", rules)[0] == 0
+    # A command that would not help is not advised.
+    rules = policy(trust={"issuers": [root], "acceptDelegates": False})
+    code, said = verify(capsys, grants, "--policy", rules)
+    assert code == 1 and "nobody who holds a grant" in said and "vouch trust" not in said
 
 
 def test_the_trust_command_it_prints_changes_the_file_that_was_checked(capsys, people):
@@ -433,6 +470,64 @@ def test_the_policy_in_the_home_folder_sets_no_limits_on_a_call(capsys, people):
     os.rename(policy(trust={"roots": [root]}), "vouch-policy.json")
     code, said = verify(capsys, loose)
     assert code == 1 and "longer than the policy's credential.maxLifetime" in said
+
+
+@pytest.mark.parametrize("how", ["--policy", "VOUCH_POLICY"])
+def test_a_policy_you_name_sets_them_wherever_it_is(capsys, people, monkeypatch, how):
+    root, signer = people["company"]
+    assert cli.main(["trust", root]) == 0
+    loose = signer.sign({**CALL, "resource": "unspecified"}, valid_seconds=7200)
+    mine = os.path.join(os.environ["VOUCH_DIR"], "policy.json")
+    if how == "VOUCH_POLICY":
+        monkeypatch.setenv(how, mine)
+    code, said = verify(capsys, loose, *(["--policy", mine] if how == "--policy" else []))
+    assert code == 1 and "longer than the policy's credential.maxLifetime" in said
+
+
+def test_a_saved_post_quantum_key_is_asked_only_of_its_own_proofs(capsys, monkeypatch):
+    """A grant from here with one proof, and one from somebody else with two."""
+    from vouch import Signer
+    from vouch.did import web as did_web
+    from vouch.keys import KeyManager, generate_identity
+
+    keys, start = os.path.join(os.environ["VOUCH_DIR"], "keys"), KeyManager.__init__
+    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=None: start(self, keys))
+    mine = generate_identity("me.example", post_quantum=True)
+    KeyManager().save_identity(mine)
+    me = Signer(private_key=mine.private_key_jwk, did=mine.did)
+    # Its owner publishes no post-quantum key.
+    other = Signer.from_keypair(generate_identity("other.example", post_quantum=True))
+    documents = {
+        one.did: did_web.DIDDocument.from_json(
+            {
+                "id": one.did,
+                "verificationMethod": [
+                    {
+                        "id": f"{one.did}#key-{n}",
+                        "type": "Multikey",
+                        "controller": one.did,
+                        "publicKeyMultibase": key,
+                    }
+                    for n, key in enumerate(shown, 1)
+                ],
+                "assertionMethod": [f"{one.did}#key-{n}" for n, _ in enumerate(shown, 1)],
+            }
+        )
+        for one, shown in (
+            (other, [other.get_public_key_multikey(), other.public_key_mldsa44_multikey()]),
+        )
+    }
+    monkeypatch.setattr(did_web, "resolve_did_web_sync", lambda did, *a, **k: documents[did])
+    to_other = grant(me, other.did)
+    intent = {**CALL, "delegatee": "did:web:last.example"}
+    on = other.sign_hybrid(intent, valid_seconds=300, parent_credential=to_other)
+    call = other.sign_hybrid(CALL, valid_seconds=60, parent_credential=to_other)
+    for value in (to_other, [to_other], grant_chain(to_other, on), call):
+        code, said = verify(capsys, value, "--trust", mine.did)
+        assert code == 0, said
+        assert f"Key from your local keystore for {mine.did}; other machines" in said
+    answer = json.loads(verify(capsys, [to_other], "--trust", mine.did, "--json")[1])
+    assert answer["keys_from_local_keystore"] == [mine.did]
 
 
 def test_a_key_the_document_does_not_list_is_not_called_unread(capsys, boss):

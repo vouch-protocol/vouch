@@ -324,6 +324,55 @@ def test_one_damaged_record_does_not_keep_the_others_from_working(run, owner, ag
     assert ask(agent, third, owner) == "grant revoked"
 
 
+def test_an_old_record_put_back_brings_nobody_back(run, owner, agent):
+    """What the list says was revoked stays so, and a grant the old record
+    does not know is stopped by its file."""
+    grant, _ = give(run, agent)
+    record = Path(str(listed()) + _issued.RECORD)
+    old = record.read_text()
+    later, _ = give(run, agent, out="later.json")
+    assert run("revoke", "grant.json")[0] == 0
+    record.write_text(old)
+    code, said, _ = run("revoke")
+    assert code == 0 and "Revoked: a grant to" in said and "0 grants with a slot" in said
+    assert run("revoke", "--refresh")[0] == 0
+    assert ask(agent, grant, owner) == "grant revoked"
+    assert ask(agent, later, owner) == "allowed"
+    # Undoing does not find it on any server's list, and changes nothing.
+    assert run("revoke", "--undo", "later.json")[0] == 1
+    assert ask(agent, later, owner) == "allowed"
+    code, said, _ = run("revoke", "later.json")
+    assert code == 0 and "Revoked: the grant from" in said
+    assert ask(agent, later, owner) == "grant revoked"
+    # Its slot is known again: nobody else gets it, and the list says whose it is.
+    held = _issued.IssuedList.at(URL, owner.did)[0]
+    slot = int(_slot(later))
+    assert held.used.get_status(slot) and held.open[slot]["to"] == agent.did
+
+
+def test_only_the_word_of_a_signed_grant_names_a_slot(run, owner, agent):
+    """A grant this record does not know, changed to name another one's slot."""
+    grant, _ = give(run, agent)
+    lost = json.loads(json.dumps(grant))
+    lost["credentialSubject"]["intent"]["resource"] = "other"
+    Path("lost.json").write_text(json.dumps(lost))
+    code, _, note = run("revoke", "lost.json")
+    assert code == 1 and "nothing was revoked" in note
+    assert ask(agent, grant, owner) == "allowed"
+    for status in (None, [], "x", {"statusListIndex": "9" * 12}, {"statusPurpose": "suspension"}):
+        assert _issued.slot_named_by({**grant, "credentialStatus": status}, "uEi") == []
+    odd = {**grant["credentialStatus"], "statusListIndex": "-1"}
+    assert _issued.slot_named_by({**grant, "credentialStatus": odd}, "uEi") == []
+
+
+def test_a_list_without_its_record_says_to_put_it_back(run, owner, agent):
+    give(run, agent)
+    Path(str(listed()) + _issued.RECORD).unlink()
+    code, _, note = run("revoke", "grant.json")
+    assert code == 1 and f"Put {listed()}{_issued.RECORD} back from a backup" in note
+    assert "on the computer that gave the grant" not in note
+
+
 def test_words_that_do_not_go_together(run, owner, agent):
     code, _, note = run(
         *("delegate", "--to", agent.did, "--action", "read", "--resource", "r", "--new-list")

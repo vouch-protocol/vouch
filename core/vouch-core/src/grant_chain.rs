@@ -77,7 +77,8 @@ pub const REASON_DELEGATION_CYCLE: &str = "delegation_cycle";
 
 /// The form a principal is compared in. A DID URL names its DID (anything
 /// from the first `#` or `?` on is dropped), and the host of a did:web or
-/// did:webvh DID is compared without regard to case, as DNS compares it.
+/// did:webvh DID is compared as the website it is: without regard to case,
+/// and with the https port or a dot at its end left out.
 pub fn principal_id(did: &str) -> String {
     let did = did.split(['#', '?']).next().unwrap_or_default();
     let lower_segment = |prefix: &str, skip: usize| -> Option<String> {
@@ -85,6 +86,11 @@ pub fn principal_id(did: &str) -> String {
         let mut parts: Vec<String> = rest.split(':').map(String::from).collect();
         if let Some(host) = parts.get_mut(skip) {
             *host = host.to_ascii_lowercase();
+            for end in ["%3a443", "."] {
+                if let Some(rest) = host.strip_suffix(end) {
+                    *host = rest.to_string();
+                }
+            }
         }
         Some(format!("{prefix}{}", parts.join(":")))
     };

@@ -1158,7 +1158,10 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
         Some(Value::String(text)) => {
             let revoked = crate::revoked_list::RevokedList::from_text(text).map_err(bad)?;
             let counts = |did: &str| !revoked.names(did);
-            validators.into_iter().filter(|(did, _)| counts(did)).collect()
+            validators
+                .into_iter()
+                .filter(|(did, _)| counts(did))
+                .collect()
         }
         Some(_) => return Err(bad("revokedList must be the text of the list")),
     };

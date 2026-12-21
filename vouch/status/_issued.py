@@ -92,7 +92,7 @@ class IssuedList:
             if state["version"] != _VERSION:
                 raise ValueError
             url, issuer, signed = state["url"], state["issuer"], state["signedAt"]
-            return cls(
+            held = cls(
                 url,
                 issuer,
                 path,
@@ -109,6 +109,21 @@ class IssuedList:
                 f"{record} is damaged, so it is not known which slots are taken. Put it back "
                 "from a backup, or use another address"
             ) from e
+        held._add_what_is_signed()
+        return held
+
+    def _add_what_is_signed(self) -> None:
+        """A record put back from a backup can be older than the list next to
+        it. What that list revokes stays revoked."""
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                text = json.load(f)["credentialSubject"]["encodedList"]
+            signed = StatusList.decode(text, self.url)
+        except (OSError, KeyError, TypeError, ValueError, StatusListError):
+            return  # no list, or none that can be read: it is written again from the record
+        for mine in (self.revoked, self.used):
+            if mine.length == signed.length:
+                mine._bits = bytearray(a | b for a, b in zip(mine._bits, signed._bits))
 
     def save(self) -> None:
         """Write the record. Call it inside ``one_at_a_time(self.path)``."""
@@ -259,6 +274,30 @@ def slots_for(
     return [(held, slots) for held, slots in found if slots]
 
 
+def slot_named_by(grant: Dict[str, Any], digest: str) -> List[Tuple[IssuedList, List[int]]]:
+    """The slot a grant itself names, in a list this computer keeps: for a
+    grant the record has lost, because an older copy was put back, say. Only
+    the word of a grant whose signature was checked counts."""
+    said = grant.get("credentialStatus")
+    issuer, subject = grant.get("issuer"), grant.get("credentialSubject")
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    to = intent.get("delegatee") if isinstance(intent, dict) else None
+    until = grant.get("validUntil")
+    for entry in said if isinstance(said, list) else [said]:
+        if not isinstance(entry, dict) or entry.get("statusPurpose") != "revocation":
+            continue
+        slot = str(entry.get("statusListIndex"))
+        for held in all_lists([]):
+            if (held.url, held.issuer) != (entry.get("statusListCredential"), issuer):
+                continue
+            if re.fullmatch(r"[0-9]{1,9}", slot) and int(slot) < held.used.length:
+                held.open[int(slot)] = {"to": str(to), "until": str(until), "grant": digest}
+                return [(held, [int(slot)])]
+    return []
+
+
 __all__ = [
     "IssuedList",
     "IssuedListError",
@@ -266,5 +305,6 @@ __all__ = [
     "all_lists",
     "place",
     "published",
+    "slot_named_by",
     "slots_for",
 ]

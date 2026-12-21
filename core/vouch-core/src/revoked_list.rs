@@ -286,6 +286,9 @@ mod tests {
         for did in [
             "did:web:company.com",
             "did:web:COMPANY.com",
+            "did:web:company.com%3A443",
+            "did:web:company.com.",
+            "did:web:company.com?x=1",
             "did:web:company.com#key-1",
             "did:key:agent",
             "did:web:helper.com",
@@ -294,6 +297,7 @@ mod tests {
         }
         assert_eq!(reason(json!([{"did": "did:key:Agent"}])), None);
         assert_eq!(reason(json!([{"did": "did:web:company.com:x"}])), None);
+        assert_eq!(reason(json!([{"did": "did:web:company.com%3A8443"}])), None);
         assert_eq!(reason(json!([])), None);
     }
 

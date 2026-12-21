@@ -58,11 +58,12 @@ Eleven more things to know before you upgrade:
   - A grant from somebody your server does not trust is never the one that let the agent in. `vouch revoke` says so when you give it such a file, and prints the command that stops the agent.
   - In a container, mount the folder your policy is in, not the file alone. The examples in the guides do that now. A server that has only the file says so in its log.
   - `vouch verify` and `vouch agent verify` refuse what the list names too.
-  - It works for a heartbeat validator too. A guard then takes no session voucher from it, and the validator itself issues none once its own list names it.
+  - It works for a heartbeat validator too. A guard then takes no session voucher from it, and the validator itself issues none once its own list names it. An escrow you stop no longer counts as the witness of an intent seal.
   - Upgrade a server to 4.4 before you write `checks.revokedList` in its policy. A server on 4.3 does not know that line and does not start with it, and it does not read `vouch-revoked.json` at all.
 - You can take a grant back on every server at once. Give it with `vouch delegate --status-list https://yourcompany.com/status/agents.json`, and put the file the command names on your web server. Later, `vouch revoke grant.json` takes the grant back: put the file on your web server again, and every server sees it within five minutes.
   - `vouch revoke` with the agent's DID takes back every grant you gave it this way.
   - `vouch revoke --refresh` signs your lists again. Do that at least once every 30 days.
+  - If you ever put an older copy of the list's record back, a grant you took back stays taken back. A grant that copy does not know is stopped with its file: `vouch revoke grant.json`.
   - If your website does not answer when you make the first list, the command stops, so that a new list never replaces one you already have. If there is none, add `--new-list`.
 - `vouch.integrations.uvicorn_tls` lets the uvicorn web server tell your app which certificate a client used. Add `--http vouch.integrations.uvicorn_tls:HTTPProtocol` to the command that starts it. The MCP guard and the FastAPI guard both read it. If the setup leaves something out, calls are refused and the log says once what to add.
 - `vouch policy init --signer` prints one line that adds the MCP signer to Codex and one for Claude Code. Copy it, run it, and the assistant can sign what you allowed, in every folder you open. The line carries your own settings with it, such as the grant or the key file. It never prints a key or a passphrase.
@@ -149,6 +150,7 @@ Eleven more things to know before you upgrade:
 - The MCP signer's `evaluate_freshness` and `check_intent_freshness` take an issuer's key only from where the policy lets them: the key it pins, else the issuer's website when `network` allows that.
 - A status list that holds more than 10,000 values, or a DID document that holds more than 100,000, is refused before it is read, in Python and TypeScript.
 - The MCP signer's `robot_check_action` refuses a scope that does not name one robot by its DID.
+- When your policy pins an ML-DSA-44 key for an issuer, or asks for a post-quantum proof, the MCP signer's tools for robots, authority states and disconnected machines refuse a credential without that proof.
 - A credential whose status names no status list the verifier can read, such as a status of an older type, is refused.
 - The Python status list fetcher keeps at most 64 MiB of lists (`max_cache_bytes`).
 - A SPIFFE binding that comes with a call does not count when `credential.requireSuites` names a post-quantum suite, in the Python, TypeScript and Go guards, the same as when the policy sets `requirePostQuantum` or pins a post-quantum key.

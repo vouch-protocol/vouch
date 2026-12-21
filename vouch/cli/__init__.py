@@ -28,7 +28,19 @@ import importlib.util
 import base64
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple, Union
+from typing import (
+    Any,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Union,
+)
 
 from jwcrypto import jwk
 from cryptography.hazmat.primitives import serialization
@@ -1897,7 +1909,7 @@ def _no_key_lines(
     lines = [f"   Reason: no key was found for {shown_did(did)}, which signed {signed}"]
     if not showable_did(did):
         return lines
-    barred = _not_looked_up(did_host(did), network)
+    barred = None if not_listed else _not_looked_up(did_host(did), network)
     if barred is not None:
         return [*lines, f"   {barred}. Pin its key in trust.keys, or change that setting"]
     if not_listed and did.startswith(("did:web:", "did:webvh:")):
@@ -2093,18 +2105,22 @@ def _credential_issuer(credential: Any) -> str:
     return issuer if isinstance(issuer, str) else "the issuer"
 
 
-def _proof_suites_of(credential: Any) -> List[str]:
-    """The cryptosuites named by a credential's proofs (none for one that is
-    not a JSON object)."""
-    if isinstance(credential, str):
-        try:
-            credential = json.loads(credential)
-        except ValueError:
-            return []
-    proof = credential.get("proof") if isinstance(credential, dict) else None
-    members = proof if isinstance(proof, list) else [proof]
-    suites = [m.get("cryptosuite") for m in members if isinstance(m, dict)]
-    return [suite for suite in suites if isinstance(suite, str)]
+def _proof_suites_of(*credentials: Any) -> Dict[str, Set[str]]:
+    """The cryptosuites that each issuer's proofs name, in the credentials and
+    in the grants they carry."""
+    suites: Dict[str, Set[str]] = {}
+    for one in credentials:
+        subject = one.get("credentialSubject") if isinstance(one, dict) else None
+        chain = subject.get("delegationChain") if isinstance(subject, dict) else None
+        links = chain if isinstance(chain, list) else []
+        for signed in (one, *(k.get("parentCredential") for k in links if isinstance(k, dict))):
+            proof = signed.get("proof") if isinstance(signed, dict) else None
+            named = suites.setdefault(_credential_issuer(signed), set())
+            for member in proof if isinstance(proof, list) else [proof]:
+                suite = member.get("cryptosuite") if isinstance(member, dict) else None
+                if isinstance(suite, str):
+                    named.add(suite)
+    return suites
 
 
 #: The proofs that need a post-quantum key of a saved identity.
@@ -2114,14 +2130,16 @@ _POST_QUANTUM_PROOFS = {
 }
 
 
-def _saved_key(km: Optional[KeyManager], kind: str, carried: Any) -> Any:
+def _saved_key(km: Optional[KeyManager], kind: str, carried: Dict[str, Set[str]]) -> Any:
     """``did -> key`` for a post-quantum key of the did:web identities in the
-    local keystore, or None when what is checked carries no such proof."""
-    if km is None or not _POST_QUANTUM_PROOFS[kind] & set(carried):
+    local keystore whose proofs ``carried`` names, or None when it names no
+    such proof."""
+    signers = {did for did, suites in carried.items() if suites & _POST_QUANTUM_PROOFS[kind]}
+    if km is None or not signers:
         return None
 
     def find(did: Any) -> Optional[str]:
-        if not isinstance(did, str) or not did.startswith("did:web:"):
+        if not isinstance(did, str) or did not in signers or not did.startswith("did:web:"):
             return None
         if km.get_public_key(did) is None:
             return None
@@ -2318,16 +2336,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
         # does not use one (and so it can also show a long-lived credential
         # such as a certificate).
         # A post-quantum key a lookup answers makes its proof required. The
-        # local keystore answers only for a credential that carries that
-        # proof: a saved identity also signs classical credentials (with the
+        # local keystore answers only for an issuer whose proofs here have
+        # that one: a saved identity also signs classical credentials (with the
         # key `vouch init --env` exports), and this inspection check reads
         # those as they are.
         is_chain = isinstance(credential, list)
-        carried = [
-            suite
-            for one in (credential if is_chain else [credential])
-            for suite in _proof_suites_of(one)
-        ]
+        carried = _proof_suites_of(*(credential if is_chain else [credential]))
         grant_delegatee = _delegatee_of(credential)
         issuer = _credential_issuer(credential[0] if is_chain and credential else credential)
         pin = lookups["key_resolver"](issuer) if lookups else None
@@ -2350,22 +2364,67 @@ def cmd_verify(args: argparse.Namespace) -> int:
         if grant_delegatee is not None and not is_chain and chain_root is None:
             chain_root = issuer
         if no_grants is not None and chain_root in (trusted_roots or ()):
-            # Someone the policy names may still sign a call of its own.
-            if is_chain or grant_delegatee is not None or issuer not in callers:
-                return _print_refused(
-                    no_grants,
-                    issuer,
-                    args.json,
-                    () if policy.trust.roots else _trust_lines(chain_root, policy_file),
-                )
-        if is_chain:
-            return _verify_grant_chain(
-                credential, trusted_roots, given, network, as_json=args.json, file=policy_file
+            # Someone the policy names may still call, whatever grant they hold.
+            holder = _delegatee_of(credential[-1]) if is_chain and credential else grant_delegatee
+            if (holder or issuer) not in callers:
+                # Trusting the giver as a root turns grants on, unless the
+                # policy says no to them itself.
+                off = policy.trust.roots or policy.trust.accept_delegates is False
+                lines = () if off else _trust_lines(chain_root, policy_file)
+                return _print_refused(no_grants, issuer, args.json, lines)
+        if any_issuer and not trusted_roots and grant_delegatee is not None and not is_chain:
+            # Anyone may call, and a grant still counts only from a root.
+            return _print_refused(
+                "the chain's starting point is not trusted",
+                issuer,
+                args.json,
+                _trust_lines(chain_root, policy_file),
             )
+
+        def keystore_notes(valid: bool) -> List[str]:
+            """What was read here and not where other machines read it."""
+            notes = [
+                f"   Key from your local keystore for {did}; other machines resolve it from "
+                f"{_did_web_url(did)}"
+                for did in from_keystore
+            ]
+            by_did = {entry[0]: entry for entry in local_logs.values()}
+            for did in logs_used:
+                _, body, where = by_did[did]
+                url = did_webvh.did_webvh_to_url(did)
+                if valid:
+                    notes.append(
+                        f"   DID log for {did} read from {where}; other machines fetch it from {url}"
+                    )
+                    continue
+                # Say exactly why a local log was not good enough.
+                try:
+                    did_webvh.verify_did_webvh_log(did, body)
+                except Exception as e:  # noqa: BLE001 - shown to the user as the reason
+                    notes.append(f"   The DID log for {did} from {where} does not verify: {e}")
+                else:
+                    notes.append(f"   DID log for {did} read from {where}")
+            return notes
+
+        if is_chain:
+            code = _verify_grant_chain(
+                credential,
+                trusted_roots,
+                given,
+                network,
+                as_json=args.json,
+                file=policy_file,
+                from_keystore=from_keystore,
+            )
+            if not args.json:
+                for note in keystore_notes(code == 0):
+                    print(note)
+            return code
         # The rules a server has for a call. A grant is no call, and the
         # personal policy is no server's.
         a_call = grant_delegatee is None and _is_a_call(credential)
-        if policy is not None and a_call and not is_personal(policy.source):
+        named = policy_file or os.environ.get("VOUCH_POLICY")
+        if policy is not None and a_call and (named or not is_personal(policy.source)):
             broken = _within_policy(policy, credential)
             if isinstance(broken, str):
                 return _print_refused(broken, issuer, args.json)
@@ -2391,27 +2450,6 @@ def cmd_verify(args: argparse.Namespace) -> int:
             key_source = "your local keystore"
         else:
             key_source = "the issuer's DID"
-        keystore_notes = [
-            f"   Key from your local keystore for {did}; other machines resolve it from "
-            f"{_did_web_url(did)}"
-            for did in from_keystore
-        ]
-        by_did = {entry[0]: entry for entry in local_logs.values()}
-        for did in logs_used:
-            _, body, where = by_did[did]
-            url = did_webvh.did_webvh_to_url(did)
-            if valid:
-                keystore_notes.append(
-                    f"   DID log for {did} read from {where}; other machines fetch it from {url}"
-                )
-                continue
-            # Say exactly why a local log was not good enough.
-            try:
-                did_webvh.verify_did_webvh_log(did, body)
-            except Exception as e:  # noqa: BLE001 - shown to the user as the reason
-                keystore_notes.append(f"   The DID log for {did} from {where} does not verify: {e}")
-            else:
-                keystore_notes.append(f"   DID log for {did} read from {where}")
 
         if valid and passport:
             if args.json:
@@ -2449,7 +2487,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 print(f"   Signature checked against {key_source}")
                 if not lookups.get("check_status", True) and _status_lists_of(credential):
                     print(_REVOCATION_OFF)
-                for note in keystore_notes:
+                for note in keystore_notes(True):
                     print(note)
                 if passport.parent_grant_digest is not None:
                     # Any digest, an empty string included, makes this a
@@ -2527,7 +2565,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             lines = [f"   Reason: {reason}"] if reason else []
             if reason == REASON_PARENT_MISMATCH:
                 lines.append(f"   {_PARENT_MISMATCH_NOTE}")
-        for line in lines + keystore_notes:
+        for line in lines + keystore_notes(False):
             print(line)
         return 1
 
@@ -2658,6 +2696,7 @@ def _verify_grant_chain(
     *,
     as_json: bool,
     file: Optional[str] = None,
+    from_keystore: Sequence[str] = (),
 ) -> int:
     """`vouch verify` on a grant chain: a JSON list of grants, root first, as
     `vouch delegate --parent` writes it. Every grant is checked, from a root
@@ -2711,6 +2750,8 @@ def _verify_grant_chain(
             "valid_from": leaf.valid_from,
             "valid_until": leaf.valid_until,
         }
+        if from_keystore:
+            answer["keys_from_local_keystore"] = list(from_keystore)
         print(json.dumps(answer, indent=2))
         return 0
     count = "one grant" if len(grants) == 1 else f"{len(grants)} grants"
@@ -3168,6 +3209,19 @@ def _no_server_policy(what: Optional[str] = None) -> int:
     status = grant.get("credentialStatus") if isinstance(grant, dict) else None
     url = status.get("statusListCredential") if isinstance(status, dict) else None
     if isinstance(url, str):
+        from vouch.status._issued import RECORD, IssuedListError, place
+
+        try:
+            kept = place(url)[1]
+        except IssuedListError:
+            kept = ""
+        if os.path.lexists(kept):
+            print(
+                f"   This computer keeps the list at {_plain(url)}, and the record of its grants "
+                f"is gone. Put {kept}{RECORD} back from a backup: an old one will do",
+                file=sys.stderr,
+            )
+            return 1
         print(
             "   Or run it on the computer that gave the grant, which keeps the list that every "
             f"server reads: {_plain(url)}",
@@ -3219,13 +3273,15 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
             with one_at_a_time(found.path):
                 held = IssuedList.at(found.url, found.issuer)[0]
                 fresh = [n for n in numbers if not held.is_revoked(n)]
-                if fresh or held.signed_at is None:
-                    for n in fresh:
-                        held.revoked.revoke(n)
+                for n in numbers:
+                    held.revoked.revoke(n)
+                    held.used.set_status(n)
+                    held.open[n] = found.open[n]
+                if fresh:
                     held.signed_at = None  # the file to publish does not say so yet
-                    held.save()
-                    if not _sign_list(held):
-                        raise IssuedListError("the list could not be signed")
+                held.save()
+                if held.signed_at is None and not _sign_list(held):
+                    raise IssuedListError("the list could not be signed")
         except (IssuedListError, PolicyError, OSError) as e:
             print(
                 f"Error: {e}. The list at {found.url} does not revoke {name} yet. Run this "
@@ -3340,7 +3396,7 @@ def _what_to_revoke(
     server takes none from them. No entry on error (the error is printed)."""
     from vouch.delegation.grants import _rule
     from vouch.policy._edit import typed_root
-    from vouch.status._issued import slots_for
+    from vouch.status._issued import slot_named_by, slots_for
     from vouch.timefmt import format_protocol_time, utc_now
 
     what = args.what.strip()
@@ -3398,6 +3454,7 @@ def _what_to_revoke(
                 command = _revoke_command(args, delegatee)
                 print(f"   To stop the agent it names: {command}", file=sys.stderr)
             return None, [], None
+    slots = slots or slot_named_by(grant, digest)
     if not args.undo:
         stranger = _from_a_stranger(held[0] if isinstance(held, list) else grant, policy)
     facts = {"issuer": issuer, "delegatee": delegatee, "until": grant.get("validUntil")}

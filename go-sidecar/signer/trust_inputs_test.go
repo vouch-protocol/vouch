@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -351,7 +352,34 @@ func TestATierIntentSealMaxAgeIsEnforced(t *testing.T) {
 			t.Errorf("%s: reason %q note %q, want %q / %s", tc.name, d.Reason, d.Note, GuardReasonIntentNotFresh, tc.note)
 		}
 	}
+
+	// An escrow this server revoked is no witness, by whichever name.
+	escrowText, err := EncodeEd25519Public(escrowPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, tc := range []struct {
+		revoked revokedText
+		note    string
+	}{
+		{`{"version": 1, "revoked": []}`, ""},
+		{revokedText(`{"version": 1, "revoked": [{"did": "did:key:` + escrowText + `"}]}`), "escrow_revoked"},
+		{`{"version": 1, "revoked": [{"did": "did:web:Escrow.example"}]}`, "escrow_revoked"},
+	} {
+		g := guard(t, Seconds(60), WithGuardEscrowKey(escrowPub))
+		g.policy.Revoked = tc.revoked
+		g.policy.Keys["did:web:escrow.example"] = GuardKey{Ed25519: escrowText}
+		d := g.Check(sealed(t, fresh, fmt.Sprintf("urn:uuid:c%d", i)), call)
+		if d.Allowed != (tc.note == "") || d.Note != tc.note {
+			t.Errorf("%s: %+v", tc.revoked, d)
+		}
+	}
 }
+
+// revokedText is a revoked list in memory.
+type revokedText string
+
+func (r revokedText) Read() (string, bool, error) { return string(r), true, nil }
 
 // Where any issuer may call, one may do so on its own, also when others are
 // listed for their grants. Once there are roots, it needs a chain from one.

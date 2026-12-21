@@ -1193,7 +1193,9 @@ const noPulseKnown = "1970-01-01T00:00:00Z"
 // intentSealMaxAge, the verified credential must carry an escrow receipt
 // that verifies under the guard's escrow key and is fresh enough (the Rust
 // core's intent recheck). It returns "" when the call may go on, else the
-// core's reason, for the log.
+// core's reason, for the log, or "escrow_revoked" for an escrow this server
+// revoked: by the did:key of its key, or by a DID the policy pins that key
+// for.
 func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer string) string {
 	settings, name := g.policy.tierSettings(tier)
 	if settings.IntentSealMaxAge == nil {
@@ -1211,7 +1213,30 @@ func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer strin
 	if err != nil {
 		return "intent_recheck_error"
 	}
-	return reason
+	if reason != "" || g.policy.Revoked == nil {
+		return reason
+	}
+	text, listed, err := g.policy.Revoked.Read()
+	if err == nil && !listed {
+		return ""
+	}
+	own, keyErr := EncodeEd25519Public(g.escrowKey)
+	if keyErr != nil {
+		return "escrow_receipt_invalid"
+	}
+	names := []map[string]any{{"issuer": "did:key:" + own}}
+	for did, pin := range g.policy.Keys {
+		if pin.Ed25519 == own {
+			names = append(names, map[string]any{"issuer": did})
+		}
+	}
+	if err == nil {
+		reason, _, err = RevokedMatch(text, names...)
+	}
+	if err != nil || reason != "" {
+		return "escrow_revoked"
+	}
+	return ""
 }
 
 func (g *Guard) log(decision GuardDecision, call GuardCall) {

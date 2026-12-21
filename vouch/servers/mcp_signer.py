@@ -78,6 +78,7 @@ Run (sourcing authority from an AAT delegation chain):
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import logging
 import math
@@ -1198,19 +1199,102 @@ KEY_NOT_BOUND_LINE = (
 )
 
 
+def _same_key(given: Any, key: Any) -> bool:
+    """Whether two Ed25519 keys are one. A did:key counts as the key in it."""
+    from vouch.verifier import _resolve_did_key, _same_ed25519
+
+    one, other = (
+        _resolve_did_key(k.strip())
+        if isinstance(k, str) and k.strip().startswith("did:key:")
+        else k
+        for k in (given, key)
+    )
+    return one is not None and other is not None and _same_ed25519(one, other)
+
+
+def _is_key_of(did: str, key: Any) -> bool:
+    """Whether ``key`` is the one the policy pins for ``did``, or the one a
+    did:key ``did`` encodes."""
+    return any(_same_key(key, pin.ed25519) for pin in _pins_of(did)) or (
+        did.startswith("did:key:") and _same_key(key, did)
+    )
+
+
+@functools.lru_cache(maxsize=4096)
+def _as_compared(did: str) -> str:
+    """The one form of all the ways to write ``did``."""
+    entry = json.dumps({"version": 1, "revoked": [{"did": did}]})
+    found = refused_by(entry, {"issuer": did})
+    return found[1] if found is not None and found[0] == "revoked_here:agent" else did
+
+
+def _pins_of(*dids: Any) -> List[Any]:
+    """The keys the policy pins for ``dids``, however each is written."""
+    named = {_as_compared(did) for did in dids if isinstance(did, str)}
+    return [pin for did, pin in _policy().trust.keys.items() if _as_compared(did) in named]
+
+
+def _issuers_of(credential: Any) -> List[Any]:
+    """Whom a credential names as its issuer (a voucher may name several)."""
+    issuer = credential.get("issuer") if isinstance(credential, dict) else None
+    named = issuer if isinstance(issuer, list) else [issuer]
+    return [one.get("id") if isinstance(one, dict) else one for one in named]
+
+
 def _against_the_pin(credential: Any, key: Any) -> Optional[str]:
     """Why ``key`` cannot be the key of who signed ``credential``: the policy
-    pins another one for an issuer it names. None when no pin says so."""
-    from vouch.verifier import REASON_POLICY_KEY_NOT_PINNED, _same_ed25519
+    pins keys for the issuers it names, and this is none of them. None when no
+    pin says so."""
+    from vouch.verifier import REASON_POLICY_KEY_NOT_PINNED
 
-    issuer = credential.get("issuer") if isinstance(credential, dict) else None
-    pins = _policy().trust.keys
-    for one in issuer if isinstance(issuer, list) else [issuer]:
-        did = one.get("id") if isinstance(one, dict) else one
-        pin = pins.get(did) if isinstance(did, str) else None
-        if pin is not None and not _same_ed25519(key, pin.ed25519):
-            return REASON_POLICY_KEY_NOT_PINNED
-    return None
+    pins = _pins_of(*_issuers_of(credential))
+    if not pins or any(_same_key(key, pin.ed25519) for pin in pins):
+        return None
+    return REASON_POLICY_KEY_NOT_PINNED
+
+
+def _held_to_the_pin(credential: Any, key: Any, mldsa44: Any = None) -> "tuple[Any, Optional[str]]":
+    """``(the credential to check, None)`` for a tool that is given the
+    issuer's ``key`` (and perhaps its ``mldsa44`` one) and checks one proof, or
+    ``(.., why not)`` when the policy pins another key, or asks for a
+    post-quantum proof that is not there or does not verify. Once a proof set
+    is checked, its Ed25519 proof is left."""
+    from vouch.policy import PinnedKey
+    from vouch.verifier import REASON_POLICY_KEY_NOT_PINNED, _coerce_mldsa44_public_key
+
+    unpinned = _against_the_pin(credential, key)
+    if unpinned is not None:
+        return credential, unpinned
+    policy = _policy()
+    pin = next(iter(_pins_of(*_issuers_of(credential))), None)
+    asked = policy.credential.require_post_quantum or policy.credential.require_suites
+    if not asked and (pin is None or not (pin.mldsa44 or pin.slhdsa128)):
+        return credential, None
+    if mldsa44 and pin is not None and pin.mldsa44:
+        try:
+            same = _coerce_mldsa44_public_key(mldsa44) == _coerce_mldsa44_public_key(pin.mldsa44)
+        except (TypeError, ValueError):
+            same = False
+        if not same:
+            return credential, REASON_POLICY_KEY_NOT_PINNED
+    elif mldsa44:
+        slhdsa128 = None if pin is None else pin.slhdsa128
+        pin = PinnedKey(ed25519=key, mldsa44=mldsa44, slhdsa128=slhdsa128)
+    refusal = _post_quantum_refusal(credential, pin)
+    if refusal is not None or not isinstance(credential.get("proof"), list):
+        return credential, refusal
+    return dict(credential, proof=_ed25519_proof(credential)), None
+
+
+def _ed25519_proof(credential: Dict[str, Any]) -> Any:
+    """The credential's Ed25519 proof: the only one, or the one in its set."""
+    proof = credential.get("proof")
+    if not isinstance(proof, list):
+        return proof
+    return next(
+        (p for p in proof if isinstance(p, dict) and p.get("cryptosuite") == "eddsa-jcs-2022"),
+        None,
+    )
 
 
 def _own_key_resolver():
@@ -1870,15 +1954,9 @@ def check_intent_freshness(
         return "Error: now_iso must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
 
     issuer = _claimed_issuer(credential)
-    proof = credential.get("proof")
-    # A proof set: its eddsa-jcs-2022 member names the key; the post-quantum
-    # members are checked below with the policy's pinned keys.
-    ed_member = proof
-    if isinstance(proof, list):
-        ed_member = next(
-            (p for p in proof if isinstance(p, dict) and p.get("cryptosuite") == "eddsa-jcs-2022"),
-            None,
-        )
+    # The Ed25519 proof of a set names the key; the post-quantum ones are
+    # checked below with the policy's pinned keys.
+    ed_member = _ed25519_proof(credential)
     vm = ed_member.get("verificationMethod") if isinstance(ed_member, dict) else None
     if issuer is None or not isinstance(vm, str):
         return "REJECTED: invalid_proof"
@@ -1901,7 +1979,7 @@ def check_intent_freshness(
         if agent_key is None:
             return f"REJECTED: {NO_ISSUER_KEY}{note}"
 
-    pq_refusal = _post_quantum_refusal(credential, issuer)
+    pq_refusal = _post_quantum_refusal(credential, _policy().trust.keys.get(issuer))
     if pq_refusal is not None:
         return f"REJECTED (tier={tier}): {pq_refusal}{note}"
     escrow_refusal = _escrow_refusal(escrow_public_key, issuer)
@@ -1931,10 +2009,10 @@ def check_intent_freshness(
     return f"STALE (tier={tier}): {reason}{note}"
 
 
-def _post_quantum_refusal(credential: dict, issuer: str) -> Optional[str]:
-    """The policy's post-quantum rules for a reasoned action: requirePostQuantum,
-    requireSuites, and the issuer's pinned post-quantum keys, whose proofs are
-    then required and checked. None when they are met."""
+def _post_quantum_refusal(credential: dict, pinned: Any) -> Optional[str]:
+    """The policy's post-quantum rules: requirePostQuantum, requireSuites, and
+    the issuer's ``pinned`` post-quantum keys, whose proofs are then required
+    and checked. None when they are met."""
     from vouch.crypto import data_integrity_hybrid as hybrid
     from vouch.verifier import (
         _coerce_ed25519_public_key,
@@ -1943,7 +2021,6 @@ def _post_quantum_refusal(credential: dict, issuer: str) -> Optional[str]:
     )
 
     policy = _policy()
-    pinned = policy.trust.keys.get(issuer)
     required = set(policy.credential.require_suites or ())
     if pinned is not None and pinned.mldsa44:
         required.add(hybrid.CRYPTOSUITE_MLDSA44)
@@ -1986,15 +2063,14 @@ def _escrow_refusal(escrow_public_key: Optional[str], issuer: str) -> Optional[s
         return None
     from vouch.verifier import _same_ed25519
 
-    trust = _policy().trust
-    agent = trust.keys.get(issuer)
-    if (agent is not None and _same_ed25519(escrow_public_key, agent.ed25519)) or (
-        issuer.startswith("did:key:") and _did_key_encodes(issuer, escrow_public_key)
-    ):
+    if _is_key_of(issuer, escrow_public_key):
         return "the escrow key is the agent's own key: an agent cannot witness its own seal"
-    for did, key in trust.keys.items():
-        if did != issuer and _same_ed25519(escrow_public_key, key.ed25519):
-            return None
+    pins = _policy().trust.keys.items()
+    named = [did for did, key in pins if _same_ed25519(escrow_public_key, key.ed25519)]
+    if named:
+        # Nor does one this server stopped count as a witness.
+        stopped = _stopped_here(*named)
+        return None if stopped is None else "this server revoked the escrow this key belongs to"
     return "the escrow key is not one the policy trusts: pin the escrow's key in trust.keys"
 
 
@@ -2064,11 +2140,11 @@ def verify_disconnected_edge(
             "general Vouch credentials."
         )
 
-    unpinned = _against_the_pin(credential, public_key)
-    if unpinned is not None:
-        return f"REJECTED: {unpinned}"
+    signed, refusal = _held_to_the_pin(credential, public_key)
+    if refusal is not None:
+        return f"REJECTED: {refusal}"
     keys: Any = {issuer_did: public_key} if issuer_did else public_key
-    res = verify_robotics_credential(credential, keys, edge_type, window=WINDOW_IF_PRESENT)
+    res = verify_robotics_credential(signed, keys, edge_type, window=WINDOW_IF_PRESENT)
     if not res.ok:
         return f"REJECTED: {res.reason}"
     stopped = _stopped_here(credential)
@@ -2547,11 +2623,14 @@ def check_trust(
             voucher_reason = "voucher_malformed"
         return f"DENY\n  reason:    {voucher_reason}{clock}"
     # A voucher may name several validators as its issuers.
-    signed_by = voucher["issuer"] if isinstance(voucher["issuer"], list) else [voucher["issuer"]]
+    signed_by = _issuers_of(voucher)
     subject_did = voucher["credentialSubject"].get("id")
     if not _is_did(subject_did):
         return f"DENY\n  reason:    voucher_malformed{clock}"
-    stopped = _stopped_here(subject_did, *signed_by)
+    # A stopped validator does not count, and the others still do. This answer
+    # rests on the one whose key was given, when it can be told who that is.
+    counted = [did for did in signed_by if isinstance(did, str) and _is_key_of(did, key)]
+    stopped = _stopped_here(subject_did, *(counted or signed_by))
     if stopped is not None:
         return f"DENY\n  reason:    {stopped[1]}{clock}"
 
@@ -3061,11 +3140,11 @@ def verify_authority_state(
     except json.JSONDecodeError as e:
         return f"REJECTED: not valid JSON ({e})"
 
-    unpinned = _against_the_pin(credential, public_key)
-    if unpinned is not None:
-        return f"REJECTED: {unpinned}"
+    signed, refusal = _held_to_the_pin(credential, public_key)
+    if refusal is not None:
+        return f"REJECTED: {refusal}"
     try:
-        is_valid, passport = _verify_authority_state(credential, public_key, issuer_did=issuer_did)
+        is_valid, passport = _verify_authority_state(signed, public_key, issuer_did=issuer_did)
     except Exception as e:
         return f"REJECTED: verification error ({e})"
 
@@ -3299,11 +3378,11 @@ def robot_check_action(
         return f"Error: scope_json is not valid JSON ({e})"
     if not isinstance(credential, dict):
         return "REJECTED: the scope must be a signed PhysicalCapabilityScope credential."
-    unpinned = _against_the_pin(credential, issuer_public_key)
-    if unpinned is not None:
-        return f"REJECTED: {unpinned}"
+    signed, refusal = _held_to_the_pin(credential, issuer_public_key)
+    if refusal is not None:
+        return f"REJECTED: {refusal}"
     keys: Any = {issuer_did: issuer_public_key} if issuer_did else issuer_public_key
-    ok, scope = verify_physical_scope_credential(credential, keys, subject_did=robot_did)
+    ok, scope = verify_physical_scope_credential(signed, keys, subject_did=robot_did)
     if not ok or scope is None:
         return (
             "REJECTED: the scope credential does not verify (signature, issuer, date, "
@@ -3438,12 +3517,12 @@ def robot_verify_conformance_attestation(
     if not isinstance(attestation, dict):
         return "INVALID: the attestation must be a JSON object."
 
-    unpinned = _against_the_pin(attestation, issuer_public_key_jwk)
-    if unpinned is not None:
-        return f"INVALID: {unpinned}."
+    signed, refusal = _held_to_the_pin(attestation, issuer_public_key_jwk)
+    if refusal is not None:
+        return f"INVALID: {refusal}."
     keys: Any = {issuer_did: issuer_public_key_jwk} if issuer_did else issuer_public_key_jwk
     try:
-        ok, subject = verify_conformance_attestation(attestation, keys)
+        ok, subject = verify_conformance_attestation(signed, keys)
     except Exception as e:
         return f"Error verifying attestation: {e}"
     if not ok or subject is None:
@@ -3517,12 +3596,14 @@ def robot_verify_credential(
     if not isinstance(credential, dict):
         return "INVALID: the credential must be a JSON object."
 
-    unpinned = _against_the_pin(credential, ed25519_public_key_jwk)
-    if unpinned is not None:
-        return f"INVALID: {unpinned}."
+    signed, refusal = _held_to_the_pin(credential, ed25519_public_key_jwk, mldsa44_public_key)
+    if refusal is not None:
+        return f"INVALID: {refusal}."
     keys: Any = {issuer_did: ed25519_public_key_jwk} if issuer_did else ed25519_public_key_jwk
     try:
-        ok = verify_robot_credential(credential, keys, mldsa44_public_key=mldsa44_public_key)
+        # A set that was checked above is not checked again.
+        given = mldsa44_public_key if signed is credential else None
+        ok = verify_robot_credential(signed, keys, mldsa44_public_key=given)
     except Exception as e:
         return f"Error verifying credential: {e}"
 

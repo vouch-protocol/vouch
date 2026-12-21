@@ -1529,6 +1529,8 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
   it gave or was given.
 - A heartbeat validator can be stopped in the same way. A guard then takes no
   session voucher from it.
+- An escrow can be stopped too. The intent seals it witnessed then no longer
+  count.
 - The list is a small file next to the policy, `vouch-revoked.json`. The guards
   in Python, TypeScript and Go read it at each call, and so do the sidecar and
   the MCP signer.

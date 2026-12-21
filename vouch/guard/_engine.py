@@ -747,6 +747,8 @@ class Guard:
                 ),
                 now=moment,
                 clock_skew=p.credential.clock_skew,
+                pins=p.trust.keys,
+                revoked_list=self._revoked.text() if self._revoked is not None else None,
             )
         if problem2 is not None:
             return _deny(problem2[0], passport=passport, issuer=printable, note=problem2[1])

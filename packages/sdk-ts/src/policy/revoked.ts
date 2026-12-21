@@ -115,6 +115,17 @@ export class RevokedList {
     return text;
   }
 
+  /** Whether the list names one of `dids`, however it is written, or cannot be used. */
+  names(dids: string[]): boolean {
+    const text = this.text();
+    if (text === undefined) return false;
+    const credentials = dids.map((did) => ({ issuer: did }));
+    const answer = JSON.parse(core().grantChainRules(JSON.stringify({ fn: 'revokedMatch', text, credentials }))) as {
+      ok?: unknown;
+    };
+    return answer.ok !== null;
+  }
+
   /**
    * How many agents and grants the list names, for a server that starts. The
    * log says when `vouch revoke` would not reach it.

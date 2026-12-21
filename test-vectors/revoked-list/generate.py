@@ -99,6 +99,13 @@ def build():
         ),
         ("a DID with its key named", listed({"did": agent.did + "#key-1"}), [AGENT, agent.did]),
         ("a host in capitals", listed({"did": "did:web:COMPANY.example"}), [AGENT, company_id]),
+        ("the https port", listed({"did": "did:web:company.example%3A443"}), [AGENT, company_id]),
+        ("a dot after the host", listed({"did": "did:web:company.example."}), [AGENT, company_id]),
+        (
+            "another port is another DID",
+            listed({"did": "did:web:company.example%3A8443"}),
+            None,
+        ),
         (
             "a path in other capitals is another DID",
             listed({"did": "did:web:helper.example:team:writer"}),

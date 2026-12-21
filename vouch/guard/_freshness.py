@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 __all__ = [
     "AuthorityFacts",
@@ -135,6 +135,8 @@ def intent_refusal(
     last_pulse: Optional[str],
     now: datetime,
     clock_skew: int,
+    pins: Mapping[str, Any],
+    revoked_list: Optional[str],
 ) -> Refusal:
     """The intent seal check, for a tier whose policy sets
     ``intentSealMaxAge``: None when the seal is fresh enough, else
@@ -142,7 +144,9 @@ def intent_refusal(
     (``intent_seal_missing``, ``intent_seal_stale``, ``intent_seal_expired``,
     ``escrow_receipt_invalid`` and the others of Section 11.9). The seal time
     is the escrow receipt's ``depositedAt``, verified under ``escrow_key``;
-    without that key no receipt verifies, so the call is refused."""
+    without that key no receipt verifies, so the call is refused. So is every
+    call when the escrow is on this server's ``revoked_list``, by the did:key
+    of that key or by a DID the policy ``pins`` it for (``escrow_revoked``)."""
     max_age = getattr(tier, "intent_seal_max_age", None)
     if max_age is None:
         return None
@@ -160,9 +164,22 @@ def intent_refusal(
             now=now,
             clock_skew_seconds=clock_skew,
         )
+        if reason is None and _escrow_revoked(escrow_key, pins, revoked_list):
+            reason = "escrow_revoked"
     except Exception as exc:  # noqa: BLE001 - a seal that cannot be checked is not fresh
         return REASON_INTENT, f"intent_recheck_error:{type(exc).__name__}"
     return None if reason is None else (REASON_INTENT, _note(reason))
+
+
+def _escrow_revoked(key: Any, pins: Mapping[str, Any], revoked_list: Optional[str]) -> bool:
+    from vouch.policy._revoked import refused_by
+
+    if revoked_list is None:
+        return False
+    text = (_key_text(key) or "").replace("did:key:", "")
+    named = [did for did, pin in pins.items() if pin.ed25519 == text]
+    who = [{"issuer": did} for did in (f"did:key:{text}", *named)]
+    return refused_by(revoked_list, *who) is not None
 
 
 def _key_text(key: Any) -> Optional[str]:

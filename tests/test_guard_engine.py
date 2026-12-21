@@ -747,6 +747,50 @@ def _sealed_call(signer, executed, deposited_at, escrow):
     return body
 
 
+@pytest.mark.parametrize("named_by", ["its key", "a pin", "nobody", "a damaged list"])
+def test_an_escrow_this_server_revoked_is_no_witness(tmp_path, named_by):
+    from datetime import datetime, timedelta, timezone
+
+    from vouch.policy import load_policy
+    from vouch.profiles.reasoning import LocalEscrow
+
+    did, signer = identity()
+    escrow_did, escrow_signer = identity()
+    escrow_key = escrow_signer.get_public_key_multikey()
+    executed = datetime.now(timezone.utc).replace(microsecond=0)
+    entries = {"its key": [{"did": escrow_did}], "a pin": [{"did": "did:web:Escrow.example"}]}
+    revoked = {"version": 1, "revoked": entries.get(named_by, [])}
+    written = {
+        "version": 1,
+        "target": "calendar",
+        "trust": {"issuers": [did], "keys": {"did:web:escrow.example": escrow_key}},
+        "checks": {"revocation": False},
+        "freshness": {"tiers": {"critical": {"intentSealMaxAge": "60s"}}},
+        "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}],
+    }
+    for name, text in (("vouch-policy.json", written), ("vouch-revoked.json", revoked)):
+        (tmp_path / name).write_text(json.dumps(text))
+        (tmp_path / name).chmod(0o600)
+    g = Guard(
+        load_policy(str(tmp_path / "vouch-policy.json"), env={}),
+        replay_store=MemoryNonceTracker(),
+        clock=lambda: executed + timedelta(seconds=1),
+        escrow_key=escrow_key,
+    )
+    sealed = _sealed_call(
+        signer, executed, executed - timedelta(seconds=10), LocalEscrow(escrow_signer)
+    )
+    if named_by == "a damaged list":
+        (tmp_path / "vouch-revoked.json").write_text("{")
+        assert not g.check(sealed, call(tier="critical")).allowed
+        return
+    decision = g.check(sealed, call(tier="critical"))
+    if named_by == "nobody":
+        assert decision.allowed, decision
+    else:
+        assert (decision.reason, decision.note) == ("intent not fresh", "escrow_revoked")
+
+
 def test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal():
     from datetime import datetime, timedelta, timezone
 
