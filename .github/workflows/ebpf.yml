@@ -154,14 +154,15 @@ jobs:
         run: |
           cat /sys/kernel/security/lsm || true
           sudo VOUCH_EBPF_REQUIRE=network /tmp/vouch-ebpf-tests/enforcer.test -test.v -test.count=1
-      # sudo leaves the caller's user id behind, and the helper then takes only
-      # that user as its launcher. Here the launcher is the test itself, which
-      # runs as administrator, so the traces of sudo are removed.
+      # The helper takes only a launcher of its own user. Here that is the test
+      # itself and the shell that starts it, both administrators, so sudo starts
+      # the shell and its own traces are removed.
       - name: "Go kernel tests as administrator: helper"
         if: ${{ !cancelled() }}
         run: |
-          sudo env -u SUDO_UID -u SUDO_GID -u SUDO_USER -u SUDO_COMMAND VOUCH_EBPF_REQUIRE=network \
-            /tmp/vouch-ebpf-tests/serve.test -test.v -test.count=1
+          sudo bash -c 'unset SUDO_UID SUDO_GID SUDO_USER SUDO_COMMAND
+            VOUCH_EBPF_REQUIRE=network /tmp/vouch-ebpf-tests/serve.test -test.v -test.count=1
+            exit $?'
       # The Python package carries the Rust protocol core as the vouch._core
       # extension, which pip builds from core/python with maturin.
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
