@@ -268,6 +268,8 @@ def sign_safetensors(
             "target": name or "safetensors-model",
             "resource": f"{_RESOURCE_PREFIX}{digest}",
         }
+        # An Agent signs with the signer it holds.
+        signer = getattr(signer, "signer", signer)
         issue = signer.sign_hybrid if hybrid else signer.sign
         credential = issue(
             intent=intent,

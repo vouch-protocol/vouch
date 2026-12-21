@@ -408,6 +408,8 @@ def sign_model(
     digest = compute_model_digest(path)
     target = name or os.path.basename(os.path.normpath(path)) or "model"
     intent = {"action": "register", "target": target, "resource": f"{_RESOURCE_PREFIX}{digest}"}
+    # An Agent signs with the signer it holds.
+    signer = getattr(signer, "signer", signer)
     issue = signer.sign_hybrid if hybrid else signer.sign
     return issue(
         intent=intent,

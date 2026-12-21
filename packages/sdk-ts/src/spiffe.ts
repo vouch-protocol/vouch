@@ -941,24 +941,27 @@ export function verifyBinding(binding: unknown, options: VerifyBindingOptions = 
       ok = false;
     }
     if (!ok) throw new SpiffeError(REASON_BINDING_SIGNATURE);
-    const seconds = (parseProtocolTime(validUntil).getTime() - parseProtocolTime(validFrom).getTime()) / 1000;
-    if (seconds <= 0 || seconds > (options.maxLifetimeSeconds ?? MAX_BINDING_SECONDS)) {
-      throw new SpiffeError(REASON_BINDING_TOO_LONG);
-    }
+    checkLifetime(validFrom, validUntil, options.maxLifetimeSeconds ?? MAX_BINDING_SECONDS);
     if (options.checkWindow !== false) {
       const state = windowState(options.now ?? new Date(), validFrom, validUntil, options.clockSkewSeconds ?? 30);
       if (state === 'expired') throw new SpiffeError(REASON_BINDING_EXPIRED);
       if (state !== 'ok') throw new SpiffeError(REASON_BINDING_NOT_YET_VALID);
     }
-    const accepted = acceptedDomains(options.trustDomains);
-    if (accepted !== null && !accepted.has(parseSpiffeId(spiffeId).trustDomain)) {
-      throw new SpiffeError(REASON_TRUST_DOMAIN);
-    }
+    checkDomain(spiffeId, acceptedDomains(options.trustDomains));
   } catch (error) {
     if (error instanceof SpiffeError) return { valid: false, reason: error.reason, ...shown };
     throw error;
   }
   return { valid: true, ...shown };
+}
+
+function checkLifetime(validFrom: string, validUntil: string, longest: number): void {
+  const seconds = (parseProtocolTime(validUntil).getTime() - parseProtocolTime(validFrom).getTime()) / 1000;
+  if (!(seconds > 0 && seconds <= longest)) throw new SpiffeError(REASON_BINDING_TOO_LONG);
+}
+
+function checkDomain(spiffeId: string, accepted: Set<string> | null): void {
+  if (accepted !== null && !accepted.has(parseSpiffeId(spiffeId).trustDomain)) throw new SpiffeError(REASON_TRUST_DOMAIN);
 }
 
 // ---------------------------------------------------------------------------
@@ -968,7 +971,10 @@ export function verifyBinding(binding: unknown, options: VerifyBindingOptions = 
 export interface SpiffeBindingsOptions {
   /** When given, the only trust domains accepted, for the peer and the bindings. */
   trustDomains?: Iterable<string>;
-  /** `did -> public key`, to check the bindings of agents that are not a did:key with keys of your own choice instead. */
+  /**
+   * `did -> public key`, to check the bindings of agents that are not a did:key with keys of your own choice
+   * instead. While it gives no key, that agent's bindings do not count; it is asked again at the agent's next call.
+   */
   keyResolver?: KeyResolver;
   /** Also accept a binding that comes with the call, verified at that moment. Off by default. */
   acceptPresented?: boolean;
@@ -976,16 +982,23 @@ export interface SpiffeBindingsOptions {
   maxLifetimeSeconds?: number;
 }
 
-/** A binding a guard keeps. One that is not `checked` waits for its agent's key, which the guard has when that agent calls. */
+/**
+ * A binding a guard keeps. One whose signature is not `checked` waits for its agent's key, which the guard has
+ * when that agent calls. `told`: the log has said that it does not count.
+ */
 interface Kept {
   binding: unknown;
   validFrom: string;
   validUntil: string;
   spiffeId: string;
   checked: boolean;
+  told?: boolean;
 }
 
 const MAX_BINDINGS_BYTES = 8 * 1024 * 1024;
+
+/** A DID that can stand in a log line as it is. */
+const SHOWABLE_DID = /^did:[!-~]{1,250}$/;
 
 function readBindings(file: string): string {
   const raw = readRegularFile(file, MAX_BINDINGS_BYTES);
@@ -1095,9 +1108,18 @@ export class SpiffeBindings {
       maxLifetimeSeconds: this.max,
       checkWindow: false,
     });
-    const waits = check.reason === REASON_BINDING_KEY_UNRESOLVED && !this.resolver && !check.did?.startsWith('did:key:');
+    // A did:key holds its key. Any other key may be found later: a lookup that
+    // fails now is made again when the agent calls.
+    const waits =
+      check.reason === REASON_BINDING_KEY_UNRESOLVED &&
+      (this.resolver !== undefined || !check.did?.startsWith('did:key:'));
     if (!check.valid && !waits) throw new SpiffeError(check.reason ?? REASON_BINDING_MALFORMED);
     const { validFrom, validUntil } = binding as { validFrom: string; validUntil: string };
+    if (waits) {
+      // What takes no key is checked now.
+      checkLifetime(validFrom, validUntil, this.max);
+      checkDomain(check.spiffeId as string, this.trust);
+    }
     const list = kept.get(check.did as string) ?? [];
     list.push({ binding, validFrom, validUntil, spiffeId: check.spiffeId as string, checked: check.valid });
     kept.set(check.did as string, list);
@@ -1114,18 +1136,35 @@ export class SpiffeBindings {
       } catch (error) {
         if (!(error instanceof SpiffeError)) throw error;
         const issuer = (binding as Obj | null)?.issuer;
-        const by = typeof issuer === 'string' && /^did:[!-~]{1,250}$/.test(issuer) ? `, by ${issuer}` : '';
+        const by = typeof issuer === 'string' && SHOWABLE_DID.test(issuer) ? `, by ${issuer}` : '';
         wrong.push(new SpiffeError(error.reason, `number ${i + 1} in ${this.file}${by}`));
       }
     });
     return { held, wrong };
   }
 
-  /** Whether `kept` is signed by its agent, whose call was checked with `key`. */
-  private signed(kept: Kept, key: crypto.KeyObject | undefined): boolean {
-    if (kept.checked || !key) return kept.checked;
-    const options = { publicKey: key, trustDomains: this.trust ?? undefined, maxLifetimeSeconds: this.max, checkWindow: false };
-    return verifyBinding(kept.binding, options).valid;
+  /** Whether `kept` is signed by `did`, whose call was checked with `key`. The log says once when it is not. */
+  private signed(kept: Kept, did: string, key: crypto.KeyObject | undefined): boolean {
+    if (kept.checked) return true;
+    const check = verifyBinding(kept.binding, {
+      publicKey: key,
+      keyResolver: this.resolver,
+      trustDomains: this.trust ?? undefined,
+      maxLifetimeSeconds: this.max,
+      checkWindow: false,
+    });
+    if (check.valid) {
+      // The agent's own key may change from call to call; the answer of your
+      // keyResolver is kept, as it is for a binding read with it.
+      kept.checked = this.resolver !== undefined;
+    } else if (!kept.told) {
+      kept.told = true;
+      const by = SHOWABLE_DID.test(did) ? `, by ${did}` : '';
+      const next = check.reason === REASON_BINDING_SIGNATURE ? '. If the agent has a new key, run vouch bind again' : '';
+      // eslint-disable-next-line no-console
+      console.error(`Vouch Protocol: a SPIFFE binding does not count: ${check.reason} (${kept.spiffeId}${by})${next}`);
+    }
+    return check.valid;
   }
 
   /** What is kept for `did` now. While the file cannot be used, nothing in it counts, and the log says why once. */
@@ -1162,9 +1201,10 @@ export class SpiffeBindings {
 
   /**
    * `undefined` when `peerSpiffeId` is bound to `did`, else the fixed detail
-   * of the refusal. `postQuantum`: the issuer's credentials must carry a
-   * post-quantum proof; a binding carries the Ed25519 proof alone, so then
-   * only a binding configured here counts. `issuerKey`: the key `did`'s call
+   * of the refusal. `postQuantum`: the issuer signs with a post-quantum key
+   * too (its call carried such a proof, that key is pinned, or the policy
+   * requires one); a binding carries the Ed25519 proof alone, so then only a
+   * binding configured here counts. `issuerKey`: the key `did`'s call
    * was checked with (a Multikey); the binding of an agent that is not a
    * did:key must be signed with it.
    */
@@ -1185,7 +1225,7 @@ export class SpiffeBindings {
     const key = this.resolver ? undefined : keyOf(options.issuerKey);
     const kept = this.kept(did);
     const bound = kept
-      .filter((k) => windowState(moment, k.validFrom, k.validUntil, this.skew) === 'ok' && this.signed(k, key))
+      .filter((k) => windowState(moment, k.validFrom, k.validUntil, this.skew) === 'ok' && this.signed(k, did, key))
       .map((k) => k.spiffeId);
     let stale = kept.length > 0 && bound.length === 0;
     const presented = options.presented;

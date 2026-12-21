@@ -750,14 +750,17 @@ class Guard:
             if problem3 is not None:
                 return _deny(problem3[0], passport=passport, issuer=printable, note=problem3[1])
         if self._spiffe is not None:
+            from vouch.crypto.data_integrity_hybrid import CRYPTOSUITE_EDDSA, proof_suites
+
             # The caller's mTLS workload must be the one the verified issuer
             # bound itself to (vouch.identity.spiffe).
             pinned = p.trust.keys.get(passport.iss)
-            # Any required suite other than Ed25519 is a post-quantum one, so
-            # an Ed25519-only binding is refused then too.
+            # Any suite other than Ed25519, required here or on the call, is a
+            # post-quantum one: an Ed25519-only binding is refused then too.
+            suites = [*p.credential.require_suites, *proof_suites(credential)]
             post_quantum = bool(
                 p.credential.require_post_quantum
-                or any(suite != "eddsa-jcs-2022" for suite in p.credential.require_suites)
+                or any(suite != CRYPTOSUITE_EDDSA for suite in suites)
                 or (pinned is not None and (pinned.mldsa44 or pinned.slhdsa128))
             )
             problem4 = self._spiffe.refusal(

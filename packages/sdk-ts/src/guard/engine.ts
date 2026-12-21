@@ -28,6 +28,7 @@
 import { createHash } from 'node:crypto';
 
 import { core, coreJson, coreMessage, ruleCall } from '../core';
+import { proofSuites } from '../data-integrity-hybrid';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
 import { rawEd25519 } from '../intent-freshness';
 import { canonicalizeToString } from '../jcs';
@@ -671,11 +672,12 @@ export class Guard {
     // bound itself to.
     if (this.options.spiffe) {
       const pinnedKeys = p.trust.keys.get(passport.issuer as string);
-      // Any required suite other than Ed25519 is a post-quantum one, so an
-      // Ed25519-only binding is refused then too.
+      // Any suite other than Ed25519, required here or on the call, is a
+      // post-quantum one: an Ed25519-only binding is refused then too.
+      const suites = [...p.credential.requireSuites, ...proofSuites(credential)];
       const postQuantum = Boolean(
         p.credential.requirePostQuantum ||
-          p.credential.requireSuites.some((suite) => suite !== 'eddsa-jcs-2022') ||
+          suites.some((suite) => suite !== 'eddsa-jcs-2022') ||
           pinnedKeys?.mldsa44 ||
           pinnedKeys?.slhdsa128,
       );

@@ -47,7 +47,6 @@ from typing import (
     Dict,
     Iterable,
     List,
-    NamedTuple,
     Optional,
     Sequence,
     Set,
@@ -168,7 +167,8 @@ def parse_spiffe_id(value: Any) -> SpiffeId:
     Raises:
       SpiffeError: ``spiffe_id_malformed``.
     """
-    if not isinstance(value, str) or len(value.encode("utf-8")) > _MAX_ID_BYTES:
+    # What is not ASCII is refused below, so characters are bytes here.
+    if not isinstance(value, str) or len(value) > _MAX_ID_BYTES:
         raise SpiffeError(REASON_SPIFFE_ID_MALFORMED)
     prefix = "spiffe://"
     if not value.startswith(prefix):
@@ -1043,8 +1043,9 @@ def issue_binding(
     """Sign a binding between the signer's DID and a SPIFFE ID.
 
     Args:
-      signer: the agent's :class:`vouch.Signer` (it must hold its Ed25519
-        key, or sign through a backend).
+      signer: the agent, as a :class:`vouch.Signer` or a
+        :class:`vouch.Agent` (it must hold its Ed25519 key, or sign through a
+        backend).
       svid: the workload's checked SVID (:func:`fetch_svid`,
         :func:`x509_svid_facts`, :func:`jwt_svid_facts`), or a SPIFFE ID
         string when the caller has checked it some other way.
@@ -1077,6 +1078,7 @@ def issue_binding(
         spiffe_id = _workload_id(svid.spiffe_id)
     else:
         spiffe_id = _workload_id(svid)
+    signer = getattr(signer, "signer", signer)
     did = signer.get_did() if hasattr(signer, "get_did") else signer.did
     issued = moment.replace(microsecond=0)
     credential: Dict[str, Any] = {
@@ -1239,11 +1241,7 @@ def verify_binding(
             ok = False
         if not ok:
             raise SpiffeError(REASON_BINDING_SIGNATURE)
-        lifetime = timefmt.parse_protocol_time(valid_until) - timefmt.parse_protocol_time(
-            valid_from
-        )
-        if lifetime.total_seconds() <= 0 or lifetime.total_seconds() > max_lifetime_seconds:
-            raise SpiffeError(REASON_BINDING_TOO_LONG)
+        _check_lifetime(valid_from, valid_until, max_lifetime_seconds)
         if check_window:
             state = timefmt.window_state(
                 timefmt.resolve_now(now), valid_from, valid_until, clock_skew_seconds
@@ -1252,12 +1250,21 @@ def verify_binding(
                 raise SpiffeError(REASON_BINDING_EXPIRED)
             if state != "ok":
                 raise SpiffeError(REASON_BINDING_NOT_YET_VALID)
-        accepted = _accepted(trust_domains)
-        if accepted is not None and parse_spiffe_id(spiffe_id).trust_domain not in accepted:
-            raise SpiffeError(REASON_TRUST_DOMAIN)
+        _check_domain(spiffe_id, _accepted(trust_domains))
     except SpiffeError as exc:
         return BindingCheck(False, exc.reason, did, spiffe_id, valid_until)
     return BindingCheck(True, None, shown.did, shown.spiffe_id, shown.valid_until)
+
+
+def _check_lifetime(valid_from: str, valid_until: str, longest: int) -> None:
+    lifetime = timefmt.parse_protocol_time(valid_until) - timefmt.parse_protocol_time(valid_from)
+    if not 0 < lifetime.total_seconds() <= longest:
+        raise SpiffeError(REASON_BINDING_TOO_LONG)
+
+
+def _check_domain(spiffe_id: str, accepted: Optional[frozenset]) -> None:
+    if accepted is not None and parse_spiffe_id(spiffe_id).trust_domain not in accepted:
+        raise SpiffeError(REASON_TRUST_DOMAIN)
 
 
 # ---------------------------------------------------------------------------
@@ -1268,15 +1275,18 @@ def verify_binding(
 _MAX_BINDINGS_BYTES = 8 * 1024 * 1024
 
 
-class _Held(NamedTuple):
-    """A binding a guard keeps. One that is not ``checked`` waits for its
-    agent's key, which the guard has when that agent calls."""
+@dataclass
+class _Held:
+    """A binding a guard keeps. One whose signature is not ``checked`` waits
+    for its agent's key, which the guard has when that agent calls. ``told``:
+    the log has said that it does not count."""
 
     binding: Dict[str, Any]
     valid_from: str
     valid_until: str
     spiffe_id: str
     checked: bool
+    told: bool = False
 
 
 _Kept = Dict[str, List[_Held]]
@@ -1319,11 +1329,14 @@ class SpiffeBindings:
         that is taken out stops at once. Each binding is verified when it is
         read or added (its signature and shape then, its window at every
         check). For an agent that is not a did:key the signature is checked
-        when it calls, with the key its call was checked with.
+        when it calls, with the key its call was checked with; the log says so
+        once when that one does not verify.
       trust_domains: when given, the only trust domains accepted, for the
         peer and for the bindings.
       key_resolver: ``did -> public key``, to check the bindings of agents
-        that are not a did:key with keys of your own choice instead.
+        that are not a did:key with keys of your own choice instead. While it
+        gives no key, that agent's bindings do not count; it is asked again at
+        the agent's next call.
       accept_presented: also accept a binding that arrives with the call
         (``Call.spiffe_binding``), verified at that moment. Off by default:
         the server's own list is the safer source.
@@ -1389,14 +1402,18 @@ class SpiffeBindings:
             max_lifetime_seconds=self._max,
             check_window=False,
         )
-        waits = (
-            check.reason == REASON_BINDING_KEY_UNRESOLVED
-            and self._resolver is None
-            and not str(check.did).startswith("did:key:")
+        # A did:key holds its key. Any other key may be found later: a lookup
+        # that fails now is made again when the agent calls.
+        waits = check.reason == REASON_BINDING_KEY_UNRESOLVED and (
+            self._resolver is not None or not str(check.did).startswith("did:key:")
         )
         if not check.valid and not waits:
             raise SpiffeError(check.reason or REASON_BINDING_MALFORMED)
         assert check.did is not None and check.spiffe_id is not None
+        if waits:
+            # What takes no key is checked now.
+            _check_lifetime(binding["validFrom"], binding["validUntil"], self._max)
+            _check_domain(check.spiffe_id, self._trust)
         kept.setdefault(check.did, []).append(
             _Held(
                 binding, binding["validFrom"], binding["validUntil"], check.spiffe_id, check.valid
@@ -1449,6 +1466,38 @@ class SpiffeBindings:
     def _kept(self, did: str) -> List[_Held]:
         return self._by_did.get(did, []) + self._in_the_file().get(did, [])
 
+    def _signed(self, held: _Held, did: str, key: Any) -> bool:
+        """Whether ``held`` is signed by ``did``, whose call was checked with
+        ``key``. The log says once when it is not."""
+        if held.checked:
+            return True
+        check = verify_binding(
+            held.binding,
+            public_key=key,
+            key_resolver=self._resolver,
+            trust_domains=self._trust,
+            max_lifetime_seconds=self._max,
+            check_window=False,
+        )
+        if check.valid:
+            # The agent's own key may change from call to call; the answer of
+            # your key_resolver is kept, as it is for a binding read with it.
+            held.checked = self._resolver is not None
+        elif not held.told:
+            from vouch.verifier import showable_did
+
+            held.told = True
+            logger.warning(
+                "Vouch Protocol: a SPIFFE binding does not count: %s (%s%s)%s",
+                check.reason,
+                held.spiffe_id,
+                f", by {did}" if showable_did(did) else "",
+                ". If the agent has a new key, run vouch bind again"
+                if check.reason == REASON_BINDING_SIGNATURE
+                else "",
+            )
+        return check.valid
+
     def spiffe_ids(self, did: str) -> List[str]:
         """The SPIFFE IDs kept for ``did`` (valid now or not)."""
         return [held.spiffe_id for held in self._kept(did)]
@@ -1469,10 +1518,11 @@ class SpiffeBindings:
         ``issuer_key``: the key ``did``'s call was checked with. The binding of
         an agent that is not a did:key must be signed with it.
 
-        ``post_quantum``: the issuer's credentials must carry a post-quantum
-        proof (its post-quantum key is pinned, or the policy requires one). A
-        binding carries the Ed25519 proof alone, so for such an issuer only a
-        binding configured here counts; one that came with the call does not."""
+        ``post_quantum``: the issuer signs with a post-quantum key too (its
+        call carried such a proof, that key is pinned, or the policy requires
+        one). A binding carries the Ed25519 proof alone, so for such an issuer
+        only a binding configured here counts; one that came with the call
+        does not."""
         if not peer_spiffe_id:
             return DETAIL_NO_PEER
         try:
@@ -1484,24 +1534,12 @@ class SpiffeBindings:
         moment = timefmt.resolve_now(now)
         key = issuer_key if self._resolver is None else None
 
-        def signed(held: _Held) -> bool:
-            return held.checked or (
-                key is not None
-                and verify_binding(
-                    held.binding,
-                    public_key=key,
-                    trust_domains=self._trust,
-                    max_lifetime_seconds=self._max,
-                    check_window=False,
-                ).valid
-            )
-
         kept = self._kept(did)
         bound: List[str] = [
             held.spiffe_id
             for held in kept
             if timefmt.window_state(moment, held.valid_from, held.valid_until, self._skew) == "ok"
-            and signed(held)
+            and self._signed(held, did, key)
         ]
         stale = bool(kept) and not bound
         if presented is not None and self._accept_presented and not post_quantum:

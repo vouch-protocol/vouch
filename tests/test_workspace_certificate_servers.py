@@ -610,6 +610,74 @@ def test_a_name_that_would_not_count_is_an_error(site):
         guard_server(twice, hostname="other.example.org")
 
 
+def test_a_policys_names_that_come_too_late_are_said_in_the_log(site, caplog):
+    from vouch.policy import resolve_policy
+
+    policy = resolve_policy({**site.policy, "network": {"allowedHosts": [HOST]}})
+    late = SdkFastMCP("files")
+    late.streamable_http_app()
+    before = late.settings.transport_security
+    guard_server(late, guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)))
+    assert late.settings.transport_security is before
+    assert "allowedHosts comes too late" in caplog.text
+
+
+def test_a_policys_names_join_the_servers_own_setting(site):
+    """The two ways to make a guarded server agree."""
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    from vouch.policy import resolve_policy
+
+    policy = resolve_policy({**site.policy, "network": {"allowedHosts": [HOST]}})
+
+    def made(security):
+        guard = Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings))
+        yield FastMCP("files", guard=guard, transport_security=security)
+        server = SdkFastMCP("files", transport_security=security)
+        yield guard_server(server, guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)))
+
+    mine = TransportSecuritySettings(allowed_hosts=["mine.example"], allowed_origins=["https://a"])
+    for server in made(mine):
+        settings = server.settings.transport_security
+        assert {"mine.example", HOST} <= set(settings.allowed_hosts)
+        assert "https://a" in settings.allowed_origins
+        assert settings.enable_dns_rebinding_protection is True
+    # An owner that turned the check off keeps it off.
+    off = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    for server in made(off):
+        assert server.settings.transport_security == off
+
+
+def test_the_low_level_server_says_that_its_names_do_not_count(site, caplog):
+    from mcp.server.lowlevel import Server
+
+    from vouch.policy import resolve_policy
+
+    policy = resolve_policy({**site.policy, "network": {"allowedHosts": [HOST]}})
+    guard_server(Server("files"), guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)))
+    assert "allowedHosts does not reach this kind of server" in caplog.text
+
+
+def test_the_same_hostname_twice_is_no_error(site):
+    server = FastMCP("files", guard=site.guard(), hostname=HOST)
+    assert guard_server(server, hostname=HOST) is server
+    with pytest.raises(ValueError, match="guarded already"):
+        guard_server(server, hostname="other.example.org")
+
+
+def test_an_sdk_whose_server_takes_no_names(site, monkeypatch, caplog):
+    """mcp 2.x takes them where its web app is made."""
+    from vouch.guard import mcp as guarded
+    from vouch.policy import resolve_policy
+
+    monkeypatch.setattr(guarded, "_takes_names", lambda: False)
+    with pytest.raises(ValueError, match="where you make its web app"):
+        FastMCP("files", guard=site.guard(), hostname=HOST)
+    policy = resolve_policy({**site.policy, "network": {"allowedHosts": [HOST]}})
+    FastMCP("files", guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)))
+    assert "allowedHosts does not reach this kind of server" in caplog.text
+
+
 def test_hostname_takes_a_name(site):
     for bad in ("", f"https://{HOST}", f"{HOST}/mcp", "two names", "*.example.org", "*"):
         with pytest.raises(ValueError, match="hostname="):

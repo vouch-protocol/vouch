@@ -3621,16 +3621,16 @@ After the credential checks out, the guard looks for a valid binding, signed by 
 | \`the mTLS peer SPIFFE ID is malformed\` | the peer's ID is not a valid workload SPIFFE ID |
 | \`the mTLS peer trust domain is not accepted\` | the peer is outside the trust domains you listed |
 | \`no SPIFFE binding for this issuer\` | no binding names this agent |
-| \`the SPIFFE binding did not verify\` | this agent's bindings have expired, or a presented one is forged |
+| \`the SPIFFE binding did not verify\` | this agent's bindings have expired or are not signed with its key, or a presented one is forged |
 | \`the mTLS peer SPIFFE ID does not match the binding\` | the agent is bound, but to another workload |
 
 Things to know:
 
 - The option is off unless you give it.
 - A refused call doesn't use the credential up.
-- \`SpiffeBindings\` checks every binding when you load it, and refuses a forged one straight away.
+- \`SpiffeBindings\` checks every binding when you load it, and doesn't start with a forged one. For an agent at a domain (a did:web), the signature is checked when that agent calls, and a forged one is refused then. The log names it.
 - To let callers send their binding with the call, set \`accept_presented=True\` and pass \`Call(spiffe_binding=...)\`. Each binding sent this way is fully checked on that call.
-- A binding carries only the Ed25519 proof. So for an issuer whose post-quantum key is pinned, or under \`requirePostQuantum\`, only a binding you loaded counts.
+- A binding carries only the Ed25519 proof. For an agent that signs with a post-quantum key too (its call carried that proof, you pinned that key, or the policy sets \`requirePostQuantum\`), only a binding you loaded counts.
 
 TLS still does its job: it checks the peer's certificate against the SPIFFE trust bundle. The bridge reads the SPIFFE ID from that certificate and adds the agent check on top.
 

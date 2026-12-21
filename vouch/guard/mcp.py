@@ -380,6 +380,20 @@ def _answers_to(names: Sequence[str], had: Any = None) -> Any:
     )
 
 
+def _names_do_not_count(hostname: Optional[str], why: str) -> None:
+    """An error for a ``hostname=`` that would not count, and a line in the
+    log for the names of a policy."""
+    if hostname is not None:
+        raise ValueError(f"hostname= {why}")
+    logger.warning("Vouch Protocol: the policy's network.allowedHosts %s", why)
+
+
+_NAMED_ELSEWHERE = (
+    "does not reach this kind of server. Give the names where you make its web app "
+    "(transport_security=)"
+)
+
+
 def _name_server(server: Any, hostname: Optional[str], names: Sequence[str]) -> None:
     """Have a server that is already built answer to ``hostname``, or to the
     names its policy lists.
@@ -387,30 +401,30 @@ def _name_server(server: Any, hostname: Optional[str], names: Sequence[str]) -> 
     Raises:
       ValueError: ``hostname`` would not count.
     """
+    if hostname is None and not names:
+        return
     settings = getattr(server, "settings", None)
     if not hasattr(settings, "transport_security"):
-        if hostname is not None:
-            raise ValueError(
-                "hostname= has no meaning here: this kind of server gets its names where you make "
-                "its web app (transport_security=). FastMCP takes hostname= itself"
-            )
-        if names:
-            logger.warning(
-                "Vouch Protocol: the policy's network.allowedHosts does not reach this kind of "
-                "server. Give the names where you make its web app (transport_security=)"
-            )
-        return
-    if hostname is not None and getattr(server, "_session_manager", None) is not None:
-        raise ValueError(
-            "hostname= comes too late: the server's web app is made already. Call guard_server() "
-            "before streamable_http_app()"
+        return _names_do_not_count(hostname, _NAMED_ELSEWHERE)
+    if getattr(server, "_session_manager", None) is not None:
+        return _names_do_not_count(
+            hostname,
+            "comes too late: the server's web app is made already. Call guard_server() before "
+            "streamable_http_app()",
         )
     had = settings.transport_security
-    if hostname is None and (
-        not names or not getattr(had, "enable_dns_rebinding_protection", True)
-    ):
-        return
-    settings.transport_security = _answers_to([hostname] if hostname is not None else names, had)
+    if hostname is not None or getattr(had, "enable_dns_rebinding_protection", True):
+        names = [hostname] if hostname is not None else names
+        settings.transport_security = _answers_to(names, had)
+
+
+def _takes_names() -> bool:
+    """Whether the SDK's server takes the names it answers to when it is built
+    (mcp 1.x does)."""
+    parameters = inspect.signature(_BaseServer.__init__).parameters
+    return "transport_security" in parameters or any(
+        p.kind is p.VAR_KEYWORD for p in parameters.values()
+    )
 
 
 class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
@@ -457,11 +471,15 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         if hostname is not None and named is not None:
             raise ValueError("pass hostname= or transport_security=, not both")
         names = [hostname] if hostname is not None else built.policy.network.allowed_hosts
-        allowed = _answers_to(names) if named is None and names else None
-        if allowed is not None:
-            kwargs["transport_security"] = allowed
+        if names and getattr(named, "enable_dns_rebinding_protection", True):
+            allowed = _answers_to(names, named)
+            if allowed is not None and not _takes_names():
+                _names_do_not_count(hostname, _NAMED_ELSEWHERE)
+            elif allowed is not None:
+                kwargs["transport_security"] = allowed
         super().__init__(*args, **kwargs)
         self._vouch_guard = built
+        self._vouch_settings = {"hostname": hostname}
         self._vouch_peer = check_peer_reader(self._vouch_guard, peer_certificate)
         # What this server gave the SDK to run, by identity.
         self._vouch_made: "weakref.WeakSet[Any]" = weakref.WeakSet()
@@ -1432,6 +1450,8 @@ def guard_server(
     ``peer_certificate`` is what it is on :class:`FastMCP`: it reads each
     caller's workspace from its client certificate, for a guard built with
     ``spiffe=``. ``hostname`` is the name callers reach the server by, as there.
+    Guard the server before you make its web app (``streamable_http_app()``,
+    ``sse_app()``): a web app keeps the names it was made with.
 
     Any other object with a ``call_tool`` method is guarded through that
     method, which only protects it when every call goes through it.

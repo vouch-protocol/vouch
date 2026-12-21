@@ -731,6 +731,91 @@ func TestAnAgentAtADomainIsBoundWithItsOwnKey(t *testing.T) {
 	}
 }
 
+// While an agent's key cannot be looked up its bindings wait: what takes no key
+// is checked first, the lookup is made again, and the log says it once.
+func TestAWaitingBinding(t *testing.T) {
+	const did = "did:web:agent.example"
+	own, thief := newAgent(t), newAgent(t)
+	own.did, own.vm, thief.did, thief.vm = did, did+"#key-1", did, did+"#key-1"
+	live := time.Now()
+	binding, forged := own.bind(t, peer, live), thief.bind(t, otherPeer, live)
+	long := own.bind(t, peer, live)
+	long["validUntil"] = "2099-01-01T00:00:00Z"
+	for want, bad := range map[string]map[string]any{
+		spiffe.ReasonBindingTooLong: long,
+		spiffe.ReasonTrustDomain:    own.bind(t, "spiffe://example.com/billing", live),
+	} {
+		o := spiffe.BindingsOptions{TrustDomains: []string{"example.org"}}
+		if _, err := spiffe.NewBindings([]map[string]any{bad}, o); reason(err) != want {
+			t.Errorf("want %s, got %v", want, err)
+		}
+	}
+	var said bytes.Buffer
+	log.SetOutput(&said)
+	defer log.SetOutput(os.Stderr)
+	want := func(what string, b *spiffe.Bindings, id string, key any, detail string) {
+		t.Helper()
+		public, _ := key.(ed25519.PublicKey)
+		if got := b.Refusal(did, id, nil, public, live); got != detail {
+			t.Fatalf("%s: got %q, want %q", what, got, detail)
+		}
+	}
+	down, asked := true, 0
+	resolver := func(string) (ed25519.PublicKey, error) {
+		asked++
+		if down {
+			return nil, errors.New("timeout")
+		}
+		return own.key.Public().(ed25519.PublicKey), nil
+	}
+	file := filepath.Join(t.TempDir(), "bindings.json")
+	raw, _ := json.Marshal([]any{binding})
+	if err := os.WriteFile(file, []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held, err := spiffe.LoadBindings(file, spiffe.BindingsOptions{KeyResolver: resolver})
+	if err = errors.Join(err, os.WriteFile(file, raw, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		want("while it is down", held, peer, nil, spiffe.DetailBindingInvalid)
+	}
+	if n := strings.Count(said.String(), spiffe.ReasonBindingKey); n != 1 {
+		t.Fatalf("said %d times: %s", n, said.String())
+	}
+	down = false
+	want("up again", held, peer, nil, "")
+	before := asked
+	want("its answer is kept", held, peer, nil, "")
+	if asked != before {
+		t.Fatal("it was asked again")
+	}
+	// The resolver is asked in place of the key the call was checked with.
+	theirs, err := spiffe.NewBindings([]map[string]any{thief.bind(t, peer, live)}, spiffe.BindingsOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want("the call's key", theirs, peer, thief.key.Public(), "")
+	theirs, err = spiffe.NewBindings(nil, spiffe.BindingsOptions{KeyResolver: resolver})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = theirs.Add(thief.bind(t, peer, live)); err == nil {
+		t.Fatal("a binding signed with another key than the resolver's was taken")
+	}
+	said.Reset()
+	waits, err := spiffe.NewBindings([]map[string]any{forged}, spiffe.BindingsOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		want("forged", waits, otherPeer, own.key.Public(), spiffe.DetailBindingInvalid)
+	}
+	if n := strings.Count(said.String(), "vouch bind again"); n != 1 || !strings.Contains(said.String(), otherPeer+", by "+did) {
+		t.Fatalf("said %d times: %s", n, said.String())
+	}
+}
+
 func TestAGuardThatChecksNoWorkspaceRefusesACallThatNamesOne(t *testing.T) {
 	a := newAgent(t)
 	unchecked := guardFor(t, a.did)

@@ -63,6 +63,8 @@ def sign_agent_card(
         # The whole card, as signed: any later change to it breaks the binding.
         "cardDigest": card_digest(card),
     }
+    # An Agent signs with the signer it holds.
+    signer = getattr(signer, "signer", signer)
     issue = signer.sign_hybrid if hybrid else signer.sign
     credential = issue(
         intent=intent,

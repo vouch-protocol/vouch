@@ -575,7 +575,8 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		// credentials must carry a post-quantum proof (pinned post-quantum
 		// key, requirePostQuantum, or a required suite other than
 		// eddsa-jcs-2022), only a configured binding counts, never one that
-		// came with the call.
+		// came with the call. (A call with a post-quantum proof whose key is
+		// not pinned did not verify above.)
 		presented := call.SpiffeBinding
 		if p.postQuantumRequired(passport.Issuer) {
 			presented = nil

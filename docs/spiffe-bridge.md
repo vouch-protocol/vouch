@@ -50,7 +50,7 @@ Anyone with the agent's public key can verify it. It holds no secret and no SVID
 
 The binding lasts one day by default and at most 30 days. That is on purpose. SVIDs rotate every hour or so, but the workload they name stays the same, so the binding names the workload and lives longer than any one SVID.
 
-When your code signs a binding from an SVID, the SDK checks that SVID first. An expired SVID, one that is not valid yet, one the trust bundle did not sign, or one from the wrong trust domain is refused. `vouch bind` checks the dates and the name in the certificate you give it, and it also takes the name alone (`vouch bind spiffe://example.org/alice`), for when the certificate is not at hand.
+When your code signs a binding from an SVID, the SDK checks that SVID first. An expired one, or one that is not valid yet, is refused. An SVID that comes from the Workload API (`fetch_svid`), or one you give together with its trust bundle (`bundle=`), must also be signed by that bundle and belong to its trust domain. `vouch bind` checks the dates and the name in the certificate you give it, and it also takes the name alone (`vouch bind spiffe://example.org/alice`), for when the certificate is not at hand. A binding made with a wrong name opens nothing: the call still has to come from that workspace, and the server checks the caller's certificate against its own trust bundle.
 
 A binding says where an agent runs. It opens nothing by itself. A call still has to be signed by that agent, and it still has to come from that workspace over mutual TLS. So no binding lets one agent in as another.
 
@@ -70,7 +70,7 @@ After the credential verifies, the guard does one more check. It looks for a val
 | `the mTLS peer SPIFFE ID is malformed` | the peer's ID is not a valid workload SPIFFE ID |
 | `the mTLS peer trust domain is not accepted` | the peer is outside the trust domains you listed |
 | `no SPIFFE binding for this issuer` | no binding names this agent |
-| `the SPIFFE binding did not verify` | this agent's bindings have expired, or a presented one is forged |
+| `the SPIFFE binding did not verify` | this agent's bindings have expired or are not signed with its key, or a presented one is forged |
 | `the mTLS peer SPIFFE ID does not match the binding` | the agent is bound, but to another workload |
 
 The option is off unless you turn it on, and the verification rules do not change. A server that reads the workspace and has a guard without this option would check nothing, so an adapter given a certificate reader refuses to build with such a guard, and the guard refuses a call that names a workspace with `this server does not check which workspace a call comes from`. A refused call does not use the credential up.
@@ -105,11 +105,11 @@ peer = spiffe.peer_spiffe_id(ssl_socket.getpeercert(binary_form=True))
 decision = guard.check(credential, Call("read", resource, peer_spiffe_id=peer))
 ```
 
-`SpiffeBindings` takes the bindings, or the file they are in: `SpiffeBindings("bindings.json")`, which is read again at every call. It verifies every binding when it loads it, and refuses to start with a forged one. When a forged one is added while the server runs, only that one is left out, and the log names it. Each binding's window is checked again on every call.
+`SpiffeBindings` takes the bindings, or the file they are in: `SpiffeBindings("bindings.json")`, which is read again at every call. It checks every binding when it loads it, and refuses to start with a forged one. When a forged one is added while the server runs, only that one is left out, and the log names it. Each binding's window is checked again on every call.
 
-An agent at a domain (a did:web) works the same way. Its binding is checked when it calls, with the key its call was checked with. When the agent gets a new key, run `vouch bind` again.
+An agent at a domain (a did:web) keeps its key at that domain, so the signature on its binding is checked when the agent calls, with the key its call was checked with. A forged one is refused then, and the log names it once. The rest (how long it lasts, and its trust domain) is checked at the start. When the agent gets a new key, run `vouch bind` again.
 
-By default the guard uses only the bindings you loaded. If you want callers to send their binding with the call, set `accept_presented=True` and pass `Call(spiffe_binding=...)`. Each presented binding is then fully verified on that call. A binding carries the Ed25519 proof alone, so for an issuer whose post-quantum key is pinned, or under `requirePostQuantum`, only a binding you loaded counts.
+By default the guard uses only the bindings you loaded. If you want callers to send their binding with the call, set `accept_presented=True` and pass `Call(spiffe_binding=...)`. Each presented binding is then fully verified on that call. A binding carries the Ed25519 proof alone. So for an agent that signs with a post-quantum key too (its call carried that proof, you pinned that key, or the policy sets `requirePostQuantum`), only a binding you loaded counts.
 
 ## Using it in Go
 

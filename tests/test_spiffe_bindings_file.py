@@ -101,6 +101,7 @@ class _Site:
     document, which may change."""
 
     did = "did:web:agent.example"
+    post_quantum = False
 
     def __init__(self, folder):
         self.path = folder / "bindings.json"
@@ -115,13 +116,23 @@ class _Site:
 
     def document(self, did):
         assert did == self.did
-        method = {
-            "id": f"{did}#key-1",
-            "type": "Multikey",
-            "controller": did,
-            "publicKeyMultibase": self.signer.get_public_key_multikey(),
+        keys = [self.signer.get_public_key_multikey()]
+        if self.post_quantum:
+            keys.append(self.signer.public_key_mldsa44_multikey())
+        methods = [
+            {
+                "id": f"{did}#key-{number}",
+                "type": "Multikey",
+                "controller": did,
+                "publicKeyMultibase": key,
+            }
+            for number, key in enumerate(keys, 1)
+        ]
+        return {
+            "id": did,
+            "verificationMethod": methods,
+            "assertionMethod": [method["id"] for method in methods],
         }
-        return {"id": did, "verificationMethod": [method], "assertionMethod": [method["id"]]}
 
     def guard(self, **options):
         from vouch.policy import resolve_policy
@@ -137,7 +148,8 @@ class _Site:
         return Guard(resolve_policy(policy), spiffe=bindings, did_fetch=self.document)
 
     def call(self, guard, peer="spiffe://example.org/billing", **more):
-        signed = self.signer.sign({"action": "read", "target": "files", "resource": "reports/q3"})
+        sign = self.signer.sign_hybrid if self.post_quantum else self.signer.sign
+        signed = sign({"action": "read", "target": "files", "resource": "reports/q3"})
         return guard.check(signed, Call("read", "reports/q3", peer_spiffe_id=peer, **more))
 
 
@@ -179,6 +191,153 @@ def test_an_agent_at_a_domain_can_send_its_binding_with_the_call(tmp_path):
     for signer, allowed in ((site.signer, True), (thief.signer, False)):
         binding = spiffe.issue_binding(signer, "spiffe://example.org/billing")
         assert site.call(guard, spiffe_binding=binding).allowed is allowed
+
+
+def test_a_binding_sent_by_an_agent_that_signs_post_quantum_does_not_count(tmp_path):
+    """The binding carries the Ed25519 proof alone. Nothing is pinned here and
+    the policy asks for nothing: the key is in the agent's DID document."""
+    site = _Site(tmp_path)
+    site.post_quantum = True
+    binding = spiffe.issue_binding(site.signer, "spiffe://example.org/billing")
+    site.path.write_text("[]")
+    guard = site.guard(accept_presented=True)
+    sent = site.call(guard, spiffe_binding=binding)
+    assert (sent.allowed, sent.detail) == (False, spiffe.DETAIL_BINDING_INVALID)
+    # One the server's owner put there does.
+    site.path.write_text(json.dumps([binding]))
+    assert site.call(guard).allowed
+
+
+def _said(caplog, words):
+    return [r.getMessage() for r in caplog.records if words in r.getMessage()]
+
+
+def test_a_key_that_could_not_be_looked_up_is_asked_for_again(tmp_path, caplog):
+    site = _Site(tmp_path)
+    binding = spiffe.issue_binding(site.signer, "spiffe://example.org/billing")
+    asked, down = [], [True]
+
+    def look_up(did):
+        asked.append(did)
+        if down[0]:
+            raise TimeoutError
+        return site.signer.get_public_key_multikey()
+
+    billing = (site.did, "spiffe://example.org/billing")
+    site.path.write_text("[]")
+    held = spiffe.SpiffeBindings(site.path, key_resolver=look_up)
+    site.path.write_text(json.dumps([binding]))
+    for _ in range(3):
+        assert held.refusal(*billing) == spiffe.DETAIL_BINDING_INVALID
+    assert len(_said(caplog, "does not count: binding_key_unresolved")) == 1
+    down[0] = False
+    assert held.refusal(*billing) is None
+    # What it answered is kept.
+    before = len(asked)
+    down[0] = True
+    assert held.refusal(*billing) is None and len(asked) == before
+    # The same when it is down as the server starts, and for a did:key.
+    held = spiffe.SpiffeBindings(site.path, key_resolver=look_up)
+    assert held.refusal(*billing) == spiffe.DETAIL_BINDING_INVALID
+    down[0] = False
+    assert held.refusal(*billing) is None
+
+
+def test_your_own_key_resolver_decides_whose_binding_counts(tmp_path):
+    """It is asked in place of the key the call was checked with."""
+    site, thief = _Site(tmp_path), _Site(tmp_path)
+    own = spiffe.issue_binding(site.signer, "spiffe://example.org/billing")
+    other = spiffe.issue_binding(thief.signer, "spiffe://example.org/billing")
+    site.path.write_text("[]")
+    guard = site.guard(
+        accept_presented=True, key_resolver=lambda did: thief.signer.get_public_key_multikey()
+    )
+    for binding, allowed in ((own, False), (other, True)):
+        assert site.call(guard, spiffe_binding=binding).allowed is allowed
+        site.path.write_text(json.dumps([binding]))
+        assert site.call(guard).allowed is allowed
+        site.path.write_text("[]")
+
+
+def test_what_takes_no_key_is_checked_when_the_file_is_read(tmp_path, caplog, monkeypatch):
+    """How long it lasts, and its trust domain. The signature on the binding of
+    an agent at a domain waits for its call."""
+    site = _Site(tmp_path)
+    good = spiffe.issue_binding(site.signer, "spiffe://example.org/billing")
+    monkeypatch.setattr(spiffe, "MAX_BINDING_SECONDS", 20 * 365 * 86400)
+    ten_years = spiffe.issue_binding(
+        site.signer, "spiffe://example.org/billing", valid_seconds=10 * 365 * 86400
+    )
+    monkeypatch.undo()
+    elsewhere = spiffe.issue_binding(site.signer, "spiffe://example.com/billing")
+    unreadable = {**good, "issuer": "did:key:zJunk"}
+    unreadable["credentialSubject"] = {**good["credentialSubject"], "id": "did:key:zJunk"}
+    unreadable["proof"] = {**good["proof"], "verificationMethod": "did:key:zJunk#zJunk"}
+    site.path.write_text(json.dumps([good]))
+    options = {"trust_domains": ["example.org"]}
+    held = spiffe.SpiffeBindings(site.path, **options)
+    key = site.signer.get_public_key_multikey()
+    for wrong, why in (
+        (ten_years, spiffe.REASON_BINDING_TOO_LONG),
+        (elsewhere, spiffe.REASON_TRUST_DOMAIN),
+        (unreadable, spiffe.REASON_BINDING_KEY_UNRESOLVED),
+    ):
+        site.path.write_text(json.dumps([wrong]))
+        with pytest.raises(spiffe.SpiffeError, match=why):
+            spiffe.SpiffeBindings(site.path, **options)
+        caplog.clear()
+        site.path.write_text(json.dumps([wrong, good]))
+        for _ in range(2):
+            assert held.refusal(site.did, "spiffe://example.org/billing", issuer_key=key) is None
+        assert len(_said(caplog, f"{why} (number 1 in")) == 1
+        assert held.spiffe_ids(site.did) == ["spiffe://example.org/billing"]
+
+
+def test_the_log_names_a_waiting_binding_that_does_not_verify_once(tmp_path, caplog):
+    site, thief = _Site(tmp_path), _Site(tmp_path)
+    forged = spiffe.issue_binding(thief.signer, "spiffe://example.org/other")
+    site.path.write_text(json.dumps([forged]))
+    guard = site.guard()
+    for _ in range(3):
+        assert site.call(guard, "spiffe://example.org/other").allowed is False
+    said = _said(caplog, "does not count")
+    assert len(said) == 1 and "binding_signature_invalid" in said[0]
+    assert f"spiffe://example.org/other, by {site.did}" in said[0] and "vouch bind" in said[0]
+
+
+def test_text_that_is_not_unicode_stops_only_its_own_binding(bindings_file):
+    path, (alice, _bob), made = bindings_file
+    broken = json.loads(json.dumps(made[1]))
+    broken["credentialSubject"]["spiffeId"] = "spiffe://example.org/\ud800"
+    held = spiffe.SpiffeBindings(path)
+    path.write_text(json.dumps([broken, made[0]]))
+    assert held.refusal(alice.did, "spiffe://example.org/alice") is None
+    with pytest.raises(spiffe.SpiffeError):
+        spiffe.parse_spiffe_id("spiffe://example.org/\ud800")
+
+
+def test_a_file_that_is_too_large_is_not_read(bindings_file, monkeypatch):
+    path, (alice, _bob), made = bindings_file
+    held = spiffe.SpiffeBindings(path)
+    monkeypatch.setattr(spiffe, "_MAX_BINDINGS_BYTES", 100)
+    assert held.refusal(alice.did, "spiffe://example.org/alice") == spiffe.DETAIL_NO_BINDING
+    with pytest.raises(ValueError, match="too large"):
+        spiffe.SpiffeBindings(path)
+
+
+def test_an_agent_signs_as_its_signer_does(tmp_path):
+    """Wherever a helper takes the signer, it takes the Agent that holds it."""
+    from vouch import Agent
+    from vouch.integrations import a2a, mlflow
+
+    agent = Agent(persist=False)
+    card = {"name": "files", "url": "https://agent.example/a2a"}
+    assert a2a.sign_agent_card(agent, card, hybrid=True)["vouchCredential"]["issuer"] == agent.did
+    model = tmp_path / "model.bin"
+    model.write_bytes(b"weights")
+    assert mlflow.sign_model(agent, str(model), hybrid=True)["issuer"] == agent.did
+    held = spiffe.SpiffeBindings([spiffe.issue_binding(agent, "spiffe://example.org/alice")])
+    assert held.refusal(agent.did, "spiffe://example.org/alice") is None
 
 
 def test_bindings_added_in_code_stay_when_the_file_goes(bindings_file):
@@ -312,6 +471,65 @@ def test_vouch_bind_writes_to_a_pipe(at_home):
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)[0]["issuer"] == did
     assert "Wrote /dev/stdout" in done.stderr and "SpiffeBindings" not in done.stderr
+
+
+def test_vouch_bind_adds_to_the_file_its_output_goes_to(at_home):
+    """``{ vouch bind A --out /dev/stdout; vouch bind B --out /dev/stdout; } > all.json``"""
+    import os
+    import subprocess
+    import sys
+
+    folder, _run, _did = at_home
+    env = {**os.environ, "PYTHONPATH": os.path.dirname(os.path.dirname(os.path.abspath(__file__)))}
+    out = folder / "all.json"
+    with open(out, "w") as handle:
+        for name in ("alice", "bob"):
+            words = ["bind", f"spiffe://example.org/{name}", "--out", "/dev/stdout"]
+            subprocess.run(
+                [sys.executable, "-m", "vouch.cli", *words],
+                cwd=folder,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=handle,
+                stderr=subprocess.DEVNULL,
+                timeout=60,
+                check=True,
+            )
+    names = [one["credentialSubject"]["spiffeId"] for one in json.loads(out.read_text())]
+    assert names == ["spiffe://example.org/alice", "spiffe://example.org/bob"]
+    assert not [name for name in os.listdir(folder) if "deleted" in name]
+
+
+def test_vouch_bind_reads_a_file_with_a_byte_order_mark(at_home):
+    folder, run, _did = at_home
+    assert run("bind", "spiffe://example.org/alice")[0] == 0
+    path = folder / "bindings.json"
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    assert run("bind", "spiffe://example.org/bob")[0] == 0
+    assert len(json.loads(path.read_text())) == 2
+
+
+def test_vouch_bind_does_not_hold_the_folder_while_a_pipe_waits(at_home):
+    import os
+    import threading
+
+    folder, run, _did = at_home
+    pipe = folder / "pipe"
+    os.mkfifo(pipe)
+    from vouch.cli import main
+
+    waiting = threading.Thread(
+        target=main, args=(["bind", "spiffe://example.org/a", "--out", str(pipe)],), daemon=True
+    )
+    waiting.start()
+    waiting.join(1)
+    assert waiting.is_alive()
+    begun = datetime.now()
+    assert run("bind", "spiffe://example.org/b", "--out", str(folder / "b.json"))[0] == 0
+    assert datetime.now() - begun < timedelta(seconds=5)
+    assert json.loads(pipe.read_text())[0]["credentialSubject"]["spiffeId"].endswith("/a")
+    waiting.join(10)
+    assert not waiting.is_alive()
 
 
 def test_a_guard_that_checks_no_workspace_refuses_a_call_that_names_one():

@@ -984,7 +984,7 @@ def test_signer_lines_carry_the_grant_and_the_identity(capsys, me, monkeypatch, 
 
 def test_signer_writes_nothing_when_the_key_cannot_be_read(capsys, me, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("VOUCH_KEY", "junk")
+    monkeypatch.setenv("VOUCH_KEY", '{"kty":"junk')
     argv = ["policy", "init", "--signer", "--action", "read", "--did", "did:web:b.example"]
     code, out, err = run(capsys, *argv)
     assert code == 1 and "VOUCH_KEY" in err and "junk" not in err

@@ -1657,10 +1657,12 @@ def cmd_bind(args: argparse.Namespace) -> int:
             Signer(private_key=private_key, did=did), workspace, valid_seconds=seconds
         )
         name = binding["credentialSubject"]["spiffeId"]
-        with one_at_a_time(out):
+        # A pipe, or this program's own output, is nobody else's to change.
+        in_a_file = not _is_a_stream(out)
+        with one_at_a_time(out) if in_a_file else contextlib.nullcontext():
             held: List[Any] = []
             if os.path.isfile(out) and os.path.getsize(out):
-                with open(out, encoding="utf-8") as f:
+                with open(out, encoding="utf-8-sig") as f:
                     text = json.load(f)
                 held = [text] if isinstance(text, dict) else text
                 if not isinstance(held, list) or not all(map(spiffe.is_binding, held)):
@@ -1686,7 +1688,6 @@ def cmd_bind(args: argparse.Namespace) -> int:
     except (OSError, PolicyError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
-    in_a_file = os.path.isfile(out) and not out.startswith("/dev/")
     # What goes to another program is the bindings alone.
     say = sys.stdout if in_a_file else sys.stderr
     did_what = "Renewed in" if len(kept) < len(held) else "Added to" if held else "Wrote"
@@ -3054,6 +3055,14 @@ def _load_stored_signer(target_did, flag: str = "--did"):
     return Signer.from_keypair(keys)
 
 
+def _is_a_stream(path: str) -> bool:
+    """True for a pipe or a device, and for a program's own open file
+    (``/dev/stdout``), which has no place of its own to put a new file in."""
+    if os.path.abspath(path).startswith(("/dev/", "/proc/")):
+        return True
+    return os.path.exists(path) and not os.path.isfile(path)
+
+
 def _write_json_file(obj, path) -> bool:
     """Write ``obj`` as pretty JSON to ``path``, in one step: a program that
     reads the file at that moment (an agent its grant) sees the old one or the
@@ -3070,7 +3079,7 @@ def _write_json_file(obj, path) -> bool:
         aside = None
         # A device, and a file somebody else owns, are written where they are.
         mine = old is None or os.name != "posix" or old.st_uid == os.geteuid()
-        if mine and (old is None or stat.S_ISREG(old.st_mode)):
+        if mine and not _is_a_stream(path):
             aside = f"{real}.{os.getpid()}.tmp"
         try:
             if aside is None:

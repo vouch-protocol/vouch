@@ -265,9 +265,12 @@ def grant_at_start(source: str, did: Optional[str]) -> str:
     Raises:
       OperatorGrantError: no call can be signed under it now.
     """
+    from vouch.verifier import showable_did
+
     path, grant = read_operator_grant(source)
     named = _delegatee(grant)
     if did is not None and named is not None and not _same(named, did):
+        named = named if showable_did(named) else "another agent"
         raise OperatorGrantError(
             f"the grant {GRANT_ENV} names is for {named}, and this signs as {did}", path
         )

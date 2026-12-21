@@ -33,6 +33,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -468,11 +469,7 @@ func VerifyBinding(binding any, opts VerifyOptions) BindingCheck {
 	if ok, err := signer.VerifyDataIntegrityProof(b, key); err != nil || !ok {
 		return fail(ReasonBindingSignature)
 	}
-	maxLifetime := opts.MaxLifetime
-	if maxLifetime == 0 {
-		maxLifetime = MaxBindingLifetime
-	}
-	if life := until.Sub(from); life <= 0 || life > maxLifetime {
+	if tooLong(from, until, opts.MaxLifetime) {
 		return fail(ReasonBindingTooLong)
 	}
 	if !opts.SkipWindow {
@@ -491,14 +488,30 @@ func VerifyBinding(binding any, opts VerifyOptions) BindingCheck {
 			return fail(ReasonBindingExpired)
 		}
 	}
-	if len(opts.TrustDomains) > 0 {
-		id, _ := spiffeid.FromString(spiffeID)
-		if !containsString(opts.TrustDomains, id.TrustDomain().Name()) {
-			return fail(ReasonTrustDomain)
-		}
+	if !inDomains(spiffeID, opts.TrustDomains) {
+		return fail(ReasonTrustDomain)
 	}
 	out.Valid = true
 	return out
+}
+
+// tooLong reports whether a binding's lifetime is past longest (default 30
+// days), or none at all.
+func tooLong(from, until time.Time, longest time.Duration) bool {
+	if longest == 0 {
+		longest = MaxBindingLifetime
+	}
+	life := until.Sub(from)
+	return life <= 0 || life > longest
+}
+
+// inDomains reports whether spiffeID is in one of domains; none is any.
+func inDomains(spiffeID string, domains []string) bool {
+	if len(domains) == 0 {
+		return true
+	}
+	id, _ := spiffeid.FromString(spiffeID)
+	return containsString(domains, id.TrustDomain().Name())
 }
 
 func bindingFields(b map[string]any) (did, spiffeID string, from, until time.Time, reason string) {
@@ -593,13 +606,14 @@ func containsString(list []string, want string) bool {
 // The guard option
 // ---------------------------------------------------------------------------
 
-// kept is a binding a guard keeps. One that is not checked waits for its
-// agent's key, which the guard has when that agent calls.
+// kept is a binding a guard keeps. One whose signature is not checked waits
+// for its agent's key, which the guard has when that agent calls. told: the
+// log has said that it does not count.
 type kept struct {
-	binding     map[string]any
-	spiffeID    string
-	from, until time.Time
-	checked     bool
+	binding       map[string]any
+	spiffeID      string
+	from, until   time.Time
+	checked, told atomic.Bool
 }
 
 // Bindings are the bindings a guard accepts (signer.WithGuardPeerCheck).
@@ -608,7 +622,7 @@ type kept struct {
 // key its call was checked with.
 type Bindings struct {
 	mu              sync.RWMutex
-	byDID           map[string][]kept
+	byDID           map[string][]*kept
 	opts            VerifyOptions
 	acceptPresented bool
 
@@ -616,7 +630,7 @@ type Bindings struct {
 	// read, what they hold, and what the log last said about it.
 	file string
 	text []byte
-	held map[string][]kept
+	held map[string][]*kept
 	told string
 }
 
@@ -627,7 +641,8 @@ type BindingsOptions struct {
 	TrustDomains []string
 	// KeyResolver, when set, finds the key of an agent that is not a did:key:
 	// its binding is then checked with that key, and not with the one its
-	// call was checked with.
+	// call was checked with. While it gives no key, that agent's bindings do
+	// not count; it is asked again at the agent's next call.
 	KeyResolver signer.KeyResolver
 	// AcceptPresented also accepts a binding that came with the call
 	// (GuardCall.SpiffeBinding), verified then. Off by default.
@@ -642,7 +657,7 @@ type BindingsOptions struct {
 // does not verify is refused with its reason (see ReasonOf).
 func NewBindings(bindings []map[string]any, o BindingsOptions) (*Bindings, error) {
 	b := &Bindings{
-		byDID: map[string][]kept{},
+		byDID: map[string][]*kept{},
 		opts: VerifyOptions{
 			KeyResolver:  o.KeyResolver,
 			TrustDomains: o.TrustDomains,
@@ -695,7 +710,7 @@ func LoadBindings(path string, o BindingsOptions) (*Bindings, error) {
 
 // readFile is what the file holds now, and why each other binding in it does
 // not count, when it has not said so before.
-func (b *Bindings) readFile() (map[string][]kept, []error, error) {
+func (b *Bindings) readFile() (map[string][]*kept, []error, error) {
 	// A pipe would keep a call waiting, and a device never ends: it is opened
 	// without waiting, then looked at.
 	f, err := os.OpenFile(b.file, os.O_RDONLY|syscall.O_NONBLOCK, 0)
@@ -730,7 +745,7 @@ func (b *Bindings) readFile() (map[string][]kept, []error, error) {
 		}
 		list = []any{one}
 	}
-	held = map[string][]kept{}
+	held = map[string][]*kept{}
 	var wrong []error
 	for i, entry := range list {
 		binding, _ := entry.(map[string]any)
@@ -768,31 +783,62 @@ func (b *Bindings) Add(binding map[string]any) error {
 }
 
 // verified checks a binding (all but its window) and says whose it is.
-func (b *Bindings) verified(binding map[string]any) (string, kept, error) {
+func (b *Bindings) verified(binding map[string]any) (string, *kept, error) {
 	opts := b.opts
 	opts.SkipWindow = true
 	check := VerifyBinding(binding, opts)
-	waits := check.Reason == ReasonBindingKey && b.opts.KeyResolver == nil && !signer.IsDIDKey(check.DID)
-	if !check.Valid && !waits {
-		return "", kept{}, refuse(check.Reason)
+	reason := check.Reason
+	// A did:key holds its key. Any other key may be found later: a lookup that
+	// fails now is made again when the agent calls. What takes no key is
+	// checked now.
+	if reason == ReasonBindingKey && (b.opts.KeyResolver != nil || !signer.IsDIDKey(check.DID)) {
+		reason = ""
+		if tooLong(check.ValidFrom, check.ValidUntil, b.opts.MaxLifetime) {
+			reason = ReasonBindingTooLong
+		} else if !inDomains(check.SpiffeID, b.opts.TrustDomains) {
+			reason = ReasonTrustDomain
+		}
 	}
-	return check.DID, kept{binding, check.SpiffeID, check.ValidFrom, check.ValidUntil, check.Valid}, nil
+	if reason != "" {
+		return "", nil, refuse(reason)
+	}
+	one := &kept{binding: binding, spiffeID: check.SpiffeID, from: check.ValidFrom, until: check.ValidUntil}
+	one.checked.Store(check.Valid)
+	return check.DID, one, nil
 }
 
-// signed reports whether k is signed by its agent, whose call was checked
-// with key.
-func (b *Bindings) signed(k kept, key ed25519.PublicKey) bool {
-	if k.checked || key == nil || b.opts.KeyResolver != nil {
-		return k.checked
+// signed reports whether k is signed by did, whose call was checked with key.
+// The log says once when it is not.
+func (b *Bindings) signed(k *kept, did string, key ed25519.PublicKey) bool {
+	if k.checked.Load() {
+		return true
 	}
 	opts := b.opts
-	opts.PublicKey, opts.SkipWindow = key, true
-	return VerifyBinding(k.binding, opts).Valid
+	opts.SkipWindow = true
+	if opts.KeyResolver == nil {
+		opts.PublicKey = key
+	}
+	check := VerifyBinding(k.binding, opts)
+	if check.Valid {
+		// The agent's own key may change from call to call; the answer of the
+		// KeyResolver is kept, as it is for a binding read with it.
+		k.checked.Store(opts.KeyResolver != nil)
+	} else if !k.told.Swap(true) {
+		by, next := "", ""
+		if showable.MatchString(did) {
+			by = ", by " + did
+		}
+		if check.Reason == ReasonBindingSignature {
+			next = ". If the agent has a new key, run vouch bind again"
+		}
+		log.Printf("Vouch Protocol: a SPIFFE binding does not count: %s (%s%s)%s", check.Reason, k.spiffeID, by, next)
+	}
+	return check.Valid
 }
 
 // heldFor is what is kept for did now.
-func (b *Bindings) heldFor(did string) []kept {
-	var inFile map[string][]kept
+func (b *Bindings) heldFor(did string) []*kept {
+	var inFile map[string][]*kept
 	var why string
 	if b.file != "" {
 		held, wrong, err := b.readFile()
@@ -810,7 +856,7 @@ func (b *Bindings) heldFor(did string) []kept {
 		log.Printf("Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: %s (%s)", why, b.file)
 	}
 	b.told = why
-	return append(append([]kept(nil), b.byDID[did]...), inFile[did]...)
+	return append(append([]*kept(nil), b.byDID[did]...), inFile[did]...)
 }
 
 // Refusal implements signer.PeerCheck: "" when peerSpiffeID is bound to
@@ -835,7 +881,7 @@ func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, issuerKey
 	held := b.heldFor(issuer)
 	var bound []string
 	for _, k := range held {
-		if !now.Add(skew).Before(k.from) && !now.Add(-skew).After(k.until) && b.signed(k, issuerKey) {
+		if !now.Add(skew).Before(k.from) && !now.Add(-skew).After(k.until) && b.signed(k, issuer, issuerKey) {
 			bound = append(bound, k.spiffeID)
 		}
 	}

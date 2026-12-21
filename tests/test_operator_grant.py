@@ -703,6 +703,16 @@ def test_the_signer_server_hands_on_the_whole_chain(process, server):
     assert "'to' is required" in server.delegate(**given)
 
 
+def test_a_grant_cannot_write_to_the_terminal_through_its_delegatee(process):
+    grant = json.loads(process.path.read_text())
+    one = grant[-1] if isinstance(grant, list) else grant
+    one["credentialSubject"]["intent"]["delegatee"] = "did:web:evil\n\x1b[31mRED"
+    process.path.write_text(json.dumps(grant))
+    with pytest.raises(_operator_grant.OperatorGrantError, match="is for another agent") as said:
+        _operator_grant.grant_at_start(str(process.path), process.me.did)
+    assert "RED" not in str(said.value)
+
+
 def test_the_signer_server_says_at_the_start_that_the_grant_is_unusable(process, server, caplog):
     with caplog.at_level(logging.INFO, logger=server.logger.name):
         server._check_grant_at_startup()

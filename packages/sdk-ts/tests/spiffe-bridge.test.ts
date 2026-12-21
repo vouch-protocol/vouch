@@ -641,6 +641,90 @@ describe('files in place of values', () => {
     }
   });
 
+  test('a binding sent by an agent that signs post-quantum does not count', async () => {
+    // Nothing is pinned and the policy asks for nothing: the key is in the agent's DID document.
+    const did = 'did:web:agent.example';
+    const keys = await generateIdentity('agent.example');
+    const signer = new Signer({ privateKey: keys.privateKeyJwk, did });
+    const [ed25519, mldsa44] = [await signer.getPublicKeyMultikey(), signer.publicKeyMLDSA44Multikey()];
+    const methods = [ed25519, mldsa44].map((publicKeyMultibase, i) => ({
+      id: `${did}#key-${i + 1}`, type: 'Multikey', controller: did, publicKeyMultibase,
+    }));
+    const document = { id: did, verificationMethod: methods, assertionMethod: methods.map((m) => m.id) };
+    const privateKey = crypto.createPrivateKey({ key: JSON.parse(keys.privateKeyJwk), format: 'jwk' });
+    const binding = issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey }, PEER);
+    const policy = policyFromObject(
+      {
+        version: 1,
+        target: TARGET,
+        trust: { issuers: [did] },
+        checks: { revocation: false },
+        rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
+      },
+      { env: {} },
+    );
+    const ask = async (bindings: unknown[], spiffeBinding?: unknown) =>
+      new Guard(policy, {
+        replayStore: new MemoryReplayStore(),
+        didFetch: async () => JSON.parse(JSON.stringify(document)),
+        spiffe: new SpiffeBindings(bindings, { acceptPresented: true }),
+        log: false,
+      }).check(await signer.signHybrid(intent()), { action: 'read', resource: 'reports/q3', peerSpiffeId: PEER, spiffeBinding });
+    expect(await ask([], binding)).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
+    // One the server's owner loaded does.
+    expect(await ask([binding])).toMatchObject({ allowed: true });
+  });
+
+  test('a waiting binding: what takes no key is checked first, a failed lookup is made again, the log says it once', async () => {
+    const did = 'did:web:agent.example';
+    const pair = () => crypto.generateKeyPairSync('ed25519');
+    const [own, thief] = [pair(), pair()];
+    const bind = (keys: typeof own, id: string, options = {}) =>
+      issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey: keys.privateKey }, id, options);
+    const [binding, forged] = [bind(own, PEER), bind(thief, OTHER)];
+    const long = JSON.parse(JSON.stringify(binding));
+    long.validUntil = '2099-01-01T00:00:00Z';
+    const elsewhere = bind(own, 'spiffe://example.com/billing');
+    const trustDomains = ['example.org'];
+    expect(() => new SpiffeBindings([long], { trustDomains })).toThrow('binding_lifetime_too_long');
+    expect(() => new SpiffeBindings([elsewhere], { trustDomains })).toThrow('trust_domain_not_accepted');
+    const said: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: string) => void said.push(line));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bindings-'));
+    const file = path.join(home, 'bindings.json');
+    try {
+      let down = true;
+      let asked = 0;
+      const keyResolver = () => {
+        asked += 1;
+        if (down) throw new Error('timeout');
+        return own.publicKey;
+      };
+      fs.writeFileSync(file, '[]');
+      const held = new SpiffeBindings(file, { keyResolver });
+      fs.writeFileSync(file, JSON.stringify([binding, forged]));
+      for (let i = 0; i < 3; i += 1) expect(held.refusal(did, PEER)).toBe(DETAIL_BINDING_INVALID);
+      expect(said.filter((line) => line.includes('binding_key_unresolved'))).toHaveLength(2);
+      down = false;
+      expect(held.refusal(did, PEER)).toBeUndefined();
+      const before = asked;
+      expect(held.refusal(did, OTHER)).toBe(DETAIL_MISMATCH);
+      expect(asked).toBe(before + 1); // the forged one alone: the other's answer is kept
+      // Your own resolver is asked in place of the call's key.
+      expect(() => new SpiffeBindings([bind(thief, PEER)], { keyResolver })).toThrow('binding_signature_invalid');
+      const issuerKey = (await Agent.create(undefined, { persist: false })).did.slice('did:key:'.length);
+      expect(new SpiffeBindings([binding], { keyResolver }).refusal(did, PEER, { issuerKey })).toBeUndefined();
+      said.length = 0;
+      const waits = new SpiffeBindings([forged]);
+      for (let i = 0; i < 3; i += 1) expect(waits.refusal(did, OTHER, { issuerKey })).toBe(DETAIL_BINDING_INVALID);
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain(`binding_signature_invalid (${OTHER}, by ${did}). If the agent has a new key`);
+    } finally {
+      spy.mockRestore();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test('a bundle may be the path of a PEM file, with several authorities in it', () => {
     if (!files.good) return;
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-'));
