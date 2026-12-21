@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Container, Optional
+from typing import Any, Collection, Container, Optional
 from urllib.parse import urlsplit
 
 
@@ -40,6 +40,14 @@ def host_listed(host: str, hosts: Container[str]) -> bool:
     if host.endswith(":443"):
         return host[: -len(":443")] in hosts
     return f"{host}:443" in hosts
+
+
+def in_both(hosts: Collection[str], others: Collection[str]) -> Collection[str]:
+    """The hosts that two such settings both let a look-up go to. An empty
+    setting names none because it allows any."""
+    if not hosts or not others:
+        return hosts or others
+    return tuple(host for host in hosts if host_listed(host, others)) or ("",)  # no host at all
 
 
 def check_did(did: str, hosts: Container[str]) -> None:

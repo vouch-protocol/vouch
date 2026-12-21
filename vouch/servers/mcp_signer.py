@@ -133,7 +133,7 @@ from vouch.delegation.grants import is_grant_intent
 from vouch.did import webvh as did_webvh
 from vouch.net.hosts import did_host
 from vouch.policy._revoked import RevokedList, refused_by, words
-from vouch.verifier import REASON_NO_KEY
+from vouch.verifier import CAUSE_KEY_NOT_LISTED, REASON_NO_KEY
 
 
 def _as_text(value: Any) -> Any:
@@ -1220,6 +1220,46 @@ def _own_key_resolver():
     return resolve
 
 
+def _key_source() -> Any:
+    """Where the tools that check a signature themselves find an issuer's
+    key, as ``verify`` does: the key the policy pins (its only one), this
+    server's own, the one a did:key carries, else the issuer's DID document,
+    where network.didResolution and network.fetchHosts let them look."""
+    from vouch.verifier import _KeySource, _webvh_record
+
+    policy = _policy()
+    pins = policy.trust.keys
+    return _KeySource(
+        trusted_keys={did: key.ed25519 for did, key in pins.items()},
+        key_resolver=_own_key_resolver(),
+        mldsa44_key_resolver=lambda did: pins[did].mldsa44 if did in pins else None,
+        slhdsa128_key_resolver=lambda did: pins[did].slhdsa128 if did in pins else None,
+        allow_did_resolution=policy.network.did_resolution,
+        fetch_budget_seconds=policy.network.fetch_budget,
+        fetch_hosts=policy.network.fetch_hosts,
+        webvh_record=_webvh_record(None),
+    )
+
+
+def _signed_by(issuer: str, status_list: Dict[str, Any], now: Any) -> bool:
+    """Whether its issuer signed this status list, with every proof the
+    policy requires. How old it may be is for the caller to judge."""
+    from vouch import timefmt
+    from vouch.verifier import _status_list_passes
+
+    policy = _policy().credential
+    return _status_list_passes(
+        status_list,
+        _key_source(),
+        [issuer],
+        timefmt.resolve_now(now),
+        policy.clock_skew,
+        policy.require_post_quantum,
+        list(policy.require_suites or ()),
+        any_window=True,
+    )
+
+
 def _status_fetch(url: str, **options: Any) -> Any:
     """Fetch a status list through the guarded fetcher (the status list
     module's, looked up on each call)."""
@@ -1480,7 +1520,8 @@ def check_revocation(credential_json: JsonText) -> str:
             continue
         reason = (outcome.reason or "").replace("delegation_", "", 1)
         answer = _STATUS_ANSWERS.get(reason)
-        if reason in (REASON_NO_KEY, "issuer_key_unresolved") and _looks_up_a_key(one):
+        no_key = reason in (REASON_NO_KEY, "issuer_key_unresolved")
+        if no_key and outcome.cause != CAUSE_KEY_NOT_LISTED and _looks_up_a_key(one):
             # Its site may be down, or the time for look-ups may be over.
             found.append("UNAVAILABLE")
             break
@@ -1700,8 +1741,6 @@ def evaluate_freshness(
     """
     from vouch.status.list import evaluate_freshness as _eval
 
-    from vouch.status.list import verify_status_list_signature
-
     snapshot = None
     if snapshot_json:
         try:
@@ -1721,7 +1760,7 @@ def evaluate_freshness(
         issuer = _claimed_issuer(snapshot)
         if issuer is None or issuer not in _tool_trusted_issuers():
             snapshot, note = None, "the snapshot's issuer is not trusted, so it was not used"
-        elif not verify_status_list_signature(snapshot, now=now):
+        elif not _signed_by(issuer, snapshot, now):
             snapshot, note = None, "the snapshot is not signed by its issuer, so it was not used"
         else:
             stopped = _stopped_here(snapshot)
@@ -1840,20 +1879,7 @@ def check_intent_freshness(
     if clock_note:
         note += f"\n  note: {clock_note}"
     if agent_key is None:
-        # A key the policy pins is the issuer's only key.
-        pinned_key = _policy().trust.keys.get(issuer)
-        if pinned_key is not None:
-            agent_key = pinned_key.ed25519
-    if agent_key is None:
-        own_resolver = _own_key_resolver()
-        agent_key = own_resolver(issuer) if own_resolver is not None else None
-    if agent_key is None:
-        if not issuer.startswith("did:key:") and not _policy().network.did_resolution:
-            # network.didResolution is off: no DID document is fetched.
-            return f"REJECTED: {NO_ISSUER_KEY}{note}"
-        from vouch.status.list import default_key_resolver
-
-        agent_key = default_key_resolver(issuer, vm)
+        agent_key = _key_source().keys(issuer, vm, None).ed25519
         if agent_key is None:
             return f"REJECTED: {NO_ISSUER_KEY}{note}"
 
@@ -2498,7 +2524,10 @@ def check_trust(
         return f"DENY\n  reason:    {voucher_reason}{clock}"
     # A voucher may name several validators as its issuers.
     signed_by = voucher["issuer"] if isinstance(voucher["issuer"], list) else [voucher["issuer"]]
-    stopped = _stopped_here(voucher["credentialSubject"]["id"], *signed_by)
+    subject_did = voucher["credentialSubject"].get("id")
+    if not _is_did(subject_did):
+        return f"DENY\n  reason:    voucher_malformed{clock}"
+    stopped = _stopped_here(subject_did, *signed_by)
     if stopped is not None:
         return f"DENY\n  reason:    {stopped[1]}{clock}"
 

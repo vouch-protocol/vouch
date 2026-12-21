@@ -56,6 +56,22 @@ export const DEFAULT_ACCEPT = 'application/did+json, application/json';
 export const MAX_JSON_DEPTH = 512;
 
 /**
+ * Most values accepted in a fetched DID document or status list, counted by
+ * the commas and brackets in it (Python's vouch.net.ssrf.MAX_JSON_VALUES). A
+ * status list is one long text and some twenty short values; millions of tiny
+ * ones take far longer to read and check than to send.
+ */
+export const MAX_JSON_VALUES = 10_000;
+
+function tooManyValues(bytes: Uint8Array): boolean {
+  let values = 0;
+  for (const b of bytes) {
+    if (b === 0x2c /* , */ || b === 0x5b /* [ */ || b === 0x7b /* { */) values++;
+  }
+  return values > MAX_JSON_VALUES;
+}
+
+/**
  * A network document could not be fetched under the rules above. `status` is
  * the HTTP status when the server answered with something other than 200.
  */
@@ -403,16 +419,24 @@ async function platformFetch(u: URL, timeoutMs: number, maxBytes: number, accept
   }
 }
 
-/** Fetch and parse a JSON document (UTF-8, strictly decoded). */
+/**
+ * Fetch and parse a JSON document (UTF-8, strictly decoded) of at most
+ * {@link MAX_JSON_VALUES} values.
+ */
 export async function safeFetchJson(url: string, opts: SafeFetchOptions = {}): Promise<unknown> {
-  const bytes = await safeFetchBytes(url, opts);
+  return parseFetched(await safeFetchBytes(url, opts), opts.strict ?? true);
+}
+
+/** The JSON in a fetched document. @internal */
+export function parseFetched(bytes: Uint8Array, strict: boolean): unknown {
+  if (tooManyValues(bytes)) throw new SafeFetchError('the document holds too many values');
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
     throw new SafeFetchError('the document is not UTF-8');
   }
-  if (opts.strict ?? true) {
+  if (strict) {
     if (nestingTooDeep(text, MAX_JSON_DEPTH)) throw new SafeFetchError('the document is nested too deeply');
     try {
       parsePyJson(text, { uniqueMembers: true, maxDepth: MAX_JSON_DEPTH + 1 });

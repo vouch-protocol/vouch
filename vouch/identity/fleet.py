@@ -32,12 +32,12 @@ Two pieces:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 from vouch.delegation.attenuation import capability_view, inherit, non_expansion
 from vouch.delegation.grants import presented_chain_problem
 from vouch.signer import Signer
-from vouch.verifier import CredentialPassport, MissingMLDSA44KeyError, Verifier, verify
+from vouch.verifier import CredentialPassport, MissingMLDSA44KeyError, verify
 
 
 def _root_signer(root: Any) -> Signer:
@@ -185,6 +185,33 @@ def verify_delegated_chain(
     Returns:
       A FleetResult. ``ok`` is True only when every check passes.
     """
+    return _verify_delegated_chain(
+        credentials,
+        trusted_roots,
+        {"allow_did_resolution": allow_did_resolution, "check_status": check_status},
+        revoked=revoked,
+        required=(
+            ("action", require_action),
+            ("target", require_target),
+            ("resource", require_resource),
+        ),
+        replay_store=replay_store,
+        grants_only=grants_only,
+    )
+
+
+def _verify_delegated_chain(
+    credentials: Iterable[Dict[str, Any]],
+    trusted_roots: Optional[Dict[str, Any]],
+    options: Dict[str, Any],
+    *,
+    revoked: Optional[Union[Iterable[str], Callable[[str], bool]]] = None,
+    required: Iterable[Tuple[str, Optional[str]]] = (),
+    replay_store: Optional[Any] = None,
+    grants_only: bool = False,
+) -> FleetResult:
+    """:func:`verify_delegated_chain`. ``options`` are those of
+    ``vouch.verify`` that every credential is checked with."""
     # Read once: a generator or other one-pass iterable is walked several
     # times below.
     try:
@@ -205,14 +232,14 @@ def verify_delegated_chain(
         return FleetResult(ok=False, reason=f"credential {index}: {code}")
     trusted_roots = trusted_roots or {}
     is_revoked = _revocation_oracle(revoked)
-    resolver_verifier = Verifier(allow_did_resolution=allow_did_resolution)
+    also = options.get("key_resolver")
 
     def resolve_key(did: str) -> Any:
-        """Keys for grants embedded in a credential's own chain: the trusted
-        roots first, then did:key / did:web resolution as configured."""
+        """The keys given here, for grants embedded in a credential's own
+        chain too. Any other key is read from its DID."""
         if did in trusted_roots and trusted_roots[did] is not KEY_FROM_DID:
             return trusted_roots[did]
-        return resolver_verifier._resolve_credential_public_key(did)
+        return also(did) if also is not None else None
 
     passports: List[CredentialPassport] = []
     for index, cred in enumerate(credentials):
@@ -242,13 +269,11 @@ def verify_delegated_chain(
             ok, passport = verify(
                 cred,
                 public_key=key,
-                allow_did_resolution=allow_did_resolution,
-                key_resolver=resolve_key,
+                **{**options, "key_resolver": resolve_key},
                 # A presented link carries no chain of its own: the fleet walk
                 # below binds it to its parent. Only an embedded chain is
                 # checked against the trusted roots here.
                 trusted_roots=trusted_roots if _embeds_chain(cred) else None,
-                check_status=check_status,
                 replay_store=False,
                 # The fleet walk below decides which issuers it trusts.
                 require_pinned_did_key=False,
@@ -302,11 +327,7 @@ def verify_delegated_chain(
 
     leaf = passports[-1]
     intent = leaf.intent or {}
-    for field, expected in (
-        ("action", require_action),
-        ("target", require_target),
-        ("resource", require_resource),
-    ):
+    for field, expected in required:
         if expected is not None and intent.get(field) != expected:
             return FleetResult(ok=False, leaf=leaf, reason=f"leaf intent.{field} != {expected!r}")
 

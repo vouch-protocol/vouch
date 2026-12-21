@@ -85,6 +85,8 @@ Eleven more things to know before you upgrade:
 - A signer checks the parent grant before it signs under it, in Python, TypeScript, Go and the sidecar. A grant that was changed after it was signed is refused with `Delegation refused: the parent grant's signature does not verify`. Signing opens no connection: a did:key grant is always checked, a did:web or did:webvh grant when its issuer's key is pinned in the policy or given to the signer (`key_resolver=` or `documents=` in Python, `keyResolver` or `documents` in TypeScript, `GrantKeys` in Go). A signature that could not be checked is named in a note, and whoever receives the call checks it.
 - `check_parent_grants` in the Rust core and every SDK checks a grant or a grant chain the same way without signing.
 - `vouch verify` reads a grant, and a grant chain as `vouch delegate --parent` writes it. It says in words what each one lets whom do and until when, whether you trust who gave it, and the command to run when you do not.
+- `vouch verify` uses the policy the way a server does. It takes the keys the policy pins, asks for the proofs it requires, and looks only where `network` lets it. `vouch.verify` takes the hosts to look at as `fetch_hosts=`.
+- When `vouch verify` cannot find out whether something was revoked, it says which address it tried and what to do.
 - An MCP server tells an agent that connects what each guarded call needs, in at most 512 characters after the server's own instructions (Python `FastMCP` and `guard_server`, TypeScript `McpServer` and `guardServer`). `credential_hint=False` or `credentialHint: false` turns it off.
 - An MCP client may send the `credential` argument as text or as the JSON object itself.
 - A grant can record the authority epoch of the agent it is given to, as `intent.delegateeEpoch`. A guard that knows its callers' epochs (`Guard(policy, epochs=...)`, TypeScript `epochs`, Go `WithGuardEpochs`, or an authority source that serves epochs) accepts a call only when the grant records the caller's current epoch. So raising an agent's epoch ends every grant it holds, at each guard that has learned the new epoch.
@@ -129,7 +131,7 @@ Eleven more things to know before you upgrade:
 - An identity file that is damaged, or that you may not open, is named by every command that needs it, and by the signers and the sidecar. `vouch init` makes no new identity beside it until you move that file away.
 - The first start of the Python sidecar no longer hangs for a minute when one of the download server's addresses is down. After five seconds it goes on to the next one.
 - Sign a status list again, put it on your web server, and a Python guard uses it at the next call when the copy it kept is too old for that call. On 4.3.0 it could go on saying no for up to five minutes. The TypeScript and Go guards did this already.
-- The MCP signer's `check_revocation` takes a grant, or a whole grant chain, and looks at every grant in it. It used to call a grant invalid when it lasts longer than an hour or names no target. When the website that holds an agent's key does not answer, it says `UNAVAILABLE`.
+- The MCP signer's `check_revocation` takes a grant, or a whole grant chain, and looks at every grant in it. It used to call a grant invalid when it lasts longer than an hour or names no target. When the website that holds an agent's key does not answer, it says `UNAVAILABLE`. When the website answers and does not list the key, it says `INVALID`.
 
 ### Removed
 
@@ -142,6 +144,8 @@ Eleven more things to know before you upgrade:
 - `vouch delegate --status-list` never gives two grants the same place in a list, not even after the first one ended.
 - The Python and TypeScript guards read `network.fetchHosts` exactly. A subdomain of a listed host, or the same host on another port, is outside the list, and a status list is fetched only from a listed host and port.
 - `network.fetchHosts` counts in `vouch.verify(policy=...)` and in the MCP signer's checks too: a DID document or a status list on any other host is not fetched. `Verifier.verify` takes the hosts as `fetch_hosts=`.
+- The MCP signer's `evaluate_freshness` and `check_intent_freshness` take an issuer's key only from where the policy lets them: the key it pins, else the issuer's website when `network` allows that.
+- A DID document or status list that holds more than 10,000 values is refused before it is read, in Python and TypeScript.
 - A credential whose status names no status list the verifier can read, such as a status of an older type, is refused.
 - The Python status list fetcher keeps at most 64 MiB of lists (`max_cache_bytes`).
 - A SPIFFE binding that comes with a call does not count when `credential.requireSuites` names a post-quantum suite, in the Python, TypeScript and Go guards, the same as when the policy sets `requirePostQuantum` or pins a post-quantum key.

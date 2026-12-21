@@ -470,8 +470,8 @@ def _fetch_document(did: str, timeout: float, verify_ssl: bool) -> DIDDocument:
 
 def _parse_document(body: bytes) -> Any:
     """Parse a fetched DID document: UTF-8 JSON, nested no deeper than
-    vouch.net.ssrf.MAX_JSON_DEPTH, with no member name repeated (readers differ on
-    which copy wins).
+    vouch.net.ssrf.MAX_JSON_DEPTH, with at most vouch.net.ssrf.MAX_JSON_VALUES
+    values, and no member name repeated (readers differ on which copy wins).
 
     Raises:
       ValueError: the body is not such a document.
@@ -480,6 +480,8 @@ def _parse_document(body: bytes) -> Any:
 
     if _json_too_deep(body, ssrf.MAX_JSON_DEPTH):
         raise ValueError("the DID document is nested too deeply")
+    if ssrf._too_many_values(body):
+        raise ValueError("the DID document holds too many values")
     try:
         return json.loads(body.decode("utf-8"), object_pairs_hook=_unique_members)
     except (UnicodeDecodeError, ValueError, RecursionError):

@@ -1040,6 +1040,28 @@ def test_a_changed_copy_of_a_grant_is_not_taken_for_the_grant(world, run):
     assert not Path(LIST).exists()
 
 
+@pytest.mark.parametrize(
+    "name", ["did:web:x\x1b[2K\rNothing to do.\x1b[8m", "did:web:x`id`", 5, None]
+)
+def test_an_odd_name_in_a_file_is_not_printed(world, run, name):
+    """It could wipe the error, or be a command someone pastes."""
+    call = {**world.by_agent(), "issuer": name}
+    given = json.loads(json.dumps(world.grant))
+    given["credentialSubject"]["intent"]["delegatee"] = name
+    for file, value in (("call.json", call), ("changed.json", given)):
+        code, out, said = run("revoke", world.file(file, value))
+        assert code == 1 and said and "Traceback" not in said
+        assert not {"\x1b", "\r", "`"} & set(out + said)
+    assert not Path(LIST).exists()
+
+
+def test_a_grant_with_an_odd_proof_is_refused_in_words(world, run):
+    given = json.loads(json.dumps(world.grant))
+    given["proof"]["cryptosuite"] = ["eddsa-jcs-2022"]
+    code, _, said = run("revoke", world.file("changed.json", given))
+    assert code == 1 and "nothing was revoked" in said and world.agent in said
+
+
 def test_a_call_a_word_or_a_missing_file_is_not_a_grant(world, run):
     code, _, said = run("revoke", world.file("call.json", world.by_agent()))
     assert code == 1 and f"vouch revoke {world.agent}" in said

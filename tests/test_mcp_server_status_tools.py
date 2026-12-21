@@ -409,6 +409,16 @@ def test_a_site_that_is_down_says_nothing_about_the_grant(handed_on_by_a_site):
     assert notary.check_revocation(json.dumps(site.chain)).startswith("INVALID")
 
 
+def test_a_key_the_issuer_does_not_list_is_a_plain_no(handed_on_by_a_site):
+    """Its document was read, so asking again later changes nothing."""
+    site = handed_on_by_a_site
+    site.answer = {**site.answer, "assertionMethod": []}
+    for given in (site.chain, site.call):
+        assert notary.check_revocation(json.dumps(given)).startswith("INVALID")
+    notary._amend_policy(network={"didResolution": False})
+    assert notary.check_revocation(json.dumps(site.chain)).startswith("UNAVAILABLE")
+
+
 def test_look_ups_go_only_where_the_policy_lets_them(handed_on_by_a_site):
     """network.fetchHosts, in the tools and in vouch.verify as in a guard."""
     from vouch import verify
@@ -836,6 +846,96 @@ def test_evaluate_freshness_uses_only_a_signed_trusted_snapshot(own):
     assert notary.evaluate_freshness(
         tier="critical", snapshot_json=json.dumps(tampered)
     ).startswith("DENY")
+
+
+@pytest.fixture
+def from_a_site(own, monkeypatch):
+    """A status list and a decision signed by an issuer at a web address, and
+    the key its site shows. ``pinned`` has another key for the same DID."""
+    from vouch.did import web as did_web
+
+    did = "did:web:agent.example"
+    signer, document = _on_the_web(did)
+    asked = []
+
+    def documents(name, *args, **options):
+        asked.append(name)
+        return did_web.DIDDocument.from_json(document)
+
+    monkeypatch.setattr(did_web, "resolve_did_web_sync", documents)
+    site = types.SimpleNamespace(did=did, signer=signer, pinned=_on_the_web(did)[0], asked=asked)
+
+    def snapshot(by):
+        asked.clear()
+        said = notary.evaluate_freshness("critical", json.dumps(_snapshot(by, did)))
+        return said.split()[0], list(asked)
+
+    def decision(by):
+        asked.clear()
+        escrow = Signer(private_key=generate_identity().private_key_jwk, did="did:web:e.example")
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        credential = _reasoned(by, escrow, now, now)
+        pulse = (now - timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        said = notary.check_intent_freshness(json.dumps(credential), pulse, tier="low")
+        # Its escrow is not one this server knows, which is asked last.
+        return said.endswith("escrow_receipt_invalid"), list(asked)
+
+    site.snapshot, site.decision = snapshot, decision
+    return site
+
+
+def test_the_freshness_checks_look_where_the_policy_lets_them(from_a_site):
+    site, asked = from_a_site, ["did:web:agent.example"]
+    trust = {"issuers": [site.did]}
+    notary._amend_policy(trust=trust)
+    assert site.snapshot(site.signer) == ("ALLOW", asked)
+    assert site.decision(site.signer) == (True, asked)
+    assert site.snapshot(site.pinned) == ("DENY", asked)
+    for network in ({"didResolution": False}, {"fetchHosts": ["another.example"]}):
+        notary._amend_policy(trust=trust, network=network)
+        assert site.snapshot(site.signer) == ("DENY", [])
+        assert site.decision(site.signer) == (False, [])
+
+
+def test_the_freshness_checks_take_the_key_the_policy_pins(from_a_site):
+    """And no other, whatever the issuer's site shows."""
+    site = from_a_site
+    trust = {"keys": {site.did: site.pinned.get_public_key_multikey()}}
+    notary._amend_policy(trust=trust)
+    assert site.snapshot(site.pinned)[0] == "ALLOW"
+    assert site.snapshot(site.signer)[0] == "DENY"
+    notary._amend_policy(trust=trust, network={"didResolution": False})
+    assert site.snapshot(site.pinned) == ("ALLOW", [])
+    assert site.snapshot(site.signer) == ("DENY", [])
+    assert site.decision(site.pinned) == (True, [])
+    assert site.decision(site.signer) == (False, [])
+
+
+def test_a_snapshot_carries_the_proofs_the_policy_requires(own):
+    """A post-quantum key that is pinned makes its proof required."""
+    keypair = generate_identity()
+    signer = Signer(private_key=keypair.private_key_jwk, did="did:web:pq.example")
+    mldsa = signer.public_key_mldsa44_multikey()
+    pin = {"ed25519": signer.get_public_key_multikey()}
+    clear = sl.StatusList(status_list_id=URL)
+    snapshot = signer.sign_status_list(clear)
+    both = signer.sign_status_list(clear, post_quantum=True)
+
+    def said(which):
+        return notary.evaluate_freshness("critical", json.dumps(which)).split()[0]
+
+    def use(key, **credential):
+        network = {"didResolution": False}
+        notary._amend_policy(
+            trust={"keys": {signer.did: key}}, credential=credential, network=network
+        )
+
+    use(pin)
+    assert said(snapshot) == "ALLOW"
+    use(pin, requirePostQuantum=True)
+    assert said(snapshot) == "DENY"
+    use({**pin, "mldsa44": mldsa})
+    assert (said(snapshot), said(both)) == ("DENY", "ALLOW")
 
 
 def test_verify_fetches_nothing_for_an_untrusted_issuer(own, monkeypatch):

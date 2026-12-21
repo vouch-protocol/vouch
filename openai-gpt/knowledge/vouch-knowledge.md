@@ -1072,7 +1072,7 @@ Where the trusted roots come from:
 - `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json` (or `$VOUCH_DIR/policy.json`). It prints the file it changed. `--policy FILE` names another.
 - The Python and TypeScript libraries read only what you hand them. Pass `trusted_roots=`, or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
 - Services keep `trust.roots` in their `vouch-policy.json`.
-- `vouch verify` also takes `--trust ROOT` and `--policy FILE`.
+- `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, and look-ups only where `network` lets them go.
 
 A credential that carries a chain and finds no trusted roots is refused. The message names the chain's root and the `vouch trust` command that fixes it. A credential with no chain needs no roots.
 
@@ -2042,7 +2042,8 @@ itself is `revocation-registry-worker/` in the repository.
   the bit, and the verifier saw it. If you didn't expect it, check the issuer's
   status list state and force-refresh the fetcher.
 - **`status_unavailable`**: the status couldn't be established, so the
-  credential is refused. One of these happened:
+  credential is refused. `vouch verify` names the address of the list it
+  tried. One of these happened:
   - the list couldn't be fetched,
   - it's unsigned, or signed by someone other than the credential's issuer,
   - it's outside its validity window,

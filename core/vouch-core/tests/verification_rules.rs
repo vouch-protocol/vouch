@@ -1533,13 +1533,32 @@ fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
     }))
     .unwrap();
     assert_eq!(answer["ok"], json!(false), "{answer}");
+    let both = issuer.sign_with(&body, true, false);
     let answer = status_list::rules_json(&json!({
-        "op": "signature", "list": issuer.sign_with(&body, true, false), "now": NOW,
+        "op": "signature", "list": both, "now": NOW,
         "ed25519Key": b64(&public(&issuer.ed)),
         "mldsa44Key": b64(&issuer.ml.public_key()),
     }))
     .unwrap();
     assert_eq!(answer["ok"], json!(true), "{answer}");
+    // So do the host's own settings.
+    for (setting, value) in [
+        ("requirePostQuantum", json!(true)),
+        ("requireSuites", json!(["mldsa44-jcs-2024"])),
+    ] {
+        for (list, key, good) in [
+            (&ed_only, Value::Null, false),
+            (&both, json!(b64(&issuer.ml.public_key())), true),
+        ] {
+            let mut request = json!({
+                "op": "signature", "list": list, "now": NOW,
+                "ed25519Key": b64(&public(&issuer.ed)), "mldsa44Key": key,
+            });
+            request[setting] = value.clone();
+            let answer = status_list::rules_json(&request).unwrap();
+            assert_eq!(answer["ok"], json!(good), "{setting}: {answer}");
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

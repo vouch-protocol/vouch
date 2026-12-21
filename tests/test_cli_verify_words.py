@@ -3,6 +3,7 @@ command that is safe to paste, and never advising to trust the wrong one."""
 
 import json
 import os
+import types
 
 import pytest
 
@@ -164,3 +165,132 @@ def test_a_star_in_a_grant_is_explained_and_nothing_is_signed(capsys, people, op
     out = capsys.readouterr()
     assert code == 1 and "* does not mean everything" in out.err
     assert not os.path.exists("g.json")
+
+
+# -- the policy counts as it does for a server --------------------------------------
+
+
+@pytest.fixture
+def boss(monkeypatch):
+    """Someone at a web address. The site shows one key, the policy pins another."""
+    from vouch import Signer
+    from vouch.did import web as did_web
+    from vouch.keys import generate_identity
+
+    did, asked = "did:web:boss.example", []
+    by = {
+        name: Signer(private_key=generate_identity().private_key_jwk, did=did)
+        for name in ("site", "pin")
+    }
+    method = {
+        "id": f"{did}#key-1",
+        "type": "Multikey",
+        "controller": did,
+        "publicKeyMultibase": by["site"].get_public_key_multikey(),
+    }
+    document = {"id": did, "verificationMethod": [method], "assertionMethod": [method["id"]]}
+
+    def documents(name, *args, **options):
+        asked.append(name)
+        return did_web.DIDDocument.from_json(document)
+
+    monkeypatch.setattr(did_web, "resolve_did_web_sync", documents)
+    return types.SimpleNamespace(did=did, asked=asked, **by)
+
+
+def policy(**sections):
+    rule = {"did": "*", "allow": [{"action": "read", "resource": "**"}]}
+    with open("p.json", "w", encoding="utf-8") as handle:
+        json.dump({"version": 1, "target": "files", "rules": [rule], **sections}, handle)
+    return "p.json"
+
+
+CALL = {"action": "read", "target": "files", "resource": "reports"}
+
+
+def test_a_pinned_key_is_the_only_one_vouch_verify_takes(capsys, boss):
+    import vouch
+
+    trust = {"keys": {boss.did: boss.pin.get_public_key_multikey()}}
+    rules = policy(trust=trust, network={"didResolution": False})
+    for by, good in ((boss.pin, True), (boss.site, False)):
+        signed = by.sign(CALL)
+        # Said by the command as by a server with the same policy.
+        assert vouch.verify(signed, policy=rules, replay_store=False).valid is good
+        code, said = verify(capsys, signed, "--policy", rules)
+        assert (code == 0) is good, said
+        assert ("the key your policy pins" in said) is good
+        given = grant(by, identity()[0])
+        chain = [given]
+        assert (verify(capsys, chain, "--policy", rules)[0] == 0) is good
+        assert (verify(capsys, chain, "--policy", rules, "--trust", boss.did)[0] == 0) is good
+    assert boss.asked == []
+    signed = boss.site.sign(CALL)
+    assert verify(capsys, signed)[0] == 0
+    code, said = verify(capsys, signed, "--policy", rules, "--key", boss.site.get_public_key_jwk())
+    assert code == 1 and "not the key the policy pins" in said
+
+
+@pytest.mark.parametrize(
+    "required", [{"requirePostQuantum": True}, {"requireSuites": ["mldsa44-jcs-2024"]}]
+)
+def test_vouch_verify_wants_the_proofs_the_policy_requires(capsys, people, required):
+    root, signer = people["company"]
+    rules = policy(trust={"issuers": [root]}, credential=required)
+    signed = signer.sign(CALL)
+    for value in (signed, [grant(signer, people["a"][0])]):
+        assert verify(capsys, value, "--trust", root)[0] == 0
+        assert verify(capsys, value, "--policy", rules)[0] == 1
+
+
+@pytest.mark.parametrize(
+    "network, said_so",
+    [
+        ({"didResolution": False}, "network.didResolution is off"),
+        ({"fetchHosts": ["another.example"]}, "boss.example is not in network.fetchHosts"),
+    ],
+)
+def test_vouch_verify_looks_only_where_the_policy_lets_it(capsys, boss, network, said_so):
+    trust = {"roots": [boss.did]}
+    good, bad = policy(trust=trust), None
+    signed, given = boss.site.sign(CALL), [grant(boss.site, identity()[0])]
+    for value in (signed, given):
+        assert verify(capsys, value, "--policy", good)[0] == 0
+    boss.asked.clear()
+    bad = policy(trust=trust, network=network)
+    for value in (signed, given):
+        code, said = verify(capsys, value, "--policy", bad)
+        assert code == 1 and said_so in said, said
+    assert boss.asked == []
+
+
+def test_a_status_list_that_is_not_there_yet_is_named(capsys, people, monkeypatch):
+    from vouch.net import fetch
+    from vouch.status import list as status_list
+
+    def gone(url, **options):
+        raise OSError("the site is down")
+
+    monkeypatch.setattr(fetch, "default_fetcher", lambda: types.SimpleNamespace(get=gone))
+    url = "https://newco.example/status/agents.json"
+    entry = status_list.build_status_list_entry(status_list_credential=url, status_list_index=3)
+    root, signer = people["company"]
+    intent = {**CALL, "delegatee": people["a"][0]}
+    given = signer.sign(intent, valid_seconds=600, credential_status=entry)
+    call = people["a"][1].sign(CALL, parent_credential=given)
+    for value in (given, call, [given]):
+        code, said = verify(capsys, value, "--trust", root)
+        assert code == 1 and url in said and "put it at that address" in said, said
+    code, said = verify(capsys, given, "--trust", root, "--json")
+    assert json.loads(said)["status_lists"] == [url]
+    rules = policy(trust={"roots": [root]}, network={"didResolution": False})
+    said = verify(capsys, given, "--policy", rules)[1]
+    assert "network.didResolution is off" in said and "put it at" not in said
+
+
+@pytest.mark.parametrize("suite", [["eddsa-jcs-2022"], {}, 5, None])
+def test_a_proof_of_an_odd_kind_is_refused_in_words(capsys, people, suite):
+    signed = people["a"][1].sign(CALL)
+    signed["proof"]["cryptosuite"] = suite
+    code, said = verify(capsys, signed)
+    assert code == 1 and "INVALID" in said and "Error" not in said, said

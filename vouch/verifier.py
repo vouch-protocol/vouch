@@ -41,7 +41,7 @@ from datetime import datetime, timezone
 from typing import (
     Any,
     Callable,
-    Container,
+    Collection,
     Dict,
     Iterable,
     List,
@@ -62,7 +62,7 @@ from vouch import _corecall, _forksafe
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
 from vouch.did import web as did_web, webvh as did_webvh
 from vouch import timefmt
-from vouch.net.hosts import check_did, check_list_url
+from vouch.net.hosts import check_did, check_list_url, in_both
 
 # REASON_PARENT_MISMATCH ("delegation_parent_mismatch") is re-exported here
 # with the other refusal reasons.
@@ -98,6 +98,7 @@ DEFAULT_MAX_REPLAY_WINDOW_SECONDS = 12 * 60 * 60
 
 #: The refusal when the issuer's key cannot be established.
 REASON_NO_KEY = "no key to check the signature with"
+_NO_KEY_REASONS = (REASON_NO_KEY, "delegation_issuer_key_unresolved")
 #: The refusal when a chained credential arrives and no trusted roots are known.
 #: A refusal names the chain's starting point in place of "<root DID>" (see
 #: untrusted_root_reason).
@@ -548,7 +549,7 @@ class _KeySource:
         webvh_record: Optional[Any] = None,
         did_log_fetcher: Optional[Callable[[str], Any]] = None,
         slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
-        fetch_hosts: Container[str] = (),
+        fetch_hosts: Collection[str] = (),
     ) -> None:
         self.fetch_hosts = fetch_hosts
         self._trusted = dict(trusted_keys or {})
@@ -562,6 +563,7 @@ class _KeySource:
         self._loader = document_loader
         self._webvh_record = webvh_record
         self._did_log_fetcher = did_log_fetcher
+        self._unread = False  # some DID document was not read
 
     def remaining(self) -> float:
         """Seconds of fetch time left for this verification."""
@@ -582,6 +584,7 @@ class _KeySource:
             remaining = self.remaining()
             if remaining <= 0:
                 logger.debug("DID resolution skipped: the fetch time budget is spent")
+                self._unread = True
                 return None
             timeout = min(self._fetch_timeout, remaining)
             try:
@@ -596,7 +599,12 @@ class _KeySource:
             except Exception as e:  # noqa: BLE001 - an unresolvable DID has no key
                 logger.debug("DID resolution failed: %s", type(e).__name__)
                 self._documents[did] = None
+                self._unread = True
         return self._documents[did]
+
+    def read_them_all(self) -> bool:
+        """Whether DID documents were looked up, and every one was read."""
+        return bool(self._documents) and not self._unread
 
     def keys(
         self,
@@ -1389,7 +1397,7 @@ class Verifier:
         slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
         as_grant: bool = False,
         revoked_list: Optional[str] = None,
-        fetch_hosts: Container[str] = (),
+        fetch_hosts: Collection[str] = (),
     ) -> VerifyOutcome:
         """
         Verify a Verifiable Credential issued under Vouch Protocol v1.0.
@@ -1859,6 +1867,7 @@ def _status_list_passes(
     skew: Union[int, float],
     require_post_quantum: bool = False,
     require_suites: Optional[List[str]] = None,
+    any_window: bool = False,
 ) -> bool:
     """Whether a freshly fetched status list passes the core's checks, so the
     shared fetcher may cache it: the list's issuer is the credential's issuer
@@ -1866,7 +1875,8 @@ def _status_list_passes(
     issuer's keys from this verification's key source, each proof with a key
     found for it), the proofs this verification requires (and those of the
     post-quantum keys the issuer's DID document publishes) and its shape
-    (type, subject, purpose, size, encodedList) check out."""
+    (type, subject, purpose, size, encodedList) check out. With
+    ``any_window``, only that its issuer signed it: the caller judges its age."""
     from vouch.status.list import _issuer_id, _time_text
 
     if not isinstance(lst, dict):
@@ -1922,7 +1932,7 @@ def _status_list_passes(
                 ):
                     suites.append(data_integrity_hybrid.CRYPTOSUITE_SLHDSA128)
         request: Dict[str, Any] = {
-            "op": "validate",
+            "op": "signature" if any_window else "validate",
             "list": lst,
             "issuer": issuer,
             "now": _time_text(moment),
@@ -1998,6 +2008,18 @@ def _resolver_names(source: "_KeySource", did: str) -> bool:
         return False
 
 
+#: The ``cause`` of a refusal for want of a key: the issuer's DID document was
+#: read, and does not list the key the proof names. Without it the document
+#: may not have been read, and may be there later.
+CAUSE_KEY_NOT_LISTED = "key_not_listed"
+
+
+def _with_cause(outcome: VerifyOutcome, source: _KeySource) -> VerifyOutcome:
+    if outcome.reason in _NO_KEY_REASONS and source.read_them_all():
+        outcome.cause = CAUSE_KEY_NOT_LISTED
+    return outcome
+
+
 def _verify(credential: Any, **options: Any) -> VerifyOutcome:
     """:func:`_verify_core`, inside a ``vouch.verify`` span when telemetry is
     on (vouch.telemetry). The span carries the decision and its fixed reason;
@@ -2005,9 +2027,9 @@ def _verify(credential: Any, **options: Any) -> VerifyOutcome:
     from vouch import telemetry
 
     if not telemetry.enabled():
-        return _verify_core(credential, **options)
+        return _with_cause(_verify_core(credential, **options), options["source"])
     with telemetry.operation("vouch.verify", "verify") as op:
-        outcome = _verify_core(credential, **options)
+        outcome = _with_cause(_verify_core(credential, **options), options["source"])
         op.decision(outcome.valid, outcome.reason)
         passport = outcome.passport
         if outcome.valid and passport is not None:
@@ -2328,6 +2350,7 @@ def verify(
     slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
     as_grant: bool = False,
     revoked_list: Optional[str] = None,
+    fetch_hosts: Collection[str] = (),
 ) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
@@ -2395,6 +2418,8 @@ def verify(
       revoked_list: the text of a revoked list (the file ``vouch revoke``
         keeps). What it names is refused, and so is everything when the text
         is not such a list. It counts beside the policy's own.
+      fetch_hosts: the only hosts to fetch DID documents and status lists
+        from. With a policy that names some too, a host must be in both.
 
     Returns:
       ``(is_valid, CredentialPassport | None)``, with ``.reason`` when not
@@ -2423,7 +2448,6 @@ def verify(
         if credential is None:
             return _refuse("there is no credential to verify")
 
-    fetch_hosts: Container[str] = ()
     if policy is not None:
         from vouch.policy._revoked import joined
 
@@ -2462,7 +2486,7 @@ def verify(
             options["slhdsa128_key_resolver"], slhdsa128_key_resolver
         )
 
-        fetch_hosts = options["fetch_hosts"]
+        fetch_hosts = in_both(options["fetch_hosts"], fetch_hosts)
 
     return Verifier.verify(
         credential,

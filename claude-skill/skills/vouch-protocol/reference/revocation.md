@@ -545,7 +545,8 @@ itself is `revocation-registry-worker/` in the repository.
   the bit, and the verifier saw it. If you didn't expect it, check the issuer's
   status list state and force-refresh the fetcher.
 - **`status_unavailable`**: the status couldn't be established, so the
-  credential is refused. One of these happened:
+  credential is refused. `vouch verify` names the address of the list it
+  tried. One of these happened:
   - the list couldn't be fetched,
   - it's unsigned, or signed by someone other than the credential's issuer,
   - it's outside its validity window,

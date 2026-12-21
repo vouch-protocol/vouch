@@ -240,6 +240,8 @@ def _parse_body(body: bytes) -> Dict[str, Any]:
     # before the parser, or anything that walks the result, can recurse on it.
     if _json_too_deep(body, ssrf.MAX_JSON_DEPTH):
         raise StatusListFetchError("status list JSON is nested too deeply")
+    if ssrf._too_many_values(body):
+        raise StatusListFetchError("status list holds too many values")
     try:
         credential = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:

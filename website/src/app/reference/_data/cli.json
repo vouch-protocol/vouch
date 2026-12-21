@@ -690,7 +690,7 @@
             "--trust"
           ],
           "positional": false,
-          "help": "A trusted starting point for a delegation chain (repeatable). Without it, trust.roots of the policy is used: --policy, VOUCH_POLICY, ./vouch-policy.json, else $VOUCH_DIR/policy.json (which 'vouch trust' writes)",
+          "help": "A trusted starting point for a delegation chain (repeatable). Without it, the ones your policy trusts are used: --policy, VOUCH_POLICY, ./vouch-policy.json, else $VOUCH_DIR/policy.json (which 'vouch trust' writes)",
           "required": false,
           "repeatable": true,
           "takesValue": true,
@@ -702,7 +702,7 @@
             "--policy"
           ],
           "positional": false,
-          "help": "The policy file to read trust.roots from",
+          "help": "The policy file to use: whom it trusts, the keys it pins, the proofs it requires, whom it stopped, and where it lets a look-up go",
           "required": false,
           "repeatable": false,
           "takesValue": true,

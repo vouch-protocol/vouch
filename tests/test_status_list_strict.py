@@ -693,3 +693,28 @@ def test_a_list_that_fails_the_validator_is_fetched_again():
         fetcher.get(URL, validate=validate)
         fetcher.get(URL, validate=validate)
         assert len(calls) == expected_calls
+
+
+# ---------------------------------------------------------------------------
+# A document of a great many small values
+# ---------------------------------------------------------------------------
+
+
+def test_a_fetched_document_holds_so_many_values_and_no_more():
+    """A million of them is a few MB to send, and gigabytes to read."""
+    from vouch.did import web as did_web
+    from vouch.net.ssrf import MAX_JSON_VALUES
+
+    def document(values):
+        note = ",".join(["[]"] * values)
+        return ('{"id": "did:web:a.example", "note": [%s]}' % note).encode()
+
+    few, many = document(MAX_JSON_VALUES // 2 - 10), document(MAX_JSON_VALUES // 2 + 10)
+    assert _fetcher(lambda url: few).get(URL)["id"] == "did:web:a.example"
+    with pytest.raises(StatusListFetchError, match="too many values"):
+        _fetcher(lambda url: many).get(URL)
+    assert did_web._parse_document(few)["id"] == "did:web:a.example"
+    with pytest.raises(ValueError, match="too many values"):
+        did_web._parse_document(many)
+    # A long text is one value.
+    assert len(_fetcher(lambda url: b'{"x": "%s"}' % (b"a" * 4_000_000)).get(URL)["x"]) == 4_000_000

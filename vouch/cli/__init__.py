@@ -52,8 +52,11 @@ from vouch.delegation.grants import (
 from vouch.verifier import (
     REASON_CHAIN_REQUIRED,
     REASON_NO_KEY,
+    REASON_POLICY_KEY_NOT_PINNED,
     REASON_UNPINNED_DID_KEY,
     Verifier,
+    _first_answer,
+    _same_ed25519,
     showable_did,
     shown_did,
     verify as resolve_and_verify,
@@ -1866,12 +1869,31 @@ def _trust_lines(did: Any) -> List[str]:
     ]
 
 
-def _no_key_lines(did: str, signed: str, can_pass_key: bool) -> List[str]:
+def _not_looked_up(host: Optional[str], network: Any) -> Optional[str]:
+    """Which setting of the policy keeps ``vouch verify`` from looking at a
+    website, or None."""
+    from vouch.net.hosts import host_listed
+
+    if network is None or host is None:
+        return None
+    if not network.did_resolution:
+        return "network.didResolution is off in your policy, so nothing is fetched"
+    if network.fetch_hosts and not host_listed(host, network.fetch_hosts):
+        return f"{host} is not in network.fetchHosts of your policy, so nothing is fetched there"
+    return None
+
+
+def _no_key_lines(did: str, signed: str, can_pass_key: bool, network: Any = None) -> List[str]:
     """What `vouch verify` says when no key was found for ``did``: who it is,
     where its key is looked for, and how to fix it."""
+    from vouch.net.hosts import did_host
+
     lines = [f"   Reason: no key was found for {shown_did(did)}, which signed {signed}"]
     if not showable_did(did):
         return lines
+    barred = _not_looked_up(did_host(did), network)
+    if barred is not None:
+        return [*lines, f"   {barred}. Pin its key in trust.keys, or change that setting"]
     if did.startswith("did:web:"):
         lines.append(
             f"   Its key is read from its DID document at {_did_web_url(did)}, and none could be "
@@ -1944,6 +1966,75 @@ def _read_did_log(path: str) -> bytes:
     return body
 
 
+def _status_lists_of(*credentials: Any) -> List[str]:
+    """The status lists named by credentials and the grants they carry."""
+    found: List[str] = []
+    for credential in credentials:
+        if not isinstance(credential, dict):
+            continue
+        subject = credential.get("credentialSubject")
+        links = subject.get("delegationChain") if isinstance(subject, dict) else None
+        for link in links if isinstance(links, list) else []:
+            found += _status_lists_of(link.get("parentCredential") if isinstance(link, dict) else 0)
+        status = credential.get("credentialStatus")
+        for entry in status if isinstance(status, list) else [status]:
+            url = entry.get("statusListCredential") if isinstance(entry, dict) else None
+            if isinstance(url, str) and url not in found:
+                found.append(url)
+    return found
+
+
+def _status_lines(network: Any, *credentials: Any) -> List[str]:
+    """What `vouch verify` says when it could not find out whether something
+    was revoked: where the answer should be, and what to do."""
+    from urllib.parse import urlsplit
+
+    lines = ["   Reason: whether it was revoked could not be checked (status_unavailable)"]
+    lists, asked = _status_lists_of(*credentials), False
+    for url in lists[:5]:
+        try:
+            host = urlsplit(url).netloc.lower()
+        except ValueError:
+            host = None
+        barred = _not_looked_up(host, network)
+        asked = asked or barred is None
+        lines.append(f"   Its status list: {_plain(url)}" + (f" ({barred})" if barred else ""))
+    if len(lists) > 5:
+        lines.append(f"   and {len(lists) - 5} more")
+    if not lists:
+        lines.append("   Its credentialStatus names no status list")
+    elif asked:
+        lines.append(
+            "   If the list is yours, put it at that address. Otherwise try again later: the "
+            "website may be down, or the list there may be out of date"
+        )
+    return lines
+
+
+def _policy_lookups(policy: Any) -> Dict[str, Any]:
+    """What a policy says about a signature, as options of ``vouch.verify``:
+    the keys it pins, the proofs it requires, its clock skew, and where it
+    lets a look-up go."""
+    if policy is None:
+        return {}
+    pins, network = policy.trust.keys, policy.network
+
+    def pinned(kind: str) -> Any:
+        return lambda did: getattr(pins.get(did), kind, None)
+
+    return {
+        "key_resolver": pinned("ed25519"),
+        "mldsa44_key_resolver": pinned("mldsa44"),
+        "slhdsa128_key_resolver": pinned("slhdsa128"),
+        "allow_did_resolution": network.did_resolution,
+        "fetch_hosts": network.fetch_hosts,
+        "fetch_budget_seconds": network.fetch_budget,
+        "require_post_quantum": policy.credential.require_post_quantum,
+        "require_suites": policy.credential.require_suites,
+        "clock_skew_seconds": policy.credential.clock_skew,
+    }
+
+
 def _chain_issuers(credential: Any) -> List[str]:
     """The issuers of a credential's delegation chain, root first."""
     subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
@@ -1974,7 +2065,8 @@ def _proof_suites_of(credential: Any) -> List[str]:
             return []
     proof = credential.get("proof") if isinstance(credential, dict) else None
     members = proof if isinstance(proof, list) else [proof]
-    return [m.get("cryptosuite") for m in members if isinstance(m, dict)]
+    suites = [m.get("cryptosuite") for m in members if isinstance(m, dict)]
+    return [suite for suite in suites if isinstance(suite, str)]
 
 
 #: The proofs that need a post-quantum key of a saved identity.
@@ -2011,7 +2103,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
     credential's issuer. Otherwise each signer's key comes from its DID
     (did:key offline, did:web from its DID document, did:webvh from its
     DID log), except a did:web identity saved in the local keystore: its
-    saved public key is used, and the output says so. A did:key issuer is
+    saved public key is used, and the output says so. A policy counts as it
+    does for a server: a key it pins is that DID's only key, the proofs it
+    requires have to be there, and nothing is fetched where it lets nothing
+    be fetched. A did:key issuer is
     trusted only when it is pinned: --key, --trust (or trust.roots), or an
     identity saved in the local keystore. A did:webvh log is
     read from a --did-log file, or from beside a did:webvh identity saved by
@@ -2026,8 +2121,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
             print(f"Error: {name} was removed in release 4.0: use {new}", file=sys.stderr)
         return 1
     public_key = args.key
-    # --trust (repeatable); without it, trust.roots of the command-line policy
-    # (--policy, VOUCH_POLICY, ./vouch-policy.json, $VOUCH_DIR/policy.json).
+    # --trust (repeatable); without it, those the command-line policy trusts to
+    # start a chain (--policy, VOUCH_POLICY, ./vouch-policy.json,
+    # $VOUCH_DIR/policy.json).
     from vouch.policy._revoked import RevokedList, refused_by, words
 
     trusted_roots: Optional[List[str]] = None
@@ -2039,11 +2135,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
         if getattr(args, "trust", None):
             trusted_roots = [_root_did(r) for r in args.trust]
         elif policy is not None:
-            trusted_roots = list(policy.trust.roots) or None
+            trusted_roots = policy.trust.chain_roots() or None
     except (PolicyError, TrustedRootError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
+    lookups = _policy_lookups(policy)
+    network = None if policy is None else policy.network
     try:
         try:
             from vouch.keys import _load_json_text
@@ -2061,7 +2159,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
             found = refused_by(revoked, *credential)
             if found is not None:
                 return _print_refused(words(*found), _credential_issuer(credential[-1]), args.json)
-            return _verify_grant_chain(credential, trusted_roots, as_json=args.json)
+            return _verify_grant_chain(
+                credential, trusted_roots, lookups, network, as_json=args.json
+            )
 
         try:
             km: Optional[KeyManager] = KeyManager()
@@ -2075,10 +2175,16 @@ def cmd_verify(args: argparse.Namespace) -> int:
         # saving one is pinning it on this machine.
         saved_did_keys: List[str] = []
 
+        pinned: List[str] = []  # those whose key the policy pins
+
         def keystore_key(did: Any) -> Optional[str]:
             if not isinstance(did, str):
                 return None
             looked_up.append(did)
+            pin = lookups["key_resolver"](did) if lookups else None
+            if pin is not None:
+                pinned.append(did)
+                return pin
             if km is not None and did.startswith("did:key:"):
                 key = km.get_public_key(did)
                 if key and did not in saved_did_keys:
@@ -2161,12 +2267,26 @@ def cmd_verify(args: argparse.Namespace) -> int:
         # those as they are.
         carried = _proof_suites_of(credential)
         grant_delegatee = _delegatee_of(credential)
+        issuer = _credential_issuer(credential)
+        pin = lookups["key_resolver"](issuer) if lookups else None
+        if public_key and pin is not None and not _same_ed25519(public_key, pin):
+            return _print_refused(REASON_POLICY_KEY_NOT_PINNED, issuer, args.json)
+        given = {
+            **lookups,
+            "key_resolver": keystore_key,
+            "mldsa44_key_resolver": _first_answer(
+                lookups.get("mldsa44_key_resolver"),
+                _saved_key(km, "post_quantum_public_key", carried),
+            ),
+            "slhdsa128_key_resolver": _first_answer(
+                lookups.get("slhdsa128_key_resolver"),
+                _saved_key(km, "slhdsa128_public_key", carried),
+            ),
+        }
         outcome = resolve_and_verify(
             credential,
             public_key=public_key or None,
-            key_resolver=keystore_key,
-            mldsa44_key_resolver=_saved_key(km, "post_quantum_public_key", carried),
-            slhdsa128_key_resolver=_saved_key(km, "slhdsa128_public_key", carried),
+            **given,
             trusted_roots=trusted_roots,
             replay_store=False,
             did_log_fetcher=did_log_fetcher if local_logs else None,
@@ -2174,12 +2294,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
             as_grant=grant_delegatee is not None,
         )
         valid, passport = outcome
-        issuer = _credential_issuer(credential)
         found = refused_by(revoked, credential) if valid else None
         if found is not None:
             return _print_refused(words(*found), issuer, args.json)
         if public_key:
             key_source = "the key you supplied"
+        elif issuer in pinned:
+            key_source = "the key your policy pins"
         elif issuer in from_keystore or issuer in saved_did_keys:
             key_source = "your local keystore"
         else:
@@ -2264,12 +2385,16 @@ def cmd_verify(args: argparse.Namespace) -> int:
             refusal = {"valid": False, "reason": shown}
             if issuer:
                 refusal["iss"] = issuer
+            if reason in _NO_STATUS:
+                refusal["status_lists"] = _status_lists_of(credential)
             print(json.dumps(refusal, indent=2))
             return 1
         print("❌ INVALID")
         chain_issuers = _chain_issuers(credential)
         if reason == REASON_NO_KEY:
-            lines = _no_key_lines(issuer, "this credential", can_pass_key=True)
+            lines = _no_key_lines(issuer, "this credential", can_pass_key=True, network=network)
+        elif reason in _NO_STATUS:
+            lines = _status_lines(network, credential)
         elif sub_grant_alone:
             # Never advise trusting its issuer: that agent holds a grant, and
             # would become a starting point of its own.
@@ -2292,7 +2417,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
             unresolved = next((d for d in reversed(looked_up) if d in chain_issuers), None)
             if unresolved is None:
                 unresolved = chain_issuers[0] if chain_issuers else "a grant's issuer"
-            lines = _no_key_lines(unresolved, "a grant in the chain", can_pass_key=False)
+            lines = _no_key_lines(
+                unresolved, "a grant in the chain", can_pass_key=False, network=network
+            )
         elif reason and reason.startswith("the chain's starting point is not trusted"):
             lines = [
                 "   Reason: the chain's starting point is not trusted",
@@ -2309,6 +2436,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
     except Exception as e:
         print(f"Error verifying credential: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
+
+
+#: The status list of a credential, or of a grant it carries, was not had.
+_NO_STATUS = ("status_unavailable", "delegation_status_unavailable")
 
 
 def _delegatee_of(credential: Any) -> Optional[str]:
@@ -2355,7 +2486,9 @@ def _not_a_grant_chain(grants: List[Any]) -> Optional[str]:
     return _SUB_GRANT_ALONE if _names_parent_grant(grants[0]) else None
 
 
-def _chain_reason(grants: List[Any], reason: str) -> List[str]:
+def _chain_reason(
+    grants: List[Any], reason: str, lookups: Dict[str, Any], network: Any
+) -> List[str]:
     """What is wrong with a grant chain, in words."""
     if reason.endswith(REASON_PARENT_MISMATCH):
         return [f"   Reason: {_PARENT_MISMATCH_NOTE}"]
@@ -2364,10 +2497,14 @@ def _chain_reason(grants: List[Any], reason: str) -> List[str]:
         grant = grants[int(found.group(1))]
         issuer = _credential_issuer(grant)
         detail = resolve_and_verify(
-            grant, as_grant=True, replay_store=False, require_pinned_did_key=False
+            grant, as_grant=True, replay_store=False, require_pinned_did_key=False, **lookups
         ).reason
         if detail == REASON_NO_KEY:
-            return _no_key_lines(issuer, "a grant in the chain", can_pass_key=False)
+            return _no_key_lines(
+                issuer, "a grant in the chain", can_pass_key=False, network=network
+            )
+        if detail in _NO_STATUS:
+            return _status_lines(network, grant)
         return [f"   Reason: the grant from {shown_did(issuer)} was refused: {detail}"]
     if found and int(found.group(1)) and not _names_parent_grant(grants[int(found.group(1))]):
         return [
@@ -2404,11 +2541,18 @@ def _chain_reason(grants: List[Any], reason: str) -> List[str]:
     return [f"   Reason: {_plain(reason)}"]
 
 
-def _verify_grant_chain(grants: List[Any], roots: Optional[List[str]], *, as_json: bool) -> int:
+def _verify_grant_chain(
+    grants: List[Any],
+    roots: Optional[List[str]],
+    lookups: Dict[str, Any],
+    network: Any,
+    *,
+    as_json: bool,
+) -> int:
     """`vouch verify` on a grant chain: a JSON list of grants, root first, as
     `vouch delegate --parent` writes it. Every grant is checked, from a root
     you trust down to the agent that holds the chain."""
-    from vouch.identity.fleet import KEY_FROM_DID, verify_delegated_chain
+    from vouch.identity.fleet import KEY_FROM_DID, _verify_delegated_chain
 
     root = _credential_issuer(grants[0]) if grants else None
     trusted = {_root_did(r) for r in roots or []}
@@ -2424,16 +2568,17 @@ def _verify_grant_chain(grants: List[Any], roots: Optional[List[str]], *, as_jso
         reason = "the chain's starting point is not trusted"
         lines = [f"   Reason: {reason}", *_trust_lines(root)]
     else:
-        result = verify_delegated_chain(
+        result = _verify_delegated_chain(
             grants,
-            trusted_roots={did: KEY_FROM_DID for did in trusted},
+            {did: KEY_FROM_DID for did in trusted},
+            lookups,
             replay_store=False,
             grants_only=True,
         )
         leaf = result.leaf if result.ok else None
         if leaf is None:
             reason = result.reason or "verification_failed"
-            lines = _chain_reason(grants, reason)
+            lines = _chain_reason(grants, reason, lookups, network)
     if leaf is None:
         if as_json:
             refusal = {"valid": False, "reason": reason}
@@ -3114,7 +3259,8 @@ def _what_to_revoke(
     if not isinstance(delegatee, str):
         print(
             f"Error: {what} holds a signed call, which works for a few minutes at most. To stop "
-            f"the agent that signed it: {_revoke_command(args, issuer or 'did:...')}",
+            "the agent that signed it: "
+            + _revoke_command(args, issuer if showable_did(issuer) else "did:..."),
             file=sys.stderr,
         )
         return None, [], None
@@ -3131,8 +3277,9 @@ def _what_to_revoke(
                 f"as its issuer signed it ({problem})",
                 file=sys.stderr,
             )
-            command = _revoke_command(args, delegatee)
-            print(f"   To stop the agent it names: {command}", file=sys.stderr)
+            if showable_did(delegatee):
+                command = _revoke_command(args, delegatee)
+                print(f"   To stop the agent it names: {command}", file=sys.stderr)
             return None, [], None
     if not args.undo:
         stranger = _from_a_stranger(held[0] if isinstance(held, list) else grant, policy)
@@ -5970,12 +6117,17 @@ def main(argv: "list[str] | None" = None) -> int:
         metavar="DID_OR_DOMAIN",
         help=(
             "A trusted starting point for a delegation chain (repeatable). Without it, "
-            "trust.roots of the policy is used: --policy, VOUCH_POLICY, ./vouch-policy.json, "
+            "the ones your policy trusts are used: --policy, VOUCH_POLICY, ./vouch-policy.json, "
             "else $VOUCH_DIR/policy.json (which 'vouch trust' writes)"
         ),
     )
     p_verify.add_argument(
-        "--policy", metavar="FILE", help="The policy file to read trust.roots from"
+        "--policy",
+        metavar="FILE",
+        help=(
+            "The policy file to use: whom it trusts, the keys it pins, the proofs it requires, "
+            "whom it stopped, and where it lets a look-up go"
+        ),
     )
     p_verify.add_argument(
         "--did-log",
