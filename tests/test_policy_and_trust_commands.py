@@ -1,6 +1,7 @@
 """`vouch policy init --root` writes a policy that works as it is, and `vouch
 trust` / `vouch untrust` change the policy that is used in this folder."""
 
+import base64
 import json
 import os
 import shlex
@@ -13,9 +14,11 @@ from pathlib import Path
 import pytest
 
 from _guard_kit import identity
-from vouch import cli
+from vouch import Signer, cli
 from vouch.exceptions import PolicyError
 from vouch.guard import Call, Guard
+from vouch.keys import generate_identity
+from vouch.keys.keyfile import encode_secret
 from vouch.policy import load_policy
 from vouch.replay import MemoryNonceTracker
 
@@ -1080,7 +1083,7 @@ def _signs_as(command, extra):
 @pytest.fixture
 def two(tmp_path, monkeypatch):
     """A saved identity X, and the key file of another one, Y, in VOUCH_KEY."""
-    from vouch.keys import KeyManager, generate_identity
+    from vouch.keys import KeyManager
     from vouch.keys.keyfile import from_key_pair, save
 
     for name in ("VOUCH_KEY", "VOUCH_DID", "VOUCH_KEY_PASSPHRASE", "VOUCH_POLICY"):
@@ -1116,10 +1119,43 @@ def test_signer_lines_name_the_one_that_was_asked_for(capsys, two, monkeypatch, 
     assert "Or the sidecar: " in run(capsys, *SIGN)[1]
 
 
-def test_signer_of_a_domain_with_a_new_key_in_a_bare_file(capsys, two, monkeypatch, tmp_path):
-    from vouch import Signer
-    from vouch.keys import generate_identity
+def test_what_a_key_file_says_counts_more_than_vouch_did(capsys, two, monkeypatch):
+    """Y's own key file is Y's key, whatever name this shell has set."""
+    x, y = two
+    shell = {"VOUCH_KEY": os.environ["VOUCH_KEY"], "VOUCH_DID": x.did}
+    monkeypatch.setenv("VOUCH_DID", x.did)
+    for asked, want in (((), x), (("--did", x.did), x), (("--did", y.did), y)):
+        code, out, err = run(capsys, *SIGN, *asked)
+        assert code == 0, err
+        key = Signer.from_keypair(want).get_public_key_multikey()
+        for extra in ({}, shell):
+            assert _signs_as(client_lines(out)["Codex"], extra) == [want.did, key]
 
+
+def _multikey_of(identity):
+    seed = json.loads(identity.private_key_jwk)["d"]
+    return encode_secret("Ed25519", base64.urlsafe_b64decode(seed + "=="))
+
+
+def test_a_bare_key_that_is_also_saved(capsys, two, monkeypatch, tmp_path):
+    x, _ = two
+    text = _multikey_of(x)
+    bare = tmp_path / "bare.key"
+    bare.write_text(text)
+    bare.chmod(0o600)
+    for given in (str(bare), text):
+        monkeypatch.setenv("VOUCH_KEY", given)
+        code, out, err = run(capsys, *SIGN, "--did", x.did)
+        assert code == 0 and text not in out, err
+        assert "Or the sidecar: " in out
+        for extra in ({}, {"VOUCH_KEY": given}):
+            assert _signs_as(client_lines(out)["Codex"], extra)[0] == x.did
+    # The key of an identity that is not saved, given as it is: the sidecar takes it.
+    monkeypatch.setenv("VOUCH_KEY", _multikey_of(generate_identity()))
+    assert "Or the sidecar: " in run(capsys, *SIGN)[1]
+
+
+def test_signer_of_a_domain_with_a_new_key_in_a_bare_file(capsys, two, monkeypatch, tmp_path):
     x, _ = two
     new = generate_identity("x.example.com")
     (tmp_path / "new.jwk").write_text(new.private_key_jwk)
@@ -1174,9 +1210,19 @@ def test_an_identity_that_cannot_be_opened_is_not_called_missing(capsys, me, mon
         code, _, err = run(capsys, "whoami")
         assert code == 1 and f"{file} cannot be opened: Permission denied" in err
     file.chmod(0o600)
-    file.write_text("{")
-    code, _, err = run(capsys, "whoami")
-    assert code == 1 and f"{file} cannot be read. Restore it from a backup" in err
+    whole = file.read_text(encoding="utf-8")
+    # As Windows PowerShell writes a copy, and cut short.
+    for held in (whole.encode("utf-16"), b"\xef\xbb\xbf" + whole.encode(), b"{"):
+        file.write_bytes(held)
+        code, _, err = run(capsys, "whoami")
+        assert code == 1 and f"{file} cannot be read. Restore it from a backup" in err
+    file.parent.chmod(0)
+    try:
+        for argv in (("whoami",), (*SIGN, "--did", me)):
+            code, _, err = run(capsys, *argv)
+            assert code == 1 and f"{file.parent} cannot be opened: Permission denied" in err
+    finally:
+        file.parent.chmod(0o700)
 
 
 def test_a_damaged_identity_is_not_called_missing(capsys, me):

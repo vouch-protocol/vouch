@@ -536,7 +536,7 @@ def _file_problem(path: str) -> Optional[str]:
         if not os.path.isfile(path):
             return None
         with open(path, "rb") as f:
-            json.loads(f.read())
+            json.loads(f.read().decode("utf-8"))
     except OSError as e:
         return f"the identity file {path} cannot be opened: {e.strerror or e}"
     except (ValueError, RecursionError):
@@ -1324,6 +1324,8 @@ class KeyManager:
         """What is wrong with the identity file for ``did``, in words, or None.
         Without ``did``: with the first of all the files here that has a
         problem, a damaged one before one that cannot be opened."""
+        if not os.access(self.key_dir, os.R_OK | os.X_OK):
+            return f"the folder {self.key_dir} cannot be opened: Permission denied"
         try:
             paths = [self._get_filename(did)] if did else self._files()
         except ValueError:

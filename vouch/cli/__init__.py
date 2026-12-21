@@ -2586,17 +2586,24 @@ def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
         km, held = None, {}
     spec, shell_did = key_spec(), os.environ.get("VOUCH_DID") or None
 
-    # Whether VOUCH_KEY is the key of this DID. A key that names no DID is the
-    # key of the one that was given, as in every command that signs.
+    # Whether VOUCH_KEY is the key of this DID. A did:key says so itself, and
+    # so does a key file that names it. A key that names none is the key of the
+    # one that was given, as in every command that signs.
+    is_did_key = did.startswith("did:key:")
     ours, sidecar = False, True
     if spec is not None and spec.kind == "kms":
-        ours = shell_did in (None, did)
+        ours = shell_did in (None, did) and not (is_did_key and did in held)
     elif spec is not None and spec.kind != "ephemeral":
         key, file_did = load_private_key(spec, passphrase_from_env())
-        named = did_key_for(key) if did.startswith("did:key:") else did
-        ours = (shell_did or file_did or named) == did
+        if is_did_key:
+            ours = did_key_for(key) == did
+        elif file_did != did:
+            renamed = shell_did == did and did not in held
+            ours = renamed or (file_did is None and shell_did in (None, did))
+        else:
+            ours = True
         # The sidecar takes no other name for a key file than the file's own.
-        bare = spec.kind == "inline" and not spec.value.lstrip().startswith("{")
+        bare = spec.kind == "inline" and os.environ["VOUCH_KEY"].strip().startswith("z")
         sidecar = file_did == did or (file_did is None and bare)
         if ours and did in held and km is not None:
             # The saved one may hold the key this domain had before.
@@ -2605,7 +2612,7 @@ def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
             except ValueError:
                 public = {}
             if json.loads(key).get("x") == public.get("x"):
-                spec, ours = None, False
+                spec, ours = None if file_did == did else spec, False
     if ours and spec is not None:
         settings["VOUCH_DID"] = did
         if spec.kind == "inline":
@@ -2624,7 +2631,7 @@ def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
     if list(held) != [did] or shell_did not in (None, did):
         settings["VOUCH_DID"] = did
     if spec is not None:
-        settings["VOUCH_KEY"] = ""  # the one set here is another identity's
+        settings["VOUCH_KEY"] = ""  # the one set here does not say it is this one's
     locked = held[did].get("encrypted")
     return _SignerHere(settings, ["VOUCH_KEY_PASSPHRASE"] if locked else [])
 
