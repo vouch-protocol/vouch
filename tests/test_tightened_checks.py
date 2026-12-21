@@ -568,6 +568,7 @@ def test_a_quorum_larger_than_the_named_validators_is_refused():
             quorum=quorum,
             now=AT,
             clock_skew=30,
+            revoked_list=None,
         )
 
     assert refusal(2) is None

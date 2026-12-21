@@ -135,15 +135,30 @@ func grantEpochRefusal(links []DelegationLink, source GuardEpochSource) string {
 	return ""
 }
 
+// epochsThatCount is source without what an authority on this server's own
+// revoked list said. A source the host wrote answers for itself, also one
+// that has an AuthorityEpochs in it.
+func epochsThatCount(source GuardEpochSource, listed revokedReading) GuardEpochSource {
+	epochs, ours := source.(*AuthorityEpochs)
+	if !ours || !listed.there {
+		return source
+	}
+	return epochsWithout{epochs, func(did string) bool {
+		return listed.names(map[string]any{"issuer": did})
+	}}
+}
+
 // AuthorityEpochs is a reference epoch source, kept in memory: the highest
 // epoch verified for each DID, from the AuthorityStates its trusted
 // authorities publish. Give it to a guard with WithGuardEpochs. To end a
 // delegate's grants, the authority signs the delegate's next state and
 // publishes it to every guard before it issues any grant under the new epoch.
+// What an authority on the guard's revoked list published does not count
+// there.
 type AuthorityEpochs struct {
 	mu      sync.Mutex
 	trusted map[string]ed25519.PublicKey
-	highest map[string]int64
+	highest map[string]map[string]int64 // subject, authority: the highest it said
 	now     func() time.Time
 }
 
@@ -154,7 +169,7 @@ func NewAuthorityEpochs(trusted map[string]ed25519.PublicKey) (*AuthorityEpochs,
 	if err != nil {
 		return nil, err
 	}
-	return &AuthorityEpochs{trusted: keys, highest: map[string]int64{}, now: time.Now}, nil
+	return &AuthorityEpochs{trusted: keys, highest: map[string]map[string]int64{}, now: time.Now}, nil
 }
 
 // Publish verifies state under a trusted authority and keeps it. It returns
@@ -169,16 +184,49 @@ func (a *AuthorityEpochs) Publish(state map[string]any) (int64, error) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if current, seen := a.highest[passport.SubjectDID]; !seen || passport.AuthorityEpoch > current {
-		a.highest[passport.SubjectDID] = passport.AuthorityEpoch
+	said := a.highest[passport.SubjectDID]
+	if said == nil {
+		said = map[string]int64{}
+		a.highest[passport.SubjectDID] = said
 	}
-	return a.highest[passport.SubjectDID], nil
+	if current, seen := said[passport.IssuerDID]; !seen || passport.AuthorityEpoch > current {
+		said[passport.IssuerDID] = passport.AuthorityEpoch
+	}
+	highest, _ := highestEpoch(said, nil)
+	return highest, nil
+}
+
+func highestEpoch(said map[string]int64, isRevoked func(did string) bool) (highest int64, known bool) {
+	for by, epoch := range said {
+		if isRevoked != nil && isRevoked(by) {
+			continue
+		}
+		if !known || epoch > highest {
+			highest, known = epoch, true
+		}
+	}
+	return highest, known
 }
 
 // Epoch is the highest epoch verified for did; known is false when none was.
 func (a *AuthorityEpochs) Epoch(did string) (int64, bool, error) {
+	return a.epoch(did, nil)
+}
+
+func (a *AuthorityEpochs) epoch(did string, isRevoked func(did string) bool) (int64, bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	epoch, known := a.highest[did]
+	epoch, known := highestEpoch(a.highest[did], isRevoked)
 	return epoch, known, nil
+}
+
+// epochsWithout is the same source without what an authority said for which
+// isRevoked is true.
+type epochsWithout struct {
+	of        *AuthorityEpochs
+	isRevoked func(did string) bool
+}
+
+func (e epochsWithout) Epoch(did string) (int64, bool, error) {
+	return e.of.epoch(did, e.isRevoked)
 }

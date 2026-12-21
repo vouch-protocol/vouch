@@ -1,7 +1,7 @@
 {
   "program": "vouch",
   "description": "Vouch Protocol CLI - Identity & Reputation for AI Agents",
-  "usage": "vouch [-h] [-v] [--version] {init,whoami,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,policy,git,media,root,agent,scan,attribute,trifecta,grade,run,mcp-signer,sidecar,keys,validator,onboard} ...",
+  "usage": "vouch [-h] [-v] [--version] {init,whoami,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,run,mcp-signer,sidecar,keys,validator,onboard} ...",
   "globalOptions": [
     {
       "name": "-v, --verbose",
@@ -406,7 +406,7 @@
       "path": "delegate",
       "summary": "Grant another agent's DID part of what you may do",
       "description": "",
-      "usage": "vouch delegate [-h] --to DID --action ACTION --resource RESOURCE [--target TARGET] [--parent FILE | --no-parent] [--valid-for DURATION] [--max-spend AMOUNT] [--out FILE] [--key KEY] [--did DID]",
+      "usage": "vouch delegate [-h] --to DID --action ACTION --resource RESOURCE [--target TARGET] [--parent FILE | --no-parent] [--valid-for DURATION] [--max-spend AMOUNT] [--status-list URL] [--new-list] [--out FILE] [--key KEY] [--did DID]",
       "group": false,
       "source": "python",
       "options": [
@@ -507,6 +507,30 @@
           "useWhen": "Use it when the agent spends something, such as money. 100 means no single action under the grant may spend more than 100. The server has to know which argument holds the amount: amount=\"total\" on the tool."
         },
         {
+          "name": "--status-list URL",
+          "flags": [
+            "--status-list"
+          ],
+          "positional": false,
+          "help": "Where you will publish your list of revoked grants (https). Every server reads it, so `vouch revoke` can stop this grant everywhere",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when you may want to take the grant back before it ends, on every server at once. Give an address on your own website, such as https://yourcompany.com/status/agents.json. The command says which file to put there."
+        },
+        {
+          "name": "--new-list",
+          "flags": [
+            "--new-list"
+          ],
+          "positional": false,
+          "help": "There is no list at that address yet (for when your website does not answer)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it with --status-list when the command could not reach your website and you never put a list at that address."
+        },
+        {
           "name": "--out FILE",
           "flags": [
             "--out"
@@ -548,6 +572,11 @@
           "command": "vouch delegate --to did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK --action read --resource reports --valid-for 8h --out grant.json",
           "says": "Let another agent read reports and anything under reports/ (reports/q3, for example) for eight hours, and save the grant to hand it.",
           "runs": true
+        },
+        {
+          "command": "vouch delegate --to did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK --action read --resource reports --valid-for 30d --status-list https://acme.com/status/agents.json --out grant.json",
+          "says": "The same for 30 days, with a place in a list on your website, so you can take the grant back on every server.",
+          "runs": false
         }
       ]
     },
@@ -661,7 +690,7 @@
             "--trust"
           ],
           "positional": false,
-          "help": "A trusted starting point for a delegation chain (repeatable). Without it, trust.roots of the policy is used: --policy, VOUCH_POLICY, ./vouch-policy.json, else $VOUCH_DIR/policy.json (which 'vouch trust' writes)",
+          "help": "A trusted starting point for a delegation chain (repeatable). Without it, the ones your policy trusts are used: --policy, VOUCH_POLICY, ./vouch-policy.json, else $VOUCH_DIR/policy.json (which 'vouch trust' writes)",
           "required": false,
           "repeatable": true,
           "takesValue": true,
@@ -673,7 +702,7 @@
             "--policy"
           ],
           "positional": false,
-          "help": "The policy file to read trust.roots from",
+          "help": "The policy file to use: whom it trusts, the keys it pins, the proofs it requires, whom it stopped, and where it lets a look-up go",
           "required": false,
           "repeatable": false,
           "takesValue": true,
@@ -1004,6 +1033,107 @@
           "command": "vouch untrust acme.com",
           "says": "Stop trusting chains that start at did:web:acme.com.",
           "runs": true
+        }
+      ]
+    },
+    {
+      "path": "revoke",
+      "summary": "Stop an agent, or one grant, at this server, or list what is stopped",
+      "description": "",
+      "usage": "vouch revoke [-h] [--undo] [--list [FILE]] [--new-list] [--refresh] [--policy FILE] [what]",
+      "group": false,
+      "source": "python",
+      "options": [
+        {
+          "name": "what",
+          "flags": [],
+          "positional": true,
+          "help": "The agent's DID, or the file its grant is in. With nothing, show the list",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--undo",
+          "flags": [
+            "--undo"
+          ],
+          "positional": false,
+          "help": "Take it off the list again",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it to let an agent or a grant in again at this server. A grant you took back in a list on your website stays taken back: give the agent a new grant."
+        },
+        {
+          "name": "--list [FILE]",
+          "flags": [
+            "--list"
+          ],
+          "positional": false,
+          "help": "Keep this server's list in FILE, for example one that several servers share",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when several servers are to share one list, or when each release of your server gets a new folder. Run it in the folder of each server's policy, then start that server again. Whoever is stopped stays stopped. It changes the policy, so put the same line in the copy you deploy from."
+        },
+        {
+          "name": "--new-list",
+          "flags": [
+            "--new-list"
+          ],
+          "positional": false,
+          "help": "Make the list when there never was one: the list --list names, else the policy's",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it with --list the first time, to make the list that your servers share, or alone when the policy names a list and there never was one. When a list went missing, put it back: a new one stops nobody."
+        },
+        {
+          "name": "--refresh",
+          "flags": [
+            "--refresh"
+          ],
+          "positional": false,
+          "help": "Sign the lists you publish again (`vouch delegate --status-list`). Servers take a list for 30 days",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it once a month when you publish a list of grants on your website (vouch delegate --status-list). It signs the list again for 30 days and says which file to put on your web server."
+        },
+        {
+          "name": "--policy FILE",
+          "flags": [
+            "--policy"
+          ],
+          "positional": false,
+          "help": "The server's policy file (default: VOUCH_POLICY, else ./vouch-policy.json)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else."
+        }
+      ],
+      "examples": [
+        {
+          "command": "vouch revoke did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK --policy vouch-policy.json",
+          "says": "Stop this agent at your server, from its next call on.",
+          "runs": false
+        },
+        {
+          "command": "vouch revoke grant.json",
+          "says": "Take back one grant, and every grant made from it.",
+          "runs": false
+        },
+        {
+          "command": "vouch revoke",
+          "says": "List what is stopped.",
+          "runs": false
+        },
+        {
+          "command": "vouch revoke --undo did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+          "says": "Let the agent in again.",
+          "runs": false
         }
       ]
     },

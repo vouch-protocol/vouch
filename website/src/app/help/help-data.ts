@@ -2035,7 +2035,7 @@ Python and TypeScript also read \`.yaml\` and \`.yml\` (Python needs \`pip insta
 | \`target\` | The name of the service. A credential must carry this target |
 | \`trust\` | \`issuers\` (DIDs you accept), \`keys\` (a DID and the Multikey it is checked against), \`roots\` (where a delegation chain may start), \`acceptDelegates\`, \`allowAnyIssuer\` |
 | \`credential\` | \`maxLifetime\`, \`maxPresentationLifetime\`, \`clockSkew\`, \`requirePostQuantum\`, \`requireSuites\`, \`maxBytes\` |
-| \`checks\` | \`revocation\`, \`chain\` (\`"auto"\` or \`"required"\`), \`requireResource\` |
+| \`checks\` | \`revocation\`, \`chain\` (\`"auto"\` or \`"required"\`), \`requireResource\`, \`revokedList\` (the file \`vouch revoke\` keeps) |
 | \`rules\` | A list of \`{did, allow: [{id, action, target, resource, tier}]}\`. \`"*"\` matches any DID. In a resource, \`*\` is one path segment and \`**\` is any number |
 | \`freshness\` | \`defaultTier\`, \`authorityEpochMaxStep\`, and the tiers \`routine\`, \`sensitive\` and \`critical\` |
 | \`network\` | \`replayStore\`, \`didResolution\`, \`fetchHosts\`, \`fetchBudget\`, \`allowedHosts\`, \`allowedOrigins\`, \`workers\`, \`maxPending\` and more |
@@ -3349,18 +3349,20 @@ The sidecar needs a policy file, \`vouch-policy.json\`, and won't start without 
 
 \`vouch policy init --signer --action transfer\` writes one that lets this machine's own identity sign \`transfer\` and nothing else. \`vouch policy check\` tells you if it's right.
 
-Run it next to your agent with your identity folder and your policy file mounted read-only:
+Run it next to your agent, in the folder that holds your policy file:
 
 \`\`\`bash
 docker run --rm -p 127.0.0.1:8877:8877 \\
   --user "$(id -u):$(id -g)" -e HOME=/home/vouch \\
-  -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \\
+  -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/policy/vouch-policy.json \\
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \\
-  -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \\
+  -v "$PWD:/policy:ro" \\
   ghcr.io/vouch-protocol/sidecar:0.6.0 --host 0.0.0.0
 \`\`\`
 
 \`vouch init\` saves identity files so only you can read them. That's why the container runs as your own user. It finds the identity in the mounted folder the same way the sidecar does on your machine.
+
+Mount the folder and not the file alone. A container that has only the file doesn't see what \`vouch revoke\` changes.
 
 If the identity is locked with a passphrase, pass it in with \`-e VOUCH_KEY_PASSPHRASE\`. The Go sidecar opens a locked identity with that variable, or asks for the passphrase when run in a terminal. If the variable is set but the identity file isn't locked, it refuses to start. That way, if someone swaps a locked file for an unlocked one, you notice.
 
@@ -4097,6 +4099,82 @@ Upgrade the services that check credentials before the ones that sign. In 4.3, a
     description:
       'Take back one credential or a whole agent, and try it on a live test registry. Then keep trust fresh with heartbeats, which stop working when an agent goes quiet or loses its authority.',
     articles: [
+      {
+        id: 'stop-an-agent',
+        title: 'Stopping an agent or a grant',
+        summary:
+          'One command stops an agent at your server from its next call on, or takes back a grant everywhere.',
+        body: `
+This guide shows how to stop an agent you no longer trust, or take back one permission you gave. It is one command, \`vouch revoke\`.
+
+## Stop an agent at your server
+
+Run this in the folder that holds your server's \`vouch-policy.json\`:
+
+\`\`\`bash
+vouch revoke did:key:z6Mk...
+\`\`\`
+
+From the next call on, your server refuses every call that agent signs, and every call under a grant it gave or was given. You don't restart anything.
+
+To stop one grant and leave the agent alone, name the file the grant is in. Every grant made from it stops too:
+
+\`\`\`bash
+vouch revoke grant.json
+\`\`\`
+
+See who is stopped:
+
+\`\`\`bash
+vouch revoke
+\`\`\`
+
+And let someone in again:
+
+\`\`\`bash
+vouch revoke --undo did:key:z6Mk...
+\`\`\`
+
+## Take back a grant on every server
+
+A grant can be used at many servers. To stop it at all of them, give it a place in a list on your own website when you make it:
+
+\`\`\`bash
+vouch delegate --to did:key:z6Mk... --action read --resource reports --status-list https://yourcompany.com/status/agents.json --out grant.json
+\`\`\`
+
+The command makes the list and signs it, and tells you which file to put on your web server. Do that before the agent uses the grant.
+
+To take the grant back, run this on the same computer:
+
+\`\`\`bash
+vouch revoke grant.json
+\`\`\`
+
+Then put the file it names on your web server again. Every server that checks the grant reads the list there. They look again after five minutes at most. To see whether the list on your website has it, run the same command again.
+
+\`vouch revoke did:key:z6Mk...\` takes back every grant you gave that agent this way.
+
+## Good to know
+
+- **The list at your server** is a small file next to the policy, \`vouch-revoked.json\`. The guards in Python, TypeScript and Go read it at each call, and so do the sidecar and the MCP signer.
+- **If that file goes missing or is damaged**, your server refuses every call until it is back. That way nobody gets in again by accident.
+- **Several servers, one list:** in the folder of the first server's policy, run \`vouch revoke --list /srv/vouch/vouch-revoked.json --new-list\`. That makes the file. For each other server, run it in that server's folder, without \`--new-list\`. Then start each of these servers again, once, the first one too. The command takes over whoever is stopped now, and writes the file's path in the policy, as \`checks.revokedList\`. Whoever is stopped at one of the servers is then stopped at all of them. The servers must run as one user, or root must own the list and every policy.
+- **In a container,** mount the folder your policy is in, not the file alone: \`-v "$PWD:/policy:ro" -e VOUCH_POLICY=/policy/vouch-policy.json\`. Then run \`vouch revoke\` in that folder, outside the container. In Kubernetes, put both files in the ConfigMap.
+- **If each release gets a new folder,** keep the list outside it, with the same command, and \`--new-list\` the first time. Then put the line it wrote, \`checks.revokedList\`, in the policy in your repository too. A release whose policy doesn't have that line doesn't read the list, and lets in everybody on it.
+- **A list outside the policy's folder, and a container:** mount its folder too, at the same path: \`-v /srv/vouch:/srv/vouch:ro\`.
+- **A policy you wrote in code** has no folder, so it has no list. Save it as \`vouch-policy.json\`, or give it in \`checks.revokedList\` the full path of a list that another server keeps.
+- **A call your server already let through** runs to its end. The next one is refused.
+- **A heartbeat validator** can be stopped in the same way. Your server then takes no session voucher from it.
+- **An escrow** can be stopped too. The intent seals it witnessed then no longer count. Use the \`did:key\` of its key: that works under any name it takes.
+- **An authority** can be stopped too. What it says about an agent then no longer counts, and neither does what it said before. If only that authority had suspended an agent, or ended its grants, stop that agent yourself.
+- **Upgrade your servers to 4.4 first.** An older server doesn't read \`vouch-revoked.json\`, and doesn't start when its policy has \`checks.revokedList\`.
+- **The list on your website** is good for 30 days. \`vouch revoke --refresh\` signs it again. After 30 days, servers refuse the grants in it until they find a fresh one. A rule with the tier \`sensitive\` wants a list signed in the last day, and \`critical\` in the last hour.
+- **What you take back on your website stays taken back.** For a new start, give the agent a new grant.
+- **If you put your \`~/.vouch\` folder back from a backup,** run \`vouch revoke --refresh\`. It reads the list on your website first, so whoever that list stops stays stopped. A policy in that folder has a list of its own next to it: stop again whoever you stopped there after the backup.
+- **Servers in Go** need a function that fetches the list: \`signer.WithGuardStatusFetcher(fetch)\`. Without one, they refuse a grant that names a list. Python and TypeScript servers fetch it by themselves.
+`,
+      },
       {
         id: 'credential-status',
         title: 'Revoking one credential',
@@ -4876,13 +4954,13 @@ That agent makes a did:key identity in code, so nothing is hosted. A did:key age
 
 \`--dev\` runs with a throwaway validator key and needs a DID: \`vouch validator --dev --did did:web:localhost\`.
 
-There's a container image, \`ghcr.io/vouch-protocol/heartbeat\`. It keeps its key in \`/data\` and runs as a non-root user. Mount your policy file beside it:
+There's a container image, \`ghcr.io/vouch-protocol/heartbeat\`. It keeps its key in \`/data\`. Run it in the folder that holds your policy file. It runs as you, so that it can read your policy, and keeps its key in the folder \`validator\`:
 
 \`\`\`bash
-docker run -p 8088:8088 -v vouch-heartbeat:/data \\
-  -v "$PWD/vouch-policy.json:/data/vouch-policy.json:ro" \\
+mkdir -p validator && docker run -p 8088:8088 --user "$(id -u):$(id -g)" \\
+  -v "$PWD/validator:/data" -v "$PWD:/policy:ro" \\
   ghcr.io/vouch-protocol/heartbeat:latest \\
-  --host 0.0.0.0 --create-identity --policy /data/vouch-policy.json
+  --host 0.0.0.0 --create-identity --policy /policy/vouch-policy.json
 \`\`\`
 
 \`vouch onboard\` writes a \`vouch-heartbeat.yaml\`. It's a Kubernetes Service and StatefulSet: one validator per pod, each with its own key on its own volume and its own address (\`vouch-heartbeat-0.vouch-heartbeat:8088\`, and so on).
@@ -6103,6 +6181,7 @@ With \`--parent <FILE>\` (a grant you hold, or the grant chain you were handed),
 - \`--parent <FILE>\` pass on part of a grant you hold. With \`VOUCH_GRANT=grant.json\` set, that grant is used on its own
 - \`--no-parent\` make a grant of your own, even when \`VOUCH_GRANT\` is set
 - \`--valid-for <DURATION>\` how long the grant stays valid, such as 30m or 8h (default 1h)
+- \`--status-list <URL>\` give the grant a place in a list on your website, so \`vouch revoke grant.json\` can take it back on every server
 - \`--out <FILE>\` write to a file instead of printing
 - \`--did <DID>\` your DID, when you have more than one saved identity
 
@@ -6115,6 +6194,17 @@ With \`--parent <FILE>\` (a grant you hold, or the grant chain you were handed),
 - \`--yes\` goes ahead when the change also decides who else may call
 
 They're saved as \`trust.roots\`, and the rest of the file stays as it was, comments included. Library verifiers read only what they're given.
+
+### vouch revoke
+
+Stop an agent, or take back a grant. It counts from the next call on. See [Stopping an agent or a grant](#stop-an-agent).
+
+- \`vouch revoke <DID>\` stops that agent at this server
+- \`vouch revoke grant.json\` stops one grant, and every grant made from it. On the computer that gave a grant with \`--status-list\`, it takes it back on every server
+- \`vouch revoke\` alone lists what is stopped
+- \`--undo\` takes one off your server's list again
+- \`--refresh\` signs the lists on your website again, for another 30 days
+- \`--policy <FILE>\` names the server's policy file. Without it: \`VOUCH_POLICY\`, then \`./vouch-policy.json\`
 
 ### vouch policy
 

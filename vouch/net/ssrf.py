@@ -131,6 +131,18 @@ _ANSWER_ALLOWANCE_BYTES = 32 * 1024
 # documents, agent cards and status lists stay far below this; the identity
 # file limit in vouch.keys (64) is tighter because those files are tiny.
 MAX_JSON_DEPTH = 512
+# How many values a fetched status list may hold. It is one long text and some
+# twenty short values; millions of tiny ones take seconds, and gigabytes, to
+# read and check.
+MAX_LIST_VALUES = 10_000
+# The same for a DID document, which may list many keys.
+MAX_DOCUMENT_VALUES = 100_000
+
+
+def _too_many_values(body: bytes, most: int = MAX_LIST_VALUES) -> bool:
+    """Whether JSON text holds more than ``most`` values, counted before it is
+    parsed, by the commas and brackets in it."""
+    return sum(body.count(mark) for mark in (b",", b"[", b"{")) > most
 
 
 class FetchError(Exception):

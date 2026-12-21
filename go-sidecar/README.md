@@ -124,14 +124,14 @@ The image holds one binary on the distroless C runtime image and runs as a non-r
 docker build -f go-sidecar/Dockerfile -t vouch-sidecar .
 ```
 
-Mount the identity folder and the policy read-only:
+Run this in the folder that holds the policy. It mounts that folder and the identity folder read-only:
 
 ```bash
 docker run --rm -p 127.0.0.1:8877:8877 \
   --user "$(id -u):$(id -g)" -e HOME=/home/vouch \
-  -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \
+  -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/policy/vouch-policy.json \
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
-  -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \
+  -v "$PWD:/policy:ro" \
   ghcr.io/vouch-protocol/sidecar:latest --host 0.0.0.0
 ```
 

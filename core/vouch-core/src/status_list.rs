@@ -805,6 +805,31 @@ fn list_shape_ok(list: &Value, purpose: Option<&str>) -> core::result::Result<St
     Ok(declared.to_string())
 }
 
+/// The post-quantum proofs a list must carry, as a request says: those its
+/// `requirePostQuantum` and `requireSuites` ask for, and those of the keys it
+/// hands over (the issuer publishes them, or they are pinned for it).
+fn required_of(request: &Value, mldsa44: bool, slhdsa128: bool) -> Result<crate::hybrid::Required> {
+    let mut required = crate::hybrid::Required {
+        post_quantum: match request.get("requirePostQuantum") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => {
+                return Err(CoreError::Json(
+                    "requirePostQuantum must be true or false".into(),
+                ))
+            }
+        },
+        mldsa44,
+        slhdsa128,
+    };
+    if let Some(v) = request.get("requireSuites").filter(|v| !v.is_null()) {
+        for suite in crate::hybrid::required_suites_from_json(v)? {
+            required = required.with(suite);
+        }
+    }
+    Ok(required)
+}
+
 fn b64_key(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
     use base64::engine::general_purpose::STANDARD;
     match request.get(name) {
@@ -835,9 +860,10 @@ fn b64_key(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
 /// * `decode` `{encodedList}` -> `{bits}`: the raw bitstring, standard base64.
 /// * `encode` `{bits}` -> `{encodedList}`: the issuer side (at least 131,072
 ///   bits), the same text in every SDK.
-/// * `signature` `{list, ed25519Key?, mldsa44Key?, slhdsa128Key?, now, clockSkewSeconds?}`
-///   -> `{ok, reason}`: the list is signed by the issuer it names (type, DID
-///   issuer, no null bound, every proof); its validity window is not judged.
+/// * `signature` `{list, ed25519Key?, mldsa44Key?, slhdsa128Key?, now, clockSkewSeconds?,
+///   requirePostQuantum?, requireSuites?}` -> `{ok, reason}`: the list is signed by the
+///   issuer it names (type, DID issuer, no null bound, every proof, and the proofs required
+///   as in `validate`); its validity window is not judged.
 pub fn rules_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     use serde_json::json;
@@ -883,33 +909,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             let ml = b64_key(request, "mldsa44Key")?;
             let slh = b64_key(request, "slhdsa128Key")?;
             let purpose = request.get("purpose").and_then(Value::as_str);
-            // A host whose verifier requires post-quantum proofs says so,
-            // and a list without a verified post-quantum proof is refused.
-            // A post-quantum key the host hands over (the issuer publishes
-            // it) makes that suite's proof required and checked, as the
-            // verifier's decision does for the issuer's lists; so does each
-            // suite the verifier's requireSuites setting names.
-            let mut required = crate::hybrid::Required {
-                post_quantum: match request.get("requirePostQuantum") {
-                    None | Some(Value::Null) => false,
-                    Some(Value::Bool(b)) => *b,
-                    Some(_) => {
-                        return Err(CoreError::Json(
-                            "requirePostQuantum must be true or false".into(),
-                        ))
-                    }
-                },
-                mldsa44: ml.is_some(),
-                slhdsa128: slh.is_some(),
-            };
-            match request.get("requireSuites") {
-                None | Some(Value::Null) => {}
-                Some(v) => {
-                    for suite in crate::hybrid::required_suites_from_json(v)? {
-                        required = required.with(suite);
-                    }
-                }
-            }
+            let required = required_of(request, ml.is_some(), slh.is_some())?;
             if crate::attenuation::json_nesting_exceeds(list, 128) {
                 return Ok(
                     json!({"ok": false, "reason": "status list is nested too deeply", "purpose": null}),
@@ -974,8 +974,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             {
                 return refuse("status list validity window is malformed");
             }
-            // A post-quantum key the host hands over makes that suite's
-            // proof required, as "validate" does.
+            let required = required_of(request, ml.is_some(), slh.is_some())?;
             let checked = list_proof_ok(
                 list,
                 issuer,
@@ -984,11 +983,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 slh.as_deref(),
                 now,
                 skew,
-                crate::hybrid::Required {
-                    post_quantum: false,
-                    mldsa44: ml.is_some(),
-                    slhdsa128: slh.is_some(),
-                },
+                required,
             );
             Ok(match checked {
                 Ok(()) => json!({"ok": true, "reason": null}),

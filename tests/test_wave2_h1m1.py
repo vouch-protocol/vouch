@@ -956,6 +956,186 @@ def service(validator: HeartbeatValidator, signer: Signer, token: str = "test-on
     return TestClient(app, base_url="http://127.0.0.1:8088")
 
 
+def test_what_a_revoked_authority_signed_counts_nowhere(tmp_path):
+    """Not at the validator, and not at a guard that gets an earlier voucher."""
+    from fastapi.testclient import TestClient
+
+    from vouch import Call, Guard
+    from vouch.policy import load_policy
+    from vouch.policy._revoked import RevokedList
+    from vouch.replay import MemoryNonceTracker
+    from vouch.servers.validator.server import create_validator_app
+    from vouch.status.authority import AuthorityEpochs
+
+    vkey, boss, agent = did_key_signer(), did_key_signer(), did_key_signer()
+    other = did_key_signer()
+    authorities = {one.did: one.get_public_key_multikey() for one in (boss, other)}
+    trust = {"issuers": [agent.did]}
+    rules = [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}]
+    policy = {
+        **{"version": 1, "target": "files", "trust": trust, "rules": rules},
+        "heartbeat": {"trustedValidators": [vkey.did]},
+        "freshness": {"tiers": {"sensitive": {"authority": {"enforceEpoch": True}}}},
+    }
+    (tmp_path / "vouch-policy.json").write_text(json.dumps(policy))
+
+    def revoke(*dids):
+        entries = [{"did": did} for did in dids]
+        list_ = tmp_path / "vouch-revoked.json"
+        list_.write_text(json.dumps({"version": 1, "revoked": entries}))
+        for file in tmp_path.iterdir():
+            file.chmod(0o600)
+
+    revoke()
+    loaded = load_policy(str(tmp_path / "vouch-policy.json"), env={})
+    v = HeartbeatValidator(validator_did=vkey.did, trusted_authorities=authorities)
+    app = create_validator_app(v, vkey, revoked_list=RevokedList.of(loaded))
+    client = TestClient(app, base_url="http://127.0.0.1:8088")
+    epochs = AuthorityEpochs(authorities)
+    guard = Guard(loaded, replay_store=MemoryNonceTracker(), authority_source=epochs)
+
+    def heartbeat(authority, epoch):
+        state = sign_authority_state(authority, epoch, subject_did=agent.did)
+        epochs.publish(state)
+        session = HeartbeatSession(subject_did=agent.did, signer=agent, authority_state=state)
+        answer = client.post("/heartbeat", json=session.build_request().to_dict())
+        return answer, session.session_id, state
+
+    def ask(voucher):
+        signed = agent.sign({"action": "read", "target": "files", "resource": "x"})
+        call = Call("read", "x", tier="sensitive", session_voucher=voucher)
+        decision = guard.check(signed, call)
+        return "allowed" if decision.allowed else (decision.reason, decision.note)
+
+    good, session, _ = heartbeat(boss, 3)
+    voucher = good.json()["session_voucher"]
+    assert good.status_code == 200 and ask(voucher) == "allowed"
+    assert client.get(f"/vouchers/{agent.did}/{session}").status_code == 200
+    revoke(boss.did)
+    assert ask(voucher) == ("authority not fresh", "authority_revoked")
+    gone = client.get(f"/vouchers/{agent.did}/{session}")
+    assert (gone.status_code, gone.json()) == (404, {"error": "authority_revoked"})
+    status = client.get(f"/sessions/{agent.did}/{session}").json()
+    assert status["has_active_voucher"] is False and status["revoked"] is False
+    refused, _, state = heartbeat(boss, 4)
+    assert refused.status_code == 422 and refused.json()["reasons"] == ["authority_revoked"]
+    pushed = client.post("/authority-state", json=state)
+    assert pushed.status_code == 422 and pushed.json()["reasons"] == ["authority_revoked"]
+    # On a tier that asks nothing of an authority, it is as if it said nothing.
+    signed = agent.sign({"action": "read", "target": "files", "resource": "x"})
+    decision = guard.check(signed, Call("read", "x", tier="routine", session_voucher=voucher))
+    assert decision.allowed, decision.note
+    # Another authority still counts, and a list that is damaged stops all.
+    good, _, _ = heartbeat(other, 5)
+    assert good.status_code == 200 and ask(good.json()["session_voucher"]) == "allowed"
+    (tmp_path / "vouch-revoked.json").write_text("{")
+    assert ask(good.json()["session_voucher"]) != "allowed"
+    refused, session, state = heartbeat(other, 6)
+    assert refused.status_code == 503
+    pushed = client.post("/authority-state", json=state)
+    assert (pushed.status_code, pushed.json()["reasons"]) == (503, ["revocation_unavailable"])
+    status = client.get(f"/sessions/{agent.did}/{session}")
+    assert (status.status_code, status.json()["error"]) == (200, "revocation_unavailable")
+
+
+def test_what_a_stolen_authority_said_before_it_was_revoked(tmp_path):
+    """It set an epoch nobody reaches, and suspended an agent. Once it is
+    revoked, the word of the other authority is enough."""
+    from fastapi.testclient import TestClient
+
+    from vouch import Call, Guard
+    from vouch.policy import load_policy
+    from vouch.policy._revoked import RevokedList
+    from vouch.replay import MemoryNonceTracker
+    from vouch.servers.validator.server import create_validator_app
+    from vouch.status.authority import AuthorityEpochs
+
+    vkey, rogue, good, agent = (did_key_signer() for _ in range(4))
+    authorities = {one.did: one.get_public_key_multikey() for one in (rogue, good)}
+    policy = {
+        **{"version": 1, "target": "files", "trust": {"issuers": [agent.did]}},
+        "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
+        "heartbeat": {"trustedValidators": [vkey.did]},
+        "freshness": {"tiers": {"sensitive": {"authority": {"enforceEpoch": True}}}},
+    }
+    (tmp_path / "vouch-policy.json").write_text(json.dumps(policy))
+    revoked = tmp_path / "vouch-revoked.json"
+    revoked.write_text('{"version": 1, "revoked": []}')
+    for file in tmp_path.iterdir():
+        file.chmod(0o600)
+    loaded = load_policy(str(tmp_path / "vouch-policy.json"), env={})
+    mine = ["did:web:mine.example"]  # the caller's own answer goes on counting
+    v = HeartbeatValidator(
+        validator_did=vkey.did, trusted_authorities=authorities, is_revoked=mine.__contains__
+    )
+    app = create_validator_app(v, vkey, revoked_list=RevokedList.of(loaded))
+    client = TestClient(app, base_url="http://127.0.0.1:8088")
+    epochs = AuthorityEpochs(authorities)
+    guard = Guard(loaded, replay_store=MemoryNonceTracker(), authority_source=epochs)
+    for status in ("active", "suspended"):
+        epoch = {"active": 1000, "suspended": 1001}[status]
+        state = sign_authority_state(rogue, epoch, subject_did=agent.did, status=status)
+        epochs.publish(state)
+        assert client.post("/authority-state", json=state).status_code == 200
+    assert epochs.epoch(agent.did) == 1001
+
+    def beat(**kwargs):
+        session = HeartbeatSession(subject_did=agent.did, signer=agent, **kwargs)
+        return client.post("/heartbeat", json=session.build_request().to_dict())
+
+    state = sign_authority_state(good, 2, subject_did=agent.did)
+    assert epochs.publish(state) == 1001  # the highest of all
+    refused = beat(authority_state=state)
+    assert refused.json()["reasons"] == ["authority_status_not_active"]
+    revoked.write_text(json.dumps({"version": 1, "revoked": [{"did": rogue.did}]}))
+    assert beat().status_code == 200  # nobody that counts has said a word yet
+    assert v.highest_authority_epoch(agent.did) is None
+    answer = beat(authority_state=state)
+    assert answer.status_code == 200, answer.json()
+    assert v.highest_authority_epoch(agent.did) == 2
+    signed = agent.sign({"action": "read", "target": "files", "resource": "x"})
+    voucher = answer.json()["session_voucher"]
+    decision = guard.check(signed, Call("read", "x", tier="sensitive", session_voucher=voucher))
+    assert decision.allowed, decision.note
+    assert v.is_revoked(mine[0]) and not v.is_revoked(good.did)
+    # The caller's own answer counts for the vouchers that are out, too.
+    where = f"{agent.did}/{voucher['credentialSubject']['sessionId']}"
+    assert client.get(f"/vouchers/{where}").status_code == 200
+    mine.append(good.did)
+    gone = client.get(f"/vouchers/{where}")
+    assert (gone.status_code, gone.json()) == (404, {"error": "authority_revoked"})
+    assert client.get(f"/sessions/{where}").json()["has_active_voucher"] is False
+
+
+def test_an_authority_revoked_while_a_heartbeat_is_checked(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from vouch.policy import Policy
+    from vouch.policy._revoked import RevokedList
+    from vouch.servers.validator.server import create_validator_app
+
+    vkey, boss, agent = did_key_signer(), did_key_signer(), did_key_signer()
+    held = tmp_path / "vouch-revoked.json"
+    held.write_text('{"version": 1, "revoked": []}')
+    held.chmod(0o600)
+    policy = Policy.from_dict({"version": 1, "checks": {"revokedList": str(held)}}, env={})
+    v = HeartbeatValidator(validator_did=vkey.did, trusted_authorities=[boss.did])
+    real = v.validate
+
+    def slow(body):
+        result = real(body)
+        held.write_text(json.dumps({"version": 1, "revoked": [{"did": boss.did}]}))
+        return result
+
+    v.validate = slow
+    app = create_validator_app(v, vkey, revoked_list=RevokedList.of(policy))
+    client = TestClient(app, base_url="http://127.0.0.1:8088")
+    state = sign_authority_state(boss, 1, subject_did=agent.did)
+    session = HeartbeatSession(subject_did=agent.did, signer=agent, authority_state=state)
+    answer = client.post("/heartbeat", json=session.build_request().to_dict())
+    assert (answer.status_code, answer.json()["reasons"]) == (422, ["authority_revoked"])
+
+
 def test_the_service_publishes_proofs_heads_and_takes_states():
     clock = Clock()
     vkey, authority, agent = did_key_signer(), did_key_signer(), did_key_signer()

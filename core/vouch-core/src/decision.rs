@@ -24,7 +24,8 @@
 //!    proof of every post-quantum suite whose key was supplied or published;
 //! 4. the delegation chain's signed grants
 //!    ([`crate::delegation::verify_delegation_chain_with`]);
-//! 5. the credential's status, then each grant's status;
+//! 5. the server's own revoked list ([`crate::revoked_list`]), then the
+//!    credential's status, then each grant's status;
 //! 6. the replay key ([`ReplayIdentity`]): the host marks it in its store.
 
 #[allow(unused_imports)]
@@ -43,6 +44,7 @@ use crate::hybrid;
 use crate::keys;
 use crate::multikey;
 use crate::pq;
+use crate::revoked_list::{self, RevokedList};
 use crate::status_list;
 use crate::time::{check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState};
 
@@ -188,6 +190,9 @@ pub struct DecisionInput {
     /// grant checked on its own (a root grant a host publishes), which may
     /// leave `intent.target` out. JSON: `"credentialRole": "grant"`.
     pub credential_role: crate::credentials::SubjectRole,
+    /// The server's own revoked list, or the refusal of one it cannot use:
+    /// then every credential is refused.
+    pub revoked: Option<core::result::Result<RevokedList, String>>,
 }
 
 impl DecisionInput {
@@ -219,6 +224,7 @@ impl DecisionInput {
             chain_required_outside_roots: false,
             grant_chain_checked_apart: false,
             credential_role: crate::credentials::SubjectRole::Leaf,
+            revoked: None,
         }
     }
 }
@@ -261,6 +267,10 @@ pub struct Decision {
     /// [`hybrid::CAUSE_PROOF_MISSING`]). For the host's log: `reason` is the
     /// same with and without it.
     pub cause: Option<&'static str>,
+    /// The DID or the grant digest on the server's revoked list that refused
+    /// the credential ([`crate::revoked_list`]), or what is wrong with the
+    /// list. For the host's log.
+    pub revoked_entry: Option<String>,
 }
 
 impl Decision {
@@ -273,6 +283,7 @@ impl Decision {
             issuer_key: None,
             limit: None,
             cause: None,
+            revoked_entry: None,
         }
     }
 
@@ -340,6 +351,15 @@ fn showable_did(s: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._:%-".contains(&b))
+}
+
+/// A DID read from a grant, for a refusal. One with characters no DID needs
+/// is not repeated: a person, or a model, reads the refusal.
+pub(crate) fn shown_did(did: Option<&Value>) -> String {
+    match did.and_then(Value::as_str) {
+        Some(s) if showable_did(s) => crate::grant_chain::py_repr_str(s),
+        _ => "a DID with unusual characters (not shown)".into(),
+    }
 }
 
 /// The issuer DID the reference reads: a string, or the `id` of an issuer
@@ -1700,6 +1720,27 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
         return Ok(Decision::refuse(grant_chain::REASON_DELEGATION_CYCLE));
     }
 
+    // What this server revoked for itself: nothing to fetch, so it comes
+    // before the status lists, and only the holder of a key it checked learns
+    // of it.
+    match &input.revoked {
+        None => {}
+        Some(Err(problem)) => {
+            return Ok(Decision {
+                revoked_entry: Some(problem.clone()),
+                ..Decision::refuse(revoked_list::REASON_UNAVAILABLE)
+            })
+        }
+        Some(Ok(list)) => {
+            if let Some(found) = list.refuses(cred) {
+                return Ok(Decision {
+                    revoked_entry: Some(found.entry),
+                    ..Decision::refuse(found.reason)
+                });
+            }
+        }
+    }
+
     // The credential's own status, then every grant's, each against a list
     // signed by that credential's issuer.
     if input.check_status {
@@ -1754,6 +1795,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
         issuer_key: keys.ed25519.clone(),
         limit: None,
         cause: None,
+        revoked_entry: None,
     })
 }
 
@@ -1897,17 +1939,14 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
                 return Ok(plan);
             }
             let mut seen = alloc::collections::BTreeSet::new();
-            let cred = &input.credential;
-            let mut urls = status_urls(cred);
-            if let Some(chain) = cred["credentialSubject"]
+            let mut held = vec![&input.credential];
+            if let Some(chain) = input.credential["credentialSubject"]
                 .get("delegationChain")
                 .and_then(Value::as_array)
             {
-                for link in chain {
-                    urls.extend(status_urls(&link["parentCredential"]));
-                }
+                held.extend(chain.iter().map(|link| &link["parentCredential"]));
             }
-            for url in urls {
+            for url in held.iter().flat_map(|c| status_urls(c)) {
                 push_unique(
                     &mut plan.status_lists,
                     &mut seen,
@@ -1915,6 +1954,17 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
                     MAX_FETCH_STATUS_LISTS,
                     &mut plan.truncated,
                 );
+            }
+            if plan.status_lists.is_empty()
+                && held.iter().any(|c| c.get("credentialStatus").is_some())
+            {
+                // A status, but no list to look it up in: a host that only
+                // decides again once it fetched a list would pass over it.
+                let decision = decide(input)?;
+                if !decision.valid {
+                    plan.refusal = decision.reason;
+                    plan.cause = decision.cause;
+                }
             }
         }
     }
@@ -1925,7 +1975,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
 // JSON in, JSON out (for the bindings)
 // ---------------------------------------------------------------------------
 
-const REQUEST_MEMBERS: [&str; 28] = [
+const REQUEST_MEMBERS: [&str; 29] = [
     "credential",
     "now",
     "clockSkewSeconds",
@@ -1954,6 +2004,7 @@ const REQUEST_MEMBERS: [&str; 28] = [
     "chainRequiredOutsideRoots",
     "grantChainCheckedApart",
     "credentialRole",
+    "revokedList",
 ];
 
 /// `credentialRole`: "leaf" (the default) or "grant".
@@ -1978,7 +2029,7 @@ fn present<'a>(obj: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
 /// error, never "not set": a host that serialized an unset or failed setting
 /// as null must not get the permissive default. Leave a member out to mean
 /// the default.
-const TIGHTENING_MEMBERS: [&str; 15] = [
+const TIGHTENING_MEMBERS: [&str; 16] = [
     "trustedRoots",
     "trustedKeys",
     "publicKey",
@@ -1994,6 +2045,7 @@ const TIGHTENING_MEMBERS: [&str; 15] = [
     "mldsa44PublicKey",
     "slhdsa128PublicKey",
     "maxDepth",
+    "revokedList",
 ];
 
 fn refuse_null_tightening(obj: &Map<String, Value>) -> Result<()> {
@@ -2201,12 +2253,16 @@ pub(crate) fn known_grant_keys(
 ///   a credential without a delegation chain is refused unless a root
 ///   issued it; false for a host that applies its own chain rule),
 ///   `credentialRole` ("leaf", the default, or "grant": a grant checked on
-///   its own, which may leave `intent.target` out).
+///   its own, which may leave `intent.target` out), `revokedList` (the text of
+///   the server's own [`crate::revoked_list`]: a credential whose issuer,
+///   chain or grants it names is refused, and so is every credential when the
+///   text is not such a list).
 ///
 /// Returns `{"valid", "reason", "passport", "replay": {"key", "expiresAt",
 /// "singleUse"}, "didLogVersions", "didLogErrors"}`, plus `"limit"` ("size"
 /// or "depth") when the reason is `verifier_budget_exceeded`, and `"cause"`
-/// ([`Decision::cause`]) when there is one. Errors on a
+/// ([`Decision::cause`]) and `"revokedEntry"` ([`Decision::revoked_entry`])
+/// when there is one. Errors on a
 /// malformed request and as [`decide`] does.
 pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -2243,6 +2299,9 @@ pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock
     }
     if let Some(cause) = decision.cause {
         out["cause"] = json!(cause);
+    }
+    if let Some(entry) = &decision.revoked_entry {
+        out["revokedEntry"] = json!(entry);
     }
     Ok(out)
 }
@@ -2389,6 +2448,11 @@ fn read_request(
         input.trusted_roots.is_some() && bool_member(obj, "chainRequiredOutsideRoots", true)?;
     input.grant_chain_checked_apart = bool_member(obj, "grantChainCheckedApart", false)?;
     input.credential_role = role_member(obj)?;
+    input.revoked = match present(obj, "revokedList") {
+        None => None,
+        Some(Value::String(text)) => Some(RevokedList::from_text(text)),
+        Some(_) => return Err(bad("revokedList must be the text of the list")),
+    };
 
     if let Some(set) = &logs {
         for did in obj

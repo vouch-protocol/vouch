@@ -244,6 +244,10 @@ func (h *handler) signContent(w http.ResponseWriter, r *http.Request) {
 		h.refuse(w, r, http.StatusBadRequest, "content must be valid text of at most 64 KiB")
 		return
 	}
+	if why := revokedRefusal(h.cfg.policy, h.cfg.did, nil, nil); why != "" {
+		h.refuse(w, r, http.StatusForbidden, why)
+		return
+	}
 	origin := r.Header.Get("Origin")
 	sum := sha256.Sum256([]byte(content))
 	contentHash := hex.EncodeToString(sum[:])

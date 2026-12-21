@@ -446,12 +446,12 @@ services:
     vouch-sidecar:
         image: ghcr.io/vouch-protocol/sidecar:0.6.0
         user: "1000:1000" # your own user and group ids, from `id -u` and `id -g`
-        command: --did did:web:agent.example.com --key /keys/agent.json --policy /etc/vouch/vouch-policy.json --host 0.0.0.0
+        command: --did did:web:agent.example.com --key /keys/agent.json --policy /policy/vouch-policy.json --host 0.0.0.0
         environment:
             - VOUCH_SIDECAR_TOKEN=${VOUCH_SIDECAR_TOKEN}
         volumes:
             - ./secrets/agent.json:/keys/agent.json:ro
-            - ./vouch-policy.json:/etc/vouch/vouch-policy.json:ro
+            - ./policy:/policy:ro # the folder with vouch-policy.json, so `vouch revoke` there counts too
 ```
 
 The key file (the one Multikey key file format) and the policy are mounted

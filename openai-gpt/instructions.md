@@ -64,8 +64,8 @@ Receiving side:
   Every guard binds a credential to the exact call and accepts it once.
 - One policy file, `vouch-policy.json`: `trust` says who may call, `rules` what
   each may do, `credential` the limits. `vouch policy init --root
-  yourcompany.com` writes one that works as it is, `vouch trust partner.com` adds
-  another root, `vouch policy check` checks it.
+  yourcompany.com` writes one that works, `vouch trust partner.com` adds a root,
+  `vouch policy check` checks it, `vouch revoke DID` stops an agent.
 - `resource="reports/{path}"` on a guarded tool says what a call acts on, so a
   grant for `reports` covers it. Name every argument that matters; `amount=` names the spend.
 - One sidecar for every language: the Go `vouch-sidecar --policy vouch-policy.json`.
@@ -97,7 +97,7 @@ One line each:
 - Kernel enforcement: `vouch run --grant FILE --grant-issuer DID` has the Linux kernel hold an agent to the files, connections and pings its signed grant lists.
 - OpenTelemetry: `vouch.telemetry.enable()` / `enableTelemetry(tracer)`.
 - History: `vouch history <did>` shows one agent's checked timeline.
-- Versions: the last number is fixes only; the middle one adds something and can tighten a check (see the release notes); the first changes how you sign or verify. Pin to the middle one (`~=4.3.0`).
+- Versions: the last number is fixes only; the middle one adds something and can tighten a check; the first changes how you sign or verify. Pin to the middle one (`~=4.3.0`).
 
 Renamed or removed: `protect` is now `sign_tools`, `AsyncVerifier` is
 `Verifier.averify`. The minting tools `VouchSignerTool`, `sign_request`,

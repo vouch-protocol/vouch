@@ -410,6 +410,14 @@ It can hand a helper agent a smaller grant by itself. This writes the file the h
 vouch delegate --to HELPER_DID --action pay --target payments --resource invoice/42 --parent grant.json --out helper.json
 ```
 
+Changed your mind? Stop an agent from its next call on. Run this in the folder of the server's policy:
+
+```bash
+vouch revoke AGENT_DID
+```
+
+Name a grant file in place of the DID to stop only that grant.
+
 You can also write the policy by hand. This one lets a single agent pay invoices, with the DID from `vouch whoami` in place of the placeholder:
 
 ```json

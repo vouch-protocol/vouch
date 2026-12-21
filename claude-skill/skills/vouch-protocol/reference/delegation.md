@@ -315,7 +315,7 @@ Where the trusted roots come from:
 - `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json` (or `$VOUCH_DIR/policy.json`). It prints the file it changed. `--policy FILE` names another.
 - The Python and TypeScript libraries read only what you hand them. Pass `trusted_roots=`, or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
 - Services keep `trust.roots` in their `vouch-policy.json`.
-- `vouch verify` also takes `--trust ROOT` and `--policy FILE`.
+- `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, its limits for a call, and look-ups only where `network` lets them go. The policy in your home folder sets no limits on a call.
 
 A credential that carries a chain and finds no trusted roots is refused. The message names the chain's root and the `vouch trust` command that fixes it. A credential with no chain needs no roots.
 

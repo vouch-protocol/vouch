@@ -22,6 +22,7 @@ use crate::authority_state::{self, FreshnessRule, MAX_AUTHORITY_EPOCH};
 use crate::data_integrity;
 use crate::error::{CoreError, Result};
 use crate::grant_chain::{py_repr, py_repr_float};
+use crate::revoked_list::RevokedList;
 use crate::time::{check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState};
 
 /// The credential type every SessionVoucher carries.
@@ -34,6 +35,8 @@ pub const REASON_NO_SESSION: &str = "no live session";
 pub const REASON_LOW_TRUST: &str = "trust below threshold";
 /// The guard's refusal when the caller's authority is not fresh.
 pub const REASON_AUTHORITY: &str = "authority not fresh";
+/// Its note when the authority is on this server's own revoked list.
+pub const AUTHORITY_REVOKED: &str = "authority_revoked";
 
 const MICROS: i128 = 1_000_000;
 
@@ -907,6 +910,15 @@ fn equivocated(
     unknown.then_some("equivocation_key_unknown")
 }
 
+/// An attached AuthorityState as an object; it may come as its JSON text.
+fn state_object(state: &Value) -> Option<Value> {
+    match state {
+        Value::String(text) => authority_state::parse_authority_state_text(text).ok(),
+        v => Some(v.clone()),
+    }
+    .filter(Value::is_object)
+}
+
 /// The AuthorityState attached to a call, checked against the trusted
 /// authorities and the voucher: Err(reason) or (epoch, status).
 fn attached_authority(
@@ -921,12 +933,7 @@ fn attached_authority(
         Some(t) if !t.is_null() => authority_state::trusted_authorities_from_json(t)?,
         _ => BTreeMap::new(),
     };
-    let parsed = match state {
-        None | Some(Value::Null) => None,
-        Some(Value::String(text)) => authority_state::parse_authority_state_text(text).ok(),
-        Some(v) => Some(v.clone()),
-    };
-    let Some(parsed) = parsed.filter(Value::is_object) else {
+    let Some(parsed) = state.and_then(state_object) else {
         return Ok(Err(authority_state::AUTHORITY_STATE_MISSING));
     };
     if keys.is_empty() {
@@ -947,7 +954,9 @@ fn attached_authority(
 /// (`vouch.guard._freshness._authority_refusal`), after the host asked its
 /// authority source. `voucher` is the call's voucher (the first copy of a
 /// list); `chain` is the verified passport's delegation links (issuer,
-/// subject).
+/// subject). What an authority on the server's own `revoked` list signed, or
+/// a voucher took from it, refuses the call on a tier that asks for an
+/// authority. On another tier a state it signed counts as nothing.
 #[allow(clippy::too_many_arguments)]
 pub fn authority_refusal(
     tier: &str,
@@ -957,6 +966,7 @@ pub fn authority_refusal(
     issuer_key: Option<&[u8]>,
     chain: &[(String, String)],
     facts: &AuthorityFacts,
+    revoked: Option<&RevokedList>,
     now: &str,
     clock_skew_seconds: i64,
 ) -> Result<Refusal> {
@@ -969,8 +979,22 @@ pub fn authority_refusal(
         }
     }
     let state = facts.state.as_ref().filter(|s| !s.is_null());
-    if !rule.enforce_epoch && !rule.require_live_cosign && state.is_none() {
+    let asks = rule.enforce_epoch || rule.require_live_cosign;
+    if !asks && state.is_none() {
         return Ok(None);
+    }
+    if let Some(list) = revoked {
+        let stated = state
+            .and_then(state_object)
+            .and_then(|s| authority_state::authority_issuer(&s).map(String::from));
+        let stated = stated.is_some_and(|did| list.names(&did));
+        if !asks && stated {
+            return Ok(None); // as if it said nothing
+        }
+        let vouched = voucher.and_then(authority_state::voucher_authority);
+        if asks && (stated || vouched.is_some_and(|v| list.names(&v.issuer))) {
+            return Ok(refuse(REASON_AUTHORITY, AUTHORITY_REVOKED));
+        }
     }
     let mut last_seen: Option<i64> = None;
     if let Some(v) = facts.last_seen_epoch.as_ref().filter(|v| !v.is_null()) {
@@ -1021,7 +1045,7 @@ pub fn authority_refusal(
             }
         }
     }
-    if !rule.enforce_epoch && !rule.require_live_cosign {
+    if !asks {
         return Ok(None);
     }
     let mut policy = BTreeMap::new();
@@ -1122,8 +1146,9 @@ fn refusal_json(r: Refusal) -> Value {
 
 /// [`session_refusal`] as JSON: `{"requireSession", "trustThreshold",
 /// "voucher", "issuer", "issuerKey", "validators" ({DID: key} or a list of
-/// did:keys), "quorum", "now", "clockSkewSeconds"}` to `{"refusal": null
-/// or {"reason", "note"}}`.
+/// did:keys), "revokedList" (the text of the server's own
+/// [`crate::revoked_list`]: a validator it names does not count), "quorum",
+/// "now", "clockSkewSeconds"}` to `{"refusal": null or {"reason", "note"}}`.
 pub fn session_refusal_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
@@ -1152,6 +1177,11 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
         None if validators.is_empty() => 1,
         None => return Err(required("quorum")),
     };
+    let revoked = RevokedList::of_request(obj.get("revokedList")).map_err(bad)?;
+    let validators: Vec<_> = validators
+        .into_iter()
+        .filter(|(did, _)| !revoked.as_ref().is_some_and(|list| list.names(did)))
+        .collect();
     let require_session = strict_bool(obj, "requireSession")?.unwrap_or(false);
     let issuer = obj.get("issuer").and_then(Value::as_str).unwrap_or("");
     let voucher = obj.get("voucher").filter(|v| !v.is_null());
@@ -1172,7 +1202,8 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
 /// "requireLiveCosign", "voucher", "issuer", "issuerKey", "chain" ([{issuer,
 /// subject}]), "facts" ({lastSeenEpoch, currentStatus, liveCosignOk, state,
 /// trustedAuthorities, voucherEpoch, equivocations, equivocationKeys}),
-/// "now", "clockSkewSeconds"}` to `{"refusal"}`.
+/// "revokedList" (as for [`session_refusal_json`]: an authority it names does
+/// not count), "now", "clockSkewSeconds"}` to `{"refusal"}`.
 pub fn authority_refusal_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
@@ -1221,6 +1252,7 @@ pub fn authority_refusal_json(request: &Value) -> Result<Value> {
         });
     let tier = obj.get("tier").and_then(Value::as_str).unwrap_or("");
     let issuer = obj.get("issuer").and_then(Value::as_str).unwrap_or("");
+    let revoked = RevokedList::of_request(obj.get("revokedList")).map_err(bad)?;
     Ok(refusal_json(authority_refusal(
         tier,
         rule,
@@ -1229,6 +1261,7 @@ pub fn authority_refusal_json(request: &Value) -> Result<Value> {
         opt_key(obj, "issuerKey")?.as_deref(),
         &chain,
         &facts,
+        revoked.as_ref(),
         &now,
         skew,
     )?))
@@ -1573,8 +1606,16 @@ mod tests {
             ("quorum", Some(json!("1"))),
             ("requireSession", Some(json!("yes"))),
             ("requireSession", Some(json!(1))),
+            ("revokedList", Some(json!(""))),
+            ("revokedList", Some(json!({"version": 1, "revoked": []}))),
         ] {
             assert!(with(name, value.clone()).is_err(), "{name} {value:?}");
+        }
+        // A validator the server revoked does not count.
+        for (did, counts) in [(&v, false), (&agent, true)] {
+            let list = json!({"version": 1, "revoked": [{"did": did}]}).to_string();
+            let answer = with("revokedList", Some(json!(list))).unwrap();
+            assert_eq!(answer["refusal"].is_null(), counts, "{answer}");
         }
         // With no validators named, the threshold and quorum may be left out.
         let mut none = base.clone();
@@ -1585,6 +1626,63 @@ mod tests {
         m.remove("voucher");
         m.insert("requireSession".into(), json!(false));
         assert_eq!(session_refusal_json(&none).unwrap()["refusal"], Value::Null);
+    }
+
+    #[test]
+    fn what_a_revoked_authority_said_does_not_count() {
+        let state = json!({"issuer": "did:web:boss.example"});
+        let voucher = json!({"credentialSubject": {
+            "authorityStateDigest": "uX", "authorityEpoch": 1,
+            "authorityStatus": "active", "authorityIssuer": "did:web:boss.example",
+        }});
+        let ask = |state: Value, voucher: &Value, enforce: bool, list: Value| {
+            authority_refusal_json(&json!({
+                "tier": "sensitive",
+                "enforceEpoch": enforce,
+                "voucher": voucher,
+                "issuer": "did:web:a.example",
+                "facts": {"state": state, "lastSeenEpoch": 1},
+                "revokedList": list,
+                "now": "2026-01-01T00:01:00Z",
+                "clockSkewSeconds": 30,
+            }))
+        };
+        let list = |did: &str| json!(json!({"version": 1, "revoked": [{"did": did}]}).to_string());
+        let (boss, other) = (list("did:web:Boss.example"), list("did:web:other.example"));
+        let none = Value::Null;
+        for said in [
+            ask(json!(state.to_string()), &none, true, boss.clone()),
+            ask(
+                json!({"issuer": ["did:web:boss.example"]}),
+                &none,
+                true,
+                boss.clone(),
+            ),
+            ask(none.clone(), &voucher, true, boss.clone()),
+            ask(none.clone(), &json!([voucher]), true, boss.clone()),
+        ] {
+            let said = said.unwrap();
+            assert_eq!(said["refusal"]["note"], AUTHORITY_REVOKED, "{said}");
+        }
+        let fine = ask(none.clone(), &voucher, true, other.clone()).unwrap();
+        assert_eq!(fine["refusal"], Value::Null);
+        // A tier that asks nothing of an authority does not look at one.
+        for state in [&none, &state] {
+            let unasked = ask(state.clone(), &voucher, false, boss.clone()).unwrap();
+            assert_eq!(unasked["refusal"], Value::Null);
+        }
+        // But the state another authority signed is checked there as ever.
+        let by_another = json!({"issuer": "did:web:good.example"});
+        let checked = ask(by_another, &voucher, false, boss.clone()).unwrap();
+        assert_eq!(
+            checked["refusal"]["note"],
+            authority_state::AUTHORITY_ISSUER_UNTRUSTED
+        );
+        let untrusted = ask(state, &none, true, other).unwrap();
+        assert_ne!(untrusted["refusal"]["note"], AUTHORITY_REVOKED);
+        for broken in [json!("{"), json!(""), json!({"version": 1, "revoked": []})] {
+            assert!(ask(none.clone(), &voucher, true, broken).is_err());
+        }
     }
 
     #[test]

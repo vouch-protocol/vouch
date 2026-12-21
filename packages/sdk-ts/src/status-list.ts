@@ -25,7 +25,7 @@ import {
 } from './did-resolve';
 import { DEFAULT_WEBVH_RECORD, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher } from './did-webvh';
 import { decode as decodeMultikey } from './multikey';
-import { safeFetchJson, type JsonFetcher } from './safe-fetch';
+import { MAX_LIST_VALUES, safeFetchJson, type JsonFetcher } from './safe-fetch';
 import { checkClockSkew, resolveNowNs, ProtocolTimeError } from './timefmt';
 import { VC_CONTEXT_V2, VC_TYPE } from './vc';
 import { lifetimeMs } from './lifetime';
@@ -832,7 +832,7 @@ export async function checkCredentialStatus(
   if (!issuer) return { ok: false, reason: STATUS_UNAVAILABLE, detail: 'credential has no issuer' };
 
   const fetchList: JsonFetcher =
-    opts.fetchStatusList ?? ((url: string) => safeFetchJson(url, { maxBytes: MAX_STATUS_LIST_BYTES }));
+    opts.fetchStatusList ?? ((url: string) => safeFetchJson(url, { maxBytes: MAX_STATUS_LIST_BYTES, maxValues: MAX_LIST_VALUES }));
   let resolver = opts.keyResolver;
   if (resolver === undefined) {
     // Keys come from the issuer's DID document, so the post-quantum keys it

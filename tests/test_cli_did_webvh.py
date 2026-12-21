@@ -326,3 +326,35 @@ def test_trust_with_a_bare_domain_says_a_did_webvh_needs_its_exact_did(home):
     assert trusted.returncode == 0, trusted.stderr
     assert "Trusted: did:web:example.com" in trusted.stdout
     assert "trusted by its exact DID" in trusted.stdout
+
+
+def test_a_log_given_here_is_read_whatever_the_policy_says_about_look_ups(home):
+    made = _vouch(home, "init", "--webvh", "example.com", "--yes")
+    did = _did_of(made.stdout)
+    assert _vouch(home, "did-log", "--out", "did.jsonl").returncode == 0
+    allow = [{"action": "read", "target": "files", "resource": "**"}]
+    rules = {"version": 1, "target": "files", "rules": [{"did": did, "allow": allow}]}
+    for name, network in (
+        ("off.json", {"didResolution": False}),
+        ("else.json", {"fetchHosts": ["another.example"]}),
+    ):
+        document = {**rules, "trust": {"roots": [did]}, "network": network}
+        (home / name).write_text(json.dumps(document))
+    scope = ["--action", "read", "--target", "files", "--resource", "reports"]
+    to = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+    given = _vouch(home, "delegate", "--to", to, *scope, "--out", "grant.json")
+    assert given.returncode == 0, given.stderr
+    grant = json.loads((home / "grant.json").read_text())
+    (home / "chain.json").write_text(json.dumps([grant]))
+    away = home.parent / "away"
+    away.mkdir()
+    for name in ("off.json", "else.json", "grant.json", "chain.json", "did.jsonl"):
+        (away / name).write_bytes((home / name).read_bytes())
+    for policy in ("off.json", "else.json"):
+        for file in ("grant.json", "chain.json"):
+            checked = ("verify", file, "--policy", policy)
+            # With the log file, and on the machine where the identity is.
+            assert _vouch(away, *checked, "--did-log", "did.jsonl").returncode == 0
+            assert _vouch(home, *checked).returncode == 0
+            without = _vouch(away, *checked)
+            assert without.returncode == 1 and "nothing is fetched" in without.stdout

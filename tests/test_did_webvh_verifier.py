@@ -373,12 +373,12 @@ def test_hasura_maps_a_did_webvh_issuer_by_its_exact_did():
 
 
 def test_the_guard_counts_a_did_webvh_issuer_under_its_host():
-    from vouch.guard._engine import _did_web_host
+    from vouch.net.hosts import did_host
 
     did = gen.basic("agents.acme.com").did
-    assert _did_web_host(did) == "agents.acme.com"
-    assert _did_web_host(did, pinned={did}) is None
-    assert _did_web_host("did:webvh:not-a-did") is None
+    assert did_host(did) == "agents.acme.com"
+    assert did_host(did, pinned={did}) is None
+    assert did_host("did:webvh:not-a-did") is None
 
 
 def test_robot_trust_policy_reads_the_did_webvh_domain():

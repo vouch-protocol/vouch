@@ -65,10 +65,13 @@ from typing import (
 from vouch import _forksafe
 from vouch._template import TemplateError
 from vouch.exceptions import PolicyError
+from vouch.net.hosts import did_host, host_listed
 from vouch.policy import MAX_LIFETIME_LIMIT, Policy, replay_store_for
+from vouch.policy._revoked import RevokedList, refused_by
 
 from vouch.guard._epochs import SourceEpochs, grant_epoch_refusal
 from vouch.guard._freshness import AuthoritySource, freshness_refusal, intent_refusal
+from vouch.status.authority import epochs_left_out
 
 logger = logging.getLogger("vouch.guard")
 
@@ -133,6 +136,10 @@ DETAIL_OWN_CREDENTIAL = (
 )
 DETAIL_AMOUNT = "intent.amount does not match the amount this call spends"
 DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare"
+# Details for a refusal by this server's own revoked list.
+DETAIL_REVOKED_AGENT = "this server revoked the agent, or one above it"
+DETAIL_REVOKED_GRANT = "this server revoked it"
+DETAIL_REVOKED_LIST = "this server's revoked list cannot be used"
 # Detail under "authority not fresh".
 DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current authority epoch"
 #: The server reads which workspace a call comes from, and its guard was built
@@ -179,7 +186,16 @@ _STATUS_REFUSALS = {
     "delegation_revoked": REASON_GRANT_REVOKED,
     "delegation_suspended": REASON_GRANT_SUSPENDED,
     "delegation_status_unavailable": REASON_GRANT_STATUS_UNAVAILABLE,
+    # This server's own revoked list (vouch revoke).
+    "revoked_here:agent": REASON_REVOKED,
+    "revoked_here:grant": REASON_GRANT_REVOKED,
+    "revoked_list_unavailable": REASON_STATUS_UNAVAILABLE,
     "this credential was already used": REASON_ALREADY_USED,
+}
+_REVOKED_HERE = {
+    "revoked_here:agent": DETAIL_REVOKED_AGENT,
+    "revoked_here:grant": DETAIL_REVOKED_GRANT,
+    "revoked_list_unavailable": DETAIL_REVOKED_LIST,
 }
 
 
@@ -441,6 +457,10 @@ class Guard:
             )
         self._store = replay_store
         self._validator_keys = _validator_keys(policy)
+        # The agents and grants this server revoked for itself. A list that
+        # cannot be used stops the start; later it refuses every call.
+        self._revoked = RevokedList.of(policy)
+        self._revoked_count = self._revoked.at_start() if self._revoked is not None else 0
         net = policy.network
         self._slots = _CheckSlots(net.max_pending, net.per_host_limit())
         self._documents = DidDocumentCache()
@@ -493,6 +513,7 @@ class Guard:
             f"issuers={len(set(p.trust.issuers) | set(p.trust.keys))}, roots={len(p.trust.roots)}, "
             f"chain={'required' if p.chain_required() or p.trust.roots else 'optional'}, "
             f"replay={'memory' if p.network.replay_store == 'memory' else 'shared'}"
+            + (f", revoked={self._revoked_count}" if self._revoked_count else "")
         )
 
     # -- the decision --------------------------------------------------------
@@ -508,7 +529,7 @@ class Guard:
         call: Call,
         *,
         single_use: bool = False,
-        then: Optional[Callable[[Decision], Optional[Decision]]] = None,
+        then: Optional[Callable[[Decision, Optional[str]], Optional[Decision]]] = None,
     ) -> Decision:
         """:meth:`check`, for an adapter that has more to check.
 
@@ -533,7 +554,7 @@ class Guard:
         call: Call,
         *,
         single_use: bool = False,
-        then: Optional[Callable[[Decision], Optional[Decision]]] = None,
+        then: Optional[Callable[[Decision, Optional[str]], Optional[Decision]]] = None,
     ) -> Decision:
         try:
             decision = self._decide(credential, call, single_use=single_use, then=then)
@@ -593,7 +614,7 @@ class Guard:
         call: Call,
         *,
         single_use: bool = False,
-        then: Optional[Callable[[Decision], Optional[Decision]]] = None,
+        then: Optional[Callable[[Decision, Optional[str]], Optional[Decision]]] = None,
     ) -> Decision:
         p = self._policy
         target = call.target if call.target is not None else p.target
@@ -651,7 +672,7 @@ class Guard:
             outside = [
                 h
                 for h in _web_hosts(credential, self._pinned)
-                if not _host_listed(h, p.network.fetch_hosts)
+                if not host_listed(h, p.network.fetch_hosts)
             ]
             if outside:
                 return _deny(
@@ -661,11 +682,15 @@ class Guard:
                     note="host not in fetchHosts",
                 )
 
+        # This server's revoked list: read once, so that the whole call is
+        # decided on one reading of it.
+        listed = self._revoked.text() if self._revoked is not None else None
+
         # 5. The rules, on the claimed values (D4).
         rules = p.rules.check(claimed, call.action, target or "", call.resource)
         tier = call.tier or rules.tier or p.freshness.default_tier
         if not rules.allow:
-            refusal, passport, _key = self._verified(credential, claimed, tier, text)
+            refusal, passport, _key = self._verified(credential, claimed, tier, text, listed)
             if refusal is None:
                 return _deny(rules.reason, passport=passport, issuer=printable)
             return _with(
@@ -673,7 +698,7 @@ class Guard:
             )
 
         # 6. Verify, without marking.
-        refusal, passport, verified_key = self._verified(credential, claimed, tier, text)
+        refusal, passport, verified_key = self._verified(credential, claimed, tier, text, listed)
         if refusal is not None:
             return _with(refusal, issuer=printable)
         if passport is None:
@@ -711,7 +736,8 @@ class Guard:
             passport=passport,
             validator_keys=self._validator_keys,
             quorum=p.heartbeat.quorum,
-            authority_source=self._authority_source,
+            revoked_list=listed,
+            authority_source=that_counts(self._authority_source, listed),
             now=moment,
             clock_skew=p.credential.clock_skew,
         )
@@ -726,6 +752,8 @@ class Guard:
                 ),
                 now=moment,
                 clock_skew=p.credential.clock_skew,
+                pins=p.trust.keys,
+                revoked_list=listed,
             )
         if problem2 is not None:
             return _deny(problem2[0], passport=passport, issuer=printable, note=problem2[1])
@@ -736,7 +764,7 @@ class Guard:
                 (getattr(link, "subject", None), getattr(link, "intent", None))
                 for link in passport.delegation_chain
             ]
-            epoch_note = grant_epoch_refusal(links, self._epochs.epoch)
+            epoch_note = grant_epoch_refusal(links, that_counts(self._epochs, listed).epoch)
             if epoch_note is not None:
                 return _deny(
                     REASON_AUTHORITY,
@@ -794,7 +822,7 @@ class Guard:
                 return _with(refusal, issuer=printable, passport=passport)
         allowed = Decision(True, passport=passport, rule_id=rules.rule_id, issuer=printable)
         if then is not None:
-            refusal = then(allowed)
+            refusal = then(allowed, listed)
             if refusal is not None:
                 return refusal
 
@@ -869,11 +897,17 @@ class Guard:
         return None
 
     def _verified(
-        self, credential: Dict[str, Any], claimed: str, tier: str, text: Optional[str] = None
+        self,
+        credential: Dict[str, Any],
+        claimed: str,
+        tier: str,
+        text: Optional[str] = None,
+        listed: Optional[str] = None,
     ) -> Tuple[Optional[Decision], Any, Any]:
         """(None, passport, the key it verified under) when ``credential``
         verifies and names ``claimed`` as its issuer, else (the refusal, None,
-        None). Nothing is marked used."""
+        None). ``listed`` is this server's revoked list. Nothing is marked
+        used."""
         from vouch import verifier as v
 
         p = self._policy
@@ -882,15 +916,8 @@ class Guard:
         slh_keys = {did: key.slhdsa128 for did, key in pinned.items() if key.slhdsa128}
         documents = self._documents
         fetch = self._did_fetch
-        fetch_hosts = p.network.fetch_hosts
 
         def loader(did: str, timeout: float) -> Any:
-            # Every DID document fetch, a pinned DID's included, stays inside
-            # network.fetchHosts when the policy names any.
-            if fetch_hosts:
-                host = _did_web_host(did)
-                if host is None or not _host_listed(host, fetch_hosts):
-                    raise ValueError("the DID document host is not in network.fetchHosts")
             if fetch is not None:
                 from vouch.did.web import DIDDocument
 
@@ -908,6 +935,7 @@ class Guard:
                 fetch_budget_seconds=p.network.fetch_budget,
                 document_loader=loader,
                 webvh_record=v._webvh_record(None),
+                fetch_hosts=p.network.fetch_hosts,
             )
             outcome = v._verify(
                 text if text is not None else credential,
@@ -926,6 +954,7 @@ class Guard:
                 replay_store=None,
                 max_depth=None,
                 chain_outside_roots=False,
+                revoked_list=listed,
             )
         except Exception as exc:  # noqa: BLE001 - a verifier failure is a refusal
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__), None, None
@@ -939,7 +968,11 @@ class Guard:
                 refusal = _with(refusal, note=replica)
             # Which proof a grant or a status list was refused over, for the
             # log only.
-            return _with(refusal, note=getattr(outcome, "cause", None)), None, None
+            entry = getattr(outcome, "revoked_entry", None)
+            if listed == "" and self._revoked is not None:
+                entry = self._revoked.problem or entry
+            note = f"revoked_list:{entry}" if entry else getattr(outcome, "cause", None)
+            return _with(refusal, note=note), None, None
         if passport.iss != claimed:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), None, None
         # The key the signature was checked with, for equivocation proofs.
@@ -947,39 +980,33 @@ class Guard:
 
     def _status_fetcher(self, tier: str) -> Optional[Callable[[str], Dict[str, Any]]]:
         """The status list fetch for one check: the host's fetch or the
-        default one, refusing a list older than the tier's ``statusMaxAge``
-        or served from a host outside ``network.fetchHosts``."""
+        default one, refusing a list older than the tier's ``statusMaxAge``."""
         p = self._policy
         base = self._status_fetch
         max_age = p.freshness.tier(tier).status_max_age
-        hosts = p.network.fetch_hosts
         clock = self._now
 
         if base is None and not p.network.did_resolution:
             return None  # offline: the verifier refuses a status it cannot read
 
-        def fetch(url: str) -> Dict[str, Any]:
-            if hosts:
-                from urllib.parse import urlsplit
-
-                parts = urlsplit(url)
-                # Only an https URL with no user name or password is fetched.
-                if parts.scheme.lower() != "https" or "@" in parts.netloc:
-                    raise ValueError("a status list URL is https with no user name or password")
-                host = (parts.hostname or "").lower()
-                if parts.port is not None:
-                    host = f"{host}:{parts.port}"
-                if not _host_listed(host, hosts):
-                    raise ValueError("the status list host is not in network.fetchHosts")
+        def fetch(url: str, usable: Any = None, **options: Any) -> Dict[str, Any]:
             if base is not None:
                 document = base(url)
             else:
                 from vouch.status.list import _default_fetch
 
-                document = _default_fetch(url)
+                def young(document: Any) -> bool:
+                    try:
+                        _check_age(document, clock(), max_age)
+                    except ValueError:
+                        return False
+                    return usable is None or usable(document)
+
+                document = _default_fetch(url, usable=young, **options)
             _check_age(document, clock(), max_age)
             return document
 
+        fetch.shares_cache = base is None  # type: ignore[attr-defined]
         return fetch
 
     def _mark(self, credential: Dict[str, Any], moment: datetime) -> Optional[Decision]:
@@ -1124,6 +1151,43 @@ def _registry_refusal(registry: Any, passport: Any, budget: float) -> Optional[T
 # -- configuration -------------------------------------------------------------
 
 
+class _ThatCounts:
+    """An authority or epoch source without what an authority on this server's
+    own revoked list (``listed``, None when it has none) said. Every
+    ``AuthorityEpochs`` it asks leaves that out. A source that keeps its
+    epochs elsewhere can have a method ``without_revoked(is_revoked)`` that
+    returns it without them."""
+
+    def __init__(self, source: Any, listed: Optional[str]) -> None:
+        self._listed = listed
+        without = getattr(source, "without_revoked", None)
+        has_it = listed is not None and callable(without)
+        self._source = without(self._is_revoked) if has_it else source
+
+    def _is_revoked(self, did: str) -> bool:
+        return self._listed is not None and refused_by(self._listed, {"issuer": did}) is not None
+
+    def __call__(self, issuer: str, voucher: Any) -> Any:
+        return self._ask(self._source, issuer, voucher)
+
+    def epoch(self, did: str) -> Any:
+        return self._ask(self._source.epoch, did)
+
+    def _ask(self, question: Callable[..., Any], *about: Any) -> Any:
+        asking = True
+        before = epochs_left_out.set(lambda did: asking and self._is_revoked(did))
+        try:
+            return question(*about)
+        finally:
+            epochs_left_out.reset(before)
+            asking = False  # work the source left running is asked for no call
+
+
+def that_counts(source: Any, listed: Optional[str]) -> Any:
+    """``source``, for one call that is decided on the revoked list ``listed``."""
+    return None if source is None else _ThatCounts(source, listed)
+
+
 def _check_policy(policy: Policy, authority_source: Optional[AuthoritySource]) -> None:
     trust = policy.trust
     if not (trust.issuers or trust.keys or trust.roots or trust.allow_any_issuer):
@@ -1218,7 +1282,7 @@ def _with(decision: Decision, **extra: Any) -> Decision:
 def _verify_refusal(reason: Optional[str]) -> Decision:
     """A fixed refusal for a failed verification. Nothing fetched is echoed."""
     if reason in _STATUS_REFUSALS:
-        return _deny(_STATUS_REFUSALS[reason])
+        return _deny(_STATUS_REFUSALS[reason], _REVOKED_HERE.get(reason))
     if reason in _STORE_FAILURES:
         return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE)
     if isinstance(reason, str):
@@ -1537,30 +1601,6 @@ class _CheckSlots:
                     self._per_host.pop(host, None)
 
 
-def _did_web_host(did: Any, pinned: Container[str] = ()) -> Optional[str]:
-    """The host a did:web document or did:webvh log is fetched from, lower
-    case, or None for any other DID and for a pinned one."""
-    if not isinstance(did, str) or did in pinned:
-        return None
-    if did.startswith("did:webvh:"):
-        from vouch.did import webvh as did_webvh
-
-        try:
-            parsed = did_webvh.parse_did_webvh(did)
-        except ValueError:
-            return None
-        host = parsed.host if parsed.port is None else f"{parsed.host}:{parsed.port}"
-        return host.lower()
-    if not did.startswith("did:web:"):
-        return None
-    from vouch.did import web as did_web
-
-    try:
-        return did_web.extract_domain_from_did_web(did).lower()
-    except Exception:  # noqa: BLE001 - not a did:web the verifier would fetch
-        return None
-
-
 def _host_group(host: str) -> str:
     """The key an unnamed did:web host is counted under: its last two DNS
     labels, without the port. An IP address counts as itself."""
@@ -1576,17 +1616,6 @@ def _host_group(host: str) -> str:
         pass
     labels = [label for label in name.rstrip(".").split(".") if label]
     return ".".join(labels[-2:]) if labels else name
-
-
-def _host_listed(host: str, hosts: Container[str]) -> bool:
-    """True when ``host`` (lower case, with its port when it has one) is in
-    ``network.fetchHosts`` exactly. A name with no port and the same name on
-    port 443 are one host; a subdomain or any other port is a different one."""
-    if host in hosts:
-        return True
-    if host.endswith(":443"):
-        return host[: -len(":443")] in hosts
-    return f"{host}:443" in hosts
 
 
 def _credential_dids(credential: Dict[str, Any]) -> List[Any]:
@@ -1608,7 +1637,7 @@ def _web_hosts(credential: Dict[str, Any], pinned: Container[str] = ()) -> Tuple
     each delegation link's, once each."""
     keys: "OrderedDict[str, None]" = OrderedDict()
     for did in _credential_dids(credential):
-        host = _did_web_host(did, pinned)
+        host = did_host(did, pinned)
         if host is not None:
             keys[host] = None
     return tuple(keys)
@@ -1622,7 +1651,7 @@ def _fetch_hosts(
     under :func:`_host_group`."""
     keys: "OrderedDict[str, None]" = OrderedDict()
     for did in _credential_dids(credential):
-        host = _did_web_host(did, pinned)
+        host = did_host(did, pinned)
         if host is None:
             continue
         keys[host if did in named else _host_group(host)] = None

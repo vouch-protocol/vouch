@@ -689,6 +689,10 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		hasParent = true
 	}
 	action, target, resource := intent["action"].(string), intent["target"].(string), intent["resource"].(string)
+	if why := revokedRefusal(h.cfg.policy, h.cfg.did, parent, intent["delegatee"]); why != "" {
+		h.refuse(w, r, http.StatusForbidden, why)
+		return
+	}
 	if why := policyRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent); why != "" {
 		h.refuse(w, r, http.StatusForbidden, why)
 		return

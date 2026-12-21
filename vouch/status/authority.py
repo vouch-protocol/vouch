@@ -57,10 +57,11 @@ What is enforced locally vs. what needs a live check:
 from __future__ import annotations
 
 import uuid
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import threading
-from typing import Any, Dict, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Mapping, Optional, Tuple, Union
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -806,6 +807,13 @@ def _b58encode(data: bytes) -> str:
     return _enc(data)
 
 
+#: Set by a guard while it asks for an epoch: true for the DID of an authority
+#: on its revoked list. What that authority said is then left out.
+epochs_left_out: "ContextVar[Optional[Callable[[str], bool]]]" = ContextVar(
+    "vouch_epochs_left_out", default=None
+)
+
+
 class AuthorityEpochs:
     """A reference epoch source, kept in memory: the highest epoch verified
     for each DID, from the AuthorityStates its trusted authorities publish.
@@ -819,6 +827,10 @@ class AuthorityEpochs:
     and publishes it to every guard before it issues any grant under the new
     epoch.
 
+    What an authority on the guard's revoked list published does not count
+    there. That holds inside a source of your own too: a subclass, or a
+    function that asks these epochs and adds to the answer.
+
     Args:
       trusted_authorities: ``{authority DID: key}``, the authorities whose
         states count (see :func:`trusted_authority_keys`).
@@ -830,14 +842,16 @@ class AuthorityEpochs:
     def __init__(self, trusted_authorities: Mapping[str, Any]) -> None:
         self._trusted = dict(trusted_authorities)
         trusted_authority_keys(self._trusted)  # refuses an empty or unusable map
-        self._highest: Dict[str, int] = {}
+        #: subject DID -> authority DID -> the highest epoch it said
+        self._highest: Dict[str, Dict[str, int]] = {}
         self._states: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.Lock()
 
-    def publish(self, state: Dict[str, Any]) -> int:
+    def publish(self, state: Dict[str, Any]) -> Optional[int]:
         """Verify ``state`` under a trusted authority and keep it. Returns its
         subject's highest epoch, which never goes down: an older state, sent
-        again, changes nothing.
+        again, changes nothing. (None only while a guard asks, when no
+        authority that counts there said one.)
 
         Raises:
           ValueError: the state does not verify under a trusted authority.
@@ -848,15 +862,21 @@ class AuthorityEpochs:
         digest = authority_state_digest(state)
         with self._lock:
             self._states[digest] = state
-            subject = passport.subject_did
-            highest = max(self._highest.get(subject, 0), passport.authority_epoch)
-            self._highest[subject] = highest
-            return highest
+            said = self._highest.setdefault(passport.subject_did, {})
+            by = passport.issuer_did
+            said[by] = max(said.get(by, 0), passport.authority_epoch)
+        return self._that_counts(passport.subject_did)
 
     def epoch(self, did: str) -> Optional[int]:
         """The highest epoch verified for ``did``, or None when none was."""
+        return self._that_counts(did)
+
+    def _that_counts(self, did: str) -> Optional[int]:
+        left_out = epochs_left_out.get()
         with self._lock:
-            return self._highest.get(did)
+            said = dict(self._highest.get(did, {}))
+        counts = [e for by, e in said.items() if left_out is None or not left_out(by)]
+        return max(counts, default=None)
 
     def __call__(self, issuer: str, voucher: Any) -> Any:
         """The guard's authority facts for ``issuer``: its highest epoch, the
@@ -868,11 +888,11 @@ class AuthorityEpochs:
         digest = subject.get("authorityStateDigest") if isinstance(subject, dict) else None
         with self._lock:
             state = self._states.get(digest) if isinstance(digest, str) else None
-            return AuthorityFacts(
-                last_seen_epoch=self._highest.get(issuer),
-                state=state,
-                trusted_authorities=self._trusted,
-            )
+        return AuthorityFacts(
+            last_seen_epoch=self.epoch(issuer),
+            state=state,
+            trusted_authorities=self._trusted,
+        )
 
 
 __all__ = [

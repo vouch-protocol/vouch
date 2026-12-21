@@ -113,3 +113,8 @@ class SourceEpochs:
             close()  # a coroutine: this guard answers synchronously
             raise TypeError("the authority source answered asynchronously")
         return getattr(facts, "last_seen_epoch", None)
+
+    def without_revoked(self, is_revoked: Callable[[str], bool]) -> "SourceEpochs":
+        """The same, for a source that can leave out what an authority said."""
+        without = getattr(self._source, "without_revoked", None)
+        return SourceEpochs(without(is_revoked)) if callable(without) else self

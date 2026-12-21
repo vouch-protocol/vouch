@@ -90,7 +90,7 @@ def check_agent_card(guard: Guard, card: Dict[str, Any], *, single_use: bool = F
         card.get(VOUCH_CARD_FIELD),
         call,
         single_use=single_use,
-        then=lambda decision: _card_refusal(guard, card, decision),
+        then=lambda decision, _listed: _card_refusal(guard, card, decision),
     )
 
 

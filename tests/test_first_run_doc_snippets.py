@@ -217,7 +217,7 @@ def test_the_documented_delegate_example_works_end_to_end(tmp_path):
 
     if sys.platform == "win32":
         pytest.skip("the examples are POSIX shell lines")
-    (example,) = EXAMPLES["delegate"]
+    example = EXAMPLES["delegate"][0]
     env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
     env["PYTHONPATH"] = str(REPO)
 

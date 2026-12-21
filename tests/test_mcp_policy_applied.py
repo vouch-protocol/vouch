@@ -370,7 +370,7 @@ def test_intent_freshness_applies_the_policys_post_quantum_rules(own):
     assert out.startswith("REJECTED") and "post-quantum" in out
 
 
-def test_intent_freshness_needs_a_trusted_escrow_that_is_not_the_agent(own):
+def test_intent_freshness_needs_a_trusted_escrow_that_is_not_the_agent(own, tmp_path):
     agent_id, agent = _identity()
     escrow_id, escrow = _identity()
     trusted = {"did:web:escrow.example": escrow.get_public_key_multikey()}
@@ -390,6 +390,19 @@ def test_intent_freshness_needs_a_trusted_escrow_that_is_not_the_agent(own):
         cred, pulse, tier="critical", escrow_public_key=escrow.get_public_key_multikey()
     )
     assert out.startswith("FRESH"), out
+    # Not one this server revoked, however its DID is written.
+    revoked = tmp_path / "vouch-revoked.json"
+    rules = {"version": 1, "trust": {"issuers": [agent.did], "keys": trusted}}
+    notary._use_policy({**rules, "checks": {"revokedList": str(revoked)}})
+    escrow_key = escrow.get_public_key_multikey()
+    for name in ("did:web:Escrow.example", f"did:key:{escrow_key}", escrow.did):
+        revoked.write_text(json.dumps({"version": 1, "revoked": [{"did": name}]}))
+        revoked.chmod(0o600)
+        out = notary.check_intent_freshness(
+            cred, pulse, tier="critical", escrow_public_key=escrow_key
+        )
+        assert out.startswith("REJECTED") and "this server revoked the escrow" in out, name
+    notary._use_policy(rules)
     # A tier name the tool does not know is the strictest.
     out = notary.check_intent_freshness(cred, pulse, tier="critical ")
     assert not out.startswith("FRESH")

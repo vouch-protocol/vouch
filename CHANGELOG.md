@@ -48,6 +48,23 @@ Eleven more things to know before you upgrade:
   - The authority that signs your workspaces' certificates can be a file too: `PeerCertificate({"example.org": "workspaces-ca.pem"})`.
   - `FastMCP(hostname="tools.example.org")` is the name your callers use. The MCP library answers only to `localhost` until it is told one. `guard_server` takes `hostname=` too. In its place, your policy can list the names in `network.allowedHosts`.
   - A server that reads the workspace but was given no bindings does not start, and the error shows the line to add.
+- You can stop an agent with one command. In the folder of your server's policy, run `vouch revoke did:key:z6Mk...`. From the next call on, the server refuses that agent, and every call under a grant it gave or was given. No restart is needed.
+  - `vouch revoke grant.json` stops one grant, and every grant made from it.
+  - `vouch revoke` lists what is stopped, and `--undo` lets it in again.
+  - The list is a file next to the policy, `vouch-revoked.json`. The guards in Python, TypeScript and Go read it at each call, and so do the sidecar, the MCP signer and the heartbeat validator.
+  - If you built the policy in code, name the file in `checks.revokedList`.
+  - Several servers can share one list. In the folder of the first server's policy, run `vouch revoke --list /srv/vouch/vouch-revoked.json --new-list`. For each other server, run it without `--new-list`. Then start each of these servers again, once, the first one too. Whoever is stopped at one of the servers is then stopped at all of them. The command writes `checks.revokedList` in the policy. If you deploy that file from a repository, put the line in there too.
+  - If you change `checks.revokedList` by hand, a list left next to the policy no longer counts. The server names it in its log when it starts, and `vouch revoke --new-list` takes over what it holds. When a shared list goes missing, every call is refused until you put it back. `--list` never makes an empty one in its place, unless you add `--new-list`. `vouch policy init --force` keeps the line `checks.revokedList`.
+  - A grant from somebody your server does not trust is never the one that let the agent in. `vouch revoke` says so when you give it such a file, and prints the command that stops the agent.
+  - In a container, mount the folder your policy is in, not the file alone. The examples in the guides do that now. A server that has only the file says so in its log.
+  - `vouch verify` and `vouch agent verify` refuse what the list names too.
+  - You can stop a helper of your server in the same way: a heartbeat validator (it says an agent is still fine), an escrow (it keeps a sealed copy of what an agent planned) or an authority (it says whether an agent is in good standing). What it says then no longer counts, and neither does what it said before. If only that authority had suspended an agent, or ended its grants, stop that agent yourself. A validator whose own list names it gives out no more session vouchers.
+  - Upgrade a server to 4.4 before you write `checks.revokedList` in its policy. A server on 4.3 does not know that line and does not start with it, and it does not read `vouch-revoked.json` at all.
+- You can take a grant back on every server at once. Give it with `vouch delegate --status-list https://yourcompany.com/status/agents.json`, and put the file the command names on your web server. Later, `vouch revoke grant.json` takes the grant back: put the file on your web server again, and every server sees it within five minutes.
+  - `vouch revoke` with the agent's DID takes back every grant you gave it this way.
+  - `vouch revoke --refresh` signs your lists again. Do that at least once every 30 days.
+  - If you ever put your `~/.vouch` folder back from a backup, run `vouch revoke --refresh`. It reads the list on your website first, and what that list takes back stays taken back. A grant the backup does not know is stopped with its file: `vouch revoke grant.json`.
+  - If your website does not answer when you make the first list, the command stops, so that a new list never replaces one you already have. If there is none, add `--new-list`.
 - `vouch.integrations.uvicorn_tls` lets the uvicorn web server tell your app which certificate a client used. Add `--http vouch.integrations.uvicorn_tls:HTTPProtocol` to the command that starts it. The MCP guard and the FastAPI guard both read it. If the setup leaves something out, calls are refused and the log says once what to add.
 - `vouch policy init --signer` prints one line that adds the MCP signer to Codex and one for Claude Code. Copy it, run it, and the assistant can sign what you allowed, in every folder you open. The line carries your own settings with it, such as the grant or the key file. It never prints a key or a passphrase.
 - The Vouch Protocol skill works in Codex. Copy `claude-skill/skills/vouch-protocol` to `~/.agents/skills`.
@@ -70,6 +87,9 @@ Eleven more things to know before you upgrade:
 - A signer checks the parent grant before it signs under it, in Python, TypeScript, Go and the sidecar. A grant that was changed after it was signed is refused with `Delegation refused: the parent grant's signature does not verify`. Signing opens no connection: a did:key grant is always checked, a did:web or did:webvh grant when its issuer's key is pinned in the policy or given to the signer (`key_resolver=` or `documents=` in Python, `keyResolver` or `documents` in TypeScript, `GrantKeys` in Go). A signature that could not be checked is named in a note, and whoever receives the call checks it.
 - `check_parent_grants` in the Rust core and every SDK checks a grant or a grant chain the same way without signing.
 - `vouch verify` reads a grant, and a grant chain as `vouch delegate --parent` writes it. It says in words what each one lets whom do and until when, whether you trust who gave it, and the command to run when you do not.
+- `vouch verify` uses the policy the way a server does. It takes the keys the policy pins, asks for the proofs it requires, holds a call to the policy's limits, and looks only where `network` lets it. When the policy trusts names but nobody who holds a grant from them, such a grant is refused, with the command that lets it in. The policy in your home folder says whom you trust, and sets no limits on a call. `vouch.verify` takes the hosts to look at as `fetch_hosts=`.
+- `vouch verify --did-log FILE` reads that file for a grant chain too, and also when the policy turns look-ups off.
+- When `vouch verify` cannot find out whether something was revoked, it says which address it tried and what to do.
 - An MCP server tells an agent that connects what each guarded call needs, in at most 512 characters after the server's own instructions (Python `FastMCP` and `guard_server`, TypeScript `McpServer` and `guardServer`). `credential_hint=False` or `credentialHint: false` turns it off.
 - An MCP client may send the `credential` argument as text or as the JSON object itself.
 - A grant can record the authority epoch of the agent it is given to, as `intent.delegateeEpoch`. A guard that knows its callers' epochs (`Guard(policy, epochs=...)`, TypeScript `epochs`, Go `WithGuardEpochs`, or an authority source that serves epochs) accepts a call only when the grant records the caller's current epoch. So raising an agent's epoch ends every grant it holds, at each guard that has learned the new epoch.
@@ -113,6 +133,8 @@ Eleven more things to know before you upgrade:
 - Key material passed through the C ABI, UniFFI and the Python extension (key generation, SLH-DSA public keys, authority-state signing and threshold signing shares) is wiped after use.
 - An identity file that is damaged, or that you may not open, is named by every command that needs it, and by the signers and the sidecar. `vouch init` makes no new identity beside it until you move that file away.
 - The first start of the Python sidecar no longer hangs for a minute when one of the download server's addresses is down. After five seconds it goes on to the next one.
+- Sign a status list again, put it on your web server, and a Python guard uses it at the next call when the copy it kept is too old for that call. On 4.3.0 it could go on saying no for up to five minutes. The TypeScript and Go guards did this already.
+- The MCP signer's `check_revocation` takes a grant, or a whole grant chain, and looks at every grant in it. It used to call a grant invalid when it lasts longer than an hour or names no target. When the website that holds an agent's key does not answer, it says `UNAVAILABLE`. When the website answers and does not list the key, it says `INVALID`.
 
 ### Removed
 
@@ -120,7 +142,17 @@ Eleven more things to know before you upgrade:
 
 ### Security-relevant behaviour
 
+- Once a server has a list of stopped agents, a list that is missing, damaged or not understood refuses every call. A server does not start with a list it cannot use.
+- A grant that was stopped stays stopped when its issuer signs the same grant again.
+- `vouch delegate --status-list` never gives two grants the same place in a list, not even after the first one ended.
 - The Python and TypeScript guards read `network.fetchHosts` exactly. A subdomain of a listed host, or the same host on another port, is outside the list, and a status list is fetched only from a listed host and port.
+- `network.fetchHosts` counts in `vouch.verify(policy=...)` and in the MCP signer's checks too: a DID document or a status list on any other host is not fetched. `Verifier.verify` takes the hosts as `fetch_hosts=`.
+- The MCP signer's `evaluate_freshness` and `check_intent_freshness` take an issuer's key only from where the policy lets them: the key it pins, else the issuer's website when `network` allows that.
+- A status list that holds more than 10,000 values, or a DID document that holds more than 100,000, is refused before it is read, in Python and TypeScript.
+- The MCP signer's `robot_check_action` refuses a scope that does not name one robot by its DID.
+- When your policy pins an ML-DSA-44 key for an issuer, or asks for a post-quantum proof, the MCP signer's tools for robots, authority states and disconnected machines refuse a credential without that proof.
+- A credential whose status names no status list the verifier can read, such as a status of an older type, is refused.
+- The Python status list fetcher keeps at most 64 MiB of lists (`max_cache_bytes`).
 - A SPIFFE binding that comes with a call does not count when `credential.requireSuites` names a post-quantum suite, in the Python, TypeScript and Go guards, the same as when the policy sets `requirePostQuantum` or pins a post-quantum key.
 - On a tier whose policy sets `intentSealMaxAge`, the Python and TypeScript guards refuse a call unless its credential carries an escrow receipt for its intent that verifies under the guard's escrow key (`escrow_key` in Python, `escrowKey` in TypeScript) and was made no longer ago than the tier allows, and after the last heartbeat when the guard is told it (`last_pulse`, `lastPulse`). The reason is `intent not fresh`. A guard with no escrow key refuses every call on such a tier.
 - No tier asks for an intent seal unless the policy file sets `intentSealMaxAge` for it. The Python and TypeScript policy loaders no longer fill in 300 seconds for `sensitive` and 60 seconds for `critical`.

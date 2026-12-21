@@ -6,6 +6,7 @@
 
 import * as crypto from 'crypto';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 import {
@@ -17,9 +18,11 @@ import {
   buildStatusListEntry,
   buildVouchCredential,
   encodeEd25519Public,
+  loadPolicy,
   policyFromObject,
   verify,
 } from '../src';
+import { rawEd25519 } from '../src/intent-freshness';
 
 type Obj = Record<string, unknown>;
 
@@ -152,6 +155,38 @@ describe('the intent seal on a tier that asks for one', () => {
 
   it('accepts a fresh seal the escrow witnessed', async () => {
     expect((await check('fresh', '60s', { escrowKey: fx.escrowKey })).allowed).toBe(true);
+  });
+
+  it.each([
+    ['did:key', fx.escrowKey, fx.agent, fx.credentials.fresh],
+    ['did:web:Escrow.example', fx.escrowKey, fx.agent, fx.credentials.fresh],
+    ['did:web:Witness.example', fx.named.escrowKey, fx.named.agent, fx.named.credential], // only its receipt says so
+    [undefined, fx.named.escrowKey, fx.named.agent, fx.named.credential],
+    [undefined, fx.escrowKey, fx.agent, fx.credentials.fresh],
+  ])('counts no seal of a revoked escrow (%s)', async (who, escrowKey, agent, credential) => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'escrow-'));
+    const key = encodeEd25519Public(rawEd25519(escrowKey, 'escrowKey'));
+    const revoked = who === undefined ? [] : [{ did: who === 'did:key' ? `did:key:${key}` : who }];
+    const written = {
+      version: 1,
+      target: 'calendar',
+      trust: { issuers: [agent], keys: { 'did:web:escrow.example': key } },
+      checks: { revocation: false },
+      freshness: { tiers: { critical: { intentSealMaxAge: '60s' } } },
+      rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
+    };
+    const file = path.join(folder, 'vouch-policy.json');
+    fs.writeFileSync(file, JSON.stringify(written), { mode: 0o600 });
+    fs.writeFileSync(path.join(folder, 'vouch-revoked.json'), JSON.stringify({ version: 1, revoked }), { mode: 0o600 });
+    const g = new Guard(loadPolicy(file, { env: {} }), {
+      log: false,
+      now: () => new Date(fx.now),
+      replayStore: new MemoryReplayStore(),
+      escrowKey,
+    });
+    const d = await g.check(JSON.stringify(credential), call as never);
+    if (who === undefined) expect(d.allowed).toBe(true);
+    else expect([d.allowed, d.reason, d.note]).toEqual([false, 'intent not fresh', 'escrow_revoked']);
   });
 
   it('no tier asks for a seal unless the policy says so', () => {

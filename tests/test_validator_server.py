@@ -530,3 +530,33 @@ class _FlakyRegistry:
         if self.down:
             raise RevocationUnavailable("revocation store unavailable")
         return False
+
+
+def test_a_validator_on_its_own_revoked_list_issues_nothing(signer_identity, tmp_path):
+    import json
+
+    from vouch.policy import Policy
+    from vouch.policy._revoked import RevokedList
+
+    _, signer = signer_identity
+    listed = tmp_path / "vouch-revoked.json"
+
+    def write(*dids):
+        text = json.dumps({"version": 1, "revoked": [{"did": did} for did in dids]})
+        listed.write_text(text)
+        listed.chmod(0o600)
+
+    write()
+    held = RevokedList.of(Policy.from_dict({"version": 1, "checks": {"revokedList": str(listed)}}))
+    app = create_validator_app(coordinator=_quorum(), signer=signer, revoked_list=held)
+    client = TestClient(app)
+
+    def beat():
+        return client.post("/heartbeat", json=signed_session(AGENT_DID).build_request().to_dict())
+
+    assert beat().status_code == 200
+    write(signer.did)
+    refused = beat()
+    assert refused.status_code == 503 and "session_voucher" not in refused.json()
+    write()
+    assert beat().status_code == 200

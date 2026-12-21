@@ -14,6 +14,8 @@
  * cannot answer are refused too, before anything is marked used.
  */
 
+import { createRequire } from 'node:module';
+
 import type { AuthoritySource } from './engine';
 
 /** Where a grant records its delegate's authority epoch: `intent.delegateeEpoch`. */
@@ -21,10 +23,58 @@ export const GRANT_EPOCH_KEY = 'delegateeEpoch';
 /** The largest epoch, held exactly by every JSON reader and binding. */
 export const MAX_GRANT_EPOCH = Number.MAX_SAFE_INTEGER;
 
+type LeftOut = (did: string) => boolean;
+
+interface LeftOutStore {
+  getStore(): LeftOut | undefined;
+  run<R>(leftOut: LeftOut, ask: () => R): R;
+}
+
+function newStore(): LeftOutStore {
+  try {
+    const url = (import.meta as { url?: string }).url;
+    const builtin = (globalThis.process as unknown as { getBuiltinModule?: NodeRequire }).getBuiltinModule;
+    const load = builtin ?? (typeof url === 'string' && url ? createRequire(url) : require);
+    return new (load('async_hooks').AsyncLocalStorage)() as LeftOutStore;
+  } catch {
+    // A browser has no such module. This serves a source that answers at once.
+    let now: LeftOut | undefined;
+    return {
+      getStore: () => now,
+      run: (leftOut, ask) => {
+        const before = now;
+        now = leftOut;
+        try {
+          return ask();
+        } finally {
+          now = before;
+        }
+      },
+    };
+  }
+}
+
+const LEFT_OUT = Symbol.for('vouch-protocol.epochs-left-out');
+/**
+ * Set by a guard while it asks for an epoch: true for the DID of an authority
+ * on its revoked list. `AuthorityEpochs` then leaves out what it said. One for
+ * the whole program, also when it holds two copies of this package, and made
+ * at the first use, so that the package loads in a browser.
+ */
+export function epochsLeftOut(): LeftOutStore {
+  return ((globalThis as Record<symbol, unknown>)[LEFT_OUT] ??= newStore()) as LeftOutStore;
+}
+
 /** What a guard asks for a delegate's current epoch. */
 export interface EpochSource {
   /** The epoch known for `did`: a whole number, or null/undefined when none is known; throws when it cannot answer. */
   epoch(did: string): unknown;
+  /**
+   * This source without what an authority said for which `isRevoked(did)` is
+   * true. For one that keeps its epochs elsewhere: `AuthorityEpochs` needs no
+   * such method.
+   */
+  withoutRevoked?(isRevoked: (did: string) => boolean): EpochSource;
 }
 
 /** `value` as an epoch, or undefined when it is not one. */
@@ -83,7 +133,11 @@ export async function grantEpochRefusal(
  * authority source has no `epoch` of its own and a tier checks the epoch.
  */
 export function sourceEpochs(source: AuthoritySource): EpochSource {
+  const without = (source as { withoutRevoked?: unknown }).withoutRevoked;
   return {
     epoch: async (did: string) => (await source(did, undefined))?.lastSeenEpoch,
+    ...(typeof without === 'function' && {
+      withoutRevoked: (isRevoked: (did: string) => boolean) => sourceEpochs(without.call(source, isRevoked) as AuthoritySource),
+    }),
   };
 }

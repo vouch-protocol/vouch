@@ -77,7 +77,8 @@ pub const REASON_DELEGATION_CYCLE: &str = "delegation_cycle";
 
 /// The form a principal is compared in. A DID URL names its DID (anything
 /// from the first `#` or `?` on is dropped), and the host of a did:web or
-/// did:webvh DID is compared without regard to case, as DNS compares it.
+/// did:webvh DID is compared as the website it is: without regard to case,
+/// and with the https port or a dot at its end left out.
 pub fn principal_id(did: &str) -> String {
     let did = did.split(['#', '?']).next().unwrap_or_default();
     let lower_segment = |prefix: &str, skip: usize| -> Option<String> {
@@ -85,6 +86,11 @@ pub fn principal_id(did: &str) -> String {
         let mut parts: Vec<String> = rest.split(':').map(String::from).collect();
         if let Some(host) = parts.get_mut(skip) {
             *host = host.to_ascii_lowercase();
+            for end in ["%3a443", "."] {
+                if let Some(rest) = host.strip_suffix(end) {
+                    *host = rest.to_string();
+                }
+            }
         }
         Some(format!("{prefix}{}", parts.join(":")))
     };
@@ -264,10 +270,15 @@ pub fn grant_digest(grant: &Value) -> Result<String, GrantDigestError> {
     if !grant.is_object() {
         return Err(GrantDigestError("a grant must be a JSON object".into()));
     }
+    Ok(multihash_text(&Sha256::digest(jcs::canonicalize(grant))))
+}
+
+/// A SHA-256 digest as `"u" + base64url_nopad(0x12 0x20 || digest)`.
+pub(crate) fn multihash_text(sha256: &[u8]) -> String {
     let mut multihash = Vec::with_capacity(34);
     multihash.extend_from_slice(&MULTIHASH_SHA2_256);
-    multihash.extend_from_slice(&Sha256::digest(jcs::canonicalize(grant)));
-    Ok(format!("u{}", URL_SAFE_NO_PAD.encode(multihash)))
+    multihash.extend_from_slice(sha256);
+    format!("u{}", URL_SAFE_NO_PAD.encode(multihash))
 }
 
 /// `credentialSubject` when it is an object, else nothing (the reference reads
@@ -950,9 +961,9 @@ pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>,
                 "Delegation refused: grant {} of the grant chain names delegatee {}, but grant \
                  {} is issued by {}",
                 j + 1,
-                py_repr_str(delegatee),
+                crate::decision::shown_did(Some(&delegatee.into())),
                 j + 2,
-                py_repr(next_issuer)
+                crate::decision::shown_did(next_issuer)
             )));
         }
     }
@@ -1059,6 +1070,11 @@ pub fn grant_chain(parent: &Value, grant: &Value) -> Result<Vec<Value>, GrantCha
 /// "kind": "digest" | "type" | "refused"}`. The names and arguments:
 ///
 /// - `grantDigest` (`grant`) -> the digest;
+/// - `contentDigest` (`grant`) -> the digest without the grant's `proof`, the
+///   one a [`crate::revoked_list`] names;
+/// - `readRevokedList` (`text`) -> the entries of a revoked list;
+/// - `revokedMatch` (`text`, `credentials`) -> `[reason, entry]` for the first
+///   of the credentials a revoked list refuses, or null;
 /// - `bindingFieldsProblem` (`subject`), `chainBindingProblem` (`chain`) ->
 ///   the reason or null;
 /// - `isReplicaGrant` (`grant`), `isGrantIntent` (`intent`) -> true or false;
@@ -1090,6 +1106,28 @@ pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
             Ok(d) => ok(json!(d)),
             Err(e) => json!({ "error": e.0, "kind": "digest" }),
         },
+        "contentDigest" => match crate::revoked_list::content_digest(arg("grant")) {
+            Ok(d) => ok(json!(d)),
+            Err(e) => json!({ "error": e.0, "kind": "digest" }),
+        },
+        "readRevokedList" => {
+            match crate::revoked_list::read_entries(arg("text").as_str().unwrap_or_default()) {
+                Ok(entries) => ok(json!(entries)),
+                Err(problem) => json!({ "error": problem, "kind": "refused" }),
+            }
+        }
+        "revokedMatch" => {
+            let text = arg("text").as_str().unwrap_or_default();
+            match crate::revoked_list::RevokedList::from_text(text) {
+                Ok(revoked) => ok(
+                    match list("credentials").iter().find_map(|c| revoked.refuses(c)) {
+                        Some(found) => json!([found.reason, found.entry]),
+                        None => Value::Null,
+                    },
+                ),
+                Err(problem) => json!({ "error": problem, "kind": "refused" }),
+            }
+        }
         "bindingFieldsProblem" => ok(json!(binding_fields_problem(arg("subject")))),
         "chainBindingProblem" => ok(json!(chain_binding_problem(&list("chain")))),
         "isReplicaGrant" => ok(json!(is_replica_grant(arg("grant")))),

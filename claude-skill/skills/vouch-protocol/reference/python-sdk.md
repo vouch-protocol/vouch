@@ -331,6 +331,7 @@ vouch delegate --to DID ...             Grant a narrow part of what you may do (
 vouch bind alice.pem                    Say which workspace (SPIFFE) your agent runs in, in bindings.json
 vouch trust DID                         Trust a starting point for delegation chains, in the policy in use
 vouch untrust DID                       Stop trusting it (vouch trust alone lists them)
+vouch revoke DID                        Stop an agent at this server from its next call on (a grant file stops one grant, --undo lets it in again)
 vouch policy init --root DOMAIN         Write a vouch-policy.json for agents that hold a grant from DOMAIN
 vouch policy init --signer --action A   Write one that says what this machine's own identity may sign
 vouch policy check                      Check it, and list every problem (--show prints it as it was read)

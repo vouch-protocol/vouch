@@ -66,7 +66,11 @@ const (
 	// GuardDetailNoWorkspaceCheck: the server reads which workspace a call
 	// comes from, and its guard was built without WithGuardPeerCheck.
 	GuardDetailNoWorkspaceCheck = "this server does not check which workspace a call comes from"
-	guardMaxNesting             = 64
+	// Details for a refusal by this server's own revoked list.
+	GuardDetailRevokedAgent = "this server revoked the agent, or one above it"
+	GuardDetailRevokedGrant = "this server revoked it"
+	GuardDetailRevokedList  = "this server's revoked list cannot be used"
+	guardMaxNesting         = 64
 )
 
 var guardStatusRefusals = map[string]string{
@@ -77,6 +81,15 @@ var guardStatusRefusals = map[string]string{
 	"delegation_suspended":             GuardReasonGrantSuspended,
 	"delegation_status_unavailable":    GuardReasonGrantStatusUnavailable,
 	"this credential was already used": GuardReasonAlreadyUsed,
+	RevokedAgent:                       GuardReasonRevoked,
+	RevokedGrant:                       GuardReasonGrantRevoked,
+	RevokedListUnavailable:             GuardReasonStatusUnavailable,
+}
+
+var guardRevokedDetails = map[string]string{
+	RevokedAgent:           GuardDetailRevokedAgent,
+	RevokedGrant:           GuardDetailRevokedGrant,
+	RevokedListUnavailable: GuardDetailRevokedList,
 }
 
 // RuleCheck answers whether a DID may take one action: the policy's rules
@@ -205,6 +218,9 @@ type GuardPolicy struct {
 	Quorum            int64
 	Rules             RuleCheck
 	Source            string
+	// Revoked is the server's own list of revoked agents and grants, or nil
+	// for none. It is asked for every call.
+	Revoked GuardRevokedList
 }
 
 // GuardCall is one call, as the guard sees it.
@@ -367,6 +383,17 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	if p.ChainRequired && len(p.Roots) == 0 {
 		return nil, fmt.Errorf("%w: a chain is required but trust.roots is empty, so nothing says where a chain may start", ErrGuardPolicy)
 	}
+	if p.Revoked != nil {
+		// A list that cannot be used stops the start; later it refuses every
+		// call.
+		text, listed, err := p.Revoked.Read()
+		if err == nil && listed {
+			_, _, err = RevokedMatch(text)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%w: the revoked list cannot be used: %v", ErrGuardPolicy, err)
+		}
+	}
 	if p.MaxLifetime == 0 {
 		p.MaxLifetime = 3600
 	}
@@ -512,6 +539,10 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		}
 	}
 
+	// This server's revoked list: read once, so that the whole call is decided
+	// on one reading of it.
+	listed := readRevokedList(p.Revoked)
+
 	// 5. The rules on the claimed values. A credential they refuse is still
 	// verified (without being used up), so a forged one gets its
 	// verification failure, never the rules' reason.
@@ -526,7 +557,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		statusTier = p.DefaultTier
 	}
 	if !allow {
-		failed, passport, _ := g.verified(credential, text, claimed, statusTier)
+		failed, passport, _ := g.verified(credential, text, claimed, statusTier, listed)
 		if failed == nil {
 			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport}
 		}
@@ -536,7 +567,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	}
 
 	// 6. Verify, without marking.
-	failed, passport, issuerKey := g.verified(credential, text, claimed, statusTier)
+	failed, passport, issuerKey := g.verified(credential, text, claimed, statusTier, listed)
 	if failed != nil {
 		failed.Issuer = shown
 		return *failed
@@ -560,17 +591,17 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 
 	// 8. Freshness for the tier: a session voucher when the tier needs one
 	// (or one came), and its decayed trust, decided by the core.
-	if reason, note := g.sessionRefusal(tier, call, passport.Issuer); reason != "" {
+	if reason, note := g.sessionRefusal(tier, call, passport.Issuer, listed); reason != "" {
 		return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
 	}
-	if note := g.sealRefusal(tier, credential, passport.Issuer); note != "" {
+	if note := g.sealRefusal(tier, credential, passport.Issuer, listed); note != "" {
 		return GuardDecision{Reason: GuardReasonIntentNotFresh, Note: note, Issuer: shown, Passport: passport}
 	}
 	// Grant epochs, on every tier, when the guard was given an epoch source:
 	// each grant that records its delegate's epoch (the last one always)
 	// holds the epoch the source knows.
 	if g.epochs != nil && len(passport.DelegationChain) > 0 {
-		if note := grantEpochRefusal(passport.DelegationChain, g.epochs); note != "" {
+		if note := grantEpochRefusal(passport.DelegationChain, epochsThatCount(g.epochs, listed)); note != "" {
 			return GuardDecision{Reason: GuardReasonAuthorityNotFresh, Detail: GuardDetailGrantEpoch, Note: note, Issuer: shown, Passport: passport}
 		}
 	}
@@ -819,7 +850,7 @@ func (g *Guard) pinnedPostQuantum() (map[string]*mldsa44.PublicKey, map[string][
 
 // verified checks a credential without marking it used: the refusal, or its
 // passport and the Ed25519 key it was checked with.
-func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string) (*GuardDecision, *CredentialPassport, ed25519.PublicKey) {
+func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string, listed revokedReading) (*GuardDecision, *CredentialPassport, ed25519.PublicKey) {
 	p := g.policy
 	opts := []VerifyOption{
 		// The core decides on the text as received, not on Go's reading of it.
@@ -916,6 +947,9 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		}
 		opts = append(opts, WithStatusFetcher(fetch))
 	}
+	if listed.there {
+		opts = append(opts, WithRevokedList(listed.text))
+	}
 	outcome, err := VerifyWithOutcome(credential, opts...)
 	ok, passport, reason := outcome.Valid, outcome.Passport, outcome.Reason
 	if err != nil && reason == "" {
@@ -928,6 +962,11 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		// Which proof a grant or a status list was refused over, for the log
 		// only.
 		d.Note = outcome.Cause
+		if reason == RevokedListUnavailable && listed.problem != "" {
+			d.Note = "revoked_list:" + listed.problem
+		} else if outcome.RevokedEntry != "" {
+			d.Note = "revoked_list:" + outcome.RevokedEntry
+		}
 		return &d, nil, nil
 	}
 	if passport.Issuer != claimed {
@@ -1059,7 +1098,7 @@ func (g *Guard) chainRoots() []string {
 
 func guardVerifyRefusal(reason string) GuardDecision {
 	if r, ok := guardStatusRefusals[reason]; ok {
-		return guardDeny(r, "")
+		return guardDeny(r, guardRevokedDetails[reason])
 	}
 	switch {
 	case reason == ErrReplayStore.Error():
@@ -1082,7 +1121,7 @@ func guardVerifyRefusal(reason string) GuardDecision {
 
 // sessionRefusal is step 8's session part, decided by the core
 // (vouch_guard_session_refusal): ("", "") when the call may go on.
-func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string) (string, string) {
+func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, listed revokedReading) (string, string) {
 	p := g.policy
 	settings, _ := p.tierSettings(tier)
 	validators := map[string]any{}
@@ -1109,6 +1148,10 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string) (stri
 		"quorum":           p.Quorum,
 		"now":              formatProtocolTime(g.now()),
 		"clockSkewSeconds": g.skew,
+	}
+	if listed.there {
+		// A validator this server revoked does not count.
+		request["revokedList"] = listed.text
 	}
 	answer, err := core.GuardSessionRefusal(request)
 	if err != nil {
@@ -1141,8 +1184,10 @@ const noPulseKnown = "1970-01-01T00:00:00Z"
 // intentSealMaxAge, the verified credential must carry an escrow receipt
 // that verifies under the guard's escrow key and is fresh enough (the Rust
 // core's intent recheck). It returns "" when the call may go on, else the
-// core's reason, for the log.
-func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer string) string {
+// core's reason, for the log, or "escrow_revoked" for an escrow this server
+// revoked: by the did:key of its key, by the DID its receipt names, or by a
+// DID the policy pins that key for.
+func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer string, listed revokedReading) string {
 	settings, name := g.policy.tierSettings(tier)
 	if settings.IntentSealMaxAge == nil {
 		return ""
@@ -1159,7 +1204,28 @@ func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer strin
 	if err != nil {
 		return "intent_recheck_error"
 	}
-	return reason
+	if reason != "" || !listed.there {
+		return reason
+	}
+	own, keyErr := EncodeEd25519Public(g.escrowKey)
+	if keyErr != nil {
+		return "escrow_receipt_invalid"
+	}
+	names := []map[string]any{{"issuer": "did:key:" + own}}
+	subject, _ := credential["credentialSubject"].(map[string]any)
+	justification, _ := subject["justification"].(map[string]any)
+	if receipt, there := justification["escrowReceipt"].(map[string]any); there {
+		names = append(names, receipt)
+	}
+	for did, pin := range g.policy.Keys {
+		if pin.Ed25519 == own {
+			names = append(names, map[string]any{"issuer": did})
+		}
+	}
+	if listed.names(names...) {
+		return "escrow_revoked"
+	}
+	return ""
 }
 
 func (g *Guard) log(decision GuardDecision, call GuardCall) {

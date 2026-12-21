@@ -227,6 +227,17 @@ the policy does not write out:
   With `AuthorityEpochs` as the source, that means the authority published the
   caller's state to this guard before the call, and the validator minted the
   voucher under that state.
+- You can stop an authority with `vouch revoke` and its DID. `AuthorityEpochs`
+  then leaves out what it said, also what it said earlier, in Python,
+  TypeScript and Go. If only that authority had suspended an agent, or ended
+  its grants, stop that agent yourself.
+- In Python and TypeScript that also holds inside a source of your own: a
+  subclass of `AuthorityEpochs`, or a function that asks one and adds to the
+  answer. A source that keeps its epochs somewhere else, or keeps an answer for
+  a while, needs a method `without_revoked(is_revoked)` (`withoutRevoked` in
+  TypeScript). It returns the source without what an authority said for which
+  `is_revoked(did)` is true.
+- In Go, a source you wrote yourself answers for itself.
 - To relax a tier, write it out: for example
   `"critical": {"authority": {"enforceEpoch": true, "requireLiveCosign": false}}`.
 

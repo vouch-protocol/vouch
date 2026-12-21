@@ -42,7 +42,14 @@ import {
 import { nestingTooDeep, parsePyJson } from './pycompat';
 import { MemoryReplayStore, type ReplayStore } from './replay';
 import type { JsonFetcher } from './safe-fetch';
-import { MAX_JSON_DEPTH, safeFetchBytes, safeFetchJson, DEFAULT_FETCH_MAX_BYTES } from './safe-fetch';
+import {
+  MAX_DOCUMENT_VALUES,
+  MAX_JSON_DEPTH,
+  MAX_LIST_VALUES,
+  safeFetchBytes,
+  safeFetchJson,
+  DEFAULT_FETCH_MAX_BYTES,
+} from './safe-fetch';
 import { MAX_STATUS_LIST_BYTES } from './status-list';
 import { checkClockSkew, resolveNowNs } from './timefmt';
 import { normalizeRoot } from './trusted-roots';
@@ -246,6 +253,12 @@ export interface VerifyOptions {
    */
   chainRequiredOutsideRoots?: boolean;
   /**
+   * The text of a revoked list (the file `vouch revoke` keeps): what it names
+   * is refused, and so is everything when the text is not such a list. A guard
+   * reads the list of its own policy.
+   */
+  revokedList?: string;
+  /**
    * Check the credential as a delegation grant on its own (for example a
    * root grant a host publishes), which may leave `intent.target` out.
    * Default false: the credential is the one presented to act on and must
@@ -364,10 +377,16 @@ export async function rememberOnce(
 function refuse(error: string, answer?: unknown): CredentialVerificationResult {
   const out: CredentialVerificationResult = { isValid: false, passport: null, error };
   // A budget refusal names the limit reached ("size" or "depth").
-  const { limit, cause } = (answer && typeof answer === 'object' ? answer : {}) as { limit?: unknown; cause?: unknown };
+  const { limit, cause, revokedEntry } = (answer && typeof answer === 'object' ? answer : {}) as {
+    limit?: unknown;
+    cause?: unknown;
+    revokedEntry?: unknown;
+  };
   if (typeof limit === 'string') out.limit = limit;
   // Which proof a grant or a status list was refused over.
   if (typeof cause === 'string') out.cause = cause;
+  // What the server's own revoked list names.
+  if (typeof revokedEntry === 'string') out.revokedEntry = revokedEntry;
   return out;
 }
 
@@ -401,11 +420,11 @@ class FetchBudget {
   }
 
   /** Wrap a fetcher so it never runs past the budget. */
-  wrap(fetcher: JsonFetcher | undefined, maxBytes: number): JsonFetcher {
+  wrap(fetcher: JsonFetcher | undefined, maxBytes: number, maxValues: number): JsonFetcher {
     return async (url: string) => {
       const left = this.remaining();
       if (left <= 0) throw new Error('the fetch time for this verification is used up');
-      if (!fetcher) return safeFetchJson(url, { timeoutMs: left, maxBytes });
+      if (!fetcher) return safeFetchJson(url, { timeoutMs: left, maxBytes, maxValues });
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         return await Promise.race([
@@ -554,7 +573,7 @@ class KeySource {
     private readonly slhResolver?: VerifyOptions['slhdsa128KeyResolver']
   ) {
     this.trusted = new Map(trusted ?? []);
-    this.fetchDoc = budget.wrap(fetchDidDocument, DEFAULT_FETCH_MAX_BYTES);
+    this.fetchDoc = budget.wrap(fetchDidDocument, DEFAULT_FETCH_MAX_BYTES, MAX_DOCUMENT_VALUES);
     this.fetchLog = budget.wrapBytes(webvh.fetchLog, DEFAULT_FETCH_MAX_BYTES);
   }
 
@@ -1247,7 +1266,11 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
 
   // 3. The decision, without status first: status lists are fetched only
   // for a credential whose signatures and chain have verified.
-  let decision = ask<CoreDecision>(core().verifyDecision, { ...request, checkStatus: false });
+  let decision = ask<CoreDecision>(core().verifyDecision, {
+    ...request,
+    checkStatus: false,
+    ...(options.revokedList !== undefined && { revokedList: options.revokedList }),
+  });
   if (typeof decision === 'string') return refuse(decision);
   if (!decision.valid) return refuse(decision.reason ?? 'the credential did not verify', decision);
   if (
@@ -1268,7 +1291,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     if (typeof lists === 'string') return refuse(lists);
     if (lists.refusal !== null) return refuse(lists.refusal, lists);
     if (lists.statusLists.length > 0) {
-      const fetchStatusList = ctx.budget.wrap(options.fetchStatusList, MAX_STATUS_LIST_BYTES);
+      const fetchStatusList = ctx.budget.wrap(options.fetchStatusList, MAX_STATUS_LIST_BYTES, MAX_LIST_VALUES);
       const statusLists: Record<string, unknown> = {};
       for (const url of lists.statusLists) {
         try {

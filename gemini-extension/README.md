@@ -126,7 +126,7 @@ file first, and refuses what they do not allow.
 | `check_action_aat` | Whether an AAT delegation chain allows a tool call (needs `--aat-chain` and `--aat-root-key`). |
 | `create_session` | A session voucher whose trust fades over time. |
 | `check_trust` | A session voucher's trust right now, against a threshold. |
-| `check_revocation` | A credential's status list entry: `ACTIVE`, `REVOKED`, `SUSPENDED` and so on. |
+| `check_revocation` | Whether a credential, a grant or a whole grant chain was taken back: `ACTIVE`, `REVOKED`, `SUSPENDED` and so on. |
 | `evaluate_freshness` | Whether a last-synced revocation snapshot is fresh enough for an action's tier. |
 | `check_intent_freshness` | Whether a reasoned action's seal is fresh enough for its tier. |
 | `create_authority_state` | Publish this authority's state (epoch and status) as a signed credential. |

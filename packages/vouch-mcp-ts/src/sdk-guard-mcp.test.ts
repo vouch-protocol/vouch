@@ -4,6 +4,9 @@
  * tools/call handler cannot be swapped out from under the check (round 4 L2).
  */
 
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer as BaseMcpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -134,6 +137,13 @@ describe('guardServer on an MCP SDK server', () => {
         version: 1, target: 'tools', trust: { issuers: [agent.did] }, credential: { maxLifetime },
         rules: [{ did: agent.did, allow: [{ action: '*', resource: '**' }] }],
       });
+    // Given as a file the first time, and written out the second.
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-')), 'vouch-policy.json');
+    const rules = [{ did: agent.did, allow: [{ action: '*', resource: '**' }] }];
+    const document = { version: 1, target: 'tools', trust: { issuers: [agent.did] }, rules };
+    fs.writeFileSync(file, JSON.stringify(document), { mode: 0o600 });
+    const byFile = guardServer(new BaseMcpServer({ name: 'tools', version: '1.0.0' }), { policy: file as never });
+    expect(guardServer(byFile, { policy: policyFromObject(document) })).toBe(byFile);
     const own = new McpServer({ name: 'tools', version: '1.0.0' }, { policy: written('1h') });
     expect(guardServer(own, { policy: written('1h') })).toBe(own);
     expect(() => guardServer(own, { policy: written('1m') })).toThrow('guarded already');

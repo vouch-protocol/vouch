@@ -14,6 +14,94 @@ Vouch Protocol has two ways to do this, and most production setups use both:
 - **Credential-level revocation** (BitstringStatusList) cancels one credential
   and leaves the rest alone.
 
+## Stop an agent, or take back a grant: `vouch revoke`
+
+One command. It counts from the next call on, with no restart.
+
+**At your own server.** Run it in the folder that holds the server's
+`vouch-policy.json`:
+
+```bash
+vouch revoke did:key:z6Mk...   # stop this agent
+vouch revoke grant.json        # or stop one grant, and every grant made from it
+vouch revoke                   # list what is stopped
+vouch revoke --undo did:key:z6Mk...   # let it in again
+```
+
+- Stopping an agent refuses every call it signs, and every call under a grant
+  it gave or was given.
+- A heartbeat validator can be stopped in the same way. A guard then takes no
+  session voucher from it.
+- An escrow can be stopped too. The intent seals it witnessed then no longer
+  count. Use the `did:key` of its key: that works under any name it takes.
+- An authority can be stopped too. What it says about an agent then no longer
+  counts, and neither does what it said before. If only that authority had
+  suspended an agent, or ended its grants, stop that agent yourself.
+- The list is a small file next to the policy, `vouch-revoked.json`. The guards
+  in Python, TypeScript and Go read it at each call, and so do the sidecar and
+  the MCP signer.
+- Once there is a list, a missing or damaged one refuses every call, so nobody
+  gets back in by accident.
+- Several servers can read one list. In the folder of the first server's
+  policy, run `vouch revoke --list /srv/vouch/vouch-revoked.json --new-list`,
+  which makes the file. For each other server, run it in that server's folder,
+  without `--new-list`. Then start each of these servers again, once, the first
+  one too. The command writes the file's path in the policy, as
+  `checks.revokedList`. Whoever is stopped at one of the servers is then
+  stopped at all of them. The servers must run as one user, or root must own
+  the list and every policy.
+- In a container, mount the folder the policy is in and not the file alone:
+  `-v "$PWD:/policy:ro" -e VOUCH_POLICY=/policy/vouch-policy.json`. Run
+  `vouch revoke` in that folder, outside the container. In Kubernetes, put both
+  files in the ConfigMap.
+- If each release gets a new folder, keep the list outside it, in the same way.
+  Then put the line the command wrote, `checks.revokedList`, in the policy in
+  your repository too. A release whose policy lacks that line does not read the
+  list, and lets in everybody on it.
+- A list outside the policy's folder has to be mounted into a container too, at
+  the same path: `-v /srv/vouch:/srv/vouch:ro`.
+- A policy written in code has no folder, so it has no list. Save it as
+  `vouch-policy.json`, or give it the full path of a list that another server
+  keeps.
+- A call the server already let through runs to its end. The next one is
+  refused.
+
+**On every server at once.** Give the grant a place in a list you publish on
+your website:
+
+```bash
+vouch delegate --to did:key:z6Mk... --action read --resource reports \
+  --status-list https://yourcompany.com/status/agents.json --out grant.json
+```
+
+The command makes the list, signs it, and says which file to put on your web
+server. Every server that checks the grant reads the list there. To take the
+grant back later, on the same computer:
+
+```bash
+vouch revoke grant.json
+```
+
+Put the file it names on your web server again. Servers look again after five
+minutes at most.
+
+- `vouch revoke did:key:z6Mk...` takes back every grant you gave that agent
+  this way.
+- A published list is good for 30 days. `vouch revoke --refresh` signs it
+  again. A server refuses the grants in a list that is out of date. A rule with
+  the tier `sensitive` wants a list signed in the last day, and `critical` in
+  the last hour.
+- What you take back in a published list stays taken back. For a new start,
+  give the agent a new grant.
+- If you put your `~/.vouch` folder back from a backup, run
+  `vouch revoke --refresh`. It reads the list on your website first, so whoever
+  that list stops stays stopped. A policy in that folder has a list of its own
+  next to it: stop again whoever you stopped there after the backup.
+- Guards in Python and TypeScript fetch the list by themselves. A Go server
+  gives its guard the function that fetches it,
+  `signer.WithGuardStatusFetcher(fetch)`. Without one it refuses a grant that
+  names a list.
+
 ## Start here: revocation offline (nothing hosted)
 
 Here are both ways to take back what you handed out. Both use in-memory
@@ -353,6 +441,8 @@ Pick the tool by what went wrong:
 
 | Scenario | Use | Reason |
 |---|---|---|
+| Stop an agent at your own server, now | `vouch revoke DID` | Counts from the next call, nothing to host |
+| Take back a grant you gave, on every server | `vouch delegate --status-list`, then `vouch revoke grant.json` | Every server reads the list you publish |
 | Key compromised | DID-level | Kill everything that key signed |
 | Agent decommissioned | DID-level | Cleaner than revoking N credentials individually |
 | One bad action needs retraction | BitstringStatusList | Other credentials from same agent still valid |
@@ -467,7 +557,8 @@ itself is `revocation-registry-worker/` in the repository.
   the bit, and the verifier saw it. If you didn't expect it, check the issuer's
   status list state and force-refresh the fetcher.
 - **`status_unavailable`**: the status couldn't be established, so the
-  credential is refused. One of these happened:
+  credential is refused. `vouch verify` names the address of the list it
+  tried. One of these happened:
   - the list couldn't be fetched,
   - it's unsigned, or signed by someone other than the credential's issuer,
   - it's outside its validity window,

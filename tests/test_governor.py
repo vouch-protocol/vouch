@@ -12,6 +12,7 @@ entry point that takes hostile input.
 
 from __future__ import annotations
 
+import json
 import copy
 import random
 from datetime import datetime, timedelta, timezone
@@ -25,6 +26,7 @@ from vouch.crypto import data_integrity
 from vouch import timefmt
 from vouch.status.authority import authority_state_digest, sign_authority_state
 from vouch.delegation.grants import chain_links, grant_chain
+from vouch.policy import load_policy
 from vouch.replay import MemoryNonceTracker, NonceStoreError
 from vouch.profiles import governor as gv
 from vouch.profiles.governor import uses
@@ -2311,6 +2313,33 @@ def test_grant_epochs_are_opt_in_on_a_routine_tool_and_required_with_a_source(w)
         gv.TaskGrantGuard(sourced, governor_did=w.gov.did)
     explicit = gv.TaskGrantGuard(sourced, governor_did=w.gov.did, epochs=_epochs(w, start))
     assert check(explicit).allowed
+
+
+def test_a_stopped_governor_no_longer_ends_the_grants_of_another(w, tmp_path):
+    """Two governors serve one tool. The tool's own epochs follow its list too."""
+    rogue = _signer()
+    epochs = gv.WorkerEpochs({one.did: one.get_public_key_multikey() for one in (w.gov, rogue)})
+    epochs.publish(sign_authority_state(w.gov, 3, subject_did=w.worker.did))
+    epochs.publish(sign_authority_state(rogue, 9, subject_did=w.worker.did))
+    rules = gv.tool_policy(owner_did=w.owner.did, target=TARGET, tools={"send_email": "routine"})
+    file, listed = tmp_path / "vouch-policy.json", tmp_path / "vouch-revoked.json"
+    file.write_text(json.dumps(rules.to_dict()))
+    listed.write_text(json.dumps({"version": 1, "revoked": []}))
+    for one in (file, listed):
+        one.chmod(0o600)
+    guard = Guard(load_policy(str(file), env={}), replay_store=MemoryNonceTracker())
+    tool = gv.TaskGrantGuard(guard, governor_did=w.gov.did, epochs=epochs)
+
+    def note(epoch):
+        task = {"send_email": {"arguments": RULES["send_email"]}}
+        chain = _task(w, task, worker_epoch=epoch)["send_email"]
+        call = w.call("send_email", GOOD_EMAIL, chain=chain).credential
+        decision = tool.check(call, "send_email", GOOD_EMAIL)
+        return "allowed" if decision.allowed else decision.note
+
+    assert (note(3), note(9)) == ("grant_epoch_stale:grant=3,current=9", "allowed")
+    listed.write_text(json.dumps({"version": 1, "revoked": [{"did": rogue.did}]}))
+    assert (note(3), note(9)) == ("allowed", "grant_epoch_ahead:grant=9,current=3")
 
 
 def test_the_governor_issues_only_under_an_epoch_every_tool_has(w):

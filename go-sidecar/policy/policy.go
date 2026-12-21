@@ -19,6 +19,7 @@ package policy
 import (
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -120,6 +121,9 @@ type Policy struct {
 	RequireResource bool
 	Revocation      bool
 	Chain           string
+	// RevokedListFile is checks.revokedList, the file "vouch revoke" keeps,
+	// when the policy names it (see RevokedList).
+	RevokedListFile string
 	MaxLifetime     int64
 	// RequireSuites lists the cryptosuites a credential's proofs must
 	// include (credential.requireSuites), in the order written. Empty: no
@@ -130,6 +134,9 @@ type Policy struct {
 	Signing       Signing
 	Robotics      Robotics
 	Source        string
+	// file is the whole path of the file Load read, also when the program has
+	// since gone to another folder.
+	file string
 
 	// Keys is trust.keys: a pinned key per DID.
 	Keys map[string]PinnedKey
@@ -260,50 +267,68 @@ func Load(path string) (*Policy, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Parse(raw, file, os.Getenv)
+	p, err := Parse(raw, file, os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	if full, err := filepath.Abs(file); err == nil {
+		p.file = full
+	}
+	return p, nil
 }
 
 // ReadFile reads a policy file under the file rules.
 func ReadFile(file string) ([]byte, error) {
-	f, err := openPolicy(file)
+	raw, err := readOwnFile(file, "policy file")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, newError(fmt.Sprintf("%s: there is no such file. To make it: pip install vouch-protocol, then "+
 			"vouch policy init %s --root yourcompany.com", file, ShellQuote(file)))
 	}
+	return raw, err
+}
+
+// readOwnFile reads a file only this user (or root) can change, under the
+// policy file's rules: a regular file of at most 1 MiB. kind names it in the
+// errors. The error is os.ErrNotExist when there is no such file.
+func readOwnFile(file, kind string) ([]byte, error) {
+	unreadable := func(why string) error {
+		return newError(fmt.Sprintf("%s: cannot read the %s (%s)", file, kind, why))
+	}
+	f, err := openPolicy(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, os.ErrNotExist
+	}
 	if err != nil {
-		return nil, newError(fmt.Sprintf("%s: cannot read the policy file (%s)", file, errorKind(err)))
+		return nil, unreadable(errorKind(err))
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, newError(fmt.Sprintf("%s: cannot read the policy file (%s)", file, errorKind(err)))
+		return nil, unreadable(errorKind(err))
 	}
 	if !info.Mode().IsRegular() {
-		return nil, newError(fmt.Sprintf("%s: cannot read the policy file (not a regular file)", file))
+		return nil, unreadable("not a regular file")
 	}
 	if othersCanWrite(info) {
 		fix := "to fix it, run: chmod go-w " + ShellQuote(file)
 		if ownedByAnother(info) {
 			fix = "it belongs to another user"
 		}
-		return nil, newError(fmt.Sprintf("%s: policy file can be changed by other users (%s)", file, fix))
+		return nil, newError(fmt.Sprintf("%s: %s can be changed by other users (%s)", file, kind, fix))
 	}
+	tooLarge := newError(fmt.Sprintf("%s: %s is larger than 1 MiB", file, kind))
 	if info.Size() > MaxPolicyBytes {
-		return nil, newError(fmt.Sprintf("%s: policy file is larger than 1 MiB", file))
+		return nil, tooLarge
 	}
-	buf := make([]byte, MaxPolicyBytes+1)
-	total := 0
-	for total <= MaxPolicyBytes {
-		n, err := f.Read(buf[total:])
-		total += n
-		if err != nil || n == 0 {
-			break
-		}
+	raw, err := io.ReadAll(io.LimitReader(f, MaxPolicyBytes+1))
+	if err != nil {
+		// Never a part of the file taken for the whole.
+		return nil, unreadable(errorKind(err))
 	}
-	if total > MaxPolicyBytes {
-		return nil, newError(fmt.Sprintf("%s: policy file is larger than 1 MiB", file))
+	if len(raw) > MaxPolicyBytes {
+		return nil, tooLarge
 	}
-	return buf[:total], nil
+	return raw, nil
 }
 
 var plainName = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
@@ -950,7 +975,7 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	p.MaxBytes = r.integer(c, "maxBytes", "/credential", 262144, 1024, 4194304)
 
 	// checks
-	ch := r.obj(d["checks"], "/checks", "revocation", "chain", "requireResource")
+	ch := r.obj(d["checks"], "/checks", "revocation", "chain", "requireResource", "revokedList")
 	p.Chain = "auto"
 	if v, has := ch["chain"]; has {
 		s, _ := v.(string)
@@ -962,6 +987,9 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	}
 	p.Revocation = r.boolean(ch, "revocation", "/checks", true)
 	p.RequireResource = r.boolean(ch, "requireResource", "/checks", true)
+	if v, has := ch["revokedList"]; has {
+		p.RevokedListFile, _ = r.name(v, "/checks/revokedList")
+	}
 
 	p.Rules = r.rules(d, p.Target, targetWritten)
 

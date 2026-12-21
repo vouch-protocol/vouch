@@ -251,6 +251,80 @@ func TestGrantEpochsARefusedAheadCallUsesNothing(t *testing.T) {
 	}
 }
 
+// readings is a revoked list that says what is next, and counts.
+type readings struct {
+	texts []string
+	read  int
+}
+
+func (r *readings) Read() (string, bool, error) {
+	text := r.texts[min(r.read, len(r.texts)-1)]
+	r.read++
+	return text, true, nil
+}
+
+func stopping(t *testing.T, w epochWorld, list signer.GuardRevokedList, epochs signer.GuardEpochSource) *signer.Guard {
+	t.Helper()
+	p := loadPolicy(t, map[string]any{
+		"target": "t",
+		"trust":  map[string]any{"roots": []any{w.owner.did}},
+		"checks": map[string]any{"chain": "required", "revocation": false},
+		"rules":  []any{map[string]any{"did": "*", "allow": []any{map[string]any{"action": "pay", "resource": epochTool + "/**"}}}},
+	}).GuardPolicy()
+	p.Revoked = list
+	g, err := signer.NewGuard(p, signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+		signer.WithGuardLog(nil), signer.WithGuardEpochs(epochs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func revokedText(dids ...string) string {
+	entries := []map[string]any{}
+	for _, did := range dids {
+		entries = append(entries, map[string]any{"did": did})
+	}
+	raw, _ := json.Marshal(map[string]any{"version": 1, "revoked": entries})
+	return string(raw)
+}
+
+func TestGrantEpochsWithoutWhatARevokedAuthoritySaid(t *testing.T) {
+	w := newEpochWorld(t)
+	w.publish(t, 5)
+	list := &readings{texts: []string{revokedText()}}
+	g := stopping(t, w, list, w.epochs)
+	chain := w.task(t, 5)
+	list.read = 0
+	if d := g.Check(w.call(t, chain, "a"), epochCall("a")); !d.Allowed || list.read != 1 {
+		t.Fatalf("want one reading and yes, got %d %+v", list.read, d)
+	}
+	list.texts = []string{revokedText(w.authorityDID)}
+	w.publish(t, 6)
+	for _, epoch := range []int64{5, 6} {
+		d := g.Check(w.call(t, w.task(t, epoch), "b"), epochCall("b"))
+		if d.Allowed || d.Note != "authority_epoch_unknown" {
+			t.Fatalf("epoch %d of a revoked authority: %+v", epoch, d)
+		}
+	}
+	// A list that is no list refuses the call, and a source of the host's own
+	// is asked as it is.
+	list.texts = []string{""}
+	if d := g.Check(w.call(t, w.task(t, 6), "c"), epochCall("c")); d.Allowed || d.Detail != signer.GuardDetailRevokedList {
+		t.Fatalf("a list that is no list: %+v", d)
+	}
+	list.texts = []string{revokedText(w.authorityDID)}
+	own := stopping(t, w, list, sharedEpochs{w.epochs})
+	if d := own.Check(w.call(t, w.task(t, 6), "d"), epochCall("d")); d.Allowed || d.Note != "grant_epoch_stale:grant=6,current=7" {
+		t.Fatalf("a source of the host's own: %+v", d)
+	}
+}
+
+// sharedEpochs learns of epochs elsewhere too.
+type sharedEpochs struct{ *signer.AuthorityEpochs }
+
+func (sharedEpochs) Epoch(string) (int64, bool, error) { return 7, true, nil }
+
 func TestAuthorityEpochsRefusesAnUntrustedState(t *testing.T) {
 	w := newEpochWorld(t)
 	w.publish(t, 2)

@@ -124,6 +124,7 @@ from vouch.status.registry import (
     RevocationUnavailable,
 )
 from vouch.credential import sign_session_voucher
+from vouch.policy._revoked import RevokedList, refused_by
 
 logger = logging.getLogger("vouch.validator")
 
@@ -481,6 +482,7 @@ def create_validator_app(
     coordinator: Coordinator,
     signer: Any,
     revocation: Optional[RevocationRegistry] = None,
+    revoked_list: Optional[RevokedList] = None,
     voucher_store: Optional[VoucherStore] = None,
     revoke_token: Optional[str] = None,
     revoke_authorizer: Optional[Callable[[Request], Awaitable[bool]]] = None,
@@ -500,6 +502,8 @@ def create_validator_app(
         is signed only when that validator approved it.
       revocation: a RevocationRegistry. Defaults to a local-only memory registry
         (no remote .well-known lookups) so the reference server is self-contained.
+      revoked_list: the policy's own list of revoked agents (`vouch revoke`),
+        read again for each request.
       voucher_store: where issued vouchers are cached for GET /vouchers.
       revoke_token: a shared secret; POST /revoke then requires
         `Authorization: Bearer <revoke_token>`.
@@ -555,12 +559,51 @@ def create_validator_app(
             _HostGuard, loopback_only=loopback_only, allowed=list(allowed_hosts or ())
         )
 
+    def _listed(did: Any) -> bool:
+        """Whether this server's own list names the DID.
+
+        Raises:
+          RevocationUnavailable: the list cannot be used.
+        """
+        if revoked_list is None or not did:
+            return False
+        found = refused_by(revoked_list.text(), {"issuer": did})
+        if found is not None and found[0] == "revoked_list_unavailable":
+            raise RevocationUnavailable("this server's revoked list cannot be used")
+        return found is not None
+
+    def _authority_revoked(voucher: Dict[str, Any]) -> bool:
+        """Whether a voucher says what an authority said that is revoked now:
+        in this server's own list, or by the caller's own answer."""
+        did = voucher["credentialSubject"].get("authorityIssuer")
+        own = (getattr(each, "is_revoked", None) for each in _validators_of(coordinator))
+        return bool(did) and (_listed(did) or any(asked(did) for asked in own if asked))
+
+    if revoked_list is not None:
+        for each in _validators_of(coordinator):
+            if hasattr(each, "is_revoked"):
+                own = each.is_revoked  # the caller's own answer goes on counting
+                each.is_revoked = lambda did, own=own: _listed(did) or bool(own and own(did))
+
+    @app.exception_handler(RevocationUnavailable)
+    async def _no_answer(request: Request, exc: RevocationUnavailable) -> JSONResponse:
+        logger.warning("%s; refusing", exc)
+        return _refused("revocation_unavailable", 503)
+
     async def _revoked(did: str) -> Optional[bool]:
         """The DID's revocation state, or None when the registry cannot say.
 
         None is treated as a refusal by every caller: no voucher is issued or
         served while revocation cannot be checked.
         """
+        text = revoked_list.text() if revoked_list else None
+        found = refused_by(text, {"issuer": did})
+        if found is not None:
+            return None if found[0] == "revoked_list_unavailable" else True
+        own = refused_by(text, *({"issuer": known.did} for known in signers))
+        if own is not None:
+            logger.error("this validator is on its own revoked list (%s): it signs nothing", own[1])
+            return None
         try:
             return bool(await revocation.is_revoked(did))
         except RevocationUnavailable:
@@ -676,6 +719,8 @@ def create_validator_app(
             return _refused("revocation_unavailable", 503)
         if revoked:
             return JSONResponse({"ok": False, "revoked": True}, status_code=403)
+        if _authority_revoked(result["session_voucher"]):
+            return _refused("authority_revoked", 422)
 
         signed = await run_in_threadpool(_sign_and_store, result, did, session_id)
         if signed is None:
@@ -691,10 +736,11 @@ def create_validator_app(
         revoked = await _revoked(did)
         latch = _session_latch(coordinator, did, session_id)
         voucher = voucher_store.get(did, session_id, now=_coordinator_now(coordinator))
+        live = revoked is False and voucher is not None and latch is None
         status: Dict[str, Any] = {
             "subject_did": did,
             "session_id": session_id,
-            "has_active_voucher": voucher is not None and latch is None and revoked is False,
+            "has_active_voucher": live and not _authority_revoked(voucher),
             "lapsed": latch == LATCH_LAPSED,
             "canary_broken": latch == LATCH_BROKEN,
             "superseded": latch == LATCH_SUPERSEDED,
@@ -719,6 +765,8 @@ def create_validator_app(
             return JSONResponse({"error": "revocation_unavailable"}, status_code=503)
         if revoked:
             return JSONResponse({"error": "revoked"}, status_code=404)
+        if _authority_revoked(voucher):
+            return JSONResponse({"error": "authority_revoked"}, status_code=404)
         etag = _etag(voucher)
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag})
@@ -1894,6 +1942,9 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
     try:
         policy = resolve_policy(getattr(args, "policy", None))
         settings = check_validator(policy)
+        revoked_list = RevokedList.of(policy)
+        if revoked_list is not None:
+            revoked_list.at_start()  # one that cannot be used stops the start
     except PolicyError as e:
         raise ValidatorSetupError(str(e)) from None
     agents = list(settings.agents)
@@ -1992,6 +2043,7 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
         coordinator=validator,
         signer=signer,
         revocation=revocation,
+        revoked_list=revoked_list,
         voucher_store=vouchers,
         revoke_token=token,
         loopback_only=is_loopback_host(args.host),

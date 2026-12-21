@@ -76,6 +76,7 @@ pub mod reasoning_json;
 pub mod recovery;
 #[cfg(feature = "std")]
 pub mod recovery_json;
+pub mod revoked_list;
 pub mod robotics;
 pub mod robotics_call;
 pub mod robotics_domain;

@@ -38,7 +38,18 @@ import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Collection,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Tuple,
+    Union,
+)
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -51,6 +62,7 @@ from vouch import _corecall, _forksafe
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
 from vouch.did import web as did_web, webvh as did_webvh
 from vouch import timefmt
+from vouch.net.hosts import as_hosts, check_did, check_list_url, in_both
 
 # REASON_PARENT_MISMATCH ("delegation_parent_mismatch") is re-exported here
 # with the other refusal reasons.
@@ -86,6 +98,7 @@ DEFAULT_MAX_REPLAY_WINDOW_SECONDS = 12 * 60 * 60
 
 #: The refusal when the issuer's key cannot be established.
 REASON_NO_KEY = "no key to check the signature with"
+_NO_KEY_REASONS = (REASON_NO_KEY, "delegation_issuer_key_unresolved")
 #: The refusal when a chained credential arrives and no trusted roots are known.
 #: A refusal names the chain's starting point in place of "<root DID>" (see
 #: untrusted_root_reason).
@@ -178,6 +191,13 @@ class VerifyOutcome(tuple):
     When the reason is ``verifier_budget_exceeded`` it carries ``limit``:
     the budget limit reached (``"size"`` or ``"depth"``); otherwise None.
 
+    When the policy's own revoked list refused it (``vouch revoke``), it
+    carries ``revoked_entry``: the DID or the grant's digest on the list.
+
+    When it was refused for want of a key, ``key_not_listed`` is True if the
+    issuer's DID document was read and does not list the key the proof names.
+    Otherwise the document may not have been read, and may be there later.
+
     Example:
       ```python
       import vouch
@@ -195,6 +215,8 @@ class VerifyOutcome(tuple):
     issuer_key: Optional[Ed25519PublicKey]
     limit: Optional[str]
     cause: Optional[str]
+    revoked_entry: Optional[str]
+    key_not_listed: bool
 
     def __new__(
         cls,
@@ -204,12 +226,15 @@ class VerifyOutcome(tuple):
         issuer_key: Optional[Ed25519PublicKey] = None,
         limit: Optional[str] = None,
         cause: Optional[str] = None,
+        revoked_entry: Optional[str] = None,
     ) -> "VerifyOutcome":
         outcome = tuple.__new__(cls, (bool(valid), passport))
         outcome.reason = reason
         outcome.issuer_key = issuer_key
         outcome.limit = limit
         outcome.cause = cause
+        outcome.revoked_entry = revoked_entry
+        outcome.key_not_listed = False
         return outcome
 
     @property
@@ -223,23 +248,28 @@ class VerifyOutcome(tuple):
         return self[1]
 
 
-def _refuse(reason: str, limit: Optional[str] = None, cause: Optional[str] = None) -> VerifyOutcome:
+def _refuse(
+    reason: str,
+    limit: Optional[str] = None,
+    cause: Optional[str] = None,
+    revoked_entry: Optional[str] = None,
+) -> VerifyOutcome:
     """A refusal; ``limit`` names the verifier budget limit reached (for
     ``verifier_budget_exceeded``), ``cause`` which proof a grant or a status
-    list was refused over."""
+    list was refused over, ``revoked_entry`` what the revoked list names."""
     logger.debug("Credential refused: %s%s", reason, f" ({cause})" if cause else "")
-    return VerifyOutcome(False, None, reason, limit=limit, cause=cause)
+    return VerifyOutcome(False, None, reason, limit=limit, cause=cause, revoked_entry=revoked_entry)
 
 
 def _refusal_of(answer: Dict[str, Any], reason: str) -> VerifyOutcome:
-    """The refusal a core answer gives, with the budget limit and the cause it
-    names."""
-    limit, cause = answer.get("limit"), answer.get("cause")
-    return _refuse(
-        reason,
-        limit if isinstance(limit, str) else None,
-        cause if isinstance(cause, str) else None,
-    )
+    """The refusal a core answer gives, with the budget limit, the cause and
+    the entry of the revoked list it names."""
+
+    def named(member: str) -> Optional[str]:
+        value = answer.get(member)
+        return value if isinstance(value, str) else None
+
+    return _refuse(reason, named("limit"), named("cause"), named("revokedEntry"))
 
 
 @dataclass
@@ -507,6 +537,10 @@ class _KeySource:
     A did:webvh log is checked against ``webvh_record`` (the highest version
     seen per DID; None keeps no record) and fetched with ``did_log_fetcher``
     when one is given.
+
+    With ``fetch_hosts`` (a policy's ``network.fetchHosts``), DID documents and
+    status lists come from those hosts only. A log the ``did_log_fetcher`` says
+    it ``holds`` for a DID, as a file here, is read whatever they allow.
     """
 
     def __init__(
@@ -522,7 +556,9 @@ class _KeySource:
         webvh_record: Optional[Any] = None,
         did_log_fetcher: Optional[Callable[[str], Any]] = None,
         slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
+        fetch_hosts: Collection[str] = (),
     ) -> None:
+        self.fetch_hosts = as_hosts(fetch_hosts)
         self._trusted = dict(trusted_keys or {})
         self._resolver = key_resolver
         self._ml_resolver = mldsa44_key_resolver
@@ -534,6 +570,7 @@ class _KeySource:
         self._loader = document_loader
         self._webvh_record = webvh_record
         self._did_log_fetcher = did_log_fetcher
+        self._unread = False  # some DID document was not read
 
     def remaining(self) -> float:
         """Seconds of fetch time left for this verification."""
@@ -549,14 +586,25 @@ class _KeySource:
             if isinstance(did, str) and did.startswith(did_webvh.PREFIX):
                 pin(did)
 
+    def _held(self, did: str) -> bool:
+        holds = getattr(self._did_log_fetcher, "holds", None)
+        return callable(holds) and did.startswith(did_webvh.PREFIX) and bool(holds(did))
+
+    def reads(self, did: str) -> bool:
+        """Whether this DID's keys come from a DID document that may be read."""
+        return _has_did_document(did) and (self._allow_resolution or self._held(did))
+
     def _document(self, did: str) -> Optional[did_web.DIDDocument]:
         if did not in self._documents:
             remaining = self.remaining()
             if remaining <= 0:
                 logger.debug("DID resolution skipped: the fetch time budget is spent")
+                self._unread = True
                 return None
             timeout = min(self._fetch_timeout, remaining)
             try:
+                if self.fetch_hosts and not self._held(did):
+                    check_did(did, self.fetch_hosts)
                 if self._loader is not None:
                     self._documents[did] = self._loader(did, timeout)
                 else:
@@ -566,7 +614,14 @@ class _KeySource:
             except Exception as e:  # noqa: BLE001 - an unresolvable DID has no key
                 logger.debug("DID resolution failed: %s", type(e).__name__)
                 self._documents[did] = None
+                # A deactivated DID was read: it lists no key any more.
+                if getattr(e, "code", None) != did_webvh.DEACTIVATED:
+                    self._unread = True
         return self._documents[did]
+
+    def read_them_all(self) -> bool:
+        """Whether DID documents were looked up, and every one was read."""
+        return bool(self._documents) and not self._unread
 
     def keys(
         self,
@@ -614,7 +669,7 @@ class _KeySource:
         if did_key_key is not None:
             found.ed25519 = did_key_key
             return found
-        if _has_did_document(did) and self._allow_resolution:
+        if self.reads(did):
             doc = self._document(did)
             if doc is None or doc.id != did:
                 return found
@@ -746,7 +801,7 @@ def _supply_document(
     source: "_KeySource", did: str, into: _Supplied, wanted: Iterable[str]
 ) -> None:
     """Fetch ``did``'s DID document when the core's fetch plan names it."""
-    if did in into.documents or not source._allow_resolution or did not in wanted:
+    if did in into.documents or not source.reads(did) or did not in wanted:
         return
     doc = source._document(did)
     if doc is not None:
@@ -759,7 +814,7 @@ def _needs_lookup(source: "_KeySource", did: str, into: _Supplied, wanted: Itera
         return False
     if source._ml_resolver is not None or source._slh_resolver is not None:
         return True
-    if source._allow_resolution and did in wanted:
+    if source.reads(did) and did in wanted:
         return True  # its DID document is fetched, pinned or not
     if did in source._trusted:
         return False
@@ -1358,6 +1413,8 @@ class Verifier:
         require_suites: Optional[Iterable[str]] = None,
         slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
         as_grant: bool = False,
+        revoked_list: Optional[str] = None,
+        fetch_hosts: Collection[str] = (),
     ) -> VerifyOutcome:
         """
         Verify a Verifiable Credential issued under Vouch Protocol v1.0.
@@ -1465,6 +1522,12 @@ class Verifier:
             presented to act on, and must name its target. Never decide this
             from the credential itself; set it only where the caller knows
             it holds a grant.
+          revoked_list: The text of a revoked list (the file ``vouch revoke``
+            keeps): what it names is refused, and so is everything when the
+            text is not such a list. ``vouch.verify(policy=...)`` reads the
+            policy's own.
+          fetch_hosts: The only hosts to fetch DID documents and status lists
+            from, as in a policy's ``network.fetchHosts``. Default: any.
 
         Returns:
           A :class:`VerifyOutcome`: unpacks as `(is_valid, CredentialPassport
@@ -1494,6 +1557,7 @@ class Verifier:
                 fetch_budget_seconds=fetch_budget_seconds,
                 webvh_record=_webvh_record(did_webvh_record),
                 did_log_fetcher=_log_fetcher(did_log_fetcher),
+                fetch_hosts=fetch_hosts,
             ),
             trusted_roots=trusted_roots,
             moment=moment,
@@ -1507,6 +1571,7 @@ class Verifier:
             max_replay_window=max_replay_window,
             pin_did_key=require_pinned_did_key,
             as_grant=as_grant,
+            revoked_list=revoked_list,
         )
 
     @staticmethod
@@ -1819,6 +1884,7 @@ def _status_list_passes(
     skew: Union[int, float],
     require_post_quantum: bool = False,
     require_suites: Optional[List[str]] = None,
+    any_window: bool = False,
 ) -> bool:
     """Whether a freshly fetched status list passes the core's checks, so the
     shared fetcher may cache it: the list's issuer is the credential's issuer
@@ -1826,7 +1892,8 @@ def _status_list_passes(
     issuer's keys from this verification's key source, each proof with a key
     found for it), the proofs this verification requires (and those of the
     post-quantum keys the issuer's DID document publishes) and its shape
-    (type, subject, purpose, size, encodedList) check out."""
+    (type, subject, purpose, size, encodedList) check out. With
+    ``any_window``, only that its issuer signed it: the caller judges its age."""
     from vouch.status.list import _issuer_id, _time_text
 
     if not isinstance(lst, dict):
@@ -1868,7 +1935,7 @@ def _status_list_passes(
         pq = require_post_quantum or found.publishes_mldsa44
         if found.publishes_slhdsa128 and data_integrity_hybrid.CRYPTOSUITE_SLHDSA128 not in suites:
             suites.append(data_integrity_hybrid.CRYPTOSUITE_SLHDSA128)
-        if source._allow_resolution and _has_did_document(issuer):
+        if source.reads(issuer):
             # Read even when the Ed25519 key was pinned: the post-quantum keys
             # the document publishes are required on the issuer's lists.
             doc = source._document(issuer)
@@ -1882,7 +1949,7 @@ def _status_list_passes(
                 ):
                     suites.append(data_integrity_hybrid.CRYPTOSUITE_SLHDSA128)
         request: Dict[str, Any] = {
-            "op": "validate",
+            "op": "signature" if any_window else "validate",
             "list": lst,
             "issuer": issuer,
             "now": _time_text(moment),
@@ -1913,18 +1980,26 @@ def _fetch_status_list(
 
     With the shared fetcher, ``validate`` decides which lists it caches: only
     a list that passes the core's checks is kept, so a bad list is fetched
-    again next time instead of being served from the cache."""
+    again next time instead of being served from the cache. So is a kept one
+    that passes no longer, as when its issuer changed keys. A ``status_fetch``
+    that ends in the shared fetcher says so with ``shares_cache``, and is told
+    the same."""
     if status_fetch is None and not source._allow_resolution:
         return None
     if source.remaining() <= 0:
         return None
+    checks: Dict[str, Any] = {"validate": validate, "usable": validate}
     try:
-        if status_fetch is not None:
+        if source.fetch_hosts:
+            check_list_url(url, source.fetch_hosts)
+        if getattr(status_fetch, "shares_cache", False) is True:
+            fetched = status_fetch(url, timeout=source.remaining(), **checks)
+        elif status_fetch is not None:
             fetched = status_fetch(url)
         else:
             from vouch.net.fetch import default_fetcher
 
-            fetched = default_fetcher().get(url, validate=validate, timeout=source.remaining())
+            fetched = default_fetcher().get(url, timeout=source.remaining(), **checks)
     except Exception as e:  # noqa: BLE001 - any fetch failure fails closed
         logger.debug("status list fetch failed: %s", type(e).__name__)
         return None
@@ -1950,6 +2025,14 @@ def _resolver_names(source: "_KeySource", did: str) -> bool:
         return False
 
 
+def _verified(credential: Any, **options: Any) -> VerifyOutcome:
+    """:func:`_verify_core`, which also says whether a missing key was looked for."""
+    outcome = _verify_core(credential, **options)
+    source: _KeySource = options["source"]
+    outcome.key_not_listed = outcome.reason in _NO_KEY_REASONS and source.read_them_all()
+    return outcome
+
+
 def _verify(credential: Any, **options: Any) -> VerifyOutcome:
     """:func:`_verify_core`, inside a ``vouch.verify`` span when telemetry is
     on (vouch.telemetry). The span carries the decision and its fixed reason;
@@ -1957,9 +2040,9 @@ def _verify(credential: Any, **options: Any) -> VerifyOutcome:
     from vouch import telemetry
 
     if not telemetry.enabled():
-        return _verify_core(credential, **options)
+        return _verified(credential, **options)
     with telemetry.operation("vouch.verify", "verify") as op:
-        outcome = _verify_core(credential, **options)
+        outcome = _verified(credential, **options)
         op.decision(outcome.valid, outcome.reason)
         passport = outcome.passport
         if outcome.valid and passport is not None:
@@ -1995,6 +2078,7 @@ def _verify_core(
     chain_outside_roots: bool = True,
     pin_did_key: bool = False,
     as_grant: bool = False,
+    revoked_list: Optional[str] = None,
 ) -> VerifyOutcome:
     """One verification. Every rule runs in the Rust core (``vouch._core``,
     the decision in core/vouch-core/src/decision.rs, the same code every
@@ -2110,7 +2194,11 @@ def _verify_core(
         # lookups, or the issuer's DID document, require of the issuer.
         _supply_post_quantum(source, issuer, supplied)
         _supply_document(source, issuer, supplied, wanted)
-    decision = _ask("verify_decision", dict(supplied.into(request), checkStatus=False))
+    first = dict(supplied.into(request), checkStatus=False)
+    if revoked_list is not None:
+        # The policy's own revoked list, as text: the core reads it.
+        first["revokedList"] = revoked_list
+    decision = _ask("verify_decision", first)
     if isinstance(decision, str):
         return _refuse(decision)
     if not decision["valid"]:
@@ -2162,14 +2250,13 @@ def _verify_core(
             # one the credential used: its DID document is needed too. The
             # document is fetched even when the Ed25519 key was pinned, so a
             # post-quantum key it publishes is required on its lists.
-            if source._allow_resolution:
-                for did in [issuer] + signers:
-                    if _has_did_document(did) and did not in supplied.documents:
-                        doc = source._document(did)
-                        if doc is not None:
-                            supplied.documents[did] = (
-                                doc.raw if isinstance(doc, did_web.DIDDocument) else doc
-                            )
+            for did in [issuer] + signers:
+                if source.reads(did) and did not in supplied.documents:
+                    doc = source._document(did)
+                    if doc is not None:
+                        supplied.documents[did] = (
+                            doc.raw if isinstance(doc, did_web.DIDDocument) else doc
+                        )
             decision = _ask("verify_decision", dict(supplied.into(request), statusLists=fetched))
             if isinstance(decision, str):
                 return _refuse(decision)
@@ -2274,6 +2361,8 @@ def verify(
     require_suites: Optional[Iterable[str]] = None,
     slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
     as_grant: bool = False,
+    revoked_list: Optional[str] = None,
+    fetch_hosts: Collection[str] = (),
 ) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
@@ -2338,6 +2427,11 @@ def verify(
         code decides which issuers to trust after this call.
       as_grant: check the credential as a delegation grant on its own (a
         grant may leave ``intent.target`` out); see :meth:`Verifier.verify`.
+      revoked_list: the text of a revoked list (the file ``vouch revoke``
+        keeps). What it names is refused, and so is everything when the text
+        is not such a list. It counts beside the policy's own.
+      fetch_hosts: the only hosts to fetch DID documents and status lists
+        from. With a policy that names some too, a host must be in both.
 
     Returns:
       ``(is_valid, CredentialPassport | None)``, with ``.reason`` when not
@@ -2367,6 +2461,8 @@ def verify(
             return _refuse("there is no credential to verify")
 
     if policy is not None:
+        from vouch.policy._revoked import joined
+
         options = _policy_options(
             policy,
             credential,
@@ -2392,6 +2488,7 @@ def verify(
             suite for suite in options["require_suites"] if suite not in (require_suites or ())
         ]
         check_status = check_status and options["check_status"]
+        revoked_list = joined(options["revoked_list"], revoked_list)
         allow_did_resolution = allow_did_resolution and options["allow_did_resolution"]
         fetch_budget_seconds = min(fetch_budget_seconds, options["fetch_budget_seconds"])
         if options["issuer_listed"]:
@@ -2400,6 +2497,8 @@ def verify(
         slhdsa128_key_resolver = _first_answer(
             options["slhdsa128_key_resolver"], slhdsa128_key_resolver
         )
+
+        fetch_hosts = in_both(options["fetch_hosts"], as_hosts(fetch_hosts))
 
     return Verifier.verify(
         credential,
@@ -2426,6 +2525,8 @@ def verify(
         require_suites=require_suites,
         slhdsa128_key_resolver=slhdsa128_key_resolver,
         as_grant=as_grant,
+        revoked_list=revoked_list,
+        fetch_hosts=fetch_hosts,
     )
 
 
@@ -2472,6 +2573,44 @@ def _first_answer(
     return resolve
 
 
+def _within_policy(policy: Any, credential: Any) -> Union[str, Dict[str, Any]]:
+    """The parsed credential, or (a string) the refusal when it breaks a rule
+    of the policy's ``credential`` or ``checks`` section. No signature is
+    checked here."""
+    if isinstance(credential, (bytes, bytearray)) and len(credential) > policy.credential.max_bytes:
+        return REASON_POLICY_TOO_LARGE
+    text = credential if isinstance(credential, str) else None
+    if text is None and isinstance(credential, dict):
+        try:
+            text = json.dumps(credential, separators=(",", ":"))
+        except (TypeError, ValueError):
+            text = None
+    if (
+        text is not None
+        and len(text.encode("utf-8", "surrogatepass")) > policy.credential.max_bytes
+    ):
+        return REASON_POLICY_TOO_LARGE
+    cred = _parse_credential(credential)
+    if cred is None:
+        return "the credential is malformed"
+    try:
+        lifetime = _window_seconds(cred)
+    except (KeyError, TypeError, ValueError):
+        return "the credential is malformed"
+    if lifetime > policy.credential.max_lifetime:
+        return REASON_POLICY_LIFETIME
+    subject = cred.get("credentialSubject")
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    resource = intent.get("resource") if isinstance(intent, dict) else None
+    if policy.checks.require_resource and (
+        not isinstance(resource, str) or resource.strip() in ("", "unspecified")
+    ):
+        return REASON_POLICY_NO_RESOURCE
+    if policy.checks.chain == "required" and _chain_of(cred) is None:
+        return REASON_POLICY_CHAIN_REQUIRED
+    return cred
+
+
 def _policy_options(
     policy: Any,
     credential: Any,
@@ -2502,44 +2641,18 @@ def _policy_options(
       credential's proofs must include).
     - ``checks``: ``requireResource``, ``chain`` ("required" refuses a
       credential without a chain), ``revocation`` (status checks).
-    - ``network``: ``didResolution``, ``fetchBudget``, ``replayStore``.
+    - ``network``: ``didResolution``, ``fetchHosts``, ``fetchBudget``,
+      ``replayStore``.
     """
     from vouch.policy import replay_store_for, resolve_policy
+    from vouch.policy._revoked import RevokedList
 
     policy = resolve_policy(policy)
-    if isinstance(credential, (bytes, bytearray)) and len(credential) > policy.credential.max_bytes:
-        return REASON_POLICY_TOO_LARGE
-    text = credential if isinstance(credential, str) else None
-    if text is None and isinstance(credential, dict):
-        try:
-            text = json.dumps(credential, separators=(",", ":"))
-        except (TypeError, ValueError):
-            text = None
-    if (
-        text is not None
-        and len(text.encode("utf-8", "surrogatepass")) > policy.credential.max_bytes
-    ):
-        return REASON_POLICY_TOO_LARGE
-    cred = _parse_credential(credential)
-    if cred is None:
-        return "the credential is malformed"
-    try:
-        lifetime = _window_seconds(cred)
-    except (KeyError, TypeError, ValueError):
-        return "the credential is malformed"
-    if lifetime > policy.credential.max_lifetime:
-        return REASON_POLICY_LIFETIME
-    subject = cred.get("credentialSubject")
-    intent = subject.get("intent") if isinstance(subject, dict) else None
-    resource = intent.get("resource") if isinstance(intent, dict) else None
-    if policy.checks.require_resource and (
-        not isinstance(resource, str) or resource.strip() in ("", "unspecified")
-    ):
-        return REASON_POLICY_NO_RESOURCE
+    revoked = RevokedList.of(policy)
+    cred = _within_policy(policy, credential)
+    if isinstance(cred, str):
+        return cred
     chain = _chain_of(cred)
-    if policy.checks.chain == "required" and chain is None:
-        return REASON_POLICY_CHAIN_REQUIRED
-
     trust = policy.trust
     issuer = _issuer_did(cred) or ""
     listed = issuer in trust.issuers or issuer in trust.keys or issuer in trust.roots
@@ -2599,7 +2712,9 @@ def _policy_options(
         "require_post_quantum": policy.credential.require_post_quantum,
         "require_suites": policy.credential.require_suites,
         "check_status": policy.checks.revocation,
+        "revoked_list": revoked.text() if revoked is not None else None,
         "allow_did_resolution": policy.network.did_resolution,
+        "fetch_hosts": policy.network.fetch_hosts,
         "fetch_budget_seconds": policy.network.fetch_budget,
         # The policy names this issuer (or accepts any issuer), which pins
         # a did:key issuer.

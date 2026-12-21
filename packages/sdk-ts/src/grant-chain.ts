@@ -135,6 +135,9 @@ function plainList(values: readonly unknown[], what: string): unknown[] {
  *   JSON, so it has no JCS form.
  *
  * @example
+ * A revoked list holds another digest, of the grant without its proof: write
+ * it with `vouch revoke grant.json`.
+ *
  * ```ts
  * import { Agent, grantDigest } from '@vouch-protocol-official/sdk';
  *

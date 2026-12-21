@@ -946,14 +946,15 @@ Run the agent from the HTTP snippet above in a second terminal, with
   `vouch validator --dev --did did:web:localhost`.
 
 **Container image.** There's a container image, `ghcr.io/vouch-protocol/heartbeat`.
-It keeps its key in `/data` and runs as a non-root user. Mount your policy file
-beside it:
+It keeps its key in `/data`. Run it in the folder that holds your policy file. It
+runs as you, so that it can read your policy, and keeps its key in the folder
+`validator`:
 
 ```bash
-docker run -p 8088:8088 -v vouch-heartbeat:/data \
-  -v "$PWD/vouch-policy.json:/data/vouch-policy.json:ro" \
+mkdir -p validator && docker run -p 8088:8088 --user "$(id -u):$(id -g)" \
+  -v "$PWD/validator:/data" -v "$PWD:/policy:ro" \
   ghcr.io/vouch-protocol/heartbeat:latest \
-  --host 0.0.0.0 --create-identity --policy /data/vouch-policy.json
+  --host 0.0.0.0 --create-identity --policy /policy/vouch-policy.json
 ```
 
 **Kubernetes.** The `vouch-heartbeat.yaml` that `vouch onboard` writes is a
@@ -1333,6 +1334,7 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
   voucher (or the heartbeat's signed `authorityStateDigest`) names.
 - **`authority_issuer_untrusted`**: the state's issuer isn't a trusted authority,
   or the state doesn't verify under that issuer's own key.
+- **`authority_revoked`**: this server stopped that authority (`vouch revoke`).
 - **`session_superseded`**: a newer session of the agent followed this one. The
   scheduler reports it and opens a new session naming it.
 - **`predecessor_mismatch`** / **`lineage_required`**: the new session doesn't

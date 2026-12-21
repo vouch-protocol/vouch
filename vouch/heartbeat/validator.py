@@ -650,6 +650,10 @@ class HeartbeatValidator:
         refuses every voucher (`authority_status_not_active`).
       max_authority_state_seconds: The longest lifetime (validUntil minus
         validFrom) of a state this validator takes.
+      is_revoked: Tells whether this server revoked a DID itself. What an
+        authority it names signed is refused (`authority_revoked`), and what
+        that authority said earlier does not count. It may raise
+        `RevocationUnavailable` when it cannot tell.
       session_lineage: "off", "report" (default) or "enforce": the session
         lineage rules of `vouch.heartbeat.lineage`.
       lapse_requires_reset: Refuse a new session that follows a lapsed one
@@ -693,6 +697,7 @@ class HeartbeatValidator:
     quorum_members: Optional[List[str]] = None
     trusted_authorities: Optional[Any] = None
     max_authority_state_seconds: int = DEFAULT_MAX_AUTHORITY_STATE_SECONDS
+    is_revoked: Optional[Callable[[str], bool]] = field(default=None, repr=False)
     session_lineage: str = DEFAULT_LINEAGE_MODE
     lapse_requires_reset: bool = False
     lineage: Optional[LineageRegistry] = None
@@ -790,8 +795,16 @@ class HeartbeatValidator:
         agent reports on its own is never counted.
         """
         assert self.lineage is not None
-        epochs = [r["epoch"] for r in self.lineage.authority_records_of(subject_did)]
-        return max(epochs) if epochs else None
+        return max((r["epoch"] for r in self._authority_records(subject_did)), default=None)
+
+    def _authority_records(self, subject_did: str) -> List[Dict[str, Any]]:
+        """What each authority said of the agent, without the revoked ones."""
+        assert self.lineage is not None
+        return [
+            record
+            for record in self.lineage.authority_records_of(subject_did)
+            if self.is_revoked is None or not self.is_revoked(record["issuer"])
+        ]
 
     def push_authority_state(self, state: Any) -> Tuple[bool, str]:
         """Take a newer AuthorityState from anyone (`POST /authority-state`):
@@ -871,6 +884,8 @@ class HeartbeatValidator:
         issuer = issuer[0] if isinstance(issuer, list) and issuer else issuer
         if not isinstance(issuer, str) or issuer not in self._trusted:
             return AUTHORITY_ISSUER_UNTRUSTED, None
+        if self.is_revoked is not None and self.is_revoked(issuer):
+            return "authority_revoked", None
         ok, passport = verify_authority_state(
             state,
             trusted_authorities=self._trusted,
@@ -913,7 +928,7 @@ class HeartbeatValidator:
         )
 
         assert self.lineage is not None
-        held = self.lineage.authority_records_of(req.subject_did)
+        held = self._authority_records(req.subject_did)
         state = req.authority_state
         if state is None and req.authority_state_digest is not None:
             # A state pushed earlier (POST /authority-state) with this digest.

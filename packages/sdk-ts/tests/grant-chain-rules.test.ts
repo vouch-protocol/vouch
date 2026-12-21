@@ -550,7 +550,7 @@ describe('what the signer checks before it signs under a grant chain', () => {
     });
   }
 
-  test('a delegatee that is not the next issuer is quoted as Python quotes it', async () => {
+  test('a delegatee that is not the next issuer is named, unless it is no plain DID', async () => {
     // g1 names a, but the grant after it is issued by b.
     const stray = await raw(p.b, gi(p.c.did), { parentGrantDigest: grantDigest(g1) });
     expect(() => checkGrantChain([g1, stray], ci())).toThrow(
@@ -559,11 +559,11 @@ describe('what the signer checks before it signs under a grant chain', () => {
           `but grant 2 is issued by '${p.b.did}'`
       )
     );
-    // A DID with a quote in it switches quotes, as repr does.
+    // A person or a model reads this: only a plain DID is repeated.
     const quoted = { ...deep(g1), credentialSubject: { ...subjectOf(g1), intent: gi("did:web:it's") } };
     expect(() => checkGrantChain([quoted, stray], ci())).toThrow(
       new Error(
-        `Delegation refused: grant 1 of the grant chain names delegatee "did:web:it's", ` +
+        `Delegation refused: grant 1 of the grant chain names delegatee a DID with unusual characters (not shown), ` +
           `but grant 2 is issued by '${p.b.did}'`
       )
     );

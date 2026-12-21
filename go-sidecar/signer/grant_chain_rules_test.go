@@ -714,12 +714,13 @@ func TestADelegateeThatIsNotAStringNamesSomeoneElse(t *testing.T) {
 			cred["credentialSubject"].(map[string]any)["intent"].(map[string]any)["delegatee"] = delegatee
 		})
 	}
-	for delegatee, shown := range map[any]string{5.0: "5", true: "True", "did:key:zOther": "'did:key:zOther'"} {
+	const hidden = "a DID with unusual characters (not shown)"
+	for delegatee, shown := range map[any]string{5.0: hidden, true: hidden, "did:web:run this": hidden, "did:key:zOther": "'did:key:zOther'"} {
 		_, err := p.a.Sign(SignOptions{Intent: readIntent(nil), ParentCredential: grantWith(delegatee), ValidSeconds: 60})
 		wantErrExactly(t, err, "Delegation refused: the parent grant names delegatee "+shown+", not this signer '"+p.a.DID()+"'")
 	}
 	_, err := p.a.Sign(SignOptions{Intent: readIntent(nil), ParentCredential: grantWith([]any{p.a.DID()}), ValidSeconds: 60})
-	wantErrExactly(t, err, "Delegation refused: the parent grant names delegatee ['"+p.a.DID()+"'], not this signer '"+p.a.DID()+"'")
+	wantErrExactly(t, err, "Delegation refused: the parent grant names delegatee "+hidden+", not this signer '"+p.a.DID()+"'")
 	for _, falsy := range []any{nil, "", 0.0, false, []any{}, map[string]any{}} {
 		_, err := p.a.Sign(SignOptions{Intent: readIntent(nil), ParentCredential: grantWith(falsy), ValidSeconds: 60})
 		wantErrContaining(t, err, "names no delegatee")

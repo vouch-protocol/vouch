@@ -60,7 +60,7 @@ from vouch.guard._engine import (
     REASON_DID_NOT_VERIFY,
     REASON_MISMATCH,
 )
-from vouch.guard._engine import DETAIL_GRANT_EPOCH
+from vouch.guard._engine import DETAIL_GRANT_EPOCH, that_counts
 from vouch.guard._epochs import grant_epoch_refusal
 from vouch.guard._resource import args_digest
 from vouch.verifier import replay_identity
@@ -362,11 +362,17 @@ class TaskGrantGuard:
             resource_error=error,
         )
         return self._guard._checked(
-            credential, call, then=lambda decision: self._refusal(decision, tool, payload)
+            credential,
+            call,
+            then=lambda decision, listed: self._refusal(decision, tool, payload, listed),
         )
 
     def _refusal(
-        self, decision: Decision, tool: str, arguments: Mapping[str, Any]
+        self,
+        decision: Decision,
+        tool: str,
+        arguments: Mapping[str, Any],
+        listed: Optional[str],
     ) -> Optional[Decision]:
         chain = decision.passport.delegation_chain or []
         task = chain[-1] if chain else None
@@ -376,7 +382,7 @@ class TaskGrantGuard:
         policy = policy if isinstance(policy, dict) else {}
         if self._epochs is not None:
             links = [(link.subject, link.intent) for link in chain]
-            problem = grant_epoch_refusal(links, self._epochs.epoch)
+            problem = grant_epoch_refusal(links, that_counts(self._epochs, listed).epoch)
             if problem is not None:
                 return Decision(
                     False, REASON_AUTHORITY, DETAIL_EPOCH, issuer=decision.issuer, note=problem

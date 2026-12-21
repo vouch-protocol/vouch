@@ -52,6 +52,42 @@ def test_fresh_voucher_from_this_server_is_allowed(notary_env):
     assert notary.check_trust(voucher, threshold=0.5).startswith("ALLOW")
 
 
+def test_a_voucher_made_on_the_word_of_a_stopped_authority_is_denied(notary_env, tmp_path):
+    agent, validator, boss = _did_key_identity()[1], *(_did_key_identity() for _ in range(2))
+    signer = Signer(private_key=validator[0].private_key_jwk, did=validator[1])
+    voucher = sign_session_voucher(
+        build_session_voucher(
+            subject_did=agent,
+            validator_dids=[validator[1]],
+            decay_lambda=0.001,
+            initial_trust=1.0,
+            max_ttl_seconds=3600,
+            scope=["calendar"],
+            valid_seconds=300,
+            authority={
+                "digest": "uEiA" + "A" * 43,
+                "epoch": 5,
+                "status": "active",
+                "issuer": boss[1],
+                "valid_until": datetime.now(timezone.utc) + timedelta(seconds=300),
+            },
+        ),
+        signer,
+    )
+    stopped = tmp_path / "vouch-revoked.json"
+
+    def answer(*dids):
+        entries = [{"did": did} for did in dids]
+        stopped.write_text(json.dumps({"version": 1, "revoked": entries}))
+        stopped.chmod(0o600)
+        key = signer.get_public_key_multikey()
+        return notary.check_trust(json.dumps(voucher), validator_public_key=key)
+
+    assert answer().startswith("ALLOW") and answer(_did_key_identity()[1]).startswith("ALLOW")
+    for did in (boss[1], validator[1], agent):
+        assert answer(did).startswith("DENY") and "revoked" in answer(did)
+
+
 def test_expired_voucher_is_denied_even_with_almost_no_decay(notary_env):
     # A tiny decay_lambda keeps trust near 1.0; only validUntil can stop it.
     voucher = notary.create_session("calendar", valid_seconds=60, decay_lambda=1e-9)

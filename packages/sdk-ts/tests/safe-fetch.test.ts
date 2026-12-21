@@ -12,7 +12,15 @@ import * as path from 'path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { connectAndRead, isPublicAddress, safeFetchJson, SafeFetchError } from '../src/safe-fetch';
+import {
+  connectAndRead,
+  isPublicAddress,
+  MAX_DOCUMENT_VALUES,
+  MAX_LIST_VALUES,
+  parseFetched,
+  safeFetchJson,
+  SafeFetchError,
+} from '../src/safe-fetch';
 
 describe('public addresses', () => {
   const notPublic = [
@@ -68,6 +76,23 @@ describe('the fetcher refuses non-public targets before sending anything', () =>
       await safeFetchJson('https://secret-internal.example/x', { lookup: async () => [{ address: '10.9.9.9', family: 4 }] });
     } catch (e) {
       expect((e as Error).message).not.toMatch(/secret|10\.9/);
+    }
+  });
+});
+
+describe('a document of a great many small values', () => {
+  const document = (values: number) =>
+    new TextEncoder().encode(`{"id":"did:web:a.example","note":[${Array(values).fill('[]').join(',')}]}`);
+
+  it('holds so many and no more', () => {
+    for (const strict of [true, false]) {
+      for (const most of [MAX_LIST_VALUES, MAX_DOCUMENT_VALUES]) {
+        expect(parseFetched(document(most / 2 - 10), strict, most)).toHaveProperty('id');
+        expect(() => parseFetched(document(most / 2 + 10), strict, most)).toThrow(/too many values/);
+      }
+      expect(() => parseFetched(document(MAX_DOCUMENT_VALUES), strict)).toThrow(/too many values/);
+      const long = new TextEncoder().encode(`{"encodedList":"${'a'.repeat(1_000_000)}"}`);
+      expect(parseFetched(long, strict)).toHaveProperty('encodedList');
     }
   });
 });

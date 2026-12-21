@@ -11,11 +11,15 @@
 #
 #   {"version": 1, "heartbeat": {"validator": {"agents": ["did:web:agent.example.com"]}}}
 #
-# and mount that file at /etc/vouch/vouch-policy.json (VOUCH_POLICY points there):
+# and mount the folder it is in at /etc/vouch (VOUCH_POLICY points there). With the
+# folder, and not the file alone, `vouch revoke` in it reaches the validator:
 #
-#   docker run --rm -p 8088:8088 -v vouch-heartbeat:/data \
-#     -v "$PWD/vouch-policy.json:/etc/vouch/vouch-policy.json:ro" \
+#   mkdir -p validator && docker run --rm -p 8088:8088 --user "$(id -u):$(id -g)" \
+#     -v "$PWD/validator:/data" -v "$PWD:/etc/vouch:ro" \
 #     ghcr.io/vouch-protocol/heartbeat:4.0.0
+#
+# It runs as you there, because it uses only a policy that its own user or root
+# owns. Without --user it runs as the user 10001.
 #
 # On its first start the validator makes its own signing identity (a did:key)
 # in /data and keeps it there, so keep /data on a volume. It accepts heartbeats

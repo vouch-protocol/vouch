@@ -44,9 +44,10 @@ import {
   tierOf,
   type Policy,
 } from '../policy';
+import { RevokedList, listNames } from '../policy/revoked';
 import { type ReplayStore } from '../replay';
-import { type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
-import { safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
+import { epochsLeftOut, type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
+import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
 import { type SpiffeBindings } from '../spiffe';
 import { fillTemplate, type Resource } from '../template';
@@ -120,6 +121,10 @@ export const DETAIL_AMOUNT = 'intent.amount does not match the amount this call 
 export const DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare";
 // Detail under "authority not fresh".
 export const DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current authority epoch";
+// Details for a refusal by this server's own revoked list.
+export const DETAIL_REVOKED_AGENT = 'this server revoked the agent, or one above it';
+export const DETAIL_REVOKED_GRANT = 'this server revoked it';
+export const DETAIL_REVOKED_LIST = "this server's revoked list cannot be used";
 /** The server reads which workspace a call comes from, and its guard was built without `spiffe`. */
 export const DETAIL_NO_WORKSPACE_CHECK = 'this server does not check which workspace a call comes from';
 
@@ -152,6 +157,9 @@ const FIXED_DETAILS = new Set([
   DETAIL_CALL_AMOUNT,
   DETAIL_GRANT_EPOCH,
   DETAIL_NO_WORKSPACE_CHECK,
+  DETAIL_REVOKED_AGENT,
+  DETAIL_REVOKED_GRANT,
+  DETAIL_REVOKED_LIST,
 ]);
 
 /** Every reason a guard can give (the rules' reasons included). */
@@ -194,7 +202,16 @@ const STATUS_REFUSALS: Record<string, string> = {
   delegation_revoked: REASON_GRANT_REVOKED,
   delegation_suspended: REASON_GRANT_SUSPENDED,
   delegation_status_unavailable: REASON_GRANT_STATUS_UNAVAILABLE,
+  // This server's own revoked list (vouch revoke).
+  'revoked_here:agent': REASON_REVOKED,
+  'revoked_here:grant': REASON_GRANT_REVOKED,
+  revoked_list_unavailable: REASON_STATUS_UNAVAILABLE,
   'this credential was already used': REASON_ALREADY_USED,
+};
+const REVOKED_HERE: Record<string, string> = {
+  'revoked_here:agent': DETAIL_REVOKED_AGENT,
+  'revoked_here:grant': DETAIL_REVOKED_GRANT,
+  revoked_list_unavailable: DETAIL_REVOKED_LIST,
 };
 
 const MAX_NESTING = 64;
@@ -450,6 +467,8 @@ export class Guard {
   private readonly named: Set<string>;
   /** The trusted heartbeat validators' keys, `{DID: Multikey}`. */
   private readonly validators: Record<string, string>;
+  private readonly revoked: RevokedList | undefined;
+  private readonly revokedCount: number;
   /** Where grant epochs are checked against, or undefined when they are not. */
   private readonly epochs: EpochSource | undefined;
 
@@ -484,6 +503,10 @@ export class Guard {
       }
       this.store = defaultReplayStore();
     }
+    // The agents and grants this server revoked for itself. A list that cannot
+    // be used stops the start; later it refuses every call.
+    this.revoked = RevokedList.of(policy);
+    this.revokedCount = this.revoked?.atStart() ?? 0;
     this.named = new Set([...policy.trust.issuers, ...policy.trust.keys.keys(), ...policy.trust.roots]);
   }
 
@@ -498,7 +521,8 @@ export class Guard {
     const issuers = new Set([...p.trust.issuers, ...p.trust.keys.keys()]).size;
     return (
       `target=${p.target ?? '-'}, policy=${p.source}, issuers=${issuers}, roots=${p.trust.roots.length}, ` +
-      `chain=${chainRequired(p) || p.trust.roots.length > 0 ? 'required' : 'optional'}, replay=memory`
+      `chain=${chainRequired(p) || p.trust.roots.length > 0 ? 'required' : 'optional'}, replay=memory` +
+      (this.revokedCount > 0 ? `, revoked=${this.revokedCount}` : '')
     );
   }
 
@@ -624,17 +648,21 @@ export class Guard {
       if (outside.length > 0) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown, note: 'host not in fetchHosts' });
     }
 
+    // This server's revoked list: read once, so that the whole call is decided
+    // on one reading of it.
+    const listed = this.revoked?.text();
+
     // 5. The rules on the claimed values (D4).
     let rules = p.rules.check(claimed, call.action, target ?? '', call.resource);
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
-      const [failed, passport] = await this.verified(credential, claimed, tier, text);
+      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed);
       if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown });
       return withExtra(failed, { issuer: shown, note: `rules before verification: ${rules.reason}` });
     }
 
     // 6. Verify, without marking.
-    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text);
+    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text, listed);
     if (failed) return withExtra(failed, { issuer: shown });
     if (!passport) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown });
 
@@ -650,15 +678,15 @@ export class Guard {
 
     // 8. Freshness for the tier.
     const fresh =
-      (await this.freshness(tier, call, passport, issuerKey)) ??
-      this.intentRefusal(tier, credential, passport.issuer as string);
+      (await this.freshness(tier, call, passport, issuerKey, listed)) ??
+      this.intentRefusal(tier, credential, passport.issuer as string, listed);
     if (fresh) return deny(fresh[0], undefined, { passport, issuer: shown, note: fresh[1] });
 
     // Grant epochs, on every tier: each grant that records its delegate's
     // epoch (the last one always) holds the epoch this guard knows.
     const grantLinks = (passport.delegationChain ?? []) as Array<{ subject?: unknown; intent?: unknown }>;
     if (this.epochs && grantLinks.length > 0) {
-      const source = this.epochs;
+      const source = thatCounts(this.epochs, listed);
       const epochNote = await grantEpochRefusal(
         grantLinks.map((link) => [link.subject, link.intent] as const),
         (did) => source.epoch(did),
@@ -780,6 +808,7 @@ export class Guard {
     claimed: string,
     tier: string,
     text?: string,
+    listed?: string,
   ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined]> {
     const p = this.policy;
     const pinned = p.trust.keys;
@@ -805,6 +834,7 @@ export class Guard {
         chainRequiredOutsideRoots: false,
         // This engine decides issuer trust itself (step 2).
         requirePinnedDidKey: false,
+        revokedList: listed,
       });
     } catch (error) {
       return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note: error instanceof Error ? error.name : 'Error' }), undefined, undefined];
@@ -813,7 +843,9 @@ export class Guard {
       let refusal = verifyRefusal(result.error);
       if (result.error === REASON_REPLICA_CHAIN_TOO_LONG) refusal = withExtra(refusal, { note: REASON_REPLICA_CHAIN_TOO_LONG });
       // Which proof a grant or a status list was refused over, for the log only.
-      return [withExtra(refusal, { note: result.cause }), undefined, undefined];
+      const entry = (listed === '' ? this.revoked?.problem : undefined) ?? result.revokedEntry;
+      const note = entry ? `revoked_list:${entry}` : result.cause;
+      return [withExtra(refusal, { note }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
     if (passport.issuer !== claimed) return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), undefined, undefined];
@@ -864,7 +896,9 @@ export class Guard {
         const host = parsed.hostname.toLowerCase() + (parsed.port ? `:${parsed.port}` : '');
         if (!hostListed(host, hosts)) throw new Error('the status list host is not in network.fetchHosts');
       }
-      const document = (base ? await base(url) : await safeFetchJson(url, { maxBytes: 5 * 1024 * 1024 })) as Record<string, unknown>;
+      const document = (
+        base ? await base(url) : await safeFetchJson(url, { maxBytes: 5 * 1024 * 1024, maxValues: MAX_LIST_VALUES })
+      ) as Record<string, unknown>;
       const issued = typeof document?.validFrom === 'string' ? Date.parse(document.validFrom) : NaN;
       // A list with no readable validFrom could be any age, so the tier's
       // statusMaxAge cannot be met.
@@ -886,6 +920,7 @@ export class Guard {
     call: Call,
     passport: Record<string, unknown>,
     verifiedKey: string | undefined,
+    listed: string | undefined,
   ): Promise<[string, string] | undefined> {
     const p = this.policy;
     const settings = tierOf(p, tier);
@@ -903,6 +938,7 @@ export class Guard {
       issuerKey: issuerKey ?? null,
       validators: this.validators,
       quorum: p.heartbeat.quorum,
+      revokedList: listed,
       now,
       clockSkewSeconds: p.credential.clockSkew,
       });
@@ -911,7 +947,7 @@ export class Guard {
       return [REASON_NO_SESSION, 'voucher_malformed:ValueError'];
     }
     if (session) return session;
-    const source = this.options.authoritySource;
+    const source = thatCounts(this.options.authoritySource, listed);
     if (!source) return undefined;
     const one = Array.isArray(voucher) && voucher.length > 0 ? voucher[0] : voucher;
     let facts: AuthorityFacts;
@@ -936,6 +972,7 @@ export class Guard {
         issuerKey: issuerKey ?? null,
         chain,
         facts: { ...facts, equivocationKeys: keyTexts(facts.equivocationKeys ?? {}) },
+        revokedList: listed,
         now,
         clockSkewSeconds: p.credential.clockSkew,
       });
@@ -949,9 +986,16 @@ export class Guard {
    * (Section 11.9): the credential's escrow receipt must verify under the
    * escrowKey option, and its depositedAt must be after the last pulse (when
    * known) and no older than the tier allows. The refusal is "intent not
-   * fresh" with the core's intent recheck reason as its note.
+   * fresh" with the core's intent recheck reason as its note, or
+   * `escrow_revoked` for an escrow this server revoked: by the did:key of its
+   * key, by the DID its receipt names, or by a DID the policy pins that key for.
    */
-  private intentRefusal(tier: string, credential: Record<string, unknown>, issuer: string): [string, string] | undefined {
+  private intentRefusal(
+    tier: string,
+    credential: Record<string, unknown>,
+    issuer: string,
+    listed: string | undefined,
+  ): [string, string] | undefined {
     const maxAge = tierOf(this.policy, tier).intentSealMaxAge;
     if (maxAge === undefined) return undefined;
     const note = (text: string) => (text.length <= 120 ? text : `${text.slice(0, 117)}...`);
@@ -969,7 +1013,12 @@ export class Guard {
         clockSkewSeconds: this.policy.credential.clockSkew,
         escrowPublicKey: escrow,
       }).reason;
-      return reason ? [REASON_INTENT, note(reason)] : undefined;
+      if (reason) return [REASON_INTENT, note(reason)];
+      const own = encodeEd25519Public(Buffer.from(escrow, 'base64'));
+      const named = [...this.policy.trust.keys].filter(([, pin]) => pin.ed25519 === own).map(([did]) => did);
+      const subject = credential.credentialSubject as { justification?: { escrowReceipt?: unknown } } | undefined;
+      const receipt = subject?.justification?.escrowReceipt;
+      return listNames(listed, [`did:key:${own}`, ...named], receipt) ? [REASON_INTENT, 'escrow_revoked'] : undefined;
     } catch (error) {
       return [REASON_INTENT, `intent_recheck_error:${error instanceof Error ? error.name : 'Error'}`];
     }
@@ -1123,7 +1172,7 @@ function validatorKeys(policy: Policy): Record<string, string> {
 }
 
 function verifyRefusal(reason: string | undefined): Decision {
-  if (reason !== undefined && Object.prototype.hasOwnProperty.call(STATUS_REFUSALS, reason)) return deny(STATUS_REFUSALS[reason]);
+  if (reason !== undefined && Object.prototype.hasOwnProperty.call(STATUS_REFUSALS, reason)) return deny(STATUS_REFUSALS[reason], REVOKED_HERE[reason]);
   if (reason !== undefined && STORE_FAILURES.has(reason)) return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE);
   if (typeof reason === 'string') {
     if (reason === 'delegation_expired') return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_EXPIRED);
@@ -1304,6 +1353,32 @@ function didWebHost(did: unknown, pinned: { has(did: string): boolean }): string
   } catch {
     return undefined;
   }
+}
+
+/**
+ * An authority or epoch source without what an authority on this server's own
+ * revoked list (`listed`, undefined when it has none) said. Every `AuthorityEpochs` it asks leaves that
+ * out. A source that keeps its epochs elsewhere can have a method
+ * `withoutRevoked(isRevoked)` that returns it without them.
+ */
+function thatCounts<T extends AuthoritySource | EpochSource | undefined>(source: T, listed: string | undefined): T {
+  if (!source) return source;
+  const isRevoked = (did: string) => listed !== undefined && listNames(listed, [did]);
+  const without = listed === undefined ? undefined : (source as Partial<EpochSource>).withoutRevoked;
+  const asked = typeof without === 'function' ? without.call(source, isRevoked) : source;
+  const within = async (ask: () => unknown) => {
+    let asking = true;
+    try {
+      // A promise that is made only when somebody waits for it asks in here too.
+      return await epochsLeftOut().run((did) => asking && isRevoked(did), async () => await ask());
+    } finally {
+      asking = false; // work the source left running is asked for no call
+    }
+  };
+  return Object.assign(
+    (issuer: string, voucher: unknown) => within(() => (asked as AuthoritySource)(issuer, voucher)),
+    { epoch: (did: string) => within(() => (asked as EpochSource).epoch(did)) },
+  ) as unknown as T;
 }
 
 function hostGroup(host: string): string {

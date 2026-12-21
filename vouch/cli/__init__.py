@@ -26,9 +26,21 @@ import webbrowser
 import hashlib
 import importlib.util
 import base64
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Tuple, Union
+from typing import (
+    Any,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Union,
+)
 
 from jwcrypto import jwk
 from cryptography.hazmat.primitives import serialization
@@ -52,7 +64,12 @@ from vouch.delegation.grants import (
 from vouch.verifier import (
     REASON_CHAIN_REQUIRED,
     REASON_NO_KEY,
+    REASON_POLICY_KEY_NOT_PINNED,
     REASON_UNPINNED_DID_KEY,
+    Verifier,
+    _first_answer,
+    _same_ed25519,
+    _within_policy,
     showable_did,
     shown_did,
     verify as resolve_and_verify,
@@ -1603,13 +1620,23 @@ def cmd_delegate(args: argparse.Namespace) -> int:
         signer = Signer(private_key=private_key, did=did)
         if parent is not None:
             _check_parent_grants(signer, parent, under.path or args.parent)
-        grant = signer.sign(
-            intent=intent,
-            valid_seconds=valid_seconds or 3600,
-            parent_credential=parent,
-        )
+        terms = {
+            "intent": intent,
+            "valid_seconds": valid_seconds or 3600,
+            "parent_credential": parent,
+        }
+        listed: List[str] = []
+        if args.new_list and not args.status_list:
+            raise ValueError("--new-list goes with --status-list ADDRESS")
+        if args.status_list:
+            grant, listed = _grant_with_a_slot(signer, args, terms)
+        else:
+            grant = signer.sign(**terms)
         out = grant if parent is None else grant_chain(parent, grant)
-    except (TypeError, ValueError) as e:
+    except OSError as e:
+        print(f"Error: cannot write {e.filename}: {e.strerror or e}", file=sys.stderr)
+        return 1
+    except (PolicyError, TypeError, ValueError) as e:
         print(f"Error: {e}{_no_parent_hint(under)}", file=sys.stderr)
         return 1
 
@@ -1636,7 +1663,125 @@ def cmd_delegate(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
     print(f"   It ends {grant['validUntil'][:16].replace('T', ' ')} UTC{longer}", file=sys.stderr)
+    for line in listed:
+        print(f"   {line}", file=sys.stderr)
     return 0
+
+
+def _grant_with_a_slot(
+    signer: Signer, args: argparse.Namespace, terms: Dict[str, Any]
+) -> Tuple[Dict[str, Any], List[str]]:
+    """`vouch delegate --status-list URL`: the grant, with a slot of its own in
+    the list this computer keeps for that address, and what to tell the user."""
+    from vouch.delegation.grants import _rule
+    from vouch.policy._edit import one_at_a_time
+    from vouch.status._issued import IssuedList, IssuedListError, published
+    from vouch.timefmt import parse_protocol_time
+
+    held, new = IssuedList.at(args.status_list, signer.get_did())
+    if new:
+        seen = published(held.url)
+        if seen.there:
+            stem, dot, ending = held.url.rpartition(".")
+            other = f"{stem}-2.{ending}" if dot and "/" not in ending else f"{held.url}-2"
+            raise IssuedListError(
+                f"there is a list at {held.url} already, and this computer has no record of it. "
+                "A new one in its place would let in again whoever it stops. Run this on the "
+                f"computer that keeps it, or use another address: --status-list {other}"
+            )
+        if seen.moved and not args.new_list:
+            raise IssuedListError(
+                f"your website sends {held.url} on to another address, and servers do not follow "
+                "that. Use the address it ends at. If your website does that only while the file "
+                "is not there yet, add --new-list"
+            )
+        if seen.there is None and not args.new_list:
+            raise IssuedListError(
+                f"your website did not say whether there is a list at {held.url} already. A new "
+                "one in its place would let in again whoever it stops. Try again when the "
+                "website answers. If you never put a list there, add --new-list"
+            )
+    os.makedirs(os.path.dirname(held.path), mode=0o700, exist_ok=True)
+    seen = published(held.url) if not new and _to_sign_again(held) else None
+    with one_at_a_time(held.path):
+        held, _ = IssuedList.at(held.url, held.issuer)
+        slot = held.take_slot()
+        grant = signer.sign(**terms, credential_status=held.entry(slot))
+        ends = parse_protocol_time(grant["validUntil"])
+        held.open[slot] = {
+            "to": args.to,
+            "until": grant["validUntil"],
+            "grant": _rule("contentDigest", grant=grant),
+        }
+        # Signed again in good time, so that most grants need no new copy on
+        # the web server.
+        sign = _to_sign_again(held)
+        if sign:
+            held.save()  # first, so the list is never there without its record
+            _add_what_is_published(held, seen, signer)
+            held.sign(signer)
+        held.save()
+    lines = _publish_lines(held, "Before the agent uses it, put") if sign else []
+    if held.good_until is not None and ends > held.good_until:
+        lines.append(
+            f"Servers take that file until {held.good_until:%Y-%m-%d}. Before then, sign it "
+            "again: vouch revoke --refresh"
+        )
+    named = args.out if args.out and args.out.endswith(".json") else args.to
+    lines.append(f"To stop it on every server later: vouch revoke {shlex.quote(named)}")
+    return grant, lines
+
+
+def _to_sign_again(held: Any) -> bool:
+    from vouch.timefmt import utc_now
+
+    return held.good_until is None or held.good_until - utc_now() < timedelta(days=15)
+
+
+def _add_what_is_published(held: Any, seen: Optional[Any], signer: Signer) -> None:
+    """Before a list is signed again: what the website's copy (``seen``)
+    revokes stays revoked, also when this computer's record of it came from a
+    backup. Says what that changed, or that it is not known. ``seen`` is None
+    when the website was not asked."""
+    if seen is None:
+        return
+    new = held.add_published(seen.listed, signer) if seen.there else 0
+    alone = (
+        "The new one is made from this computer's record alone. If you put that record back from "
+        "a backup, {}. Then run vouch revoke --refresh, and only then put the file there"
+    )
+    if seen.moved:
+        note = (
+            f"your website sends {held.url} on to another address, and servers do not follow "
+            "that: they refuse each grant that names it. Make your website answer there itself. "
+            + alone.format("wait until it does")
+        )
+    elif seen.there is None:
+        note = (
+            f"your website did not show the list at {held.url}, so it is not known what it says "
+            "now. " + alone.format("wait until it does")
+        )
+    elif not seen.there:
+        note = f"there is no list at {held.url} now. " + alone.format(
+            "first put the list that was there back on your website"
+        )
+    elif new is None:
+        note = (
+            f"the list on your website at {held.url} is not signed with the key you have here. "
+            "What it revokes is not in the new one, unless this computer's record says so"
+        )
+    elif new:
+        note = (
+            f"your website's list revokes {new} {'grant' if new == 1 else 'grants'} that this "
+            "computer's record did not know of. The new list revokes them too"
+        )
+    else:
+        return
+    print(f"Note: {note}", file=sys.stderr)
+
+
+def _publish_lines(held: Any, start: str) -> List[str]:
+    return [f"{start} this file on your web server, as {held.url}:", f"   {held.path}"]
 
 
 def cmd_bind(args: argparse.Namespace) -> int:
@@ -1783,22 +1928,58 @@ def _plain(text: Any) -> str:
     return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in str(text))
 
 
-def _trust_lines(did: Any) -> List[str]:
-    """How to accept what ``did`` signs, for one check or from now on."""
+def _trust_lines(did: Any, policy_file: Optional[str] = None) -> List[str]:
+    """How to accept what ``did`` signs, for one check or from now on.
+    ``policy_file`` is the ``--policy`` of this check."""
     if not showable_did(did):
         return ["   Its signer's DID has unusual characters, so there is no command to trust it"]
+    into = f" --policy {shlex.quote(policy_file)}" if policy_file else ""
     return [
-        f"   To accept it, run `vouch trust {did}`",
+        f"   To accept it, run `vouch trust {did}{into}`",
         f"   (or pass --trust {did} to trust it for this check only)",
     ]
 
 
-def _no_key_lines(did: str, signed: str, can_pass_key: bool) -> List[str]:
+def _not_looked_up(host: Optional[str], network: Any) -> Optional[str]:
+    """Which setting of the policy keeps ``vouch verify`` from looking at a
+    website, or None."""
+    from vouch.net.hosts import host_listed
+
+    if network is None or host is None:
+        return None
+    if not network.did_resolution:
+        return "network.didResolution is off in your policy, so nothing is fetched"
+    if network.fetch_hosts and not host_listed(host, network.fetch_hosts):
+        return f"{host} is not in network.fetchHosts of your policy, so nothing is fetched there"
+    return None
+
+
+def _no_key_lines(
+    did: str, signed: str, can_pass_key: bool, network: Any = None, not_listed: bool = False
+) -> List[str]:
     """What `vouch verify` says when no key was found for ``did``: who it is,
-    where its key is looked for, and how to fix it."""
+    where its key is looked for, and how to fix it. ``not_listed``: its
+    document was read, and does not list the key."""
+    from vouch.net.hosts import did_host
+
     lines = [f"   Reason: no key was found for {shown_did(did)}, which signed {signed}"]
     if not showable_did(did):
         return lines
+    barred = None if not_listed else _not_looked_up(did_host(did), network)
+    if barred is not None:
+        return [*lines, f"   {barred}. Pin its key in trust.keys, or change that setting"]
+    if not_listed and did.startswith(("did:web:", "did:webvh:")):
+        what, where = "DID document", _did_web_url(did)
+        if did.startswith("did:webvh:"):
+            from vouch.did import webvh as did_webvh
+
+            what, where = "DID log", did_webvh.did_webvh_to_url(did)
+        return [
+            *lines,
+            f"   Its {what} at {where} was read, and it does not list the key that signed this, "
+            "or that DID is no longer in use",
+            "   Its owner can sign again with a key that is listed there, or list this one",
+        ]
     if did.startswith("did:web:"):
         lines.append(
             f"   Its key is read from its DID document at {_did_web_url(did)}, and none could be "
@@ -1871,6 +2052,95 @@ def _read_did_log(path: str) -> bytes:
     return body
 
 
+_REVOCATION_OFF = "   Not checked: whether it was revoked (checks.revocation is off)"
+
+
+def _status_lists_of(*credentials: Any) -> List[str]:
+    """The status lists named by credentials and the grants they carry."""
+    found: List[str] = []
+    for credential in credentials:
+        if not isinstance(credential, dict):
+            continue
+        subject = credential.get("credentialSubject")
+        links = subject.get("delegationChain") if isinstance(subject, dict) else None
+        for link in links if isinstance(links, list) else []:
+            found += _status_lists_of(link.get("parentCredential") if isinstance(link, dict) else 0)
+        status = credential.get("credentialStatus")
+        for entry in status if isinstance(status, list) else [status]:
+            url = entry.get("statusListCredential") if isinstance(entry, dict) else None
+            if isinstance(url, str) and url not in found:
+                found.append(url)
+    return found
+
+
+def _status_lines(network: Any, *credentials: Any) -> List[str]:
+    """What `vouch verify` says when it could not find out whether something
+    was revoked: where the answer should be, and what to do."""
+    from urllib.parse import urlsplit
+
+    lines = ["   Reason: whether it was revoked could not be checked (status_unavailable)"]
+    lists, asked = _status_lists_of(*credentials), False
+    for url in lists[:5]:
+        try:
+            host = urlsplit(url).netloc.lower()
+        except ValueError:
+            host = None
+        barred = _not_looked_up(host, network)
+        asked = asked or barred is None
+        lines.append(
+            f"   Its status list: {_plain(url)}" + (f" ({_plain(barred)})" if barred else "")
+        )
+    if len(lists) > 5:
+        lines.append(f"   and {len(lists) - 5} more")
+    if not lists:
+        lines.append("   Its credentialStatus names no status list")
+    elif asked:
+        lines.append(
+            "   If the list is yours, put it at that address. Otherwise try again later: the "
+            "website may be down, or the list there may be out of date"
+        )
+    return lines
+
+
+def _policy_lookups(policy: Any) -> Dict[str, Any]:
+    """What a policy says about a signature, as options of ``vouch.verify``:
+    the keys it pins, the proofs it requires, its clock skew, and where it
+    lets a look-up go."""
+    if policy is None:
+        return {}
+    pins, network = policy.trust.keys, policy.network
+
+    def pinned(kind: str) -> Any:
+        return lambda did: getattr(pins.get(did), kind, None)
+
+    return {
+        "key_resolver": pinned("ed25519"),
+        "mldsa44_key_resolver": pinned("mldsa44"),
+        "slhdsa128_key_resolver": pinned("slhdsa128"),
+        "allow_did_resolution": network.did_resolution,
+        "fetch_hosts": network.fetch_hosts,
+        "fetch_budget_seconds": network.fetch_budget,
+        "require_post_quantum": policy.credential.require_post_quantum,
+        "require_suites": policy.credential.require_suites,
+        "clock_skew_seconds": policy.credential.clock_skew,
+        "check_status": policy.checks.revocation,
+    }
+
+
+def _takes_no_grants(trust: Any) -> Optional[str]:
+    """Why a policy lets in nobody who holds a grant, or None when it does. A
+    policy that names no one has no say here, and one that lets in anyone
+    lets in a holder too."""
+    if trust.delegates_accepted or trust.allow_any_issuer or not trust.chain_roots():
+        return None
+    if trust.roots:
+        return "your policy accepts no grants (trust.acceptDelegates is false)"
+    return (
+        "your policy lets in the names in trust.issuers and trust.keys, and nobody who holds a "
+        "grant from them"
+    )
+
+
 def _chain_issuers(credential: Any) -> List[str]:
     """The issuers of a credential's delegation chain, root first."""
     subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
@@ -1891,17 +2161,51 @@ def _credential_issuer(credential: Any) -> str:
     return issuer if isinstance(issuer, str) else "the issuer"
 
 
-def _proof_suites_of(credential: Any) -> List[str]:
-    """The cryptosuites named by a credential's proofs (none for one that is
-    not a JSON object)."""
-    if isinstance(credential, str):
+def _proof_suites_of(*credentials: Any) -> Dict[str, Set[str]]:
+    """The cryptosuites that each issuer's proofs name, in the credentials and
+    in the grants they carry."""
+    suites: Dict[str, Set[str]] = {}
+    for one in credentials:
+        subject = one.get("credentialSubject") if isinstance(one, dict) else None
+        chain = subject.get("delegationChain") if isinstance(subject, dict) else None
+        links = chain if isinstance(chain, list) else []
+        for signed in (one, *(k.get("parentCredential") for k in links if isinstance(k, dict))):
+            proof = signed.get("proof") if isinstance(signed, dict) else None
+            named = suites.setdefault(_credential_issuer(signed), set())
+            for member in proof if isinstance(proof, list) else [proof]:
+                suite = member.get("cryptosuite") if isinstance(member, dict) else None
+                if isinstance(suite, str):
+                    named.add(suite)
+    return suites
+
+
+#: The proofs that need a post-quantum key of a saved identity.
+_POST_QUANTUM_PROOFS = {
+    "post_quantum_public_key": {"mldsa44-jcs-2024", "mldsa44-jcs-2026"},
+    "slhdsa128_public_key": {"slhdsa128-jcs-2024"},
+}
+
+
+def _saved_key(km: Optional[KeyManager], kind: str, carried: Dict[str, Set[str]]) -> Any:
+    """``did -> key`` for a post-quantum key of the did:web identities in the
+    local keystore whose proofs ``carried`` names, or None when it names no
+    such proof."""
+    signers = {did for did, suites in carried.items() if suites & _POST_QUANTUM_PROOFS[kind]}
+    if km is None or not signers:
+        return None
+
+    def find(did: Any) -> Optional[str]:
+        if not isinstance(did, str) or did not in signers or not did.startswith("did:web:"):
+            return None
+        if km.get_public_key(did) is None:
+            return None
+        passphrase = passphrase_from_env() if km.is_locked(did) else None
         try:
-            credential = json.loads(credential)
-        except ValueError:
-            return []
-    proof = credential.get("proof") if isinstance(credential, dict) else None
-    members = proof if isinstance(proof, list) else [proof]
-    return [m.get("cryptosuite") for m in members if isinstance(m, dict)]
+            return getattr(km, kind)(did, passphrase)
+        except (FileNotFoundError, IdentityError):
+            return None
+
+    return find
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
@@ -1911,7 +2215,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
     credential's issuer. Otherwise each signer's key comes from its DID
     (did:key offline, did:web from its DID document, did:webvh from its
     DID log), except a did:web identity saved in the local keystore: its
-    saved public key is used, and the output says so. A did:key issuer is
+    saved public key is used, and the output says so. A policy counts as it
+    does for a server: a key it pins is that DID's only key, the proofs it
+    requires have to be there, a call has to keep its limits, and nothing is
+    fetched where it lets nothing be fetched. The policy in your home folder
+    is no server's, so it sets no limits on a call. A did:key issuer is
     trusted only when it is pinned: --key, --trust (or trust.roots), or an
     identity saved in the local keystore. A did:webvh log is
     read from a --did-log file, or from beside a did:webvh identity saved by
@@ -1926,17 +2234,34 @@ def cmd_verify(args: argparse.Namespace) -> int:
             print(f"Error: {name} was removed in release 4.0: use {new}", file=sys.stderr)
         return 1
     public_key = args.key
-    # --trust (repeatable); without it, trust.roots of the command-line policy
-    # (--policy, VOUCH_POLICY, ./vouch-policy.json, $VOUCH_DIR/policy.json).
+    # --trust (repeatable); without it, those the command-line policy trusts to
+    # start a chain (--policy, VOUCH_POLICY, ./vouch-policy.json,
+    # $VOUCH_DIR/policy.json).
+    from vouch.net.hosts import did_host
+    from vouch.policy._edit import is_personal
+    from vouch.policy._revoked import RevokedList, refused_by, words
+
+    trusted_roots: Optional[List[str]] = None
+    any_issuer, no_grants, callers = False, None, set()
+    policy_file = getattr(args, "policy", None)
+    revoked: Optional[str] = None
     try:
+        policy = _cli_policy(policy_file)
+        listed = None if policy is None else RevokedList.of(policy)
+        revoked = None if listed is None else listed.text()
         if getattr(args, "trust", None):
-            trusted_roots: Optional[List[str]] = [_root_did(r) for r in args.trust]
-        else:
-            trusted_roots = _cli_policy_roots(getattr(args, "policy", None))
+            trusted_roots = [_root_did(r) for r in args.trust]
+        elif policy is not None:
+            trusted_roots = policy.trust.chain_roots() or None
+            any_issuer = policy.trust.allow_any_issuer
+            no_grants = _takes_no_grants(policy.trust)
+            callers = {*policy.trust.issuers, *policy.trust.keys, *policy.trust.roots}
     except (PolicyError, TrustedRootError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
+    lookups = _policy_lookups(policy)
+    network = None if policy is None else policy.network
     try:
         try:
             from vouch.keys import _load_json_text
@@ -1951,7 +2276,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
             return 1
 
         if isinstance(credential, list):
-            return _verify_grant_chain(credential, trusted_roots, as_json=args.json)
+            found = refused_by(revoked, *credential)
+            if found is not None:
+                return _print_refused(words(*found), _credential_issuer(credential[-1]), args.json)
+            if public_key:
+                print(
+                    "Error: --key is for one credential. Use --trust for a chain", file=sys.stderr
+                )
+                return 1
 
         try:
             km: Optional[KeyManager] = KeyManager()
@@ -1965,10 +2297,16 @@ def cmd_verify(args: argparse.Namespace) -> int:
         # saving one is pinning it on this machine.
         saved_did_keys: List[str] = []
 
+        pinned: List[str] = []  # those whose key the policy pins
+
         def keystore_key(did: Any) -> Optional[str]:
             if not isinstance(did, str):
                 return None
             looked_up.append(did)
+            pin = lookups["key_resolver"](did) if lookups else None
+            if pin is not None:
+                pinned.append(did)
+                return pin
             if km is not None and did.startswith("did:key:"):
                 key = km.get_public_key(did)
                 if key and did not in saved_did_keys:
@@ -1980,28 +2318,6 @@ def cmd_verify(args: argparse.Namespace) -> int:
             if key and did not in from_keystore:
                 from_keystore.append(did)
             return key
-
-        def keystore_post_quantum_key(did: Any) -> Optional[str]:
-            if km is None or not isinstance(did, str) or not did.startswith("did:web:"):
-                return None
-            if km.get_public_key(did) is None:
-                return None
-            passphrase = passphrase_from_env() if km.is_locked(did) else None
-            try:
-                return km.post_quantum_public_key(did, passphrase)
-            except (FileNotFoundError, IdentityError):
-                return None
-
-        def keystore_slhdsa128_key(did: Any) -> Optional[str]:
-            if km is None or not isinstance(did, str) or not did.startswith("did:web:"):
-                return None
-            if km.get_public_key(did) is None:
-                return None
-            passphrase = passphrase_from_env() if km.is_locked(did) else None
-            try:
-                return km.slhdsa128_public_key(did, passphrase)
-            except (FileNotFoundError, IdentityError):
-                return None
 
         # did:webvh logs this check reads here instead of fetching them: each
         # --did-log file, then the log `vouch init --webvh` saved beside a
@@ -2041,11 +2357,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
         def fetch_hosted(url: str) -> bytes:
             return did_webvh._fetch_log(url, 10.0, did_webvh.WebvhLimits().max_bytes, True)
 
+        def barred(did: str) -> bool:
+            return _not_looked_up(did_host(did), network) is not None
+
         def did_log_fetcher(url: str) -> bytes:
             hit = local_logs.get(url)
             if hit is None:
                 return fetch_hosted(url)
-            if hit[2] == "your local keystore":
+            if hit[2] == "your local keystore" and not barred(hit[0]):
                 # The hosted log wins when there is one: it has any rotation
                 # or deactivation made since. The saved copy stands in only
                 # while nothing is hosted (or it cannot be reached).
@@ -2062,64 +2381,131 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 logs_used.append(hit[0])
             return hit[1]
 
+        # A log given here is read whatever the policy says about look-ups.
+        # So is a saved one, when the policy keeps this check off the network.
+        held = {did for did, _, where in local_logs.values() if where != "your local keystore"}
+        held |= {did for did, _, _ in local_logs.values() if barred(did)}
+        did_log_fetcher.holds = held.__contains__  # type: ignore[attr-defined]
+
         # Each run is its own process, so an in-memory replay store would
         # remember nothing from one run to the next: this inspection check
         # does not use one (and so it can also show a long-lived credential
         # such as a certificate).
         # A post-quantum key a lookup answers makes its proof required. The
-        # local keystore answers only for a credential that carries that
-        # proof: a saved identity also signs classical credentials (with the
+        # local keystore answers only for an issuer whose proofs here have
+        # that one: a saved identity also signs classical credentials (with the
         # key `vouch init --env` exports), and this inspection check reads
         # those as they are.
-        carried = _proof_suites_of(credential)
+        is_chain = isinstance(credential, list)
+        carried = _proof_suites_of(*(credential if is_chain else [credential]))
         grant_delegatee = _delegatee_of(credential)
+        issuer = _credential_issuer(credential[0] if is_chain and credential else credential)
+        pin = lookups["key_resolver"](issuer) if lookups else None
+        if public_key and pin is not None and not _same_ed25519(public_key, pin):
+            return _print_refused(REASON_POLICY_KEY_NOT_PINNED, issuer, args.json)
+        given = {
+            **lookups,
+            "did_log_fetcher": did_log_fetcher if local_logs else None,
+            "key_resolver": keystore_key,
+            "mldsa44_key_resolver": _first_answer(
+                lookups.get("mldsa44_key_resolver"),
+                _saved_key(km, "post_quantum_public_key", carried),
+            ),
+            "slhdsa128_key_resolver": _first_answer(
+                lookups.get("slhdsa128_key_resolver"),
+                _saved_key(km, "slhdsa128_public_key", carried),
+            ),
+        }
+        chain_root = issuer if is_chain else next(iter(_chain_issuers(credential)), None)
+        if grant_delegatee is not None and not is_chain and chain_root is None:
+            chain_root = issuer
+        if no_grants is not None and chain_root in (trusted_roots or ()):
+            # Someone the policy names may still call, whatever grant they hold.
+            holder = _delegatee_of(credential[-1]) if is_chain and credential else grant_delegatee
+            if (holder or issuer) not in callers:
+                # Trusting the giver as a root turns grants on, unless the
+                # policy says no to them itself.
+                off = policy.trust.roots or policy.trust.accept_delegates is False
+                lines = () if off else _trust_lines(chain_root, policy_file)
+                return _print_refused(no_grants, issuer, args.json, lines)
+        if any_issuer and not trusted_roots and grant_delegatee is not None and not is_chain:
+            # Anyone may call, and a grant still counts only from a root.
+            return _print_refused(
+                "the chain's starting point is not trusted",
+                issuer,
+                args.json,
+                _trust_lines(chain_root, policy_file),
+            )
+
+        def keystore_notes(valid: bool) -> List[str]:
+            """What was read here and not where other machines read it."""
+            notes = [
+                f"   Key from your local keystore for {did}; other machines resolve it from "
+                f"{_did_web_url(did)}"
+                for did in from_keystore
+            ]
+            by_did = {entry[0]: entry for entry in local_logs.values()}
+            for did in logs_used:
+                _, body, where = by_did[did]
+                url = did_webvh.did_webvh_to_url(did)
+                if valid:
+                    notes.append(
+                        f"   DID log for {did} read from {where}; other machines fetch it from {url}"
+                    )
+                    continue
+                # Say exactly why a local log was not good enough.
+                try:
+                    did_webvh.verify_did_webvh_log(did, body)
+                except Exception as e:  # noqa: BLE001 - shown to the user as the reason
+                    notes.append(f"   The DID log for {did} from {where} does not verify: {e}")
+                else:
+                    notes.append(f"   DID log for {did} read from {where}")
+            return notes
+
+        if is_chain:
+            code = _verify_grant_chain(
+                credential,
+                trusted_roots,
+                given,
+                network,
+                as_json=args.json,
+                file=policy_file,
+                from_keystore=from_keystore,
+            )
+            if not args.json:
+                for note in keystore_notes(code == 0):
+                    print(note)
+            return code
+        # The rules a server has for a call. A grant is no call, and the
+        # personal policy is no server's.
+        a_call = grant_delegatee is None and _is_a_call(credential)
+        named = policy_file or os.environ.get("VOUCH_POLICY")
+        if policy is not None and a_call and (named or not is_personal(policy.source)):
+            broken = _within_policy(policy, credential)
+            if isinstance(broken, str):
+                return _print_refused(broken, issuer, args.json)
         outcome = resolve_and_verify(
             credential,
             public_key=public_key or None,
-            key_resolver=keystore_key,
-            mldsa44_key_resolver=(
-                keystore_post_quantum_key
-                if {"mldsa44-jcs-2024", "mldsa44-jcs-2026"} & set(carried)
-                else None
-            ),
-            slhdsa128_key_resolver=(
-                keystore_slhdsa128_key if "slhdsa128-jcs-2024" in carried else None
-            ),
+            **given,
             trusted_roots=trusted_roots,
+            require_pinned_did_key=not (any_issuer and a_call),
             replay_store=False,
-            did_log_fetcher=did_log_fetcher if local_logs else None,
             # A grant is recognised by itself: it names a delegatee.
             as_grant=grant_delegatee is not None,
         )
         valid, passport = outcome
-        issuer = _credential_issuer(credential)
+        found = refused_by(revoked, credential) if valid else None
+        if found is not None:
+            return _print_refused(words(*found), issuer, args.json)
         if public_key:
             key_source = "the key you supplied"
+        elif issuer in pinned:
+            key_source = "the key your policy pins"
         elif issuer in from_keystore or issuer in saved_did_keys:
             key_source = "your local keystore"
         else:
             key_source = "the issuer's DID"
-        keystore_notes = [
-            f"   Key from your local keystore for {did}; other machines resolve it from "
-            f"{_did_web_url(did)}"
-            for did in from_keystore
-        ]
-        by_did = {entry[0]: entry for entry in local_logs.values()}
-        for did in logs_used:
-            _, body, where = by_did[did]
-            url = did_webvh.did_webvh_to_url(did)
-            if valid:
-                keystore_notes.append(
-                    f"   DID log for {did} read from {where}; other machines fetch it from {url}"
-                )
-                continue
-            # Say exactly why a local log was not good enough.
-            try:
-                did_webvh.verify_did_webvh_log(did, body)
-            except Exception as e:  # noqa: BLE001 - shown to the user as the reason
-                keystore_notes.append(f"   The DID log for {did} from {where} does not verify: {e}")
-            else:
-                keystore_notes.append(f"   DID log for {did} read from {where}")
 
         if valid and passport:
             if args.json:
@@ -2155,7 +2541,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 if passport.delegation_chain:
                     print(f"   Chain:   starts at {_plain(passport.delegation_chain[0].issuer)}")
                 print(f"   Signature checked against {key_source}")
-                for note in keystore_notes:
+                if not lookups.get("check_status", True) and _status_lists_of(credential):
+                    print(_REVOCATION_OFF)
+                for note in keystore_notes(True):
                     print(note)
                 if passport.parent_grant_digest is not None:
                     # Any digest, an empty string included, makes this a
@@ -2179,12 +2567,22 @@ def cmd_verify(args: argparse.Namespace) -> int:
             refusal = {"valid": False, "reason": shown}
             if issuer:
                 refusal["iss"] = issuer
+            if reason in _NO_STATUS:
+                refusal["status_lists"] = _status_lists_of(credential)
             print(json.dumps(refusal, indent=2))
             return 1
         print("❌ INVALID")
         chain_issuers = _chain_issuers(credential)
         if reason == REASON_NO_KEY:
-            lines = _no_key_lines(issuer, "this credential", can_pass_key=True)
+            lines = _no_key_lines(
+                issuer,
+                "this credential",
+                can_pass_key=True,
+                network=network,
+                not_listed=outcome.key_not_listed,
+            )
+        elif reason in _NO_STATUS:
+            lines = _status_lines(network, credential)
         elif sub_grant_alone:
             # Never advise trusting its issuer: that agent holds a grant, and
             # would become a starting point of its own.
@@ -2193,12 +2591,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 "   Check the whole grant chain: the file `vouch delegate --parent` wrote",
             ]
         elif reason == REASON_CHAIN_REQUIRED:
-            lines = [f"   Reason: {_NOT_TRUSTED_NO_GRANT}", *_trust_lines(issuer)]
+            lines = [f"   Reason: {_NOT_TRUSTED_NO_GRANT}", *_trust_lines(issuer, policy_file)]
         elif reason == REASON_UNPINNED_DID_KEY:
             lines = [
                 f"   Reason: {reason}",
                 "   Anyone can make a did:key, so this check trusts one only when you name it",
-                *_trust_lines(issuer),
+                *_trust_lines(issuer, policy_file),
             ]
         elif reason == "delegation_issuer_key_unresolved":
             # Grants are checked root first, and each one's key is looked up
@@ -2207,23 +2605,39 @@ def cmd_verify(args: argparse.Namespace) -> int:
             unresolved = next((d for d in reversed(looked_up) if d in chain_issuers), None)
             if unresolved is None:
                 unresolved = chain_issuers[0] if chain_issuers else "a grant's issuer"
-            lines = _no_key_lines(unresolved, "a grant in the chain", can_pass_key=False)
+            lines = _no_key_lines(
+                unresolved,
+                "a grant in the chain",
+                can_pass_key=False,
+                network=network,
+                not_listed=outcome.key_not_listed,
+            )
         elif reason and reason.startswith("the chain's starting point is not trusted"):
             lines = [
                 "   Reason: the chain's starting point is not trusted",
-                *_trust_lines(chain_issuers[0] if chain_issuers else None),
+                *_trust_lines(chain_issuers[0] if chain_issuers else None, policy_file),
             ]
         else:
             lines = [f"   Reason: {reason}"] if reason else []
             if reason == REASON_PARENT_MISMATCH:
                 lines.append(f"   {_PARENT_MISMATCH_NOTE}")
-        for line in lines + keystore_notes:
+        for line in lines + keystore_notes(False):
             print(line)
         return 1
 
     except Exception as e:
         print(f"Error verifying credential: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
+
+
+def _is_a_call(credential: Any) -> bool:
+    """Whether it says what its signer does, as a call does."""
+    subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
+    return isinstance(subject, dict) and isinstance(subject.get("intent"), dict)
+
+
+#: The status list of a credential, or of a grant it carries, was not had.
+_NO_STATUS = ("status_unavailable", "delegation_status_unavailable")
 
 
 def _delegatee_of(credential: Any) -> Optional[str]:
@@ -2270,7 +2684,9 @@ def _not_a_grant_chain(grants: List[Any]) -> Optional[str]:
     return _SUB_GRANT_ALONE if _names_parent_grant(grants[0]) else None
 
 
-def _chain_reason(grants: List[Any], reason: str) -> List[str]:
+def _chain_reason(
+    grants: List[Any], reason: str, lookups: Dict[str, Any], network: Any
+) -> List[str]:
     """What is wrong with a grant chain, in words."""
     if reason.endswith(REASON_PARENT_MISMATCH):
         return [f"   Reason: {_PARENT_MISMATCH_NOTE}"]
@@ -2278,11 +2694,20 @@ def _chain_reason(grants: List[Any], reason: str) -> List[str]:
     if found and reason.endswith("failed verification"):
         grant = grants[int(found.group(1))]
         issuer = _credential_issuer(grant)
-        detail = resolve_and_verify(
-            grant, as_grant=True, replay_store=False, require_pinned_did_key=False
-        ).reason
+        outcome = resolve_and_verify(
+            grant, as_grant=True, replay_store=False, require_pinned_did_key=False, **lookups
+        )
+        detail = outcome.reason
         if detail == REASON_NO_KEY:
-            return _no_key_lines(issuer, "a grant in the chain", can_pass_key=False)
+            return _no_key_lines(
+                issuer,
+                "a grant in the chain",
+                can_pass_key=False,
+                network=network,
+                not_listed=outcome.key_not_listed,
+            )
+        if detail in _NO_STATUS:
+            return _status_lines(network, grant)
         return [f"   Reason: the grant from {shown_did(issuer)} was refused: {detail}"]
     if found and int(found.group(1)) and not _names_parent_grant(grants[int(found.group(1))]):
         return [
@@ -2319,11 +2744,20 @@ def _chain_reason(grants: List[Any], reason: str) -> List[str]:
     return [f"   Reason: {_plain(reason)}"]
 
 
-def _verify_grant_chain(grants: List[Any], roots: Optional[List[str]], *, as_json: bool) -> int:
+def _verify_grant_chain(
+    grants: List[Any],
+    roots: Optional[List[str]],
+    lookups: Dict[str, Any],
+    network: Any,
+    *,
+    as_json: bool,
+    file: Optional[str] = None,
+    from_keystore: Sequence[str] = (),
+) -> int:
     """`vouch verify` on a grant chain: a JSON list of grants, root first, as
     `vouch delegate --parent` writes it. Every grant is checked, from a root
     you trust down to the agent that holds the chain."""
-    from vouch.identity.fleet import KEY_FROM_DID, verify_delegated_chain
+    from vouch.identity.fleet import KEY_FROM_DID, _verify_delegated_chain
 
     root = _credential_issuer(grants[0]) if grants else None
     trusted = {_root_did(r) for r in roots or []}
@@ -2337,18 +2771,19 @@ def _verify_grant_chain(grants: List[Any], roots: Optional[List[str]], *, as_jso
             lines.append("   Check the whole file `vouch delegate --parent` wrote")
     elif root not in trusted:
         reason = "the chain's starting point is not trusted"
-        lines = [f"   Reason: {reason}", *_trust_lines(root)]
+        lines = [f"   Reason: {reason}", *_trust_lines(root, file)]
     else:
-        result = verify_delegated_chain(
+        result = _verify_delegated_chain(
             grants,
-            trusted_roots={did: KEY_FROM_DID for did in trusted},
+            {did: KEY_FROM_DID for did in trusted},
+            lookups,
             replay_store=False,
             grants_only=True,
         )
         leaf = result.leaf if result.ok else None
         if leaf is None:
             reason = result.reason or "verification_failed"
-            lines = _chain_reason(grants, reason)
+            lines = _chain_reason(grants, reason, lookups, network)
     if leaf is None:
         if as_json:
             refusal = {"valid": False, "reason": reason}
@@ -2371,6 +2806,8 @@ def _verify_grant_chain(grants: List[Any], roots: Optional[List[str]], *, as_jso
             "valid_from": leaf.valid_from,
             "valid_until": leaf.valid_until,
         }
+        if from_keystore:
+            answer["keys_from_local_keystore"] = list(from_keystore)
         print(json.dumps(answer, indent=2))
         return 0
     count = "one grant" if len(grants) == 1 else f"{len(grants)} grants"
@@ -2378,6 +2815,8 @@ def _verify_grant_chain(grants: List[Any], roots: Optional[List[str]], *, as_jso
     print(f"   Chain:   {count}, starting at {_plain(root)}")
     print(f"   Intent:  {json.dumps(leaf.intent)}")
     print(f"   It lets {_plain(holder)} act, within the intent above, until {leaf.valid_until}")
+    if not lookups.get("check_status", True) and _status_lists_of(*grants):
+        print(_REVOCATION_OFF)
     return 0
 
 
@@ -2389,9 +2828,22 @@ def _root_did(value: str) -> str:
     return typed_root(value)
 
 
-def _cli_policy_roots(path: Optional[str] = None) -> Optional[List[str]]:
-    """trust.roots of the command-line policy, or None when there is no
-    policy file at all.
+def _print_refused(
+    reason: Optional[str], issuer: Optional[str], as_json: bool, more: Iterable[str] = ()
+) -> int:
+    if as_json:
+        shown: Dict[str, Any] = {"valid": False, "reason": reason}
+        print(json.dumps({**shown, **({"iss": issuer} if issuer else {})}, indent=2))
+    else:
+        print("❌ INVALID")
+        print(f"   Reason: {reason}")
+        for line in more:
+            print(line)
+    return 1
+
+
+def _cli_policy(path: Optional[str] = None) -> Optional[Any]:
+    """The command-line policy, or None when there is no policy file at all.
 
     Raises:
       PolicyError: a policy file is named or found but does not load.
@@ -2399,12 +2851,11 @@ def _cli_policy_roots(path: Optional[str] = None) -> Optional[List[str]]:
     from vouch.policy import load_policy
 
     try:
-        policy = load_policy(path, cli=True)
+        return load_policy(path, cli=True)
     except PolicyError as e:
         if str(e).startswith("no policy file"):
             return None
         raise
-    return list(policy.trust.roots) or None
 
 
 def _trust_command(args: argparse.Namespace, *, name: str = "", yes: bool = False) -> str:
@@ -2489,6 +2940,680 @@ def cmd_trust(args: argparse.Namespace) -> int:
     elif add:
         print(f"   For a server: vouch policy init --root {shlex.quote(root_argument(args.root))}")
     return 0
+
+
+def cmd_revoke(args: argparse.Namespace) -> int:
+    """Refuse an agent or one grant from the next call on, list what is
+    refused, or take it back (--undo).
+
+    At a server the list is a file next to its policy: --policy, VOUCH_POLICY,
+    else ./vouch-policy.json. On the computer that gave a grant with a slot
+    (`vouch delegate --status-list`) the slot is turned on in the list its
+    owner publishes. Where both are at hand, both are done."""
+    from vouch.policy import load_policy
+    from vouch.policy._edit import policy_in_use
+    from vouch.policy._file import find_policy_file
+    from vouch.policy._revoked import RevokedList, RevokedListGone, change
+    from vouch.status._issued import IssuedListError, all_lists
+    from vouch.timefmt import parse_protocol_time, utc_now
+
+    path = None
+    broken: List[str] = []  # records of published lists that cannot be read
+    try:
+        if args.list is not None and (args.what or args.undo or args.refresh):
+            print("Error: --list stands alone: vouch revoke --list FILE", file=sys.stderr)
+            return 1
+        if re.match(r"did:|https?://", args.list or "", re.IGNORECASE):
+            print(
+                f"Error: {_plain(args.list)} is not a file. To stop that agent: "
+                f"{_revoke_command(args, args.list)}",
+                file=sys.stderr,
+            )
+            return 1
+        if args.undo and args.new_list:
+            print("Error: --undo and --new-list do not go together", file=sys.stderr)
+            return 1
+        if args.refresh:
+            return _sign_lists_again(args)
+        path, personal = policy_in_use(args.policy)
+        _reach(path)
+        if not personal and not os.path.lexists(path):
+            print(f"Error: there is no file {path}", file=sys.stderr)
+            return _no_server_policy()
+        # The policy of this computer's own signer counts when it is named.
+        by_name = args.policy or os.environ.get("VOUCH_POLICY")
+        path = None if personal and not by_name else os.path.abspath(path)
+        policy = None if path is None else load_policy(path, env={})
+        beside = None if args.policy else find_policy_file(None, {})
+        if beside is not None and path is not None and not os.path.samefile(beside, path):
+            print(
+                f"Note: this is for the server of {path}, which VOUCH_POLICY names. For the one "
+                f"in this folder, add --policy {beside}",
+                file=sys.stderr,
+            )
+        if args.list or (args.what is None and args.new_list):
+            if path is None:
+                print("Error: there is no server policy here", file=sys.stderr)
+                return _no_server_policy()
+            return _set_up_list(args, path)
+        if args.what is None:
+            if args.undo:
+                print(
+                    f"Error: say what to take off the list: {_revoke_command(args, '--undo', 'DID')}",
+                    file=sys.stderr,
+                )
+                return 1
+            lists = list(all_lists(broken))
+            if policy is None and not lists and not broken:
+                print("Error: there is no server policy here", file=sys.stderr)
+                return _no_server_policy()
+            _print_lists(lists)
+            if policy is not None:
+                _print_revoked(args, RevokedList.of(policy))
+            return _say_broken(broken)
+        entry, slots, stranger = _what_to_revoke(args, policy, broken)
+        if entry is None:
+            _say_broken(broken)
+            return 1
+        if path is None and not slots:
+            if broken:
+                return _say_broken(broken)
+            print("Error: there is no server policy here", file=sys.stderr)
+            return _no_server_policy(args.what)
+        ended = entry.get("until") if not args.undo else None
+        # A server may take a grant for two minutes more (credential.clockSkew).
+        if ended is not None and parse_protocol_time(ended) < utc_now() - timedelta(minutes=2):
+            print(f"Nothing to do: that grant ended {_day(ended)}, so no server accepts it now.")
+            return 0
+        grant = "grant" in entry
+        name = entry.get("did") or f"the grant {entry['grant']}"
+        if entry.get("delegatee"):
+            giver = f"from {entry['issuer']} " if showable_did(entry.get("issuer")) else ""
+            name = f"the grant {giver}to {entry['delegatee']}"
+        if args.undo:
+            failed = _take_back(path, entry, name, slots)
+            return _say_broken(broken) or failed
+        try:
+            done = None if path is None else change(path, entry, new=args.new_list)
+        except (PolicyError, OSError):
+            # The lists for the other servers do not wait for this one.
+            _turn_on(slots, name, grant, False)
+            _say_broken(broken)
+            raise
+    except RevokedListGone as e:
+        if os.path.lexists(e.path):
+            print(f"Error: {e.path} is a link that leads nowhere", file=sys.stderr)
+            print("   Put back the file it leads to: it says who is stopped", file=sys.stderr)
+            return 1
+        used = RevokedList.of(load_policy(str(path), env={}))
+        other = used is None or used.path != e.path  # one that --list names, to be used from now on
+        whose = "" if other else f", the revoked list of {path}"
+        print(f"Error: there is no file {e.path}{whose}", file=sys.stderr)
+        print(
+            f"   If it went missing{' and other servers use it' if other else ''}, put it back: "
+            "an empty one would let in everyone it stopped",
+            file=sys.stderr,
+        )
+        again = [args.what] if args.what is not None and not args.undo else []
+        again = ["--list", args.list] if other else again
+        print(
+            f"   If there never was one, start it: {_revoke_command(args, *again, '--new-list')}",
+            file=sys.stderr,
+        )
+        return 1
+    except (IssuedListError, PolicyError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        where = e.filename or path
+        print(f"Error: cannot change {where}: {e.strerror or e}", file=sys.stderr)
+        if e.errno in (errno.EACCES, errno.EPERM) and where is not None:
+            _say_who_may_write(args, path, where)
+        return 1
+    if done is not None:
+        print(f"{'Revoked' if done.changed else 'Already revoked'}: {name}")
+        if grant:
+            what = "every call under it, and under any grant made from it"
+        else:
+            what = "every call it signs, and every call under a grant it gave or was given"
+        print(f"   Saved in {done.path}. A server that reads that file refuses, from the")
+        print(f"   next call on, {what}.")
+        if grant:
+            new = "A new grant to the same agent works"
+            if showable_did(entry.get("delegatee")):
+                new += f". To stop the agent: {_revoke_command(args, entry['delegatee'])}"
+            print(f"   {new}")
+        print(f"   To take it back: {_undo_command(args, entry)}")
+        if done.first:
+            print(
+                "   This made a new list. If there was one before, put it back: it says who else "
+                "is stopped."
+            )
+        _say_what_came_over(args, done)
+        _say_the_rest(args, done)
+        if stranger is not None:
+            print(
+                f"Note: this server takes no grant from {_plain(stranger)}. So if the agent gets "
+                "in here, it is not with this grant. To stop the agent: "
+                f"{_revoke_command(args, entry['delegatee'])}",
+                file=sys.stderr,
+            )
+    failed = _turn_on(slots, name, grant, done is not None)
+    return _say_broken(broken) or failed
+
+
+def _revoke_command(args: argparse.Namespace, *words: str) -> str:
+    """`vouch revoke` with ``words``, for the policy this command was for."""
+    policy = ["--policy", args.policy] if args.policy else []
+    return " ".join(shlex.quote(w) for w in ("vouch", "revoke", *words, *policy))
+
+
+def _say_who_may_write(args: argparse.Namespace, policy: Optional[str], where: str) -> None:
+    """What to do when this user may not write (or look) at ``where``."""
+    from vouch.policy import PolicyError, load_policy
+    from vouch.policy._revoked import RevokedList, _is_there, list_file
+
+    if os.name != "posix":
+        return
+    own, wanted = None, None
+    if args.new_list and policy is not None:
+        with contextlib.suppress(PolicyError):  # one this user may not read
+            used = RevokedList.of(load_policy(policy, env={}))
+            wanted = list_file(args.list) if args.list else used and used.path
+    if wanted is not None and policy is not None:
+        folder = os.path.dirname(os.path.realpath(wanted))
+        own = os.path.join(folder, "vouch") if os.path.isdir(folder) else folder
+        try:
+            taken = _is_there(wanted) or _is_there(own)
+        except OSError:
+            taken = True  # somewhere this user may not look
+        own = None if taken else own  # what is there is somebody's
+        if not args.list:
+            own = own if own == folder else None  # the policy names no other
+        elif not os.access(os.path.dirname(os.path.realpath(policy)), os.W_OK):
+            own, where = None, policy  # nor may it change the policy
+            with contextlib.suppress(OSError):
+                if os.stat(policy).st_uid == os.geteuid():
+                    where = os.path.dirname(os.path.realpath(policy))
+    if own is None:
+        with contextlib.suppress(OSError):
+            owner = os.stat(where).st_uid
+            if owner == os.geteuid():
+                return
+            if policy is not None and os.stat(policy).st_uid not in (0, owner):
+                print(
+                    f"   {policy} belongs to somebody else than {where}. One user has to own both, "
+                    "or root",
+                    file=sys.stderr,
+                )
+                return
+        print("   Run this command as the user it belongs to", file=sys.stderr)
+        return
+    print(
+        "   This user may not write there. Give the list a folder of its own: "
+        f'sudo install -d -o "$(id -u)" {shlex.quote(own)}',
+        file=sys.stderr,
+    )
+    at = ["--list", os.path.join(own, os.path.basename(str(wanted)))] if args.list else []
+    again = _revoke_command(args, *([args.what] if args.what else at), "--new-list")
+    print(f"   Then: {again}", file=sys.stderr)
+
+
+def _set_up_list(args: argparse.Namespace, path: str) -> int:
+    """`vouch revoke --list FILE`: keep this server's list there, for example
+    one that several servers share. With `--new-list` it is made there, and
+    `--new-list` alone makes the one the policy names. Whoever is stopped now
+    stays stopped."""
+    from vouch.policy import load_policy
+    from vouch.policy._revoked import change, folders_to_mount, use_list
+
+    to = args.list or None
+    done = change(path, None, new=True) if to is None else use_list(path, to, new=args.new_list)
+    print(f"{'Made the list' if done.changed else 'The list is there already'}: {done.path}")
+    if not done.moved and done.by_hand is None:
+        print(f"   {path} reads it already.")
+    _say_what_came_over(args, done)
+    if done.by_hand is not None and to is not None:
+        print(f"Error: {done.by_hand}. Until then this server reads {done.was}", file=sys.stderr)
+        return 1
+    if done.moved:
+        print(f"   Changed {path}: checks.revokedList says where the list is.")
+        print(
+            "   If that file comes from somewhere else, such as your repository, put the same line"
+        )
+        print("   in there. A release without it lets in everybody on this list.")
+        folder = os.path.dirname(done.path)
+        if not _inside(folder, os.path.dirname(os.path.realpath(path))):
+            needed = folders_to_mount(path, load_policy(path, env={}).checks.revoked_list or "")
+            mounts = " ".join(f"-v {shlex.quote(f'{one}:{one}:ro')}" for one in needed)
+            also = "also needs that folder"
+            if len(needed) > 1:
+                also = "needs both folders at their own paths, and no other line for the policy"
+                named = f"VOUCH_POLICY={os.path.realpath(path)}"
+                mounts += f" -e {shlex.quote(named)}"
+            print(f"   A server in a container {also}: {mounts}")
+        if os.path.isfile(done.was) and not os.path.samefile(done.was, done.path):
+            there = shlex.join(["vouch", "revoke", "--list", os.path.abspath(done.path)])
+            print(
+                f"   If another server uses {done.was} too, run this with the name of its policy: "
+                f"{there} --policy ITS-POLICY.json"
+            )
+    print("   Start the server again, once: it reads its policy when it starts.")
+    _say_the_rest(args, done)
+    return 0
+
+
+def _inside(folder: str, outer: str) -> bool:
+    return os.path.join(os.path.realpath(folder), "").startswith(os.path.join(outer, ""))
+
+
+def _say_what_came_over(args: argparse.Namespace, done: Any) -> None:
+    count = "one agent or grant" if done.stops == 1 else f"{done.stops} agents or grants"
+    if done.stops and done.by_hand is None:
+        see = _revoke_command(args)
+        print(f"   It stops {count} that this server let in until now. To see them: {see}")
+    for count, other in done.taken:
+        what = "one agent or grant" if count == 1 else f"{count} agents or grants"
+        print(f"   It took over {what} from {other}.")
+
+
+def _say_broken(problems: List[str]) -> int:
+    """Name the records of published lists that could not be read. Returns 1
+    when there is one."""
+    for problem in problems:
+        print(f"Error: {problem}. Nothing was changed in that list", file=sys.stderr)
+    return 1 if problems else 0
+
+
+def _say_the_rest(args: argparse.Namespace, done: Any) -> None:
+    """Say so when a list next to the policy does not count, and when the
+    policy could not be made to name its revoked list."""
+    from vouch.policy._revoked import still_there
+
+    missed, other = done.missed
+    if missed:
+        more = f" --policy {shlex.quote(args.policy)}" if args.policy else ""
+        print(f"Note: {still_there(other, missed, done.path, more)}", file=sys.stderr)
+    if done.by_hand is None:
+        return
+    print(f"Note: {done.by_hand}", file=sys.stderr)
+    print(
+        "   Until the policy names the list, a server that starts when the list is missing "
+        "lets everyone on it in again",
+        file=sys.stderr,
+    )
+
+
+def _no_server_policy(what: Optional[str] = None) -> int:
+    """Where to run `vouch revoke`. Returns 1."""
+    print(
+        "   Run this in the folder that holds the server's vouch-policy.json, or name "
+        "the file: --policy /path/to/vouch-policy.json",
+        file=sys.stderr,
+    )
+    from vouch.policy._file import cli_policy_path
+
+    own = cli_policy_path(os.environ)
+    if os.path.isfile(own):
+        words = ["vouch", "revoke", *([] if what is None else [what]), "--policy", own]
+        print(
+            f"   For the signer on this computer: {' '.join(map(shlex.quote, words))}",
+            file=sys.stderr,
+        )
+    held = _read_parent_file(what) if what is not None and os.path.isfile(what) else None
+    grant = held[-1] if isinstance(held, list) and held else held
+    status = grant.get("credentialStatus") if isinstance(grant, dict) else None
+    url = status.get("statusListCredential") if isinstance(status, dict) else None
+    if isinstance(url, str):
+        from vouch.status._issued import RECORD, IssuedListError, place
+
+        try:
+            kept = place(url)[1]
+        except IssuedListError:
+            kept = ""
+        if os.path.lexists(kept) and not os.path.lexists(kept + RECORD):
+            print(
+                f"   This computer keeps the list at {_plain(url)}, and the record of its grants "
+                f"is gone. Put {kept}{RECORD} back from a backup: an old one will do",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            "   Or run it on the computer that gave the grant, which keeps the list that every "
+            f"server reads: {_plain(url)}",
+            file=sys.stderr,
+        )
+    return 1
+
+
+def _take_back(path: Optional[str], entry: Dict[str, str], name: str, slots: List[Any]) -> int:
+    """`vouch revoke --undo`. What a published list revokes stays revoked: a
+    server may have acted on it, and others may hold a copy."""
+    from vouch.policy._revoked import change
+
+    name = _plain(name)
+    done = None if path is None else change(path, entry, undo=True)
+    for held, numbers in slots:
+        if any(held.is_revoked(n) for n in numbers):
+            what = name if "grant" in entry else f"the grants you gave {name}"
+            print(
+                f"Note: the list at {held.url} goes on revoking {what}. For a new start, give "
+                "the agent a new grant: vouch delegate",
+                file=sys.stderr,
+            )
+    if done is None:
+        print("Error: nothing was taken back", file=sys.stderr)
+        return 1
+    if not done.changed:
+        print(f"Not on the list: {name} ({done.path})", file=sys.stderr)
+        if done.also is None:
+            return 1
+        print(f"   Taken off {done.also}, which this server does not read.")
+        return 0
+    print(f"No longer revoked: {name}")
+    print(f"   Taken off {done.path}, from the next call on.")
+    if done.also is not None:
+        print(f"   Taken off {done.also} too, which this server does not read any more.")
+    return 0
+
+
+def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
+    """Turn on the slots of grants this computer gave, in the lists it keeps.
+    A list that fails does not keep the others from being done. The website is
+    asked each time: what it has comes into the file to publish, and it may
+    not have what was turned on before."""
+    from vouch.policy._edit import one_at_a_time
+    from vouch.status._issued import IssuedList, IssuedListError, published
+
+    failed = 0
+    for found, numbers in slots:
+        try:
+            seen = published(found.url)
+            with one_at_a_time(found.path):
+                held = IssuedList.at(found.url, found.issuer)[0]
+                fresh = [n for n in numbers if not held.is_revoked(n)]
+                for n in numbers:
+                    held.revoked.revoke(n)
+                    held.used.set_status(n)
+                    held.open[n] = found.open[n]
+                if fresh:
+                    held.signed_at = None  # the file to publish does not say so yet
+                held.save()
+                known = seen.there is not None
+                done = not fresh and known and held.shows(seen.listed, numbers)
+                sign = held.signed_at is None or (known and not done)
+                if sign and not _sign_list(held, seen):
+                    raise IssuedListError("the list could not be signed")
+        except (IssuedListError, PolicyError, OSError) as e:
+            print(
+                f"Error: {e}. The list at {found.url} does not revoke {name} yet. Run this "
+                "command again when that is solved",
+                file=sys.stderr,
+            )
+            failed = 1
+            continue
+        count = "one grant" if len(numbers) == 1 else f"{len(numbers)} grants"
+        what = name if grant else f"{count} you gave {name} with --status-list"
+        if not here_too:
+            print(f"{'Revoked' if fresh else 'Already revoked'}: {what}")
+        if sign:
+            start = "For the other servers, put" if here_too else "Put"
+            for line in _publish_lines(held, start):
+                print(f"   {line}")
+            print("   It counts once it is there. Servers look again after five minutes at most.")
+        elif done:
+            print(f"   The list on your website says so too: {held.url}")
+        else:  # the file here may be older than the one on the website
+            why = "sends that address on to another one" if seen.moved else "did not show it"
+            print(f"   It is not known whether the list at {held.url} says so:")
+            print(f"   your website {why}. If you never put the file there, run")
+            print("   vouch revoke --refresh: it says which file. If you did, run this command")
+            print("   again when your website shows the list.")
+        if not grant:
+            print(f"   There it takes back {count} you gave with --status-list. Any other grant")
+            print("   the agent holds still works, until you revoke it at each server.")
+    return failed
+
+
+def _sign_list(held: Any, seen: Optional[Any]) -> bool:
+    """Sign the list with its issuer's key and record that. ``seen`` is what
+    the website has now. False when there is no such key here (the error is
+    printed)."""
+    identity = _signing_identity(argparse.Namespace(key=None, did=held.issuer))
+    if identity is None:
+        return False
+    private_key, did = identity
+    signer = Signer(private_key=private_key, did=did)
+    _add_what_is_published(held, seen, signer)
+    held.sign(signer)
+    held.save()
+    return True
+
+
+def _sign_lists_again(args: argparse.Namespace) -> int:
+    """`vouch revoke --refresh`: a fresh signature for every published list."""
+    from vouch.policy._edit import one_at_a_time
+    from vouch.status._issued import (
+        VALID_SECONDS,
+        IssuedList,
+        IssuedListError,
+        all_lists,
+        published,
+    )
+
+    if args.what is not None or args.undo:
+        print("Error: --refresh stands alone: vouch revoke --refresh", file=sys.stderr)
+        return 1
+    broken: List[str] = []
+    lists = list(all_lists(broken))
+    if not lists and not broken:
+        print("Nothing to do: this computer keeps no published list.")
+        return 0
+    failed = _say_broken(broken)
+    for held in lists:
+        try:
+            seen = published(held.url)
+            with one_at_a_time(held.path):
+                held = IssuedList.at(held.url, held.issuer)[0]
+                if not _sign_list(held, seen):
+                    raise IssuedListError("there is no key for it here")
+        except (IssuedListError, PolicyError, OSError) as e:
+            print(f"Error: {e}. Not signed again: {held.url}", file=sys.stderr)
+            failed = 1
+            continue
+        print(f"Signed again, good for {VALID_SECONDS // 86400} days: {held.url}")
+        for line in _publish_lines(held, "Put"):
+            print(f"   {line}")
+    return failed
+
+
+def _print_lists(lists: List[Any]) -> None:
+    for held in lists:
+        print(f"The list you publish at {held.url}:")
+        stopped = [given for slot, given in held.open.items() if held.is_revoked(slot)]
+        for given in stopped:
+            print(f"   Revoked: a grant to {given['to']}, ends {_day(given['until'])}")
+        left = len(held.open) - len(stopped)
+        print(f"   {left} {'grant' if left == 1 else 'grants'} with a slot in it still in use.")
+        if held.good_until is None:
+            print("   Not signed yet, so it does not count: vouch revoke --refresh")
+        else:
+            print(
+                f"   Good until {held.good_until:%Y-%m-%d}. To sign it again: vouch revoke --refresh"
+            )
+
+
+def _undo_command(args: argparse.Namespace, entry: Dict[str, str]) -> str:
+    return _revoke_command(args, "--undo", entry.get("did") or args.what)
+
+
+def _day(moment: str) -> str:
+    return moment[:16].replace("T", " ") + " UTC"
+
+
+def _print_revoked(args: argparse.Namespace, revoked: Optional[Any]) -> None:
+    entries = revoked.entries() if revoked is not None else []
+    if not entries:
+        one = _revoke_command(args, "did:key:...")
+        print(f"Nothing is revoked at this server. To revoke an agent: {one}")
+        return
+    print(f"Revoked at this server ({revoked.path}):")
+    for entry in entries:
+        since = f", since {entry['at'][:10]}" if entry.get("at") else ""
+        if "did" in entry:
+            print(f"   {entry['did']}{since}")
+            continue
+        given = f" from {entry['issuer']}" if entry.get("issuer") else ""
+        given += f" to {entry['delegatee']}" if entry.get("delegatee") else ""
+        ends = f", ends {entry['until'][:10]}" if entry.get("until") else ""
+        print(f"   {entry['grant']} (a grant{given}{ends}){since}")
+    print(f"To take one off: {_revoke_command(args, '--undo')}, then its first word here")
+
+
+def _what_to_revoke(
+    args: argparse.Namespace, policy: Any, broken: List[str]
+) -> Tuple[Optional[Dict[str, str]], List[Any], Optional[str]]:
+    """The list entry for what was typed (an agent's DID, a domain, or a file
+    with a grant), its slots in the lists this computer publishes (``broken``
+    takes those that cannot be read), and the giver of the grant when this
+    server takes none from them. No entry on error (the error is printed)."""
+    from vouch.delegation.grants import _rule
+    from vouch.policy._edit import typed_root
+    from vouch.status._issued import slot_named_by, slots_for
+    from vouch.timefmt import format_protocol_time, utc_now
+
+    what = args.what.strip()
+    now = {"at": format_protocol_time(utc_now())}
+    if args.undo and re.fullmatch(r"uEi[A-Za-z0-9_-]{44}", what):
+        return {"grant": what}, slots_for(broken, grant=what), None
+    if not os.path.isfile(what) and not what.endswith(".json"):
+        try:
+            did = typed_root(what)
+        except TrustedRootError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            print("   Give an agent's DID, or the file its grant is in", file=sys.stderr)
+            return None, [], None
+        if not re.match(r"did:|https://", what, re.IGNORECASE):
+            # A mistyped file name reads like a domain, and the grant in the
+            # file would go on working.
+            undo = ["--undo"] if args.undo else []
+            print(f"Error: there is no file {_plain(what)}", file=sys.stderr)
+            command = _revoke_command(args, *undo, did)
+            print(f"   If you mean the agent at that domain: {command}", file=sys.stderr)
+            return None, [], None
+        return {"did": did, **now}, slots_for(broken, did=did), None
+    held = _read_parent_file(what)
+    if held is None:
+        return None, [], None
+    grant = held[-1] if isinstance(held, list) and held else held
+    subject = grant.get("credentialSubject") if isinstance(grant, dict) else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    if not isinstance(intent, dict):
+        print(f"Error: {what} holds no grant", file=sys.stderr)
+        return None, [], None
+    delegatee, issuer = intent.get("delegatee"), _issuer_name(grant)
+    if not isinstance(delegatee, str):
+        print(
+            f"Error: {what} holds a signed call, which works for a few minutes at most. To stop "
+            "the agent that signed it: "
+            + _revoke_command(args, issuer if showable_did(issuer) else "did:..."),
+            file=sys.stderr,
+        )
+        return None, [], None
+    digest = _rule("contentDigest", grant=grant)
+    slots, stranger = slots_for(broken, grant=digest), None
+    if not args.undo and not slots:
+        # A copy that someone changed is another grant to the server, and
+        # revoking it would leave the real one working. One with a slot here
+        # is, word for word, what this computer signed.
+        problem = _grant_as_signed_problem(grant, policy)
+        if problem is not None:
+            print(
+                f"Error: nothing was revoked, because the grant in {what} could not be confirmed "
+                f"as its issuer signed it ({problem})",
+                file=sys.stderr,
+            )
+            if showable_did(delegatee):
+                command = _revoke_command(args, delegatee)
+                print(f"   To stop the agent it names: {command}", file=sys.stderr)
+            return None, [], None
+    slots = slots or slot_named_by(grant, digest)
+    if not args.undo:
+        stranger = _from_a_stranger(held[0] if isinstance(held, list) else grant, policy)
+    facts = {"issuer": issuer, "delegatee": delegatee, "until": grant.get("validUntil")}
+    entry = {
+        "grant": digest,
+        **{name: fact for name, fact in facts.items() if isinstance(fact, str)},
+        **now,
+    }
+    return entry, slots, stranger
+
+
+def _from_a_stranger(first: Any, policy: Any) -> Optional[str]:
+    """The giver of ``first`` when the policy says whose grants count, and
+    theirs do not. Where any caller may call, a grant still counts only from a
+    root. A grant that was passed on names the one it came from by its content
+    alone, so nothing is said about it."""
+    from vouch.policy._revoked import _same
+
+    subject = first.get("credentialSubject") if isinstance(first, dict) else None
+    if policy is None or not isinstance(subject, dict):
+        return None
+    giver = _issuer_name(first)
+    trusted = policy.trust.chain_roots()
+    if giver is None or "parentGrantDigest" in subject or subject.get("delegationChain"):
+        return None
+    if not trusted and not policy.trust.allow_any_issuer:
+        return None
+    known = any(_same({"did": did}, {"did": giver}) for did in trusted)
+    return None if known else giver
+
+
+def _issuer_name(credential: Dict[str, Any]) -> Optional[str]:
+    issuer = credential.get("issuer")
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    return issuer if isinstance(issuer, str) else None
+
+
+def _grant_as_signed_problem(grant: Dict[str, Any], policy: Any) -> Optional[str]:
+    """Why a grant's signature does not hold, or cannot be checked, or None.
+    Its dates do not matter here."""
+    from vouch.timefmt import parse_protocol_time
+
+    start = grant.get("validFrom")
+    try:
+        moment = parse_protocol_time(start)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return "it has no start date"
+    try:
+        km: Optional[KeyManager] = KeyManager()
+    except OSError:
+        km = None
+    pins = {} if policy is None else policy.trust.keys
+
+    def finder(pinned: str, saved: Any) -> Any:
+        def find(did: str) -> Any:
+            if did in pins:
+                return getattr(pins[did], pinned)
+            return None if saved is None else saved(did)
+
+        return find
+
+    carried = _proof_suites_of(grant)
+    outcome = Verifier.verify(
+        grant,
+        as_grant=True,
+        check_status=False,
+        allow_did_resolution=True,
+        key_resolver=finder("ed25519", None if km is None else km.get_public_key),
+        mldsa44_key_resolver=finder("mldsa44", _saved_key(km, "post_quantum_public_key", carried)),
+        slhdsa128_key_resolver=finder("slhdsa128", _saved_key(km, "slhdsa128_public_key", carried)),
+        require_pinned_did_key=False,
+        replay_store=False,
+        now=moment,
+    )
+    return None if outcome.valid else str(outcome.reason)
 
 
 def _policy_option(path: str) -> str:
@@ -2673,6 +3798,34 @@ def _add_to_client(client: str, policy: str, settings: Dict[str, str]) -> str:
     return f"{adds}{given} -- {shlex.quote(_vouch_program())} mcp-signer{policy}"
 
 
+def _revoked_list_named_in(file: str) -> Optional[str]:
+    """What the policy in ``file`` says of its list of who is stopped.
+
+    Raises:
+      PolicyError: it cannot be read, but there may be such a line.
+    """
+    from vouch.policy._file import MAX_POLICY_BYTES, parse_policy_text
+
+    if not os.path.isfile(file):
+        return None
+    raw = b"revokedList"  # what cannot be read may have the line
+    try:
+        with open(file, "rb") as f:
+            raw = f.read(MAX_POLICY_BYTES)
+        yaml = file.lower().endswith((".yaml", ".yml"))
+        checks = (parse_policy_text(raw, file, yaml=yaml)[0].get("checks")) or {}
+        named = checks.get("revokedList")
+        return named if isinstance(named, str) else None
+    except (PolicyError, AttributeError, OSError) as e:
+        if b"revokedList" not in raw:
+            return None
+        raise PolicyError(
+            f"{file} may name a list of who is stopped (checks.revokedList), and it cannot be "
+            f"read: {e}. A new policy without that line lets them in again. Put the file right, "
+            "or delete it"
+        ) from None
+
+
 def _policy_init(args: argparse.Namespace) -> int:
     from vouch.policy import Policy
     from vouch.policy._edit import allow_signing, is_personal, one_at_a_time, replace_text
@@ -2730,7 +3883,7 @@ def _policy_init(args: argparse.Namespace) -> int:
             if name in DEFAULT_POLICY_FILES:
                 names += [os.path.join(folder, n) for n in DEFAULT_POLICY_FILES if n != name]
             there = next((name for name in names if os.path.lexists(name)), None)
-            added = None
+            added = kept = None
             goes_to = there if there and own is not None and not args.force else path
             if cloud and (is_personal(goes_to) or goes_to.lower().endswith((".yaml", ".yml"))):
                 print(
@@ -2746,6 +3899,11 @@ def _policy_init(args: argparse.Namespace) -> int:
                 path, is_yaml = there, there.lower().endswith((".yaml", ".yml"))
                 added = allow_signing(there, own, starter["rules"][0]["allow"])
             else:
+                kept = None if there is None else _revoked_list_named_in(there)
+                if kept is not None:
+                    # Without the line, everybody on that list gets in again.
+                    starter.setdefault("checks", {})["revokedList"] = kept
+                    text = document_text(starter, yaml=is_yaml)
                 replace_text(path, text, private=True)
     except (PolicyError, TrustedRootError) as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -2755,6 +3913,8 @@ def _policy_init(args: argparse.Namespace) -> int:
         return 1
     if added is None:
         print(f"Wrote {path}")
+        if kept is not None:
+            print(f"   Kept from before: checks.revokedList, the list of who is stopped ({kept})")
     else:
         print(f"Added to {path}" if added else f"{path} says so already")
     if there and there != path:
@@ -2868,6 +4028,7 @@ def cmd_policy(args: argparse.Namespace) -> int:
     """`vouch policy check [file]` and `vouch policy init [file]`."""
     from vouch.policy import load_policy
     from vouch.policy._edit import callers_without_a_grant
+    from vouch.policy._revoked import RevokedList
 
     if args.policy_command == "check":
         try:
@@ -2879,6 +4040,12 @@ def cmd_policy(args: argparse.Namespace) -> int:
         # With --show, what is printed after the first line is JSON.
         notes = sys.stderr if show else sys.stdout
         print(f"the policy loads: {policy.source}")
+        try:
+            listed = RevokedList.of(policy)
+            if listed is not None:
+                listed.entries()
+        except PolicyError as e:
+            print(f"a server does not start with it on this computer: {e}", file=notes)
         trust = policy.trust
         if not (trust.roots or trust.issuers or trust.keys or trust.allow_any_issuer):
             signers = [did for did in policy.rules.by_did if did != "*"]
@@ -3598,13 +4765,17 @@ def cmd_agent_verify(args: argparse.Namespace) -> int:
     """Verify a portable identity bundle against a pinned root DID."""
     from vouch.identity.root_of_trust import verify_bundle
 
+    from vouch.policy._revoked import RevokedList, refused_by, words
+
     roots = [args.root] if args.root else None
-    if roots is None:
-        try:
-            roots = _cli_policy_roots(getattr(args, "policy", None))
-        except PolicyError as e:
-            print(f"Error: {e}", file=sys.stderr)
-            return 1
+    try:
+        policy = _cli_policy(getattr(args, "policy", None))
+    except PolicyError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    revoked = None if policy is None else RevokedList.of(policy)
+    if roots is None and policy is not None:
+        roots = list(policy.trust.roots) or None
     if not roots:
         print(
             "Error: a root DID is required. Pass --root, or add it to trust.roots of your "
@@ -3626,6 +4797,12 @@ def cmd_agent_verify(args: argparse.Namespace) -> int:
         if result.ok:
             break
 
+    if result.ok and revoked is not None:
+        named = [{"issuer": did} for did in (result.agent_did, result.issuer_did, result.root_did)]
+        found = refused_by(revoked.text(), *named)
+        if found is not None:
+            print(f"Identity bundle rejected: {words(*found)}", file=sys.stderr)
+            return 1
     if result.ok:
         print("Identity bundle verified")
         print(f"Agent DID:  {result.agent_did}")
@@ -5141,6 +6318,18 @@ def main(argv: "list[str] | None" = None) -> int:
         help="The most one action under the grant may spend. The agent then states what each "
         "action spends",
     )
+    p_delegate.add_argument(
+        "--status-list",
+        dest="status_list",
+        metavar="URL",
+        help="Where you will publish your list of revoked grants (https). Every server reads it, "
+        "so `vouch revoke` can stop this grant everywhere",
+    )
+    p_delegate.add_argument(
+        "--new-list",
+        action="store_true",
+        help="There is no list at that address yet (for when your website does not answer)",
+    )
     p_delegate.add_argument("--out", metavar="FILE", help="Write to FILE instead of printing")
     p_delegate.add_argument("--key", help=_KEY_OPTION_HELP)
     p_delegate.add_argument("--did", help="Your DID")
@@ -5185,12 +6374,17 @@ def main(argv: "list[str] | None" = None) -> int:
         metavar="DID_OR_DOMAIN",
         help=(
             "A trusted starting point for a delegation chain (repeatable). Without it, "
-            "trust.roots of the policy is used: --policy, VOUCH_POLICY, ./vouch-policy.json, "
+            "the ones your policy trusts are used: --policy, VOUCH_POLICY, ./vouch-policy.json, "
             "else $VOUCH_DIR/policy.json (which 'vouch trust' writes)"
         ),
     )
     p_verify.add_argument(
-        "--policy", metavar="FILE", help="The policy file to read trust.roots from"
+        "--policy",
+        metavar="FILE",
+        help=(
+            "The policy file to use: whom it trusts, the keys it pins, the proofs it requires, "
+            "whom it stopped, and where it lets a look-up go"
+        ),
     )
     p_verify.add_argument(
         "--did-log",
@@ -5308,6 +6502,40 @@ def main(argv: "list[str] | None" = None) -> int:
             action="store_true",
             help="Go ahead when the change also concerns others the policy names",
         )
+
+    # revoke: refuse an agent or a grant at this server
+    p_revoke = subparsers.add_parser(
+        "revoke", help="Stop an agent, or one grant, at this server, or list what is stopped"
+    )
+    p_revoke.add_argument(
+        "what",
+        nargs="?",
+        help="The agent's DID, or the file its grant is in. With nothing, show the list",
+    )
+    p_revoke.add_argument("--undo", action="store_true", help="Take it off the list again")
+    p_revoke.add_argument(
+        "--list",
+        metavar="FILE",
+        nargs="?",
+        const="",
+        help="Keep this server's list in FILE, for example one that several servers share",
+    )
+    p_revoke.add_argument(
+        "--new-list",
+        action="store_true",
+        help="Make the list when there never was one: the list --list names, else the policy's",
+    )
+    p_revoke.add_argument(
+        "--refresh",
+        action="store_true",
+        help="Sign the lists you publish again (`vouch delegate --status-list`). Servers take a "
+        "list for 30 days",
+    )
+    p_revoke.add_argument(
+        "--policy",
+        metavar="FILE",
+        help="The server's policy file (default: VOUCH_POLICY, else ./vouch-policy.json)",
+    )
 
     # policy: check or start a vouch-policy.json
     p_policy = subparsers.add_parser("policy", help="Check a policy file, or write a starter one")
@@ -6045,6 +7273,8 @@ def main(argv: "list[str] | None" = None) -> int:
             p_policy.print_help()
             return 0
         return cmd_policy(args)
+    elif args.command == "revoke":
+        return cmd_revoke(args)
     elif args.command in ("trust", "untrust"):
         return cmd_trust(args)
     elif args.command == "git":

@@ -8,8 +8,9 @@
  */
 
 import * as crypto from 'crypto';
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, resolve } from 'path';
 
 import {
   Agent,
@@ -20,12 +21,15 @@ import {
   PolicyError,
   encodeEd25519Public,
   grantChain,
+  loadPolicy,
   policyFromObject,
   signAuthorityState,
+  type AuthoritySource,
 } from '../src';
 import { ed25519RawPublicKey } from '../src/data-integrity';
 import { DETAIL_GRANT_EPOCH } from '../src/guard/engine';
-import { grantEpochRefusal } from '../src/guard/epochs';
+import { type EpochSource, epochsLeftOut, grantEpochRefusal, sourceEpochs } from '../src/guard/epochs';
+import { RevokedList } from '../src/policy/revoked';
 
 type Obj = Record<string, unknown>;
 const TOOL = 'tool-call';
@@ -75,11 +79,11 @@ async function world() {
   } as never);
   const epochs = new AuthorityEpochs([authority.did]);
   const iso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-  const publish = (epoch: number, subject = worker.did) =>
-    epochs.publish(
+  const publish = (epoch: number, subject = worker.did, by = authority, into = epochs) =>
+    into.publish(
       signAuthorityState(
         {
-          issuerDid: authority.did,
+          issuerDid: by.did,
           credentialId: `urn:uuid:${crypto.randomUUID()}`,
           authorityEpoch: epoch,
           status: 'active',
@@ -87,7 +91,7 @@ async function world() {
           validUntil: iso(new Date(Date.now() + 300_000)),
           subjectDid: subject,
         },
-        { privateKey: authority.priv, verificationMethod: `${authority.did}#key-1` },
+        { privateKey: by.priv, verificationMethod: `${by.did}#key-1` },
       ),
     );
   const task = async (epoch?: unknown) => {
@@ -114,7 +118,7 @@ async function world() {
       { replayStore: new MemoryReplayStore(), ...options },
     );
   const check = (g: Guard, credential: unknown, name = 'x') => g.check(credential, { action: 'pay', resource: `${TOOL}/${name}` });
-  return { owner, gov, worker, epochs, publish, task, call, guard, check };
+  return { owner, gov, worker, authority, epochs, publish, task, call, guard, check };
 }
 
 describe('grant epochs at the guard', () => {
@@ -216,6 +220,164 @@ describe('grant epochs at the guard', () => {
     expect((await w.check(g, credential)).reason).toBe('credential already used');
   });
 
+  test("a grant is not let in on a revoked authority's word", async () => {
+    const w = await world();
+    const folder = mkdtempSync(join(tmpdir(), 'epochs-'));
+    const file = join(folder, 'vouch-policy.json');
+    const text = {
+      version: 1,
+      target: 't',
+      trust: { roots: [w.owner.did] },
+      checks: { chain: 'required', revocation: false },
+      rules: [{ did: '*', allow: [{ action: 'pay', resource: `${TOOL}/**` }] }],
+    };
+    writeFileSync(file, JSON.stringify(text), { mode: 0o600 });
+    const revoke = (...dids: string[]) =>
+      writeFileSync(join(folder, 'vouch-revoked.json'), JSON.stringify({ version: 1, revoked: dids.map((did) => ({ did })) }), {
+        mode: 0o600,
+      });
+    revoke();
+    const guards = [{ epochs: w.epochs }, { authoritySource: w.epochs.authoritySource }].map(
+      (given) => new Guard(loadPolicy(file, { env: {} }), { replayStore: new MemoryReplayStore(), ...given }),
+    );
+    w.publish(5);
+    const chain = await w.task(5);
+    const ask = async () => {
+      const notes: unknown[] = [];
+      for (const g of guards) {
+        const d = await w.check(g, await w.call(chain));
+        notes.push(d.allowed ? 'allowed' : d.note);
+      }
+      return notes;
+    };
+    expect(await ask()).toEqual(['allowed', 'allowed']);
+    revoke(w.authority.did);
+    expect(await ask()).toEqual(['authority_epoch_unknown', 'authority_epoch_unknown']);
+    revoke('did:web:x.example');
+    expect(await ask()).toEqual(['allowed', 'allowed']);
+    // The highest epoch is the highest that counts.
+    expect(epochsLeftOut().run((did) => did === w.authority.did, () => w.epochs.epoch(w.worker.did))).toBeUndefined();
+    expect(w.epochs.epoch(w.worker.did)).toBe(5);
+
+    // The list is read once for a call: never half of one reading and half of
+    // another while it is written again.
+    const real = RevokedList.prototype.text;
+    let reads = 0;
+    const spy = vi.spyOn(RevokedList.prototype, 'text').mockImplementation(function (this: RevokedList) {
+      return reads++ ? '' : real.call(this);
+    });
+    expect((await w.check(guards[1], await w.call(chain))).allowed).toBe(true);
+    expect(reads).toBe(1);
+    spy.mockRestore();
+
+    // A source that learns of epochs elsewhere too is asked as it is.
+    class Shared extends AuthorityEpochs {
+      override epoch(did: string): number {
+        return Math.max(super.epoch(did) ?? 0, 7);
+      }
+    }
+    const shared = new Shared({ [w.authority.did]: w.authority.did });
+    expect(shared.authoritySource.epoch(w.worker.did)).toBe(7);
+    for (const given of [{ epochs: shared }, { authoritySource: shared.authoritySource }]) {
+      const guard = new Guard(loadPolicy(file, { env: {} }), { replayStore: new MemoryReplayStore(), ...given });
+      expect((await w.check(guard, await w.call(chain))).note).toBe('grant_epoch_stale:grant=5,current=7');
+    }
+
+    // A stopped authority does not count inside a source of your own either:
+    // one that asks the epochs and adds to the answer, or a subclass.
+    class Own extends AuthorityEpochs {
+      override epoch(did: string): number {
+        return Math.max(super.epoch(did) ?? 0, 1);
+      }
+    }
+    const other = authorityKey();
+    const both = [w.authority.did, other.did];
+    const [plain, own] = [new AuthorityEpochs(both), new Own(both)];
+    for (const one of [plain, own]) {
+      w.publish(5, w.worker.did, w.authority, one);
+      w.publish(3, w.worker.did, other, one);
+    }
+    const asksIt: AuthoritySource = async (issuer, voucher) => {
+      await new Promise((done) => setTimeout(done, 1));
+      return { ...(await plain.authoritySource(issuer, voucher)), liveCosignOk: true };
+    };
+    // One that asks only when somebody waits for its answer.
+    const lazy = {
+      epoch: (did: string) => ({ then: (done: (epoch?: number) => void) => done(plain.epoch(did)) }),
+    } as unknown as EpochSource;
+    const sources = [
+      { epochs: plain },
+      { epochs: lazy },
+      { authoritySource: plain.authoritySource },
+      { epochs: sourceEpochs(asksIt) },
+      { epochs: own },
+      { authoritySource: own.authoritySource },
+    ];
+    const third = await w.task(3);
+    for (const given of sources) {
+      const guard = new Guard(loadPolicy(file, { env: {} }), { replayStore: new MemoryReplayStore(), ...given });
+      const note = async (grant: unknown) => {
+        const d = await w.check(guard, await w.call(grant));
+        return d.allowed ? 'allowed' : d.note;
+      };
+      revoke();
+      expect([await note(chain), await note(third)]).toEqual(['allowed', 'grant_epoch_stale:grant=3,current=5']);
+      revoke(w.authority.did);
+      expect([await note(chain), await note(third)]).toEqual(['grant_epoch_ahead:grant=5,current=3', 'allowed']);
+    }
+    expect(plain.epoch(w.worker.did)).toBe(5); // only while that guard asks
+
+    // It holds for one question of one guard: not for a guard inside a source,
+    // which goes by its own list, nor for work that a source leaves running.
+    const inner = w.guard({ epochs: plain });
+    let later: Promise<unknown> | undefined;
+    const inside: unknown[] = [];
+    const busy = {
+      epoch: async (did: string) => {
+        later = new Promise((done) => setTimeout(() => done(plain.epoch(did)), 20));
+        inside.push((await w.check(inner, await w.call(chain))).allowed);
+        return plain.epoch(did);
+      },
+    };
+    const outer = new Guard(loadPolicy(file, { env: {} }), { replayStore: new MemoryReplayStore(), epochs: busy });
+    expect((await w.check(outer, await w.call(third))).allowed).toBe(true);
+    expect([inside, await later]).toEqual([[true], 5]);
+    revoke('did:web:x.example');
+
+    // And one that is only a function can leave an authority out.
+    const said = { [w.authority.did]: 5, 'did:web:other.example': 3 };
+    const mine = (isRevoked: (did: string) => boolean = () => false): AuthoritySource =>
+      Object.assign(
+        () => ({ lastSeenEpoch: Math.max(...Object.entries(said).map(([by, epoch]) => (isRevoked(by) ? 0 : epoch))) }),
+        { withoutRevoked: mine },
+      );
+    const guard = new Guard(loadPolicy(file, { env: {} }), {
+      replayStore: new MemoryReplayStore(),
+      epochs: sourceEpochs(mine()),
+    });
+    expect((await w.check(guard, await w.call(chain))).allowed).toBe(true);
+    revoke(w.authority.did);
+    expect((await w.check(guard, await w.call(chain))).note).toBe('grant_epoch_ahead:grant=5,current=3');
+  });
+
+  test('with no store for a question, a source that answers at once is still filtered', () => {
+    const key = Symbol.for('vouch-protocol.epochs-left-out');
+    const kept = epochsLeftOut();
+    const found = vi.spyOn(process as never, 'getBuiltinModule' as never).mockImplementation((() => ({})) as never);
+    delete (globalThis as Record<symbol, unknown>)[key];
+    try {
+      const store = epochsLeftOut();
+      const [one, two] = [() => true, () => false];
+      expect(store).not.toBe(kept);
+      expect(store.run(one, () => [store.getStore(), store.run(two, () => store.getStore()), store.getStore()])).toEqual([one, two, one]);
+      expect(() => store.run(one, () => { throw new Error('x'); })).toThrow('x');
+      expect(store.getStore()).toBeUndefined();
+    } finally {
+      found.mockRestore();
+      (globalThis as Record<symbol, unknown>)[key] = kept;
+    }
+  });
+
   test('the reference source refuses an untrusted state and answers the guard', async () => {
     const w = await world();
     expect(w.publish(2)).toBe(2);
@@ -240,5 +402,11 @@ describe('grant epochs at the guard', () => {
     ).toThrow();
     expect(w.epochs.epoch(w.worker.did)).toBe(2);
     expect(() => new AuthorityEpochs([])).toThrow();
+    // However the keys are given, the guard gets them as it reads them.
+    const raw = Buffer.from(ed25519RawPublicKey(crypto.createPublicKey(stranger.priv))!);
+    for (const trusted of [[stranger.did], { [stranger.did]: raw }, { [stranger.did]: crypto.createPublicKey(stranger.priv) }]) {
+      const facts = await new AuthorityEpochs(trusted as never).authoritySource(w.worker.did, undefined);
+      expect(facts.trustedAuthorities).toEqual({ [stranger.did]: raw.toString('base64') });
+    }
   });
 });
