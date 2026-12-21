@@ -458,7 +458,7 @@ class Guard:
         # The agents and grants this server revoked for itself. A list that
         # cannot be used stops the start; later it refuses every call.
         self._revoked = RevokedList.of(policy)
-        self._revoked_count = len(self._revoked.entries()) if self._revoked is not None else 0
+        self._revoked_count = self._revoked.at_start() if self._revoked is not None else 0
         net = policy.network
         self._slots = _CheckSlots(net.max_pending, net.per_host_limit())
         self._documents = DidDocumentCache()

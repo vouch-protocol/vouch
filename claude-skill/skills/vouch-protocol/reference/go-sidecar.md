@@ -257,14 +257,14 @@ COPY --from=build /vouch-sidecar /vouch-sidecar
 ENTRYPOINT ["/vouch-sidecar"]
 ```
 
-The published image does this for you. Mount the identity folder and the policy read-only:
+The published image does this for you. Run it in the folder that holds the policy, so that `vouch revoke` in that folder reaches the sidecar too:
 
 ```bash
 docker run --rm -p 127.0.0.1:8877:8877 \
   --user "$(id -u):$(id -g)" -e HOME=/home/vouch \
-  -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \
+  -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/policy/vouch-policy.json \
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
-  -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \
+  -v "$PWD:/policy:ro" \
   ghcr.io/vouch-protocol/sidecar:0.6.0 --host 0.0.0.0
 ```
 

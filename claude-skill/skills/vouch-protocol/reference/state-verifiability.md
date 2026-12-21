@@ -946,14 +946,14 @@ Run the agent from the HTTP snippet above in a second terminal, with
   `vouch validator --dev --did did:web:localhost`.
 
 **Container image.** There's a container image, `ghcr.io/vouch-protocol/heartbeat`.
-It keeps its key in `/data` and runs as a non-root user. Mount your policy file
-beside it:
+It keeps its key in `/data` and runs as a non-root user. Run it in the folder
+that holds your policy file:
 
 ```bash
 docker run -p 8088:8088 -v vouch-heartbeat:/data \
-  -v "$PWD/vouch-policy.json:/data/vouch-policy.json:ro" \
+  -v "$PWD:/policy:ro" \
   ghcr.io/vouch-protocol/heartbeat:latest \
-  --host 0.0.0.0 --create-identity --policy /data/vouch-policy.json
+  --host 0.0.0.0 --create-identity --policy /policy/vouch-policy.json
 ```
 
 **Kubernetes.** The `vouch-heartbeat.yaml` that `vouch onboard` writes is a

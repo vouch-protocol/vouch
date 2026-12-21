@@ -224,7 +224,7 @@ def test_cli_enroll_and_verify(temp_keystore, capsys):
     assert "recognized_issuer_not_from_root" in err
 
 
-def test_cli_enroll_verify_via_main(temp_keystore):
+def test_cli_enroll_verify_via_main(temp_keystore, capsys):
     """Drive the flow through cli.main with argv lists, including a supplied DID."""
     root_out = str(temp_keystore / "r.json")
     issuer_out = str(temp_keystore / "i.json")
@@ -275,7 +275,8 @@ def test_cli_enroll_verify_via_main(temp_keystore):
     assert _read(bundle_out)["identity"]["credentialSubject"]["id"] == agent_did
 
     # Correct root via --root.
-    assert cli.main(["agent", "verify", "--bundle", bundle_out, "--root", root_did]) == 0
+    verify = ["agent", "verify", "--bundle", bundle_out, "--root", root_did]
+    assert cli.main(verify) == 0
 
     # Root from trust.roots of the command-line policy (no --root): never
     # from the environment (release 4.0).
@@ -294,6 +295,21 @@ def test_cli_enroll_verify_via_main(temp_keystore):
             del os.environ["VOUCH_DIR"]
         else:
             os.environ["VOUCH_DIR"] = old_dir
+
+    # The agent is on the policy's revoked list (`vouch revoke`).
+    policy = temp_keystore / "vouch-policy.json"
+    policy.write_text('{"version": 1}')
+    policy.chmod(0o600)
+    verify = ["agent", "verify", "--bundle", bundle_out, "--root", root_did]
+    verify += ["--policy", str(policy)]
+    assert cli.main(verify) == 0
+    agent = {"did": agent_did, "at": "2026-01-01T00:00:00Z"}
+    lists = temp_keystore / "vouch-revoked.json"
+    lists.write_text(json.dumps({"version": 1, "revoked": [agent]}))
+    lists.chmod(0o600)
+    capsys.readouterr()
+    assert cli.main(verify) == 1
+    assert "this server revoked the agent" in capsys.readouterr().err
 
     # Wrong root: non-zero.
     assert (

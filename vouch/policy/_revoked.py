@@ -9,8 +9,8 @@ What a usable list is, and what it refuses, is decided in the Rust core
 finds the file, reads it and changes it.
 
 No list means nothing is revoked, until there has been one: once the policy
-names it, or a running guard has read it, a list that is gone refuses every
-call. A list that cannot be read, or is damaged, does the same.
+names it, or this program has read it, a list that is gone refuses every call.
+A list that cannot be read, or is damaged, does the same.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shlex
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -41,9 +42,15 @@ DEFAULT_NAME = "vouch-revoked.json"
 _KIND = "revoked list"
 _YAML = (".yaml", ".yml")
 
-#: The lists this process has read. One that is gone afterwards is refused,
-#: also by something that looks for it anew at each call.
+#: The lists this process has read, and the policies they were read for. One
+#: that is gone afterwards is refused, also by something that looks for it anew
+#: at each call, and also when a link now leads to another folder.
 _SEEN: Set[str] = set()
+
+#: What the log was last told about a list.
+_TOLD: Dict[str, Optional[str]] = {}
+
+_MOUNTS = "/proc/self/mountinfo"
 
 
 class RevokedList:
@@ -53,7 +60,6 @@ class RevokedList:
         self._policy_file = None if policy_file is None else os.path.abspath(policy_file)
         self._named = named
         self._folder = os.getcwd()
-        self._told: Optional[str] = None
 
     @classmethod
     def of(cls, policy: Policy) -> Optional["RevokedList"]:
@@ -82,14 +88,11 @@ class RevokedList:
         try:
             raw = read_own_file(path, _KIND)
         except FileNotFoundError:
-            if self._named is not None or path in _SEEN or os.path.lexists(path):
-                raise PolicyError(
-                    f"{path}: the revoked list is gone, so every call is refused. Put the file "
-                    "back. To start with an empty list, take checks.revokedList out of the "
-                    "policy and start the server again"
-                ) from None
-            return None
-        _SEEN.add(path)
+            if self._named is None and not os.path.lexists(path):
+                if path not in _SEEN and self._policy_file not in _SEEN:
+                    return None
+            raise RevokedListGone(path) from None
+        _SEEN.update((path, self._policy_file or path))
         try:
             return raw.decode("utf-8")
         except UnicodeDecodeError:
@@ -102,11 +105,43 @@ class RevokedList:
             text, problem = self.read(), None
         except PolicyError as e:
             text, problem = "", str(e)
-        if problem != self._told:
-            self._told = problem
+        path = self.path
+        if problem != _TOLD.get(path):
+            _TOLD[path] = problem
             if problem is not None:
                 logger.error("%s", problem)
         return text
+
+    def at_start(self) -> int:
+        """How many agents and grants the list names, for a server that
+        starts. The log says when ``vouch revoke`` would not reach it.
+
+        Raises:
+          PolicyError: the list is gone, cannot be read, or is damaged.
+        """
+        count = len(self.entries())
+        alone = self.mounted_alone()
+        if alone is not None:
+            logger.warning(
+                "Vouch Protocol: %s is mounted by itself, so this server does not see what "
+                "`vouch revoke` changes outside this container. Mount the folder it is in: "
+                '-v "$PWD:/policy:ro" -e VOUCH_POLICY=/policy/vouch-policy.json',
+                alone,
+            )
+        return count
+
+    def mounted_alone(self) -> Optional[str]:
+        """The policy or its list when a container has only that file and not
+        its folder. A new version of such a file never arrives."""
+        try:
+            with open(_MOUNTS, encoding="utf-8", errors="surrogateescape") as f:
+                mounts = {_unescaped(line.split(" ")[4]) for line in f if line.count(" ") > 4}
+        except OSError:  # not Linux
+            return None
+        beside = self._named is None or not os.path.isabs(self._named)
+        files = [self._policy_file] if beside and self._policy_file is not None else []
+        found = (os.path.realpath(file) for file in [*files, self.path])
+        return next((file for file in found if file in mounts), None)
 
     def entries(self) -> List[Dict[str, str]]:
         """What the list holds, checked.
@@ -116,6 +151,22 @@ class RevokedList:
         """
         text = self.read()
         return [] if text is None else _entries(text, self.path)
+
+
+class RevokedListGone(PolicyError):
+    """There is no list where there has been one, or where the policy says."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        super().__init__(
+            f"{path}: the revoked list is not there, so every call is refused. Put the file "
+            "back. If there never was one, start it: vouch revoke --new-list"
+        )
+
+
+def _unescaped(mount: str) -> str:
+    """A folder as mountinfo writes it (``\\040`` is a space)."""
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), mount)
 
 
 def _entries(text: str, path: str) -> List[Dict[str, str]]:
@@ -162,7 +213,9 @@ def joined(one: Optional[str], other: Optional[str]) -> Optional[str]:
             held += _entries(text, "")
         except PolicyError:
             return text
-    return _as_text(held)
+    # What decides, once, and no more: the two together must fit in one list.
+    short = (json.dumps({n: e[n] for n in ("did", "grant") if n in e}) for e in held)
+    return '{"version": 1, "revoked": [' + ",".join(dict.fromkeys(short)) + "]}"
 
 
 # -- changing it ------------------------------------------------------------------
@@ -185,13 +238,16 @@ class Revocation:
     by_hand: Optional[str] = None
 
 
-def change(policy_file: str, entry: Dict[str, str], *, undo: bool = False) -> Revocation:
+def change(
+    policy_file: str, entry: Optional[Dict[str, str]], *, undo: bool = False, new: bool = False
+) -> Revocation:
     """Put ``entry`` (a ``did`` or a ``grant``) on the list of the policy in
-    ``policy_file``, or take it off again.
+    ``policy_file``, or take it off again. With ``new`` the list is made, also
+    where the policy says there is one; without an ``entry`` it holds nothing.
 
     Raises:
       PolicyError: the policy or the list does not load, or belongs to another
-        user. Both are left as they were.
+        user, or a ``new`` list is there already. All is left as it was.
       OSError: a file could not be written. It is left as it was.
     """
     from vouch.policy._edit import one_at_a_time, replace_text
@@ -200,10 +256,21 @@ def change(policy_file: str, entry: Dict[str, str], *, undo: bool = False) -> Re
         document, text = _policy_document(policy_file)
         named = (document.get("checks") or {}).get("revokedList")
         held = RevokedList(policy_file, named)
+        alone = held.mounted_alone()
+        if alone is not None:
+            raise PolicyError(
+                f"{alone} is mounted here by itself, so a change would be lost with this "
+                "container. Run vouch revoke where that file comes from, and mount its whole "
+                "folder into the container"
+            )
         with _also_locked(held.path, policy_file):
-            before = held.entries()
-            after = [old for old in before if not _same(old, entry)]
-            if undo:
+            if new and os.path.lexists(held.path):
+                raise PolicyError(f"there is a revoked list already: {held.path}")
+            before = [] if new else held.entries()
+            after = [old for old in before if entry is None or not _same(old, entry)]
+            if entry is None:
+                changed = new
+            elif undo:
                 changed = len(after) != len(before)
             else:
                 changed = len(after) == len(before)
@@ -297,4 +364,12 @@ def _ended(entry: Dict[str, str]) -> bool:
     return timefmt.parse_protocol_time(until) < datetime.now(timezone.utc) - timedelta(days=1)
 
 
-__all__ = ["DEFAULT_NAME", "Revocation", "RevokedList", "change", "refused_by", "words"]
+__all__ = [
+    "DEFAULT_NAME",
+    "Revocation",
+    "RevokedList",
+    "RevokedListGone",
+    "change",
+    "refused_by",
+    "words",
+]

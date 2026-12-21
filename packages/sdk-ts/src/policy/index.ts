@@ -1121,7 +1121,10 @@ export function loadPolicy(
     yaml: lower.endsWith('.yaml') || lower.endsWith('.yml'),
     yamlParse: options.yamlParse,
   });
-  return policyFromObject(document, { source: found, env, problems });
+  const policy = policyFromObject(document, { source: found, env, problems });
+  // The whole path: a program may go to another folder before it asks for the
+  // files the policy names.
+  return { ...policy, source: path.resolve(found) };
 }
 
 /** A Policy from what a component was given: a Policy, a path, a document, or nothing (the search order). */

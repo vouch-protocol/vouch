@@ -150,12 +150,16 @@ def test_with_a_server_policy_at_hand_both_are_done(run, owner, agent, home):
     )
     os.chmod("vouch-policy.json", 0o600)
     code, said, _ = run("revoke", "grant.json")
-    assert code == 0 and "this server refuses" in said and "For the other servers, put" in said
+    assert (
+        code == 0
+        and "A server that reads that file refuses" in said
+        and "For the other servers, put" in said
+    )
     assert len(json.loads(Path("vouch-revoked.json").read_text())["revoked"]) == 1
     assert ask(agent, grant, owner) == "grant revoked"
     # This server takes it back. The published list does not.
     code, said, note = run("revoke", "--undo", "grant.json")
-    assert code == 0 and "No longer revoked" in said and "for good" in note
+    assert code == 0 and "No longer revoked" in said and "goes on revoking the grant to" in note
     assert json.loads(Path("vouch-revoked.json").read_text())["revoked"] == []
     assert ask(agent, grant, owner) == "grant revoked"
 
@@ -164,7 +168,7 @@ def test_undo_alone_says_it_took_nothing_back(run, owner, agent):
     grant, _ = give(run, agent)
     assert run("revoke", "grant.json")[0] == 0
     code, said, note = run("revoke", "--undo", "grant.json")
-    assert code == 1 and said == "" and "for good" in note
+    assert code == 1 and said == "" and "goes on revoking the grant to" in note
     assert ask(agent, grant, owner) == "grant revoked"
 
 
@@ -254,8 +258,14 @@ def test_a_lost_record_does_not_start_an_empty_list_over_the_real_one(
     assert "--status-list https://yourcompany.com/lists/agents-2.json" in note
     assert not listed().exists()
     monkeypatch.setattr(_issued, "published", lambda url: None)
-    _, note = give(run, agent)
-    assert "could not be read" in note
+    code, said, note = run(
+        *("delegate", "--to", agent.did, "--action", "read", "--resource", "reports"),
+        *("--status-list", URL),
+    )
+    assert code == 1 and said == "" and "did not answer" in note and "add --new-list" in note
+    assert not listed().exists()
+    give(run, agent, "--new-list")
+    assert listed().exists()
 
 
 def test_a_damaged_record_is_never_started_afresh(run, owner, agent):
@@ -360,6 +370,30 @@ def test_the_file_is_signed_again_in_good_time(run, owner, agent, monkeypatch):
     monkeypatch.setattr(timefmt, "utc_now", lambda: real() + timedelta(days=16))
     _, note = give(run, agent)
     assert listed().read_text() != first and str(listed()) in note
+
+
+def test_one_list_that_fails_does_not_keep_the_others_waiting(run, owner, agent, monkeypatch):
+    first, second = "https://yourcompany.com/a.json", "https://yourcompany.com/b.json"
+    give(run, agent, url=first)
+    give(run, agent, out="other.json", url=second)
+    sign = cli._sign_list
+    monkeypatch.setattr(cli, "_sign_list", lambda held: held.url != first and sign(held))
+    code, said, note = run("revoke", agent.did)
+    assert code == 1 and first in note and second in said and first not in said
+    code, said, note = run("revoke", "--refresh")
+    assert code == 1 and f"Not signed again: {first}" in note and second in said
+
+
+def test_the_agent_s_did_with_a_policy_at_hand(run, owner, agent, home):
+    """What the published list does not reach is said with a policy too."""
+    give(run, agent)
+    policy = {"version": 1, "trust": {"roots": [owner.did]}, "rules": []}
+    (home / "vouch-policy.json").write_text(json.dumps(policy))
+    os.chmod("vouch-policy.json", 0o600)
+    code, said, _ = run("revoke", agent.did)
+    assert code == 0 and "Any other grant" in said
+    note = run("revoke", "--undo", agent.did)[2]
+    assert f"goes on revoking the grants you gave {agent.did}" in note
 
 
 def test_refresh_keeps_what_is_revoked(run, owner, agent):

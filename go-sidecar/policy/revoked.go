@@ -32,9 +32,11 @@ type RevokedList struct {
 	folder     string
 }
 
-// revokedSeen holds the lists this process has read, and revokedTold what the
-// log was last told about each.
+// revokedSeen holds the lists this process has read and the policies they were
+// read for, and revokedTold what the log was last told about each list.
 var revokedSeen, revokedTold sync.Map
+
+var mountInfo = "/proc/self/mountinfo"
 
 // RevokedList is the policy's own list, or nil for a policy that was built in
 // code and names no list: it has no folder to look in.
@@ -97,18 +99,23 @@ func (l *RevokedList) read() (text string, listed bool, err error) {
 	path := l.Path()
 	raw, err := readOwnFile(path, "revoked list")
 	if errors.Is(err, os.ErrNotExist) {
+		// The policy counts too: a link may now lead to another folder.
 		_, seen := revokedSeen.Load(path)
+		_, known := revokedSeen.Load(l.policyFile)
 		_, link := os.Lstat(path)
-		if l.named == "" && !seen && link != nil {
+		if l.named == "" && !seen && !known && link != nil {
 			return "", false, nil
 		}
-		return "", true, newError(path + ": the revoked list is gone, so every call is refused. Put the file " +
-			"back. To start with an empty list, take checks.revokedList out of the policy and start the server again")
+		return "", true, newError(path + ": the revoked list is not there, so every call is refused. Put the file " +
+			"back. If there never was one, start it: vouch revoke --new-list")
 	}
 	if err != nil {
 		return "", true, err
 	}
 	revokedSeen.Store(path, true)
+	if l.policyFile != "" {
+		revokedSeen.Store(l.policyFile, true)
+	}
 	if !utf8.Valid(raw) {
 		return "", true, newError(path + ": the revoked list is not UTF-8 text")
 	}
@@ -144,11 +151,13 @@ func (l *RevokedList) Refuses(credentials ...map[string]any) string {
 	return "this server's revoked list cannot be used"
 }
 
-// Check is an error when the list cannot be used, for a start.
+// Check is an error when the list cannot be used, for a start. The log says
+// when "vouch revoke" would not reach this server.
 func (l *RevokedList) Check() error {
 	if l == nil {
 		return nil
 	}
+	l.sayMountedAlone()
 	text, listed, err := l.read()
 	if err != nil || !listed {
 		return err
@@ -157,4 +166,31 @@ func (l *RevokedList) Check() error {
 		return newError(fmt.Sprintf("%s: the revoked list cannot be used: %v", l.Path(), err))
 	}
 	return nil
+}
+
+// sayMountedAlone says in the log that a container has the policy or its list
+// and not the folder it is in: a new version of such a file never arrives.
+func (l *RevokedList) sayMountedAlone() {
+	raw, err := os.ReadFile(mountInfo)
+	if err != nil {
+		return // not Linux
+	}
+	files := []string{l.Path()}
+	if l.policyFile != "" && !filepath.IsAbs(l.named) {
+		files = append(files, l.policyFile)
+	}
+	for _, file := range files {
+		if real, err := filepath.EvalSymlinks(file); err == nil {
+			file = real
+		}
+		at := strings.NewReplacer(`\`, `\134`, " ", `\040`, "\t", `\011`, "\n", `\012`).Replace(file)
+		for _, line := range strings.Split(string(raw), "\n") {
+			if parts := strings.Split(line, " "); len(parts) > 4 && parts[4] == at {
+				log.Printf("Vouch Protocol: %s is mounted by itself, so this server does not see what `vouch revoke` "+
+					"changes outside this container. Mount the folder it is in: -v \"$PWD:/policy:ro\" "+
+					"-e VOUCH_POLICY=/policy/vouch-policy.json", file)
+				return
+			}
+		}
+	}
 }

@@ -1451,7 +1451,10 @@ def load_policy(
     if file is None:
         raise PolicyError(no_policy_message(cli=cli))
     document, problems = read_policy_document(file)
-    return Policy.from_dict(document, source=file, env=source_env, _problems=problems)
+    policy = Policy.from_dict(document, source=file, env=source_env, _problems=problems)
+    # The whole path: a program may go to another folder before it asks for
+    # the files the policy names.
+    return replace(policy, source=os.path.abspath(file))
 
 
 def resolve_policy(

@@ -831,6 +831,9 @@ def _under_grant(
         under = _operator_grant(signer)
         if under.parent is None:
             return valid_seconds, None
+        revoked = _revoked_refusal(signer.get_did(), under.parent)
+        if revoked is not None:
+            return 0, revoked
         call = signer.sign(
             {"action": action, "target": target, "resource": resource, "amount": 0},
             valid_seconds=valid_seconds,
@@ -1397,6 +1400,12 @@ def check_revocation(credential_json: JsonText) -> str:
     if not isinstance(credential, dict):
         return "Error: the credential must be a JSON object"
 
+    listed = RevokedList.of(_policy())
+    found = None if listed is None else refused_by(listed.text(), credential)
+    if found is not None:
+        answer = "UNAVAILABLE" if found[0] == "revoked_list_unavailable" else "REVOKED"
+        return f"{answer}: {words(*found)}."
+
     if "credentialStatus" not in credential:
         return "NOT REVOCABLE: credential has no credentialStatus entry."
 
@@ -1437,10 +1446,6 @@ def check_revocation(credential_json: JsonText) -> str:
     reason = getattr(outcome, "reason", None)
     if reason == "revoked":
         return "REVOKED"
-    if reason == "revoked_list_unavailable":
-        return "UNAVAILABLE: this server's revoked list cannot be used."
-    if reason in ("revoked_here:agent", "revoked_here:grant"):
-        return f"REVOKED: {words(reason, None)}."
     if reason == "suspended":
         return "SUSPENDED"
     if reason == "status_unavailable":
@@ -2091,6 +2096,15 @@ def check_action(
     """
     own = resolve_signer()
     is_own = own is not None and own.get_did() == did
+    grant = None
+    if own is not None and is_own:
+        try:
+            grant = _operator_grant(own).parent
+        except ValueError as exc:
+            return f"DENY: {exc}"
+    revoked = _revoked_refusal(did, grant)
+    if revoked is not None:
+        return f"DENY: {json.loads(revoked)['reason']}"
     # For this server's own DID: the answer its signing tools give.
     if is_own and _policy().signing.allow_any_action:
         return f"ALLOW: {action} on {resource} (signing.allowAnyAction)."
@@ -2722,7 +2736,7 @@ def _check_config_at_startup() -> None:
     policy = load_policy(_POLICY_PATH)
     revoked = RevokedList.of(policy)
     if revoked is not None:
-        revoked.entries()  # one that cannot be used stops the start
+        revoked.at_start()  # one that cannot be used stops the start
     _policy_cache["policy"] = policy
     _policy_cache["loaded"] = True
     own = resolve_signer()

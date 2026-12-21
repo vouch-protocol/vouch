@@ -178,6 +178,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "once. Give an address on your own website, such as "
             "https://yourcompany.com/status/agents.json. The command says which file to put there."
         ),
+        "--new-list": (
+            "Use it with --status-list when the command could not reach your website and you never "
+            "put a list at that address."
+        ),
         "--out FILE": (
             "Use it when you hand the grant over as a file, to a sub-agent's container or a "
             "teammate. Without it the grant is printed."
@@ -312,6 +316,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--undo": (
             "Use it to let an agent or a grant in again at this server. A grant you took back in "
             "a list on your website stays taken back: give the agent a new grant."
+        ),
+        "--new-list": (
+            "Use it once, when the policy says where the list is and there is no file there yet, "
+            "for example when several servers are to share one list. When a list went missing, "
+            "put it back: a new one is empty."
         ),
         "--refresh": (
             "Use it once a month when you publish a list of grants on your website "

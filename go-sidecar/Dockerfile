@@ -2,16 +2,17 @@
 #
 # The published image is ghcr.io/vouch-protocol/sidecar.
 #
-# Run next to the agent, with the agent's identity folder and its policy file
-# (`vouch policy init` writes one) mounted read-only. The sidecar does not
+# Run next to the agent, with the agent's identity folder and the folder of its
+# policy file (`vouch policy init` writes one) mounted read-only. Mount the
+# folder, not the file alone: `vouch revoke` keeps its list there. The sidecar does not
 # start without a policy file. `vouch init` saves identity files so only their
 # owner can read them, so the container runs as your own user:
 #
 #   docker run --rm -p 127.0.0.1:8877:8877 \
 #     --user "$(id -u):$(id -g)" -e HOME=/home/vouch \
-#     -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \
+#     -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/policy/vouch-policy.json \
 #     -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
-#     -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \
+#     -v "$PWD:/policy:ro" \
 #     ghcr.io/vouch-protocol/sidecar:0.7.0 --host 0.0.0.0
 #
 # Inside a container the sidecar has to listen on all addresses for the port

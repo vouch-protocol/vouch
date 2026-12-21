@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { Agent, Guard, MemoryReplayStore, PolicyError, Verifier, loadPolicy, policyFromObject } from '../src/index';
 import { core } from '../src/core';
+import { RevokedList } from '../src/policy/revoked';
 
 type Obj = Record<string, any>;
 
@@ -127,13 +128,58 @@ describe('a guard', () => {
     expect((await ask(guard))[0]).toBe(true);
     fs.rmSync(list);
     for (let i = 0; i < 3; i += 1) expect(await ask(guard)).toEqual(UNUSABLE);
-    expect(errors.filter((line) => line.includes('is gone') && line.includes(list))).toHaveLength(1);
+    expect(errors.filter((line) => line.includes('is not there') && line.includes(list))).toHaveLength(1);
     // The policy may name it before anybody read it.
     const named = policyFile({ revokedList: 'ours.json' });
-    expect(() => guardOf(named)).toThrow(/is gone/);
+    expect(() => guardOf(named)).toThrow(/is not there.*vouch revoke --new-list/);
     list = path.join(folder, 'ours.json');
     write({ did: agent.did });
     expect(await ask(guardOf(named))).toEqual(AGENT);
+  });
+
+  test.skipIf(process.platform === 'win32')('a link that leads to another folder lets nobody in again', async () => {
+    const real = path.dirname(policyFile());
+    const [first, second, current] = ['1', '2', 'current'].map((name) => path.join(real, name));
+    for (const release of [first, second]) {
+      fs.mkdirSync(release);
+      fs.copyFileSync(path.join(real, 'vouch-policy.json'), path.join(release, 'vouch-policy.json'));
+      fs.chmodSync(path.join(release, 'vouch-policy.json'), 0o600);
+    }
+    fs.symlinkSync(first, current);
+    const guard = guardOf(path.join(current, 'vouch-policy.json'));
+    list = path.join(first, 'vouch-revoked.json');
+    write({ did: agent.did });
+    expect(await ask(guard)).toEqual(AGENT);
+    fs.rmSync(current);
+    fs.symlinkSync(second, current);
+    expect(await ask(guard)).toEqual(UNUSABLE);
+  });
+
+  test('a policy keeps its whole path, so a program may go to another folder', () => {
+    const file = policyFile();
+    expect(loadPolicy(path.relative(process.cwd(), file)).source).toBe(file);
+  });
+
+  test('says when a container has the file and not its folder', () => {
+    const file = policyFile();
+    const mounts = path.join(folder, 'mountinfo');
+    const line = (at: string) => `36 35 98:0 /a ${at} rw,noatime master:1 - ext4 /dev/sda1 rw\n`;
+    const start = (named?: string) => {
+      errors.length = 0;
+      RevokedList.of({ ...loadPolicy(file), checks: { ...loadPolicy(file).checks, revokedList: named } })!.atStart(mounts);
+      return errors.join();
+    };
+    fs.writeFileSync(mounts, `${line('/')}${line(folder)}junk\n`);
+    expect(start()).toBe('');
+    fs.writeFileSync(mounts, line(fs.realpathSync(file)));
+    expect(start()).toContain(`${fs.realpathSync(file)} is mounted by itself`);
+    // A list with a place of its own is not beside the policy.
+    fs.mkdirSync(path.join(folder, 'our lists'));
+    list = path.join(fs.realpathSync(folder), 'our lists', 'ours.json');
+    write();
+    expect(start(list)).toBe('');
+    fs.writeFileSync(mounts, line(list.replace(' ', '\\040')));
+    expect(start(list)).toContain('our lists/ours.json is mounted by itself');
   });
 
   test.skipIf(process.platform === 'win32')('a list that cannot be used refuses every call and stops a start', async () => {

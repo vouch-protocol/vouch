@@ -264,7 +264,16 @@ func Load(path string) (*Policy, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Parse(raw, file, os.Getenv)
+	p, err := Parse(raw, file, os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	// The whole path: a program may go to another folder before it asks for
+	// the files the policy names.
+	if full, err := filepath.Abs(file); err == nil {
+		p.Source = full
+	}
+	return p, nil
 }
 
 // ReadFile reads a policy file under the file rules.

@@ -214,18 +214,110 @@ func TestARevokedListThatIsGoneRefusesEveryCall(t *testing.T) {
 		}
 	}
 	// The log says which file and what to do, once.
-	if strings.Count(said.String(), w.list()+": the revoked list is gone, so every call is refused. Put the file back") != 1 {
+	if strings.Count(said.String(), w.list()+": the revoked list is not there, so every call is refused. Put the file back") != 1 {
 		t.Fatal(said.String())
 	}
 	// A policy that names a list needs it at the start.
 	w.writePolicy(map[string]any{"revokedList": "ours.json"})
-	if _, err := w.guard(); err == nil || !strings.Contains(err.Error(), "is gone") {
+	if _, err := w.guard(); err == nil || !strings.Contains(err.Error(), "vouch revoke --new-list") {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(map[string]any{"version": 1, "revoked": []any{map[string]any{"did": w.agent.DID()}}})
 	w.put(filepath.Join(w.folder, "ours.json"), raw)
 	g, err = w.guard()
 	if got := w.ask(must(t, g, err), w.call(w.grant)); got != saidAgent {
+		t.Fatal(got)
+	}
+}
+
+// Release folders behind a link: the new one has the policy, and no list.
+func TestALinkThatLeadsToAnotherFolderLetsNobodyInAgain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links of POSIX")
+	}
+	w := newRevokedWorld(t)
+	first, second, current := filepath.Join(w.folder, "1"), filepath.Join(w.folder, "2"), filepath.Join(w.folder, "current")
+	for _, release := range []string{first, second} {
+		if err := os.Mkdir(release, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		w.put(filepath.Join(release, "vouch-policy.json"), w.document(nil))
+	}
+	link := func(to string) {
+		t.Helper()
+		_ = os.Remove(current)
+		if err := os.Symlink(to, current); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(first)
+	w.policyFile = filepath.Join(current, "vouch-policy.json")
+	g, err := w.guard()
+	must(t, g, err)
+	w.folder = first
+	w.revoke(map[string]any{"did": w.agent.DID()})
+	if got := w.ask(g, w.call(w.grant)); got != saidAgent {
+		t.Fatal(got)
+	}
+	link(second)
+	if got := w.ask(g, w.call(w.grant)); got != saidUnusable {
+		t.Fatal(got)
+	}
+}
+
+func TestAProgramMayGoToAnotherFolder(t *testing.T) {
+	w := newRevokedWorld(t)
+	t.Chdir(w.folder)
+	p, err := policy.Load("vouch-policy.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	w.revoke(map[string]any{"did": w.agent.DID()})
+	g, err := p.Guard()
+	if got := w.ask(must(t, g, err), w.call(w.grant)); got != saidAgent {
+		t.Fatal(got)
+	}
+}
+
+// A container that has the policy file and not its folder never sees a change.
+func TestAFileThatIsMountedByItself(t *testing.T) {
+	w := newRevokedWorld(t)
+	mounts := filepath.Join(w.folder, "mountinfo")
+	policy.SetMountInfo(t, mounts)
+	var said bytes.Buffer
+	log.SetOutput(&said)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	start := func(at ...string) string {
+		t.Helper()
+		said.Reset()
+		var raw strings.Builder
+		for _, one := range at {
+			raw.WriteString("36 35 98:0 /a " + one + " rw,noatime master:1 - ext4 /dev/sda1 rw\n")
+		}
+		w.put(mounts, []byte(raw.String()+"junk\n"))
+		g, err := w.guard()
+		must(t, g, err)
+		return said.String()
+	}
+	if got := start("/", w.folder); got != "" {
+		t.Fatal(got)
+	}
+	if got := start(w.policyFile); !strings.Contains(got, w.policyFile+" is mounted by itself") {
+		t.Fatal(got)
+	}
+	// A list with a place of its own is not beside the policy.
+	lists := filepath.Join(w.folder, "our lists")
+	if err := os.Mkdir(lists, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	list := filepath.Join(lists, "ours.json")
+	w.put(list, []byte(`{"version":1,"revoked":[]}`))
+	w.writePolicy(map[string]any{"revokedList": list})
+	if got := start(w.policyFile); got != "" {
+		t.Fatal(got)
+	}
+	if got := start(strings.ReplaceAll(list, " ", `\040`)); !strings.Contains(got, list+" is mounted by itself") {
 		t.Fatal(got)
 	}
 }

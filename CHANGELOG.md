@@ -52,11 +52,15 @@ Eleven more things to know before you upgrade:
   - `vouch revoke grant.json` stops one grant, and every grant made from it.
   - `vouch revoke` lists what is stopped, and `--undo` lets it in again.
   - The list is a file next to the policy, `vouch-revoked.json`. The guards in Python, TypeScript and Go read it at each call, and so do the sidecar, the MCP signer and the heartbeat validator.
-  - If you built the policy in code, name the file in `checks.revokedList`. Several servers can share one file that way.
+  - If you built the policy in code, name the file in `checks.revokedList`.
+  - Several servers can share one list. Put the same path in `checks.revokedList` of each policy and run `vouch revoke --new-list` once.
+  - In a container, mount the folder your policy is in, not the file alone. The examples in the guides do that now. A server that has only the file says so in its log.
+  - `vouch verify` and `vouch agent verify` refuse what the list names too.
   - Upgrade a server to 4.4 before you write `checks.revokedList` in its policy. A server on 4.3 does not know that line and does not start with it, and it does not read `vouch-revoked.json` at all.
 - You can take a grant back on every server at once. Give it with `vouch delegate --status-list https://yourcompany.com/status/agents.json`, and put the file the command names on your web server. Later, `vouch revoke grant.json` takes the grant back: put the file on your web server again, and every server sees it within five minutes.
   - `vouch revoke` with the agent's DID takes back every grant you gave it this way.
   - `vouch revoke --refresh` signs your lists again. Do that at least once every 30 days.
+  - If your website does not answer when you make the first list, the command stops, so that a new list never replaces one you already have. If there is none, add `--new-list`.
 - `vouch.integrations.uvicorn_tls` lets the uvicorn web server tell your app which certificate a client used. Add `--http vouch.integrations.uvicorn_tls:HTTPProtocol` to the command that starts it. The MCP guard and the FastAPI guard both read it. If the setup leaves something out, calls are refused and the log says once what to add.
 - `vouch policy init --signer` prints one line that adds the MCP signer to Codex and one for Claude Code. Copy it, run it, and the assistant can sign what you allowed, in every folder you open. The line carries your own settings with it, such as the grant or the key file. It never prints a key or a passphrase.
 - The Vouch Protocol skill works in Codex. Copy `claude-skill/skills/vouch-protocol` to `~/.agents/skills`.

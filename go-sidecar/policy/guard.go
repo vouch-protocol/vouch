@@ -68,6 +68,7 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		Source: p.Source,
 	}
 	if list := p.RevokedList(); list != nil {
+		list.sayMountedAlone()
 		out.Revoked = list
 	}
 	return out

@@ -506,7 +506,7 @@ export class Guard {
     // The agents and grants this server revoked for itself. A list that cannot
     // be used stops the start; later it refuses every call.
     this.revoked = RevokedList.of(policy);
-    this.revokedCount = this.revoked?.count() ?? 0;
+    this.revokedCount = this.revoked?.atStart() ?? 0;
     this.named = new Set([...policy.trust.issuers, ...policy.trust.keys.keys(), ...policy.trust.roots]);
   }
 

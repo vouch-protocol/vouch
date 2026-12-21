@@ -7689,6 +7689,166 @@
         "typescript",
         "go"
       ]
+    },
+    {
+      "id": "cl-44-revoke-stops-an-agent-and-its-grants",
+      "source": "CHANGELOG.md",
+      "line": 48,
+      "text": "From the next call on, the server refuses that agent, and every call under a grant it gave or was given.",
+      "tests": [
+        "tests/test_revoked_list.py::test_revoking_an_agent_stops_it_and_everyone_it_passed_a_part_on_to",
+        "tests/test_revoked_list.py::test_the_first_giver_and_the_last_receiver_can_be_revoked",
+        "packages/sdk-ts/tests/revoked-list.test.ts::refuses a revoked agent, a revoked giver and a revoked grant from the next call on",
+        "go-sidecar/policy::TestARevokedAgentOrGrantIsRefusedFromTheNextCallOn"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-44-revoked-list-gone-refuses",
+      "source": "CHANGELOG.md",
+      "line": 129,
+      "text": "Once a server has a list of stopped agents, a list that is missing, damaged or not understood refuses every call.",
+      "tests": [
+        "tests/test_revoked_list.py::test_a_list_that_goes_missing_refuses_every_call",
+        "tests/test_revoked_list.py::test_a_list_that_cannot_be_used_refuses_every_call_and_stops_a_start",
+        "packages/sdk-ts/tests/revoked-list.test.ts::a list that is gone refuses every call, and says so once",
+        "go-sidecar/policy::TestARevokedListThatIsGoneRefusesEveryCall",
+        "go-sidecar/policy::TestARevokedListThatCannotBeUsedRefusesEveryCallAndStopsAStart",
+        "tests/test_revoked_list.py::test_a_link_to_another_folder_lets_nobody_in_again",
+        "packages/sdk-ts/tests/revoked-list.test.ts::a link that leads to another folder lets nobody in again",
+        "go-sidecar/policy::TestALinkThatLeadsToAnotherFolderLetsNobodyInAgain"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-44-revoked-list-unusable-stops-a-start",
+      "source": "CHANGELOG.md",
+      "line": 129,
+      "text": "A server does not start with a list it cannot use.",
+      "tests": [
+        "tests/test_revoked_list.py::test_a_list_that_cannot_be_used_refuses_every_call_and_stops_a_start",
+        "go-sidecar/policy::TestARevokedListThatCannotBeUsedRefusesEveryCallAndStopsAStart"
+      ],
+      "languages": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-44-revoked-grant-signed-again",
+      "source": "CHANGELOG.md",
+      "line": 130,
+      "text": "A grant that was stopped stays stopped when its issuer signs the same grant again.",
+      "tests": [
+        "tests/test_revoked_list.py::test_a_grant_that_is_signed_again_as_it_was_stays_revoked",
+        "core/vouch-core/tests/interop_revoked_list.rs::lists_refuse_what_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "cl-44-no-two-grants-share-a-slot",
+      "source": "CHANGELOG.md",
+      "line": 131,
+      "text": "`vouch delegate --status-list` never gives two grants the same place in a list, not even after the first one ended.",
+      "tests": [
+        "tests/test_published_revocations.py::test_no_two_grants_share_a_slot",
+        "tests/test_published_revocations.py::test_a_slot_is_not_given_again_after_its_grant_ended",
+        "tests/test_published_revocations.py::test_grants_given_at_the_same_moment_have_their_own_slots"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "sp-10.7-revoked-did-anywhere-in-the-chain",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 956,
+      "text": "A DID on the list is refused as the issuer of the credential and as anyone named in its delegation chain.",
+      "tests": [
+        "tests/test_revoked_list.py::test_the_shared_cases",
+        "core/vouch-core/tests/interop_revoked_list.rs::lists_refuse_what_the_vector_says",
+        "tests/test_revoked_list.py::test_the_first_giver_and_the_last_receiver_can_be_revoked",
+        "packages/sdk-ts/tests/revoked-list.test.ts::refuses a revoked agent, a revoked giver and a revoked grant from the next call on",
+        "go-sidecar/policy::TestARevokedAgentOrGrantIsRefusedFromTheNextCallOn"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "sp-10.7-revoked-grant-and-below",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 956,
+      "text": "A credential is refused when it, or any grant in its delegation chain, is on the list.",
+      "tests": [
+        "tests/test_revoked_list.py::test_the_shared_cases",
+        "core/vouch-core/tests/interop_revoked_list.rs::lists_refuse_what_the_vector_says",
+        "tests/test_revoked_list.py::test_revoking_a_grant_stops_what_was_made_from_it",
+        "packages/sdk-ts/tests/revoked-list.test.ts::refuses a revoked agent, a revoked giver and a revoked grant from the next call on",
+        "go-sidecar/policy::TestARevokedAgentOrGrantIsRefusedFromTheNextCallOn"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "sp-10.7-revoked-list-not-understood",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 956,
+      "text": "A list that is larger than 1 MiB, does not parse, has another version, or holds an entry or a member the guard does not know refuses every call.",
+      "tests": [
+        "tests/test_revoked_list.py::test_the_shared_cases",
+        "core/vouch-core/tests/interop_revoked_list.rs::lists_refuse_what_the_vector_says",
+        "tests/test_revoked_list.py::test_a_list_that_cannot_be_used_refuses_every_call_and_stops_a_start",
+        "go-sidecar/policy::TestARevokedListThatCannotBeUsedRefusesEveryCallAndStopsAStart"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-4.4-verify-applies-revoked-list",
+      "source": "CHANGELOG.md",
+      "line": 55,
+      "text": "`vouch verify` and `vouch agent verify` refuse what the list names too.",
+      "tests": [
+        "tests/test_revoked_list.py::test_vouch_verify_applies_the_policy_s_list",
+        "tests/test_agent_enroll.py::test_cli_enroll_verify_via_main"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-4.4-new-list-never-replaces",
+      "source": "CHANGELOG.md",
+      "line": 60,
+      "text": "If your website does not answer when you make the first list, the command stops, so that a new list never replaces one you already have.",
+      "tests": [
+        "tests/test_published_revocations.py::test_a_lost_record_does_not_start_an_empty_list_over_the_real_one"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }

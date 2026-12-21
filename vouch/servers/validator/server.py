@@ -1903,7 +1903,7 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
         settings = check_validator(policy)
         revoked_list = RevokedList.of(policy)
         if revoked_list is not None:
-            revoked_list.entries()  # one that cannot be used stops the start
+            revoked_list.at_start()  # one that cannot be used stops the start
     except PolicyError as e:
         raise ValidatorSetupError(str(e)) from None
     agents = list(settings.agents)

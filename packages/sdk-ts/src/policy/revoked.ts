@@ -20,13 +20,21 @@ import { PolicyError, readOwnFile, type Policy } from './index';
 /** The list's name when the policy does not say. */
 export const DEFAULT_REVOKED_LIST = 'vouch-revoked.json';
 
-/** The lists this process has read. One that is gone afterwards is refused. */
+/**
+ * The lists this process has read, and the policies they were read for. One
+ * that is gone afterwards is refused, also when a link now leads to another
+ * folder.
+ */
 const seen = new Set<string>();
+
+/** What the log was last told about a list. */
+const told = new Map<string, string | undefined>();
+
+const MOUNTS = '/proc/self/mountinfo';
 
 /** The revoked list of one policy, read again on every use. */
 export class RevokedList {
   private readonly folder = process.cwd();
-  private told: string | undefined;
 
   private constructor(
     private readonly policyFile: string | undefined,
@@ -70,13 +78,15 @@ export class RevokedList {
     const file = this.path;
     const raw = readOwnFile(file, 'revoked list');
     if (raw === undefined) {
-      if (this.named === undefined && !seen.has(file) && !isLink(file)) return undefined;
+      const known = seen.has(file) || (this.policyFile !== undefined && seen.has(this.policyFile));
+      if (this.named === undefined && !known && !isLink(file)) return undefined;
       throw new PolicyError(
-        `${file}: the revoked list is gone, so every call is refused. Put the file back. To start ` +
-          'with an empty list, take checks.revokedList out of the policy and start the server again',
+        `${file}: the revoked list is not there, so every call is refused. Put the file back. If there ` +
+          'never was one, start it: vouch revoke --new-list',
       );
     }
     seen.add(file);
+    if (this.policyFile !== undefined) seen.add(this.policyFile);
     try {
       return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
     } catch {
@@ -97,19 +107,28 @@ export class RevokedList {
       text = '';
       problem = (error as Error).message;
     }
-    if (problem !== this.told) {
-      this.told = problem;
+    const file = this.path;
+    if (problem !== told.get(file)) {
+      told.set(file, problem);
       if (problem !== undefined) console.error(`vouch: ${problem}`);
     }
     return text;
   }
 
   /**
-   * How many agents and grants the list names, checked.
+   * How many agents and grants the list names, for a server that starts. The
+   * log says when `vouch revoke` would not reach it.
    *
-   * @throws PolicyError it is gone, cannot be read, or is damaged.
+   * @throws PolicyError the list is gone, cannot be read, or is damaged.
    */
-  count(): number {
+  atStart(mounts = MOUNTS): number {
+    const alone = this.mountedAlone(mounts);
+    if (alone !== undefined) {
+      console.error(
+        `vouch: ${alone} is mounted by itself, so this server does not see what \`vouch revoke\` changes outside ` +
+          'this container. Mount the folder it is in: -v "$PWD:/policy:ro" -e VOUCH_POLICY=/policy/vouch-policy.json',
+      );
+    }
     const text = this.read();
     if (text === undefined) return 0;
     const answer = JSON.parse(core().grantChainRules(JSON.stringify({ fn: 'readRevokedList', text }))) as {
@@ -118,6 +137,36 @@ export class RevokedList {
     };
     if (answer.error !== undefined) throw new PolicyError(`${this.path}: the revoked list cannot be used: ${answer.error}`);
     return answer.ok!.length;
+  }
+
+  /**
+   * The policy or its list when a container has only that file and not its
+   * folder. A new version of such a file never arrives.
+   */
+  private mountedAlone(mounts: string): string | undefined {
+    let text: string;
+    try {
+      text = fs.readFileSync(mounts, 'utf8');
+    } catch {
+      return undefined; // not Linux
+    }
+    const mounted = new Set(
+      text.split('\n').map((line) =>
+        (line.split(' ')[4] ?? '').replace(/\\([0-7]{3})/g, (_, code: string) => String.fromCharCode(parseInt(code, 8))),
+      ),
+    );
+    const beside = this.named === undefined || !path.isAbsolute(this.named);
+    const files = beside && this.policyFile !== undefined ? [this.policyFile, this.path] : [this.path];
+    return files.map(realFile).find((file) => mounted.has(file));
+  }
+}
+
+/** A file with its links followed, or the file itself when that fails. */
+function realFile(file: string): string {
+  try {
+    return fs.realpathSync(file);
+  } catch {
+    return file;
   }
 }
 

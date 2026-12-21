@@ -1533,7 +1533,19 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
 - Once there is a list, a missing or damaged one refuses every call, so nobody
   gets back in by accident.
 - Several servers can read one list: put the same path in
-  `checks.revokedList` of each policy.
+  `checks.revokedList` of each policy, then run `vouch revoke --new-list` once
+  to make the file.
+- In a container, mount the folder the policy is in and not the file alone:
+  `-v "$PWD:/policy:ro" -e VOUCH_POLICY=/policy/vouch-policy.json`. Run
+  `vouch revoke` in that folder, outside the container. In Kubernetes, put both
+  files in the ConfigMap.
+- If each release gets a new folder, keep the list outside it, with its full
+  path in `checks.revokedList`.
+- A policy written in code has no folder, so it has no list. Save it as
+  `vouch-policy.json`, or give it the full path of a list that another server
+  keeps.
+- A call the server already let through runs to its end. The next one is
+  refused.
 
 **On every server at once.** Give the grant a place in a list you publish on
 your website:
@@ -1567,7 +1579,7 @@ minutes at most.
   `signer.WithGuardStatusFetcher(fetch)`. Without one it refuses a grant that
   names a list.
 
-## Start here: revocation offline (nothing hosted)
+### Start here: revocation offline (nothing hosted)
 
 Here are both ways to take back what you handed out. Both use in-memory
 did:key identities, with nothing hosted.
@@ -2530,12 +2542,12 @@ services:
     vouch-sidecar:
         image: ghcr.io/vouch-protocol/sidecar:0.6.0
         user: "1000:1000" # your own user and group ids, from `id -u` and `id -g`
-        command: --did did:web:agent.example.com --key /keys/agent.json --policy /etc/vouch/vouch-policy.json --host 0.0.0.0
+        command: --did did:web:agent.example.com --key /keys/agent.json --policy /policy/vouch-policy.json --host 0.0.0.0
         environment:
             - VOUCH_SIDECAR_TOKEN=${VOUCH_SIDECAR_TOKEN}
         volumes:
             - ./secrets/agent.json:/keys/agent.json:ro
-            - ./vouch-policy.json:/etc/vouch/vouch-policy.json:ro
+            - ./policy:/policy:ro # the folder with vouch-policy.json, so `vouch revoke` there counts too
 ```
 
 The key file (the one Multikey key file format) and the policy are mounted
@@ -6019,14 +6031,14 @@ Run the agent from the HTTP snippet above in a second terminal, with
   `vouch validator --dev --did did:web:localhost`.
 
 **Container image.** There's a container image, `ghcr.io/vouch-protocol/heartbeat`.
-It keeps its key in `/data` and runs as a non-root user. Mount your policy file
-beside it:
+It keeps its key in `/data` and runs as a non-root user. Run it in the folder
+that holds your policy file:
 
 ```bash
 docker run -p 8088:8088 -v vouch-heartbeat:/data \
-  -v "$PWD/vouch-policy.json:/data/vouch-policy.json:ro" \
+  -v "$PWD:/policy:ro" \
   ghcr.io/vouch-protocol/heartbeat:latest \
-  --host 0.0.0.0 --create-identity --policy /data/vouch-policy.json
+  --host 0.0.0.0 --create-identity --policy /policy/vouch-policy.json
 ```
 
 **Kubernetes.** The `vouch-heartbeat.yaml` that `vouch onboard` writes is a
@@ -7509,6 +7521,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--valid-for DURATION`: Use it to choose how long the grant works. The default is one hour: ask for 30m for a quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to ask again.
 - `--max-spend AMOUNT`: Use it when the agent spends something, such as money. 100 means no single action under the grant may spend more than 100. The server has to know which argument holds the amount: amount="total" on the tool.
 - `--status-list URL`: Use it when you may want to take the grant back before it ends, on every server at once. Give an address on your own website, such as https://yourcompany.com/status/agents.json. The command says which file to put there.
+- `--new-list`: Use it with --status-list when the command could not reach your website and you never put a list at that address.
 - `--out FILE`: Use it when you hand the grant over as a file, to a sub-agent's container or a teammate. Without it the grant is printed.
 - `--key KEY`: Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line.
 - `--did DID`: Use it when you have saved several identities and want the grant to come from one of them.
@@ -7556,6 +7569,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ### vouch revoke
 
 - `--undo`: Use it to let an agent or a grant in again at this server. A grant you took back in a list on your website stays taken back: give the agent a new grant.
+- `--new-list`: Use it once, when the policy says where the list is and there is no file there yet, for example when several servers are to share one list. When a list went missing, put it back: a new one is empty.
 - `--refresh`: Use it once a month when you publish a list of grants on your website (vouch delegate --status-list). It signs the list again for 30 days and says which file to put on your web server.
 - `--policy FILE`: Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else.
 
@@ -11733,14 +11747,14 @@ COPY --from=build /vouch-sidecar /vouch-sidecar
 ENTRYPOINT ["/vouch-sidecar"]
 ```
 
-The published image does this for you. Mount the identity folder and the policy read-only:
+The published image does this for you. Run it in the folder that holds the policy, so that `vouch revoke` in that folder reaches the sidecar too:
 
 ```bash
 docker run --rm -p 127.0.0.1:8877:8877 \
   --user "$(id -u):$(id -g)" -e HOME=/home/vouch \
-  -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \
+  -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/policy/vouch-policy.json \
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
-  -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \
+  -v "$PWD:/policy:ro" \
   ghcr.io/vouch-protocol/sidecar:0.6.0 --host 0.0.0.0
 ```
 
