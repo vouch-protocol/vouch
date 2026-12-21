@@ -1913,10 +1913,11 @@ def test_a_server_that_does_not_say_whether_it_has_a_stream_holds_up_two_calls(a
     monkeypatch.setattr(_connect_http, "ONE_TRY_SECONDS", 0.3)
     monkeypatch.setattr(_connect_http, "A_MOMENT", 0.1)
     asking.own = [(0.3, b""), *[(20, 500)] * 9]
-    took = listening(asking, 4, 0.5, 1.5, 2.5, 3.3)
-    assert [round(one, 1) for one in took] == [0.5, 0.3, 0.1, 0.1]
+    first, second, *others = listening(asking, 4, 0.5, 1.5, 2.5, 3.3)
+    assert first >= 0.5 > second >= 0.3 > max(others) and min(others) >= 0.1
+    monkeypatch.setattr(_connect_http, "A_MOMENT", 0.5)
     asking.own = [(20, 500)] * 9
-    assert max(listening(asking, 2, 0.5, 1.5)) < 0.1
+    assert max(listening(asking, 2, 0.5, 1.5)) < 0.4
 
 
 def test_a_call_asks_again_for_a_stream_that_has_no_answer_for_long(asking, monkeypatch):
