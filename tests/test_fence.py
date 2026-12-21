@@ -313,6 +313,24 @@ def test_keys_kept_in_the_workspace_are_protected_too(layout, monkeypatch, name)
         fence.run_fenced([sys.executable, "-c", ""], policy, env=settings, allow_unfenced=True)
 
 
+@pytest.mark.parametrize("name", ["VOUCH_DIR", "VOUCH_KEY", "HOME"])
+def test_a_setting_that_the_agent_reads_from_the_workspace(layout, monkeypatch, name):
+    """Started from the folder above, where the same words name nothing."""
+    keys = layout.workspace / "id" / ".vouch" / "keys"
+    keys.mkdir(parents=True)
+    (keys / "agent.json").write_text("PRIVATE-KEY-MATERIAL")
+    words = {
+        "VOUCH_DIR": "id/.vouch",
+        "VOUCH_KEY": "id/.vouch/keys/agent.json",
+        "HOME": str(layout.workspace / "id"),
+    }
+    policy = fence.FencePolicy(workspace=layout.workspace.name, read_execute=PYTHON_PATHS)
+    monkeypatch.chdir(layout.workspace.parent)
+    fence.plan_fence([sys.executable], policy, env={**os.environ, "VOUCH_DIR": "not-there"})
+    with pytest.raises(fence.FenceError, match="inside the fence, where the agent can read it"):
+        fence.plan_fence([sys.executable], policy, env={**os.environ, name: words[name]})
+
+
 def test_a_key_folder_that_is_a_link_into_the_workspace(layout):
     (layout.home / ".vouch" / "keys").rename(layout.workspace / "mine")
     (layout.home / ".vouch" / "keys").symlink_to(layout.workspace / "mine")

@@ -67,7 +67,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, NoReturn, Optional, Sequence, Set, Tuple
 
-from vouch.policy._file import vouch_dir
 
 logger = logging.getLogger(__name__)
 
@@ -987,20 +986,28 @@ def _protected_paths(
     """Return the real paths that must stay outside the fence, also those that
     ``environ`` (the launch's own settings) names."""
     # Keep in step with vouch.keys.VOUCH_DIR and vouch.cli.PRIVATE_KEY_PATH.
-    candidates = [os.path.join("~", ".ssh", "vouch_signing")]
-    settings = (os.environ, os.environ if environ is None else environ)
-    for folder in (os.path.join("~", ".vouch"), *(vouch_dir(env) for env in settings)):
-        # Each may be a link to somewhere else.
-        candidates += [folder, os.path.join(folder, "keys"), os.path.join(folder, "keyfiles")]
-    keys = [(env.get("VOUCH_KEY") or "").strip() for env in settings]
-    candidates += [key for key in keys if os.path.isfile(os.path.expanduser(key))]
-    candidates.extend(policy.protect)
     resolved: List[str] = []
-    for candidate in candidates:
-        real = os.path.realpath(os.path.abspath(os.path.expanduser(candidate)))
-        if real not in resolved:
-            resolved.append(real)
-    return tuple(resolved)
+    for env in (os.environ, os.environ if environ is None else environ):
+        home = env.get("HOME") or os.path.expanduser("~")
+
+        def real(path: str, start: str = "", home: str = home) -> str:
+            path = home + path[1:] if path == "~" or path.startswith("~/") else path
+            return os.path.realpath(os.path.join(start, os.path.expanduser(path)))
+
+        candidates = [os.path.join("~", ".ssh", "vouch_signing")]
+        for folder in (os.path.join("~", ".vouch"), (env.get("VOUCH_DIR") or "").strip()):
+            # Each may be a link to somewhere else.
+            candidates += [
+                os.path.join(folder, part) for part in ("", "keys", "keyfiles") if folder
+            ]
+        key = (env.get("VOUCH_KEY") or "").strip()
+        resolved += [real(path) for path in (*candidates, *policy.protect)]
+        # The agent reads a relative path from the workspace.
+        there = real(policy.workspace)
+        resolved += filter(os.path.lexists, (real(path, there) for path in candidates))
+        if key:
+            resolved += filter(os.path.isfile, (real(key), real(key, there)))
+    return tuple(dict.fromkeys(resolved))
 
 
 def _fd_real_path(fd: int, fallback: str) -> str:
