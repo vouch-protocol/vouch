@@ -2569,9 +2569,10 @@ def _settings_of_this_shell(did: str) -> Tuple[Dict[str, str], List[str]]:
     if folder:
         settings["VOUCH_DIR"] = os.path.abspath(os.path.expanduser(folder))
     try:
-        saved = [entry.get("did") for entry in KeyManager().list_identities()]
+        held = {entry.get("did"): entry for entry in KeyManager().list_identities()}
     except OSError:
-        saved = []
+        held = {}
+    saved = list(held)
     spec = None if did in saved else key_spec()
     if spec is not None and spec.kind == "inline":
         secret.append("VOUCH_KEY")
@@ -2580,7 +2581,7 @@ def _settings_of_this_shell(did: str) -> Tuple[Dict[str, str], List[str]]:
         settings["VOUCH_KEY"] = named if spec.kind == "file" else f"{spec.kind}:{named}"
     if len(saved) > 1 or did not in saved:
         settings["VOUCH_DID"] = did
-    if passphrase_from_env():
+    if passphrase_from_env() or held.get(did, {}).get("encrypted"):
         secret.append("VOUCH_KEY_PASSPHRASE")
     return settings, secret
 
@@ -2721,8 +2722,8 @@ def _policy_init(args: argparse.Namespace) -> int:
             print(f"   Or the sidecar: {inline}vouch sidecar{_policy_option(path)}")
         if secret:
             print(
-                f"   The signer also needs {' and '.join(secret)}, which you have set here. These "
-                "lines leave out a secret: give it to the signer yourself"
+                f"   The signer also needs {' and '.join(secret)}. These lines leave out a secret: "
+                "give it to the signer yourself"
             )
         return 0
     if roots:

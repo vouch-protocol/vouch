@@ -828,7 +828,7 @@ Vouch Protocol ships a standalone MCP server (stdio) for Claude Desktop, Cursor,
 Install it with `pip install vouch-mcp-signer` (the same as `pip install "vouch-protocol[mcp-signer]"`), and run it with the agent identity in the environment:
 
 ```bash
-export VOUCH_KEY=~/.vouch/keys/agent.json
+export VOUCH_KEY=~/.vouch/keyfiles/agent.json
 export VOUCH_DID='did:web:agent.example.com'
 vouch-mcp-signer --policy vouch-policy.json
 ```

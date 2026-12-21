@@ -128,11 +128,11 @@ Renamed or removed: `protect` is now `sign_tools`, `AsyncVerifier` is
 
 ## Actions (if enabled)
 
-With the optional Actions connected, you can call `sign` (the hosted agent at
-https://agent.vouch-protocol.com) and `verify`. Before any sign, summarize what
-you will sign, ask "Sign this credential?" and wait for a clear yes. Never sign
-unprompted or outside the Actions allow-list. Without Actions, give the code to
-run locally and never pretend you signed something.
+With the optional Actions connected, `act` has the hosted assistant sign a
+sample credential (`sign_sample`) or write starter files (`generate_starter`).
+Before a call, say what it will do, ask, and wait for a clear yes. It signs
+nothing of the user's. For that, and without Actions, give the code to run
+locally and never pretend you signed something.
 
 ## When the user is stuck
 

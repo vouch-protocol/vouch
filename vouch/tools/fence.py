@@ -986,8 +986,11 @@ def _protected_paths(
     """Return the real paths that must stay outside the fence, also those that
     ``environ`` (the launch's own settings) names."""
     # Keep in step with vouch.keys.VOUCH_DIR and vouch.cli.PRIVATE_KEY_PATH.
-    resolved: List[str] = []
-    for env in (os.environ, os.environ if environ is None else environ):
+    there = os.path.realpath(os.path.expanduser(policy.workspace))
+    resolved = [os.path.realpath(os.path.expanduser(path)) for path in policy.protect]
+    for env in (os.environ, environ):
+        if env is None:
+            continue
         home = env.get("HOME") or os.path.expanduser("~")
 
         def real(path: str, start: str = "", home: str = home) -> str:
@@ -1000,11 +1003,12 @@ def _protected_paths(
             candidates += [
                 os.path.join(folder, part) for part in ("", "keys", "keyfiles") if folder
             ]
-        key = (env.get("VOUCH_KEY") or "").strip()
-        resolved += [real(path) for path in (*candidates, *policy.protect)]
-        # The agent reads a relative path from the workspace.
-        there = real(policy.workspace)
+        # The agent reads a relative path from the workspace. Where its own
+        # settings lead, it may have a home of its own, with no key in it.
+        found = [real(path) for path in candidates]
+        resolved += found if env is os.environ else filter(os.path.lexists, found)
         resolved += filter(os.path.lexists, (real(path, there) for path in candidates))
+        key = (env.get("VOUCH_KEY") or "").strip()
         if key:
             resolved += filter(os.path.isfile, (real(key), real(key, there)))
     return tuple(dict.fromkeys(resolved))

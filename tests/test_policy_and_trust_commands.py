@@ -1015,6 +1015,17 @@ def test_signer_lines_never_hold_a_secret(capsys, me, monkeypatch, tmp_path):
         assert "VOUCH_KEY" not in named and "VOUCH_KEY_PASSPHRASE" not in named
 
 
+def test_signer_says_that_a_locked_identity_needs_its_passphrase(capsys, no_identity):
+    """Also when it was typed at `vouch init`, and this shell has not set it."""
+    from vouch.keys import KeyManager, generate_identity
+
+    mine = generate_identity()
+    KeyManager().save_identity(mine, "correct horse")
+    code, out, err = run(capsys, "policy", "init", "--signer", "--action", "read")
+    assert code == 0, err
+    assert "The signer also needs VOUCH_KEY_PASSPHRASE. These lines leave out a secret" in out
+
+
 def test_signer_says_what_to_install_first(capsys, me, monkeypatch):
     import importlib.util
 

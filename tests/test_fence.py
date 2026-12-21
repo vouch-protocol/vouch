@@ -327,8 +327,21 @@ def test_a_setting_that_the_agent_reads_from_the_workspace(layout, monkeypatch, 
     policy = fence.FencePolicy(workspace=layout.workspace.name, read_execute=PYTHON_PATHS)
     monkeypatch.chdir(layout.workspace.parent)
     fence.plan_fence([sys.executable], policy, env={**os.environ, "VOUCH_DIR": "not-there"})
-    with pytest.raises(fence.FenceError, match="inside the fence, where the agent can read it"):
+    refused = pytest.raises(fence.FenceError, match="inside the fence, where the agent can read it")
+    with refused:
         fence.plan_fence([sys.executable], policy, env={**os.environ, name: words[name]})
+    # The workspace is the launcher's word, whatever home the agent has.
+    monkeypatch.setenv("HOME", str(layout.workspace.parent))
+    policy = fence.FencePolicy(workspace=f"~/{layout.workspace.name}", read_execute=PYTHON_PATHS)
+    settings = {**os.environ, "HOME": str(layout.outside), name: words[name]}
+    with refused:
+        fence.plan_fence([sys.executable], policy, env=settings)
+
+
+def test_an_agent_may_have_a_home_of_its_own_in_the_workspace(layout):
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    for home in (layout.workspace, layout.workspace / ".agent-home"):
+        fence.plan_fence([sys.executable], policy, env={**os.environ, "HOME": str(home)})
 
 
 def test_a_key_folder_that_is_a_link_into_the_workspace(layout):
