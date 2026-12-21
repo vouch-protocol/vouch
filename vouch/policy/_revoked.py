@@ -22,7 +22,7 @@ import os
 import shlex
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
 from vouch.exceptions import PolicyError
 from vouch.policy import Policy, _textedit
@@ -41,6 +41,10 @@ DEFAULT_NAME = "vouch-revoked.json"
 _KIND = "revoked list"
 _YAML = (".yaml", ".yml")
 
+#: The lists this process has read. One that is gone afterwards is refused,
+#: also by something that looks for it anew at each call.
+_SEEN: Set[str] = set()
+
 
 class RevokedList:
     """The revoked list of one policy, read again on every use."""
@@ -49,7 +53,6 @@ class RevokedList:
         self._policy_file = None if policy_file is None else os.path.abspath(policy_file)
         self._named = named
         self._folder = os.getcwd()
-        self._seen = named is not None
         self._told: Optional[str] = None
 
     @classmethod
@@ -79,14 +82,14 @@ class RevokedList:
         try:
             raw = read_own_file(path, _KIND)
         except FileNotFoundError:
-            if self._seen or os.path.lexists(path):
+            if self._named is not None or path in _SEEN or os.path.lexists(path):
                 raise PolicyError(
                     f"{path}: the revoked list is gone, so every call is refused. Put the file "
                     "back. To start with an empty list, take checks.revokedList out of the "
                     "policy and start the server again"
                 ) from None
             return None
-        self._seen = True
+        _SEEN.add(path)
         try:
             return raw.decode("utf-8")
         except UnicodeDecodeError:
@@ -122,6 +125,17 @@ def _entries(text: str, path: str) -> List[Dict[str, str]]:
         return _rule("readRevokedList", text=text)
     except ValueError as e:
         raise PolicyError(f"{path}: the revoked list cannot be used: {e}") from None
+
+
+def words(reason: Optional[str], entry: Optional[str]) -> Optional[str]:
+    """A refusal of the core for a person, or None when it is about something
+    else. ``entry`` is what the list names."""
+    named = "" if not entry else f" ({entry})"
+    return {
+        "revoked_here:agent": f"this server revoked the agent, or one above it{named}",
+        "revoked_here:grant": f"this server revoked the grant{named}",
+        "revoked_list_unavailable": "this server's revoked list cannot be used",
+    }.get(reason or "")
 
 
 def refused_by(text: Optional[str], *credentials: Any) -> Optional[Tuple[str, str]]:
@@ -269,4 +283,4 @@ def _ended(entry: Dict[str, str]) -> bool:
     return timefmt.parse_protocol_time(until) < datetime.now(timezone.utc) - timedelta(days=1)
 
 
-__all__ = ["DEFAULT_NAME", "Revocation", "RevokedList", "change", "refused_by"]
+__all__ = ["DEFAULT_NAME", "Revocation", "RevokedList", "change", "refused_by", "words"]

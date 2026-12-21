@@ -124,6 +124,7 @@ from vouch.status.registry import (
     RevocationUnavailable,
 )
 from vouch.credential import sign_session_voucher
+from vouch.policy._revoked import RevokedList, refused_by
 
 logger = logging.getLogger("vouch.validator")
 
@@ -481,6 +482,7 @@ def create_validator_app(
     coordinator: Coordinator,
     signer: Any,
     revocation: Optional[RevocationRegistry] = None,
+    revoked_list: Optional[RevokedList] = None,
     voucher_store: Optional[VoucherStore] = None,
     revoke_token: Optional[str] = None,
     revoke_authorizer: Optional[Callable[[Request], Awaitable[bool]]] = None,
@@ -500,6 +502,8 @@ def create_validator_app(
         is signed only when that validator approved it.
       revocation: a RevocationRegistry. Defaults to a local-only memory registry
         (no remote .well-known lookups) so the reference server is self-contained.
+      revoked_list: the policy's own list of revoked agents (`vouch revoke`),
+        read again for each request.
       voucher_store: where issued vouchers are cached for GET /vouchers.
       revoke_token: a shared secret; POST /revoke then requires
         `Authorization: Bearer <revoke_token>`.
@@ -561,6 +565,9 @@ def create_validator_app(
         None is treated as a refusal by every caller: no voucher is issued or
         served while revocation cannot be checked.
         """
+        found = refused_by(revoked_list.text(), {"issuer": did}) if revoked_list else None
+        if found is not None:
+            return None if found[0] == "revoked_list_unavailable" else True
         try:
             return bool(await revocation.is_revoked(did))
         except RevocationUnavailable:
@@ -1894,6 +1901,9 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
     try:
         policy = resolve_policy(getattr(args, "policy", None))
         settings = check_validator(policy)
+        revoked_list = RevokedList.of(policy)
+        if revoked_list is not None:
+            revoked_list.entries()  # one that cannot be used stops the start
     except PolicyError as e:
         raise ValidatorSetupError(str(e)) from None
     agents = list(settings.agents)
@@ -1992,6 +2002,7 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
         coordinator=validator,
         signer=signer,
         revocation=revocation,
+        revoked_list=revoked_list,
         voucher_store=vouchers,
         revoke_token=token,
         loopback_only=is_loopback_host(args.host),

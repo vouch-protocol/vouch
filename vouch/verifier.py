@@ -239,9 +239,7 @@ def _refuse(
     ``verifier_budget_exceeded``), ``cause`` which proof a grant or a status
     list was refused over, ``revoked_entry`` what the revoked list names."""
     logger.debug("Credential refused: %s%s", reason, f" ({cause})" if cause else "")
-    return VerifyOutcome(
-        False, None, reason, limit=limit, cause=cause, revoked_entry=revoked_entry
-    )
+    return VerifyOutcome(False, None, reason, limit=limit, cause=cause, revoked_entry=revoked_entry)
 
 
 def _refusal_of(answer: Dict[str, Any], reason: str) -> VerifyOutcome:
@@ -2390,6 +2388,7 @@ def verify(
         if credential is None:
             return _refuse("there is no credential to verify")
 
+    revoked_list: Optional[str] = None
     if policy is not None:
         options = _policy_options(
             policy,

@@ -53,6 +53,7 @@ from vouch.verifier import (
     REASON_CHAIN_REQUIRED,
     REASON_NO_KEY,
     REASON_UNPINNED_DID_KEY,
+    Verifier,
     showable_did,
     shown_did,
     verify as resolve_and_verify,
@@ -1928,11 +1929,19 @@ def cmd_verify(args: argparse.Namespace) -> int:
     public_key = args.key
     # --trust (repeatable); without it, trust.roots of the command-line policy
     # (--policy, VOUCH_POLICY, ./vouch-policy.json, $VOUCH_DIR/policy.json).
+    from vouch.policy._revoked import RevokedList, refused_by, words
+
+    trusted_roots: Optional[List[str]] = None
+    revoked: Optional[str] = None
     try:
         if getattr(args, "trust", None):
-            trusted_roots: Optional[List[str]] = [_root_did(r) for r in args.trust]
+            trusted_roots = [_root_did(r) for r in args.trust]
         else:
-            trusted_roots = _cli_policy_roots(getattr(args, "policy", None))
+            policy = _cli_policy(getattr(args, "policy", None))
+            if policy is not None:
+                trusted_roots = list(policy.trust.roots) or None
+                listed = RevokedList.of(policy)
+                revoked = None if listed is None else listed.text()
     except (PolicyError, TrustedRootError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
@@ -1951,6 +1960,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
             return 1
 
         if isinstance(credential, list):
+            found = refused_by(revoked, *credential)
+            if found is not None:
+                return _print_refused(words(*found), _credential_issuer(credential[-1]), args.json)
             return _verify_grant_chain(credential, trusted_roots, as_json=args.json)
 
         try:
@@ -2093,6 +2105,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
         )
         valid, passport = outcome
         issuer = _credential_issuer(credential)
+        found = refused_by(revoked, credential) if valid else None
+        if found is not None:
+            return _print_refused(words(*found), issuer, args.json)
         if public_key:
             key_source = "the key you supplied"
         elif issuer in from_keystore or issuer in saved_did_keys:
@@ -2389,9 +2404,18 @@ def _root_did(value: str) -> str:
     return typed_root(value)
 
 
-def _cli_policy_roots(path: Optional[str] = None) -> Optional[List[str]]:
-    """trust.roots of the command-line policy, or None when there is no
-    policy file at all.
+def _print_refused(reason: Optional[str], issuer: Optional[str], as_json: bool) -> int:
+    if as_json:
+        shown: Dict[str, Any] = {"valid": False, "reason": reason}
+        print(json.dumps({**shown, **({"iss": issuer} if issuer else {})}, indent=2))
+    else:
+        print("❌ INVALID")
+        print(f"   Reason: {reason}")
+    return 1
+
+
+def _cli_policy(path: Optional[str] = None) -> Optional[Any]:
+    """The command-line policy, or None when there is no policy file at all.
 
     Raises:
       PolicyError: a policy file is named or found but does not load.
@@ -2399,12 +2423,11 @@ def _cli_policy_roots(path: Optional[str] = None) -> Optional[List[str]]:
     from vouch.policy import load_policy
 
     try:
-        policy = load_policy(path, cli=True)
+        return load_policy(path, cli=True)
     except PolicyError as e:
         if str(e).startswith("no policy file"):
             return None
         raise
-    return list(policy.trust.roots) or None
 
 
 def _trust_command(args: argparse.Namespace, *, name: str = "", yes: bool = False) -> str:
@@ -2495,8 +2518,10 @@ def cmd_revoke(args: argparse.Namespace) -> int:
     """Refuse an agent or one grant at this server from the next call on, list
     what is refused, or take it back (--undo). The list is a file next to the
     server's policy: --policy, VOUCH_POLICY, else ./vouch-policy.json."""
+    from vouch.policy import load_policy
     from vouch.policy._edit import policy_in_use
     from vouch.policy._revoked import RevokedList, change
+    from vouch.timefmt import parse_protocol_time, utc_now
 
     try:
         path, personal = policy_in_use(args.policy)
@@ -2515,12 +2540,15 @@ def cmd_revoke(args: argparse.Namespace) -> int:
             )
             return 1
         path = os.path.abspath(path)
+        policy = load_policy(path, env={})
         if args.what is None:
             if args.undo:
-                print("Error: say what to take off the list: vouch revoke --undo DID", file=sys.stderr)
+                print(
+                    "Error: say what to take off the list: vouch revoke --undo DID", file=sys.stderr
+                )
                 return 1
-            return _print_revoked(RevokedList.of(load_policy(path, env={})))
-        entry = _what_to_revoke(args)
+            return _print_revoked(RevokedList.of(policy))
+        entry = _what_to_revoke(args, policy)
         if entry is None:
             return 1
         ended = entry.get("until") if not args.undo else None
@@ -2546,15 +2574,17 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         return 0
     print(f"{'Revoked' if done.changed else 'Already revoked'}: {name}")
     if grant:
-        print("   Refused from the next call on: every call under it, and under what was made from it.")
+        what = "every call under it, and under any grant made from it"
     else:
-        print("   Refused from the next call on: every call it signs, and every call under a grant")
-        print("   it gave or was given.")
-    print(f"   Saved in {done.path}")
-    print("   This stops it at the servers that read this file (version 4.4 or newer), no others.")
+        what = "every call it signs, and every call under a grant it gave or was given"
+    print(f"   From the next call on, this server refuses {what}.")
+    print(f"   Saved in {done.path}. A server that does not read that file still accepts it.")
     print(f"   To take it back: {_undo_command(args, entry)}")
     if done.by_hand is not None:
-        print(f"Note: {done.by_hand}. Then a list that goes missing stops every call,", file=sys.stderr)
+        print(
+            f"Note: {done.by_hand}. Then a list that goes missing stops every call,",
+            file=sys.stderr,
+        )
         print("   in place of letting this one in again.", file=sys.stderr)
     return 0
 
@@ -2588,15 +2618,15 @@ def _print_revoked(revoked: Optional[Any]) -> int:
     return 0
 
 
-def _what_to_revoke(args: argparse.Namespace) -> Optional[Dict[str, str]]:
+def _what_to_revoke(args: argparse.Namespace, policy: Any) -> Optional[Dict[str, str]]:
     """The list entry for what was typed: an agent's DID, a domain, or a file
     with a grant. None on error (the error is printed)."""
     from vouch.delegation.grants import _rule
     from vouch.policy._edit import typed_root
-    from vouch.trusted_roots import TrustedRootError
+    from vouch.timefmt import format_protocol_time, utc_now
 
     what = args.what.strip()
-    now = {"at": utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")}
+    now = {"at": format_protocol_time(utc_now())}
     if args.undo and re.fullmatch(r"uEi[A-Za-z0-9_-]{44}", what):
         return {"grant": what}
     if not os.path.isfile(what) and not what.endswith(".json"):
@@ -2626,7 +2656,7 @@ def _what_to_revoke(args: argparse.Namespace) -> Optional[Dict[str, str]]:
     if not args.undo:
         # A copy that someone changed is another grant to the server, and
         # revoking it would leave the real one working.
-        problem = _grant_as_signed_problem(grant)
+        problem = _grant_as_signed_problem(grant, policy)
         if problem is not None:
             print(
                 f"Error: nothing was revoked, because the grant in {what} could not be confirmed "
@@ -2653,16 +2683,25 @@ def _issuer_name(credential: Dict[str, Any]) -> Optional[str]:
     return issuer if isinstance(issuer, str) else None
 
 
-def _grant_as_signed_problem(grant: Dict[str, Any]) -> Optional[str]:
+def _grant_as_signed_problem(grant: Dict[str, Any], policy: Any) -> Optional[str]:
     """Why a grant's signature does not hold, or cannot be checked, or None.
     Its dates do not matter here."""
+    from vouch.timefmt import parse_protocol_time
+
     start = grant.get("validFrom")
     try:
         moment = parse_protocol_time(start)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return "it has no start date"
     outcome = Verifier.verify(
-        grant, as_grant=True, check_status=False, allow_did_resolution=True, now=moment
+        grant,
+        as_grant=True,
+        check_status=False,
+        allow_did_resolution=True,
+        key_resolver=policy.trust.keys.get,
+        require_pinned_did_key=False,
+        replay_store=False,
+        now=moment,
     )
     return None if outcome.valid else str(outcome.reason)
 
@@ -3777,7 +3816,8 @@ def cmd_agent_verify(args: argparse.Namespace) -> int:
     roots = [args.root] if args.root else None
     if roots is None:
         try:
-            roots = _cli_policy_roots(getattr(args, "policy", None))
+            policy = _cli_policy(getattr(args, "policy", None))
+            roots = (list(policy.trust.roots) or None) if policy is not None else None
         except PolicyError as e:
             print(f"Error: {e}", file=sys.stderr)
             return 1

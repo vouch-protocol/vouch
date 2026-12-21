@@ -128,6 +128,7 @@ from vouch.autosign import (
     resolve_signer,
     sign_intent,
 )
+from vouch.policy._revoked import RevokedList, refused_by, words
 
 
 def _as_text(value: Any) -> Any:
@@ -561,6 +562,20 @@ def _grant_start(parent: Any) -> "tuple[Optional[str], Optional[str]]":
     return _claimed_issuer(first), None
 
 
+def _revoked_refusal(did: str, parent: Any = None) -> Optional[str]:
+    """The JSON refusal when this server's operator revoked ``did``, or a grant
+    it would sign under (``vouch revoke``), else None."""
+    revoked = RevokedList.of(_policy())
+    if revoked is None:
+        return None
+    grants = list(parent) if isinstance(parent, (list, tuple)) else [parent]
+    found = refused_by(revoked.text(), {"issuer": did}, *grants)
+    if found is None:
+        return None
+    refusal = {"error": "refused", "reason": words(*found)}
+    return json.dumps(refusal, separators=(",", ":"))
+
+
 def _signing_refusal(
     signer_did: str,
     action: str,
@@ -579,6 +594,9 @@ def _signing_refusal(
     one that starts at a root (see Policy.signer_rules).
     """
     policy = _policy()
+    revoked = _revoked_refusal(signer_did, parent)
+    if revoked is not None:
+        return revoked
     if policy.signing.allow_any_action:
         return None
 
@@ -618,6 +636,9 @@ def _delegatee_refusal(delegatee: str, action: str, target: str, resource: str) 
     to do the same thing, so the model cannot pick who receives it. A ``"*"``
     rule names nobody, so it does not count here.
     """
+    revoked = _revoked_refusal(delegatee)
+    if revoked is not None:
+        return revoked
     named = _policy().rules_naming(delegatee)
     problem = _rules_refusal(delegatee, action, target, resource, subtree=True, rules=named)
     if problem is None:
@@ -1416,6 +1437,10 @@ def check_revocation(credential_json: JsonText) -> str:
     reason = getattr(outcome, "reason", None)
     if reason == "revoked":
         return "REVOKED"
+    if reason == "revoked_list_unavailable":
+        return "UNAVAILABLE: this server's revoked list cannot be used."
+    if reason in ("revoked_here:agent", "revoked_here:grant"):
+        return f"REVOKED: {words(reason, None)}."
     if reason == "suspended":
         return "SUSPENDED"
     if reason == "status_unavailable":
@@ -2695,6 +2720,9 @@ def _check_config_at_startup() -> None:
             "it may sign for, such as send_email)"
         )
     policy = load_policy(_POLICY_PATH)
+    revoked = RevokedList.of(policy)
+    if revoked is not None:
+        revoked.entries()  # one that cannot be used stops the start
     _policy_cache["policy"] = policy
     _policy_cache["loaded"] = True
     own = resolve_signer()
