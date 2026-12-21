@@ -573,6 +573,82 @@ def test_who_should_run_it_when_a_folder_is_somebody_elses(world, tmp_path, monk
         assert "Run this command as the user it belongs to" in said and "sudo" not in said
 
 
+@posix
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="root may write anywhere")
+def test_a_list_that_the_policy_names_already(world, run, tmp_path):
+    """The policy came with its line from a repository, to a new machine."""
+    there = tmp_path / "srv"
+    listed = there / "vouch" / LIST
+    text = json.loads(world.policy.read_text())
+    world.policy.write_text(json.dumps({**text, "checks": {"revokedList": str(listed)}}))
+    there.mkdir(mode=0o500)
+    for words in ((), (world.agent,)):
+        code, _, note = run("revoke", *words, "--new-list")
+        assert code == 1 and f'sudo install -d -o "$(id -u)" {listed.parent}\n' in note
+        assert f"Then: {shlex.join(['vouch', 'revoke', *words, '--new-list'])}\n" in note
+    there.chmod(0o700)
+    listed.parent.mkdir()
+    there.chmod(0o500)
+    assert run("revoke", world.agent, "--new-list")[0] == 0
+    there.chmod(0o700)
+    # A folder that is there is somebody's, and the policy names no other.
+    listed.unlink()
+    listed.parent.chmod(0o500)
+    code, _, note = run("revoke", "--new-list")
+    listed.parent.chmod(0o700)
+    assert code == 1 and "Permission denied" in note and "sudo" not in note
+
+
+@posix
+def test_a_policy_and_a_folder_of_two_users(world, tmp_path, monkeypatch, capsys):
+    """Neither of them can run it: root takes no policy from another user."""
+    mine = os.stat
+    owners = {str(world.policy): 501, str(tmp_path): 0}
+
+    def stat(path, *more, **options):
+        found = mine(path, *more, **options)
+        if str(path) not in owners:
+            return found
+        return os.stat_result([*found[:4], owners[str(path)], *found[5:]])
+
+    monkeypatch.setattr(os, "stat", stat)
+    monkeypatch.setattr(os, "geteuid", lambda: 501)
+    args = argparse.Namespace(policy=None, list=None, new_list=False, what=world.agent)
+    cli._say_who_may_write(args, str(world.policy), str(tmp_path))
+    said = capsys.readouterr().err
+    assert "belongs to somebody else than" in said and "One user has to own both, or root" in said
+
+
+def test_a_policy_that_the_shell_names_comes_first_and_is_named(world, run, tmp_path, monkeypatch):
+    other = tmp_path / "second"
+    other.mkdir()
+    shutil.copy2(world.policy, other)
+    assert run("revoke", world.helper)[0] == 0
+    monkeypatch.setenv("VOUCH_POLICY", str(world.policy))
+    code, said, note = run("revoke", "--list", str(tmp_path / LIST), "--new-list")
+    command = f"vouch revoke --list {tmp_path / LIST} --policy vouch-policy.json"
+    assert code == 0 and note == "" and f"run this in its folder: {command}\n" in said
+    monkeypatch.chdir(other)
+    code, said, note = run("revoke", "--list", str(tmp_path / LIST))
+    assert f"this is for the server of {world.policy}, which VOUCH_POLICY names" in note
+    assert "add --policy vouch-policy.json" in note and f"{world.policy} reads it already" in said
+    assert "revokedList" not in (other / "vouch-policy.json").read_text()
+    code, said, note = run(*shlex.split(command)[1:])
+    assert code == 0 and note == ""
+    assert load_policy("vouch-policy.json", env={}).checks.revoked_list == str(tmp_path / LIST)
+
+
+def test_a_link_that_leads_to_another_link(world, run, tmp_path):
+    """A container has to find what the first one names."""
+    data = tmp_path / "data"
+    (data / "v1").mkdir(parents=True)
+    (data / "now").symlink_to("v1")
+    (world.folder / "shared").symlink_to(data / "now")
+    code, said, _ = run("revoke", "--list", "shared/", "--new-list")
+    own = world.folder
+    assert code == 0 and f"-v {data}/now:{data}/now:ro -v {own}:{own}:ro -e VOUCH_POLICY=" in said
+
+
 def test_a_folder_that_each_release_links_to(world, run, tmp_path, monkeypatch):
     """releases/5/shared leads to one folder for all, and release 5 is deleted."""
     shared = tmp_path / "shared"
@@ -591,7 +667,7 @@ def test_a_folder_that_each_release_links_to(world, run, tmp_path, monkeypatch):
             code, said, _ = run("revoke", "--list", word, "--new-list")
             policy = tmp_path / "releases" / "5" / "vouch-policy.json"
             mounts = f"-v {shared}:{shared}:ro -v {policy.parent}:{policy.parent}:ro"
-            assert code == 0 and f"both folders, each at its own path: {mounts}" in said
+            assert code == 0 and f": {mounts} -e VOUCH_POLICY={policy}\n" in said
             assert load_policy(str(policy)).checks.revoked_list == f"shared/{LIST}"
     assert run("revoke", world.agent)[0] == 0
     six = tmp_path / "releases" / "6" / "vouch-policy.json"

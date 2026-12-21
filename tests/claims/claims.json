@@ -7866,7 +7866,7 @@
       "id": "cl-44-only-new-list-makes-a-list",
       "source": "CHANGELOG.md",
       "line": 57,
-      "text": "`--list` never makes an empty one in its place: only `--new-list` makes a list.",
+      "text": "`--list` never makes an empty one in its place, unless you add `--new-list`.",
       "tests": [
         "tests/test_revoked_list.py::test_a_shared_list_that_went_missing_is_never_made_again",
         "tests/test_revoked_list.py::test_a_server_that_lost_the_list_it_shared_is_told"

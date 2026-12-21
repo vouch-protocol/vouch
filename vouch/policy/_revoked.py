@@ -434,6 +434,23 @@ def _as_the_policy_says(policy_file: str, path: str) -> str:
     return os.path.relpath(real, folder) if _within(os.path.dirname(real), folder) else path
 
 
+def folders_to_mount(policy_file: str, named: str) -> List[str]:
+    """The folders a container needs, each at the path it has here, to read
+    the list that the policy calls ``named``: the list's own and, where a link
+    next to the policy leads to it, the policy's."""
+    if os.path.isabs(named):
+        return [os.path.dirname(named)]
+    own = _folder_of(policy_file)
+    at, parts = own, os.path.dirname(named).split(os.sep)
+    for place, part in enumerate(parts, 1):
+        at = os.path.normpath(os.path.join(at, part))
+        while os.path.islink(at):
+            at = os.path.normpath(os.path.join(os.path.dirname(at), os.readlink(at)))
+            if not os.path.join(at, "").startswith(os.path.join(own, "")):
+                return [os.path.join(at, *parts[place:]), own]
+    return [at, own]
+
+
 def _is_there(path: str) -> bool:
     """:func:`os.path.lexists`, but a folder that this user may not look into
     is an error. What is in there is not known, so it is not called gone."""

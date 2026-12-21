@@ -37,11 +37,11 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
   gets back in by accident.
 - Several servers can read one list. In the folder of the first server's
   policy, run `vouch revoke --list /srv/vouch/vouch-revoked.json --new-list`,
-  which makes the file. For each other server, run it without `--new-list`. Then
-  start that server again, once. The command writes the file's path in the
+  which makes the file. For each other server, run it in that server's folder,
+  without `--new-list`. Then start that server again, once. The command writes the file's path in the
   policy, as `checks.revokedList`. Whoever is stopped at one of the servers is
   then stopped at all of them. The servers must run as one user, or root must
-  own the file.
+  own the list and every policy.
 - In a container, mount the folder the policy is in and not the file alone:
   `-v "$PWD:/policy:ro" -e VOUCH_POLICY=/policy/vouch-policy.json`. Run
   `vouch revoke` in that folder, outside the container. In Kubernetes, put both
