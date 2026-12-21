@@ -1104,6 +1104,9 @@ function published(
   };
 }
 
+/** A policy without where it was read from. */
+const unplaced = (policy: Policy) => ({ ...policy, source: '', file: '' });
+
 /**
  * Guard an already-built server's tool dispatch.
  *
@@ -1137,7 +1140,7 @@ export function guardServer<T extends object>(server: T, options: GuardServerOpt
     const { guard: other = held, policy = held.policy, resource, amount, peerCertificate } = options;
     if (
       other !== held ||
-      (policy !== held.policy && !isDeepStrictEqual({ ...resolvePolicy(policy), source: '' }, { ...held.policy, source: '' })) ||
+      (policy !== held.policy && !isDeepStrictEqual(unplaced(resolvePolicy(policy)), unplaced(held.policy))) ||
       (resource !== undefined && !isDeepStrictEqual(resource, first.resource)) ||
       (amount !== undefined && !isDeepStrictEqual(amount, first.amount)) ||
       (peerCertificate !== undefined && peerCertificate !== first.peerCertificate)

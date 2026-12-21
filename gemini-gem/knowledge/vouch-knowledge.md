@@ -1532,15 +1532,16 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
   the MCP signer.
 - Once there is a list, a missing or damaged one refuses every call, so nobody
   gets back in by accident.
-- Several servers can read one list: put the same path in
-  `checks.revokedList` of each policy, then run `vouch revoke --new-list` once
-  to make the file.
+- Several servers can read one list. In the folder of each server's policy, run
+  `vouch revoke --list /srv/vouch/vouch-revoked.json`, then start that server
+  again, once. The command makes the file and writes its path in the policy, as
+  `checks.revokedList`. Whoever is stopped at one of the servers is then stopped
+  at all of them. The servers must run as one user, or root must own the file.
 - In a container, mount the folder the policy is in and not the file alone:
   `-v "$PWD:/policy:ro" -e VOUCH_POLICY=/policy/vouch-policy.json`. Run
   `vouch revoke` in that folder, outside the container. In Kubernetes, put both
   files in the ConfigMap.
-- If each release gets a new folder, keep the list outside it, with its full
-  path in `checks.revokedList`.
+- If each release gets a new folder, keep the list outside it, in the same way.
 - A policy written in code has no folder, so it has no list. Save it as
   `vouch-policy.json`, or give it the full path of a list that another server
   keeps.
@@ -6031,12 +6032,13 @@ Run the agent from the HTTP snippet above in a second terminal, with
   `vouch validator --dev --did did:web:localhost`.
 
 **Container image.** There's a container image, `ghcr.io/vouch-protocol/heartbeat`.
-It keeps its key in `/data` and runs as a non-root user. Run it in the folder
-that holds your policy file:
+It keeps its key in `/data`. Run it in the folder that holds your policy file. It
+runs as you, so that it can read your policy, and keeps its key in the folder
+`validator`:
 
 ```bash
-docker run -p 8088:8088 -v vouch-heartbeat:/data \
-  -v "$PWD:/policy:ro" \
+mkdir -p validator && docker run -p 8088:8088 --user "$(id -u):$(id -g)" \
+  -v "$PWD/validator:/data" -v "$PWD:/policy:ro" \
   ghcr.io/vouch-protocol/heartbeat:latest \
   --host 0.0.0.0 --create-identity --policy /policy/vouch-policy.json
 ```
@@ -7569,7 +7571,8 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ### vouch revoke
 
 - `--undo`: Use it to let an agent or a grant in again at this server. A grant you took back in a list on your website stays taken back: give the agent a new grant.
-- `--new-list`: Use it once, when the policy says where the list is and there is no file there yet, for example when several servers are to share one list. When a list went missing, put it back: a new one is empty.
+- `--list FILE`: Use it when several servers are to share one list, or when each release of your server gets a new folder. Run it in the folder of each server's policy, then start that server again. Whoever is stopped stays stopped.
+- `--new-list`: Use it when the policy names a list and there never was one. When a list went missing, put it back: a new one stops nobody.
 - `--refresh`: Use it once a month when you publish a list of grants on your website (vouch delegate --status-list). It signs the list again for 30 days and says which file to put on your web server.
 - `--policy FILE`: Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else.
 

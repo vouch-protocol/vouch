@@ -129,14 +129,45 @@ export class RevokedList {
           'this container. Mount the folder it is in: -v "$PWD:/policy:ro" -e VOUCH_POLICY=/policy/vouch-policy.json',
       );
     }
+    const entries = this.entries();
+    const other = this.beside();
+    if (other !== undefined) {
+      const known = new Set(entries.map((entry) => entry.did ?? entry.grant));
+      try {
+        const missed = other.entries().filter((entry) => !known.has(entry.did ?? entry.grant)).length;
+        if (missed > 0) {
+          console.error(
+            `vouch: ${other.path} stops ${missed === 1 ? 'one agent or grant' : `${missed} agents or grants`} that ` +
+              `this server lets in, because the policy names another list (${this.path}). To take that over: ` +
+              'vouch revoke --new-list',
+          );
+        }
+      } catch (error) {
+        console.error(`vouch: the policy names another list, but: ${(error as Error).message}`);
+      }
+    }
+    return entries.length;
+  }
+
+  private entries(): Array<{ did?: string; grant?: string }> {
     const text = this.read();
-    if (text === undefined) return 0;
+    if (text === undefined) return [];
     const answer = JSON.parse(core().grantChainRules(JSON.stringify({ fn: 'readRevokedList', text }))) as {
-      ok?: unknown[];
+      ok?: Array<{ did?: string; grant?: string }>;
       error?: string;
     };
     if (answer.error !== undefined) throw new PolicyError(`${this.path}: the revoked list cannot be used: ${answer.error}`);
-    return answer.ok!.length;
+    return answer.ok!;
+  }
+
+  /**
+   * The list next to the policy, when there is one and the policy names
+   * another, which is then the only one that counts.
+   */
+  private beside(): RevokedList | undefined {
+    if (this.named === undefined || this.policyFile === undefined) return undefined;
+    const other = new RevokedList(this.policyFile, undefined);
+    return !fs.existsSync(other.path) || realFile(other.path) === realFile(this.path) ? undefined : other;
   }
 
   /**

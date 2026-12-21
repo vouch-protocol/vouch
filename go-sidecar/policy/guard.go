@@ -69,6 +69,9 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 	}
 	if list := p.RevokedList(); list != nil {
 		list.sayMountedAlone()
+		if text, _, err := list.read(); err == nil {
+			list.sayStillThere(text)
+		}
 		out.Revoked = list
 	}
 	return out

@@ -223,26 +223,26 @@ def published(url: str) -> Optional[bool]:
     return "BitstringStatusListCredential" in (kinds if isinstance(kinds, list) else [kinds])
 
 
-def all_lists() -> Iterator[IssuedList]:
-    """Every list this computer keeps.
-
-    Raises:
-      IssuedListError: a record is damaged.
-    """
+def all_lists(broken: List[str]) -> Iterator[IssuedList]:
+    """Every list this computer keeps. What is wrong with a record that cannot
+    be read goes into ``broken``, and the others go on working."""
     from vouch.policy._file import vouch_dir
 
     for folder, folders, names in os.walk(os.path.join(vouch_dir(), "status")):
         folders.sort()
         for name in sorted(names):
             if name.endswith(RECORD):
-                yield IssuedList._load(os.path.join(folder, name)[: -len(RECORD)])
+                try:
+                    yield IssuedList._load(os.path.join(folder, name)[: -len(RECORD)])
+                except (IssuedListError, OSError) as e:
+                    broken.append(str(e))
 
 
 def slots_for(
-    *, grant: Optional[str] = None, did: Optional[str] = None
+    broken: List[str], *, grant: Optional[str] = None, did: Optional[str] = None
 ) -> List[Tuple[IssuedList, List[int]]]:
     """The lists with a slot for the grant with that digest, or for every open
-    grant to that agent."""
+    grant to that agent. ``broken``: see :func:`all_lists`."""
     from vouch.policy._revoked import refused_by
 
     def meant(given: Dict[str, str]) -> bool:
@@ -253,7 +253,8 @@ def slots_for(
         return found is not None and found[0] == "revoked_here:agent"
 
     found = (
-        (held, [slot for slot, given in held.open.items() if meant(given)]) for held in all_lists()
+        (held, [slot for slot, given in held.open.items() if meant(given)])
+        for held in all_lists(broken)
     )
     return [(held, slots) for held, slots in found if slots]
 

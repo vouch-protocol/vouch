@@ -317,10 +317,14 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it to let an agent or a grant in again at this server. A grant you took back in "
             "a list on your website stays taken back: give the agent a new grant."
         ),
+        "--list FILE": (
+            "Use it when several servers are to share one list, or when each release of your "
+            "server gets a new folder. Run it in the folder of each server's policy, then start "
+            "that server again. Whoever is stopped stays stopped."
+        ),
         "--new-list": (
-            "Use it once, when the policy says where the list is and there is no file there yet, "
-            "for example when several servers are to share one list. When a list went missing, "
-            "put it back: a new one is empty."
+            "Use it when the policy names a list and there never was one. When a list went "
+            "missing, put it back: a new one stops nobody."
         ),
         "--refresh": (
             "Use it once a month when you publish a list of grants on your website "

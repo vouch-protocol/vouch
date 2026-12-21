@@ -119,7 +119,6 @@ class RevokedList:
         Raises:
           PolicyError: the list is gone, cannot be read, or is damaged.
         """
-        count = len(self.entries())
         alone = self.mounted_alone()
         if alone is not None:
             logger.warning(
@@ -128,7 +127,28 @@ class RevokedList:
                 '-v "$PWD:/policy:ro" -e VOUCH_POLICY=/policy/vouch-policy.json',
                 alone,
             )
-        return count
+        entries = self.entries()
+        other = self.beside()
+        if other is not None:
+            try:
+                missed = len(_not_among(entries, other.entries()))
+            except PolicyError as e:
+                missed = 0
+                logger.warning("Vouch Protocol: the policy names another list, but: %s", e)
+            if missed:
+                logger.warning("Vouch Protocol: %s", still_there(other.path, missed, self.path))
+        return len(entries)
+
+    def beside(self) -> Optional["RevokedList"]:
+        """The list next to the policy, when there is one and the policy names
+        another, which is then the only one that counts."""
+        if self._named is None or self._policy_file is None:
+            return None
+        other = RevokedList(self._policy_file)
+        if not os.path.isfile(other.path):
+            return None
+        same = os.path.realpath(other.path) == os.path.realpath(self.path)
+        return None if same else other
 
     def mounted_alone(self) -> Optional[str]:
         """The policy or its list when a container has only that file and not
@@ -151,6 +171,20 @@ class RevokedList:
         """
         text = self.read()
         return [] if text is None else _entries(text, self.path)
+
+
+def still_there(path: str, missed: int, named: str) -> str:
+    """What to say of a list that lies next to the policy and does not count."""
+    who = "one agent or grant" if missed == 1 else f"{missed} agents or grants"
+    return (
+        f"{path} stops {who} that this server lets in, because the policy names another list "
+        f"({named}). To take that over: vouch revoke --new-list"
+    )
+
+
+def _not_among(ours: List[Dict[str, str]], others: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    known = {entry.get("did") or entry.get("grant") for entry in ours}
+    return [entry for entry in others if (entry.get("did") or entry.get("grant")) not in known]
 
 
 class RevokedListGone(PolicyError):
@@ -228,26 +262,31 @@ class Revocation:
     Attributes:
       path: the list.
       changed: the list now differs.
-      names_it: the policy says where the list is.
-      by_hand: why the policy could not be made to say so, when it does not.
+      by_hand: why the policy could not be made to say where the list is,
+        when it does not.
+      taken: how many entries came over from another list, and from which.
+      missed: how many the list next to the policy has that this one, which
+        the policy names in its place, has not, and that list.
     """
 
     path: str
     changed: bool
-    names_it: bool = True
     by_hand: Optional[str] = None
+    taken: Tuple[int, str] = (0, "")
+    missed: Tuple[int, str] = (0, "")
 
 
 def change(
     policy_file: str, entry: Optional[Dict[str, str]], *, undo: bool = False, new: bool = False
 ) -> Revocation:
     """Put ``entry`` (a ``did`` or a ``grant``) on the list of the policy in
-    ``policy_file``, or take it off again. With ``new`` the list is made, also
-    where the policy says there is one; without an ``entry`` it holds nothing.
+    ``policy_file``, or take it off again. With ``new`` the list is made where
+    the policy says there is one and there is none, and what a list next to
+    the policy still holds comes over.
 
     Raises:
       PolicyError: the policy or the list does not load, or belongs to another
-        user, or a ``new`` list is there already. All is left as it was.
+        user. All is left as it was.
       OSError: a file could not be written. It is left as it was.
     """
     from vouch.policy._edit import one_at_a_time, replace_text
@@ -256,36 +295,91 @@ def change(
         document, text = _policy_document(policy_file)
         named = (document.get("checks") or {}).get("revokedList")
         held = RevokedList(policy_file, named)
-        alone = held.mounted_alone()
-        if alone is not None:
-            raise PolicyError(
-                f"{alone} is mounted here by itself, so a change would be lost with this "
-                "container. Run vouch revoke where that file comes from, and mount its whole "
-                "folder into the container"
-            )
+        _refuse_mounted_alone(held)
+        other = held.beside()
         with _also_locked(held.path, policy_file):
-            if new and os.path.lexists(held.path):
-                raise PolicyError(f"there is a revoked list already: {held.path}")
-            before = [] if new else held.entries()
-            after = [old for old in before if entry is None or not _same(old, entry)]
-            if entry is None:
-                changed = new
-            elif undo:
-                changed = len(after) != len(before)
-            else:
-                changed = len(after) == len(before)
+            fresh = new and not os.path.exists(held.path)
+            before = [] if fresh and not _leads_nowhere(held.path) else held.entries()
+            missed = (
+                []
+                if other is None
+                else _not_among(before, other.entries() if new else _seen(other))
+            )
+            taken = missed if new else []
+            after = [old for old in before + taken if entry is None or not _same(old, entry)]
+            changed = len(after) != len(before) + len(taken)
+            if entry is not None and not undo:
+                changed = not changed
                 after.append(entry)
-            if changed:
+            if changed or fresh or taken:
                 replace_text(held.path, _list_text(after), like=policy_file)
-        if named is not None or (undo and not before):
-            return Revocation(held.path, changed)
-        # From now on the policy says there is a list, so one that is deleted
-        # refuses calls and never quietly lets them in.
-        try:
-            _name_it(policy_file, document, text)
-        except (PolicyError, OSError) as e:
-            return Revocation(held.path, changed, False, str(e))
-        return Revocation(held.path, changed)
+        counts = {} if other is None else {"taken" if new else "missed": (len(missed), other.path)}
+        by_hand = None
+        if named is None and not (undo and not before):
+            # From now on the policy says there is a list, so one that is
+            # deleted refuses calls and never quietly lets them in.
+            by_hand = _named_by_hand(policy_file, document, text, DEFAULT_NAME)
+        return Revocation(held.path, changed or fresh, by_hand, **counts)
+
+
+def use_list(policy_file: str, to: str) -> Revocation:
+    """Have the policy in ``policy_file`` use the list at ``to``, for example
+    one that several servers share. It is made when it is not there, and what
+    this server's list holds comes over.
+
+    Raises:
+      PolicyError: the policy or a list does not load, or belongs to another
+        user. All is left as it was.
+      OSError: a file could not be written. It is left as it was.
+    """
+    from vouch.policy._edit import one_at_a_time, replace_text
+
+    to = os.path.abspath(os.path.expanduser(to))
+    if os.path.isdir(to):
+        to = os.path.join(to, DEFAULT_NAME)
+    with one_at_a_time(policy_file):
+        document, text = _policy_document(policy_file)
+        named = (document.get("checks") or {}).get("revokedList")
+        held, wanted = RevokedList(policy_file, named), RevokedList(policy_file, to)
+        _refuse_mounted_alone(held)
+        same = os.path.realpath(held.path) == os.path.realpath(to)
+        ours = [] if same else held.entries()
+        beside = wanted.beside()
+        if beside is not None and beside.path != held.path:
+            ours += _not_among(ours, beside.entries())
+        with _also_locked(to, policy_file):
+            fresh = not os.path.lexists(to)
+            before = [] if fresh else wanted.entries()
+            taken = _not_among(before, ours)
+            if fresh or taken:
+                replace_text(to, _list_text(before + taken), like=policy_file)
+        by_hand = None if named == to else _named_by_hand(policy_file, document, text, to)
+        return Revocation(to, fresh, by_hand, taken=(len(taken), held.path))
+
+
+def _refuse_mounted_alone(held: RevokedList) -> None:
+    alone = held.mounted_alone()
+    if alone is not None:
+        raise PolicyError(
+            f"{alone} is mounted here by itself, so a change would be lost with this container. "
+            "Run vouch revoke where that file comes from, and mount its whole folder into the "
+            "container"
+        )
+
+
+def _leads_nowhere(path: str) -> bool:
+    if not os.path.islink(path):
+        return False
+    raise PolicyError(f"{path} is a link that leads nowhere. Put back the file it leads to")
+
+
+def _seen(other: RevokedList) -> List[Dict[str, str]]:
+    """What a list that does not count holds, for a note. Nothing when it
+    cannot be read."""
+    try:
+        return other.entries()
+    except PolicyError:
+        return []
 
 
 def _policy_document(file: str) -> Tuple[Dict[str, Any], str]:
@@ -295,16 +389,22 @@ def _policy_document(file: str) -> Tuple[Dict[str, Any], str]:
     return document, raw.decode("utf-8")
 
 
-def _name_it(file: str, document: Dict[str, Any], text: str) -> None:
+def _named_by_hand(file: str, document: Dict[str, Any], text: str, name: str) -> Optional[str]:
+    """Have the policy name its list. Returns why it could not be done, and
+    what to do by hand."""
     from vouch.policy._edit import _new_text, replace_text
 
-    document["checks"] = {**(document.get("checks") or {}), "revokedList": DEFAULT_NAME}
-    Policy.from_dict(document, source=file, env={})
-    yaml = file.lower().endswith(_YAML)
-    propose = _textedit.yaml_with_check if yaml else _textedit.json_with_check
-    by_hand = f'Add revokedList: "{DEFAULT_NAME}" under "checks" yourself'
-    proposals = propose(text, "revokedList", DEFAULT_NAME)
-    replace_text(file, _new_text(file, text, document, proposals, yaml, by_hand))
+    try:
+        document["checks"] = {**(document.get("checks") or {}), "revokedList": name}
+        Policy.from_dict(document, source=file, env={})
+        yaml = file.lower().endswith(_YAML)
+        propose = _textedit.yaml_with_check if yaml else _textedit.json_with_check
+        by_hand = f'Write revokedList: "{name}" under "checks" yourself'
+        proposals = propose(text, "revokedList", name)
+        replace_text(file, _new_text(file, text, document, proposals, yaml, by_hand))
+    except (PolicyError, OSError) as e:
+        return str(e)
+    return None
 
 
 @contextlib.contextmanager
@@ -371,5 +471,7 @@ __all__ = [
     "RevokedListGone",
     "change",
     "refused_by",
+    "still_there",
+    "use_list",
     "words",
 ]

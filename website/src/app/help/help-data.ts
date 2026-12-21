@@ -4159,9 +4159,9 @@ Then put the file it names on your web server again. Every server that checks th
 
 - **The list at your server** is a small file next to the policy, \`vouch-revoked.json\`. The guards in Python, TypeScript and Go read it at each call, and so do the sidecar and the MCP signer.
 - **If that file goes missing or is damaged**, your server refuses every call until it is back. That way nobody gets in again by accident.
-- **Several servers, one list:** put the same path in \`checks.revokedList\` of each policy, then run \`vouch revoke --new-list\` once. It makes the file.
+- **Several servers, one list:** in the folder of each server's policy, run \`vouch revoke --list /srv/vouch/vouch-revoked.json\`. Then start that server again, once. The command makes the file and writes its path in the policy, as \`checks.revokedList\`. Whoever is stopped at one of the servers is then stopped at all of them. The servers must run as one user, or root must own the file.
 - **In a container,** mount the folder your policy is in, not the file alone: \`-v "$PWD:/policy:ro" -e VOUCH_POLICY=/policy/vouch-policy.json\`. Then run \`vouch revoke\` in that folder, outside the container. In Kubernetes, put both files in the ConfigMap.
-- **If each release gets a new folder,** keep the list outside it. Put its full path in \`checks.revokedList\`, such as \`/var/lib/vouch/vouch-revoked.json\`.
+- **If each release gets a new folder,** keep the list outside it, with the same command.
 - **A policy you wrote in code** has no folder, so it has no list. Save it as \`vouch-policy.json\`, or give it in \`checks.revokedList\` the full path of a list that another server keeps.
 - **A call your server already let through** runs to its end. The next one is refused.
 - **Upgrade your servers to 4.4 first.** An older server doesn't read \`vouch-revoked.json\`, and doesn't start when its policy has \`checks.revokedList\`.
@@ -4949,11 +4949,11 @@ That agent makes a did:key identity in code, so nothing is hosted. A did:key age
 
 \`--dev\` runs with a throwaway validator key and needs a DID: \`vouch validator --dev --did did:web:localhost\`.
 
-There's a container image, \`ghcr.io/vouch-protocol/heartbeat\`. It keeps its key in \`/data\` and runs as a non-root user. Run it in the folder that holds your policy file:
+There's a container image, \`ghcr.io/vouch-protocol/heartbeat\`. It keeps its key in \`/data\`. Run it in the folder that holds your policy file. It runs as you, so that it can read your policy, and keeps its key in the folder \`validator\`:
 
 \`\`\`bash
-docker run -p 8088:8088 -v vouch-heartbeat:/data \\
-  -v "$PWD:/policy:ro" \\
+mkdir -p validator && docker run -p 8088:8088 --user "$(id -u):$(id -g)" \\
+  -v "$PWD/validator:/data" -v "$PWD:/policy:ro" \\
   ghcr.io/vouch-protocol/heartbeat:latest \\
   --host 0.0.0.0 --create-identity --policy /policy/vouch-policy.json
 \`\`\`

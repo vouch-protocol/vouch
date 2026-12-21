@@ -280,6 +280,38 @@ func TestAProgramMayGoToAnotherFolder(t *testing.T) {
 	}
 }
 
+// The policy names another list, and the one beside it stops somebody.
+func TestAListThatNoLongerCountsIsNeverLeftBehindUnsaid(t *testing.T) {
+	w := newRevokedWorld(t)
+	var said bytes.Buffer
+	log.SetOutput(&said)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	start := func() string {
+		t.Helper()
+		said.Reset()
+		g, err := w.guard()
+		must(t, g, err)
+		return said.String()
+	}
+	w.revoke(map[string]any{"did": w.agent.DID()})
+	ours := filepath.Join(w.folder, "ours.json")
+	w.put(ours, []byte(`{"version":1,"revoked":[]}`))
+	w.writePolicy(map[string]any{"revokedList": "ours.json"})
+	got := start()
+	if !strings.Contains(got, w.list()+" stops one agent or grant that this server lets in") ||
+		!strings.Contains(got, "vouch revoke --new-list") {
+		t.Fatal(got)
+	}
+	w.put(ours, []byte(`{"version":1,"revoked":[{"did":"`+w.agent.DID()+`"},{"did":"did:web:other.example"}]}`))
+	if got := start(); got != "" {
+		t.Fatal(got)
+	}
+	w.put(w.list(), []byte(`{}`))
+	if got := start(); !strings.Contains(got, "the policy names another list, but") {
+		t.Fatal(got)
+	}
+}
+
 // A container that has the policy file and not its folder never sees a change.
 func TestAFileThatIsMountedByItself(t *testing.T) {
 	w := newRevokedWorld(t)

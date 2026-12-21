@@ -109,7 +109,7 @@ def test_one_command_stops_a_grant_on_every_server(run, owner, agent):
     other, _ = give(run, agent, out="other.json")
     assert ask(agent, grant, owner) == ask(agent, other, owner) == "allowed"
     code, said, _ = run("revoke", "grant.json")
-    assert code == 0 and f"Revoked: the grant to {agent.did}" in said
+    assert code == 0 and f"Revoked: the grant from {owner.did} to {agent.did}" in said
     assert URL in said and str(listed()) in said
     assert ask(agent, grant, owner) == "grant revoked"
     assert ask(agent, other, owner) == "allowed"
@@ -159,7 +159,7 @@ def test_with_a_server_policy_at_hand_both_are_done(run, owner, agent, home):
     assert ask(agent, grant, owner) == "grant revoked"
     # This server takes it back. The published list does not.
     code, said, note = run("revoke", "--undo", "grant.json")
-    assert code == 0 and "No longer revoked" in said and "goes on revoking the grant to" in note
+    assert code == 0 and "No longer revoked" in said and "goes on revoking the grant from" in note
     assert json.loads(Path("vouch-revoked.json").read_text())["revoked"] == []
     assert ask(agent, grant, owner) == "grant revoked"
 
@@ -168,7 +168,7 @@ def test_undo_alone_says_it_took_nothing_back(run, owner, agent):
     grant, _ = give(run, agent)
     assert run("revoke", "grant.json")[0] == 0
     code, said, note = run("revoke", "--undo", "grant.json")
-    assert code == 1 and said == "" and "goes on revoking the grant to" in note
+    assert code == 1 and said == "" and "goes on revoking the grant from" in note
     assert ask(agent, grant, owner) == "grant revoked"
 
 
@@ -262,7 +262,7 @@ def test_a_lost_record_does_not_start_an_empty_list_over_the_real_one(
         *("delegate", "--to", agent.did, "--action", "read", "--resource", "reports"),
         *("--status-list", URL),
     )
-    assert code == 1 and said == "" and "did not answer" in note and "add --new-list" in note
+    assert code == 1 and said == "" and "did not say whether" in note and "add --new-list" in note
     assert not listed().exists()
     give(run, agent, "--new-list")
     assert listed().exists()
@@ -286,6 +286,36 @@ def test_a_damaged_record_is_never_started_afresh(run, owner, agent):
     record.write_text(whole)
     assert run("revoke", "grant.json")[0] == 0
     assert ask(agent, grant, owner) == "grant revoked"
+
+
+def test_one_damaged_record_does_not_keep_the_others_from_working(run, owner, agent, home):
+    grant, _ = give(run, agent)
+    give(run, agent, out="other.json", url="https://yourcompany.com/lists/two.json")
+    two = Path(str(listed("https://yourcompany.com/lists/two.json")) + _issued.RECORD)
+    two.write_text("{}")
+    policy = {"version": 1, "target": "files", "trust": {"roots": [owner.did]}}
+    (home / "vouch-policy.json").write_text(json.dumps(policy))
+    (home / "vouch-policy.json").chmod(0o600)
+    code, said, note = run("revoke", agent.did)
+    assert code == 1 and "two.json" in note and "Nothing was changed in that list" in note
+    assert f"Revoked: {agent.did}" in said and (home / "vouch-revoked.json").exists()
+    assert ask(agent, grant, owner) == "grant revoked"
+    for words in (("revoke",), ("revoke", "--refresh"), ("revoke", "--undo", agent.did)):
+        code, said, note = run(*words)
+        assert code == 1 and "two.json" in note and "agents.json" in said + note, words
+    # A server's own list that is gone does not keep them from it either.
+    (home / "vouch-revoked.json").unlink()
+    third, _ = give(run, agent)
+    code, said, note = run("revoke", agent.did)
+    assert code == 1 and "vouch-revoked.json, the revoked list" in note
+    assert ask(agent, third, owner) == "grant revoked"
+
+
+def test_words_that_do_not_go_together(run, owner, agent):
+    code, _, note = run(
+        *("delegate", "--to", agent.did, "--action", "read", "--resource", "r", "--new-list")
+    )
+    assert code == 1 and "--new-list goes with --status-list" in note
 
 
 def test_a_list_that_could_not_be_signed_is_signed_the_next_time(run, owner, agent, monkeypatch):

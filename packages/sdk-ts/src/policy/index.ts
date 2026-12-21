@@ -1126,7 +1126,7 @@ export function loadPolicy(
     yaml: lower.endsWith('.yaml') || lower.endsWith('.yml'),
     yamlParse: options.yamlParse,
   });
-  return { ...policyFromObject(document, { source: found, env, problems }), file: path.resolve(found) };
+  return Object.freeze({ ...policyFromObject(document, { source: found, env, problems }), file: path.resolve(found) });
 }
 
 /** A Policy from what a component was given: a Policy, a path, a document, or nothing (the search order). */

@@ -159,6 +159,25 @@ describe('a guard', () => {
     const file = policyFile();
     const named = path.relative(process.cwd(), file);
     expect(loadPolicy(named)).toMatchObject({ source: named, file });
+    expect(Object.isFrozen(loadPolicy(named))).toBe(true);
+  });
+
+  test('says when the list beside the policy stops somebody the named one lets in', () => {
+    write({ did: agent.did });
+    const beside = list;
+    const file = policyFile({ revokedList: 'ours.json' });
+    list = path.join(folder, 'ours.json');
+    write();
+    guardOf(file);
+    expect(errors.join()).toContain(`${beside} stops one agent or grant that this server lets in`);
+    expect(errors.join()).toContain('vouch revoke --new-list');
+    errors.length = 0;
+    write({ did: agent.did }, { did: 'did:web:other.example' });
+    guardOf(file);
+    expect(errors).toEqual([]);
+    fs.writeFileSync(beside, '{}');
+    guardOf(file);
+    expect(errors.join()).toContain('the policy names another list, but');
   });
 
   test('says when a container has the file and not its folder', () => {

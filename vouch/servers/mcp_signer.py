@@ -1096,7 +1096,8 @@ def verify(
     if not is_valid or passport is None:
         reason = getattr(outcome, "reason", None)
         if reason:
-            return f"REJECTED: {reason}{note}"
+            said = words(reason, getattr(outcome, "revoked_entry", None)) or reason
+            return f"REJECTED: {said}{note}"
         return f"REJECTED: signature, validity window, or schema check failed.{note}"
 
     intent = getattr(passport, "intent", {}) or {}
@@ -2245,7 +2246,8 @@ def check_trust(
 
     The voucher must also be authentic and current: its proof must verify and
     it must be inside its validity window, otherwise the answer is DENY with a
-    reason, whatever its trust value.
+    reason, whatever its trust value. So is the answer for an agent this server
+    stopped (``vouch revoke``).
 
     Args:
         voucher_json: The session voucher (from create_session) as a JSON string.
@@ -2304,6 +2306,9 @@ def check_trust(
     )
     if not voucher_ok:
         return f"DENY\n  reason:    {voucher_reason}{clock}"
+    revoked = _revoked_refusal(voucher["credentialSubject"]["id"])
+    if revoked is not None:
+        return f"DENY\n  reason:    {json.loads(revoked)['reason']}{clock}"
 
     try:
         result = evaluate_trust(voucher, threshold=threshold, at_time=at_time)

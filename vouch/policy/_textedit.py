@@ -134,8 +134,23 @@ def json_with_rule(text: str, rule: Dict[str, Any]) -> Iterator[str]:
     yield _json_insert(text, rules, whole)
 
 
+# One value on a line: in double quotes, in single quotes, or bare (YAML).
+_ONE_VALUE = (
+    r"""(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|[^\s"'#,{}][^\n#,{}]*?)(?=[ \t]*(?:[,}#\r\n]|$))"""
+)
+
+
+def _in_its_place(text: str, name: str, value: str) -> Iterator[str]:
+    """``text`` with another value where ``name`` has one now."""
+    where = re.compile(rf"""(["']?{re.escape(name)}["']?[ \t]*:[ \t]*){_ONE_VALUE}""")
+    for found in where.finditer(text):
+        new = found[1] + json.dumps(value, ensure_ascii=False)
+        yield text[: found.start()] + new + text[found.end() :]
+
+
 def json_with_check(text: str, name: str, value: str) -> Iterator[str]:
-    """``text`` with ``checks.<name>`` set to ``value``, where it was not set."""
+    """``text`` with ``checks.<name>`` set to ``value``."""
+    yield from _in_its_place(text, name, value)
     top, member = _skip(text, 0), f"{json.dumps(name)}: {json.dumps(value, ensure_ascii=False)}"
     checks = _json_member(text, top, "checks")
     if checks is None:
@@ -251,7 +266,8 @@ def yaml_with_rule(text: str, rule: Dict[str, Any]) -> Iterator[str]:
 
 
 def yaml_with_check(text: str, name: str, value: str) -> Iterator[str]:
-    """``text`` with ``checks.<name>`` set to ``value``, where it was not set."""
+    """``text`` with ``checks.<name>`` set to ``value``."""
+    yield from _in_its_place(text, name, value)
     lines, newline = _lines(text)
     member = f"{name}: {json.dumps(value, ensure_ascii=False)}"
     for i, line in enumerate(lines):

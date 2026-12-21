@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -167,7 +168,63 @@ func (l *RevokedList) Check() error {
 	if _, _, err := signer.RevokedMatch(text); err != nil {
 		return newError(fmt.Sprintf("%s: the revoked list cannot be used: %v", l.Path(), err))
 	}
+	l.sayStillThere(text)
 	return nil
+}
+
+// sayStillThere says in the log that the list next to the policy stops someone
+// this server lets in: the policy names another list, and only that one counts.
+func (l *RevokedList) sayStillThere(text string) {
+	if l.named == "" || l.policyFile == "" {
+		return
+	}
+	other := &RevokedList{policyFile: l.policyFile, folder: l.folder}
+	there, err := os.Stat(other.Path())
+	if err != nil {
+		return
+	}
+	if ours, err := os.Stat(l.Path()); err == nil && os.SameFile(ours, there) {
+		return
+	}
+	theirs, _, err := other.read()
+	if err == nil {
+		_, _, err = signer.RevokedMatch(theirs)
+	}
+	if err != nil {
+		log.Printf("Vouch Protocol: the policy names another list, but: %v", err)
+		return
+	}
+	known := map[string]bool{}
+	for _, name := range namesIn(text) {
+		known[name] = true
+	}
+	missed := 0
+	for _, name := range namesIn(theirs) {
+		if !known[name] {
+			missed++
+		}
+	}
+	who := fmt.Sprintf("%d agents or grants", missed)
+	if missed == 1 {
+		who = "one agent or grant"
+	}
+	if missed > 0 {
+		log.Printf("Vouch Protocol: %s stops %s that this server lets in, because the policy names another list (%s). "+
+			"To take that over: vouch revoke --new-list", other.Path(), who, l.Path())
+	}
+}
+
+// namesIn is what a list that was checked names.
+func namesIn(text string) []string {
+	var list struct {
+		Revoked []struct{ DID, Grant string }
+	}
+	_ = json.Unmarshal([]byte(text), &list)
+	out := make([]string, 0, len(list.Revoked))
+	for _, entry := range list.Revoked {
+		out = append(out, entry.DID+entry.Grant)
+	}
+	return out
 }
 
 // sayMountedAlone says in the log that a container has the policy or its list
