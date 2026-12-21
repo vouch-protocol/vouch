@@ -3,6 +3,7 @@ package policy
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,8 +32,9 @@ type RevokedList struct {
 	folder     string
 }
 
-// revokedSeen holds the lists this process has read.
-var revokedSeen sync.Map
+// revokedSeen holds the lists this process has read, and revokedTold what the
+// log was last told about each.
+var revokedSeen, revokedTold sync.Map
 
 // RevokedList is the policy's own list, or nil for a policy that was built in
 // code and names no list: it has no folder to look in.
@@ -77,8 +79,21 @@ func (l *RevokedList) Path() string {
 }
 
 // Read returns the list's text, and whether there is a list. It is an error
-// when there was one and it is gone, or when it cannot be read.
+// when there was one and it is gone, or when it cannot be read; the log says
+// so, once.
 func (l *RevokedList) Read() (text string, listed bool, err error) {
+	text, listed, err = l.read()
+	path, problem := l.Path(), ""
+	if err != nil {
+		problem = err.Error()
+	}
+	if told, known := revokedTold.Swap(path, problem); problem != "" && (!known || told != problem) {
+		log.Printf("Vouch Protocol: %s", problem)
+	}
+	return text, listed, err
+}
+
+func (l *RevokedList) read() (text string, listed bool, err error) {
 	path := l.Path()
 	raw, err := readOwnFile(path, "revoked list")
 	if errors.Is(err, os.ErrNotExist) {
@@ -134,7 +149,7 @@ func (l *RevokedList) Check() error {
 	if l == nil {
 		return nil
 	}
-	text, listed, err := l.Read()
+	text, listed, err := l.read()
 	if err != nil || !listed {
 		return err
 	}

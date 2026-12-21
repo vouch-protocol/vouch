@@ -1,9 +1,11 @@
 package policy_test
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -194,8 +196,10 @@ func TestARevokedAgentOrGrantIsRefusedFromTheNextCallOn(t *testing.T) {
 
 func TestARevokedListThatIsGoneRefusesEveryCall(t *testing.T) {
 	w := newRevokedWorld(t)
-	var lines []string
-	g, err := w.guard(signer.WithGuardLog(func(line string, _ signer.GuardDecision) { lines = append(lines, line) }))
+	var said bytes.Buffer
+	log.SetOutput(&said)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	g, err := w.guard()
 	must(t, g, err)
 	w.revoke()
 	if got := w.ask(g, w.call(w.grant)); got != "allowed" {
@@ -209,9 +213,9 @@ func TestARevokedListThatIsGoneRefusesEveryCall(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	// The log says which file, and what to do.
-	if said := lines[len(lines)-1]; !strings.Contains(said, w.list()+": the revoked list is gone") || !strings.Contains(said, "Put the file back") {
-		t.Fatal(said)
+	// The log says which file and what to do, once.
+	if strings.Count(said.String(), w.list()+": the revoked list is gone, so every call is refused. Put the file back") != 1 {
+		t.Fatal(said.String())
 	}
 	// A policy that names a list needs it at the start.
 	w.writePolicy(map[string]any{"revokedList": "ours.json"})
