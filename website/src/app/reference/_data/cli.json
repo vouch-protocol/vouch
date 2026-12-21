@@ -1,7 +1,7 @@
 {
   "program": "vouch",
   "description": "Vouch Protocol CLI - Identity & Reputation for AI Agents",
-  "usage": "vouch [-h] [-v] [--version] {init,whoami,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,run,mcp-signer,sidecar,keys,validator,onboard} ...",
+  "usage": "vouch [-h] [-v] [--version] {init,whoami,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,connect,run,mcp-signer,sidecar,keys,validator,onboard} ...",
   "globalOptions": [
     {
       "name": "-v, --verbose",
@@ -2782,6 +2782,138 @@
         {
           "command": "vouch grade agent.example.com --badge grade.svg",
           "says": "Also write an SVG badge with the grade.",
+          "runs": false
+        }
+      ]
+    },
+    {
+      "path": "connect",
+      "summary": "Sign an assistant's calls to a protected MCP server (vouch connect URL)",
+      "description": "Stand between an assistant (Codex, Claude Code, any MCP client) and a protected MCP server, and sign each tool call on the way. In a terminal it connects, shows what each tool's calls are signed for, saves that, and prints the line that adds it to your assistant. With VOUCH_GRANT set, it signs under that grant. Alone, it lists the saved connections.",
+      "usage": "vouch connect [-h] [--target NAME] [--resource TOOL=TEMPLATE] [--name NAME] [--policy FILE] [--cert FILE] [--cert-key FILE] [--ca FILE] [--save] [SERVER ...]",
+      "group": false,
+      "source": "python",
+      "options": [
+        {
+          "name": "SERVER",
+          "flags": [],
+          "positional": true,
+          "help": "The server's address (https://tools.example.org/mcp), the name of a saved connection, or, after --, the program that is the server (-- python3 server.py)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--target NAME",
+          "flags": [
+            "--target"
+          ],
+          "positional": false,
+          "help": "The server's name, as its owner calls it (default: the one in the grant)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Leave it out when you have a grant for one server: the grant names it. Otherwise give the name the server's owner uses. It is what keeps a call you sign for this server from being used at another."
+        },
+        {
+          "name": "--resource TOOL=TEMPLATE",
+          "flags": [
+            "--resource"
+          ],
+          "positional": false,
+          "help": "What to sign a tool's calls for, such as 'read_report=reports/{path}' (default: what the server says, else the call's arguments)",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it when the server does not say what one of its tools acts on, or when you want to sign something narrower than it asks for. Give it once for each such tool."
+        },
+        {
+          "name": "--name NAME",
+          "flags": [
+            "--name"
+          ],
+          "positional": false,
+          "help": "The name to save it under (default: made from the target)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when the name made from the target does not suit you, for example with a test and a live server of the same target. Your assistant shows its tools under this name."
+        },
+        {
+          "name": "--policy FILE",
+          "flags": [
+            "--policy"
+          ],
+          "positional": false,
+          "help": "Also sign only what this policy allows (default: the file VOUCH_POLICY names)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when the assistant should stay inside rules of your own too, beside the grant. A vouch-policy.json that only lies in the folder is not used: it is usually the server's."
+        },
+        {
+          "name": "--cert FILE",
+          "flags": [
+            "--cert"
+          ],
+          "positional": false,
+          "help": "Your certificate, for a server that asks for one (PEM)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when the server asks each caller for a certificate, such as your workspace's. The file is read again when it changes."
+        },
+        {
+          "name": "--cert-key FILE",
+          "flags": [
+            "--cert-key"
+          ],
+          "positional": false,
+          "help": "The key of --cert, when apart",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with --cert when the key is in a file of its own."
+        },
+        {
+          "name": "--ca FILE",
+          "flags": [
+            "--ca"
+          ],
+          "positional": false,
+          "help": "Who may sign the server's certificate (default: whom this computer trusts)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when the server's certificate comes from your company's own authority. Only that authority then counts."
+        },
+        {
+          "name": "--save",
+          "flags": [
+            "--save"
+          ],
+          "positional": false,
+          "help": "Set it up as in a terminal, from a script too",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it in a script, where there is no terminal. The command then sets the connection up and prints the lines for your assistant, as it does in a terminal."
+        }
+      ],
+      "examples": [
+        {
+          "command": "VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp",
+          "says": "Set up your assistant's connection to a protected server, under your grant.",
+          "runs": false
+        },
+        {
+          "command": "vouch connect --target files -- python3 server.py",
+          "says": "The same for a server that is a program on this machine.",
+          "runs": false
+        },
+        {
+          "command": "vouch connect",
+          "says": "List the connections you have saved.",
           "runs": false
         }
       ]

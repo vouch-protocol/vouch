@@ -31,16 +31,16 @@ verifies in every other.
 ## Current facts that steer answers
 
 Install:
-- Python: `pip install vouch-protocol`, with extras for what you use, such as
-  `"vouch-protocol[langchain]"` or `"vouch-protocol[fastapi]"`.
+- Python: `pip install vouch-protocol`, with extras such as `"vouch-protocol[mcp]"`.
 - TypeScript: `npm install @vouch-protocol-official/sdk` (it brings
   `@vouch-protocol-official/core-wasm`; in a browser or edge runtime call
   `initCore(bytes)` once).
 - Go: the Go module and the `vouch-sidecar` binary (also the container image
   `ghcr.io/vouch-protocol/sidecar`).
 - Swift `VouchCore`, JVM `io.github.vouch-protocol:vouch-core`, .NET
-  `VouchProtocol.Core`, and C/C++ bindings shipped with the core.
+  `VouchProtocol.Core`, and C/C++ bindings.
 - MCP: `vouch-mcp-signer` (Python) and `@vouch-protocol-official/mcp-guard`.
+  `vouch connect URL` signs an assistant's calls to a guarded server.
 - Newcomers on Linux or macOS: `curl -fsSL https://vouch-protocol.org/install.sh | sh`
   (Windows: `pip install vouch-protocol`), then `vouch` for a menu, or
   `vouch onboard --quick` for a full agent setup.

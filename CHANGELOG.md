@@ -48,6 +48,12 @@ Eleven more things to know before you upgrade:
   - The authority that signs your workspaces' certificates can be a file too: `PeerCertificate({"example.org": "workspaces-ca.pem"})`.
   - `FastMCP(hostname="tools.example.org")` is the name your callers use. The MCP library answers only to `localhost` until it is told one. `guard_server` takes `hostname=` too. In its place, your policy can list the names in `network.allowedHosts`.
   - A server that reads the workspace but was given no bindings does not start, and the error shows the line to add.
+- Codex, Claude Code and other assistants can use a protected MCP server. Run `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp` once, and add the line it prints to your assistant. Every tool call is then signed on its way to the server. The assistant sees ordinary tools and never touches a credential.
+  - It shows you what each tool's calls will be signed for, and marks what your grant does not cover.
+  - A call that cannot be signed is not sent, and the assistant is told why.
+  - What you saw is what is signed. If the server asks for something else later, nothing changes until you run the command again.
+  - It works for a server that is a program too: `vouch connect -- python3 server.py`. That program does not get your key settings, your grant or your policy.
+  - It works with a server that asks for a certificate: `--cert alice.pem --cert-key alice.key`.
 - You can stop an agent with one command. In the folder of your server's policy, run `vouch revoke did:key:z6Mk...`. From the next call on, the server refuses that agent, and every call under a grant it gave or was given. No restart is needed.
   - `vouch revoke grant.json` stops one grant, and every grant made from it.
   - `vouch revoke` lists what is stopped, and `--undo` lets it in again.

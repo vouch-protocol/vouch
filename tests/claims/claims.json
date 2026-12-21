@@ -8029,6 +8029,96 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "a-revoked-escrow-is-no-witness",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 956,
+      "text": "An escrow on the list, by the `did:key` of its key or by a DID the policy pins that key for, is no witness: the guard refuses a call whose tier asks for an intent seal, with the note `escrow_revoked`.",
+      "tests": [
+        "tests/test_guard_engine.py::test_an_escrow_this_server_revoked_is_no_witness"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "vouch-verify-uses-the-policy",
+      "source": "CHANGELOG.md",
+      "line": 0,
+      "text": "It takes the keys the policy pins, asks for the proofs it requires, and looks only where `network` lets it.",
+      "tests": [
+        "tests/test_cli_verify_words.py::test_a_pinned_key_is_the_only_one_vouch_verify_takes",
+        "tests/test_cli_verify_words.py::test_vouch_verify_wants_the_proofs_the_policy_requires",
+        "tests/test_cli_verify_words.py::test_vouch_verify_looks_only_where_the_policy_lets_it"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "fetched-documents-hold-so-many-values",
+      "source": "CHANGELOG.md",
+      "line": 148,
+      "text": "A DID document or status list that holds more than 10,000 values is refused before it is read, in Python and TypeScript.",
+      "tests": [
+        "tests/test_status_list_strict.py::test_a_fetched_document_holds_so_many_values_and_no_more",
+        "packages/sdk-ts/tests/safe-fetch.test.ts::holds so many and no more"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-44-only-new-list-makes-a-list",
+      "source": "CHANGELOG.md",
+      "line": 57,
+      "text": "`--list` never makes an empty one in its place: only `--new-list` makes a list.",
+      "tests": [
+        "tests/test_revoked_list.py::test_a_shared_list_that_went_missing_is_never_made_again",
+        "tests/test_revoked_list.py::test_a_server_that_lost_the_list_it_shared_is_told"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-44-a-shared-list-that-went-missing-is-not-made-again",
+      "source": "CHANGELOG.md",
+      "line": 56,
+      "text": "A shared list that went missing is never made again by itself: every call is refused until you put it back.",
+      "tests": [
+        "tests/test_revoked_list.py::test_a_shared_list_that_went_missing_is_never_made_again"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-44-a-grant-from-a-stranger-is-not-the-one-to-stop",
+      "source": "CHANGELOG.md",
+      "line": 56,
+      "text": "A grant from somebody your server does not trust is never the one it let in.",
+      "tests": [
+        "tests/test_revoked_list.py::test_a_grant_from_a_stranger_is_not_the_one_to_stop"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-171-the-assistant-sees-ordinary-tools-and-never-touch",
+      "source": "CHANGELOG.md",
+      "line": 48,
+      "text": "The assistant sees ordinary tools and never touches a credential.",
+      "tests": [
+        "tests/test_connect.py::test_an_assistants_calls_are_signed_and_it_is_told_nothing_of_it",
+        "tests/test_connect.py::test_every_hint_a_guard_writes_is_taken_out"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }

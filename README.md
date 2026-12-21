@@ -410,6 +410,12 @@ It can hand a helper agent a smaller grant by itself. This writes the file the h
 vouch delegate --to HELPER_DID --action pay --target payments --resource invoice/42 --parent grant.json --out helper.json
 ```
 
+Is the server a protected MCP server, and the agent Codex or Claude Code? Then one command does the signing. It prints the line that adds the server to the assistant:
+
+```bash
+VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
+```
+
 Changed your mind? Stop an agent from its next call on. Run this in the folder of the server's policy:
 
 ```bash

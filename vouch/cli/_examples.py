@@ -312,6 +312,17 @@ EXAMPLES: Dict[str, List[Example]] = {
             "Also write an SVG badge with the grade.",
         ),
     ],
+    "connect": [
+        Example(
+            "VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp",
+            "Set up your assistant's connection to a protected server, under your grant.",
+        ),
+        Example(
+            "vouch connect --target files -- python3 server.py",
+            "The same for a server that is a program on this machine.",
+        ),
+        Example("vouch connect", "List the connections you have saved."),
+    ],
     "run": [
         Example(
             "vouch run --plan -- python3 agent.py",

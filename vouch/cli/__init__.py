@@ -6958,6 +6958,7 @@ def main(argv: "list[str] | None" = None) -> int:
     )
     p_connect.add_argument(
         "--target",
+        metavar="NAME",
         help="The server's name, as its owner calls it (default: the one in the grant)",
     )
     p_connect.add_argument(
@@ -6970,7 +6971,7 @@ def main(argv: "list[str] | None" = None) -> int:
         ),
     )
     p_connect.add_argument(
-        "--name", help="The name to save it under (default: made from the target)"
+        "--name", metavar="NAME", help="The name to save it under (default: made from the target)"
     )
     p_connect.add_argument(
         "--policy",

@@ -1318,6 +1318,26 @@ It prints the line for Claude Code too.`,
         helpLinks: [{ label: 'Let Codex or Claude Code sign', href: '/help/#mcp-signer-install' }],
       },
       {
+        q: 'How do I connect Codex or Claude Code to a protected MCP server?',
+        a: `With one command. Put the grant you were given in front:
+
+\`\`\`bash
+VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
+\`\`\`
+
+It shows what it will sign for you, and prints one line for Codex and one for Claude Code. Copy yours and run it.
+
+From then on, every tool call is signed on its way out. Your assistant sees ordinary tools and never touches a credential. A call that your grant doesn't cover isn't sent, and the assistant is told why.`,
+        helpLinks: [{ label: 'Connect an assistant', href: '/help/#connect-an-assistant' }],
+      },
+      {
+        q: 'Can a protected server make my assistant sign something else?',
+        a: `No. When you run \`vouch connect\`, you see what each tool's calls will be signed for, and that is saved. If the server changes its mind later, your calls are still signed for what you saw. Run \`vouch connect\` with the saved name again to see what changed and take it over.
+
+The server also can't choose its own name. That comes from your grant or from you. So a call signed for one server is no use at another.`,
+        helpLinks: [{ label: 'Connect an assistant', href: '/help/#connect-an-assistant' }],
+      },
+      {
         q: 'Can prompt injection make the Vouch Assistant sign something bad?',
         a: `Not beyond what its policy allows. Its language model can be tricked like any other. But the signing key lives in a sidecar the model can't reach, and the sidecar signs only what its policy allows.
 

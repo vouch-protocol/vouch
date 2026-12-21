@@ -48,10 +48,48 @@ cp -r vouch/claude-skill/skills/vouch-protocol ~/.agents/skills/
 
 In Codex, start your question with `$vouch-protocol` to use it.
 
+### Connect Codex or Claude Code to a protected server
+
+To let the assistant use somebody's protected MCP server, run one command with
+the grant you were given:
+
+```bash
+pip install "vouch-protocol[mcp]"
+vouch init -y
+VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
+```
+
+It connects, shows what each tool's calls will be signed for, saves that, and
+prints one line for Codex and one for Claude Code:
+
+```bash
+codex mcp add files -- /full/path/to/vouch connect files
+```
+
+From then on `vouch connect` stands between the assistant and the server and
+signs each tool call on the way. The assistant sees ordinary tools: no
+credential argument and no words about signing.
+
+- A call the grant does not cover is not sent. The assistant is told why.
+- A new grant in the same file counts from the next call on.
+- For a server that is a program: `vouch connect -- python3 server.py`. That
+  program does not get the agent's key settings, grant or policy.
+- What is signed is what you saw when you connected, whatever the server says
+  later. `vouch connect files` in a terminal looks again and marks what changed.
+- The target comes from the grant, or from `--target`, never from the server.
+- `--resource 'read_report=reports/{path}'` signs a tool's calls for something
+  else than the server says. `--policy FILE` adds rules of your own.
+- `--cert`, `--cert-key` and `--ca` are for a server that asks for a certificate.
+- An address starts with `https://`. `http://` is for a server on this computer.
+- `vouch connect` alone lists the saved connections. They are in
+  `~/.vouch/connections`, with no key and no passphrase in them.
+- In a script, add `--save`. A server that wants a login (OAuth or an API key)
+  does not work with it yet.
+
 ### Let Codex or Claude Code sign
 
-The skill explains Vouch Protocol. To let the assistant sign what it does, add
-the MCP signer. This makes an identity and says what it may sign:
+The skill explains Vouch Protocol. To let the assistant sign other things, on
+request, add the MCP signer. This makes an identity and says what it may sign:
 
 ```bash
 pip install "vouch-protocol[mcp-signer]"

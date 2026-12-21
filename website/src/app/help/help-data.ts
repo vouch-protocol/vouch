@@ -3025,7 +3025,9 @@ These are the policy settings a server reads:
 
 ## How the client gets a credential
 
-The client signs each call itself. It sends the credential in the MCP request's \`_meta\` field, under \`com.vouch-protocol/credential\` (\`vouch.guard.CREDENTIAL_META_KEY\`). That keeps it out of the model's sight.
+If your users call the server from Codex, Claude Code or another assistant, one command does all of this section for them: \`vouch connect https://your-server/mcp\`. See [Connect Codex or Claude Code to a protected server](#connect-an-assistant).
+
+In a program of your own, the client signs each call itself. It sends the credential in the MCP request's \`_meta\` field, under \`com.vouch-protocol/credential\` (\`vouch.guard.CREDENTIAL_META_KEY\`). That keeps it out of the model's sight.
 
 - The credential's action is the tool's name.
 - Its target is the policy's \`target\`.
@@ -3097,6 +3099,99 @@ MCP resources and prompts are served as the SDK serves them, and they aren't che
 A model can be talked out of checking a policy. A tool server can't. It asks for a credential, checks the signature itself, applies its own rules, and runs nothing if any of that fails.
 
 Working examples live in \`examples/mcp_server/\` and \`examples/mcp_server_sqlite/\` in the repository.
+`,
+      },
+      {
+        id: 'connect-an-assistant',
+        title: 'Connect Codex or Claude Code to a protected server',
+        summary:
+          'One command stands between your assistant and a protected MCP server, and signs every tool call for it.',
+        body: `
+Somebody runs a protected MCP server, and gave you a grant for it. This guide connects your assistant (Codex, Claude Code or any other MCP client) to that server.
+
+You run one command, once. After that your assistant uses the server's tools like any other tools. It never sees a credential and has nothing to learn: each call is signed on its way out.
+
+## Before you start
+
+You need two things from the server's owner: the server's address, and a grant. Install, make an identity, and send the owner the DID that the third line prints:
+
+\`\`\`bash
+pip install "vouch-protocol[mcp]"
+vouch init -y
+vouch whoami
+\`\`\`
+
+The owner makes the grant for that DID and sends you the file:
+
+\`\`\`bash
+vouch delegate --to did:key:z6Mk... --action read_report --target files --resource reports --out grant.json
+\`\`\`
+
+## Connect
+
+\`\`\`bash
+VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
+\`\`\`
+
+It connects once and shows what it will sign for you:
+
+\`\`\`
+Connected to files (https://tools.example.org/mcp)
+   read_report  signed for reports/{path}
+   pay          signed for its arguments, and spends its amount  (not in your grant)
+   Under the grant /home/you/grant.json
+Saved as files. Add it to your assistant:
+   Codex: codex mcp add files -- /home/you/.local/bin/vouch connect files
+   Claude Code: claude mcp add files --scope user -- /home/you/.local/bin/vouch connect files
+\`\`\`
+
+Copy the line for your assistant and run it. That's all.
+
+Another MCP client works too. In its settings, the command is \`vouch\` and the arguments are \`connect\` and \`files\`.
+
+## What happens at each call
+
+1. Your assistant calls \`read_report\` with \`q3\`.
+2. \`vouch connect\` signs exactly that call, under your grant, for the next 60 seconds.
+3. The server checks it and runs the tool.
+
+If your grant doesn't cover a call, it isn't sent. The assistant is told why, so it can tell you:
+
+\`\`\`
+read_report was not sent: it cannot be signed under the grant VOUCH_GRANT names (...)
+\`\`\`
+
+A new grant in the same file counts from the next call on. You don't restart anything.
+
+## A server that is a program
+
+Some MCP servers are a program your assistant starts. Put that program after \`--\`:
+
+\`\`\`bash
+VOUCH_GRANT=grant.json vouch connect -- python3 server.py
+\`\`\`
+
+The program doesn't get your key's settings, your grant or your policy. If it needs a setting of its own with the same name, say so: \`vouch connect -- env VOUCH_POLICY=server.json python3 server.py\`.
+
+## You decide what is signed
+
+The server says what each of its tools acts on, such as \`reports/{path}\`. You see that when you connect, and it is saved. If the server says something else later, your calls are still signed for what you saw. Run \`vouch connect files\` again to look at the server anew: it marks what is new and what changed.
+
+The same goes for the name of the server, the target. It comes from your grant, or from you with \`--target files\`. It never comes from the server, because it is what keeps a call signed for one server from being used at another.
+
+To sign for something else than the server says, name the tool: \`--resource 'read_report=reports/{path}'\`.
+
+## Good to know
+
+- **No grant?** If the server trusts your own DID, leave \`VOUCH_GRANT\` out and give the target: \`vouch connect --target files https://tools.example.org/mcp\`.
+- **Rules of your own:** \`--policy my-rules.json\` signs only what that file allows too. If the file next to it, \`vouch-revoked.json\`, names your agent, nothing is signed.
+- **A server that asks for a certificate:** \`--cert alice.pem --cert-key alice.key\`, and \`--ca company-ca.pem\` if your company signs its own. See [the SPIFFE bridge](#spiffe-bridge).
+- **Addresses** start with \`https://\`. Only a server on your own computer may use \`http://\`. If a server sends you on to another address, the call is not sent there.
+- **Your connections:** \`vouch connect\` alone lists them. To take one out, delete its file in \`~/.vouch/connections\`. There is no key and no passphrase in those files.
+- **In a script,** add \`--save\`. Without a terminal, the command waits for an MCP client.
+- **A server that wants a login** (OAuth or an API key) doesn't work with this command yet.
+
+To protect a server of your own, see [A protected MCP server](#protected-mcp-server).
 `,
       },
       {
@@ -6195,6 +6290,20 @@ With \`--parent <FILE>\` (a grant you hold, or the grant chain you were handed),
 
 They're saved as \`trust.roots\`, and the rest of the file stays as it was, comments included. Library verifiers read only what they're given.
 
+### vouch connect
+
+Let Codex, Claude Code or another assistant use a protected MCP server. It signs each call on the way. See [Connect Codex or Claude Code to a protected server](#connect-an-assistant).
+
+- \`vouch connect <ADDRESS>\` connects, shows what each tool's calls are signed for, saves it, and prints the line that adds it to your assistant. Put \`VOUCH_GRANT=grant.json\` in front to sign under a grant
+- \`vouch connect -- <PROGRAM>\` does the same for a server that is a program
+- \`vouch connect <NAME>\` is what your assistant starts. In a terminal, it looks at the server again and shows what changed
+- \`vouch connect\` alone lists the saved ones
+- \`--target <NAME>\` names the server, when your grant doesn't
+- \`--resource <TOOL=TEMPLATE>\` says what to sign a tool's calls for
+- \`--policy <FILE>\` signs only what your own rules allow too
+- \`--cert\`, \`--cert-key\` and \`--ca\` are for a server that asks for your certificate
+- \`--name\` chooses the name, and \`--save\` sets it up from a script
+
 ### vouch revoke
 
 Stop an agent, or take back a grant. It counts from the next call on. See [Stopping an agent or a grant](#stop-an-agent).
@@ -6496,6 +6605,8 @@ Fork the \`claude-skill/\` folder and edit the references to add your DID prefix
 Skills are a Claude Code (CLI) feature. On Desktop or the web app, paste the contents of \`SKILL.md\` and the \`reference/*.md\` files you need into your project's Custom Instructions.
 
 ## Let Codex or Claude Code sign what it does {#mcp-signer-install}
+
+To let your assistant use a protected MCP server, you need one command, \`vouch connect\`, and nothing from this section. See [Connect Codex or Claude Code to a protected server](#connect-an-assistant). The steps here are for an assistant that signs other things, on request.
 
 The skill explains Vouch Protocol. The MCP signer lets the assistant sign: it holds a key on your machine, and signs only what you allow.
 
