@@ -134,6 +134,7 @@ from vouch.delegation.grants import is_grant_intent
 from vouch.did import webvh as did_webvh
 from vouch.net.hosts import did_host
 from vouch.policy._revoked import RevokedList, refused_by, words
+from vouch.servers._signing_rules import allow_it, revoked_words, rules_problem, signing_refusal
 from vouch.verifier import REASON_NO_KEY
 
 
@@ -204,22 +205,6 @@ def _no_identity_message() -> str:
     return _NO_IDENTITY
 
 
-def _rules_example(did: str, action: str, target: str, resource: str) -> str:
-    """A minimal policy file that allows exactly this one action, as JSON."""
-    return json.dumps(
-        {
-            "version": 1,
-            "rules": [
-                {
-                    "did": did,
-                    "allow": [{"action": action, "target": target, "resource": resource}],
-                }
-            ],
-        },
-        separators=(",", ":"),
-    )
-
-
 def _rules_fix(
     reason: str,
     did: str,
@@ -253,7 +238,7 @@ def _rules_fix(
     if not _policy_cache.get("loaded"):
         from vouch.policy import cli_policy_path
 
-        return "no policy file is loaded, so this server signs nothing. " + _allow_it(
+        return "no policy file is loaded, so this server signs nothing. " + allow_it(
             cli_policy_path(os.environ), did, action, target, resource
         )
     if reason == REASON_MALFORMED_RULES:
@@ -264,7 +249,7 @@ def _rules_fix(
     if not own_did or reason not in known:
         return None
     source = _policy().source
-    add = _allow_it(source, did, action, target, resource)
+    add = allow_it(source, did, action, target, resource)
     if reason != REASON_UNKNOWN_DID:
         return f"the policy ({source}) does not allow this. {add}"
     here = f"the policy ({source}) has no rules for {did}, the DID this server signs as"
@@ -278,82 +263,6 @@ def _rules_fix(
             "grant as parent"
         )
     return f'{here}. Its "*" rules are for the callers trust names, and this is not one. {add}'
-
-
-def _allow_it(source: Optional[str], did: str, action: str, target: str, resource: str) -> str:
-    """What the owner does to allow this: a command to run when the words can
-    stand in one, else the rule to add.
-
-    The words are the caller's, so the text says what the command allows, and
-    the command names all of them: one that left the target out would allow far
-    more than was asked for. Only a call's arguments, as JSON, are left out: a
-    rule for them would allow that one call again. A rule reads ``*`` as "any",
-    so a request that holds one gets no command."""
-    arguments = _is_object(resource)
-    words = (did, action, target) if arguments else (did, action, target, resource)
-    if any("*" in word for word in words):
-        return (
-            'The request holds a *, which a rule reads as "any". The owner decides what to allow '
-            "and writes that rule"
-        )
-    if not action or not target:
-        return "Say what the request is for: its action and its target"
-    if not arguments and not _fits_a_rule(resource):
-        return "No rule can name that resource, so ask for it by its plain path"
-    if not arguments and re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*:/*", resource):
-        return (
-            "Every such address is under that resource. The owner decides what to allow and "
-            "writes that rule"
-        )
-    plain = all(  # no &, which ends a command in the Windows prompt, quoted or not
-        len(w) <= 200 and re.fullmatch(r"[\w.:/@%+=,~#?][\w.:/@%+=,~#?-]*", w, re.ASCII)
-        for w in words
-    )
-    covers = (
-        "for any arguments or resource"
-        if arguments
-        else "for that resource and everything under it"
-    )
-    if source and source[:1] != "<" and plain and "," not in action:
-        command = (
-            f"vouch policy init {shlex.quote(os.path.abspath(source))} --signer "
-            f"--did {shlex.quote(did)} --action {shlex.quote(action)} "
-            f"--target {shlex.quote(target)}"
-        )
-        runs = "the owner runs this and starts the server again"
-        if arguments:
-            return f"To allow {action} on {target} {covers}, {runs}: {command}"
-        return (
-            f"To allow it, {covers}, {runs} (leave out --resource to allow every resource): "
-            f"{command} --resource {shlex.quote(resource)}"
-        )
-    under = "**" if arguments else resource.rstrip("/") + "/**"
-    return (
-        f"To allow it, {covers}, the owner adds an entry to the policy; minimal JSON example: "
-        + _rules_example(did, action, target, under)
-    )
-
-
-def _is_object(text: str) -> bool:
-    """Whether ``text`` is a JSON object, as the arguments of a call are."""
-    from vouch.guard._engine import _finite
-
-    try:
-        return text[:1] == "{" and isinstance(json.loads(text, parse_constant=_finite), dict)
-    except (ValueError, RecursionError):
-        return False
-
-
-def _fits_a_rule(resource: str) -> bool:
-    """Whether a rule can be written for ``resource``: not for one with a ``.``
-    or ``..`` part."""
-    from vouch.policy.rules import RuleError, normalize_pattern
-
-    try:
-        normalize_pattern(resource)
-    except RuleError:
-        return False
-    return True
 
 
 def _startup_policy_path(given: Optional[str], env: Any) -> Optional[str]:
@@ -483,91 +392,6 @@ def _lifetime(valid_seconds: Optional[int], default: int) -> "tuple[Optional[int
     return valid_seconds, None
 
 
-def _subtree_of(resource: str) -> str:
-    """The resource that stands for everything under ``resource``."""
-    return resource.rstrip("/") + "/**"
-
-
-def _rules_cover_subtree(rules: Any, did: str, action: str, target: str, resource: str) -> bool:
-    """True when one rule for ``did`` (or for ``"*"``) allows ``resource`` and
-    everything under it, at any depth.
-
-    A grant for ``r`` covers ``r/a``, ``r/a/b`` and so on, so the rules must
-    hold a pattern that ends in ``**`` after a part that matches ``r`` or a
-    parent of it. A one-level pattern such as ``r/*`` is not enough, even
-    though it matches the text ``r/**`` as a single segment.
-    """
-    from vouch.policy.rules import ANY, normalize_resource, resource_matches
-
-    if not rules.ok:
-        return False
-    normalised = normalize_resource(resource)
-    if normalised is None:
-        return False
-    segments = normalised.split("/")
-    for rule in [*rules.by_did.get(did, ()), *rules.by_did.get(ANY, ())]:
-        if not rule.matches_act(action, target):
-            continue
-        pattern = rule.resource.split("/")
-        if pattern[-1] != "**":
-            continue
-        head = pattern[:-1]
-        if not head:
-            return True
-        for depth in range(1, len(segments) + 1):
-            if resource_matches("/".join(head), "/".join(segments[:depth])):
-                return True
-    return False
-
-
-def _rules_refusal(
-    did: str, action: str, target: str, resource: str, *, subtree: bool, rules: Any = None
-) -> Optional[tuple]:
-    """``(reason, checked resource)`` when the rules do not allow ``did`` the
-    action, else None.
-
-    With ``subtree`` the rules must also allow everything under the resource
-    (see :func:`_rules_cover_subtree`).
-    """
-    from vouch.policy.rules import REASON_RESOURCE_OUTSIDE_SCOPE
-
-    rules = _shield().rules if rules is None else rules
-    checked_resources = (resource, _subtree_of(resource)) if subtree else (resource,)
-    for checked in checked_resources:
-        decision = rules.check(did, action, target, checked)
-        if not decision.allow:
-            return decision.reason, checked
-    if subtree and not _rules_cover_subtree(rules, did, action, target, resource):
-        return REASON_RESOURCE_OUTSIDE_SCOPE, _subtree_of(resource)
-    return None
-
-
-def _grant_start(parent: Any) -> "tuple[Optional[str], Optional[str]]":
-    """``(the DID a grant or grant chain starts at, None)``, with every
-    signature in it checked, else ``(None, why not)``."""
-    from vouch.delegation.grants import check_parent_grants, parent_grants
-
-    try:
-        check = check_parent_grants(parent, key_resolver=_policy().trust.keys.get)
-        grants = parent_grants(parent)
-    except (TypeError, ValueError) as exc:
-        return None, str(exc)
-    if check["refusal"]:
-        return None, check["refusal"]
-    unsigned = next((u["did"] for u in check["unchecked"] if u["what"] == "signature"), None)
-    if unsigned is not None:
-        return None, (
-            f"the signature of the grant from {unsigned} cannot be checked here. Add that key "
-            f"to trust.keys in the policy ({_policy().source})"
-        )
-    first = grants[0]
-    # A grant that says it was itself made under another is not a start,
-    # whatever it claims.
-    if (first.get("credentialSubject") or {}).get("delegationChain"):
-        return None, "the first grant names a chain above it; pass the whole chain, root first"
-    return _claimed_issuer(first), None
-
-
 def _stopped_here(*judged: Any) -> Optional[Tuple[str, str]]:
     """``(code, words)`` when this server's operator stopped one of ``judged``
     (``vouch revoke``), else None. Each is a credential or a DID."""
@@ -594,18 +418,11 @@ def _why_refused(outcome: Any) -> Optional[str]:
     return start if said.startswith(start) else said
 
 
-def _revoked_refusal(did: str, parent: Any = None) -> Optional[str]:
-    """The JSON refusal when this server's operator revoked ``did``, or a grant
-    it would sign under (``vouch revoke``), else None."""
-    revoked = RevokedList.of(_policy())
-    if revoked is None:
+def _refused(reason: Optional[str]) -> Optional[str]:
+    """The JSON refusal that gives ``reason``, or None without one."""
+    if reason is None:
         return None
-    grants = list(parent) if isinstance(parent, (list, tuple)) else [parent]
-    found = refused_by(revoked.text(), {"issuer": did}, *grants)
-    if found is None:
-        return None
-    refusal = {"error": "refused", "reason": words(*found)}
-    return json.dumps(refusal, separators=(",", ":"))
+    return json.dumps({"error": "refused", "reason": reason}, separators=(",", ":"))
 
 
 def _signing_refusal(
@@ -617,43 +434,28 @@ def _signing_refusal(
     subtree: bool = False,
     parent: Any = None,
 ) -> Optional[str]:
-    """The JSON refusal when the rules do not let this server sign the
-    statement, else None. Every tool that signs asks this first.
-
-    With ``subtree`` the rules must also allow everything under the resource
-    (a delegation grant for ``r`` also covers everything under ``r/``).
-    ``parent`` is the grant it signs under, if any: a ``"*"`` rule counts for
-    one that starts at a root (see Policy.signer_rules).
-    """
+    """The JSON refusal when the policy does not let this server sign the
+    statement, else None. Every tool that signs asks this first (see
+    :func:`vouch.servers._signing_rules.signing_refusal`)."""
     policy = _policy()
-    revoked = _revoked_refusal(signer_did, parent)
+    revoked = _refused(revoked_words(policy, signer_did, parent))
     if revoked is not None:
         return revoked
-    if policy.signing.allow_any_action:
-        return None
-
-    def problem_with(rules: Any) -> Optional[tuple]:
-        return _rules_refusal(signer_did, action, target, resource, subtree=subtree, rules=rules)
-
-    problem = problem_with(policy.signer_rules(signer_did))
-    why = None
-    if problem is not None and parent is not None and policy.trust.delegates_accepted:
-        start, why = _grant_start(parent)
-        if why is None and start not in policy.trust.roots:
-            why = "the grant does not start at one of the policy's trust.roots"
-        if why is None:
-            problem = problem_with(policy.signer_rules(signer_did, root=start))
+    problem = signing_refusal(
+        policy, signer_did, action, target, resource, subtree=subtree, parent=parent
+    )
     if problem is None:
         return None
-    reason, checked = problem
     refusal = {
         "error": "refused",
-        "reason": reason,
+        "reason": problem.reason,
         "action": action,
         "target": target,
-        "resource": checked,
+        "resource": problem.resource,
     }
-    fix = _rules_fix(reason, signer_did, action, target, resource, own_did=True, grant=why)
+    fix = _rules_fix(
+        problem.reason, signer_did, action, target, resource, own_did=True, grant=problem.grant
+    )
     if fix:
         refusal["fix"] = fix
     return json.dumps(refusal, separators=(",", ":"))
@@ -668,11 +470,11 @@ def _delegatee_refusal(delegatee: str, action: str, target: str, resource: str) 
     to do the same thing, so the model cannot pick who receives it. A ``"*"``
     rule names nobody, so it does not count here.
     """
-    revoked = _revoked_refusal(delegatee)
+    revoked = _refused(revoked_words(_policy(), delegatee))
     if revoked is not None:
         return revoked
     named = _policy().rules_naming(delegatee)
-    problem = _rules_refusal(delegatee, action, target, resource, subtree=True, rules=named)
+    problem = rules_problem(named, delegatee, action, target, resource, subtree=True)
     if problem is None:
         return None
     reason, checked = problem
@@ -686,7 +488,7 @@ def _delegatee_refusal(delegatee: str, action: str, target: str, resource: str) 
         "fix": (
             f"the policy ({_policy().source}) does not allow {delegatee}, the delegatee, this "
             "action on this resource and everything under it. "
-            + _allow_it(_policy().source, delegatee, action, target, resource)
+            + allow_it(_policy().source, delegatee, action, target, resource)
         ),
     }
     return json.dumps(refusal, separators=(",", ":"))
@@ -866,7 +668,7 @@ def _under_grant(
         under = _operator_grant(signer)
         if under.parent is None:
             return valid_seconds, None
-        revoked = _revoked_refusal(signer.get_did(), under.parent)
+        revoked = _refused(revoked_words(_policy(), signer.get_did(), under.parent))
         if revoked is not None:
             return 0, revoked
         call = signer.sign(
@@ -2420,9 +2222,9 @@ def check_action(
             grant = _operator_grant(own).parent
         except ValueError as exc:
             return f"DENY: {exc}"
-    revoked = _revoked_refusal(did, grant)
+    revoked = revoked_words(_policy(), did, grant)
     if revoked is not None:
-        return f"DENY: {json.loads(revoked)['reason']}"
+        return f"DENY: {revoked}"
     # For this server's own DID: the answer its signing tools give.
     if is_own and _policy().signing.allow_any_action:
         return f"ALLOW: {action} on {resource} (signing.allowAnyAction)."

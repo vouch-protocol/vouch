@@ -126,10 +126,20 @@ fi
 """
 
 
-def setup_logging(verbose: bool = False) -> None:
-    """Configure logging based on verbosity."""
+def setup_logging(verbose: bool = False, connect: bool = False) -> None:
+    """Configure logging based on verbosity.
+
+    ``vouch connect`` writes in the log of an assistant, so its lines say whose
+    they are. With ``-v`` it tells more of its own, and nothing of the
+    libraries': they write whole addresses, and one can hold a key.
+    """
     level = logging.DEBUG if verbose else logging.WARNING
-    logging.basicConfig(level=level, format="%(levelname)s: %(message)s")
+    if connect:
+        logging.basicConfig(level=logging.WARNING, format="vouch connect: %(message)s")
+        if verbose:
+            logging.getLogger("vouch").setLevel(level)
+    else:
+        logging.basicConfig(level=level, format="%(levelname)s: %(message)s")
 
 
 def _print_agent_quickstart(keys, file=None, several: bool = False) -> None:
@@ -3789,13 +3799,14 @@ def _vouch_program() -> str:
     return "vouch" if found is None else os.path.abspath(found)
 
 
-def _add_to_client(client: str, policy: str, settings: Dict[str, str]) -> str:
-    """The one command that adds the MCP signer to ``client``."""
+def _add_to_client(client: str, name: str, words: str, settings: Dict[str, str]) -> str:
+    """The one command that adds ``vouch <words>`` to ``client`` as the MCP
+    server ``name``."""
     given = "".join(f" --env {shlex.quote(f'{n}={value}')}" for n, value in settings.items())
     # Codex adds it for every folder. Claude Code adds it for this one alone,
     # unless it is told otherwise.
-    adds = "codex mcp add vouch" if client == "Codex" else "claude mcp add vouch --scope user"
-    return f"{adds}{given} -- {shlex.quote(_vouch_program())} mcp-signer{policy}"
+    adds = f"codex mcp add {name}" if client == "Codex" else f"claude mcp add {name} --scope user"
+    return f"{adds}{given} -- {shlex.quote(_vouch_program())} {words}"
 
 
 def _revoked_list_named_in(file: str) -> Optional[str]:
@@ -3967,7 +3978,9 @@ def _policy_init(args: argparse.Namespace) -> int:
             print(f"   Start the sidecar, which alone signs with a cloud key: {sidecar}")
             return 0
         for client in ("Codex", "Claude Code"):
-            print(f"   Add it to {client}: {_add_to_client(client, mcp, settings)}")
+            print(
+                f"   Add it to {client}: {_add_to_client(client, 'vouch', f'mcp-signer{mcp}', settings)}"
+            )
         if there:
             print(
                 "   (If Claude Code has it already, first run: claude mcp remove vouch --scope user)"
@@ -4170,6 +4183,12 @@ def cmd_whoami(args: argparse.Namespace) -> int:
     return 0
 
 
+_NEVER_SAVED = (
+    "VOUCH_KEY=ephemeral signs each run with a new identity that is never saved, so there is no "
+    "DID to name. Run `vouch init` for an identity that lasts"
+)
+
+
 def _own_did(given: Optional[str]) -> Optional[str]:
     """The DID `vouch whoami` prints, or None (the error is already printed)."""
     from vouch.keys.source import KeySourceError, did_key_for, key_spec, load_private_key
@@ -4181,10 +4200,7 @@ def _own_did(given: Optional[str]) -> Optional[str]:
             return given or os.environ.get("VOUCH_DID") or file_did or did_key_for(key)
         named = given or os.environ.get("VOUCH_DID")
         if spec is not None and spec.kind == "ephemeral":
-            raise KeySourceError(
-                "VOUCH_KEY=ephemeral signs each run with a new identity that is never saved, so "
-                "there is no DID to name. Run `vouch init` for an identity that lasts"
-            )
+            raise KeySourceError(_NEVER_SAVED)
         if spec is not None and spec.kind == "kms":
             if named:
                 return named
@@ -6933,6 +6949,63 @@ def main(argv: "list[str] | None" = None) -> int:
     p_grade.add_argument("--badge", metavar="FILE", help="Write an embeddable SVG badge to FILE")
     p_grade.add_argument("--timeout", type=int, default=5, help="Network timeout in seconds")
 
+    p_connect = subparsers.add_parser(
+        "connect",
+        help="Sign an assistant's calls to a protected MCP server (vouch connect URL)",
+        description=(
+            "Stand between an assistant (Codex, Claude Code, any MCP client) and a protected MCP "
+            "server, and sign each tool call on the way. In a terminal it connects, shows what "
+            "each tool's calls are signed for, saves that, and prints the line that adds it to "
+            "your assistant. With VOUCH_GRANT set, it signs under that grant. Alone, it lists the "
+            "saved connections."
+        ),
+    )
+    p_connect.add_argument(
+        "server",
+        nargs="*",
+        metavar="SERVER",
+        help=(
+            "The server's address (https://tools.example.org/mcp), the name of a saved "
+            "connection, or, after --, the program that is the server (-- python3 server.py)"
+        ),
+    )
+    p_connect.add_argument(
+        "--target",
+        metavar="NAME",
+        help="The server's name, as its owner calls it (default: the one in the grant)",
+    )
+    p_connect.add_argument(
+        "--resource",
+        action="append",
+        metavar="TOOL=TEMPLATE",
+        help=(
+            "What to sign a tool's calls for, such as 'read_report=reports/{path}' (default: what "
+            "the server says, else the call's arguments)"
+        ),
+    )
+    p_connect.add_argument(
+        "--name", metavar="NAME", help="The name to save it under (default: made from the target)"
+    )
+    p_connect.add_argument(
+        "--policy",
+        metavar="FILE",
+        help="Also sign only what this policy allows (default: the file VOUCH_POLICY names)",
+    )
+    p_connect.add_argument(
+        "--cert", metavar="FILE", help="Your certificate, for a server that asks for one (PEM)"
+    )
+    p_connect.add_argument("--cert-key", metavar="FILE", help="The key of --cert, when apart")
+    p_connect.add_argument(
+        "--ca",
+        metavar="FILE",
+        help="Who may sign the server's certificate (default: whom this computer trusts)",
+    )
+    p_connect.add_argument(
+        "--save",
+        action="store_true",
+        help="Set it up as in a terminal, from a script too",
+    )
+
     p_run = subparsers.add_parser(
         "run",
         help="Run an agent inside a file-access fence (vouch run -- python agent.py)",
@@ -7238,9 +7311,17 @@ def main(argv: "list[str] | None" = None) -> int:
     from vouch.cli import _examples
 
     _examples.attach(parser)
-    args = parser.parse_args(argv)
+    args, rest = parser.parse_known_args(argv)
+    if rest:
+        problem = f"unrecognized arguments: {' '.join(rest)}"
+        if args.command == "connect" and "--" not in raw_args:
+            problem += (
+                ". For a server that is a program, write -- before it: vouch connect -- python3 "
+                "server.py"
+            )
+        parser.error(problem)
 
-    setup_logging(args.verbose if hasattr(args, "verbose") else False)
+    setup_logging(getattr(args, "verbose", False), connect=args.command == "connect")
 
     # Bare `vouch` at an interactive terminal: offer a short menu instead of a
     # wall of help. Piped/non-TTY runs keep the old behaviour (print help).
@@ -7325,6 +7406,10 @@ def main(argv: "list[str] | None" = None) -> int:
         return attribution_cli.dispatch(args, p_attr.print_help)
     elif args.command == "grade":
         return cmd_grade(args)
+    elif args.command == "connect":
+        from vouch.cli._connect import cmd_connect
+
+        return cmd_connect(args)
     elif args.command == "run":
         return cmd_run(args)
     elif args.command == "keys":

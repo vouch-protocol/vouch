@@ -48,6 +48,17 @@ Eleven more things to know before you upgrade:
   - The authority that signs your workspaces' certificates can be a file too: `PeerCertificate({"example.org": "workspaces-ca.pem"})`.
   - `FastMCP(hostname="tools.example.org")` is the name your callers use. The MCP library answers only to `localhost` until it is told one. `guard_server` takes `hostname=` too. In its place, your policy can list the names in `network.allowedHosts`.
   - A server that reads the workspace but was given no bindings does not start, and the error shows the line to add.
+- Codex, Claude Code and other assistants can use a protected MCP server. Run `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp` once, and add the line it prints to your assistant. Every tool call is then signed on its way to the server. The assistant sees ordinary tools and never touches a credential.
+  - It shows you what each tool's calls will be signed for, marks what your grant does not cover, and says when your grant ends.
+  - A call that cannot be signed is not sent, and the assistant is told why.
+  - What you saw is what is signed. If the server asks for something else later, nothing changes until you run the command again.
+  - If the server fills in another value than the one you saw, such as another amount, a call that leaves it out is not signed.
+  - When the connection to a server breaks during a call, the assistant gets the answer if the server still has it, or an error that says whether the call may have run.
+  - When a server at a web address is started again, the next call goes on. You do not restart the assistant. If the server had just asked you something, that question is closed, and your answer to it never counts for another one.
+  - It tells you when the server does not say that it checks signatures.
+  - It works for a server that is a program too: `vouch connect -- python3 server.py`. That program does not get your key settings, your grant or your policy.
+  - It works with a server that asks for a certificate: `--cert alice.pem --cert-key alice.key`.
+  - Behind a company proxy, the line it prints carries your proxy settings along. A setting with a password in it is only named.
 - You can stop an agent with one command. In the folder of your server's policy, run `vouch revoke did:key:z6Mk...`. From the next call on, the server refuses that agent, and every call under a grant it gave or was given. No restart is needed.
   - `vouch revoke grant.json` stops one grant, and every grant made from it.
   - `vouch revoke` lists what is stopped, and `--undo` lets it in again.
@@ -116,6 +127,7 @@ Eleven more things to know before you upgrade:
 - `vouch trust`, `vouch untrust`, `vouch policy init --root` and `vouch verify --trust` read a root the way the policy file does: a domain in any letter case, and a key ID as its DID. Text that is neither, and a did:key with part of it missing, is refused.
 - A policy file that cannot be used says more: the line where the JSON or YAML stops making sense, and the `chmod` command for a file other users can change. One that is named and is not there ends with the command that makes it.
 - A path in a rule check may not hide a `.` or `..` part: one written with percent signs or behind a backslash makes the resource invalid, in Python, TypeScript and Go.
+- A rule with many `**` in it is checked at once, also against a very long name, in Python, TypeScript and Go.
 - A caller with no grant from a root is told so: `untrusted issuer` carries the detail `with no grant from a trusted root` when the policy has `trust.roots`.
 - The sidecar and the MCP signer sign by a `"*"` rule only when `trust` accepts their own DID as a caller, or under a grant that starts at a root in `trust.roots` and whose signatures all check out there. A rule for the signer's own DID works as before.
 - `signing.allowAnyAction` covers every tool of the MCP signer that signs, as it covers the sidecar.

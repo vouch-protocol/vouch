@@ -154,6 +154,18 @@ server.registerTool('health', { unprotected: true }, async () => ({
 Logs a warning at registration and on every call. Anything reachable without a
 credential should be something you are happy for anyone to call.
 
+## Callers in Codex, Claude Code and other assistants
+
+Your callers don't sign by hand. One command (from the Python package,
+`pip install "vouch-protocol[mcp]"`) stands between their assistant and your
+server, and signs each call:
+
+```bash
+VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
+```
+
+It prints the line that adds your server to Codex or to Claude Code.
+
 ## How a refusal reaches the client
 
 A refused call throws `VouchRefusedError` (its `.decision` and `.tool` say why), which the MCP protocol reports to the

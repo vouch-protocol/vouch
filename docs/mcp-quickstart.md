@@ -10,6 +10,8 @@ Cryptographically sign your AI agent's actions. Works with Codex, Claude Code, C
 
 ---
 
+> To let your assistant use a *protected* MCP server, you don't need this page. One command does it: `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp`. It signs each call on the way, and prints the line that adds the server to Codex or to Claude Code.
+
 ## Setup (3 Minutes)
 
 ### Step 1: Install

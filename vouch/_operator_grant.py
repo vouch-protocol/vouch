@@ -294,6 +294,21 @@ def grant_at_start(source: str, did: Optional[str]) -> str:
     return path
 
 
+def ends_at(source: str) -> str:
+    """When the grant that ``VOUCH_GRANT`` (``source``) names ends, such as
+    ``2027-01-20 17:00 UTC``: with a grant chain, the first one that does.
+    ``""`` when it does not say."""
+    try:
+        grant = read_operator_grant(source)[1]
+        ends = [
+            timefmt.parse_protocol_time(one["validUntil"])
+            for one in (grant if isinstance(grant, list) else [grant])
+        ]
+        return timefmt.format_protocol_time(min(ends))[:16].replace("T", " ") + " UTC"
+    except (KeyError, TypeError, ValueError):
+        return ""
+
+
 def signer_grant(
     signer: Union[Signer, Agent, None], parent: Optional[ParentCredential] = None
 ) -> Under:

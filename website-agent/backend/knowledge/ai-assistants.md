@@ -48,10 +48,67 @@ cp -r vouch/claude-skill/skills/vouch-protocol ~/.agents/skills/
 
 In Codex, start your question with `$vouch-protocol` to use it.
 
+### Connect Codex or Claude Code to a protected server
+
+To let the assistant use somebody's protected MCP server, run one command with
+the grant you were given:
+
+```bash
+pip install "vouch-protocol[mcp]"
+vouch init -y
+VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
+```
+
+It connects, shows what each tool's calls will be signed for, saves that, and
+prints one line for Codex and one for Claude Code:
+
+```bash
+codex mcp add files -- /full/path/to/vouch connect files
+```
+
+From then on `vouch connect` stands between the assistant and the server and
+signs each tool call on the way. The assistant sees ordinary tools: no
+credential argument and no words about signing.
+
+- A call the grant does not cover is not sent. The assistant is told why.
+- The screen says when the grant ends. One made with `vouch delegate` lasts one
+  hour, or as long as its owner said with `--valid-for 30d`.
+- A new grant in the same file, or a change in your own rules (`--policy`),
+  counts from the next call on.
+- For a server that is a program: `vouch connect -- python3 server.py`. That
+  program does not get the agent's key settings, grant or policy.
+- What is signed is what you saw when you connected, whatever the server says
+  later. That includes the values the server fills in when a call leaves them
+  out. `vouch connect files` in a terminal looks again and marks what changed,
+  and it counts from the next call on.
+- The notes on the screen say what your grant or your policy covers: `not in
+  your grant`, or `only what your grant covers` for a part of a tool's calls.
+- If the connection to the server breaks during a call, the assistant gets the
+  answer when the server still has it, or an error that says whether the call
+  may have run. If a server at a web address is started again, the next call
+  goes on. A question it had asked the user is then closed, and the answer to it
+  never counts for another one. A server that is a program belongs to the
+  assistant: if it stops, start the connection again there.
+- The target comes from the grant, or from `--target`, never from the server.
+- `--resource 'read_report=reports/{path}'` signs a tool's calls for something
+  else than the server says. That stays your choice when you look again, until
+  `--resource 'read_report='` takes it back. `--policy FILE` adds rules of your own.
+- `--cert`, `--cert-key` and `--ca` are for a server that asks for a certificate.
+  The key file must open without a passphrase.
+  Other files there count when the connection is started again in the assistant.
+- An address starts with `https://`. `http://` is for a server on this computer.
+- `vouch connect` alone lists the saved connections. They are in
+  `~/.vouch/connections`. The signing key and its passphrase are not in them. What
+  the user typed in the address or in the command is.
+- Behind a company proxy, the printed lines carry the proxy settings along. One
+  with a password in it is only named, to be given to the assistant's settings.
+- In a script, add `--save`. A server that wants a login (OAuth or an API key)
+  does not work with it yet.
+
 ### Let Codex or Claude Code sign
 
-The skill explains Vouch Protocol. To let the assistant sign what it does, add
-the MCP signer. This makes an identity and says what it may sign:
+The skill explains Vouch Protocol. To let the assistant sign other things, on
+request, add the MCP signer. This makes an identity and says what it may sign:
 
 ```bash
 pip install "vouch-protocol[mcp-signer]"

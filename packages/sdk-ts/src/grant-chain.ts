@@ -129,15 +129,15 @@ function plainList(values: readonly unknown[], what: string): unknown[] {
  * `"u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant)))`, over the whole
  * grant object, its proof (or proof set) included.
  *
+ * A revoked list holds another digest, of the grant without its proof: write
+ * it with `vouch revoke grant.json`.
+ *
  * @param grant the signed grant, as an object.
  * @returns the digest string: "u" and 46 base64url characters.
  * @throws GrantDigestError the grant is not a JSON object, or it is not plain
  *   JSON, so it has no JCS form.
  *
  * @example
- * A revoked list holds another digest, of the grant without its proof: write
- * it with `vouch revoke grant.json`.
- *
  * ```ts
  * import { Agent, grantDigest } from '@vouch-protocol-official/sdk';
  *

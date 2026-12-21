@@ -4532,6 +4532,7 @@ Sign a new credential for every call, because each one works once.
 - A client that can't set `_meta` passes the credential as the optional `credential` argument instead, as text or as the JSON object itself. `_meta` wins when both are present. So a guarded tool can't have an argument of its own called `credential`.
 - The server tells every agent that connects what a call needs: the MCP `instructions` it sends end with a short note naming the target to sign for, the root whose grant counts (from your `trust.roots`), and where the credential goes. Turn it off with `credential_hint=False` (`credentialHint: false` in TypeScript).
 - In LangChain and LangGraph, `SignEachCall` (above) does all of this for every tool call.
+- For Codex, Claude Code or any other MCP client, `vouch connect https://tools.example.org/mcp` does all of this: it stands between the client and the server and signs each call on the way.
 - A client can also ask the `vouch-mcp-signer` server for a credential: its `sign` tool returns one. That server signs only what its own rules allow: `vouch policy init --signer --action read_file` writes the rule for its DID, and when it refuses, the answer's `fix` is the command that allows it. Pass your grant as `parent`, and `amount` for a call that spends.
 
 A refused call returns `{"error": "refused", "reason": ...}`, with one of a fixed set of reasons: `no credential`, `credential not readable`, `resource outside scope`, `credential does not match request`, and so on. The body never ran.
@@ -7747,6 +7748,17 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--json`: Use it when a script reads the report, for example a monthly check across all your domains.
 - `--badge FILE`: Use it when you want to show the grade on your site or README. It writes an SVG badge you can embed.
 - `--timeout TIMEOUT`: Use it when the domain is slow or far away and the default five seconds is too short. Raise it to 15 or 30.
+
+### vouch connect
+
+- `--target NAME`: Leave it out when you have a grant for one server: the grant names it. Otherwise give the name the server's owner uses. It is what keeps a call you sign for this server from being used at another.
+- `--resource TOOL=TEMPLATE`: Use it when the server does not say what one of its tools acts on, or when you want to sign something narrower than it asks for. Give it once for each such tool. It is kept when you look at the server again. 'TOOL=' goes back to what the server says.
+- `--name NAME`: Use it when the name made from the target does not suit you, for example with a test and a live server of the same target. Your assistant shows its tools under this name.
+- `--policy FILE`: Use it when the assistant should stay inside rules of your own too, beside the grant. A vouch-policy.json that only lies in the folder is not used: it is usually the server's.
+- `--cert FILE`: Use it when the server asks each caller for a certificate, such as your workspace's. The file is read again when it changes.
+- `--cert-key FILE`: Use it with --cert when the key is in a file of its own.
+- `--ca FILE`: Use it when the server's certificate comes from your company's own authority. Only that authority then counts.
+- `--save`: Use it in a script, where there is no terminal. The command then sets the connection up and prints the lines for your assistant, as it does in a terminal.
 
 ### vouch run
 
@@ -12253,6 +12265,7 @@ vouch policy check                      Check it, and list every problem (--show
 vouch keys convert                      Convert an older key into the one Multikey key file format
 vouch git init                          One-command Git workflow setup
 vouch sidecar                           Run the signing sidecar (starts the Go vouch-sidecar binary)
+vouch connect https://.../mcp           Let Codex or Claude Code use a protected MCP server: signs each call on the way
 vouch mcp-signer                        Run the MCP signer server
 vouch media sign | verify | serve       Sign and verify images, or run the media server
 vouch validator                         Run a heartbeat validator
@@ -13124,10 +13137,67 @@ cp -r vouch/claude-skill/skills/vouch-protocol ~/.agents/skills/
 
 In Codex, start your question with `$vouch-protocol` to use it.
 
+### Connect Codex or Claude Code to a protected server
+
+To let the assistant use somebody's protected MCP server, run one command with
+the grant you were given:
+
+```bash
+pip install "vouch-protocol[mcp]"
+vouch init -y
+VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp
+```
+
+It connects, shows what each tool's calls will be signed for, saves that, and
+prints one line for Codex and one for Claude Code:
+
+```bash
+codex mcp add files -- /full/path/to/vouch connect files
+```
+
+From then on `vouch connect` stands between the assistant and the server and
+signs each tool call on the way. The assistant sees ordinary tools: no
+credential argument and no words about signing.
+
+- A call the grant does not cover is not sent. The assistant is told why.
+- The screen says when the grant ends. One made with `vouch delegate` lasts one
+  hour, or as long as its owner said with `--valid-for 30d`.
+- A new grant in the same file, or a change in your own rules (`--policy`),
+  counts from the next call on.
+- For a server that is a program: `vouch connect -- python3 server.py`. That
+  program does not get the agent's key settings, grant or policy.
+- What is signed is what you saw when you connected, whatever the server says
+  later. That includes the values the server fills in when a call leaves them
+  out. `vouch connect files` in a terminal looks again and marks what changed,
+  and it counts from the next call on.
+- The notes on the screen say what your grant or your policy covers: `not in
+  your grant`, or `only what your grant covers` for a part of a tool's calls.
+- If the connection to the server breaks during a call, the assistant gets the
+  answer when the server still has it, or an error that says whether the call
+  may have run. If a server at a web address is started again, the next call
+  goes on. A question it had asked the user is then closed, and the answer to it
+  never counts for another one. A server that is a program belongs to the
+  assistant: if it stops, start the connection again there.
+- The target comes from the grant, or from `--target`, never from the server.
+- `--resource 'read_report=reports/{path}'` signs a tool's calls for something
+  else than the server says. That stays your choice when you look again, until
+  `--resource 'read_report='` takes it back. `--policy FILE` adds rules of your own.
+- `--cert`, `--cert-key` and `--ca` are for a server that asks for a certificate.
+  The key file must open without a passphrase.
+  Other files there count when the connection is started again in the assistant.
+- An address starts with `https://`. `http://` is for a server on this computer.
+- `vouch connect` alone lists the saved connections. They are in
+  `~/.vouch/connections`. The signing key and its passphrase are not in them. What
+  the user typed in the address or in the command is.
+- Behind a company proxy, the printed lines carry the proxy settings along. One
+  with a password in it is only named, to be given to the assistant's settings.
+- In a script, add `--save`. A server that wants a login (OAuth or an API key)
+  does not work with it yet.
+
 ### Let Codex or Claude Code sign
 
-The skill explains Vouch Protocol. To let the assistant sign what it does, add
-the MCP signer. This makes an identity and says what it may sign:
+The skill explains Vouch Protocol. To let the assistant sign other things, on
+request, add the MCP signer. This makes an identity and says what it may sign:
 
 ```bash
 pip install "vouch-protocol[mcp-signer]"

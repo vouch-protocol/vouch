@@ -312,6 +312,40 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "affected too, and you want that. It prints the exact command to run."
         ),
     },
+    "connect": {
+        "--target NAME": (
+            "Leave it out when you have a grant for one server: the grant names it. Otherwise give "
+            "the name the server's owner uses. It is what keeps a call you sign for this server "
+            "from being used at another."
+        ),
+        "--resource TOOL=TEMPLATE": (
+            "Use it when the server does not say what one of its tools acts on, or when you want "
+            "to sign something narrower than it asks for. Give it once for each such tool. It is "
+            "kept when you look at the server again. 'TOOL=' goes back to what the server says."
+        ),
+        "--name NAME": (
+            "Use it when the name made from the target does not suit you, for example with a test "
+            "and a live server of the same target. Your assistant shows its tools under this name."
+        ),
+        "--policy FILE": (
+            "Use it when the assistant should stay inside rules of your own too, beside the grant. "
+            "A vouch-policy.json that only lies in the folder is not used: it is usually the "
+            "server's."
+        ),
+        "--cert FILE": (
+            "Use it when the server asks each caller for a certificate, such as your workspace's. "
+            "The file is read again when it changes."
+        ),
+        "--cert-key FILE": "Use it with --cert when the key is in a file of its own.",
+        "--ca FILE": (
+            "Use it when the server's certificate comes from your company's own authority. Only "
+            "that authority then counts."
+        ),
+        "--save": (
+            "Use it in a script, where there is no terminal. The command then sets the connection "
+            "up and prints the lines for your assistant, as it does in a terminal."
+        ),
+    },
     "revoke": {
         "--undo": (
             "Use it to let an agent or a grant in again at this server. A grant you took back in "

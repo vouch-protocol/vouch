@@ -78,11 +78,11 @@ def delete_file(path: str) -> str:
 
 
 @mcp.tool(resource="{path}")
-def list_dir(path: str = ".") -> list[str]:
+def list_dir(path: str = "reports") -> list[str]:
     """List a directory inside the server's root.
 
     Args:
-        path: Directory relative to the root. Defaults to the root itself.
+        path: Directory relative to the root.
     """
     return sorted(p.name for p in _resolve(path).iterdir())
 

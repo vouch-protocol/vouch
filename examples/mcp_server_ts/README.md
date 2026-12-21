@@ -31,6 +31,17 @@ A credential minted by `vouch-mcp-signer` works against this server unchanged, b
 both sides speak the same credential format and the same rules. That is the
 point of running the same scene twice.
 
+## Codex and Claude Code
+
+One command stands between the assistant and this server, and signs each call.
+Run it in this folder:
+
+```bash
+VOUCH_KEY=/tmp/vouch-demo/agent.key.json vouch connect --target files -- env VOUCH_FS_ROOT=/tmp/vouch-demo VOUCH_POLICY=/tmp/vouch-demo/vouch-policy.json node dist/server.js
+```
+
+It prints one line for Codex and one for Claude Code. Copy yours and run it.
+
 ## Claude Desktop
 
 ```json

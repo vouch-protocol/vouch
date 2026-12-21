@@ -338,6 +338,7 @@ vouch policy check                      Check it, and list every problem (--show
 vouch keys convert                      Convert an older key into the one Multikey key file format
 vouch git init                          One-command Git workflow setup
 vouch sidecar                           Run the signing sidecar (starts the Go vouch-sidecar binary)
+vouch connect https://.../mcp           Let Codex or Claude Code use a protected MCP server: signs each call on the way
 vouch mcp-signer                        Run the MCP signer server
 vouch media sign | verify | serve       Sign and verify images, or run the media server
 vouch validator                         Run a heartbeat validator
