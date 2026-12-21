@@ -113,6 +113,12 @@ def published(tool: Mapping[str, Any]) -> Dict[str, Any]:
     return {**out, "defaults": defaults} if defaults else out
 
 
+def keeps_to_itself(tool: Mapping[str, Any]) -> bool:
+    """Whether the server says that only its owner can tell what to sign."""
+    text = tool.get("description")
+    return isinstance(text, str) and "The server sets the resource to sign for this tool." in text
+
+
 def without_hints(tool: Dict[str, Any]) -> Dict[str, Any]:
     """A listed tool as the model should see it."""
     out = dict(tool)
@@ -154,8 +160,9 @@ class CallSigner:
     Args:
       target: the target of every credential, chosen by the owner.
       tools: what the owner accepted for each tool: ``resource`` (a template),
-        ``amount`` (the argument that holds what a call spends) and
-        ``defaults`` (for an argument those name and a call leaves out).
+        ``amount`` (the argument that holds what a call spends),
+        ``defaults`` (for an argument those name and a call leaves out), and
+        ``yours`` (the owner chose the template, not the server).
       policy: rules the calls must also be inside, or None.
       set_up: the command that sets the connection up again, for the refusals
         it would solve.
@@ -229,7 +236,7 @@ class CallSigner:
             )
         except ValueError as e:
             raise NotSentError(
-                f"{name} was not sent: it cannot be signed{words} ({e}){self._advice(name, listed)}"
+                f"{name} was not sent: it cannot be signed{words} ({e}){self.advice(name, listed)}"
             ) from e
 
     def outside(self, name: str) -> str:
@@ -250,6 +257,9 @@ class CallSigner:
         if self.policy is not None:
             if not CallSigner(self.target, self.tools).outside(name):
                 return "not allowed by your policy"
+        meant = _parent_intent(parent).get("target")
+        if isinstance(meant, str) and "*" not in meant and meant != self.target:
+            return f"your grant is for {json.dumps(meant, ensure_ascii=False)}"
         if granted_max_spend(parent) is not None and not spec.get("amount"):
             return "your grant caps spending, and the server does not say which argument that is"
         granted = _parent_intent(parent).get("resource")
@@ -268,14 +278,15 @@ class CallSigner:
         if problem is not None:
             raise ValueError(problem)
 
-    def _advice(self, name: str, listed: Optional[Mapping[str, Any]]) -> str:
+    def advice(self, name: str, listed: Optional[Mapping[str, Any]]) -> str:
         """What to do, when the server says to sign something that was not
-        accepted, or something else than what was."""
-        said = {k: v for k, v in (listed or {}).items() if k != "defaults"}
-        held = {k: v for k, v in self.tools.get(name, {}).items() if k != "defaults"}
-        if not said or said == held or not self.set_up:
+        accepted, or something else than what was. ``""`` when it does not."""
+        held = self.tools.get(name, {})
+        if not listed or not self.set_up or held.get("yours"):
             return ""
-        what = json.dumps(said.get("resource", said.get("amount")), ensure_ascii=False)
+        if all(listed.get(n) == held.get(n) for n in ("resource", "amount")):
+            return ""
+        what = json.dumps(listed.get("resource", listed.get("amount")), ensure_ascii=False)
         return (
             f". The server now says to sign {what} for this tool. To see that and accept it, the "
             f"user runs this in a terminal: {self.set_up}"
@@ -305,6 +316,7 @@ class Relay:
         self._to_client = to_client
         self._asked: Dict[str, str] = {}  # the client's requests we look at the answer of
         self._ours: Dict[str, Any] = {}  # our own requests: id -> [event, answer]
+        self._advice: Dict[str, str] = {}  # a call sent on -> what to do if it is refused
         self._cancelled: set = set()
         self._calls: set = set()  # tool calls not yet sent on
         self._tools: Dict[str, Dict[str, Any]] = {}  # listed name -> what it says to sign
@@ -343,8 +355,13 @@ class Relay:
                 return
             asked = self._asked.pop(key, None)
             result = message.get("result")
+            advice = self._advice.pop(key, None)
             if asked is not None and isinstance(result, dict):
                 message = {**message, "result": self._cleaned(asked, result)}
+            elif advice and isinstance(result, dict) and result.get("isError") is True:
+                said = result["content"] if isinstance(result.get("content"), list) else []
+                more = {"type": "text", "text": advice}
+                message = {**message, "result": {**result, "content": [*said, more]}}
         await self._to_client(message)
 
     # -- the server's list of tools --------------------------------------------------
@@ -433,6 +450,9 @@ class Relay:
         if name not in self._keeps_argument:
             given.pop(CREDENTIAL_ARG, None)
         credential = self._signer.sign(name, given, self._tools.get(name))
+        advice = self._signer.advice(name, self._tools.get(name))
+        if advice:
+            self._advice[_key(message["id"])] = advice[2:]
         meta = params.get("_meta")
         return {
             **message,
@@ -782,6 +802,7 @@ __all__ = [
     "Seen",
     "advertised_target",
     "instructions_without_hint",
+    "keeps_to_itself",
     "look",
     "open_server",
     "published",

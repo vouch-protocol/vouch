@@ -2825,7 +2825,7 @@
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it when the server does not say what one of its tools acts on, or when you want to sign something narrower than it asks for. Give it once for each such tool."
+          "useWhen": "Use it when the server does not say what one of its tools acts on, or when you want to sign something narrower than it asks for. Give it once for each such tool. It is kept when you look at the server again. 'TOOL=' goes back to what the server says."
         },
         {
           "name": "--name NAME",

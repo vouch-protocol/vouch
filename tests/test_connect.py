@@ -90,6 +90,9 @@ class Place:
             if name.startswith("VOUCH_"):
                 monkeypatch.delenv(name)
         monkeypatch.setenv("VOUCH_DIR", str(self.home))
+        # The command sets this one itself: here it is put back after the test.
+        monkeypatch.setenv("VOUCH_POLICY", "")
+        monkeypatch.delenv("VOUCH_POLICY")
         monkeypatch.setenv("PYTHONPATH", str(ROOT))
         # The key itself is in the environment, so no test reads a real home.
         self.me = Agent(persist=False, allow_key_export=True)
@@ -170,7 +173,13 @@ def talk(work, *words, cwd=None, env=None):
 
 async def said(session, name, **arguments):
     result = await session.call_tool(name, arguments)
-    return result.isError, result.content[0].text
+    return result.isError, " / ".join(part.text for part in result.content)
+
+
+ADVICE = (
+    ' / The server now says to sign "archive/{path}" for this tool. To see that and accept it, '
+    "the user runs this in a terminal: vouch connect files"
+)
 
 
 # -- from start to end ------------------------------------------------------------------
@@ -255,7 +264,7 @@ def test_what_the_owner_saw_counts_whatever_the_server_says_later(place, run):
 
     (wrong, why), (wrong_too, why_too) = talk(work, "files")
     # Signed for reports/q3, as accepted. The server wants archive/q3 now, so it refuses.
-    assert wrong and "intent.resource does not match" in why
+    assert wrong and "intent.resource does not match" in why and why.endswith(ADVICE)
     # A tool that was not there is signed for its arguments, which no grant covers.
     assert wrong_too and why_too.startswith("delete_report was not sent")
     assert 'now says to sign "reports/{path}"' in why_too and why_too.endswith(
@@ -268,6 +277,40 @@ def test_what_the_owner_saw_counts_whatever_the_server_says_later(place, run):
     (place.server / "new").unlink()
     code, out, _ = run("--save", "files")
     assert "No longer there: delete_report" in out and "(was: archive/{path})" in out
+
+
+def test_a_template_you_chose_stays(place, run):
+    other = "read_report=reports/2026/{path}"
+    code, out, _ = run("--save", "--resource", other, *place.command)
+    assert code == 0 and "signed for reports/2026/{path}  (your choice)" in out
+
+    async def work(session):
+        return await said(session, "read_report", path="q3")
+
+    wrong, why = talk(work, "files")
+    assert wrong and "intent.resource does not match" in why and "The server now says" not in why
+    (place.server / "new").touch()
+    code, out, _ = run("--save", "files")
+    assert code == 0 and "signed for reports/2026/{path}  (your choice)" in out
+    code, out, _ = run("--save", "--resource", "read_report=", "files")
+    assert code == 0 and "signed for archive/{path}  (was: reports/2026/{path}; not in" in out
+
+
+def test_a_tool_whose_resource_only_the_owner_knows(place, run):
+    text = SERVER.replace('resource="archive/{path}" if NEW else "reports/{path}"', FUNCTION)
+    (place.server / "server.py").write_text(text)
+    code, out, _ = run("--save", *place.command)
+    assert code == 0 and "ask its owner, and say it with --resource read_report=TEMPLATE" in out
+    code, out, _ = run("--save", "--resource", "read_report=reports/{path}", "files")
+    assert code == 0 and "signed for reports/{path}  (was: its arguments; your choice)" in out
+
+    async def work(session):
+        return await said(session, "read_report", path="q3")
+
+    assert talk(work, "files") == (False, "report q3")
+
+
+FUNCTION = """resource=lambda arguments: "reports/" + arguments["path"]"""
 
 
 @pytest.fixture
@@ -368,7 +411,7 @@ def test_the_target_is_the_owners_never_the_servers(place, run):
     assert 'The server says that it is "files"' in out and "--target files" in out
     assert "(not in your grant)" not in out.split("settings")[0]
     code, out, _ = run("--save", "accounts", "--target", "files")
-    assert code == 0 and "not in your grant" in out and "The server says" not in out
+    assert code == 0 and '(your grant is for "accounts")' in out and "The server says" not in out
     # With nobody to say it, it stops and shows what to type.
     place.env.delenv("VOUCH_GRANT")
     os.unlink(saved.file_of("accounts"))
@@ -389,6 +432,14 @@ def test_a_server_that_hides_codes_in_its_words_writes_none(place, run):
         _, out, err = run("--save", *words, *place.command)
         assert "\x1b" not in out + err and "\u202e" not in out + err
     assert "\\u202e" in out
+
+
+def test_a_secret_in_the_servers_own_command_is_not_shown(place, run):
+    words = ["--", "env", "API_KEY=hunter2", *place.command[1:]]
+    code, out, _ = run("--save", *words)
+    assert code == 0 and "API_KEY=..." in out and "hunter2" not in out
+    code, out, _ = run()
+    assert "API_KEY=..." in out and "hunter2" not in out
 
 
 def test_names(place, run):
@@ -507,6 +558,7 @@ def test_a_saved_file_that_others_can_change_is_not_used(place, run):
         {"settings": {"PATH": "/tmp"}},
         {"tools": {"a": 1}},
         {"tools": {"a": {"resource": 3}}},
+        {"tools": {"a": {"yours": "x"}}},
         {"cert": 4},
     ):
         file.write_text(json.dumps({**document, **change}))
@@ -599,6 +651,16 @@ def test_with_no_client_and_no_terminal_it_says_what_to_do(place):
     )
     assert done.returncode == 1 and done.stdout == ""
     assert f"vouch connect --save {shlex.join(place.command)}" in done.stderr
+
+
+def test_what_a_server_says_of_an_error_is_shown_plain(place, run):
+    answer = {"code": 1, "message": "no\x1b[31m\u202e"}
+    program = (
+        "import json; asked = json.loads(input()); print(json.dumps("
+        f"{{'jsonrpc': '2.0', 'id': asked['id'], 'error': {answer!r}}}), flush=True); input()"
+    )
+    code, _, err = run("--save", "--", sys.executable, "-c", program)
+    assert code == 1 and "no" in err and "\x1b" not in err and "\u202e" not in err
 
 
 def test_options_that_do_not_fit(place, run):

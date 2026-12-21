@@ -102,6 +102,8 @@ def _problem(document: Any) -> Optional[str]:
             return "tools"
         if not isinstance(spec.get("defaults", {}), dict):
             return "tools"
+        if spec.get("yours", True) is not True:
+            return "tools"
     return None
 
 

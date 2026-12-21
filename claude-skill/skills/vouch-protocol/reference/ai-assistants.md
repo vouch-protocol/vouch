@@ -78,7 +78,8 @@ credential argument and no words about signing.
   later. `vouch connect files` in a terminal looks again and marks what changed.
 - The target comes from the grant, or from `--target`, never from the server.
 - `--resource 'read_report=reports/{path}'` signs a tool's calls for something
-  else than the server says. `--policy FILE` adds rules of your own.
+  else than the server says. That stays your choice when you look again, until
+  `--resource 'read_report='` takes it back. `--policy FILE` adds rules of your own.
 - `--cert`, `--cert-key` and `--ca` are for a server that asks for a certificate.
 - An address starts with `https://`. `http://` is for a server on this computer.
 - `vouch connect` alone lists the saved connections. They are in

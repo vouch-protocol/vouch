@@ -7,6 +7,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -20,6 +21,8 @@ from vouch.servers._connection import ConnectError
 
 #: The most tools listed on the screen. All of them are in the saved file.
 _SHOWN = 100
+
+_SETTING = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=.*", re.DOTALL)
 
 
 def cmd_connect(args: argparse.Namespace) -> int:
@@ -57,8 +60,12 @@ def _list() -> int:
 
 
 def _where(connection: Mapping[str, Any]) -> str:
+    """Where the server is, for the screen: a setting in the command, such as
+    ``API_KEY=...``, is shown without its value."""
     command = connection.get("command")
-    return _plain(connection["url"] if command is None else shlex.join(command))
+    if command is None:
+        return _plain(connection["url"])
+    return _plain(shlex.join(_SETTING.sub(r"\1=...", word) for word in command))
 
 
 # -- which server, and how to sign for it -------------------------------------------
@@ -104,22 +111,24 @@ def _with_options(connection: Dict[str, Any], args: argparse.Namespace) -> Dict[
 
 
 def _templates(args: argparse.Namespace) -> Dict[str, Dict[str, Any]]:
-    """What ``--resource TOOL=TEMPLATE`` says, for each tool."""
+    """What ``--resource TOOL=TEMPLATE`` says, for each tool. ``{}`` for one
+    with nothing after the ``=``: back to what the server says."""
     from vouch._template import check_resource
 
     out: Dict[str, Dict[str, Any]] = {}
     for text in args.resource or []:
         tool, equals, template = text.partition("=")
-        if not equals or not tool or not template:
+        if not equals or not tool:
             raise ConnectError(
                 f"--resource takes TOOL=TEMPLATE, such as 'read_report=reports/{{path}}', not "
                 f"{_plain(text)!r}"
             )
         try:
-            check_resource(template, None, tool)
+            if template:
+                check_resource(template, None, tool)
         except (TypeError, ValueError) as e:
             raise ConnectError(f"--resource {_plain(e)}") from None
-        out[tool] = {"resource": template}
+        out[tool] = {"resource": template, "yours": True} if template else {}
     return out
 
 
@@ -184,14 +193,16 @@ def _set_up(args: argparse.Namespace) -> int:
     for name in (GRANT_ENV, "VOUCH_POLICY"):
         if os.environ.get(name):
             settings[name] = os.environ[name]
-    tools = _tools(args, seen)
+    held = before.get("tools", {})
+    tools = _tools(args, seen, held)
     connection.update({"target": target, "settings": settings, "tools": tools})
     connection.pop("version", None)
     name = saved.save(connection, args.name)
 
     print(f"Connected to {_plain(target)} ({_where(connection)})")
     by = connect.CallSigner(target, tools, policy=policy)
-    _show(by, tools, before.get("tools") if "target" in before else None)
+    asks = {t.get("name") for t in seen.tools if connect.keeps_to_itself(t)}
+    _show(by, tools, held if "target" in before else None, asks)
     if source is not None:
         print(f"   Under the grant {_plain(os.environ[GRANT_ENV])}")
     else:
@@ -229,7 +240,7 @@ def _look(connection: Mapping[str, Any]) -> Any:
         except ConnectError as e:
             log.seek(0)
             last = [_plain(line) for line in log.read()[-4000:].splitlines()[-20:] if line.strip()]
-            raise ConnectError("\n   ".join([str(e), *last])) from None
+            raise ConnectError("\n   ".join([_plain(e), *last])) from None
 
 
 def _say_the_target(args: argparse.Namespace, seen: Any) -> str:
@@ -243,16 +254,22 @@ def _say_the_target(args: argparse.Namespace, seen: Any) -> str:
     )
 
 
-def _tools(args: argparse.Namespace, seen: Any) -> Dict[str, Dict[str, Any]]:
-    """What each tool's calls are signed for: what ``--resource`` says, else
-    what the server says now, which the screen shows."""
+def _tools(
+    args: argparse.Namespace, seen: Any, held: Mapping[str, Mapping[str, Any]]
+) -> Dict[str, Dict[str, Any]]:
+    """What each tool's calls are signed for: what ``--resource`` says, now or
+    when it was saved, else what the server says now, which the screen shows."""
     from vouch.servers.connect import published
 
+    given = _templates(args)
+    chosen = {tool: spec for tool, spec in held.items() if spec.get("yours")}
     out = {t["name"]: published(t) for t in seen.tools if isinstance(t.get("name"), str)}
-    for tool, spec in _templates(args).items():
+    for tool in given:
         if tool not in out:
             raise ConnectError(f"--resource {_plain(tool)}=...: the server has no such tool")
-        out[tool] = {**{n: v for n, v in out[tool].items() if n != "resource"}, **spec}
+    for tool, spec in {**chosen, **given}.items():
+        if tool in out and spec:
+            out[tool] = {**out[tool], "resource": spec["resource"], "yours": True}
     return out
 
 
@@ -264,10 +281,14 @@ def _words(spec: Mapping[str, Any]) -> str:
 
 
 def _show(
-    by: Any, tools: Mapping[str, Mapping[str, Any]], before: Optional[Mapping[str, Any]]
+    by: Any,
+    tools: Mapping[str, Mapping[str, Any]],
+    before: Optional[Mapping[str, Any]],
+    asks: Any = (),
 ) -> None:
     """Each tool, what its calls are signed for, and what changed since the
-    owner last saw it."""
+    owner last saw it. For a tool in ``asks``, only the server's owner can tell
+    what to sign."""
     if not tools:
         print("   It has no tools")
         return
@@ -276,8 +297,15 @@ def _show(
         notes: List[str] = []
         if before is not None and name not in before:
             notes.append("new")
-        elif before is not None and before[name] != tools[name]:
+        elif before is not None and _words(before[name]) != _words(tools[name]):
             notes.append(f"was: {_words(before[name])}")
+        if tools[name].get("yours"):
+            notes.append("your choice")
+        elif name in asks:
+            notes.append(
+                "the server wants something else: ask its owner, and say it with "
+                f"--resource {shlex.quote(_plain(name) + '=TEMPLATE')}"
+            )
         notes.append(by.outside(name))
         note = "; ".join(filter(None, notes))
         print(
@@ -296,7 +324,7 @@ def _show(
 
 def _serve(args: argparse.Namespace) -> int:
     from vouch._operator_grant import GRANT_ENV, OperatorGrantError, grant_at_start
-    from vouch.autosign import resolve_signer
+    from vouch.autosign import NO_IDENTITY_PROBLEM, identity_problem, resolve_signer
     from vouch.servers import connect
 
     # Only messages go to stdout.
@@ -314,6 +342,11 @@ def _serve(args: argparse.Namespace) -> int:
             "a terminal once, to set it up"
         )
     signer = resolve_signer()
+    if signer is None:
+        logging.getLogger("vouch.connect").warning(
+            "%s. No call is signed until that is put right",
+            identity_problem() or NO_IDENTITY_PROBLEM,
+        )
     source = os.environ.get(GRANT_ENV)
     if source is not None:
         try:
@@ -325,7 +358,7 @@ def _serve(args: argparse.Namespace) -> int:
             )
     tools = dict(connection.get("tools", {}))
     for tool, spec in _templates(args).items():
-        tools[tool] = {**tools.get(tool, {}), **spec}
+        tools[tool] = {**tools.get(tool, {}), **spec}  # here nothing after the = changes nothing
     by = connect.CallSigner(target, tools, policy=policy, set_up=f"vouch connect {again}")
     if connect.run(lambda: connect.serve(connection, by)):
         return 0

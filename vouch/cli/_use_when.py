@@ -320,7 +320,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--resource TOOL=TEMPLATE": (
             "Use it when the server does not say what one of its tools acts on, or when you want "
-            "to sign something narrower than it asks for. Give it once for each such tool."
+            "to sign something narrower than it asks for. Give it once for each such tool. It is "
+            "kept when you look at the server again. 'TOOL=' goes back to what the server says."
         ),
         "--name NAME": (
             "Use it when the name made from the target does not suit you, for example with a test "

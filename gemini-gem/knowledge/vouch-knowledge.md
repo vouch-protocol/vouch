@@ -7752,7 +7752,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ### vouch connect
 
 - `--target NAME`: Leave it out when you have a grant for one server: the grant names it. Otherwise give the name the server's owner uses. It is what keeps a call you sign for this server from being used at another.
-- `--resource TOOL=TEMPLATE`: Use it when the server does not say what one of its tools acts on, or when you want to sign something narrower than it asks for. Give it once for each such tool.
+- `--resource TOOL=TEMPLATE`: Use it when the server does not say what one of its tools acts on, or when you want to sign something narrower than it asks for. Give it once for each such tool. It is kept when you look at the server again. 'TOOL=' goes back to what the server says.
 - `--name NAME`: Use it when the name made from the target does not suit you, for example with a test and a live server of the same target. Your assistant shows its tools under this name.
 - `--policy FILE`: Use it when the assistant should stay inside rules of your own too, beside the grant. A vouch-policy.json that only lies in the folder is not used: it is usually the server's.
 - `--cert FILE`: Use it when the server asks each caller for a certificate, such as your workspace's. The file is read again when it changes.
@@ -13167,7 +13167,8 @@ credential argument and no words about signing.
   later. `vouch connect files` in a terminal looks again and marks what changed.
 - The target comes from the grant, or from `--target`, never from the server.
 - `--resource 'read_report=reports/{path}'` signs a tool's calls for something
-  else than the server says. `--policy FILE` adds rules of your own.
+  else than the server says. That stays your choice when you look again, until
+  `--resource 'read_report='` takes it back. `--policy FILE` adds rules of your own.
 - `--cert`, `--cert-key` and `--ca` are for a server that asks for a certificate.
 - An address starts with `https://`. `http://` is for a server on this computer.
 - `vouch connect` alone lists the saved connections. They are in

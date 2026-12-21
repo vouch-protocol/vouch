@@ -3179,7 +3179,7 @@ The server says what each of its tools acts on, such as \`reports/{path}\`. You 
 
 The same goes for the name of the server, the target. It comes from your grant, or from you with \`--target files\`. It never comes from the server, because it is what keeps a call signed for one server from being used at another.
 
-To sign for something else than the server says, name the tool: \`--resource 'read_report=reports/{path}'\`.
+To sign for something else than the server says, name the tool: \`--resource 'read_report=reports/{path}'\`. That stays your choice until you take it back with \`--resource 'read_report='\`.
 
 ## Good to know
 
