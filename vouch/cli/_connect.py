@@ -283,6 +283,11 @@ def _set_up(args: argparse.Namespace) -> int:
     print(f"Saved as {name}. Add it to your assistant:")
     # The rest is in the saved file.
     own = {n: value for n, value in settings.items() if n == "VOUCH_DIR"}
+    for setting, value in _way_out(connection).items():
+        if "@" in value:  # a password
+            secret.append(setting)
+        else:
+            own[setting] = value
     for client in ("Codex", "Claude Code"):
         print(f"   {client}: {_add_to_client(client, name, f'connect {name}', own)}")
     also = "".join(f", with the setting {n}={value}" for n, value in own.items())
@@ -296,6 +301,28 @@ def _set_up(args: argparse.Namespace) -> int:
             "out a secret: give it to the assistant's settings yourself"
         )
     return 0
+
+
+def _way_out(connection: Mapping[str, Any]) -> Dict[str, str]:
+    """The settings of this shell that a call to a web address goes by: a
+    company's proxy, and the certificates it trusts. An assistant hands few
+    settings on to the programs it starts."""
+    from urllib.parse import urlsplit
+
+    from vouch.servers.common import is_loopback_host
+
+    url = connection.get("url")
+    if url is None or is_loopback_host(urlsplit(url).hostname or ""):
+        return {}
+    out: Dict[str, str] = {}
+    for name in ("https_proxy", "all_proxy", "no_proxy"):  # these small ones come first
+        name = name if os.environ.get(name) else name.upper()
+        if os.environ.get(name) and (out or name.lower() != "no_proxy"):
+            out[name] = os.environ[name]
+    for name in ("SSL_CERT_FILE", "SSL_CERT_DIR") if connection.get("ca") is None else ():
+        if os.environ.get(name):
+            out[name] = os.path.abspath(os.environ[name])
+    return out
 
 
 def _look(connection: Mapping[str, Any]) -> Any:
@@ -404,10 +431,6 @@ def _serve(args: argparse.Namespace) -> int:
     )
     from vouch.servers import connect
 
-    # Only messages go to stdout.
-    logging.basicConfig(
-        level=logging.WARNING, stream=sys.stderr, format="vouch connect: %(message)s"
-    )
     connection, name = _which(args)
     connection = _with_options(connection, args)
     from_outside = {setting for setting in saved.SETTINGS if setting in os.environ}

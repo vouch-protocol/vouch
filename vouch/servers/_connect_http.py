@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import socket
 import time
 from typing import (
@@ -363,7 +364,7 @@ class _Answer(httpx.AsyncByteStream):
             except ValueError as e:
                 problem = str(e) if isinstance(e, _TooLarge) else _CANNOT_BE_READ
             except Exception as e:  # noqa: BLE001 - however it broke, it ends in an answer
-                logger.info("The server's answer was cut off (%s)", str(e) or type(e).__name__)
+                logger.info("The server's answer was cut off (%s)", _words(e))
             await self._answer.aclose()
             self._answer = None
             if problem == _BROKEN and stream.last and stream.empty < TRIES:
@@ -579,9 +580,9 @@ class Client(httpx.AsyncClient):
         except _Cancelled:
             return self._no_answer(request, _CANCELLED_CALL)
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as e:
-            problem = f"the server cannot be reached ({str(e) or type(e).__name__})"
+            problem = f"the server cannot be reached ({_words(e)})"
         except (httpx.HTTPError, OSError, ValueError, RuntimeError) as e:
-            problem = f"{_BROKEN} ({str(e) or type(e).__name__}){_may_have_run(request)}"
+            problem = f"{_BROKEN} ({_words(e)}){_may_have_run(request)}"
             if method == "initialize" and not self._shows_itself:
                 problem += ". It may want this agent's certificate: --cert FILE --cert-key FILE"
         finally:
@@ -654,7 +655,7 @@ class Client(httpx.AsyncClient):
                 answer = await self._send(asks, stream=True)
                 await answer.aclose()
             except Exception as e:  # noqa: BLE001 - it is sent again
-                problem = str(e) or type(e).__name__
+                problem = _words(e)
                 continue
             if answer.status_code < 300:
                 return
@@ -691,7 +692,7 @@ class Client(httpx.AsyncClient):
                     if self._session == used and not await self._say_hello(request):
                         return None
         except (httpx.HTTPError, OSError, ValueError) as e:  # a TimeoutError is an OSError
-            raise httpx.ConnectError(str(e) or "it does not answer") from None
+            raise httpx.ConnectError(_words(e) if str(e) else "it does not answer") from None
         return _limit(self._with_cookies(_copy(request, content, self._session)), None)
 
     async def _say_hello(self, request: Any) -> bool:
@@ -814,9 +815,7 @@ class Client(httpx.AsyncClient):
                         self._listening = None
                         return  # nobody listens any more
                     except Exception as e:  # noqa: BLE001 - it is opened again
-                        logger.info(
-                            "The server's own stream broke (%s)", str(e) or type(e).__name__
-                        )
+                        logger.info("The server's own stream broke (%s)", _words(e))
                         if isinstance(e, _TooLarge):
                             stream.last = b""  # or it would come again
                         self._away = True
@@ -1019,7 +1018,9 @@ async def _agreed(answer: Any) -> bool:
 def _status_problem(answer: Any, in_session: bool) -> str:
     code = answer.status_code
     if 300 <= code < 400:
-        address = shown_address(answer.headers.get("location", "?"))
+        if "location" not in answer.headers:
+            return f"the server sends us to another address, and does not say which (HTTP {code})"
+        address = shown_address(answer.headers["location"])
         return (
             f"the server sends us to another address ({address!r}). Connect to the right one by "
             "its own address"
@@ -1036,6 +1037,14 @@ def _status_problem(answer: Any, in_session: bool) -> str:
     return f"the server answered HTTP {code}"
 
 
+def _words(e: BaseException) -> str:
+    """What broke, for the owner. An address a server sends us to can hold a
+    key, and httpx quotes the part of it that it cannot read."""
+    if isinstance(e.__context__, httpx.InvalidURL):
+        return "it sends us to another address, which is not a web address"
+    return str(e) or type(e).__name__
+
+
 # -- TLS ---------------------------------------------------------------------------
 
 
@@ -1047,12 +1056,20 @@ def _tls(connection: Mapping[str, Any]) -> Tuple[Any, Callable[[], None]]:
     cert, key = connection.get("cert"), connection.get("certKey")
     read: List[Any] = [None]
 
+    def locked() -> str:  # else OpenSSL asks for it where the client's messages come in
+        file = key or cert
+        raise OSError(
+            f"{file} is locked with a passphrase, and nobody can type one when an assistant "
+            f"starts this. Use a copy without one: openssl pkey -in {shlex.quote(file)} -out "
+            "agent.key"
+        )
+
     def refresh() -> None:
         if cert is None:
             return
         now = [os.stat(f).st_mtime_ns for f in (cert, key) if f is not None]
         if now != read[0]:
-            context.load_cert_chain(cert, key)
+            context.load_cert_chain(cert, key, password=locked)
             read[0] = now
 
     try:
@@ -1070,12 +1087,13 @@ def http_client(connection: Mapping[str, Any]) -> Client:
     context, refresh = _tls(connection)
     try:
         return Client(connection, context, refresh)
-    except httpx.InvalidURL:  # its words can hold a part of the password
+    except (httpx.InvalidURL, ValueError):  # its words can hold the password
         raise ConnectError(
-            "the proxy settings here cannot be used: one is not an address (HTTPS_PROXY, "
-            "ALL_PROXY, NO_PROXY). In a password, write / as %2F, # as %23 and ? as %3F"
+            "the proxy settings here cannot be used: one is not an address, such as "
+            "http://proxy.example.org:8080 (HTTPS_PROXY, ALL_PROXY, NO_PROXY). In a password, "
+            "write / as %2F, # as %23 and ? as %3F"
         ) from None
-    except (ImportError, ValueError) as e:
+    except ImportError as e:
         raise ConnectError(
             f"the proxy settings here cannot be used: {e} (HTTPS_PROXY, ALL_PROXY, NO_PROXY)"
         ) from None

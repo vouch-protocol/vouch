@@ -126,10 +126,20 @@ fi
 """
 
 
-def setup_logging(verbose: bool = False) -> None:
-    """Configure logging based on verbosity."""
+def setup_logging(verbose: bool = False, connect: bool = False) -> None:
+    """Configure logging based on verbosity.
+
+    ``vouch connect`` writes in the log of an assistant, so its lines say whose
+    they are. With ``-v`` it tells more of its own, and nothing of the
+    libraries': they write whole addresses, and one can hold a key.
+    """
     level = logging.DEBUG if verbose else logging.WARNING
-    logging.basicConfig(level=level, format="%(levelname)s: %(message)s")
+    if connect:
+        logging.basicConfig(level=logging.WARNING, format="vouch connect: %(message)s")
+        if verbose:
+            logging.getLogger("vouch").setLevel(level)
+    else:
+        logging.basicConfig(level=level, format="%(levelname)s: %(message)s")
 
 
 def _print_agent_quickstart(keys, file=None, several: bool = False) -> None:
@@ -7311,7 +7321,7 @@ def main(argv: "list[str] | None" = None) -> int:
             )
         parser.error(problem)
 
-    setup_logging(args.verbose if hasattr(args, "verbose") else False)
+    setup_logging(getattr(args, "verbose", False), connect=args.command == "connect")
 
     # Bare `vouch` at an interactive terminal: offer a short menu instead of a
     # wall of help. Piped/non-TTY runs keep the old behaviour (print help).

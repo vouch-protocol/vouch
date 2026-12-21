@@ -92,10 +92,14 @@ credential argument and no words about signing.
   else than the server says. That stays your choice when you look again, until
   `--resource 'read_report='` takes it back. `--policy FILE` adds rules of your own.
 - `--cert`, `--cert-key` and `--ca` are for a server that asks for a certificate.
+  The key file must open without a passphrase.
   Other files there count when the connection is started again in the assistant.
 - An address starts with `https://`. `http://` is for a server on this computer.
 - `vouch connect` alone lists the saved connections. They are in
-  `~/.vouch/connections`, with no key and no passphrase in them.
+  `~/.vouch/connections`. The signing key and its passphrase are not in them. What
+  the user typed in the address or in the command is.
+- Behind a company proxy, the printed lines carry the proxy settings along. One
+  with a password in it is only named, to be given to the assistant's settings.
 - In a script, add `--save`. A server that wants a login (OAuth or an API key)
   does not work with it yet.
 

@@ -510,6 +510,10 @@ def test_a_grant_that_caps_spending(place, run):
     code, out, _ = run("--save", *place.command)
     assert f"signed for reports/{{path}}, {LEFT_OUT}  (your grant caps spending" in out
     assert "buy          signed for reports/{path}, and spends its cost\n" in out
+    # The cap is not what is in the way of a tool the grant does not name.
+    place.hand(max_spend=10, action="buy")
+    assert f"{LEFT_OUT}  (not in your grant)" in run("--save", *place.command)[1]
+    place.hand(max_spend=10)
 
     async def work(session):
         assert await said(session, "buy", path="a", cost=10) == (False, "bought a for 10")
@@ -545,7 +549,11 @@ def test_a_policy_narrows_it_and_a_revoked_agent_signs_nothing(place, run):
         revoked = {"version": 1, "revoked": [{"did": place.me.did}]}
         place.write(place.folder / "vouch-revoked.json", revoked)
         wrong, why = await said(session, "read_report", path="q3")
-        assert wrong and "revoked" in why
+        named = f"your own revoked list ({place.folder / 'vouch-revoked.json'}) names this agent"
+        assert wrong and named in why and "this server" not in why
+        place.write(place.folder / "vouch-revoked.json", "damaged")
+        wrong, why = await said(session, "read_report", path="q3")
+        assert wrong and "vouch-revoked.json" in why and "this server" not in why
 
     # The policy is saved with the rest.
     talk(work, "files")
@@ -829,6 +837,40 @@ def test_the_servers_program_does_not_stay_behind(place, run, how):
             while time.monotonic() < until:
                 os.kill(int(started.read_text()), 0)
                 time.sleep(0.1)
+    finally:
+        program.kill()
+        program.communicate()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="another system ends a program in another way")
+def test_the_servers_program_can_save_its_work_at_the_end(place, run):
+    """Its input ends first, as an assistant that starts it itself would do."""
+    assert run("--save", *place.command)[0] == 0
+    file, saves = Path(saved.file_of("files")), place.folder / "saves"
+    document = json.loads(file.read_text())
+    text = """
+        import sys, time
+        open(sys.argv[1], "w").write("started")
+        sys.stdin.read()
+        time.sleep(0.05)
+        open(sys.argv[1], "w").write("saved")
+    """
+    document["command"] = [sys.executable, "-c", textwrap.dedent(text), str(saves)]
+    file.write_text(json.dumps(document))
+    program = subprocess.Popen(
+        [sys.executable, "-m", "vouch.cli", "connect", "files"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    until = time.monotonic() + 20
+    try:
+        while not (saves.exists() and saves.read_text() == "started"):
+            assert time.monotonic() < until
+            time.sleep(0.05)
+        program.send_signal(signal.SIGINT)
+        program.wait(20)
+        assert saves.read_text() == "saved"
     finally:
         program.kill()
         program.communicate()
@@ -2395,21 +2437,79 @@ def test_proxy_settings_that_cannot_be_used(place, run, name, value):
 def test_a_part_of_a_password_is_not_shown(place, run):
     """A ``#`` in a password ends the address there, so what is left is none."""
     place.env.setenv("HTTPS_PROXY", "http://me:secret-half#other@proxy.example:8080")
-    code, _, err = run("--save", "https://tools.example.org/mcp", "--target", "files")
-    assert code == 1 and "secret-half" not in err and "write / as %2F, # as %23" in err
+    for proxy in ("http://me:secret-half#other@proxy.example:8080", "htp://secret-half@p.example"):
+        place.env.setenv("HTTPS_PROXY", proxy)
+        code, _, err = run("--save", "https://tools.example.org/mcp", "--target", "files")
+        assert code == 1 and "secret-half" not in err and "write / as %2F, # as %23" in err
 
 
-def test_a_key_in_the_address_a_server_sends_us_to_is_not_shown(place, run, broken):
+@pytest.mark.parametrize(
+    "address, words",
+    [
+        (
+            "https://me:word@other.example/mcp?key=secret-key#part",
+            "sends us to another address ('https://...@other.example/mcp?...')",
+        ),
+        ("https://me:word#secret-key@other.example/mcp", "which is not a web address"),
+        ("https://other.example:secret-key/mcp", "which is not a web address"),
+    ],
+)
+def test_a_key_in_the_address_a_server_sends_us_to_is_not_shown(place, run, broken, address, words):
     def moved(self):
         self.send_response(307)
-        self.send_header("location", "https://me:word@other.example/mcp?key=secret-key#part")
+        self.send_header("location", address)
         self.send_header("content-length", "0")
         self.end_headers()
 
     broken.RequestHandlerClass = type("Moved", (Broken,), {"do_POST": moved})
     code, _, err = run("--save", broken.address, "--target", "files")
     assert code == 1 and "secret-key" not in err and "word" not in err
-    assert "sends us to another address ('https://...@other.example/mcp?...')" in err
+    assert words in err
+
+
+def test_a_key_in_the_address_is_not_shown_with_more_words_either(place, broken):
+    done = subprocess.run(
+        [sys.executable, "-m", "vouch.cli", "-v", "connect", "--save", "--target", "files"]
+        + [f"{broken.address}?key=secret-key"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0 and "?..." in done.stdout, done.stderr
+    assert "secret-key" not in done.stdout + done.stderr
+
+
+def test_the_printed_lines_hold_the_way_out_of_a_company(place, run, monkeypatch):
+    """An assistant hands few settings on to what it starts, so a proxy that is
+    set in this shell alone would be missing there."""
+    from vouch.cli import _connect
+
+    seen = connect.Seen("files", None, [], True)
+    monkeypatch.setattr(_connect, "_look", lambda connection: seen)
+    for name in ("https_proxy", "all_proxy", "no_proxy", "ssl_cert_file", "ssl_cert_dir"):
+        place.env.delenv(name, raising=False)
+        place.env.delenv(name.upper(), raising=False)
+    site = ["--save", "--target", "files", "https://tools.example.org/mcp"]
+    place.env.setenv("NO_PROXY", "localhost")
+    assert "PROXY" not in run(*site)[1]
+    place.env.setenv("HTTPS_PROXY", "http://proxy.example.org:8080")
+    place.env.setenv("SSL_CERT_FILE", "company.pem")
+    code, out, err = run(*site)
+    assert code == 0, err
+    given = (
+        "--env HTTPS_PROXY=http://proxy.example.org:8080 --env NO_PROXY=localhost "
+        f"--env SSL_CERT_FILE={place.server / 'company.pem'} -- "
+    )
+    assert out.count(given) == 2 and "It also needs VOUCH_KEY, which you" in out
+    # One with a password in it is named, and not printed.
+    place.env.setenv("https_proxy", "http://me:secret-word@proxy.example.org:8080")
+    _, out, _ = run(*site)
+    assert "secret-word" not in out and "It also needs VOUCH_KEY and https_proxy, which you" in out
+    assert "SSL_CERT_FILE" not in run(*site, "--ca", "ca.pem")[1]
+    # A server on this computer, or one that this starts, is not reached that way.
+    for server in (["http://127.0.0.1:9/mcp"], place.command):
+        assert "PROXY" not in run("--save", "--target", "here", *server)[1]
 
 
 def test_a_wrong_path_in_the_address(place, run, broken):
@@ -2616,6 +2716,16 @@ def test_the_notes_do_not_blame_the_grant_for_what_the_policy_refuses(place, run
         ("a-{one}-b-{two}", "", "a-q-b-*", "only what your policy allows"),
         ("reports/{path}", "", "reports/x", "only what your policy allows"),
         ("reports/{path}", "reports/x", None, "only what your grant covers"),
+        # One * is one part of a path, and the last field can hold more.
+        ("reports/{path}", "", "reports/*", "only what your policy allows"),
+        ("{path}", "", "*", "only what your policy allows"),
+        ("{owner}/{repo}", "", "*/*", "only what your policy allows"),
+        ("{one}/{path}/{one}", "", "**", ""),
+        # A field ends at the text after it, and a made-up value does not hold it.
+        ("images/{width}x{height}", "", None, ""),
+        ("images/{width}x{height}", "", "images/**", ""),
+        ("range/{a}Y{b}z{c}9{d}", "", None, ""),
+        ("a/" * 1100 + "{path}", "", "b/**", "too long to tell which calls can be signed"),
     ],
 )
 def test_a_note_is_true_of_a_call_that_can_be_made(place, template, granted, allowed, note):
@@ -2643,8 +2753,6 @@ def test_what_two_patterns_have_in_common_is_found_in_a_moment():
     fields = "".join(f"{{f{n}}}-" for n in range(12))
     for template in (f"{fields}b", "{a}{b}{c}{d}{e}{f}{g}{h}{i}{j}/x", "/".join("{a}-{b}" * 200)):
         assert not list(connect._calls_for(template, [("-" * 40 + "c",), ("**", "c")]))
-    assert connect._covers("*-" * 200 + "a", "-" * 4000) is False
-    assert connect._covers("a*b*c", "a-b-b-c") and not connect._covers("ab*bc", "abc")
     assert time.monotonic() - since < 1
 
 
@@ -2821,6 +2929,7 @@ def test_a_grant_from_outside_is_named_in_the_log(place, run):
         text=True,
         timeout=60,
     )
+    assert "vouch connect: The grant is the one this was started with" in done.stderr
     assert f"started with ({other}), not the saved one" in done.stderr
 
 
@@ -2950,6 +3059,28 @@ def test_a_certificate(place, run, certified):
         return out
 
     assert talk(work, "files", cwd=str(place.folder)) == (False, "read q3")
+    # A key that wants a passphrase is refused at once: later on, nobody is there to type it.
+    from cryptography.hazmat.primitives import serialization as s
+
+    key = s.load_pem_private_key((site.folder / "alice.key").read_bytes(), None)
+    form = s.Encoding.PEM, s.PrivateFormat.PKCS8, s.BestAvailableEncryption(b"a passphrase")
+    (site.folder / "locked.key").write_bytes(key.private_bytes(*form))
+    mine[-1] = "locked.key"
+    code, _, err = run(*words, *mine)
+    file = site.folder / "locked.key"
+    assert code == 1 and f"{file} is locked with a passphrase" in err
+    assert f"openssl pkey -in {file} -out agent.key" in err
+
+    async def lock(session):
+        assert await said(session, "read", doc="q3") == (False, "read q3")
+        (site.folder / "alice.key").write_bytes(file.read_bytes())
+        with pytest.raises(McpError, match="alice.key is locked with a passphrase"):
+            await said(session, "read", doc="q3")
+
+    mine[-1] = "alice.key"
+    code, _, err = run(*words, *mine)
+    assert code == 0, err
+    talk(lock, "files", cwd=str(place.folder))
     # The same agent from another workspace.
     code, _, err = run(*words, "--cert", "bob.pem", "--cert-key", "bob.key")
     assert code == 0, err

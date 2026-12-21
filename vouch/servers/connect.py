@@ -62,6 +62,7 @@ from vouch.autosign import (
 )
 from vouch.crypto import jcs
 from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY
+from vouch.policy.rules import segment_matches
 from vouch.servers._connect_http import (
     http_client,
     id_in,
@@ -249,25 +250,8 @@ def _grant_over(under: Under, signer: Any) -> str:
 _BEGINS = ("://", ":///")
 #: At most this many calls are tried to find one that can be signed.
 _TRIED = 8
-
-
-def _covers(pattern: str, text: str) -> bool:
-    """Whether a pattern, where ``*`` stands for any text, covers ``text``. Not
-    a regular expression: the server wrote the pattern, and could make one that
-    takes for ever."""
-    start, *middle = pattern.split("*")
-    if not middle:
-        return text == pattern
-    end = middle.pop()
-    at, stop = len(start), len(text) - len(end)
-    if at > stop or not (text.startswith(start) and text.endswith(end)):
-        return False
-    for piece in middle:
-        at = text.find(piece, at, stop)
-        if at < 0:
-            return False
-        at += len(piece)
-    return True
+#: No call is looked for with a template of more parts: the server wrote it.
+_PARTS = 64
 
 
 @functools.lru_cache(4096)
@@ -288,7 +272,7 @@ def _in_both(one: Tuple[str, ...], other: Tuple[str, ...]) -> Tuple[Tuple[str, .
         ends = max(middle.pop(), between.pop(), key=len)
         both.append("*".join([max(start, begin, key=len), *middle, *between, ends]))
     for part in both:
-        if _covers(a, part) and _covers(b, part):
+        if segment_matches(a, part) and segment_matches(b, part):
             return tuple((part, *rest) for rest in _in_both(one[1:], other[1:]))
     return ()
 
@@ -473,9 +457,17 @@ class CallSigner:
 
     def _signs_all(self, name: str) -> bool:
         """Whether a call to a tool can be signed, whatever it is about: two
-        that have nothing in common, as a rule may name just one of them."""
-        fields = _signed_arguments(self.tools.get(name, {}))
-        return all(self._signs(name, dict.fromkeys(fields, text)) for text in ("x", "Yz9"))
+        that have nothing in common, as a rule may name just one of them. The
+        last field can hold more than one part of a path, so the second does."""
+        spec = self.tools.get(name, {})
+        fields, places = _signed_arguments(spec), field_names(spec.get("resource") or "")
+        text = FIELD.sub("", spec.get("resource") or "")
+        # No text of the template ends at these.
+        one, other = [*(c for c in "xYzuvwabcdefghijkmnopqrst" if c not in text), "x", "Y"][:2]
+        second = dict.fromkeys(fields, other * 2)
+        if places and places.count(places[-1]) == 1:
+            second[places[-1]] += f"/{other}"
+        return all(self._signs(name, call) for call in (dict.fromkeys(fields, one), second))
 
     def _signs_some(self, name: str, *held: Iterable[Any]) -> bool:
         """Whether some call to a tool with a template can be signed: one on
@@ -494,6 +486,8 @@ class CallSigner:
         if self._signs_all(name):
             return ""
         spec = self.tools.get(name, {})
+        if (spec.get("resource") or "").count("/") > _PARTS:
+            return "too long to tell which calls can be signed"
         parent = signer_grant(None).parent
         if parent is None and self.policy is None:
             return "cannot be signed"
@@ -507,6 +501,9 @@ class CallSigner:
         meant = _parent_intent(parent).get("target")
         if isinstance(meant, str) and "*" not in meant and meant != self.target:
             return f"your grant is for {json.dumps(meant, ensure_ascii=False)}"
+        acts = _parent_intent(parent).get("action") or [name]
+        if name not in ([acts] if isinstance(acts, str) else acts):
+            return "not in your grant"
         if granted_max_spend(parent) is not None and not spec.get("amount"):
             return "your grant caps spending, and the server does not say which argument that is"
         granted = _parent_intent(parent).get("resource")
@@ -1013,7 +1010,9 @@ async def serve(connection: Mapping[str, Any], signer: CallSigner) -> bool:
     def end() -> None:
         from mcp.client import stdio
 
-        stdio.PROCESS_TERMINATION_TIMEOUT = 0  # the program is told at once
+        # Its input ends now. A moment later it is told to end: one that saves
+        # its work at the end has that long.
+        stdio.PROCESS_TERMINATION_TIMEOUT = 0.2
         ending.cancel()
 
     with contextlib.suppress(AttributeError, NotImplementedError, RuntimeError, ValueError):

@@ -3192,9 +3192,10 @@ To sign for something else than the server says, name the tool: \`--resource 're
 
 - **No grant?** If the server trusts your own DID, leave \`VOUCH_GRANT\` out and give the target: \`vouch connect --target files https://tools.example.org/mcp\`.
 - **Rules of your own:** \`--policy my-rules.json\` signs only what that file allows too. If the file next to it, \`vouch-revoked.json\`, names your agent, nothing is signed.
-- **A server that asks for a certificate:** \`--cert alice.pem --cert-key alice.key\`, and \`--ca company-ca.pem\` if your company signs its own. See [the SPIFFE bridge](#spiffe-bridge).
+- **A server that asks for a certificate:** \`--cert alice.pem --cert-key alice.key\`, and \`--ca company-ca.pem\` if your company signs its own. The key file must open without a passphrase, because nobody can type one when an assistant starts this. See [the SPIFFE bridge](#spiffe-bridge).
 - **Addresses** start with \`https://\`. Only a server on your own computer may use \`http://\`. If a server sends you on to another address, the call is not sent there.
-- **Your connections:** \`vouch connect\` alone lists them. To take one out, delete its file in \`~/.vouch/connections\`. There is no key and no passphrase in those files.
+- **Your connections:** \`vouch connect\` alone lists them. To take one out, delete its file in \`~/.vouch/connections\`. Your signing key and its passphrase are not in those files. What you typed in the address or in the command is.
+- **Behind a company proxy,** the lines it prints carry your proxy settings along, so the server is also reached when your assistant starts this. A setting with a password in it is only named: give that one to your assistant's settings yourself.
 - **In a script,** add \`--save\`. Without a terminal, the command waits for an MCP client.
 - **A server that checks no signatures** gains nothing from this. When the server doesn't say that it checks them, the command tells you.
 - **A server that wants a login** (OAuth or an API key) doesn't work with this command yet.
