@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from vouch.keys import (
     MLDSA44,
     IdentityDamagedError,
+    IdentityExposedError,
     IdentityLockedError,
     KeyManager,
     WrongPasswordError,
@@ -218,6 +219,8 @@ def _identity_from_keystore(
         stored = km._read_file(did)
     except FileNotFoundError:
         raise _no_key_error(did) from None
+    except IdentityExposedError as e:
+        raise SetupError(f"the identity for {did} is not used: {e}") from None
     except IdentityDamagedError as e:
         raise SetupError(f"the identity for {did} is damaged: {e}") from None
     except ValueError:  # a DID that makes no usable file name

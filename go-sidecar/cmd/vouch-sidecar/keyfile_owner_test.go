@@ -114,9 +114,16 @@ func TestAKeyFileFromRootIsForItsGroupOnly(t *testing.T) {
 	if err := checkOpenedPrivateFile(ownedBy{uid: 65532, mode: 0o440}); err == nil || !strings.Contains(err.Error(), "chmod 600") {
 		t.Errorf("one's own file that a group can read: %v", err)
 	}
+	// Many containers run as root and get the same Secret.
 	currentUID = func() int { return 0 }
-	if err := checkOpenedPrivateFile(ownedBy{uid: 0, mode: 0o440}); err == nil || !strings.Contains(err.Error(), "chmod 600") {
-		t.Errorf("root's own file that a group can read: %v", err)
+	if err := checkOpenedPrivateFile(ownedBy{uid: 0, mode: 0o440}); err != nil {
+		t.Errorf("root's file for a program that runs as root: %v", err)
+	}
+	if err := checkOpenedPrivateFile(ownedBy{uid: 0, mode: 0o444}); err == nil {
+		t.Error("root's file that everybody can read was accepted")
+	}
+	if err := checkOpenedPrivateFile(ownedBy{uid: 1234, mode: 0o600}); err == nil {
+		t.Error("root used a file that somebody else owns")
 	}
 }
 

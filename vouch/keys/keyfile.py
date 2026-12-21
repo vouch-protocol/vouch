@@ -312,8 +312,9 @@ KEY_FILE_NOT_OWNED = (
 )
 #: Why a key file that root handed over is refused.
 KEY_FILE_FROM_ROOT = (
-    "the key file belongs to root and its permissions are too open, so it is not used; run "
-    "chmod 640 on it, or in Kubernetes set defaultMode: 0440 on the Secret and fsGroup on the pod"
+    "the key file belongs to root and its permissions are too open, so it is not used; give it to "
+    "the user that runs this program (chown) and run chmod 600 on it, or in Kubernetes set "
+    "defaultMode: 0440 on the Secret and fsGroup on the pod"
 )
 #: Why a key file reached through another user's link is refused.
 KEY_FILE_LINK_NOT_OWNED = (
@@ -321,12 +322,18 @@ KEY_FILE_LINK_NOT_OWNED = (
 )
 
 
+#: Links followed on the way to a key file. The system stops at 40.
+_MAX_LINK_HOPS = 255
+
+
 def check_private_stat(st: os.stat_result) -> None:
     """The owner-only rule on an opened key file's ``fstat``: a regular file,
     owned by the current user, with no permission at all for the group or
     other users (mode 0600 or 0400). Root may hand a program its key too, as
     Kubernetes does: a file of root's that its group may read, and nobody else
-    (mode 0640 or less). POSIX only.
+    (mode 0640 or less). That holds for a program that runs as root as well,
+    since many containers do. An access list on root's file shows up in the
+    group's bits, and only root can set one. POSIX only.
 
     Raises:
       KeyFileError: the file breaks the rule.
@@ -338,12 +345,12 @@ def check_private_stat(st: os.stat_result) -> None:
     if not stat.S_ISREG(st.st_mode):
         raise KeyFileError("the key file is not a regular file")
     mode = st.st_mode
-    if st.st_uid != os.geteuid():
-        if st.st_uid != 0:
-            raise KeyFileError(KEY_FILE_NOT_OWNED)
+    if st.st_uid == 0:
         if mode & 0o037:
             raise KeyFileError(KEY_FILE_FROM_ROOT)
         return
+    if st.st_uid != os.geteuid():
+        raise KeyFileError(KEY_FILE_NOT_OWNED)
     if mode & 0o022 or _others_can_write(st):
         raise KeyFileError(KEY_FILE_WRITABLE)
     if mode & 0o077:
@@ -351,23 +358,27 @@ def check_private_stat(st: os.stat_result) -> None:
 
 
 def check_link_owner(path: str) -> None:
-    """A key file named through a link: the link itself must belong to the
-    current user or to root, so nobody else can point it at another file.
-    POSIX only; nothing to check when ``path`` is not a link.
+    """A key file named through a link, or through a link to a link: each one
+    must belong to the current user or to root, so nobody else can point it at
+    another file. POSIX only; nothing to check when ``path`` is not a link.
 
     Raises:
-      KeyFileError: another user owns the link.
+      KeyFileError: another user owns a link on the way.
     """
     if os.name != "posix":
         return
-    try:
-        st = os.lstat(path)
-    except OSError:
-        return  # the open that follows reports it
     import stat
 
-    if stat.S_ISLNK(st.st_mode) and st.st_uid not in (0, os.geteuid()):
-        raise KeyFileError(KEY_FILE_LINK_NOT_OWNED)
+    for _ in range(_MAX_LINK_HOPS):
+        try:
+            st = os.lstat(path)
+            if not stat.S_ISLNK(st.st_mode):
+                return
+            if st.st_uid not in (0, os.geteuid()):
+                raise KeyFileError(KEY_FILE_LINK_NOT_OWNED)
+            path = os.path.join(os.path.dirname(path), os.readlink(path))
+        except OSError:
+            return  # the open that follows reports it
 
 
 def read_private_file(path: str, limit: int) -> bytes:
@@ -376,7 +387,7 @@ def read_private_file(path: str, limit: int) -> bytes:
     The file is opened first (without blocking on a FIFO), and the rule is
     checked on that open descriptor, so it cannot be swapped in between. A
     link is followed, as in a Kubernetes Secret volume (give the volume
-    ``defaultMode: 0400``), when the link itself belongs to the current user
+    ``defaultMode: 0440``), when the link itself belongs to the current user
     or root. At most ``limit + 1`` bytes are read. The messages never name
     the path, since a mistyped ``VOUCH_KEY`` may hold the key itself. On
     Windows the file is read with no check.

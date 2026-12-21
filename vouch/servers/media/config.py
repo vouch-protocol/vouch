@@ -276,11 +276,13 @@ def _read_token(fd: int, path: str) -> str:
     if not stat.S_ISREG(info.st_mode):
         raise BridgeConfigError(f"the media server token file {path} is not a regular file")
     if os.name != "nt":
-        if info.st_uid != os.geteuid():
+        # Root may hand it over, readable by one group, as a Kubernetes Secret is.
+        from_root = info.st_uid == 0 and not info.st_mode & 0o037
+        if info.st_uid != os.geteuid() and not from_root:
             raise BridgeConfigError(
                 f"the media server token file {path} belongs to another account"
             )
-        if info.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        if info.st_mode & (stat.S_IRWXG | stat.S_IRWXO) and not from_root:
             raise BridgeConfigError(
                 f"other accounts can read the media server token file {path}; run chmod 600 {path}"
             )

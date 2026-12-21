@@ -1212,6 +1212,8 @@ spec:
               defaultMode: 0440   # root and that group, nobody else
 \`\`\`
 
+Does the same pod keep other key files on a disk of its own? Then add \`fsGroupChangePolicy: OnRootMismatch\` under \`fsGroup\`, so that Kubernetes leaves those files private.
+
 Windows is not affected.`,
       },
       {

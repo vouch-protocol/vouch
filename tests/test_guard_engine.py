@@ -694,9 +694,12 @@ def _asked_for_the_list_at(url, network=None):
         "statusListIndex": "3",
         "statusListCredential": url,
     }
-    assert g.check(signed(signer, credential_status=entry), call()).reason == (
-        "revocation status unavailable"
-    )
+    decision = g.check(signed(signer, credential_status=entry), call())
+    assert decision.reason == "revocation status unavailable"
+    if network == {} and not asked:
+        # The log says why; the caller is not told.
+        assert decision.note == "a status list URL is https with no user name or password"
+        assert decision.detail is None
     return asked
 
 
@@ -1212,6 +1215,8 @@ def test_required_chain_applies_to_a_root_too():
         "HTTP://status.acme.com/list",
         "https://user@status.acme.com/list",
         "https://user:secret@status.acme.com/list",
+        "https://@status.acme.com/list",
+        "https://status.acme.com\\@evil.example/list",
     ],
 )
 def test_a_status_list_url_must_be_https_with_no_user_name(url):

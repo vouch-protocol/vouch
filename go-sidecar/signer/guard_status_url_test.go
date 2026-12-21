@@ -73,6 +73,10 @@ func TestAGuardFetchesStatusListsOnlyOverPlainHTTPS(t *testing.T) {
 		if !tc.allowed && (fetches != 0 || d.Reason != GuardReasonStatusUnavailable) {
 			t.Errorf("%s hosts %v: %d fetches, refusal %+v", tc.url, tc.hosts, fetches, d)
 		}
+		// The log says why; the caller is not told.
+		if !tc.allowed && (d.Note != "a status list URL is https with no user name or password" || d.Detail != "") {
+			t.Errorf("%s: note %q, detail %q", tc.url, d.Note, d.Detail)
+		}
 	}
 }
 

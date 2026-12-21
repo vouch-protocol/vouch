@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Collection, Container, Optional, Tuple
 from urllib.parse import urlsplit
 
@@ -67,15 +68,29 @@ def check_did(did: str, hosts: Container[str]) -> None:
         raise ValueError("the DID document host is not in network.fetchHosts")
 
 
+#: https, then a host with no user name, no backslash and no blank in it: what
+#: every URL reader takes for the same host.
+_PLAIN_HTTPS = re.compile(r"https://[^/?#@\\\s]+(?:[/?#]|\Z)", re.IGNORECASE)
+
+
+def check_plain_https(url: str) -> None:
+    """Refuse a status list address that is not https, or that holds a user name.
+
+    Raises:
+      ValueError: it is one of those.
+    """
+    if not isinstance(url, str) or not _PLAIN_HTTPS.match(url):
+        raise ValueError("a status list URL is https with no user name or password")
+
+
 def check_list_url(url: str, hosts: Container[str]) -> None:
     """Refuse a status list on no host in ``hosts``.
 
     Raises:
       ValueError: it is not, or the URL is not https, or holds a user name.
     """
+    check_plain_https(url)
     parts = urlsplit(url)
-    if parts.scheme.lower() != "https" or "@" in parts.netloc:
-        raise ValueError("a status list URL is https with no user name or password")
     host = (parts.hostname or "").lower()
     if parts.port is not None:
         host = f"{host}:{parts.port}"

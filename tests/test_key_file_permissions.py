@@ -55,9 +55,13 @@ def test_a_key_file_from_root_is_for_its_group_only(monkeypatch):
         keyfile.check_private_stat(_file_of(1234, 0o440))
     with pytest.raises(keyfile.KeyFileError, match="chmod 600"):
         keyfile.check_private_stat(_file_of(65532, 0o440))
+    # Many containers run as root and get the same Secret.
     monkeypatch.setattr(os, "geteuid", lambda: 0)
-    with pytest.raises(keyfile.KeyFileError, match="chmod 600"):
-        keyfile.check_private_stat(_file_of(0, 0o440))
+    keyfile.check_private_stat(_file_of(0, 0o440))
+    with pytest.raises(keyfile.KeyFileError, match="belongs to root"):
+        keyfile.check_private_stat(_file_of(0, 0o444))
+    with pytest.raises(keyfile.KeyFileError, match="belongs to another user"):
+        keyfile.check_private_stat(_file_of(1234, 0o600))
 
 
 def test_a_world_writable_key_file_is_refused(key_path):
@@ -114,6 +118,24 @@ def test_a_key_file_owned_by_another_user_is_refused(key_path, monkeypatch):
         load_private_key(parse_key_spec(key_path))
     with pytest.raises(keyfile.KeyFileError, match="belongs to another user"):
         keyfile.load(key_path)
+
+
+def test_a_link_to_somebody_elses_link_is_refused(key_path, tmp_path, monkeypatch):
+    second, first = tmp_path / "second", tmp_path / "first"
+    second.symlink_to(os.path.relpath(key_path, tmp_path))
+    first.symlink_to("second")
+    keyfile.load(str(first))
+    real_lstat = os.lstat
+
+    def lstat(path, *args, **kwargs):
+        st = real_lstat(path, *args, **kwargs)
+        if os.path.basename(os.fspath(path)) != "second":
+            return st
+        return os.stat_result(st[:4] + (os.geteuid() + 1,) + st[5:10])
+
+    monkeypatch.setattr(os, "lstat", lstat)
+    with pytest.raises(keyfile.KeyFileError, match="link that belongs to another user"):
+        keyfile.load(str(first))
 
 
 def test_a_link_owned_by_another_user_is_refused(key_path, tmp_path, monkeypatch):

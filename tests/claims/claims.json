@@ -4,7 +4,7 @@
     {
       "id": "cl-19-go-signer-verifywithreason-returns-why-a-credent",
       "source": "CHANGELOG.md",
-      "line": 420,
+      "line": 421,
       "text": "Go: `signer.VerifyWithReason` returns why a credential was refused, in the same words as the Python and TypeScript SDKs.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_refusal_texts_match_word_for_word"
@@ -19,7 +19,7 @@
     {
       "id": "cl-26-a-credential-returned-by-signer-sign-is-a-new-ob",
       "source": "CHANGELOG.md",
-      "line": 465,
+      "line": 466,
       "text": "A credential returned by `Signer.sign` is a new object that shares nothing with the caller's intent or chain, and a `valid_from` without a time zone is refused.",
       "tests": [
         "tests/claims/test_claims_signing.py::test_a_valid_from_without_a_time_zone_is_refused"
@@ -32,7 +32,7 @@
     {
       "id": "cl-30-a-binary-that-does-not-match-is-deleted-and-neve",
       "source": "CHANGELOG.md",
-      "line": 469,
+      "line": 470,
       "text": "A binary that does not match is deleted and never run.",
       "tests": [
         "tests/test_sidecar_launcher.py::test_checksum_mismatch_installs_nothing",
@@ -46,7 +46,7 @@
     {
       "id": "cl-34-typescript-and-go-with-trusted-roots-named-a-cre",
       "source": "CHANGELOG.md",
-      "line": 473,
+      "line": 474,
       "text": "TypeScript and Go: with trusted roots named, a credential from an issuer outside them that carries no delegation chain is refused with `delegation_chain_required`, as the Python verifier does.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_chain_required_outside_the_trusted_roots"
@@ -61,7 +61,7 @@
     {
       "id": "cl-35-typescript-and-go-the-composite-post-quantum-pro",
       "source": "CHANGELOG.md",
-      "line": 474,
+      "line": 475,
       "text": "TypeScript and Go: the composite post-quantum proof is refused everywhere, matching the 4.0 rule.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_composite_proof_is_refused_by_every_verifier",
@@ -77,7 +77,7 @@
     {
       "id": "cl-36-typescript-a-value-with-no-json-form-nan-infinit",
       "source": "CHANGELOG.md",
-      "line": 475,
+      "line": 476,
       "text": "TypeScript: a value with no JSON form (NaN, Infinity) is refused before it reaches the core, as in Python.",
       "tests": [
         "tests/claims/test_claims_signing.py::test_a_value_with_no_json_form_is_refused"
@@ -91,7 +91,7 @@
     {
       "id": "cl-38-a-did-key-issuer-whose-key-does-not-match-the-si",
       "source": "CHANGELOG.md",
-      "line": 477,
+      "line": 478,
       "text": "A did:key issuer whose key does not match the signing key is refused at signing.",
       "tests": [
         "tests/claims/test_claims_signing.py::test_a_did_key_of_another_key_is_refused_at_signing"
@@ -106,7 +106,7 @@
     {
       "id": "cl-39-go-refusal-texts-match-the-python-and-typescript",
       "source": "CHANGELOG.md",
-      "line": 478,
+      "line": 479,
       "text": "Go: refusal texts match the Python and TypeScript SDKs word for word, including the sidecar's 403 answers for grant refusals (\"Delegation refused ...\").",
       "tests": [
         "tests/claims/test_claims_verify.py::test_refusal_texts_match_word_for_word",
@@ -123,7 +123,7 @@
     {
       "id": "cl-40-a-negative-rate-limit-is-refused",
       "source": "CHANGELOG.md",
-      "line": 479,
+      "line": 480,
       "text": "A negative rate limit is refused.",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_a_negative_rate_limit_is_refused"
@@ -138,7 +138,7 @@
     {
       "id": "cl-40-the-json-entry-points-read-their-options-strictl",
       "source": "CHANGELOG.md",
-      "line": 479,
+      "line": 480,
       "text": "The JSON entry points read their options strictly: a member of the wrong type is an error, never a default, and the session check needs `trustThreshold` and `quorum` when validators are named.",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_options_of_the_wrong_type_are_errors_never_defaults"
@@ -153,7 +153,7 @@
     {
       "id": "cl-40-a-trust-value-that-is-not-a-finite-number-is-ref",
       "source": "CHANGELOG.md",
-      "line": 479,
+      "line": 480,
       "text": "A trust value that is not a finite number is refused (`TrustEntropyError` in Python).",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_a_trust_value_that_is_not_finite_is_refused"
@@ -167,7 +167,7 @@
     {
       "id": "cl-66-vouch-exceptions-holds-voucherror-policyerror-a",
       "source": "CHANGELOG.md",
-      "line": 590,
+      "line": 591,
       "text": "`vouch.exceptions` holds `VouchError`, `PolicyError` and `Refused` (a `PermissionError` that carries the decision).",
       "tests": [
         "tests/test_guard_function.py::test_refused_is_a_permission_error_and_the_body_never_runs"
@@ -179,7 +179,7 @@
     {
       "id": "cl-76-validator-a-refused-heartbeat-gets-a-4xx-answer",
       "source": "CHANGELOG.md",
-      "line": 600,
+      "line": 601,
       "text": "Validator: a refused heartbeat gets a 4xx answer with the reasons in the body, heartbeats may name their validator in a signed `audience`, `POST /reset` and `reset_session` clear a lapsed or broken session, `POST /authority-state` pushes a state, `GET /equivocations/{did}` and `GET /lineage/{did}` show the chain, and a validator locks its data directory and answers `revoked_not_saved` when a revocation could not be saved.",
       "tests": [
         "tests/test_wave2_liveness_server.py::test_a_refused_heartbeat_is_a_4xx_with_reasons",
@@ -192,7 +192,7 @@
     {
       "id": "cl-79-a-guard-checks-live-trust-by-tier-freshness-a-se",
       "source": "CHANGELOG.md",
-      "line": 603,
+      "line": 604,
       "text": "A guard checks live trust by tier (`freshness`): a session voucher, a trust threshold and authority freshness, with equivocation proofs refusing a copied key on every tier.",
       "tests": [
         "tests/test_wave2_r2_liveness_voucher.py::test_no_voucher_on_a_sensitive_tier_names_the_missing_voucher",
@@ -210,7 +210,7 @@
     {
       "id": "cl-83-did-webvh-v1-0-in-every-language-parse-resolve",
       "source": "CHANGELOG.md",
-      "line": 607,
+      "line": 608,
       "text": "`did:webvh` v1.0 in every language: parse, resolve, verify a log, create a log, pre-rotation, version queries, and a record of the highest version seen per DID so a rolled-back log is refused.",
       "tests": [
         "tests/test_did_webvh.py::test_the_version_record_refuses_a_rollback",
@@ -223,7 +223,7 @@
     {
       "id": "cl-88-post-sign-takes-the-grant-or-the-grant-chain-ro",
       "source": "CHANGELOG.md",
-      "line": 612,
+      "line": 613,
       "text": "`POST /sign` takes the grant, or the grant chain (root first), as `parentCredential` (or `parent_credential`), builds the delegation links itself after the SDK's own check, and refuses anything outside the grant with the SDK's reason.",
       "tests": [
         "go-sidecar/cmd/vouch-sidecar::TestRefusesAnIntentOutsideTheGrant",
@@ -236,7 +236,7 @@
     {
       "id": "cl-90-desktop-options-set-in-the-policy-signing-consen",
       "source": "CHANGELOG.md",
-      "line": 614,
+      "line": 615,
       "text": "Desktop options, set in the policy: `signing.consent` (`never`, `first-use`, `always`) asks the person before signing, `network.allowedOrigins` lets listed browser origins call it (every browser request needs the token), and `POST /sign/content` signs a page's content for the browser extension.",
       "tests": [
         "go-sidecar/cmd/vouch-sidecar::TestConsentBeforeSigningAnIntent",
@@ -249,7 +249,7 @@
     {
       "id": "cl-96-nothing-is-trusted-by-default-and-a-manifest-fro",
       "source": "CHANGELOG.md",
-      "line": 620,
+      "line": 621,
       "text": "Nothing is trusted by default, and a manifest from a certificate that chains to no trusted authority is refused.",
       "tests": [
         "tests/test_media_c2pa_signer_binding.py::test_a_ca_that_is_not_an_anchor_is_not_trusted"
@@ -261,7 +261,7 @@
     {
       "id": "cl-108-rust-core-decision-fetch-plan-c-abi-vouch-verify",
       "source": "CHANGELOG.md",
-      "line": 632,
+      "line": 633,
       "text": "Rust core: `decision::fetch_plan` (C ABI `vouch_verify_inputs_needed`, WASM `verifyInputsNeeded`) names what a host must fetch in two phases, documents then status lists, and stops at the first refusal.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_fetch_plan_stops_at_the_first_refusal"
@@ -275,7 +275,7 @@
     {
       "id": "cl-116-a-credential-is-marked-used-only-after-every-oth",
       "source": "CHANGELOG.md",
-      "line": 640,
+      "line": 641,
       "text": "A credential is marked used only after every other check passed, in one atomic step, and no refusal uses a credential up.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_credential_is_accepted_once_and_only_after_every_check",
@@ -290,7 +290,7 @@
     {
       "id": "cl-117-vouch-replay-store-redis-shares-it-across-repli",
       "source": "CHANGELOG.md",
-      "line": 641,
+      "line": 642,
       "text": "`VOUCH_REPLAY_STORE=redis://...` shares it across replicas, and a store that cannot answer refuses the call.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_replay_store_that_cannot_answer_refuses",
@@ -305,7 +305,7 @@
     {
       "id": "cl-118-the-resource-is-method-url-with-an-upper-case-me",
       "source": "CHANGELOG.md",
-      "line": 642,
+      "line": 643,
       "text": "The resource is `METHOD <url>` with an upper-case method, and POST, PUT and PATCH bodies (and a DELETE with a body) are bound by default (`POST <url>#sha256:<hex>`; `bind_body=False` gives `METHOD <url>`, see `vouch.guard.http_resource`), a credential over `credential.maxBytes` is a 413, and refusals map to 401, 403 and 503.",
       "tests": [
         "tests/test_guard_http.py::test_a_post_binds_the_url_and_the_body",
@@ -318,7 +318,7 @@
     {
       "id": "cl-119-protected-mcp-servers-read-the-credential-from-t",
       "source": "CHANGELOG.md",
-      "line": 643,
+      "line": 644,
       "text": "Protected MCP servers read the credential from the request's `_meta` under `com.vouch-protocol/credential`, so the model never sees it.",
       "tests": [
         "tests/test_guard_mcp.py::test_a_credential_in_meta_is_read_first"
@@ -330,7 +330,7 @@
     {
       "id": "cl-121-the-sidecar-refuses-to-start-without-rules-for-i",
       "source": "CHANGELOG.md",
-      "line": 645,
+      "line": 646,
       "text": "The sidecar refuses to start without rules for its own DID unless `signing.allowAnyAction` is set.",
       "tests": [
         "go-sidecar/cmd/vouch-sidecar::TestStartupRefusesAPolicyWithoutRulesForItsDID",
@@ -343,7 +343,7 @@
     {
       "id": "cl-122-signing-refuses-a-lifetime-of-zero-or-less-or-on",
       "source": "CHANGELOG.md",
-      "line": 646,
+      "line": 647,
       "text": "Signing refuses a lifetime of zero or less, or one that is not a whole number of seconds, for every signed object in Python and TypeScript.",
       "tests": [
         "tests/claims/test_claims_signing.py::test_signing_refuses_a_lifetime_of_zero_or_less"
@@ -357,7 +357,7 @@
     {
       "id": "cl-122-go-refuses-a-negative-lifetime-and-zero-still-me",
       "source": "CHANGELOG.md",
-      "line": 646,
+      "line": 647,
       "text": "Go refuses a negative lifetime, and zero still means the default.",
       "tests": [
         "tests/claims/test_claims_signing.py::test_signing_refuses_a_lifetime_of_zero_or_less",
@@ -370,7 +370,7 @@
     {
       "id": "cl-122-rust-refused-it-already",
       "source": "CHANGELOG.md",
-      "line": 646,
+      "line": 647,
       "text": "Rust refused it already.",
       "tests": [
         "tests/claims/test_claims_signing.py::test_signing_refuses_a_lifetime_of_zero_or_less"
@@ -382,7 +382,7 @@
     {
       "id": "cl-123-the-earlier-composite-proof-hybrid-eddsa-mldsa44",
       "source": "CHANGELOG.md",
-      "line": 647,
+      "line": 648,
       "text": "The earlier composite proof (`hybrid-eddsa-mldsa44-jcs-2026`) is refused in every language.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_composite_proof_is_refused_by_every_verifier",
@@ -398,7 +398,7 @@
     {
       "id": "cl-129-robotics-json-inputs-over-1-mib-or-with-a-list-o",
       "source": "CHANGELOG.md",
-      "line": 653,
+      "line": 654,
       "text": "Robotics JSON inputs over 1 MiB, or with a list over 10,000 items, are refused.",
       "tests": [
         "tests/test_robot_issuer_binding.py::TestMalformed::test_oversized_signed_credential_is_refused",
@@ -411,7 +411,7 @@
     {
       "id": "cl-131-a-second-different-heartbeat-for-the-interval-ac",
       "source": "CHANGELOG.md",
-      "line": 655,
+      "line": 656,
       "text": "A second, different heartbeat for the interval accepted last breaks the chain, an out-of-order heartbeat is refused as `stale_interval_index` only, and quorum members refuse a heartbeat dated more than 2 seconds ahead of their clock or more than 15 seconds before it.",
       "tests": [
         "tests/test_wave2_r4_liveness.py::test_a_second_heartbeat_for_the_last_interval_breaks_the_chain",
@@ -426,7 +426,7 @@
     {
       "id": "cl-131-a-voucher-never-carries-an-agent-reported-epoch",
       "source": "CHANGELOG.md",
-      "line": 655,
+      "line": 656,
       "text": "A voucher never carries an agent-reported epoch, and a lone `authorityEpoch` counts as no epoch.",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_a_lone_authority_epoch_counts_as_no_epoch",
@@ -442,7 +442,7 @@
     {
       "id": "cl-132-budgets-amounts-are-exact-decimals-above-zero-ev",
       "source": "CHANGELOG.md",
-      "line": 656,
+      "line": 657,
       "text": "Budgets: amounts are exact decimals above zero, every payment names its currency, `check_and_record` checks and records under one lock, and names with invisible characters are refused.",
       "tests": [
         "tests/test_wave2_r3_accountability.py::test_a_payee_with_an_invisible_character_is_refused",
@@ -455,7 +455,7 @@
     {
       "id": "cl-132-rate-limits-the-memory-limiter-is-a-sliding-wind",
       "source": "CHANGELOG.md",
-      "line": 656,
+      "line": 657,
       "text": "Rate limits: the memory limiter is a sliding window, and the Redis limiter denies when Redis cannot be reached.",
       "tests": [
         "tests/test_wave2_ratelimit.py::test_m10_fails_closed_by_default_and_open_on_request",
@@ -468,7 +468,7 @@
     {
       "id": "cl-134-audit-trails-read-the-file-again-before-each-app",
       "source": "CHANGELOG.md",
-      "line": 658,
+      "line": 659,
       "text": "Audit trails read the file again before each append, refuse a file that was cut short, rewritten or forked, and write new files owner-only with a lock.",
       "tests": [
         "tests/test_audit_trail.py::test_m4_reopening_a_tampered_file_refused",
@@ -482,7 +482,7 @@
     {
       "id": "cl-156-a-credential-must-name-exactly-the-call-it-is-pr",
       "source": "CHANGELOG.md",
-      "line": 680,
+      "line": 681,
       "text": "A credential must name exactly the call it is presented for, and it is accepted once.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_credential_must_name_exactly_the_call",
@@ -498,7 +498,7 @@
     {
       "id": "cl-156-it-is-used-up-only-after-every-other-check-passe",
       "source": "CHANGELOG.md",
-      "line": 680,
+      "line": 681,
       "text": "It is used up only after every other check passed.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_credential_is_accepted_once_and_only_after_every_check"
@@ -512,7 +512,7 @@
     {
       "id": "cl-157-with-no-key-source-a-did-key-issuer-is-trusted-o",
       "source": "CHANGELOG.md",
-      "line": 681,
+      "line": 682,
       "text": "With no key source, a did:key issuer is trusted only when the caller pins it or lists it.",
       "tests": [
         "tests/test_robot_round2_hardening.py::TestH1AuthorityNeedsAKeySource::test_killswitch",
@@ -526,7 +526,7 @@
     {
       "id": "cl-157-a-credential-signed-by-a-freshly-made-did-key-an",
       "source": "CHANGELOG.md",
-      "line": 681,
+      "line": 682,
       "text": "A credential signed by a freshly made did:key and given no key source is refused.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_fresh_did_key_given_no_key_source_is_refused",
@@ -539,7 +539,7 @@
     {
       "id": "cl-158-delegation-is-checked-from-the-trusted-root-down",
       "source": "CHANGELOG.md",
-      "line": 682,
+      "line": 683,
       "text": "Delegation is checked from the trusted root down before an issuer's key is looked up, and a DID that no trusted party named is never fetched.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_did_no_trusted_party_named_is_never_fetched",
@@ -556,7 +556,7 @@
     {
       "id": "cl-159-a-trusted-root-a-delegation-chain-and-an-issuer",
       "source": "CHANGELOG.md",
-      "line": 683,
+      "line": 684,
       "text": "A trusted root, a delegation chain and an issuer list are compared exactly.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_trusted_roots_are_compared_exactly"
@@ -571,7 +571,7 @@
     {
       "id": "cl-159-a-domain-a-policy-names-covers-that-domain-only",
       "source": "CHANGELOG.md",
-      "line": 683,
+      "line": 684,
       "text": "A domain a policy names covers that domain only, and a did:webvh root is the exact DID.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_trusted_roots_are_compared_exactly",
@@ -587,7 +587,7 @@
     {
       "id": "cl-160-a-credential-s-lifetime-is-capped-on-every-guard",
       "source": "CHANGELOG.md",
-      "line": 684,
+      "line": 685,
       "text": "A credential's lifetime is capped on every guard, and signing refuses a lifetime of zero or less.",
       "tests": [
         "tests/test_guard_engine.py::test_a_long_lived_credential_is_refused_and_not_used_up",
@@ -603,7 +603,7 @@
     {
       "id": "cl-161-a-refusal-always-carries-a-fixed-reason",
       "source": "CHANGELOG.md",
-      "line": 685,
+      "line": 686,
       "text": "A refusal always carries a fixed reason.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_refusals_carry_a_fixed_reason",
@@ -619,7 +619,7 @@
     {
       "id": "cl-161-the-log-line-shows-a-digest-of-the-call-s-argume",
       "source": "CHANGELOG.md",
-      "line": 685,
+      "line": 686,
       "text": "The log line shows a digest of the call's arguments, never the arguments.",
       "tests": [
         "tests/test_guard_mcp.py::test_the_log_line_carries_a_digest_never_argument_values"
@@ -631,7 +631,7 @@
     {
       "id": "cl-162-a-policy-file-that-other-users-can-change-is-ref",
       "source": "CHANGELOG.md",
-      "line": 686,
+      "line": 687,
       "text": "A policy file that other users can change is refused, and so are unknown keys, duplicate keys and numbers that are not numbers.",
       "tests": [
         "tests/test_policy_file.py::test_a_file_other_users_can_change_is_refused",
@@ -646,7 +646,7 @@
     {
       "id": "cl-163-removed-settings-fail-loudly",
       "source": "CHANGELOG.md",
-      "line": 687,
+      "line": 688,
       "text": "Removed settings fail loudly.",
       "tests": [
         "tests/test_release40_fresh_install_cli.py::test_a_removed_setting_stops_verify",
@@ -659,7 +659,7 @@
     {
       "id": "cl-163-vouch-key-and-the-replay-store-address-never-rea",
       "source": "CHANGELOG.md",
-      "line": 687,
+      "line": 688,
       "text": "VOUCH_KEY and the replay store address never reach a fenced agent.",
       "tests": [
         "tests/test_fence.py::test_secret_variables_never_reach_the_agent",
@@ -672,7 +672,7 @@
     {
       "id": "cl-164-the-sidecar-signs-only-what-the-policy-s-rules-a",
       "source": "CHANGELOG.md",
-      "line": 688,
+      "line": 689,
       "text": "The sidecar signs only what the policy's rules allow for its own DID, refuses a request with a field it does not know, and, when browser origins are allowed, needs its token on every browser request.",
       "tests": [
         "go-sidecar/cmd/vouch-sidecar::TestTheSidecarSignsOnlyWhatThePolicyRulesAllow",
@@ -686,7 +686,7 @@
     {
       "id": "cl-164-the-consent-question-names-the-origin-the-browse",
       "source": "CHANGELOG.md",
-      "line": 688,
+      "line": 689,
       "text": "The consent question names the origin the browser sent.",
       "tests": [
         "go-sidecar/cmd/vouch-sidecar::TestConsentBeforeSigningAnIntent"
@@ -698,7 +698,7 @@
     {
       "id": "cl-165-a-session-chain-makes-a-copied-key-visible-two-s",
       "source": "CHANGELOG.md",
-      "line": 689,
+      "line": 690,
       "text": "A session chain makes a copied key visible: two sessions that follow the same session freeze the key and show a proof anyone can check.",
       "tests": [
         "tests/test_wave2_h1m1.py::test_two_openings_after_one_session_freeze_the_key_with_a_proof",
@@ -714,7 +714,7 @@
     {
       "id": "cl-165-only-a-key-rotation-clears-the-freeze",
       "source": "CHANGELOG.md",
-      "line": 689,
+      "line": 690,
       "text": "Only a key rotation clears the freeze.",
       "tests": [
         "tests/test_wave2_h1m1.py::test_a_freeze_is_cleared_only_by_a_new_key",
@@ -727,7 +727,7 @@
     {
       "id": "cl-166-authority-state-reaches-a-verifier-only-from-an",
       "source": "CHANGELOG.md",
-      "line": 690,
+      "line": 691,
       "text": "Authority state reaches a verifier only from an authority it trusts.",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_authority_state_only_from_a_trusted_authority"
@@ -742,7 +742,7 @@
     {
       "id": "cl-166-a-state-that-does-not-verify-under-that-authorit",
       "source": "CHANGELOG.md",
-      "line": 690,
+      "line": 691,
       "text": "A state that does not verify under that authority's key, or whose digest the voucher does not carry, counts as no state.",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_authority_state_only_from_a_trusted_authority"
@@ -757,7 +757,7 @@
     {
       "id": "cl-167-a-c2pa-manifest-is-valid-only-when-the-reader-sa",
       "source": "CHANGELOG.md",
-      "line": 691,
+      "line": 692,
       "text": "A C2PA manifest is valid only when the reader says Valid or Trusted with no failures, and only certificate authorities you give it are trusted.",
       "tests": [
         "tests/test_wave3_media_c2pa.py::test_changed_pixels_make_the_manifest_invalid",
@@ -770,7 +770,7 @@
     {
       "id": "cl-167-only-a-manifest-embedded-in-the-file-is-read",
       "source": "CHANGELOG.md",
-      "line": 691,
+      "line": 692,
       "text": "Only a manifest embedded in the file is read.",
       "tests": [
         "tests/test_media_manifest_binding.py::test_reading_an_embedded_manifest_refuses_a_remote_one",
@@ -783,7 +783,7 @@
     {
       "id": "cl-168-the-robotics-verifiers-share-one-set-of-rules-fo",
       "source": "CHANGELOG.md",
-      "line": 692,
+      "line": 693,
       "text": "The robotics verifiers share one set of rules for who is trusted, which moment to check at, and what a malformed field means: a malformed field refuses, and never counts as absent.",
       "tests": [
         "tests/test_robot_issuer_binding.py::TestMalformed::test_non_credentials_return_false",
@@ -1754,7 +1754,7 @@
     {
       "id": "cl-23-a-credential-without-one-of-them-is-refused",
       "source": "CHANGELOG.md",
-      "line": 424,
+      "line": 425,
       "text": "A credential without one of them is refused.",
       "tests": [
         "tests/test_pq_suites_vectors.py::test_require_suites_cases",
@@ -1771,7 +1771,7 @@
     {
       "id": "cl-35-a-refused-call-answers-the-model-with-the-reason",
       "source": "CHANGELOG.md",
-      "line": 436,
+      "line": 437,
       "text": "A refused call answers the model with the reason (or throws with `onRefused: 'throw'`), and the tool gets its credential as `vouchCredential` in its call options.",
       "tests": [
         "packages/sdk-ts/tests/ai-sdk.test.ts::under a grant, a call inside it runs and one outside is refused to the model",
@@ -1784,7 +1784,7 @@
     {
       "id": "cl-40-go-signer-guard-signer-newguard-or-policy-policy",
       "source": "CHANGELOG.md",
-      "line": 441,
+      "line": 442,
       "text": "Go: `signer.Guard` (`signer.NewGuard`, or `policy.Policy.Guard()`) decides one call from a policy with the same steps and refusal words as the Python and TypeScript guards, and `signer.VerifySessionVoucher` and `signer.EvaluateTrust` check a SessionVoucher on the Rust core.",
       "tests": [
         "go-sidecar/signer::TestGuardRefusalsInTheReferenceWords",
@@ -1797,7 +1797,7 @@
     {
       "id": "cl-51-the-refusal-text-is-exported-as-reason-unpinned",
       "source": "CHANGELOG.md",
-      "line": 452,
+      "line": 453,
       "text": "The refusal text is exported as `REASON_UNPINNED_DID_KEY` (Python, TypeScript) and `ReasonUnpinnedDidKey` (Go).",
       "tests": [
         "tests/test_did_key_pin_rule.py::test_the_refusal_says_how_to_pin_it",
@@ -1812,7 +1812,7 @@
     {
       "id": "cl-73-the-proof-set-calls-verify-proof-set-verify-dual",
       "source": "CHANGELOG.md",
-      "line": 481,
+      "line": 482,
       "text": "The proof-set calls (`verify_proof_set`, `verify_dual` and their bindings in every language) refuse an array that is not a proof set: a proof of another cryptosuite, no `eddsa-jcs-2022` proof or more than one, or two proofs of one post-quantum suite.",
       "tests": [
         "tests/test_pq_suites_vectors.py::test_the_proof_set_primitive_refuses_what_is_not_a_proof_set",
@@ -1829,7 +1829,7 @@
     {
       "id": "cl-82-a-key-typed-on-the-command-line-a-jwk-a-private",
       "source": "CHANGELOG.md",
-      "line": 490,
+      "line": 491,
       "text": "A key typed on the command line (a JWK, a private Multikey or raw key material) is refused, since it would be kept in shell history and shown in the process list; the refusal never repeats it.",
       "tests": [
         "tests/test_cli_signing_options.py::test_inline_jwk_in_key_is_refused_without_echo",
@@ -1843,7 +1843,7 @@
     {
       "id": "cl-83-an-empty-message-or-a-json-message-that-is-not-a",
       "source": "CHANGELOG.md",
-      "line": 491,
+      "line": 492,
       "text": "An empty message, or a `--json` message that is not a JSON object, is refused with a clear error.",
       "tests": [
         "tests/test_cli_signing_options.py::test_empty_message_is_refused",
@@ -1856,7 +1856,7 @@
     {
       "id": "cl-85-google-adk-vouchintegrator-never-runs-a-tool-uns",
       "source": "CHANGELOG.md",
-      "line": 493,
+      "line": 494,
       "text": "Google ADK: `VouchIntegrator` never runs a tool unsigned.",
       "tests": [
         "tests/test_wave4_integrations.py::test_adk_never_runs_a_tool_it_cannot_sign",
@@ -1869,7 +1869,7 @@
     {
       "id": "cl-86-openai-agents-sdk-a-functiontool-call-that-canno",
       "source": "CHANGELOG.md",
-      "line": 494,
+      "line": 495,
       "text": "OpenAI Agents SDK: a `FunctionTool` call that cannot be signed answers the model with the refusal instead of raising out of the run.",
       "tests": [
         "tests/test_wave4_integrations.py::TestOpenAIAgentsRefusal::test_refusal_reaches_the_model_and_the_tool_does_not_run",
@@ -1882,7 +1882,7 @@
     {
       "id": "cl-87-a-card-changed-after-signing-is-refused-with-the",
       "source": "CHANGELOG.md",
-      "line": 495,
+      "line": 496,
       "text": "A card changed after signing is refused with \"the card does not match its credential\".",
       "tests": [
         "tests/test_wave4_integrations.py::test_a2a_edited_card_names_the_card_not_arguments"
@@ -1894,7 +1894,7 @@
     {
       "id": "cl-88-guard-python-typescript-go-a-chain-whose-delegat",
       "source": "CHANGELOG.md",
-      "line": 496,
+      "line": 497,
       "text": "Guard (Python, TypeScript, Go): a chain whose delegating grant has expired is refused with \"a delegating grant has expired\" (and \"a delegating grant is not valid yet\", and \"validity window reaches outside the delegating grant's\" for a credential that outlasts its grant), in place of \"scope exceeds the delegating grant\".",
       "tests": [
         "tests/test_wave4_integrations.py::test_guard_names_an_expired_grant",
@@ -1910,7 +1910,7 @@
     {
       "id": "cl-97-otherwise-vouch-verify-verifier-verify-verifier",
       "source": "CHANGELOG.md",
-      "line": 505,
+      "line": 506,
       "text": "Otherwise `vouch.verify`, `Verifier.verify`, `Verifier.check_vouch_credential`, TypeScript `Verifier.verify` and Go `VerifyWith` / `VerifyWithReason` refuse it with \"the issuer is a did:key that was not pinned or listed: pass its key, or list its DID in the trusted roots\".",
       "tests": [
         "tests/test_did_key_pin_rule.py::test_every_public_verifier_refuses_an_unnamed_did_key",
@@ -1926,7 +1926,7 @@
     {
       "id": "cl-99-go-a-replay-store-that-cannot-answer-is-refused",
       "source": "CHANGELOG.md",
-      "line": 507,
+      "line": 508,
       "text": "Go: a replay store that cannot answer is refused with \"the replay store could not answer\", the same words as Python and TypeScript.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_replay_store_refusal_same_words"
@@ -2451,7 +2451,7 @@
     {
       "id": "cl-107-a-post-quantum-key-that-your-own-lookup-answers",
       "source": "CHANGELOG.md",
-      "line": 531,
+      "line": 532,
       "text": "A post-quantum key that your own lookup answers for a DID (an ML-DSA-44 or SLH-DSA key resolver) counts the same as a pinned key: that DID's credentials, and every grant it issues, must carry the matching proof.",
       "tests": [
         "tests/test_verifier_hardening_41.py::test_a_resolver_key_requires_the_proof_on_the_issuers_credential",
@@ -2468,7 +2468,7 @@
     {
       "id": "cl-107-a-lookup-that-answers-nothing-for-a-did-requires",
       "source": "CHANGELOG.md",
-      "line": 531,
+      "line": 532,
       "text": "A lookup that answers nothing for a DID requires nothing of it.",
       "tests": [
         "tests/test_slhdsa_keys.py::test_a_resolved_slhdsa_key_checks_the_proof_and_the_explicit_key_requires_it"
@@ -2483,7 +2483,7 @@
     {
       "id": "cl-108-a-pinned-post-quantum-key-in-a-policy-s-trust-ke",
       "source": "CHANGELOG.md",
-      "line": 532,
+      "line": 533,
       "text": "A pinned post-quantum key in a policy's `trust.keys` reaches the grants that DID issues, in the guards and in `vouch.verify(policy=...)`.",
       "tests": [
         "tests/test_verifier_hardening_41.py::test_a_guard_refuses_a_classical_grant_from_a_pinned_root"
@@ -2498,7 +2498,7 @@
     {
       "id": "cl-109-credential-requiresuites-require-suites-requires",
       "source": "CHANGELOG.md",
-      "line": 533,
+      "line": 534,
       "text": "`credential.requireSuites` (`require_suites`, `requireSuites`, `WithRequireSuites`) holds for every grant in a delegation chain as well as for the credential.",
       "tests": [
         "tests/test_verifier_hardening_41.py::test_require_suites_refuses_a_classical_grant",
@@ -2514,7 +2514,7 @@
     {
       "id": "cl-110-with-trusted-roots-named-a-credential-that-names",
       "source": "CHANGELOG.md",
-      "line": 534,
+      "line": 535,
       "text": "With trusted roots named, a credential that names a parent grant by digest and carries no chain is accepted only from a root.",
       "tests": [
         "tests/test_verifier_hardening_41.py::test_a_stranger_naming_a_parent_grant_is_refused_with_roots_named",
@@ -2531,7 +2531,7 @@
     {
       "id": "cl-110-a-did-key-issuer-is-pinned-or-listed-or-is-a-roo",
       "source": "CHANGELOG.md",
-      "line": 534,
+      "line": 535,
       "text": "A did:key issuer is pinned or listed, or is a root, or carries a chain from one, whether or not roots are named.",
       "tests": [
         "tests/test_verifier_hardening_41.py::test_the_pin_rule_holds_with_roots_named_for_a_non_root_without_a_chain",
@@ -2547,7 +2547,7 @@
     {
       "id": "cl-111-a-verifier-that-requires-post-quantum-proofs-rea",
       "source": "CHANGELOG.md",
-      "line": 535,
+      "line": 536,
       "text": "A verifier that requires post-quantum proofs reads revocation only from a status list that carries the ML-DSA-44 proof too.",
       "tests": [
         "tests/test_verifier_hardening_41.py::test_a_classical_status_list_does_not_decide_for_a_post_quantum_verifier"
@@ -2562,7 +2562,7 @@
     {
       "id": "cl-112-a-decision-request-that-writes-a-setting-which-t",
       "source": "CHANGELOG.md",
-      "line": 536,
+      "line": 537,
       "text": "A decision request that writes a setting which tightens a check (`requirePostQuantum`, `requireSuites`, `requireTrustedIssuer`, `expectedResource`, `checkStatus`, `chainRequiredOutsideRoots`, the post-quantum keys, `maxDepth`) as null is an error.",
       "tests": [
         "tests/test_verifier_hardening_41.py::test_a_tightening_setting_written_as_null_is_an_error"
@@ -2577,7 +2577,7 @@
     {
       "id": "cl-112-leave-a-setting-out-for-its-default",
       "source": "CHANGELOG.md",
-      "line": 536,
+      "line": 537,
       "text": "Leave a setting out for its default.",
       "tests": [
         "tests/test_verifier_hardening_41.py::test_a_tightening_setting_written_as_null_is_an_error"
@@ -2592,7 +2592,7 @@
     {
       "id": "cl-113-the-rust-core-reads-a-credential-given-as-text-w",
       "source": "CHANGELOG.md",
-      "line": 537,
+      "line": 538,
       "text": "The Rust core reads a credential given as text with one strict reader: a member named twice is refused.",
       "tests": [
         "tests/test_verifier_hardening_41.py::test_a_member_named_twice_is_refused",
@@ -2608,7 +2608,7 @@
     {
       "id": "cl-113-the-go-guard-and-python-and-typescript-for-a-cre",
       "source": "CHANGELOG.md",
-      "line": 537,
+      "line": 538,
       "text": "The Go guard, and Python and TypeScript for a credential given as text, hand the core the text as received; Go adds `signer.WithCredentialText`.",
       "tests": [
         "go-sidecar/signer::TestTheCoreDecidesOnTheReceivedText",
@@ -2624,7 +2624,7 @@
     {
       "id": "cl-114-a-robotics-segment-state-made-without-a-statekey",
       "source": "CHANGELOG.md",
-      "line": 538,
+      "line": 539,
       "text": "A robotics segment state made without a `stateKey` is sealed with a random key made once per process, so it resumes only in the process that made it.",
       "tests": [
         "tests/test_segment_state_binding.py::test_without_a_state_key_a_state_resumes_only_in_this_process",
@@ -2640,7 +2640,7 @@
     {
       "id": "cl-114-historyid-names-the-history-a-state-belongs-to-a",
       "source": "CHANGELOG.md",
-      "line": 538,
+      "line": 539,
       "text": "`historyId` names the history a state belongs to, and a state of another history is refused.",
       "tests": [
         "tests/test_segment_state_binding.py::test_a_state_from_another_history_is_refused",
@@ -2657,7 +2657,7 @@
     {
       "id": "cl-115-the-mcp-signer-s-verify-and-check-revocation-app",
       "source": "CHANGELOG.md",
-      "line": 539,
+      "line": 540,
       "text": "The MCP signer's `verify` and `check_revocation` apply the whole policy (pinned keys, `network.didResolution`, the credential limits and checks); `check_intent_freshness` checks no issuer the policy does not name, a did:key included; `delegate` issues grants only with `signing.allowGrants`, as the sidecar does.",
       "tests": [
         "tests/test_mcp_policy_applied.py::test_verify_uses_the_pinned_key_not_the_did_document",
@@ -2675,7 +2675,7 @@
     {
       "id": "cl-116-vouch-mcp-signer-policy-reads-your-own-policy-vo",
       "source": "CHANGELOG.md",
-      "line": 540,
+      "line": 541,
       "text": "`vouch-mcp-signer --policy \"\"` reads your own policy (`$VOUCH_DIR/policy.json`), never a policy file in the working folder.",
       "tests": [
         "tests/test_mcp_policy_applied.py::test_an_empty_policy_argument_never_reads_the_working_folder"
@@ -2690,7 +2690,7 @@
     {
       "id": "cl-116-the-gemini-cli-extension-no-longer-starts-the-se",
       "source": "CHANGELOG.md",
-      "line": 540,
+      "line": 541,
       "text": "The Gemini CLI extension no longer starts the server in the workspace.",
       "tests": [
         "tests/test_mcp_policy_applied.py::test_the_gemini_extension_does_not_run_in_the_workspace"
@@ -2705,7 +2705,7 @@
     {
       "id": "cl-117-the-hasura-webhook-takes-every-role-from-the-rol",
       "source": "CHANGELOG.md",
-      "line": 541,
+      "line": 542,
       "text": "The Hasura webhook takes every role from the `RoleMapping` you write.",
       "tests": [
         "tests/test_guard_http.py::test_a_trusted_issuer_claiming_a_high_reputation_stays_least_privilege"
@@ -2720,7 +2720,7 @@
     {
       "id": "cl-117-a-credential-s-reputationscore-is-the-issuer-s-o",
       "source": "CHANGELOG.md",
-      "line": 541,
+      "line": 542,
       "text": "A credential's `reputationScore` is the issuer's own claim, so it no longer picks a role and is not passed on as a session variable.",
       "tests": [
         "tests/test_guard_http.py::test_hasura_reputation_never_picks_a_role",
@@ -2736,7 +2736,7 @@
     {
       "id": "cl-118-the-go-guard-refuses-a-policy-whose-freshness-ti",
       "source": "CHANGELOG.md",
-      "line": 542,
+      "line": 543,
       "text": "The Go guard refuses a policy whose freshness tier checks authority state (it has no authority source), reads an unknown tier name as `critical`, and applies each tier's `statusMaxAge` to the status lists it fetches.",
       "tests": [
         "go-sidecar/signer::TestAGuardTierThatChecksAuthorityStateIsRefused",
@@ -2753,7 +2753,7 @@
     {
       "id": "cl-119-a-private-key-file-that-other-users-can-change-i",
       "source": "CHANGELOG.md",
-      "line": 543,
+      "line": 544,
       "text": "A private key file that other users can change is refused, and one they can read is used with a warning, in Python, TypeScript and the Go sidecar.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_world_writable_key_file_is_refused",
@@ -2771,7 +2771,7 @@
     {
       "id": "cl-122-a-post-quantum-key-a-lookup-answers-stays-requir",
       "source": "CHANGELOG.md",
-      "line": 544,
+      "line": 545,
       "text": "A post-quantum key a lookup answers stays required when the caller also hands over the issuer's Ed25519 key.",
       "tests": [
         "tests/test_verifier_hardening_r2.py::test_a_handed_over_ed25519_key_keeps_the_lookup_requirement",
@@ -2787,7 +2787,7 @@
     {
       "id": "cl-122-a-lookup-that-fails-or-answers-something-that-is",
       "source": "CHANGELOG.md",
-      "line": 544,
+      "line": 545,
       "text": "A lookup that fails, or answers something that is not a key, refuses the credential; in Go a resolver returns nil, nil for a DID it has no key for.",
       "tests": [
         "tests/test_verifier_hardening_r2.py::test_a_failed_or_junk_lookup_refuses",
@@ -2804,7 +2804,7 @@
     {
       "id": "cl-123-with-a-policy-a-caller-s-key-that-is-not-the-key",
       "source": "CHANGELOG.md",
-      "line": 545,
+      "line": 546,
       "text": "With a policy, a caller's key that is not the key the policy pins for the issuer is refused.",
       "tests": [
         "tests/test_verifier_hardening_r2.py::test_a_policy_pin_holds_against_a_callers_key"
@@ -2819,7 +2819,7 @@
     {
       "id": "cl-124-a-status-list-signed-with-ed25519-alone-does-not",
       "source": "CHANGELOG.md",
-      "line": 546,
+      "line": 547,
       "text": "A status list signed with Ed25519 alone does not decide revocation for an issuer whose post-quantum key is pinned, handed over or looked up.",
       "tests": [
         "tests/test_verifier_hardening_r2.py::test_a_classical_list_does_not_decide_for_a_pinned_or_looked_up_issuer"
@@ -2834,7 +2834,7 @@
     {
       "id": "cl-125-a-credential-given-as-bytes-must-be-utf-8-and-th",
       "source": "CHANGELOG.md",
-      "line": 547,
+      "line": 548,
       "text": "A credential given as bytes must be UTF-8, and the core reads the bytes or text a verifier or a guard received, so a member named twice is refused there too.",
       "tests": [
         "tests/test_verifier_hardening_r2.py::test_bytes_are_utf8_only_and_read_by_the_core",
@@ -2851,7 +2851,7 @@
     {
       "id": "cl-126-in-a-decision-request-trustedroots-trustedkeys-p",
       "source": "CHANGELOG.md",
-      "line": 548,
+      "line": 549,
       "text": "In a decision request, `trustedRoots`, `trustedKeys`, `publicKey`, `mldsa44Keys` and `slhdsa128Keys` written as null are errors, and so is a null `historyId` for a robotics segment.",
       "tests": [
         "tests/test_verifier_hardening_r2.py::test_these_members_written_as_null_are_errors",
@@ -2867,7 +2867,7 @@
     {
       "id": "cl-126-every-trusted-key-value-is-that-did-s-only-key-a",
       "source": "CHANGELOG.md",
-      "line": 548,
+      "line": 549,
       "text": "Every trusted key value is that DID's only key, an unusable one included.",
       "tests": [
         "tests/test_verifier_hardening_r2.py::test_every_trusted_key_value_is_the_dids_only_key"
@@ -2882,7 +2882,7 @@
     {
       "id": "cl-127-a-whole-number-outside-the-64-bit-range-has-no-e",
       "source": "CHANGELOG.md",
-      "line": 549,
+      "line": 550,
       "text": "A whole number outside the 64-bit range has no exact reading, so a credential that carries one is refused.",
       "tests": [
         "tests/test_verifier_hardening_r2.py::test_a_whole_number_outside_64_bits_is_refused"
@@ -2897,7 +2897,7 @@
     {
       "id": "cl-128-in-the-guards-a-status-list-with-no-validfrom-ca",
       "source": "CHANGELOG.md",
-      "line": 550,
+      "line": 551,
       "text": "In the guards, a status list with no `validFrom` cannot meet a tier's `statusMaxAge`, so it is refused.",
       "tests": [
         "tests/test_verifier_hardening_r2.py::test_a_list_with_no_valid_from_cannot_meet_a_tiers_status_max_age",
@@ -2914,7 +2914,7 @@
     {
       "id": "cl-129-a-key-file-is-held-to-the-policy-file-s-rule-a-f",
       "source": "CHANGELOG.md",
-      "line": 551,
+      "line": 552,
       "text": "A key file is held to the policy file's rule: a file that anyone other than its owner can change is refused, with group write allowed only on the owner's private group.",
       "tests": [
         "tests/test_verifier_hardening_r2.py::test_a_key_file_the_shared_rule_flags_is_refused"
@@ -2929,7 +2929,7 @@
     {
       "id": "cl-130-the-go-guard-refuses-a-policy-whose-pinned-post",
       "source": "CHANGELOG.md",
-      "line": 552,
+      "line": 553,
       "text": "The Go guard refuses a policy whose pinned post-quantum key does not decode, and a partly written authority section keeps the tier's defaults for what it leaves out, as in Python and TypeScript.",
       "tests": [
         "go-sidecar/signer::TestAGuardWithAnUndecodablePinnedPostQuantumKeyIsRefused",
@@ -2946,7 +2946,7 @@
     {
       "id": "cl-131-the-mcp-signer-s-check-intent-freshness-applies",
       "source": "CHANGELOG.md",
-      "line": 553,
+      "line": 554,
       "text": "The MCP signer's `check_intent_freshness` applies the policy's post-quantum rules, takes an escrow key only when the policy pins it for another party, refuses an agent's own key as its escrow, and reads an unknown tier as `critical`.",
       "tests": [
         "tests/test_mcp_policy_applied.py::test_intent_freshness_applies_the_policys_post_quantum_rules",
@@ -2962,7 +2962,7 @@
     {
       "id": "cl-131-vouch-mcp-signer-with-no-policy-reads-vouch-poli",
       "source": "CHANGELOG.md",
-      "line": 553,
+      "line": 554,
       "text": "`vouch-mcp-signer` with no `--policy` reads `VOUCH_POLICY` or your own policy, never a policy file in the working folder.",
       "tests": [
         "tests/test_mcp_policy_applied.py::test_an_empty_policy_argument_never_reads_the_working_folder"
@@ -2977,7 +2977,7 @@
     {
       "id": "cl-132-recovering-an-identity-under-a-did-key-checks-th",
       "source": "CHANGELOG.md",
-      "line": 554,
+      "line": 555,
       "text": "Recovering an identity under a did:key checks that the recovered key is that DID's key, so wrong or too few shares are refused.",
       "tests": [
         "tests/test_verifier_hardening_r2.py::test_recovery_refuses_a_did_key_the_recovered_key_is_not"
@@ -2992,7 +2992,7 @@
     {
       "id": "cl-s12-56-guard-policy-spiffe-spiffebindings-with",
       "source": "CHANGELOG.md",
-      "line": 457,
+      "line": 458,
       "text": "`Guard(policy, spiffe=SpiffeBindings(...))` with `Call(peer_spiffe_id=...)`, and in Go `signer.WithGuardPeerCheck`, refuse a call whose mTLS peer is not the bound workload.",
       "tests": [
         "tests/test_spiffe_bridge.py::test_the_bound_workload_is_allowed",
@@ -3007,7 +3007,7 @@
     {
       "id": "cl-s12-113-the-autosign-warning-for-a-missing-ident",
       "source": "CHANGELOG.md",
-      "line": 514,
+      "line": 515,
       "text": "The autosign warning for a missing identity says that calls under a grant and calls through a framework integration are refused, and that only a call wrapped with `@signed` and no grant runs unsigned.",
       "tests": [
         "tests/test_integration_claude_agent_sdk.py::test_no_identity_warning_does_not_promise_unsigned_runs"
@@ -3019,7 +3019,7 @@
     {
       "id": "cl-s12-118-the-agent-framework-pydantic-ai-strands",
       "source": "CHANGELOG.md",
-      "line": 521,
+      "line": 522,
       "text": "The Agent Framework, Pydantic AI, Strands, LlamaIndex, Claude Agent SDK and Mastra wrappers never run a tool unsigned: with no identity, outside the grant, over the grant's `maxSpend`, or under an expired grant, the tool does not run and the model gets the refusal as the tool's answer.",
       "tests": [
         "tests/test_integration_agent_framework.py::test_no_identity_means_the_tool_does_not_run",
@@ -3037,7 +3037,7 @@
     {
       "id": "cl-s12-119-the-claude-agent-sdk-hook-denies-a-call",
       "source": "CHANGELOG.md",
-      "line": 522,
+      "line": 523,
       "text": "The Claude Agent SDK hook denies a call it cannot sign, and it never raises, so the SDK cannot read a failure as no decision.",
       "tests": [
         "tests/test_integration_claude_agent_sdk.py::test_hook_in_raise_mode_still_denies_instead_of_raising",
@@ -3050,7 +3050,7 @@
     {
       "id": "cl-s12-120-the-ros-2-gate-refuses-an-unsigned-reque",
       "source": "CHANGELOG.md",
-      "line": 523,
+      "line": 524,
       "text": "The ROS 2 gate refuses an unsigned request by default, and it refuses to start with no trusted planner and no trusted operator.",
       "tests": [
         "tests/test_ros2_action_gate.py::TestSignedRequests::test_bare_unsigned_action_is_denied",
@@ -3063,7 +3063,7 @@
     {
       "id": "cl-s12-121-the-ros-2-gate-refuses-a-request-that-wa",
       "source": "CHANGELOG.md",
-      "line": 524,
+      "line": 525,
       "text": "The ROS 2 gate refuses a request that was tampered with, expired, valid for longer than `request.max_valid_seconds`, signed for another robot or resource, or already accepted, including after a restart.",
       "tests": [
         "tests/test_ros2_action_gate.py::TestSignedRequests::test_tampered_request_would_pass_the_scope_check",
@@ -3080,7 +3080,7 @@
     {
       "id": "cl-s12-122-under-an-operator-s-grant-the-ros-2-gate",
       "source": "CHANGELOG.md",
-      "line": 525,
+      "line": 526,
       "text": "Under an operator's grant, the ROS 2 gate refuses a chain that does not start at a listed operator, a grant that widens the robot's scope or the grant above it, a grant valid for longer than `request.max_grant_valid_seconds`, an expired grant, and a revoked one.",
       "tests": [
         "tests/test_ros2_action_gate.py::TestOperatorGrants::test_unlisted_operator_is_refused_before_anything_else",
@@ -3097,7 +3097,7 @@
     {
       "id": "cl-s12-123-the-ros-2-gate-sends-actuators-only-the",
       "source": "CHANGELOG.md",
-      "line": 526,
+      "line": 527,
       "text": "The ROS 2 gate sends actuators only the fields it checked, in one spelling, and puts every other key the planner sent under `extra`.",
       "tests": [
         "tests/test_ros2_action_gate.py::TestPayloadIsUnambiguous::test_actuators_get_the_checked_values_in_one_spelling",
@@ -3111,7 +3111,7 @@
     {
       "id": "cl-s12-123-an-action-that-sends-both-spellings-of-o",
       "source": "CHANGELOG.md",
-      "line": 526,
+      "line": 527,
       "text": "An action that sends both spellings of one field, or leaves out a field a limit applies to, is refused.",
       "tests": [
         "tests/test_ros2_action_gate.py::TestPayloadIsUnambiguous::test_both_spellings_of_one_field_are_refused",
@@ -3124,7 +3124,7 @@
     {
       "id": "cl-s12-124-the-spiffe-bridge-refuses-an-expired-svi",
       "source": "CHANGELOG.md",
-      "line": 527,
+      "line": 528,
       "text": "The SPIFFE bridge refuses an expired SVID, one not yet valid, one its trust bundle did not sign, and one from a trust domain that is not accepted, so an agent cannot bind itself to an identity it does not hold.",
       "tests": [
         "tests/test_spiffe_bridge.py::test_an_expired_svid_cannot_be_bound",
@@ -3141,7 +3141,7 @@
     {
       "id": "cl-s12-125-a-guard-given-spiffe-refuses-a-credentia",
       "source": "CHANGELOG.md",
-      "line": 528,
+      "line": 529,
       "text": "A guard given `spiffe=` refuses a credential whose mTLS peer is missing, malformed, outside the accepted trust domains, or not the workload the verified issuer bound itself to.",
       "tests": [
         "tests/test_spiffe_bridge.py::test_no_peer_identity_is_refused",
@@ -3159,7 +3159,7 @@
     {
       "id": "cl-s12-126-a-span-never-carries-the-call-s-argument",
       "source": "CHANGELOG.md",
-      "line": 529,
+      "line": 530,
       "text": "A span never carries the call's arguments, the intent's resource, keys or proof values, and the issuer of a refused credential is left off unless it is exactly one of the DIDs named with `record_refused_issuers` (`recordRefusedIssuers` in TypeScript).",
       "tests": [
         "tests/test_telemetry.py::test_a_tampered_credential_is_traced_without_its_content",
@@ -3175,7 +3175,7 @@
     {
       "id": "cl-s12-127-vouch-history-marks-a-record-ok-only-aga",
       "source": "CHANGELOG.md",
-      "line": 530,
+      "line": 531,
       "text": "`vouch history` marks a record ok only against a key you gave or the agent's own did:key, and an audit head the agent signed itself never counts.",
       "tests": [
         "tests/test_history.py::test_a_fabricated_audit_trail_is_not_verified",
@@ -3189,7 +3189,7 @@
     {
       "id": "cl-153-the-ros-2-action-gate-refuses-a-request-max-vali",
       "source": "CHANGELOG.md",
-      "line": 555,
+      "line": 556,
       "text": "The ROS 2 action gate refuses a `request.max_valid_seconds` above 12 hours at start, so every request it accepts is accepted once.",
       "tests": [
         "tests/test_ros2_gate_request_rules.py::test_a_request_lifetime_above_the_replay_window_is_refused_at_start",
@@ -3202,7 +3202,7 @@
     {
       "id": "cl-153-it-hands-the-core-the-request-text-it-received-s",
       "source": "CHANGELOG.md",
-      "line": 555,
+      "line": 556,
       "text": "It hands the core the request text it received, so a member named twice is refused, and `RequestVerifier(post_quantum_keys=...)` makes a planner's or operator's ML-DSA-44 proof required and checked.",
       "tests": [
         "tests/test_ros2_gate_request_rules.py::test_a_member_named_twice_is_refused",
@@ -3215,7 +3215,7 @@
     {
       "id": "cl-154-a-spiffe-binding-sent-with-a-call-does-not-count",
       "source": "CHANGELOG.md",
-      "line": 556,
+      "line": 557,
       "text": "A SPIFFE binding sent with a call does not count for an issuer whose post-quantum key is pinned or under `requirePostQuantum`: only a binding the guard loaded does.",
       "tests": [
         "tests/test_hardening_r3.py::test_a_presented_binding_does_not_count_for_a_post_quantum_issuer"
@@ -3227,7 +3227,7 @@
     {
       "id": "cl-155-vouch-history-never-marks-a-post-quantum-proof-s",
       "source": "CHANGELOG.md",
-      "line": 557,
+      "line": 558,
       "text": "`vouch history` never marks a post-quantum proof set verified on its Ed25519 proof alone, and a proof set that is not well formed fails.",
       "tests": [
         "tests/test_hardening_r3.py::test_history_never_marks_a_proof_set_verified_on_its_ed25519_proof"
@@ -3239,7 +3239,7 @@
     {
       "id": "cl-119-vouch-run-now-installs-a-small-system-ca",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "`vouch run` now installs a small system call filter inside its Landlock fence (x86-64 and 64-bit Arm).",
       "tests": [
         "tests/test_fence.py::test_filter_program_shape",
@@ -3252,7 +3252,7 @@
     {
       "id": "cl-119-it-refuses-what-landlock-does-not-check-",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "It refuses what Landlock does not check: changing a file's owner or extended attributes (and io_uring, which could), making, snapshotting or removing btrfs and bcachefs subvolumes, adding or removing fscrypt keys, changing a file's flags, version number, project id or encryption through a read-only descriptor, `file_setattr()` on Linux 6.17 and newer, System V IPC, POSIX message queues, the kernel keyring, and Unix sockets other than connected pairs, so the agent cannot ask a local service such as `systemd --user` to act outside the fence.",
       "tests": [
         "tests/test_fence.py::test_subvolume_encryption_key_and_file_controls_are_refused",
@@ -3265,7 +3265,7 @@
     {
       "id": "cl-119-ssh-auth-sock-dbus-session-bus-address-a",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "`SSH_AUTH_SOCK`, `DBUS_SESSION_BUS_ADDRESS` and `GPG_AGENT_INFO` are removed from the agent's environment; `--allow-local-services` keeps local services open.",
       "tests": [
         "tests/test_fence.py::test_local_services_are_closed_by_default",
@@ -3279,7 +3279,7 @@
     {
       "id": "cl-119-on-linux-6-12-and-newer-the-fence-also-k",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "On Linux 6.12 and newer the fence also keeps signals and abstract Unix sockets inside it. 32-bit programs no longer run inside the fence.",
       "tests": [
         "tests/test_fence.py::test_landlock_scopes_are_asked_for_whenever_the_kernel_has_them"
@@ -3291,7 +3291,7 @@
     {
       "id": "cl-119-when-the-agent-ends-vouch-run-says-if-it",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "When the agent ends, `vouch run` says if it changed the workspace's `.git/config`, `.git/hooks` or `.gitmodules`, and records them as `gitChanged`.",
       "tests": [
         "tests/test_fence.py::test_git_files_the_agent_changes_are_reported"
@@ -3303,7 +3303,7 @@
     {
       "id": "cl-119-docs-fenced-run-md-now-says-what-the-fen",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "`docs/fenced-run.md` now says what the fence leaves open: the network, and the mode and times of files the agent can name.",
       "tests": [
         "tests/test_fence.py::test_the_report_records_the_filter"
@@ -3315,7 +3315,7 @@
     {
       "id": "cl-157-the-rust-core-reads-a-jwk-s-x-with-no-pa",
       "source": "CHANGELOG.md",
-      "line": 558,
+      "line": 559,
       "text": "The Rust core reads a JWK's `x` with no padding or exactly the padding its length needs, as the Python reference does, so `x` with extra `=` signs is not a usable key in any SDK.",
       "tests": [
         "tests/test_verifier_hardening_41.py::test_a_jwk_x_takes_only_its_own_padding"
@@ -3329,7 +3329,7 @@
     {
       "id": "cl-158-a-jwk-s-x-is-read-only-in-the-base64url-",
       "source": "CHANGELOG.md",
-      "line": 559,
+      "line": 560,
       "text": "A JWK's `x` is read only in the base64url alphabet: the Python verifier, `did_key_from_public_jwk` and the TypeScript intent-freshness check refuse `+` and `/`, as the Rust core and Go do.",
       "tests": [
         "tests/test_verifier_hardening_41.py::test_a_jwk_x_in_the_standard_base64_alphabet_is_refused"
@@ -3343,7 +3343,7 @@
     {
       "id": "cl-fence-r8-supervisor",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "When the agent ends, `vouch run` stops every process the agent started that is still running, through a supervisor process of its own for each run that stops only those, so concurrent runs and the host program's own child processes are left alone.",
       "tests": [
         "tests/test_fence.py::test_processes_the_agent_leaves_behind_are_stopped",
@@ -3357,7 +3357,7 @@
     {
       "id": "cl-fence-r8-no-signals",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "The agent cannot signal the launcher or the supervisor, and signal-driven I/O is refused.",
       "tests": [
         "tests/test_fence.py::test_the_agent_cannot_signal_the_launcher",
@@ -3370,7 +3370,7 @@
     {
       "id": "cl-fence-r7-git-redirects",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "The git check also covers the folders `.git` files and `commondir` name, submodule git folders, `core.hooksPath` and included files in the workspace, and repositories nested in it.",
       "tests": [
         "tests/test_fence.py::test_git_redirects_and_nested_repositories_are_watched",
@@ -3383,7 +3383,7 @@
     {
       "id": "cl-fence-r7-stdio-socket",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "A socket on the agent's standard streams is refused unless local services are allowed.",
       "tests": [
         "tests/test_fence.py::test_a_socket_on_standard_input_is_refused"
@@ -3395,7 +3395,7 @@
     {
       "id": "cl-fence-r7-no-filter",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "On machines the system call filter is not written for, `vouch run` stops unless `--allow-local-services` is given.",
       "tests": [
         "tests/test_fence.py::test_without_a_filter_local_services_must_be_allowed"
@@ -3407,7 +3407,7 @@
     {
       "id": "cl-fence-r8-etc-readable",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "`/etc/passwd`, `/etc/group`, `/etc/os-release`, `/etc/debian_version` and `/etc/mime.types` are readable inside the fence.",
       "tests": [
         "tests/test_fence.py::test_who_the_user_is_and_which_system_this_is_can_be_read"
@@ -3419,7 +3419,7 @@
     {
       "id": "cl-fence-r8-git-budget",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "The git check has one budget (time and configuration reads), records the files that make git run something first, and says \"treat them as changed\" when it cannot finish.",
       "tests": [
         "tests/test_fence.py::test_the_git_check_has_one_budget",
@@ -3434,7 +3434,7 @@
     {
       "id": "cl-fence-r9-pid-namespace",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "Where an ordinary user may make one, the agent runs in a PID namespace of its own, so it cannot name `vouch run`, its supervisor or any other process outside, and the kernel ends everything it started when it ends; the report says `processIsolation`.",
       "tests": [
         "tests/test_fence.py::test_the_agent_runs_in_a_pid_namespace_of_its_own",
@@ -3447,7 +3447,7 @@
     {
       "id": "cl-fence-r9-other-processes",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "In every mode the agent cannot change another process's resource limits, nice value, disk priority or scheduling.",
       "tests": [
         "tests/test_fence.py::test_without_a_pid_namespace_the_filter_keeps_other_processes_alone",
@@ -3460,7 +3460,7 @@
     {
       "id": "cl-fence-r9-sweep",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "A supervisor that cannot look for leftover processes reports the run as lost rather than clean, and only processes still running are counted.",
       "tests": [
         "tests/test_fence.py::test_a_sweep_that_cannot_look_fails_closed",
@@ -3474,7 +3474,7 @@
     {
       "id": "cl-fence-r9-git-bytes",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "The git check also stops after 64 MiB read.",
       "tests": [
         "tests/test_fence.py::test_the_git_check_has_a_bytes_budget"
@@ -3486,7 +3486,7 @@
     {
       "id": "cl-fence-r9-terminal",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "The agent never gets the user's terminal: whenever a standard stream is a terminal it gets a pseudo-terminal that `vouch run` owns and closes when the agent ends, with output only and `/dev/null` for input when `vouch run` is not in the foreground.",
       "tests": [
         "tests/test_fence.py::test_the_agent_gets_a_terminal_of_its_own",
@@ -3499,7 +3499,7 @@
     {
       "id": "cl-fence-r10-screen-only",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "Only what draws on the screen reaches the user's terminal: text, colours and styles, cursor movement, erasing and scrolling, the alternate screen, bracketed paste and OSC 8 links to `http` and `https` addresses.",
       "tests": [
         "tests/test_fence.py::test_what_draws_on_the_screen_passes_unchanged",
@@ -3513,7 +3513,7 @@
     {
       "id": "cl-fence-r10-removed",
       "source": "CHANGELOG.md",
-      "line": 520,
+      "line": 521,
       "text": "Every other escape sequence, string and control character is removed, a sequence too long to read is removed whole, and what the agent left switched on is switched back when it ends.",
       "tests": [
         "tests/test_fence.py::test_what_reaches_beyond_the_screen_is_removed",
@@ -3528,7 +3528,7 @@
     {
       "id": "cl-159-did-key-from-public-jwk-reads-a-jwk-s-x",
       "source": "CHANGELOG.md",
-      "line": 560,
+      "line": 561,
       "text": "`did_key_from_public_jwk` reads a JWK's `x` with no padding or exactly the padding its length needs, as the verifier and the Rust core do, and refuses any other padding.",
       "tests": [
         "tests/test_verifier_hardening_41.py::test_did_key_from_public_jwk_takes_the_padding_the_verifier_takes",
@@ -3542,7 +3542,7 @@
     {
       "id": "cl-160-a-span-carries-a-credential-id-or-a-sess",
       "source": "CHANGELOG.md",
-      "line": 561,
+      "line": 562,
       "text": "A span carries a credential id or a session id only as plain printable text of at most 160 characters, as it does an action or a delegatee.",
       "tests": [
         "tests/test_telemetry.py::test_credential_and_session_ids_on_spans_are_filtered",
@@ -3555,7 +3555,7 @@
     {
       "id": "cl-160-anything-else-goes-on-the-span-as-credent",
       "source": "CHANGELOG.md",
-      "line": 561,
+      "line": 562,
       "text": "Anything else goes on the span as `<credential>` or `<session>`.",
       "tests": [
         "tests/test_telemetry.py::test_credential_and_session_ids_on_spans_are_filtered"
@@ -3567,7 +3567,7 @@
     {
       "id": "cl-161-given-a-signer-s-ml-dsa-44-key-vouch-hist",
       "source": "CHANGELOG.md",
-      "line": 562,
+      "line": 563,
       "text": "Given a signer's ML-DSA-44 key (`vouch history --key DID=mldsa44:MULTIKEY`, `mldsa44_keys` in Python), `vouch history` checks that signer's Ed25519 and ML-DSA-44 proofs together (an SLH-DSA proof in the same set stays unchecked, and the record then reads as unchecked), and fails a grant, log entry or session opening from it that carries no ML-DSA-44 proof.",
       "tests": [
         "tests/test_history.py::test_with_the_mldsa44_key_history_checks_the_whole_proof_set",
@@ -3581,7 +3581,7 @@
     {
       "id": "cl-161-without-that-key-it-cannot-know-a-post-q",
       "source": "CHANGELOG.md",
-      "line": 562,
+      "line": 563,
       "text": "Without that key it cannot know a post-quantum proof was expected, so a proof set cut down to its Ed25519 proof reads as a plain signed record.",
       "tests": [
         "tests/test_history.py::test_without_the_mldsa44_key_history_cannot_tell_a_proof_was_cut"
@@ -3593,7 +3593,7 @@
     {
       "id": "cl-s9-161-a-live-authority-co-sign-must-carry-a-st",
       "source": "CHANGELOG.md",
-      "line": 401,
+      "line": 402,
       "text": "A live authority co-sign must carry a strict Ed25519 signature (the same rule as every other signature in the protocol).",
       "tests": [
         "tests/test_core_rules_strict.py::test_a_live_cosign_under_a_small_order_group_key_is_refused",
@@ -3606,7 +3606,7 @@
     {
       "id": "cl-s9-162-a-signature-is-always-checked-over-the-c",
       "source": "CHANGELOG.md",
-      "line": 402,
+      "line": 403,
       "text": "A signature is always checked over the credential exactly as given.",
       "tests": [
         "tests/test_core_review2_edges.py::test_a_value_with_no_json_form_never_passes_for_a_signed_null",
@@ -3619,7 +3619,7 @@
     {
       "id": "cl-s9-162-a-credential-that-holds-a-value-with-no",
       "source": "CHANGELOG.md",
-      "line": 402,
+      "line": 403,
       "text": "A credential that holds a value with no JSON form (a NaN, an infinity, text with a lone surrogate) never verifies, in Python, TypeScript and Go alike.",
       "tests": [
         "tests/test_core_review2_edges.py::test_a_value_with_no_json_form_never_passes_for_a_signed_null",
@@ -3636,7 +3636,7 @@
     {
       "id": "cl-s9-163-a-root-credential-with-no-json-form-is-c",
       "source": "CHANGELOG.md",
-      "line": 403,
+      "line": 404,
       "text": "A root credential with no JSON form is checked and refused (`root_not_a_credential`) rather than skipped, and a required action with no JSON form matches no action.",
       "tests": [
         "tests/test_core_review2_edges.py::test_a_root_credential_with_no_json_form_is_checked_not_skipped",
@@ -3652,7 +3652,7 @@
     {
       "id": "cl-s9-164-a-live-authority-co-sign-s-age-limit-may",
       "source": "CHANGELOG.md",
-      "line": 404,
+      "line": 405,
       "text": "A live authority co-sign's age limit may be a whole or a fractional number of seconds.",
       "tests": [
         "tests/test_core_review2_edges.py::test_a_cosign_age_limit_may_be_a_float"
@@ -3664,7 +3664,7 @@
     {
       "id": "cl-s9-164-anything-else-true-or-false-text-an-infi",
       "source": "CHANGELOG.md",
-      "line": 404,
+      "line": 405,
       "text": "Anything else (true or false, text, an infinite value) is refused as a caller error.",
       "tests": [
         "tests/test_core_review2_edges.py::test_a_cosign_age_limit_that_is_not_a_finite_number_is_a_caller_error"
@@ -3676,7 +3676,7 @@
     {
       "id": "cl-s9-165-a-request-nested-more-than-128-levels-de",
       "source": "CHANGELOG.md",
-      "line": 405,
+      "line": 406,
       "text": "A request nested more than 128 levels deep is read on a thread with its own 8 MiB stack, so a deep credential is checked the same way on a thread with a small stack.",
       "tests": [
         "tests/test_core_review2_edges.py::test_a_deep_document_signs_on_a_thread_with_a_small_stack"
@@ -3688,7 +3688,7 @@
     {
       "id": "cl-s9-165-in-typescript-a-core-call-that-runs-out",
       "source": "CHANGELOG.md",
-      "line": 405,
+      "line": 406,
       "text": "In TypeScript, a core call that runs out of stack stops the core for the rest of the process.",
       "tests": [
         "packages/sdk-ts/src/core-stop.test.ts::refuses every later call"
@@ -3700,7 +3700,7 @@
     {
       "id": "cl-s9-166-base58-encoding-takes-at-most-8-192-byte",
       "source": "CHANGELOG.md",
-      "line": 406,
+      "line": 407,
       "text": "Base58 encoding takes at most 8,192 bytes.",
       "tests": [
         "tests/test_core_review2_edges.py::test_base58_encoding_is_capped_above_any_key_or_signature"
@@ -3712,7 +3712,7 @@
     {
       "id": "cl-s9-167-a-did-document-with-a-value-that-has-no",
       "source": "CHANGELOG.md",
-      "line": 407,
+      "line": 408,
       "text": "A DID document with a value that has no JSON form (a lone surrogate, a NaN) requires the post-quantum proofs, so a damaged key listing cannot drop them.",
       "tests": [
         "tests/test_core_review2_edges.py::test_an_unreadable_document_requires_the_post_quantum_proofs"
@@ -3724,7 +3724,7 @@
     {
       "id": "cl-s12-peercert-verified-only",
       "source": "CHANGELOG.md",
-      "line": 397,
+      "line": 398,
       "text": "A guard adapter reads the mTLS peer only from the TLS connection (the ASGI `tls` extension with no `client_cert_error`, a Node.js socket whose `authorized` is true, the certificates a Go request presented), and only when the leaf chains to the trust bundle of the domain its own ID names.",
       "tests": [
         "tests/test_spiffe_peer_certificate.py::test_a_certificate_the_tls_layer_did_not_verify_is_refused",
@@ -3747,7 +3747,7 @@
     {
       "id": "cl-s12-peercert-header-no-peer",
       "source": "CHANGELOG.md",
-      "line": 397,
+      "line": 398,
       "text": "A certificate that does not chain to the bundle, a forwarded header such as `X-Forwarded-Client-Cert`, and a request with no TLS give no peer, so a guard given `spiffe=` refuses the call.",
       "tests": [
         "tests/test_spiffe_peer_certificate.py::test_a_spoofed_header_is_not_a_peer",
@@ -3767,7 +3767,7 @@
     {
       "id": "cl-s12-peercert-sans-trust-domain",
       "source": "CHANGELOG.md",
-      "line": 398,
+      "line": 399,
       "text": "A guard adapter that reads the mTLS peer refuses a certificate with two SPIFFE URI SANs, with none, that is a CA, whose key usage does not allow `digitalSignature` or allows signing certificates, that a CA of another trust domain issued, that chains through a CA outside its path length or name constraints or one with a critical extension the check does not read, or whose trust domain has no bundle, and an adapter given no bundle refuses to build.",
       "tests": [
         "tests/test_spiffe_peer_certificate.py::test_two_spiffe_uri_sans_are_refused",
@@ -3792,7 +3792,7 @@
     {
       "id": "cl-r42-chain-same-rules",
       "source": "CHANGELOG.md",
-      "line": 399,
+      "line": 400,
       "text": "Python, TypeScript and Go judge the chain an mTLS peer sends by the same rules.",
       "tests": [
         "tests/test_spiffe_bridge.py::test_the_svid_chain_vectors",
@@ -3809,7 +3809,7 @@
     {
       "id": "cl-r42-chain-any-order",
       "source": "CHANGELOG.md",
-      "line": 399,
+      "line": 400,
       "text": "The intermediates may come in any order.",
       "tests": [
         "tests/test_spiffe_bridge.py::test_the_svid_chain_vectors",
@@ -3826,7 +3826,7 @@
     {
       "id": "cl-r42-chain-window-on-path",
       "source": "CHANGELOG.md",
-      "line": 399,
+      "line": 400,
       "text": "A certificate on the path to the bundle must be inside its validity window, and a certificate the peer sent that is not on that path is ignored.",
       "tests": [
         "tests/test_spiffe_bridge.py::test_the_svid_chain_vectors",
@@ -3843,7 +3843,7 @@
     {
       "id": "cl-r42-chain-unread-name-kind",
       "source": "CHANGELOG.md",
-      "line": 399,
+      "line": 400,
       "text": "A name constraint on a kind of name the check does not read (a directory name, an otherName) refuses the chain when its extension is critical and is ignored when it is not.",
       "tests": [
         "tests/test_spiffe_bridge.py::test_the_svid_chain_vectors",
@@ -3859,7 +3859,7 @@
     {
       "id": "cl-r42-chain-shared-vector",
       "source": "CHANGELOG.md",
-      "line": 399,
+      "line": 400,
       "text": "The shared vector `test-vectors/spiffe/svid-chains.json` holds these cases for all three.",
       "tests": [
         "tests/test_spiffe_bridge.py::test_the_svid_chain_vectors",
@@ -3875,7 +3875,7 @@
     {
       "id": "cl-s12-peercert-bounded-search",
       "source": "CHANGELOG.md",
-      "line": 400,
+      "line": 401,
       "text": "The TypeScript peer chain search is bounded and strict: a chain of more than nine certificates is refused, a certificate sent twice (or re-issued with the same subject, key and issuer) counts once, the search stops after 64 signature checks, and name constraints with an empty list, an unknown kind of name, a minimum above zero or a maximum are refused.",
       "tests": [
         "packages/sdk-ts/tests/spiffe-bridge.test.ts::copies of a self-signed CA cannot make the search explode",
@@ -3888,7 +3888,7 @@
     {
       "id": "cl-pq-raw-key-brace",
       "source": "CHANGELOG.md",
-      "line": 393,
+      "line": 394,
       "text": "About one key in 256 begins with the byte that also opens a key map, and the robot credential check in TypeScript, Go and the native SDKs refused every post-quantum credential signed under such a key.",
       "tests": [
         "packages/sdk-ts/tests/robotics-pq.test.ts::verifies a credential signed under a key whose first byte is a brace",
@@ -3903,7 +3903,7 @@
     {
       "id": "cl-169-in-that-build-anything-that-needs-an-os-random-sou",
       "source": "CHANGELOG.md",
-      "line": 368,
+      "line": 369,
       "text": "In that build, anything that needs an OS random source, the system clock, reading gzip or transcendental math is refused with an error.",
       "tests": [
         "tests/claims/test_claims_microcontrollers.py::test_a_no_std_build_refuses_what_needs_std"
@@ -3915,7 +3915,7 @@
     {
       "id": "cl-170-json-nested-more-than-32-levels-deep-is-refused-in",
       "source": "CHANGELOG.md",
-      "line": 368,
+      "line": 369,
       "text": "JSON nested more than 32 levels deep is refused in that build before it is parsed, so a hostile input cannot run a small stack out.",
       "tests": [
         "tests/claims/test_claims_microcontrollers.py::test_a_no_std_build_refuses_deep_json_before_parsing"
@@ -3940,7 +3940,7 @@
     {
       "id": "cl-ebpf1-kernel-checks-files-and-connections",
       "source": "CHANGELOG.md",
-      "line": 364,
+      "line": 365,
       "text": "A new Go helper, `vouch-ebpf` (in `ebpf/`, built on `cilium/ebpf`), loads eBPF programs that check every file open, create, remove and rename and every outbound connection of the agent's process tree against the grant's `kernelScope`, refusing anything not listed.",
       "tests": [
         "ebpf/enforcer::TestFileWriteOutsideAllowedPrefixDenied",
@@ -3956,7 +3956,7 @@
     {
       "id": "cl-ebpf1-digest-recomputed-and-checked",
       "source": "CHANGELOG.md",
-      "line": 364,
+      "line": 365,
       "text": "The rule set is compiled the same way every time, so anyone holding the grant can recompute its digest, and the helper refuses a rule set whose digest does not match.",
       "tests": [
         "ebpf/rules::TestSameScopeSameDigest",
@@ -3974,7 +3974,7 @@
     {
       "id": "cl-ebpf1-grant-run-refuses-to-start",
       "source": "CHANGELOG.md",
-      "line": 364,
+      "line": 365,
       "text": "With a grant, `vouch run` refuses to start unless the kernel enforces both the file and the connection rules, refuses to run the agent as root or with capabilities, and checks each grant's revocation status (`--kernel-optional`, `--allow-privileged-agent` and `--grant-offline` turn these off and the report says so).",
       "tests": [
         "tests/test_fence_kernel.py::test_grant_refuses_to_run_when_kernel_off",
@@ -3989,7 +3989,7 @@
     {
       "id": "cl-ebpf1-grant-issuer-pinned",
       "source": "CHANGELOG.md",
-      "line": 364,
+      "line": 365,
       "text": "`--grant` needs `--grant-issuer DID`, and `vouch run` refuses a root grant from any other issuer and a grant file that sits where the agent can write (the workspace, a `--rw` path or a path the grant itself lets the agent write, reached directly, through any chain of symbolic links or through a bind mount, or a grant file with a second hard link); `--grant-any-issuer` accepts both, for a grant the user signed for that run, and the report records `issuerPinned`.",
       "tests": [
         "tests/test_fence_kernel.py::test_cli_grant_needs_an_issuer",
@@ -4012,7 +4012,7 @@
     {
       "id": "cl-ebpf1-agent-kept-in-its-tree",
       "source": "CHANGELOG.md",
-      "line": 364,
+      "line": 365,
       "text": "The agent may make only TCP, UDP and routing netlink sockets, cannot reach local Unix-socket services or name a Unix socket, cannot listen, cannot signal, trace, read the memory of, take open files from, renice or reschedule processes outside its tree (signal-driven I/O included), changes only its own resource limits, uses no System V IPC, POSIX message queues or kernel keyring, watches only files and folders it may read, and cannot change file flags, add or remove fscrypt keys, or make, snapshot or remove btrfs and bcachefs subvolumes; sockets handed in from outside the tree are judged by the same connection rules, and a socket on standard input or output is refused.",
       "tests": [
         "ebpf/enforcer::TestOnlyJudgedSocketKinds",
@@ -4042,7 +4042,7 @@
     {
       "id": "cl-ebpf1-filter-stands-in-without-bpf-lsm",
       "source": "CHANGELOG.md",
-      "line": 364,
+      "line": 365,
       "text": "A system call filter (x86-64 and 64-bit Arm) refuses signal-driven I/O and changing a file's owner on every kernel and stands in for the socket and process rules on kernels without BPF LSM; on other machines a grant runs only with `--kernel-optional`, and the agent always runs with no_new_privs.",
       "tests": [
         "tests/test_fence_kernel.py::test_fallback_filter_refuses_local_sockets_and_listening",
@@ -4059,7 +4059,7 @@
     {
       "id": "cl-ebpf1-helper-loss-stops-the-agent",
       "source": "CHANGELOG.md",
-      "line": 364,
+      "line": 365,
       "text": "The helper runs in its own session, ignores signals and is never picked by the out-of-memory killer, the agent's tree has memory and process limits no higher than those of the cgroup `vouch run` runs in, and if the helper is killed or stops being readable `vouch run` ends the agent's whole tree at once (through the tree's `cgroup.kill`, which the helper hands to the user on Linux 5.14 and newer) and records that enforcement ended early.",
       "tests": [
         "ebpf/cmd/vouch-ebpf::TestHelperOutlivesSignalsAndEndsTheTree",
@@ -4080,7 +4080,7 @@
     {
       "id": "cl-ebpf2-packet-check-holds-every-socket",
       "source": "CHANGELOG.md",
-      "line": 365,
+      "line": 366,
       "text": "Packets to an address or port the grant does not list are refused, so a socket that never passes the connection checks (a ping socket sending to an address it never connected to, or a raw socket where one could be made) is still held to the grant.",
       "tests": [
         "ebpf/enforcer::TestPacketCheckHoldsWithoutConnectionChecks",
@@ -4095,7 +4095,7 @@
     {
       "id": "cl-ebpf2-packet-check-refuses-routing-and-fragments",
       "source": "CHANGELOG.md",
-      "line": 365,
+      "line": 366,
       "text": "Packets carrying IPv4 options or IPv6 extension headers, which could route them somewhere other than their destination, and later pieces of fragmented packets are refused too.",
       "tests": [
         "ebpf/enforcer::TestPacketCheckRefusesRoutingHeaders",
@@ -4108,7 +4108,7 @@
     {
       "id": "cl-ebpf2-icmp-needs-a-grant-entry",
       "source": "CHANGELOG.md",
-      "line": 366,
+      "line": 367,
       "text": "ICMP is refused unless the grant has an `icmp` entry for the destination, and ping sockets are refused unless every grant in the chain has one.",
       "tests": [
         "ebpf/enforcer::TestPingFollowsICMPRules",
@@ -4127,7 +4127,7 @@
     {
       "id": "cl-ebpf2-signals-and-tracing-stay-in-tree",
       "source": "CHANGELOG.md",
-      "line": 367,
+      "line": 368,
       "text": "Signals sent any way (`kill`, `tgkill`, `rt_sigqueueinfo`, `pidfd_send_signal`, to a process group or to every process) to a process outside the agent's tree are refused, and so is tracing it; the same calls work on the agent's own children.",
       "tests": [
         "ebpf/enforcer::TestSignalsAndTracingStayInTheTree",
@@ -4141,7 +4141,7 @@
     {
       "id": "cl-cli-verify-json-reason",
       "source": "CHANGELOG.md",
-      "line": 338,
+      "line": 339,
       "text": "`vouch verify --json` says why a credential was refused: `{\"valid\": false, \"reason\": \"...\", \"iss\": \"...\"}`, with the same reason the plain output prints (for example \"the signature does not verify\" or \"the credential expired\").",
       "tests": [
         "tests/test_cli_verify_json_reason.py::test_an_unnamed_did_key_signer_is_refused_with_its_reason",
@@ -4156,7 +4156,7 @@
     {
       "id": "cl-cli-first-run-demo-script",
       "source": "CHANGELOG.md",
-      "line": 342,
+      "line": 343,
       "text": "`demo/vouch_demo.sh` walks the first five minutes: an identity, a signed payment, a verifier on another machine that refuses until it trusts the agent, an edited amount, and another agent signing in the trusted agent's name.",
       "tests": [
         "tests/test_cli_verify.py::test_json_output",
@@ -4170,7 +4170,7 @@
     {
       "id": "cl-19-an-ed25519-proof-by-a-did-key-issuer-is",
       "source": "CHANGELOG.md",
-      "line": 327,
+      "line": 328,
       "text": "An Ed25519 proof by a did:key issuer is accepted only when it names `did:key:<key>#<key>` or the earlier `did:key:<key>#key-1`.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_did_key_signer_names_its_key_by_value_or_key_1_only"
@@ -4185,7 +4185,7 @@
     {
       "id": "cl-19-a-proof-that-names-another-key-s-value-a",
       "source": "CHANGELOG.md",
-      "line": 327,
+      "line": 328,
       "text": "A proof that names another key's value, any other label, or no fragment is refused.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_did_key_signer_names_its_key_by_value_or_key_1_only"
@@ -4200,7 +4200,7 @@
     {
       "id": "cl-20-a-proof-that-carries-an-context-is-accep",
       "source": "CHANGELOG.md",
-      "line": 332,
+      "line": 333,
       "text": "A proof that carries an `@context` is accepted only when the document's `@context` starts with every value of the proof's, in the same order; any other proof `@context` is refused.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_proof_context_must_start_the_document_context"
@@ -4215,7 +4215,7 @@
     {
       "id": "cl-20-the-proof-configuration-is-then-hashed-w",
       "source": "CHANGELOG.md",
-      "line": 332,
+      "line": 333,
       "text": "The proof configuration is then hashed with the proof's `@context`.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_proof_context_must_start_the_document_context"
@@ -4261,7 +4261,7 @@
     {
       "id": "cl-robotics-wear-history-whole",
       "source": "CHANGELOG.md",
-      "line": 328,
+      "line": 329,
       "text": "A wear history is accepted only when it is whole at both ends: its first reading starts the history (or links to the proof the verifier names), and its newest reading is no older than a day by default and carries the verifier's challenge when one is given.",
       "tests": [
         "tests/test_robot_wear.py::TestWearChain::test_history_cut_short_is_refused"
@@ -4274,7 +4274,7 @@
     {
       "id": "cl-robotics-custody-head",
       "source": "CHANGELOG.md",
-      "line": 329,
+      "line": 330,
       "text": "A chain of custody names a current owner only when the robot's own custody head, signed by the robot, names the last transfer and its new owner and is fresh.",
       "tests": [
         "tests/test_robot_lifecycle.py::TestOwnershipTransfer::test_former_owner_cannot_cut_the_chain",
@@ -4288,7 +4288,7 @@
     {
       "id": "cl-robotics-custody-needs-head",
       "source": "CHANGELOG.md",
-      "line": 329,
+      "line": 330,
       "text": "Without a head, the chain is refused unless only the history was asked for.",
       "tests": [
         "tests/test_robot_lifecycle.py::TestOwnershipTransfer::test_custody_chain"
@@ -4301,7 +4301,7 @@
     {
       "id": "cl-robotics-geoscope-expiry",
       "source": "CHANGELOG.md",
-      "line": 330,
+      "line": 331,
       "text": "A geoscoped grant without a `validUntil` is refused.",
       "tests": [
         "tests/test_disconnected_edge.py::TestGeoscopedGrant::test_needs_an_expiry"
@@ -4314,7 +4314,7 @@
     {
       "id": "cl-robotics-safety-summary-trusted",
       "source": "CHANGELOG.md",
-      "line": 331,
+      "line": 332,
       "text": "A safety record checked without its ledger is accepted only when the verifier names its issuer as trusted.",
       "tests": [
         "tests/test_robot_safety_record.py::TestSafetyRecord::test_build_and_verify"
@@ -4327,7 +4327,7 @@
     {
       "id": "cl-12-the-python-and-typescript-guards-read-network-fe",
       "source": "CHANGELOG.md",
-      "line": 271,
+      "line": 272,
       "text": "The Python and TypeScript guards read `network.fetchHosts` exactly.",
       "tests": [
         "tests/test_guard_engine.py::test_fetch_hosts_names_hosts_exactly_not_their_parent_domain",
@@ -4341,7 +4341,7 @@
     {
       "id": "cl-14-a-guard-with-no-escrow-key-refuses-every-call-on",
       "source": "CHANGELOG.md",
-      "line": 283,
+      "line": 284,
       "text": "A guard with no escrow key refuses every call on such a tier.",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
@@ -5419,7 +5419,7 @@
     {
       "id": "cl-32-the-authority-freshness-check-refuses-a-pol",
       "source": "CHANGELOG.md",
-      "line": 246,
+      "line": 247,
       "text": "The authority freshness check refuses a policy flag that is not true or false.",
       "tests": [
         "tests/test_tightened_checks.py::test_the_authority_freshness_reader_refuses_a_flag_that_is_not_a_boolean"
@@ -5456,7 +5456,7 @@
     {
       "id": "cl-35-signers-refuse-anything-else-and-verifie",
       "source": "CHANGELOG.md",
-      "line": 243,
+      "line": 244,
       "text": "Signers refuse anything else, and verifiers refuse it too.",
       "languages": [
         "python",
@@ -5476,7 +5476,7 @@
     {
       "id": "cl-37-anything-less-is-refused-as-malformed-de",
       "source": "CHANGELOG.md",
-      "line": 251,
+      "line": 252,
       "text": "Anything less is refused as `malformed_delegation`.",
       "languages": [
         "python",
@@ -5868,7 +5868,7 @@
     {
       "id": "cl-44-you-publish-a-status-list-or-you-signed-a-grant",
       "source": "CHANGELOG.md",
-      "line": 30,
+      "line": 31,
       "text": "**You publish a status list, or you signed a grant with `sign_hybrid`.** Read the next part first, also if you never chose a post-quantum key.",
       "tests": [
         "tests/test_status_list_signing.py::test_a_list_signed_with_a_key_nobody_published_has_to_be_signed_again",
@@ -5881,7 +5881,7 @@
     {
       "id": "cl-44-a-grant-that-was-changed-after-it-was-signed",
       "source": "CHANGELOG.md",
-      "line": 168,
+      "line": 169,
       "text": "A grant that was changed after it was signed is refused with `Delegation refused: the parent grant's signature does not verify`.",
       "tests": [
         "core/vouch-core/tests/interop_issuance.rs::parent_checks_match_reference",
@@ -5899,7 +5899,7 @@
     {
       "id": "cl-44-a-store-that-answers-with-anything-but-true",
       "source": "CHANGELOG.md",
-      "line": 214,
+      "line": 215,
       "text": "A store that answers with anything but `True` or `False` is a refusal.",
       "tests": [
         "tests/test_guard_revocation_asking.py::test_an_answer_that_is_not_true_or_false_refuses"
@@ -5911,7 +5911,7 @@
     {
       "id": "cl-44-sign-status-list-signs-a-list-with-the-proof",
       "source": "CHANGELOG.md",
-      "line": 535,
+      "line": 536,
       "text": "`sign_status_list` signs a list with the proof set when the issuer holds a saved ML-DSA-44 key (from 4.4 on, only with `post_quantum=True`).",
       "tests": [
         "tests/test_status_list_signing.py::test_a_published_ml_dsa_key_needs_the_proof_set",
@@ -5953,7 +5953,7 @@
     {
       "id": "cl-44-vouch-delegate-refuses-as-an-action-or-a-res",
       "source": "CHANGELOG.md",
-      "line": 200,
+      "line": 201,
       "text": "`vouch delegate` refuses `*` as an action or a resource, because a grant names what it covers.",
       "tests": [
         "tests/test_cli_verify_words.py::test_a_star_in_a_grant_is_explained_and_nothing_is_signed"
@@ -6063,7 +6063,7 @@
     {
       "id": "cl-44-the-refusal-says-which-argument-and-why",
       "source": "CHANGELOG.md",
-      "line": 123,
+      "line": 124,
       "text": "The refusal says `an argument does not fit the resource template`, which argument, and why.",
       "tests": [
         "tests/test_guard_mcp_resource_templates.py::test_a_refusal_says_which_argument_does_not_fit_and_why"
@@ -6163,7 +6163,7 @@
     {
       "id": "cl-44-operator-grant-unusable-refuses-every-call",
       "source": "CHANGELOG.md",
-      "line": 62,
+      "line": 63,
       "text": "While it is missing, damaged or out of date, every call is refused.",
       "tests": [
         "tests/test_operator_grant.py::test_a_grant_that_cannot_be_used_stops_every_call",
@@ -6181,7 +6181,7 @@
     {
       "id": "cl-44-operator-grant-not-replaced-by-a-request",
       "source": "CHANGELOG.md",
-      "line": 63,
+      "line": 64,
       "text": "While it is set, a request to the MCP signer or the sidecar that brings a grant of its own is refused.",
       "tests": [
         "tests/test_operator_grant.py::test_a_model_cannot_name_another_grant",
@@ -6195,7 +6195,7 @@
     {
       "id": "cl-44-mcp-server-checks-the-workspace",
       "source": "CHANGELOG.md",
-      "line": 152,
+      "line": 153,
       "text": "If your agents run in workspaces with certificates of their own (SPIFFE), a call signed for one workspace and sent from another is refused.",
       "tests": [
         "tests/test_workspace_certificate_servers.py::test_each_workspace_makes_its_own_agents_calls_and_no_others",
@@ -6225,7 +6225,7 @@
     {
       "id": "cl-44-refusal-shows-the-resource-to-write",
       "source": "CHANGELOG.md",
-      "line": 61,
+      "line": 62,
       "text": "If it does not, the refusal shows you the line to write.",
       "tests": [
         "tests/test_operator_grant.py::test_the_refusal_says_what_to_write_when_a_tool_does_not_name_its_resource"
@@ -6249,7 +6249,7 @@
     {
       "id": "cl-44-signer-lines-hold-no-secret",
       "source": "CHANGELOG.md",
-      "line": 82,
+      "line": 83,
       "text": "It never prints a key or a passphrase.",
       "tests": [
         "tests/test_policy_and_trust_commands.py::test_signer_lines_never_hold_a_secret"
@@ -6277,7 +6277,7 @@
     {
       "id": "cl-44-revoke-stops-an-agent-and-its-grants",
       "source": "CHANGELOG.md",
-      "line": 87,
+      "line": 88,
       "text": "From the next call on, the server refuses that agent, and every call under a grant it gave or was given.",
       "tests": [
         "tests/test_revoked_list.py::test_revoking_an_agent_stops_it_and_everyone_it_passed_a_part_on_to",
@@ -6294,7 +6294,7 @@
     {
       "id": "cl-44-revoked-list-gone-refuses",
       "source": "CHANGELOG.md",
-      "line": 236,
+      "line": 237,
       "text": "Once a server has a list of stopped agents, a list that is missing, damaged or not understood refuses every call.",
       "tests": [
         "tests/test_revoked_list.py::test_a_list_that_goes_missing_refuses_every_call",
@@ -6315,7 +6315,7 @@
     {
       "id": "cl-44-revoked-list-unusable-stops-a-start",
       "source": "CHANGELOG.md",
-      "line": 236,
+      "line": 237,
       "text": "A server does not start with a list it cannot use.",
       "tests": [
         "tests/test_revoked_list.py::test_a_list_that_cannot_be_used_refuses_every_call_and_stops_a_start",
@@ -6329,7 +6329,7 @@
     {
       "id": "cl-44-revoked-grant-signed-again",
       "source": "CHANGELOG.md",
-      "line": 237,
+      "line": 238,
       "text": "A grant that was stopped stays stopped when its issuer signs the same grant again.",
       "tests": [
         "tests/test_revoked_list.py::test_a_grant_that_is_signed_again_as_it_was_stays_revoked",
@@ -6343,7 +6343,7 @@
     {
       "id": "cl-44-no-two-grants-share-a-slot",
       "source": "CHANGELOG.md",
-      "line": 238,
+      "line": 239,
       "text": "`vouch delegate --status-list` never gives two grants the same place in a list, not even after the first one ended.",
       "tests": [
         "tests/test_published_revocations.py::test_no_two_grants_share_a_slot",
@@ -6439,7 +6439,7 @@
     {
       "id": "cl-4.4-verify-applies-revoked-list",
       "source": "CHANGELOG.md",
-      "line": 96,
+      "line": 97,
       "text": "`vouch verify` and `vouch agent verify` refuse what the list names too.",
       "tests": [
         "tests/test_revoked_list.py::test_vouch_verify_applies_the_policy_s_list",
@@ -6452,7 +6452,7 @@
     {
       "id": "cl-4.4-new-list-never-replaces",
       "source": "CHANGELOG.md",
-      "line": 103,
+      "line": 104,
       "text": "If your website does not answer when you make the first list, the command stops, so that a new list never replaces one you already have.",
       "tests": [
         "tests/test_published_revocations.py::test_a_lost_record_does_not_start_an_empty_list_over_the_real_one"
@@ -6464,7 +6464,7 @@
     {
       "id": "cl-44-a-shared-list-that-went-missing-is-not-made-again",
       "source": "CHANGELOG.md",
-      "line": 93,
+      "line": 94,
       "text": "When a shared list goes missing, every call is refused until you put it back.",
       "tests": [
         "tests/test_revoked_list.py::test_a_shared_list_that_went_missing_is_never_made_again"
@@ -6476,7 +6476,7 @@
     {
       "id": "cl-44-only-new-list-makes-a-list",
       "source": "CHANGELOG.md",
-      "line": 93,
+      "line": 94,
       "text": "`--list` never makes an empty one in its place, unless you add `--new-list`.",
       "tests": [
         "tests/test_revoked_list.py::test_a_shared_list_that_went_missing_is_never_made_again",
@@ -6489,7 +6489,7 @@
     {
       "id": "cl-44-a-grant-from-a-stranger-is-not-the-one-to-stop",
       "source": "CHANGELOG.md",
-      "line": 94,
+      "line": 95,
       "text": "A grant from somebody your server does not trust is never the one that let the agent in.",
       "tests": [
         "tests/test_revoked_list.py::test_a_grant_from_a_stranger_is_not_the_one_to_stop"
@@ -6501,7 +6501,7 @@
     {
       "id": "cl-171-the-assistant-sees-ordinary-tools-and-never-touch",
       "source": "CHANGELOG.md",
-      "line": 71,
+      "line": 72,
       "text": "The assistant sees ordinary tools and never touches a credential.",
       "tests": [
         "tests/test_connect.py::test_an_assistants_calls_are_signed_and_it_is_told_nothing_of_it",
@@ -6514,7 +6514,7 @@
     {
       "id": "cl-173-an-answer-never-counts-for-another-question",
       "source": "CHANGELOG.md",
-      "line": 77,
+      "line": 78,
       "text": "If the server had just asked you something, that question is closed, and your answer to it never counts for another one.",
       "tests": [
         "tests/test_connect.py::test_a_yes_to_one_question_never_counts_for_another"
@@ -6542,7 +6542,7 @@
     {
       "id": "cl-44-if-you-publish-the-key-first-every-grant-that",
       "source": "CHANGELOG.md",
-      "line": 40,
+      "line": 41,
       "text": "If you publish the key first, every grant that has only the normal signature is refused, on 4.3.0 too.",
       "tests": [
         "core/vouch-core/tests/interop_verify_decision.rs::artifacts_of_release_4_3_0",
@@ -6560,7 +6560,7 @@
     {
       "id": "cl-44-calls-are-refused-while-you-do-this",
       "source": "CHANGELOG.md",
-      "line": 48,
+      "line": 49,
       "text": "Calls are refused while you do this.",
       "tests": [
         "tests/test_status_list_signing.py::test_an_issuer_with_three_published_keys_signs_a_list_with_all_three",
@@ -6573,7 +6573,7 @@
     {
       "id": "cl-44-a-call-the-grant-does-not-cover-is-refused",
       "source": "CHANGELOG.md",
-      "line": 59,
+      "line": 60,
       "text": "A call the grant does not cover is refused and does not run.",
       "tests": [
         "tests/test_operator_grant.py::test_every_client_signs_under_the_operators_grant",
@@ -6598,7 +6598,7 @@
     {
       "id": "cl-44-a-call-whose-argument-is-missing-or-null-is",
       "source": "CHANGELOG.md",
-      "line": 122,
+      "line": 123,
       "text": "A call whose argument is missing or null is refused.",
       "tests": [
         "tests/test_resource_template_vector.py::test_a_template_with_other_braces_is_refused",
@@ -6616,7 +6616,7 @@
     {
       "id": "cl-44-a-value-cannot-lead-out-of-it-one-with",
       "source": "CHANGELOG.md",
-      "line": 123,
+      "line": 124,
       "text": "A value cannot lead out of it: one with a `.` or `..` part, a whole path or address of its own, a list, an object, or the character that ends its field is refused.",
       "tests": [
         "tests/test_resource_template_vector.py::test_a_template_gives_the_shared_text",
@@ -6632,7 +6632,7 @@
     {
       "id": "cl-44-if-you-name-an-argument-the-tool-does-not",
       "source": "CHANGELOG.md",
-      "line": 126,
+      "line": 127,
       "text": "If you name an argument the tool does not have, the log says so and the tool's calls are refused.",
       "tests": [
         "tests/test_guard_mcp_resource_templates.py::test_guard_server_does_not_take_an_argument_the_tool_would_not_read",
@@ -6648,7 +6648,7 @@
     {
       "id": "cl-44-it-names-each-argument-in-a-template-that-a",
       "source": "CHANGELOG.md",
-      "line": 132,
+      "line": 133,
       "text": "It names each argument in a template that a call may leave out, because such a call is refused.",
       "tests": [
         "tests/test_guard_mcp_resource_templates.py::test_a_template_that_names_what_a_call_may_leave_out_is_said_at_start",
@@ -6663,7 +6663,7 @@
     {
       "id": "cl-44-a-request-that-names-the-amount-in-a-second",
       "source": "CHANGELOG.md",
-      "line": 142,
+      "line": 143,
       "text": "A request that names the amount in a second place too is refused.",
       "tests": [
         "tests/test_guard_http.py::test_a_route_holds_a_spending_cap_to_what_the_request_spends",
@@ -6679,7 +6679,7 @@
     {
       "id": "cl-44-before-it-refused-the-call-without-a-reason",
       "source": "CHANGELOG.md",
-      "line": 145,
+      "line": 146,
       "text": "Before, it refused the call without a reason.",
       "tests": [
         "tests/test_guard_http.py::test_a_route_holds_a_spending_cap_to_what_the_request_spends",
@@ -6695,7 +6695,7 @@
     {
       "id": "cl-44-if-something-in-the-setup-is-missing-calls-are",
       "source": "CHANGELOG.md",
-      "line": 159,
+      "line": 160,
       "text": "If something in the setup is missing, calls are refused and the log says once what to add.",
       "tests": [
         "tests/test_workspace_certificate_servers.py::test_a_server_set_up_without_it_refuses_and_says_what_to_add"
@@ -6707,7 +6707,7 @@
     {
       "id": "cl-44-when-a-grant-or-a-status-list-is-refused",
       "source": "CHANGELOG.md",
-      "line": 175,
+      "line": 176,
       "text": "When a grant or a status list is refused over its proofs, the guard's log line names the cause, and the verifiers report it (`VerifyOutcome.cause` in Python, `cause` in TypeScript, `Cause` in Go).",
       "tests": [
         "tests/test_guard_engine.py::test_the_log_names_which_proof_of_a_grant_was_refused",
@@ -6723,7 +6723,7 @@
     {
       "id": "cl-44-a-function-whose-template-or-amount-none-of-its",
       "source": "CHANGELOG.md",
-      "line": 183,
+      "line": 184,
       "text": "A function whose template or `amount` none of its calls could fill is refused when you make it, so you see the mistake before the first call.",
       "tests": [
         "tests/test_wave3_wrappers_core.py::test_a_template_no_call_could_fill_is_refused_when_the_function_is_made",
@@ -6736,7 +6736,7 @@
     {
       "id": "cl-44-if-a-grant-is-for-a-path-and-the",
       "source": "CHANGELOG.md",
-      "line": 184,
+      "line": 185,
       "text": "If a grant is for a path and the call was signed only for its arguments, the refusal now says what to write: a template such as `resource=\"{path}\"`.",
       "tests": [
         "tests/test_guard_mcp_resource_templates.py::test_signing_for_the_arguments_under_a_grant_says_what_to_do",
@@ -6751,7 +6751,7 @@
     {
       "id": "cl-44-guards-and-signing-never-take-away-what-you-put",
       "source": "CHANGELOG.md",
-      "line": 186,
+      "line": 187,
       "text": "Guards and signing never take away what you put on a tool.",
       "tests": [
         "tests/test_wrappers_keep_everything.py::test_no_order_of_wrappers_loses_one",
@@ -6766,7 +6766,7 @@
     {
       "id": "cl-44-in-the-other-order-a-guarded-function-is-refused",
       "source": "CHANGELOG.md",
-      "line": 186,
+      "line": 187,
       "text": "In the other order, a guarded function is refused when you register it, and a signed one is refused new settings.",
       "tests": [
         "tests/test_wrappers_keep_everything.py::test_no_order_of_wrappers_loses_one",
@@ -6781,7 +6781,7 @@
     {
       "id": "cl-44-one-that-was-sent-and-cannot-be-read-is",
       "source": "CHANGELOG.md",
-      "line": 191,
+      "line": 192,
       "text": "One that was sent and cannot be read is refused as `credential not readable`.",
       "tests": [
         "tests/test_guard_engine.py::test_unreadable_credentials_get_fixed_details",
@@ -6798,7 +6798,7 @@
     {
       "id": "cl-44-a-request-that-is-too-large-is-refused-as",
       "source": "CHANGELOG.md",
-      "line": 191,
+      "line": 192,
       "text": "A request that is too large is refused as `request body too large`.",
       "tests": [
         "tests/test_guard_engine.py::test_unreadable_credentials_get_fixed_details",
@@ -6815,7 +6815,7 @@
     {
       "id": "cl-44-the-log-line-of-a-guard-always-holds-the",
       "source": "CHANGELOG.md",
-      "line": 192,
+      "line": 193,
       "text": "The log line of a guard always holds the reason a call was refused for.",
       "tests": [
         "tests/test_guard_function.py::test_the_log_always_keeps_the_reason_a_call_was_refused_for",
@@ -6829,7 +6829,7 @@
     {
       "id": "cl-44-it-refuses-reports-reports-q-and-reports-too-and",
       "source": "CHANGELOG.md",
-      "line": 200,
+      "line": 201,
       "text": "It refuses `reports/**`, `reports/q*` and `./reports` too, and prints what to type instead.",
       "tests": [
         "tests/test_cli_verify_words.py::test_a_star_in_a_grant_is_explained_and_nothing_is_signed",
@@ -6843,7 +6843,7 @@
     {
       "id": "cl-44-text-that-is-no-domain-and-no-did-is",
       "source": "CHANGELOG.md",
-      "line": 201,
+      "line": 202,
       "text": "Text that is no domain and no DID is refused, and so is a did:key with a part missing.",
       "tests": [
         "tests/test_policy_and_trust_commands.py::test_a_copied_key_id_is_read_as_its_did_and_half_a_key_is_refused"
@@ -6855,7 +6855,7 @@
     {
       "id": "cl-44-such-a-path-is-refused-in-python-typescript-and",
       "source": "CHANGELOG.md",
-      "line": 203,
+      "line": 204,
       "text": "Such a path is refused, in Python, TypeScript and Go.",
       "tests": [
         "tests/test_policy_rules_vectors.py::test_shield_vector",
@@ -6873,7 +6873,7 @@
     {
       "id": "cl-44-a-policy-without-a-target-the-name-callers-sign",
       "source": "CHANGELOG.md",
-      "line": 206,
+      "line": 207,
       "text": "A policy without a `target`, the name callers sign for, is refused when you make a web guard (`RouteGuard`, `HasuraWebhook`, `require()`, TypeScript `requireGuard`), so you see it at the start.",
       "tests": [
         "tests/test_policy_and_trust_commands.py::test_an_adapter_with_no_target_says_so_when_it_is_built",
@@ -6891,7 +6891,7 @@
     {
       "id": "cl-44-a-call-that-is-checked-without-one-is-refused",
       "source": "CHANGELOG.md",
-      "line": 206,
+      "line": 207,
       "text": "A call that is checked without one is refused with `the policy has no target, the name callers sign for`.",
       "tests": [
         "tests/test_policy_and_trust_commands.py::test_an_adapter_with_no_target_says_so_when_it_is_built",
@@ -6909,7 +6909,7 @@
     {
       "id": "cl-44-the-typescript-verifier-refuses-an-issuer-whose-did-document",
       "source": "CHANGELOG.md",
-      "line": 217,
+      "line": 218,
       "text": "The TypeScript verifier refuses an issuer whose DID document names another DID or none, also when you gave it the issuer's key.",
       "tests": [
         "packages/sdk-ts/tests/did-document-id.test.ts::decides with and without the issuer key handed over"
@@ -6921,7 +6921,7 @@
     {
       "id": "cl-44-when-you-sign-a-status-list-again-and-put",
       "source": "CHANGELOG.md",
-      "line": 234,
+      "line": 235,
       "text": "When you sign a status list again and put it on your web server, a Python guard uses it at the next call that needs a newer one.",
       "tests": [
         "tests/test_published_revocations.py::test_a_new_list_on_the_website_counts_at_the_next_call",
@@ -6934,7 +6934,7 @@
     {
       "id": "cl-44-on-4-3-0-it-could-go-on-saying",
       "source": "CHANGELOG.md",
-      "line": 234,
+      "line": 235,
       "text": "On 4.3.0 it could go on saying no for up to five minutes.",
       "tests": [
         "tests/test_published_revocations.py::test_a_new_list_on_the_website_counts_at_the_next_call",
@@ -6947,7 +6947,7 @@
     {
       "id": "cl-44-an-assistant-can-now-ask-whether-a-grant-or",
       "source": "CHANGELOG.md",
-      "line": 235,
+      "line": 236,
       "text": "An assistant can now ask whether a grant, or any grant above it, was taken back, with the `check_revocation` tool.",
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_a_grant_is_checked_as_a_grant"
@@ -6959,7 +6959,7 @@
     {
       "id": "cl-44-on-4-3-0-it-was-told-that-most",
       "source": "CHANGELOG.md",
-      "line": 235,
+      "line": 236,
       "text": "On 4.3.0 it was told that most grants are invalid, because they last longer than an hour or name no target.",
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_a_grant_is_checked_as_a_grant"
@@ -6971,7 +6971,7 @@
     {
       "id": "cl-44-when-a-website-it-needs-does-not-answer-it",
       "source": "CHANGELOG.md",
-      "line": 235,
+      "line": 236,
       "text": "When a website it needs does not answer, it says so.",
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_a_site_that_is_down_says_nothing_about_the_grant"
@@ -6983,7 +6983,7 @@
     {
       "id": "cl-44-a-credential-must-hold-everything-the-specification-asks-for",
       "source": "CHANGELOG.md",
-      "line": 242,
+      "line": 243,
       "text": "A credential must hold everything the specification asks for: the Vouch Protocol context in `@context`, a DID in `credentialSubject.id`, `intent.action`, `intent.target` and `proof.created`.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required",
@@ -7002,7 +7002,7 @@
     {
       "id": "cl-44-everything-that-vouch-protocol-signs-has-these-already",
       "source": "CHANGELOG.md",
-      "line": 242,
+      "line": 243,
       "text": "Everything that Vouch Protocol signs has these already.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required",
@@ -7021,7 +7021,7 @@
     {
       "id": "cl-44-intent-action-and-intent-target-must-be-text-or",
       "source": "CHANGELOG.md",
-      "line": 243,
+      "line": 244,
       "text": "`intent.action` and `intent.target` must be text, or a list of texts, and never empty.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::action_and_target_are_non_empty_strings_or_lists_and_a_delegatee_is_a_did",
@@ -7041,7 +7041,7 @@
     {
       "id": "cl-44-if-there-is-an-intent-delegatee-it-must-be",
       "source": "CHANGELOG.md",
-      "line": 243,
+      "line": 244,
       "text": "If there is an `intent.delegatee`, it must be a DID.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::action_and_target_are_non_empty_strings_or_lists_and_a_delegatee_is_a_did",
@@ -7061,7 +7061,7 @@
     {
       "id": "cl-44-a-did-must-be-written-the-way-the-w3c",
       "source": "CHANGELOG.md",
-      "line": 244,
+      "line": 245,
       "text": "A DID must be written the way the W3C rules say: the method in small letters, and an id of letters, digits, `.`, `-`, `_`, `:` and percent codes.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_did_follows_the_did_syntax",
@@ -7075,7 +7075,7 @@
     {
       "id": "cl-44-a-longer-address-with-a-path-a-query-or",
       "source": "CHANGELOG.md",
-      "line": 244,
+      "line": 245,
       "text": "A longer address with a path, a `?query` or a `#fragment` is refused, and so is text with a space in it.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_did_follows_the_did_syntax",
@@ -7089,7 +7089,7 @@
     {
       "id": "cl-44-only-a-grant-may-leave-intent-target-out-and",
       "source": "CHANGELOG.md",
-      "line": 245,
+      "line": 246,
       "text": "Only a grant may leave `intent.target` out, and only where it is checked as a grant.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_grant_may_leave_its_target_out_only_in_a_grant_role",
@@ -7109,7 +7109,7 @@
     {
       "id": "cl-44-a-credential-that-is-used-to-act-must-name",
       "source": "CHANGELOG.md",
-      "line": 245,
+      "line": 246,
       "text": "A credential that is used to act must name its target, even when it names a delegatee, and the refusal says why.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_grant_may_leave_its_target_out_only_in_a_grant_role",
@@ -7129,7 +7129,7 @@
     {
       "id": "cl-44-if-your-own-program-checks-a-grant-by-itself",
       "source": "CHANGELOG.md",
-      "line": 245,
+      "line": 246,
       "text": "If your own program checks a grant by itself, tell it so: `as_grant=True` in Python, `asGrant: true` in TypeScript, `WithGrantRole()` in Go, or `credentialRole: \"grant\"` in a decision request.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_grant_may_leave_its_target_out_only_in_a_grant_role",
@@ -7149,7 +7149,7 @@
     {
       "id": "cl-44-vouch-verify-sees-it-by-itself",
       "source": "CHANGELOG.md",
-      "line": 245,
+      "line": 246,
       "text": "`vouch verify` sees it by itself.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_grant_may_leave_its_target_out_only_in_a_grant_role",
@@ -7169,7 +7169,7 @@
     {
       "id": "cl-44-json-that-names-the-same-thing-twice-is-refused",
       "source": "CHANGELOG.md",
-      "line": 246,
+      "line": 247,
       "text": "JSON that names the same thing twice is refused everywhere: by the verifiers, by `vouch verify`, by the checks that look at the structure alone, and by every function of the Rust core that reads JSON, in every language.",
       "tests": [
         "tests/test_tightened_checks.py::test_credential_text_with_a_repeated_key_is_refused",
@@ -7193,7 +7193,7 @@
     {
       "id": "cl-44-the-typescript-sdk-refuses-undefined-inside-a-list-when",
       "source": "CHANGELOG.md",
-      "line": 247,
+      "line": 248,
       "text": "The TypeScript SDK refuses `undefined` inside a list when it signs or verifies.",
       "tests": [
         "packages/sdk-ts/tests/credential.test.ts::undefined in a list is refused, never read as null"
@@ -7205,7 +7205,7 @@
     {
       "id": "cl-44-before-it-wrote-null-there",
       "source": "CHANGELOG.md",
-      "line": 247,
+      "line": 248,
       "text": "Before, it wrote `null` there.",
       "tests": [
         "packages/sdk-ts/tests/credential.test.ts::undefined in a list is refused, never read as null"
@@ -7217,7 +7217,7 @@
     {
       "id": "cl-44-every-link-in-a-chain-of-grants-must-be",
       "source": "CHANGELOG.md",
-      "line": 251,
+      "line": 252,
       "text": "Every link in a chain of grants must be complete.",
       "tests": [
         "tests/test_delegation_verify.py::test_a_link_without_parent_proof_value_is_rejected",
@@ -7235,7 +7235,7 @@
     {
       "id": "cl-44-it-holds-parentproofvalue-validfrom-validuntil-an-intent-with-its",
       "source": "CHANGELOG.md",
-      "line": 251,
+      "line": 252,
       "text": "It holds `parentProofValue`, `validFrom`, `validUntil`, an `intent` with its `resource`, and the whole signed grant.",
       "tests": [
         "tests/test_delegation_verify.py::test_a_link_without_parent_proof_value_is_rejected",
@@ -7253,7 +7253,7 @@
     {
       "id": "cl-44-nobody-can-be-in-one-chain-of-grants-twice",
       "source": "CHANGELOG.md",
-      "line": 252,
+      "line": 253,
       "text": "Nobody can be in one chain of grants twice.",
       "tests": [
         "core/vouch-core/src/attenuation.rs::a_chain_that_returns_to_a_principal_is_refused",
@@ -7290,7 +7290,7 @@
     {
       "id": "cl-44-a-grant-that-goes-back-to-somebody-who-is",
       "source": "CHANGELOG.md",
-      "line": 252,
+      "line": 253,
       "text": "A grant that goes back to somebody who is already in its chain is refused as `delegation_cycle`, and so is a grant to its own issuer.",
       "tests": [
         "core/vouch-core/src/attenuation.rs::a_chain_that_returns_to_a_principal_is_refused",
@@ -7327,7 +7327,7 @@
     {
       "id": "cl-44-signers-do-not-make-one",
       "source": "CHANGELOG.md",
-      "line": 252,
+      "line": 253,
       "text": "Signers do not make one.",
       "tests": [
         "core/vouch-core/src/attenuation.rs::a_chain_that_returns_to_a_principal_is_refused",
@@ -7364,7 +7364,7 @@
     {
       "id": "cl-44-the-same-holds-for-a-chain-that-is-checked",
       "source": "CHANGELOG.md",
-      "line": 252,
+      "line": 253,
       "text": "The same holds for a chain that is checked on its own, and for a fleet chain.",
       "tests": [
         "core/vouch-core/src/attenuation.rs::a_chain_that_returns_to_a_principal_is_refused",
@@ -7401,7 +7401,7 @@
     {
       "id": "cl-44-the-same-did-in-another-spelling-counts-as-the",
       "source": "CHANGELOG.md",
-      "line": 253,
+      "line": 254,
       "text": "The same DID in another spelling counts as the same, such as a `did:web` with capital letters in its host.",
       "tests": [
         "core/vouch-core/src/attenuation.rs::a_chain_that_returns_to_a_principal_is_refused",
@@ -7438,7 +7438,7 @@
     {
       "id": "cl-44-a-verifier-also-refuses-two-different-names-in-one",
       "source": "CHANGELOG.md",
-      "line": 253,
+      "line": 254,
       "text": "A verifier also refuses two different names in one chain that have the same Ed25519 key.",
       "tests": [
         "core/vouch-core/src/attenuation.rs::a_chain_that_returns_to_a_principal_is_refused",
@@ -7475,7 +7475,7 @@
     {
       "id": "cl-44-a-fleet-chain-ends-at-a-replica",
       "source": "CHANGELOG.md",
-      "line": 254,
+      "line": 255,
       "text": "A fleet chain ends at a replica.",
       "tests": [
         "tests/test_wave2_r6_lineage_fixes.py::test_a_fleet_chain_past_a_replica_grant_is_refused"
@@ -7490,7 +7490,7 @@
     {
       "id": "cl-44-one-that-goes-on-after-it-is-refused-as",
       "source": "CHANGELOG.md",
-      "line": 254,
+      "line": 255,
       "text": "One that goes on after it is refused as `replica_chain_too_long`.",
       "tests": [
         "tests/test_wave2_r6_lineage_fixes.py::test_a_fleet_chain_past_a_replica_grant_is_refused"
@@ -7505,7 +7505,7 @@
     {
       "id": "cl-44-the-fleet-checks-in-python-and-typescript-first-make",
       "source": "CHANGELOG.md",
-      "line": 255,
+      "line": 256,
       "text": "The fleet checks in Python and TypeScript first make sure that each credential was given to the one who signed the next.",
       "tests": [
         "packages/sdk-ts/tests/flat-delegation.test.ts::a grant that leaves out the target is checked in the grant role",
@@ -7521,7 +7521,7 @@
     {
       "id": "cl-44-only-then-do-they-verify-it-or-look-anything",
       "source": "CHANGELOG.md",
-      "line": 255,
+      "line": 256,
       "text": "Only then do they verify it or look anything up.",
       "tests": [
         "packages/sdk-ts/tests/flat-delegation.test.ts::a grant that leaves out the target is checked in the grant role",
@@ -7537,7 +7537,7 @@
     {
       "id": "cl-44-every-credential-above-the-last-one-is-checked-as",
       "source": "CHANGELOG.md",
-      "line": 255,
+      "line": 256,
       "text": "Every credential above the last one is checked as a grant.",
       "tests": [
         "packages/sdk-ts/tests/flat-delegation.test.ts::a grant that leaves out the target is checked in the grant role",
@@ -7553,7 +7553,7 @@
     {
       "id": "cl-44-a-fleet-chain-has-limits-1-mib-for-all",
       "source": "CHANGELOG.md",
-      "line": 256,
+      "line": 257,
       "text": "A fleet chain has limits: 1 MiB for all its credentials together, and as many grants as you allow with `maxDepth`.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_fleet_chain_keeps_the_verifier_budget",
@@ -7575,7 +7575,7 @@
     {
       "id": "cl-44-one-that-is-over-a-limit-is-refused-as",
       "source": "CHANGELOG.md",
-      "line": 256,
+      "line": 257,
       "text": "One that is over a limit is refused as `verifier_budget_exceeded`.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_fleet_chain_keeps_the_verifier_budget",
@@ -7597,7 +7597,7 @@
     {
       "id": "cl-44-that-refusal-now-says-which-limit-it-was-size",
       "source": "CHANGELOG.md",
-      "line": 256,
+      "line": 257,
       "text": "That refusal now says which limit it was, `size` or `depth`: in `limit` for a decision, in `chainLimit` for a credential request, and in Go's `VerifyWithOutcome` too.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_fleet_chain_keeps_the_verifier_budget",
@@ -7619,7 +7619,7 @@
     {
       "id": "cl-44-in-go-withmaxdepth-sets-the-number-of-grants",
       "source": "CHANGELOG.md",
-      "line": 256,
+      "line": 257,
       "text": "In Go, `WithMaxDepth` sets the number of grants.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_fleet_chain_keeps_the_verifier_budget",
@@ -7641,7 +7641,7 @@
     {
       "id": "cl-44-spending-limits-compare-numbers-exactly-however-large-they-are",
       "source": "CHANGELOG.md",
-      "line": 257,
+      "line": 258,
       "text": "Spending limits compare numbers exactly, however large they are.",
       "tests": [
         "tests/test_policy_limits.py::test_numeric_policy_direction_is_exact_past_2_to_the_53",
@@ -7657,7 +7657,7 @@
     {
       "id": "cl-44-a-negative-amount-is-refused",
       "source": "CHANGELOG.md",
-      "line": 257,
+      "line": 258,
       "text": "A negative amount is refused.",
       "tests": [
         "tests/test_policy_limits.py::test_numeric_policy_direction_is_exact_past_2_to_the_53",
@@ -7673,7 +7673,7 @@
     {
       "id": "cl-44-an-empty-list-of-trusted-roots-trusted-roots-trustedroots",
       "source": "CHANGELOG.md",
-      "line": 258,
+      "line": 259,
       "text": "An empty list of trusted roots (`trusted_roots=[]`, `trustedRoots: []`, `WithTrustedRoots()` in Go) trusts nobody, so a credential without a chain is refused.",
       "tests": [
         "tests/test_tightened_checks.py::test_an_empty_trusted_root_list_trusts_no_starting_point",
@@ -7693,7 +7693,7 @@
     {
       "id": "cl-44-an-entry-that-cannot-be-read-is-an-error",
       "source": "CHANGELOG.md",
-      "line": 258,
+      "line": 259,
       "text": "An entry that cannot be read is an error: Python raises `ValueError`, and a decision request with such an entry in `trustedKeys` is refused.",
       "tests": [
         "tests/test_tightened_checks.py::test_an_empty_trusted_root_list_trusts_no_starting_point",
@@ -7713,7 +7713,7 @@
     {
       "id": "cl-44-a-root-s-key-may-be-given-as-an",
       "source": "CHANGELOG.md",
-      "line": 258,
+      "line": 259,
       "text": "A root's key may be given as an Ed25519 Multikey.",
       "tests": [
         "tests/test_tightened_checks.py::test_an_empty_trusted_root_list_trusts_no_starting_point",
@@ -7733,7 +7733,7 @@
     {
       "id": "cl-44-an-agent-cannot-give-itself-an-identity-credential",
       "source": "CHANGELOG.md",
-      "line": 259,
+      "line": 260,
       "text": "An agent cannot give itself an identity credential.",
       "tests": [
         "tests/test_root_of_trust.py::test_an_identity_the_issuer_gave_itself_is_rejected"
@@ -7748,7 +7748,7 @@
     {
       "id": "cl-44-one-whose-subject-is-its-own-issuer-is-refused",
       "source": "CHANGELOG.md",
-      "line": 259,
+      "line": 260,
       "text": "One whose subject is its own issuer is refused, and the builders will not make one.",
       "tests": [
         "tests/test_root_of_trust.py::test_an_identity_the_issuer_gave_itself_is_rejected"
@@ -7763,7 +7763,7 @@
     {
       "id": "cl-44-every-signature-on-a-grant-or-a-status-list",
       "source": "CHANGELOG.md",
-      "line": 263,
+      "line": 264,
       "text": "Every signature on a grant or a status list must check out against a key of its issuer.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::every_proof_on_a_status_list_names_a_listed_key_and_verifies",
@@ -7786,7 +7786,7 @@
     {
       "id": "cl-44-if-one-was-made-with-a-key-the-verifier",
       "source": "CHANGELOG.md",
-      "line": 263,
+      "line": 264,
       "text": "If one was made with a key the verifier does not know, the whole grant or list is refused.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::every_proof_on_a_status_list_names_a_listed_key_and_verifies",
@@ -7809,7 +7809,7 @@
     {
       "id": "cl-44-for-a-grant-the-reason-is-delegation-signature-invalid",
       "source": "CHANGELOG.md",
-      "line": 263,
+      "line": 264,
       "text": "For a grant the reason is `delegation_signature_invalid`.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::every_proof_on_a_status_list_names_a_listed_key_and_verifies",
@@ -7832,7 +7832,7 @@
     {
       "id": "cl-44-credential-requiresuites-counts-for-the-credential-itself-for-every",
       "source": "CHANGELOG.md",
-      "line": 264,
+      "line": 265,
       "text": "`credential.requireSuites` counts for the credential itself, for every grant and for status lists.",
       "tests": [
         "tests/test_tightened_checks.py::test_require_suites_applies_to_the_credential_itself",
@@ -7852,7 +7852,7 @@
     {
       "id": "cl-44-a-status-list-must-carry-exactly-the-proofs-you",
       "source": "CHANGELOG.md",
-      "line": 264,
+      "line": 265,
       "text": "A status list must carry exactly the proofs you ask for, SLH-DSA included.",
       "tests": [
         "tests/test_tightened_checks.py::test_require_suites_applies_to_the_credential_itself",
@@ -7872,7 +7872,7 @@
     {
       "id": "cl-44-the-list-of-a-grant-s-issuer-must-also",
       "source": "CHANGELOG.md",
-      "line": 264,
+      "line": 265,
       "text": "The list of a grant's issuer must also carry a proof for each post-quantum key that issuer is known to have, the keys in its DID document included.",
       "tests": [
         "tests/test_tightened_checks.py::test_require_suites_applies_to_the_credential_itself",
@@ -7892,7 +7892,7 @@
     {
       "id": "cl-44-if-you-pin-somebody-s-ed25519-key-the-post",
       "source": "CHANGELOG.md",
-      "line": 265,
+      "line": 266,
       "text": "If you pin somebody's Ed25519 key, the post-quantum keys they publish still count.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_grant_issuer_that_publishes_a_post_quantum_key_needs_it_on_its_lists",
@@ -7921,7 +7921,7 @@
     {
       "id": "cl-44-the-verifier-reads-them-and-asks-for-those-proofs",
       "source": "CHANGELOG.md",
-      "line": 265,
+      "line": 266,
       "text": "The verifier reads them and asks for those proofs, on credentials, grants and status lists.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_grant_issuer_that_publishes_a_post_quantum_key_needs_it_on_its_lists",
@@ -7950,7 +7950,7 @@
     {
       "id": "cl-44-for-this-python-and-typescript-fetch-the-did-document",
       "source": "CHANGELOG.md",
-      "line": 265,
+      "line": 266,
       "text": "For this, Python and TypeScript fetch the DID document of a pinned `did:web` or `did:webvh` issuer when DID resolution is on, and Go reads the log of a pinned `did:webvh` issuer.",
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::a_grant_issuer_that_publishes_a_post_quantum_key_needs_it_on_its_lists",
@@ -7979,7 +7979,7 @@
     {
       "id": "cl-44-you-can-ask-for-post-quantum-proofs-when-you",
       "source": "CHANGELOG.md",
-      "line": 266,
+      "line": 267,
       "text": "You can ask for post-quantum proofs when you check a status list by itself, too.",
       "tests": [
         "core/uniffi/src/c_api.rs::a_status_list_check_takes_required_suites",
@@ -8005,7 +8005,7 @@
     {
       "id": "cl-44-python-takes-require-post-quantum-and-require-suites-typescript",
       "source": "CHANGELOG.md",
-      "line": 266,
+      "line": 267,
       "text": "Python takes `require_post_quantum` and `require_suites`, TypeScript takes `requirePostQuantum` and `requireSuites`, and Go has `RequirePostQuantum`, `RequireSuites` and `IssuerSLHDSA128Key`.",
       "tests": [
         "core/uniffi/src/c_api.rs::a_status_list_check_takes_required_suites",
@@ -8031,7 +8031,7 @@
     {
       "id": "cl-44-a-post-quantum-key-that-you-hand-over-makes",
       "source": "CHANGELOG.md",
-      "line": 266,
+      "line": 267,
       "text": "A post-quantum key that you hand over makes its proof required on the list, and it must verify.",
       "tests": [
         "core/uniffi/src/c_api.rs::a_status_list_check_takes_required_suites",
@@ -8057,7 +8057,7 @@
     {
       "id": "cl-44-a-spiffe-binding-that-comes-with-a-call-does",
       "source": "CHANGELOG.md",
-      "line": 267,
+      "line": 268,
       "text": "A SPIFFE binding that comes with a call does not count when your policy asks for post-quantum proofs, also when it asks with `credential.requireSuites`.",
       "tests": [
         "tests/test_hardening_r3.py::test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quantum_suite",
@@ -8073,7 +8073,7 @@
     {
       "id": "cl-44-this-holds-for-the-guards-in-python-typescript-and",
       "source": "CHANGELOG.md",
-      "line": 267,
+      "line": 268,
       "text": "This holds for the guards in Python, TypeScript and Go.",
       "tests": [
         "tests/test_hardening_r3.py::test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quantum_suite",
@@ -8089,7 +8089,7 @@
     {
       "id": "cl-44-a-subdomain-of-a-host-on-the-list-or",
       "source": "CHANGELOG.md",
-      "line": 271,
+      "line": 272,
       "text": "A subdomain of a host on the list, or the same host on another port, is not on the list.",
       "tests": [
         "tests/test_guard_engine.py::test_fetch_hosts_names_hosts_exactly_not_their_parent_domain",
@@ -8112,7 +8112,7 @@
     {
       "id": "cl-44-they-use-it-for-every-did-document-log-and",
       "source": "CHANGELOG.md",
-      "line": 271,
+      "line": 272,
       "text": "They use it for every DID document, log and status list they fetch.",
       "tests": [
         "tests/test_guard_engine.py::test_fetch_hosts_names_hosts_exactly_not_their_parent_domain",
@@ -8135,7 +8135,7 @@
     {
       "id": "cl-44-a-status-list-address-that-is-not-https-or",
       "source": "CHANGELOG.md",
-      "line": 272,
+      "line": 273,
       "text": "A status list address that is not https, or that has a user name or password in it, is refused by every guard.",
       "tests": [
         "tests/test_guard_engine.py::test_fetch_hosts_names_hosts_exactly_not_their_parent_domain",
@@ -8156,9 +8156,25 @@
       ]
     },
     {
-      "id": "cl-44-vouch-verify-with-a-policy-and-the-checks-of",
+      "id": "cl-44-the-guards-log-says-so",
       "source": "CHANGELOG.md",
       "line": 273,
+      "text": "The guard's log says so.",
+      "tests": [
+        "tests/test_guard_engine.py::test_a_status_list_url_must_be_https_with_no_user_name",
+        "packages/sdk-ts/tests/guard-engine.test.ts::the log says why a status list was not used",
+        "go-sidecar/signer::TestAGuardFetchesStatusListsOnlyOverPlainHTTPS"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-44-vouch-verify-with-a-policy-and-the-checks-of",
+      "source": "CHANGELOG.md",
+      "line": 274,
       "text": "`vouch.verify` with a policy, and the checks of the MCP signer, look things up on those hosts only too.",
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_look_ups_go_only_where_the_policy_lets_them"
@@ -8170,7 +8186,7 @@
     {
       "id": "cl-44-the-mcp-signer-s-evaluate-freshness-and-check-intent",
       "source": "CHANGELOG.md",
-      "line": 274,
+      "line": 275,
       "text": "The MCP signer's `evaluate_freshness` and `check_intent_freshness` take a key only from where the policy lets them.",
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_the_freshness_checks_take_the_key_the_policy_pins",
@@ -8184,7 +8200,7 @@
     {
       "id": "cl-44-a-key-you-pinned-always-wins-over-the-one",
       "source": "CHANGELOG.md",
-      "line": 274,
+      "line": 275,
       "text": "A key you pinned always wins over the one on the website.",
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_the_freshness_checks_take_the_key_the_policy_pins",
@@ -8198,7 +8214,7 @@
     {
       "id": "cl-44-the-mcp-signer-s-robot-check-action-says-no",
       "source": "CHANGELOG.md",
-      "line": 275,
+      "line": 276,
       "text": "The MCP signer's `robot_check_action` says no to a robot permission that does not name one robot by its DID.",
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_a_scope_names_one_robot_by_its_did"
@@ -8210,7 +8226,7 @@
     {
       "id": "cl-44-your-policy-can-ask-for-a-second-post-quantum",
       "source": "CHANGELOG.md",
-      "line": 276,
+      "line": 277,
       "text": "Your policy can ask for a second, post-quantum signature.",
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants"
@@ -8222,7 +8238,7 @@
     {
       "id": "cl-44-the-mcp-signer-s-tools-for-robots-authority-states",
       "source": "CHANGELOG.md",
-      "line": 276,
+      "line": 277,
       "text": "The MCP signer's tools for robots, authority states and disconnected machines then say no to anything without it.",
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants"
@@ -8234,7 +8250,7 @@
     {
       "id": "cl-44-a-status-list-with-more-than-10-000-values",
       "source": "CHANGELOG.md",
-      "line": 277,
+      "line": 278,
       "text": "A status list with more than 10,000 values in it, or a DID document with more than 100,000, is refused, in Python and TypeScript.",
       "tests": [
         "tests/test_status_list_strict.py::test_a_fetched_document_holds_so_many_values_and_no_more",
@@ -8248,7 +8264,7 @@
     {
       "id": "cl-44-reading-a-much-larger-one-could-fill-the-memory",
       "source": "CHANGELOG.md",
-      "line": 277,
+      "line": 278,
       "text": "Reading a much larger one could fill the memory of a server.",
       "tests": [
         "tests/test_status_list_strict.py::test_a_fetched_document_holds_so_many_values_and_no_more",
@@ -8262,7 +8278,7 @@
     {
       "id": "cl-44-a-credential-can-say-where-to-look-up-whether",
       "source": "CHANGELOG.md",
-      "line": 278,
+      "line": 279,
       "text": "A credential can say where to look up whether it was taken back.",
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_a_status_with_no_list_to_read_is_not_passed_over",
@@ -8277,7 +8293,7 @@
     {
       "id": "cl-44-if-that-can-t-be-looked-up-the-credential",
       "source": "CHANGELOG.md",
-      "line": 278,
+      "line": 279,
       "text": "If that can't be looked up, the credential is refused.",
       "tests": [
         "tests/test_mcp_server_status_tools.py::test_a_status_with_no_list_to_read_is_not_passed_over",
@@ -8292,7 +8308,7 @@
     {
       "id": "cl-44-the-lists-that-python-keeps-in-memory-take-64",
       "source": "CHANGELOG.md",
-      "line": 279,
+      "line": 280,
       "text": "The lists that Python keeps in memory take 64 MiB at most.",
       "tests": [
         "tests/test_status_list.py::TestStatusListFetcher::test_the_kept_lists_have_a_limit_in_bytes"
@@ -8304,7 +8320,7 @@
     {
       "id": "cl-44-intentsealmaxage-in-the-policy-says-how-fresh-the-sealed",
       "source": "CHANGELOG.md",
-      "line": 283,
+      "line": 284,
       "text": "`intentSealMaxAge` in the policy says how fresh the sealed intent of a call must be.",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
@@ -8328,7 +8344,7 @@
     {
       "id": "cl-44-a-guard-then-refuses-a-call-with-intent-not",
       "source": "CHANGELOG.md",
-      "line": 283,
+      "line": 284,
       "text": "A guard then refuses a call with `intent not fresh` unless its credential carries a receipt for it from your escrow, signed with the key you gave the guard (`escrow_key` in Python, `escrowKey` in TypeScript).",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
@@ -8352,7 +8368,7 @@
     {
       "id": "cl-44-the-receipt-must-be-recent-enough-and-newer-than",
       "source": "CHANGELOG.md",
-      "line": 283,
+      "line": 284,
       "text": "The receipt must be recent enough, and newer than the last heartbeat when the guard is told of one (`last_pulse`, `lastPulse`).",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
@@ -8376,7 +8392,7 @@
     {
       "id": "cl-44-no-tier-asks-for-this-unless-your-policy-sets",
       "source": "CHANGELOG.md",
-      "line": 284,
+      "line": 285,
       "text": "No tier asks for this unless your policy sets it.",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
@@ -8400,7 +8416,7 @@
     {
       "id": "cl-44-on-4-3-0-the-policy-said-300-seconds-for",
       "source": "CHANGELOG.md",
-      "line": 284,
+      "line": 285,
       "text": "On 4.3.0 the policy said 300 seconds for `sensitive` and 60 for `critical`, but no Python or TypeScript guard checked it.",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
@@ -8424,7 +8440,7 @@
     {
       "id": "cl-44-the-core-has-no-such-default-any-more-either",
       "source": "CHANGELOG.md",
-      "line": 284,
+      "line": 285,
       "text": "The core has no such default any more either.",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
@@ -8448,7 +8464,7 @@
     {
       "id": "cl-44-the-two-values-are-still-there-to-choose-reference",
       "source": "CHANGELOG.md",
-      "line": 284,
+      "line": 285,
       "text": "The two values are still there to choose (`reference_requirement` in Python, `referenceIntentMaxAge` in TypeScript, `ReferenceRequirement` in Go).",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
@@ -8472,7 +8488,7 @@
     {
       "id": "cl-44-a-private-key-file-that-other-users-can-read",
       "source": "CHANGELOG.md",
-      "line": 288,
+      "line": 289,
       "text": "A private key file that other users can read or change is refused in Python, TypeScript and Go, on every system but Windows.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_key_file_other_users_can_read_is_refused",
@@ -8520,7 +8536,7 @@
     {
       "id": "cl-44-a-file-that-belongs-to-root-is-used-when-only",
       "source": "CHANGELOG.md",
-      "line": 289,
+      "line": 290,
       "text": "A file that belongs to root is used when only root and the file's group can open it.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_key_file_from_root_is_for_its_group_only",
@@ -8536,7 +8552,7 @@
     {
       "id": "cl-44-that-is-how-kubernetes-hands-over-a-key",
       "source": "CHANGELOG.md",
-      "line": 289,
+      "line": 290,
       "text": "That is how Kubernetes hands over a key.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_key_file_from_root_is_for_its_group_only",
@@ -8552,7 +8568,7 @@
     {
       "id": "cl-44-a-more-open-one-is-refused-and-the-message-names",
       "source": "CHANGELOG.md",
-      "line": 289,
+      "line": 290,
       "text": "A more open one is refused, and the message names the two settings to change.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_key_file_from_root_is_for_its_group_only",
@@ -8568,7 +8584,7 @@
     {
       "id": "cl-44-the-message-shows-the-chmod-600-that-fixes-it",
       "source": "CHANGELOG.md",
-      "line": 288,
+      "line": 289,
       "text": "The message shows the `chmod 600` that fixes it.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_key_file_other_users_can_read_is_refused",
@@ -8598,7 +8614,7 @@
     {
       "id": "cl-44-before-you-got-a-warning-and-the-file-was",
       "source": "CHANGELOG.md",
-      "line": 288,
+      "line": 289,
       "text": "Before, you got a warning and the file was used.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_key_file_other_users_can_read_is_refused",
@@ -8628,7 +8644,7 @@
     {
       "id": "cl-44-the-same-holds-for-saved-identities-and-for-the",
       "source": "CHANGELOG.md",
-      "line": 290,
+      "line": 291,
       "text": "The same holds for saved identities and for the sidecar's saved token.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_key_file_other_users_can_read_is_refused",
@@ -8658,8 +8674,8 @@
     {
       "id": "cl-44-each-must-be-an-ordinary-file-that-belongs-to",
       "source": "CHANGELOG.md",
-      "line": 290,
-      "text": "Each must be an ordinary file that belongs to you.",
+      "line": 291,
+      "text": "Each must be an ordinary file that belongs to you, or to root as above.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_key_file_other_users_can_read_is_refused",
         "tests/test_key_file_permissions.py::test_a_world_writable_key_file_is_refused",
@@ -8688,26 +8704,13 @@
     {
       "id": "cl-44-a-link-to-one-must-belong-to-you-or",
       "source": "CHANGELOG.md",
-      "line": 290,
-      "text": "A link to one must belong to you or to root.",
+      "line": 291,
+      "text": "Every link on the way to one must belong to you or to root.",
       "tests": [
-        "tests/test_key_file_permissions.py::test_a_key_file_other_users_can_read_is_refused",
-        "tests/test_key_file_permissions.py::test_a_world_writable_key_file_is_refused",
-        "packages/sdk-ts/tests/hardening-41.test.ts::refuses a key file others can change or read, with the chmod 600 fix",
-        "go-sidecar/cmd/vouch-sidecar::TestAKeyFileOthersCanReachIsRefused",
-        "go-sidecar/cmd/vouch-sidecar::TestAKeystoreIdentityOthersCanReachIsRefused",
-        "go-sidecar/cmd/vouch-sidecar::TestPrivateFilesOwnedBySomeoneElseAreRefused",
-        "packages/sdk-ts/tests/hardening-41.test.ts::loads a keystore identity the tools saved, and refuses one others can reach",
-        "packages/sdk-ts/tests/hardening-41.test.ts::reads the saved sidecar token only when it is private",
-        "packages/sdk-ts/tests/hardening-41.test.ts::refuses a key file that belongs to another user",
-        "tests/test_key_file_permissions.py::test_a_key_file_owned_by_another_user_is_refused",
-        "tests/test_key_file_permissions.py::test_a_keystore_identity_other_users_can_reach_is_refused",
-        "tests/test_key_file_permissions.py::test_the_saved_sidecar_token_is_read_only_when_private",
-        "go-sidecar/cmd/vouch-sidecar::TestALinkToAKeyFileMustBeOwnedByThisUserOrRoot",
-        "go-sidecar/cmd/vouch-sidecar::TestATokenThatIsNotARegularFileIsRefusedAtOnce",
-        "packages/sdk-ts/tests/hardening-41.test.ts::refuses a FIFO in place of a key file without waiting",
-        "tests/test_key_file_permissions.py::test_a_fifo_in_place_of_a_key_file_is_refused_without_waiting",
-        "tests/test_key_file_permissions.py::test_a_link_owned_by_another_user_is_refused"
+        "tests/test_key_file_permissions.py::test_a_link_owned_by_another_user_is_refused",
+        "tests/test_key_file_permissions.py::test_a_link_to_somebody_elses_link_is_refused",
+        "packages/sdk-ts/tests/hardening-41.test.ts::refuses a link to a link that is somebody else's",
+        "go-sidecar/cmd/vouch-sidecar::TestALinkToAKeyFileMustBeOwnedByThisUserOrRoot"
       ],
       "languages": [
         "go",
@@ -8718,7 +8721,7 @@
     {
       "id": "cl-44-a-pipe-in-its-place-is-refused-at-once",
       "source": "CHANGELOG.md",
-      "line": 290,
+      "line": 291,
       "text": "A pipe in its place is refused at once.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_key_file_other_users_can_read_is_refused",
@@ -8748,7 +8751,7 @@
     {
       "id": "cl-44-vouch-sidecar-and-vouch-sidecar-ts-are-stricter-about",
       "source": "CHANGELOG.md",
-      "line": 291,
+      "line": 292,
       "text": "`vouch sidecar` and `vouch-sidecar-ts` are stricter about the program they download and run:",
       "tests": [
         "tests/test_sidecar_launcher.py::test_an_https_url_is_never_redirected_to_plain_http_on_this_machine",
@@ -8775,7 +8778,7 @@
     {
       "id": "cl-44-they-never-follow-a-download-from-https-to-plain",
       "source": "CHANGELOG.md",
-      "line": 292,
+      "line": 293,
       "text": "They never follow a download from https to plain http, not even to this machine.",
       "tests": [
         "tests/test_sidecar_launcher.py::test_an_https_url_is_never_redirected_to_plain_http_on_this_machine",
@@ -8802,7 +8805,7 @@
     {
       "id": "cl-44-they-refuse-a-version-or-a-pinned-hash-with",
       "source": "CHANGELOG.md",
-      "line": 293,
+      "line": 294,
       "text": "They refuse a version or a pinned hash with anything after it.",
       "tests": [
         "tests/test_sidecar_launcher.py::test_an_https_url_is_never_redirected_to_plain_http_on_this_machine",
@@ -8829,7 +8832,7 @@
     {
       "id": "cl-44-they-refuse-a-home-folder-that-other-users-can",
       "source": "CHANGELOG.md",
-      "line": 294,
+      "line": 295,
       "text": "They refuse a home folder that other users can change.",
       "tests": [
         "tests/test_sidecar_launcher.py::test_an_https_url_is_never_redirected_to_plain_http_on_this_machine",
@@ -8856,7 +8859,7 @@
     {
       "id": "cl-44-they-never-use-a-download-folder-or-a-saved",
       "source": "CHANGELOG.md",
-      "line": 294,
+      "line": 295,
       "text": "They never use a download folder or a saved program that is a link or that other users can change.",
       "tests": [
         "tests/test_sidecar_launcher.py::test_an_https_url_is_never_redirected_to_plain_http_on_this_machine",
@@ -8883,7 +8886,7 @@
     {
       "id": "cl-44-a-saved-program-with-no-pinned-hash-is-checked",
       "source": "CHANGELOG.md",
-      "line": 295,
+      "line": 296,
       "text": "A saved program with no pinned hash is checked before every run against the hash from its download.",
       "tests": [
         "tests/test_sidecar_launcher.py::test_an_https_url_is_never_redirected_to_plain_http_on_this_machine",
@@ -8910,7 +8913,7 @@
     {
       "id": "cl-44-one-with-no-such-record-is-never-run",
       "source": "CHANGELOG.md",
-      "line": 295,
+      "line": 296,
       "text": "One with no such record is never run.",
       "tests": [
         "tests/test_sidecar_launcher.py::test_an_https_url_is_never_redirected_to_plain_http_on_this_machine",
@@ -8937,7 +8940,7 @@
     {
       "id": "cl-44-the-go-sidecar-remembers-your-first-approval-for-credentials",
       "source": "CHANGELOG.md",
-      "line": 299,
+      "line": 300,
       "text": "The Go sidecar remembers your first approval for credentials and for grants separately, and always asks before it signs content.",
       "tests": [
         "go-sidecar/cmd/vouch-sidecar::TestFirstUseApprovalDoesNotCoverContentOrGrants",
@@ -8951,7 +8954,7 @@
     {
       "id": "cl-44-it-checks-a-request-for-a-grant-before-it",
       "source": "CHANGELOG.md",
-      "line": 299,
+      "line": 300,
       "text": "It checks a request for a grant before it asks you, and remembers your approval only after the grant was signed.",
       "tests": [
         "go-sidecar/cmd/vouch-sidecar::TestFirstUseApprovalDoesNotCoverContentOrGrants",
@@ -8965,7 +8968,7 @@
     {
       "id": "cl-44-a-single-use-agent-card-is-used-up-only",
       "source": "CHANGELOG.md",
-      "line": 300,
+      "line": 301,
       "text": "A single-use agent card is used up only when every check passed, so a refused card can be used again after you fix the cause.",
       "tests": [
         "tests/test_wave3_wrappers_misc.py::TestAgentCard::test_a_refused_card_leaves_its_credential_unused",
@@ -8979,7 +8982,7 @@
     {
       "id": "cl-44-it-may-live-no-longer-than-max-lifetime-and",
       "source": "CHANGELOG.md",
-      "line": 300,
+      "line": 301,
       "text": "It may live no longer than `max_lifetime`, and its check is logged once.",
       "tests": [
         "tests/test_wave3_wrappers_misc.py::TestAgentCard::test_a_refused_card_leaves_its_credential_unused",
@@ -8993,7 +8996,7 @@
     {
       "id": "cl-44-a-quorum-that-asks-for-more-validators-than-you",
       "source": "CHANGELOG.md",
-      "line": 301,
+      "line": 302,
       "text": "A quorum that asks for more validators than you named is refused.",
       "tests": [
         "tests/test_tightened_checks.py::test_a_quorum_larger_than_the_named_validators_is_refused",
@@ -9009,7 +9012,7 @@
     {
       "id": "cl-44-a-voucher-signature-that-has-ended-or-whose-times",
       "source": "CHANGELOG.md",
-      "line": 301,
+      "line": 302,
       "text": "A voucher signature that has ended, or whose times cannot be read, is refused too.",
       "tests": [
         "tests/test_tightened_checks.py::test_a_quorum_larger_than_the_named_validators_is_refused",
@@ -9025,7 +9028,7 @@
     {
       "id": "cl-44-the-go-guard-and-verifier-now-do-what-the",
       "source": "CHANGELOG.md",
-      "line": 302,
+      "line": 303,
       "text": "The Go guard and verifier now do what the others do.",
       "tests": [
         "go-sidecar/signer::TestAFailingKeyResolverRefusesADidKeyIssuer",
@@ -9043,7 +9046,7 @@
     {
       "id": "cl-44-if-a-key-lookup-fails-the-did-is-refused",
       "source": "CHANGELOG.md",
-      "line": 302,
+      "line": 303,
       "text": "If a key lookup fails, the DID is refused.",
       "tests": [
         "go-sidecar/signer::TestAFailingKeyResolverRefusesADidKeyIssuer",
@@ -9061,7 +9064,7 @@
     {
       "id": "cl-44-a-pinned-ed25519-key-that-cannot-be-read-stops",
       "source": "CHANGELOG.md",
-      "line": 302,
+      "line": 303,
       "text": "A pinned Ed25519 key that cannot be read stops the guard from starting.",
       "tests": [
         "go-sidecar/signer::TestAFailingKeyResolverRefusesADidKeyIssuer",
@@ -9079,7 +9082,7 @@
     {
       "id": "cl-44-the-issuer-s-key-is-looked-up-only-after",
       "source": "CHANGELOG.md",
-      "line": 302,
+      "line": 303,
       "text": "The issuer's key is looked up only after its chain checked out.",
       "tests": [
         "go-sidecar/signer::TestAFailingKeyResolverRefusesADidKeyIssuer",
@@ -9097,7 +9100,7 @@
     {
       "id": "cl-44-the-trust-levels-are-0-5-0-75-and",
       "source": "CHANGELOG.md",
-      "line": 302,
+      "line": 303,
       "text": "The trust levels are 0.5, 0.75 and 0.9 for the three tiers.",
       "tests": [
         "go-sidecar/signer::TestAFailingKeyResolverRefusesADidKeyIssuer",
@@ -9115,7 +9118,7 @@
     {
       "id": "cl-44-a-clockskew-or-statusmaxage-of-zero-stays-zero",
       "source": "CHANGELOG.md",
-      "line": 302,
+      "line": 303,
       "text": "A `clockSkew` or `statusMaxAge` of zero stays zero.",
       "tests": [
         "go-sidecar/signer::TestAFailingKeyResolverRefusesADidKeyIssuer",
@@ -9133,7 +9136,7 @@
     {
       "id": "cl-44-intentsealmaxage-counts-as-in-python-and-typescript",
       "source": "CHANGELOG.md",
-      "line": 302,
+      "line": 303,
       "text": "`intentSealMaxAge` counts as in Python and TypeScript.",
       "tests": [
         "go-sidecar/signer::TestAFailingKeyResolverRefusesADidKeyIssuer",

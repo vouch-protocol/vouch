@@ -40,20 +40,22 @@ func checkLinkOwner(info os.FileInfo) error {
 // other users nothing (0600 or 0400). One others may change is said so
 // first, since someone else could swap in their own key. Root may hand a
 // program its key too, as Kubernetes does: a file of root's that its group
-// may read, and nobody else (0640 or less).
+// may read, and nobody else (0640 or less). That holds for a program that
+// runs as root as well, since many containers do.
 func checkOpenedPrivateFile(info os.FileInfo) error {
 	if !info.Mode().IsRegular() {
 		return &privateFileError{problem: privateFileNotRegular}
 	}
 	perm := info.Mode().Perm()
-	if uid, ok := ownerUID(info); !ok || uid != uint32(currentUID()) {
-		if !ok || uid != 0 {
-			return &privateFileError{problem: privateFileNotOwned}
-		}
+	uid, ok := ownerUID(info)
+	if ok && uid == 0 {
 		if perm&0o037 != 0 {
 			return &privateFileError{problem: privateFileFromRoot}
 		}
 		return nil
+	}
+	if !ok || uid != uint32(currentUID()) {
+		return &privateFileError{problem: privateFileNotOwned}
 	}
 	if perm&0o022 != 0 || policy.OthersCanWrite(info) {
 		return &privateFileError{problem: privateFileWritable}

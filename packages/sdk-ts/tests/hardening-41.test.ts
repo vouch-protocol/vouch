@@ -11,7 +11,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { KeySourceError, Signer, buildVouchCredential, encodeEd25519Public, verify } from '../src';
-import { privateFileProblem } from '../src/file-mode';
+import { linkOwnerProblem, privateFileProblem } from '../src/file-mode';
 import { KEY_FILE_READABLE, KEY_FILE_WRITABLE, checkKeyFileMode, loadPrivateKey } from '../src/keysource';
 import { EncryptedFileKeyStore, IdentityExposedError } from '../src/keystore';
 import { generateIdentity } from '../src/signer';
@@ -142,8 +142,33 @@ describe('private key files are checked on the opened file', () => {
       for (const mode of [0o644, 0o444, 0o660, 0o441]) expect(privateFileProblem(file(0, mode))).toMatch(/fsGroup on the pod/);
       expect(privateFileProblem(file(1234, 0o440))).toMatch(/belongs to another user/);
       expect(privateFileProblem(file(65532, 0o440))).toMatch(/chmod 600/);
+      // Many containers run as root and get the same Secret.
       spy.mockReturnValue(0);
-      expect(privateFileProblem(file(0, 0o440))).toMatch(/chmod 600/);
+      expect(privateFileProblem(file(0, 0o440))).toBeNull();
+      expect(privateFileProblem(file(0, 0o444))).toMatch(/belongs to root/);
+      expect(privateFileProblem(file(1234, 0o600))).toMatch(/belongs to another user/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  (posix ? it : it.skip)("refuses a link to a link that is somebody else's", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-keymode-'));
+    const [key, second, first] = ['key.json', 'second', 'first'].map((n) => path.join(dir, n));
+    fs.writeFileSync(key, '{}', { mode: 0o600 });
+    fs.symlinkSync('key.json', second);
+    fs.symlinkSync('second', first);
+    expect(linkOwnerProblem(first)).toBeNull();
+    const real = fs.lstatSync(second).uid;
+    // Stands in for another owner of the second link only.
+    let asked = 0;
+    const spy = vi.spyOn(fs.Stats.prototype, 'isSymbolicLink').mockImplementation(function (this: fs.Stats) {
+      const link = (this.mode & fs.constants.S_IFMT) === fs.constants.S_IFLNK;
+      if (link && ++asked === 2) this.uid = real + 1;
+      return link;
+    });
+    try {
+      expect(linkOwnerProblem(first)).toMatch(/through a link that belongs to another user/);
     } finally {
       spy.mockRestore();
     }

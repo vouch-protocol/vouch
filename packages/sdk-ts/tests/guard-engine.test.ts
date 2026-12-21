@@ -11,8 +11,12 @@ import {
   PolicyError,
   REASONS,
   Refused,
+  Signer,
+  buildStatusListEntry,
+  buildVouchCredential,
   callResource,
   checkRequest,
+  encodeEd25519Public,
   httpResource,
   loadPolicy,
   policyFromObject,
@@ -21,6 +25,7 @@ import {
   statusFor,
 } from '../src';
 
+import { generateKeyPairSync } from 'crypto';
 import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -539,6 +544,8 @@ describe('network.fetchHosts on every fetch', () => {
     'http://status.acme.com/list',
     'https://user@status.acme.com/list',
     'https://user:secret@status.acme.com/list',
+    'https://@status.acme.com/list',
+    'https://status.acme.com\\@evil.example/list',
   ])('a status list URL %s is refused', async (url) => {
     // With hosts listed, and with none.
     for (const network of [{ fetchHosts: ['status.acme.com'] }, {}]) {
@@ -561,13 +568,34 @@ describe('network.fetchHosts on every fetch', () => {
           return {};
         },
       });
-      const fetcher = (g as unknown as { statusFetcher(tier: string): (u: string) => Promise<unknown> }).statusFetcher(
+      const unusable: string[] = [];
+      const fetcher = (g as unknown as { statusFetcher(tier: string, unusable: string[]): (u: string) => Promise<unknown> }).statusFetcher(
         'routine',
+        unusable,
       );
       await expect(fetcher(url)).rejects.toThrow(/https/);
+      expect(unusable).toEqual(['a status list URL is https with no user name or password']);
       expect(asked).toEqual([]);
     }
   });
+});
+
+test('the log says why a status list was not used', async () => {
+  const jwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
+  const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
+  const signer = new Signer({ privateKey: jwk as never, did });
+  const policy = policyFromObject(
+    { version: 1, target: TARGET, trust: { issuers: [did] }, checks: { revocation: true }, rules: ALL },
+    { env: {} },
+  );
+  const g = new Guard(policy, { replayStore: new MemoryReplayStore(), statusFetch: async () => ({}) });
+  const entry = buildStatusListEntry({ statusListCredential: 'http://status.acme.com/list', statusListIndex: 1 });
+  const unsigned = buildVouchCredential({ issuerDid: did, intent: intent(), validSeconds: 300, credentialStatus: entry as never });
+  const signed = await signer.attachProof(unsigned as unknown as Record<string, unknown>);
+  const refused = await g.check(JSON.stringify(signed), { action: 'read', resource: 'reports/q3' });
+  expect(refused.reason).toBe('revocation status unavailable');
+  expect(refused.note).toBe('a status list URL is https with no user name or password');
+  expect(refused.detail).toBeUndefined();
 });
 
 test('an origin in the policy counts as a browser writes it', () => {

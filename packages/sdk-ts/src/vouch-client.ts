@@ -118,7 +118,7 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
     // Checked on the opened file: a regular file, the user's own, private.
     const st = fs.fstatSync(fd);
     // Or root's, handed over to one group, as a key file may be.
-    const rootGave = uid !== 0 && st.uid === 0 && !(st.mode & 0o037);
+    const rootGave = st.uid === 0 && !(st.mode & 0o037);
     const mine = uid === undefined || st.uid === uid;
     if (posix && (!st.isFile() || !(rootGave || (mine && !(st.mode & 0o077))))) {
       throw new SidecarError(0, `${TOKEN_FILE} must be a private file of yours (chmod 600), so it is not used`);

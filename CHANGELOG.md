@@ -24,7 +24,8 @@ Look through these before you upgrade the servers that check calls. Some words f
 - **You tell a guard which workspace a call came from** (`peer_spiffe_id`, `peerSpiffeId`, or Go's `CallFromRequest`). It now refuses the call when it has no bindings to compare that with. It used to let it through. Give the guard its bindings: `spiffe=SpiffeBindings("bindings.json")` in Python, `spiffe: new SpiffeBindings('bindings.json')` in TypeScript, `signer.WithGuardPeerCheck(...)` in Go.
 - **You give `SpiffeBindings` a `key_resolver=`** (`keyResolver` in TypeScript, `KeyResolver` in Go). It is now asked again while your server runs, once its last answer is five minutes old. If it has no answer then, the call is refused. On 4.3.0 it was asked only when the server started. For an agent at a domain (did:web) you no longer need one.
 - **You wrote a `signer.PeerCheck` of your own in Go.** It has to take one more value: the agent's key.
-- **Your key is in a file.** Only you may be able to read it. Run `chmod 600` on it. On 4.3.0 you got a warning; now the file is refused. In Kubernetes, add `defaultMode: 0440` to the Secret and `fsGroup` to the pod's `securityContext`.
+- **Your key is in a file.** Only you may be able to read it. Run `chmod 600` on it. On 4.3.0 you got a warning; now the file is refused. In Kubernetes, add `defaultMode: 0440` to the Secret and `fsGroup` to the pod's `securityContext`. If the same pod keeps other key files on a disk of its own, add `fsGroupChangePolicy: OnRootMismatch` too, so that Kubernetes leaves them private.
+- **Your tests use a status list at an `http://` address.** Give the list an `https://` address in the test, and let the fetch function you pass to the guard answer for it.
 - **You keep stopped agents in Redis.** Give `RedisRevocationStore` a normal client with a time limit: `redis.Redis.from_url(url, socket_timeout=2)`. With an async client the guard does not start.
 - **You put somebody's did:web key in `trust.keys`, and their DID document also lists a post-quantum key.** They must now sign everything with both keys, their calls too. Or they take the second key out of the document.
 - **You publish a status list, or you signed a grant with `sign_hybrid`.** Read the next part first, also if you never chose a post-quantum key. On 4.3.0 `vouch init` made one for you, and `sign_status_list` used it by itself.
@@ -269,7 +270,7 @@ If a grant or a list is refused over its signatures, the guard's log says which 
 **Lookups over the network**
 
 - The Python and TypeScript guards read `network.fetchHosts` exactly. A subdomain of a host on the list, or the same host on another port, is not on the list. They use it for every DID document, log and status list they fetch.
-- A status list address that is not https, or that has a user name or password in it, is refused by every guard.
+- A status list address that is not https, or that has a user name or password in it, is refused by every guard. The guard's log says so.
 - `vouch.verify` with a policy, and the checks of the MCP signer, look things up on those hosts only too.
 - The MCP signer's `evaluate_freshness` and `check_intent_freshness` take a key only from where the policy lets them. A key you pinned always wins over the one on the website.
 - The MCP signer's `robot_check_action` says no to a robot permission that does not name one robot by its DID.
@@ -287,7 +288,7 @@ If a grant or a list is refused over its signatures, the guard's log says which 
 
 - A private key file that other users can read or change is refused in Python, TypeScript and Go, on every system but Windows. The message shows the `chmod 600` that fixes it. Before, you got a warning and the file was used.
   - A file that belongs to root is used when only root and the file's group can open it. That is how Kubernetes hands over a key. A more open one is refused, and the message names the two settings to change.
-  - The same holds for saved identities and for the sidecar's saved token. Each must be an ordinary file that belongs to you. A link to one must belong to you or to root. A pipe in its place is refused at once.
+  - The same holds for saved identities and for the sidecar's saved token. Each must be an ordinary file that belongs to you, or to root as above. Every link on the way to one must belong to you or to root. A pipe in its place is refused at once.
 - `vouch sidecar` and `vouch-sidecar-ts` are stricter about the program they download and run:
   - They never follow a download from https to plain http, not even to this machine.
   - They refuse a version or a pinned hash with anything after it.

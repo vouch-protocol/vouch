@@ -19,6 +19,7 @@ import argparse
 import copy
 import json
 import logging
+import os
 import re
 import types
 
@@ -113,6 +114,16 @@ def test_a_server_opens_a_locked_identity_with_the_passphrase(keystore, name):
     keys = _save(password=PASSPHRASE)
     identity = server_common.resolve_identity(environ={name: PASSPHRASE})
     assert identity.did == keys.did and identity.source == server_common.KEY_FROM_KEYSTORE
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+def test_a_server_says_that_others_can_open_the_saved_identity(keystore):
+    keys = _save()
+    os.chmod(KeyManager()._get_filename(keys.did), 0o660)
+    for environ in ({}, {server_common.DID_ENV: keys.did}):
+        with pytest.raises(server_common.SetupError, match="chmod 600") as refused:
+            server_common.resolve_identity(environ=environ)
+        assert "vouch init" not in str(refused.value)
 
 
 def test_a_server_takes_the_saved_identity_vouch_did_names(keystore):
