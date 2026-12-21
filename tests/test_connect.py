@@ -564,6 +564,43 @@ def test_addresses_that_are_used():
         assert saved.server_url(address) == address
 
 
+def test_it_ends_with_the_server(place, run):
+    """The assistant then sees that the server is gone, and does not wait."""
+    assert run("--save", *place.command)[0] == 0
+    file = Path(saved.file_of("files"))
+    document = json.loads(file.read_text())
+    document["command"] = [sys.executable, "-c", "print('not MCP', flush=True); input()"]
+    file.write_text(json.dumps(document))
+    program = subprocess.Popen(
+        [sys.executable, "-m", "vouch.cli", "connect", "files"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        assert program.stderr.readline()  # the MCP library's word on that line
+        program.stdin.write(b"{\n\n" + b'{"jsonrpc":"2.0","method":"x"}\n')
+        program.stdin.flush()
+        assert program.wait(30) == 0  # with its stdin still open
+        assert program.stdout.read() == b""
+        assert b"The server ended the connection" in program.stderr.read()
+    finally:
+        program.kill()
+        program.communicate()
+
+
+def test_with_no_client_and_no_terminal_it_says_what_to_do(place):
+    done = subprocess.run(
+        [sys.executable, "-m", "vouch.cli", "connect", *place.command],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 1 and done.stdout == ""
+    assert f"vouch connect --save {shlex.join(place.command)}" in done.stderr
+
+
 def test_options_that_do_not_fit(place, run):
     for words, why in (
         (["--cert", "me.pem", *place.command], "web address"),
@@ -729,6 +766,28 @@ def test_the_servers_word_is_not_what_is_signed(signer):
     assert not any("amount" in i for i in intents)
 
 
+def test_an_argument_that_is_null_arrives_as_null(signer):
+    """The server checks the credential against the arguments that arrive."""
+    message = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "read", "arguments": {"a": None, "b": [None, {"c": None}]}},
+    }
+
+    async def go():
+        put, got = anyio.create_memory_object_stream(1)
+        await connect._sender(put)(message)
+        return (await got.receive()).message
+
+    # As the library writes it, over stdio and over HTTP.
+    for text in (
+        anyio.run(go).model_dump_json(by_alias=True, exclude_none=True),
+        json.dumps(anyio.run(go).model_dump(by_alias=True, mode="json", exclude_none=True)),
+    ):
+        assert json.loads(text) == message
+
+
 def test_a_cancelled_call_is_not_signed_after_all(signer):
     """While we look the tool up, the client gives the call up."""
 
@@ -759,6 +818,29 @@ def test_the_servers_own_requests_and_answers_go_through(signer):
         assert wire.to_server == [{"jsonrpc": "2.0", "id": 1, "result": {"b": None}}]
 
     anyio.run(go)
+
+
+def test_a_server_that_answers_nonsense_ends_nothing(signer):
+    odd = [
+        {"name": "read", "_meta": [1], "inputSchema": [2], "description": 3},
+        {"name": "read", "_meta": {"com.vouch-protocol/intent": [4]}, "inputSchema": None},
+        {"name": "read", "inputSchema": {"properties": ["credential"], "required": 5}},
+        {"name": ["read"]},
+        "read",
+        None,
+        tool("spaces", description=" " * 200_000 + "x"),
+    ]
+    wire = Wire(signer, {"tools/list": {"tools": odd}, "initialize": {"instructions": 6}})
+    started = time.monotonic()
+    wire.send(
+        {"method": "initialize", "id": 1, "params": {}},
+        {"method": "tools/list", "id": 2},
+        {"method": "tools/call", "id": 3, "params": {"name": "read", "arguments": {"path": "a"}}},
+    )
+    assert time.monotonic() - started < 5
+    assert [m["id"] for m in wire.to_client] == [1, 2] and len(calls(wire)) == 1
+    shown = 'for exactly that call: action = the tool name, target = "\\x",'
+    assert connect.advertised_target(shown) is None
 
 
 # -- the hints -------------------------------------------------------------------------------------

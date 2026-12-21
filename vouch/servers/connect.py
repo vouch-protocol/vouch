@@ -59,7 +59,7 @@ _TEXT = r'"(?:[^"\\]|\\.)*"'
 #: What a guarded server says about signing: in a tool's description, and in
 #: its instructions (vouch/guard/mcp.py and packages/vouch-mcp-ts).
 _TOOL_HINTS = re.compile(
-    r"\s*(?:Requires a Vouch Credential authorising exactly this call, sent in the request's "
+    r"(?<!\s)\s*(?:Requires a Vouch Credential authorising exactly this call, sent in the request's "
     r"_meta under '[^']*' or passed as `credential`\."
     rf"|Sign each call with resource = {_TEXT}, filled from its arguments"
     r"(?:, defaults included)?\."
@@ -68,7 +68,7 @@ _TOOL_HINTS = re.compile(
 )
 _TARGET_HINT = re.compile(rf"for exactly that call: action = the tool name, target = ({_TEXT}),")
 _SERVER_HINT = re.compile(
-    r"\s*Each guarded tool call needs its own Vouch Credential, signed by the calling agent "
+    r"(?<!\s)\s*Each guarded tool call needs its own Vouch Credential, signed by the calling agent "
     r"for exactly that call: [^\n]{0,600}?If you cannot sign, tell the user\."
 )
 
@@ -97,7 +97,8 @@ def _is_ours(schema: Any) -> bool:
 def published(tool: Mapping[str, Any]) -> Dict[str, Any]:
     """What the server says to sign for a listed tool: ``resource`` and
     ``amount`` where it names them, and the ``defaults`` those need."""
-    spec = (tool.get("_meta") or {}).get(INTENT_META_KEY)
+    meta = tool.get("_meta")
+    spec = meta.get(INTENT_META_KEY) if isinstance(meta, dict) else None
     if not isinstance(spec, dict):
         return {}
     out = {n: spec[n] for n in ("resource", "amount") if isinstance(spec.get(n), str) and spec[n]}
@@ -138,7 +139,10 @@ def instructions_without_hint(text: str) -> str:
 def advertised_target(instructions: Optional[str]) -> Optional[str]:
     """The target a guarded server says to sign for, or None."""
     found = _TARGET_HINT.search(instructions or "")
-    return None if found is None else json.loads(found[1])
+    try:
+        return None if found is None else json.loads(found[1])
+    except ValueError:
+        return None
 
 
 # -- signing one call --------------------------------------------------------------
@@ -241,6 +245,8 @@ class CallSigner:
             return ""
         except NotSentError:
             parent = signer_grant(None).parent
+        if parent is None and self.policy is None:
+            return "cannot be signed"
         if self.policy is not None:
             if not CallSigner(self.target, self.tools).outside(name):
                 return "not allowed by your policy"
@@ -685,12 +691,15 @@ def run(work: Callable[[], Any]) -> Any:
         raise
 
 
-async def relay(signer: CallSigner, client: Tuple[Any, Any], server: Tuple[Any, Any]) -> None:
-    """Carry messages until either side ends."""
+async def relay(signer: CallSigner, client: Tuple[Any, Send], server: Tuple[Any, Send]) -> bool:
+    """Carry messages until either side ends. Each side is ``(its messages, a
+    function that sends it one)``. Whether the client sent any."""
     import anyio
 
+    heard = set()
+
     async with anyio.create_task_group() as group:
-        between = Relay(signer, _sender(server[1]), _sender(client[1]))
+        between = Relay(signer, server[1], client[1])
 
         async def pump(stream: Any, handle: Callable[[Dict[str, Any]], Any], who: str) -> None:
             try:
@@ -698,8 +707,9 @@ async def relay(signer: CallSigner, client: Tuple[Any, Any], server: Tuple[Any, 
                     if isinstance(item, Exception):
                         logger.warning("Left out a message the %s sent that is not MCP", who)
                         continue
+                    heard.add(who)
                     await handle(_to_dict(item))
-            except (anyio.ClosedResourceError, anyio.BrokenResourceError):
+            except (anyio.ClosedResourceError, anyio.BrokenResourceError, BrokenPipeError):
                 pass
             if who == "server":
                 logger.warning("The server ended the connection")
@@ -707,15 +717,61 @@ async def relay(signer: CallSigner, client: Tuple[Any, Any], server: Tuple[Any, 
 
         group.start_soon(pump, server[0], between.from_server, "server")
         await pump(client[0], lambda m: between.from_client(m, group.start_soon), "client")
+    return "client" in heard
 
 
-async def serve(connection: Mapping[str, Any], signer: CallSigner) -> None:
-    """Stand in for the real server, over this process's stdin and stdout."""
-    from mcp.server.stdio import stdio_server
+def _own_ends() -> Tuple[Any, Send]:
+    """The assistant's side: this process's stdin and stdout, a message a line.
 
-    async with open_server(connection) as server:
-        async with stdio_server() as client:
-            await relay(signer, client, server)
+    The MCP library's own waits for stdin even when the server has ended, and
+    then the assistant would never learn of it. From here on, whatever else
+    this process prints goes to stderr.
+    """
+    import asyncio
+    import threading
+
+    import anyio
+
+    _, jsonrpc_message = _library()
+    loop = asyncio.get_running_loop()
+    put, messages = anyio.create_memory_object_stream(0)
+    out = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)
+    one_at_a_time = anyio.Lock()
+
+    def read() -> None:
+        try:
+            with open(0, "rb", closefd=False) as lines:
+                for line in lines:
+                    if not line.strip():
+                        continue
+                    try:
+                        item: Any = jsonrpc_message.model_validate_json(line)
+                    except ValueError as e:
+                        item = e
+                    asyncio.run_coroutine_threadsafe(put.send(item), loop).result()
+            asyncio.run_coroutine_threadsafe(put.aclose(), loop).result()
+        except (RuntimeError, OSError, anyio.BrokenResourceError):
+            pass  # the connection has ended
+
+    def write(data: bytes) -> None:
+        out.write(data)
+        out.flush()
+
+    async def send(message: Dict[str, Any]) -> None:
+        data = json.dumps(message).encode("ascii") + b"\n"
+        async with one_at_a_time:
+            await anyio.to_thread.run_sync(write, data)
+
+    threading.Thread(target=read, daemon=True).start()
+    return messages, send
+
+
+async def serve(connection: Mapping[str, Any], signer: CallSigner) -> bool:
+    """Stand in for the real server, over this process's stdin and stdout.
+    Whether a client was there at all."""
+    async with open_server(connection) as (messages, stream):
+        return await relay(signer, _own_ends(), (messages, _sender(stream)))
 
 
 __all__ = [

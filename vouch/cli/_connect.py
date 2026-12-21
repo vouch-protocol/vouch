@@ -29,7 +29,7 @@ def cmd_connect(args: argparse.Namespace) -> int:
     try:
         if not args.server:
             return _list()
-        if args.save or (sys.stdin.isatty() and sys.stdout.isatty()):
+        if args.save or sys.stdin.isatty():  # a client gives us a pipe
             return _set_up(args)
         return _serve(args)
     except OperatorGrantError as e:
@@ -327,8 +327,14 @@ def _serve(args: argparse.Namespace) -> int:
     for tool, spec in _templates(args).items():
         tools[tool] = {**tools.get(tool, {}), **spec}
     by = connect.CallSigner(target, tools, policy=policy, set_up=f"vouch connect {again}")
-    connect.run(lambda: connect.serve(connection, by))
-    return 0
+    if connect.run(lambda: connect.serve(connection, by)):
+        return 0
+    print(
+        "No MCP client is at the other end. Your assistant starts this command itself. To set "
+        f"the connection up from a script: vouch connect --save {again}",
+        file=sys.stderr,
+    )
+    return 1
 
 
 __all__ = ["cmd_connect"]
