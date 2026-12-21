@@ -75,7 +75,13 @@ credential argument and no words about signing.
 - For a server that is a program: `vouch connect -- python3 server.py`. That
   program does not get the agent's key settings, grant or policy.
 - What is signed is what you saw when you connected, whatever the server says
-  later. `vouch connect files` in a terminal looks again and marks what changed.
+  later. That includes the values the server fills in when a call leaves them
+  out. `vouch connect files` in a terminal looks again and marks what changed,
+  and it counts from the next call on.
+- The notes on the screen say what your grant or your policy covers: `not in
+  your grant`, or `only what your grant covers` for a part of a tool's calls.
+- If the server breaks off before it answers, the assistant gets an error, and
+  the next call goes on.
 - The target comes from the grant, or from `--target`, never from the server.
 - `--resource 'read_report=reports/{path}'` signs a tool's calls for something
   else than the server says. That stays your choice when you look again, until

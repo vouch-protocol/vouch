@@ -245,6 +245,7 @@ def test_the_server_gets_none_of_the_agents_own_settings(place, run):
     (place.server / "open").touch()
     assert run("--save", *place.command)[0] == 0
     place.env.setenv("VOUCH_KEY_PASSPHRASE", "")
+    place.env.setenv("VOUCH_SIDECAR_TOKEN", "t")
     place.env.setenv("VOUCH_OTHER", "1")
 
     async def work(session):
@@ -895,6 +896,8 @@ def test_a_server_that_answers_nonsense_ends_nothing(signer):
         {"name": "read", "_meta": [1], "inputSchema": [2], "description": 3},
         {"name": "read", "_meta": {"com.vouch-protocol/intent": [4]}, "inputSchema": None},
         {"name": "read", "inputSchema": {"properties": ["credential"], "required": 5}},
+        {"name": "read", "inputSchema": {"properties": 5}},
+        {"name": "read", "inputSchema": {"properties": {"path": 5}}},
         {"name": ["read"]},
         "read",
         None,
@@ -1294,6 +1297,33 @@ def test_no_secret_of_the_command_is_told_to_the_model(place):
     wrong, why = talk(work, "--target", "files", *words)
     assert wrong and "sk-live" not in why and "command this assistant starts" in why
     assert saved_where({"url": "https://a.example/mcp?key=sk-1"}) == "https://a.example/mcp?..."
+
+
+def test_every_tool_is_on_the_screen(place, run):
+    """The server picks the order, so none may hide behind "and 2 more"."""
+    more = (
+        "for n in range(150):\n    mcp.tool(name=f'more_{n}', resource='x/{path}')(read_report)\n"
+    )
+    text = SERVER.replace('print("a line of its own', more + 'print("a line of its own')
+    (place.server / "server.py").write_text(text)
+    code, out, err = run("--save", *place.command)
+    assert code == 0, err
+    assert all(f"   more_{n} " in out for n in range(150))
+
+
+def test_a_grant_from_outside_is_named_in_the_log(place, run):
+    assert run("--save", *place.command)[0] == 0
+    other = place.folder / "other.json"
+    other.write_text("{}")
+    done = subprocess.run(
+        [sys.executable, "-m", "vouch.cli", "connect", "files"],
+        env={**os.environ, "VOUCH_GRANT": str(other)},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert f"started with ({other}), not the saved one" in done.stderr
 
 
 def test_a_program_without_the_two_dashes(place, capsys):

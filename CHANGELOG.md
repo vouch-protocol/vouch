@@ -52,6 +52,9 @@ Eleven more things to know before you upgrade:
   - It shows you what each tool's calls will be signed for, and marks what your grant does not cover.
   - A call that cannot be signed is not sent, and the assistant is told why.
   - What you saw is what is signed. If the server asks for something else later, nothing changes until you run the command again.
+  - If the server fills in another value than the one you saw, such as another amount, a call that leaves it out is not signed.
+  - If the server breaks off before it answers, the assistant gets an error in place of silence, and the next call goes on.
+  - It tells you when the server does not say that it checks signatures.
   - It works for a server that is a program too: `vouch connect -- python3 server.py`. That program does not get your key settings, your grant or your policy.
   - It works with a server that asks for a certificate: `--cert alice.pem --cert-key alice.key`.
 - You can stop an agent with one command. In the folder of your server's policy, run `vouch revoke did:key:z6Mk...`. From the next call on, the server refuses that agent, and every call under a grant it gave or was given. No restart is needed.

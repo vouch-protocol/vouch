@@ -1332,7 +1332,7 @@ From then on, every tool call is signed on its way out. Your assistant sees ordi
       },
       {
         q: 'Can a protected server make my assistant sign something else?',
-        a: `No. When you run \`vouch connect\`, you see what each tool's calls will be signed for, and that is saved. If the server changes its mind later, your calls are still signed for what you saw. Run \`vouch connect\` with the saved name again to see what changed and take it over.
+        a: `No. When you run \`vouch connect\`, you see what each tool's calls will be signed for, and that is saved. If the server changes its mind later, your calls are still signed for what you saw. That includes what it fills in when a call leaves something out, such as an amount. Run \`vouch connect\` with the saved name again to see what changed and take it over.
 
 The server also can't choose its own name. That comes from your grant or from you. So a call signed for one server is no use at another.`,
         helpLinks: [{ label: 'Connect an assistant', href: '/help/#connect-an-assistant' }],

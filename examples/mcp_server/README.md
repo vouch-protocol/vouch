@@ -45,12 +45,12 @@ VOUCH_KEY=/tmp/vouch-demo/agent.key.json vouch connect --target files -- env VOU
 
 It shows what each tool's calls are signed for, and prints one line for Codex and
 one for Claude Code. Copy yours and run it. For Claude Desktop, put this in its
-settings file:
+settings file, with the full path of `vouch` from the last line it prints:
 
 ```json
 {
   "mcpServers": {
-    "files": { "command": "vouch", "args": ["connect", "files"] }
+    "files": { "command": "/full/path/to/vouch", "args": ["connect", "files"] }
   }
 }
 ```

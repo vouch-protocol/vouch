@@ -3143,16 +3143,17 @@ Connected to files (https://tools.example.org/mcp)
 Saved as files. Add it to your assistant:
    Codex: codex mcp add files -- /home/you/.local/bin/vouch connect files
    Claude Code: claude mcp add files --scope user -- /home/you/.local/bin/vouch connect files
+   Another MCP client: the command /home/you/.local/bin/vouch with the arguments connect files
 \`\`\`
 
 Copy the line for your assistant and run it. That's all.
 
-Another MCP client works too. In its settings, the command is \`vouch\` and the arguments are \`connect\` and \`files\`.
+If a tool fills in something when a call leaves it out, you see that too: \`signed for reports/{path}, with path = "index" when a call leaves it out\`. When your grant or your rules cover only some of a tool's calls, it says \`only what your grant covers\`.
 
 ## What happens at each call
 
 1. Your assistant calls \`read_report\` with \`q3\`.
-2. \`vouch connect\` signs exactly that call, under your grant, for the next 60 seconds.
+2. \`vouch connect\` signs that call as you saw it when you connected: here for \`reports/q3\`, under your grant, for the next 60 seconds.
 3. The server checks it and runs the tool.
 
 If your grant doesn't cover a call, it isn't sent. The assistant is told why, so it can tell you:
@@ -3161,7 +3162,9 @@ If your grant doesn't cover a call, it isn't sent. The assistant is told why, so
 read_report was not sent: it cannot be signed under the grant VOUCH_GRANT names (...)
 \`\`\`
 
-A new grant in the same file counts from the next call on. You don't restart anything.
+A new grant in the same file counts from the next call on. So does what you change with \`vouch connect files\` in a terminal. You don't restart anything.
+
+If the server breaks off before it answers, the assistant gets an error that says so, and the next call goes on as before.
 
 ## A server that is a program
 
@@ -3177,6 +3180,8 @@ The program doesn't get your key's settings, your grant or your policy. If it ne
 
 The server says what each of its tools acts on, such as \`reports/{path}\`. You see that when you connect, and it is saved. If the server says something else later, your calls are still signed for what you saw. Run \`vouch connect files\` again to look at the server anew: it marks what is new and what changed.
 
+That goes for what the server fills in too. If it fills in another path or another amount than the one you saw, a call that leaves it out isn't signed.
+
 The same goes for the name of the server, the target. It comes from your grant, or from you with \`--target files\`. It never comes from the server, because it is what keeps a call signed for one server from being used at another.
 
 To sign for something else than the server says, name the tool: \`--resource 'read_report=reports/{path}'\`. That stays your choice until you take it back with \`--resource 'read_report='\`.
@@ -3189,6 +3194,7 @@ To sign for something else than the server says, name the tool: \`--resource 're
 - **Addresses** start with \`https://\`. Only a server on your own computer may use \`http://\`. If a server sends you on to another address, the call is not sent there.
 - **Your connections:** \`vouch connect\` alone lists them. To take one out, delete its file in \`~/.vouch/connections\`. There is no key and no passphrase in those files.
 - **In a script,** add \`--save\`. Without a terminal, the command waits for an MCP client.
+- **A server that checks no signatures** gains nothing from this. When the server doesn't say that it checks them, the command tells you.
 - **A server that wants a login** (OAuth or an API key) doesn't work with this command yet.
 
 To protect a server of your own, see [A protected MCP server](#protected-mcp-server).

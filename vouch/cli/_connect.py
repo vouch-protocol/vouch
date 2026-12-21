@@ -14,7 +14,7 @@ import sys
 import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from vouch.cli import _add_to_client, _plain, _settings_of_this_shell
+from vouch.cli import _add_to_client, _plain, _settings_of_this_shell, _vouch_program
 from vouch.exceptions import PolicyError
 from vouch.servers import _connection as saved
 from vouch.servers._connection import ConnectError
@@ -263,6 +263,11 @@ def _set_up(args: argparse.Namespace) -> int:
     own = {n: value for n, value in settings.items() if n == "VOUCH_DIR"}
     for client in ("Codex", "Claude Code"):
         print(f"   {client}: {_add_to_client(client, name, f'connect {name}', own)}")
+    also = "".join(f", with the setting {n}={value}" for n, value in own.items())
+    print(
+        f"   Another MCP client: the command {_vouch_program()} with the arguments connect "
+        f"{name}{also}"
+    )
     if secret:
         print(
             f"   It also needs {' and '.join(secret)}, which you have set here. These lines leave "
