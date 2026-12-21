@@ -607,6 +607,18 @@ def _print_env_exports(keys: KeyPair, note: str) -> None:
     _print_agent_quickstart(keys, file=sys.stderr)
 
 
+def _may_hold_an_identity(km: KeyManager) -> bool:
+    """Whether something here cannot be read that may be the identity that is
+    looked for. A new one in its place would be noticed late. Says so."""
+    problem = km.file_problem()
+    if problem is not None:
+        print(
+            f"❌ Error: {problem}. No new identity was made. To make one, move that away first.",
+            file=sys.stderr,
+        )
+    return problem is not None
+
+
 def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
     """`vouch init --env`: print a saved identity's key as environment
     variables, creating and saving the identity first when there is none.
@@ -622,7 +634,9 @@ def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
         if env_did:
             if km.get_public_key(env_did) is None:
                 print(
-                    f"❌ Error: VOUCH_DID is {env_did}, but no identity is saved for it. Unset "
+                    f"❌ Error: {km.file_problem(env_did)}"
+                    if km.file_problem(env_did)
+                    else f"❌ Error: VOUCH_DID is {env_did}, but no identity is saved for it. Unset "
                     "VOUCH_DID to export the saved identity, or to create one.",
                     file=sys.stderr,
                 )
@@ -638,8 +652,11 @@ def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
             for each in saved:
                 print(f"   {each}", file=sys.stderr)
             return 1
+        elif _may_hold_an_identity(km):
+            return 1
     elif getattr(args, "did", None) and km.get_public_key(did) is None:
-        print(f"❌ Error: no identity is saved for {did}", file=sys.stderr)
+        why = km.file_problem(did) or f"no identity is saved for {did}"
+        print(f"❌ Error: {why}", file=sys.stderr)
         return 1
 
     if did is not None and km.get_public_key(did) is not None:
@@ -963,11 +980,11 @@ def cmd_init(args: argparse.Namespace) -> int:
                 if len(saved) == 1:
                     return _keep_existing_identity(saved[0], args)
                 if not saved:
-                    print(
-                        "❌ Error: no identity is saved yet, so there is nothing to add a key "
-                        "to. Run `vouch init` first.",
-                        file=sys.stderr,
+                    none_yet = (
+                        "no identity is saved yet, so there is nothing to add a key to. "
+                        "Run `vouch init` first."
                     )
+                    print(f"❌ Error: {km.file_problem() or none_yet}", file=sys.stderr)
                 else:
                     print(
                         f"❌ Error: several identities are saved ({', '.join(saved)}): choose "
@@ -984,6 +1001,8 @@ def cmd_init(args: argparse.Namespace) -> int:
                     print(f"   {each}")
                 print("Commands that sign take the one to use with --did.")
                 return 0
+            if _may_hold_an_identity(km):
+                return 1
         else:
             # An identity that already exists for this domain is kept. Creating
             # a new one would replace its private key. It gains a post-quantum
@@ -2573,6 +2592,7 @@ class _SignerHere(NamedTuple):
 def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
     """What a signer has to be told to sign as ``did``: which folder, which key
     and which identity. None when this computer has no key for it."""
+    from vouch.keys import keystore_problem
     from vouch.keys.source import KeySourceError, did_key_for, key_spec, load_private_key
 
     settings: Dict[str, str] = {}
@@ -2598,7 +2618,7 @@ def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
         if is_did_key:
             ours = did_key_for(key) == did
         elif file_did != did:
-            renamed = shell_did == did and did not in held
+            renamed = shell_did == did and did not in held and keystore_problem(did) is None
             ours = renamed or (file_did is None and shell_did in (None, did))
         else:
             ours = True
@@ -2623,7 +2643,7 @@ def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
         )
         return _SignerHere(settings, [], sidecar)
 
-    problem = None if km is None else km.damaged() if did in held else km.file_problem(did)
+    problem = km.damaged() if km and did in held else keystore_problem(did)
     if problem is not None:
         raise KeySourceError(problem)
     if did not in held:
@@ -4043,13 +4063,17 @@ def _media_signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str
         or bool(os.environ.get("VOUCH_DID"))
     )
     if not named:
+        from vouch.keys import generate_identity, keystore_problem
+
         try:
             have_saved = bool(_saved_dids(KeyManager()))
         except OSError:
             have_saved = False
+        problem = None if have_saved else keystore_problem()
+        if problem is not None:
+            print(f"Error: {problem}", file=sys.stderr)
+            return None
         if not have_saved:
-            from vouch.keys import generate_identity
-
             keys = generate_identity()
             print(
                 f"Note: no identity is saved and VOUCH_KEY is not set, so this signs with a "
@@ -4737,6 +4761,7 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
         KeyManager,
         _identity_from_data,
         _load_json_text,
+        keystore_problem,
         load_identity_file,
         passphrase_from_env,
     )
@@ -4785,6 +4810,9 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
             keys = keyfile.from_key_pair(pair, args.did)
             rewrite_in_place = True
         elif args.from_keystore:
+            problem = keystore_problem(args.from_keystore)
+            if problem is not None:
+                raise keyfile.KeyFileError(problem)
             manager = KeyManager()
             try:
                 pair = manager.load_identity(args.from_keystore, passphrase_from_env())
@@ -4816,6 +4844,9 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
             print(f"Start the sidecar with: vouch sidecar --key keyring:{keys.did}")
     except FileNotFoundError as e:
         print(f"Error: no such key: {e.filename or e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"Error: {e.filename or 'the key'}: {e.strerror or e}", file=sys.stderr)
         return 1
     except (IdentityError, keyfile.KeyFileError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)

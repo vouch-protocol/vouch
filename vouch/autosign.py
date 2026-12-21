@@ -31,7 +31,6 @@ credentials produced here.
 from __future__ import annotations
 
 import functools
-import glob
 import inspect
 import math
 import json
@@ -50,6 +49,7 @@ from vouch.keys import (
     IdentityError,
     KeyManager,
     WrongPasswordError,
+    keystore_problem,
     passphrase_from_env,
 )
 from vouch.signer import ParentCredential, Signer
@@ -192,47 +192,26 @@ def _public_x(jwk_json: str) -> Optional[str]:
     return value if isinstance(value, str) else None
 
 
-def _keystore_damaged(paths: List[str]) -> bool:
-    """True when an identity file in the keystore does not even parse (for
-    example, cut short). That is a damaged identity too, which
-    list_identities would pass over in silence."""
-    damaged = False
-    for path in paths:
-        try:
-            with open(path, "r") as f:
-                json.load(f)
-        except OSError:
-            continue
-        except ValueError:
-            logger.error(
-                "Vouch autosign: the identity file %s cannot be read. Restore it from a "
-                "backup; tool calls are not signed until then.",
-                path,
-            )
-            damaged = True
-    return damaged
-
-
 def _signer_from_keystore(
-    km: KeyManager, paths: List[str], wanted_did: Optional[str] = None
+    km: KeyManager, wanted_did: Optional[str] = None
 ) -> Tuple[Optional[Signer], bool]:
     """The saved identity to sign as, and whether to stop looking.
 
     That is the identity VOUCH_DID names, else the only one in the keystore.
     When several are saved and none is named, when the named one is not saved,
     when it is locked with no passphrase set, or when a saved identity is
-    damaged, no signer is returned and the search stops: never another
-    identity, and never a throwaway one.
+    damaged or cannot be opened, no signer is returned and the search stops:
+    never another identity, and never a throwaway one.
     """
-    global _IDENTITY_PROBLEM
-    if _keystore_damaged(paths):
-        _IDENTITY_PROBLEM = (
-            f"an identity file in {km.key_dir} cannot be read. Restore it from a backup"
-        )
-        return None, True
     saved = sorted({entry["did"] for entry in km.list_identities()})
     wanted = wanted_did or os.getenv("VOUCH_DID") or None
-    if wanted and not saved:
+    problem = km.damaged()
+    if problem is None and (wanted not in saved if wanted else not saved):
+        problem = km.file_problem(wanted)
+    if problem is not None:
+        _refuse_identity(problem)
+        return None, True
+    if not saved:
         # Nothing is saved at all: the usual "no identity" path applies.
         return None, False
     if wanted:
@@ -243,8 +222,6 @@ def _signer_from_keystore(
             )
             return None, True
         did = wanted
-    elif not saved:
-        return None, False
     elif len(saved) > 1:
         _refuse_identity(
             f"several identities are saved ({', '.join(saved)}): set VOUCH_DID to the one "
@@ -363,13 +340,16 @@ def _build_default_signer() -> Optional[Signer]:
     #    its passphrase in the environment, as nobody can be asked for it here.
     try:
         km = KeyManager()
-        paths = glob.glob(os.path.join(glob.escape(km.key_dir), "*.json"))
     except OSError as e:
-        # No usable keystore folder (for example, a home folder that cannot be
-        # written). There is no saved identity to sign as.
+        problem = keystore_problem()
+        if problem is not None:
+            _refuse_identity(problem)
+            return None
+        # No keystore folder, and none can be made (for example in a home
+        # folder that cannot be written). There is no saved identity.
         logger.debug("Keystore unavailable: %s", e)
     else:
-        signer, damaged = _signer_from_keystore(km, paths, wanted_did)
+        signer, damaged = _signer_from_keystore(km, wanted_did)
         if signer is not None or damaged:
             return signer
 

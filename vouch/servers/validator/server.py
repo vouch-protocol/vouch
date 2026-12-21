@@ -1733,7 +1733,7 @@ def _keystore_files(key_dir: str) -> List[str]:
 def _create_if_empty(km: Any, passphrase: Optional[str]) -> Optional[str]:
     """Make a did:key identity when the keystore holds no identity file at
     all. Returns the new DID, or None when the keystore was not empty."""
-    if _keystore_files(km.key_dir):
+    if _keystore_files(km.key_dir) or km.file_problem():
         return None
     with _keystore_lock(km.key_dir):
         if _keystore_files(km.key_dir):
@@ -1794,7 +1794,7 @@ def _validator_identity(args: Any) -> Tuple[str, str, Optional[str]]:
             _check_keystore_files(km.key_dir)
             stored = sorted({entry["did"] for entry in km.list_identities()})
             if not stored:
-                raise ValidatorSetupError(_NO_KEY_MESSAGE)
+                raise ValidatorSetupError(km.file_problem() or _NO_KEY_MESSAGE)
             chosen = stored[0] if len(stored) == 1 else None
         if chosen and not passphrase and km.is_locked(chosen):
             raise ValidatorSetupError(

@@ -248,6 +248,69 @@ func TestUnreadableKeystoreEntriesAreSkipped(t *testing.T) {
 	}
 }
 
+func TestAnIdentityThatCannotBeReadIsNamed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens every file")
+	}
+	for how, want := range map[string]string{
+		"cut short":   "the identity file FILE cannot be read. Restore it from a backup",
+		"UTF-16":      "the identity file FILE cannot be read. Restore it from a backup",
+		"shut file":   "the identity file FILE cannot be opened: Permission denied",
+		"shut folder": "the folder DIR cannot be opened: Permission denied",
+		"names only":  "the folder DIR cannot be opened: Permission denied",
+		"shut home":   "cannot use the keystore DIR: Permission denied",
+	} {
+		t.Run(how, func(t *testing.T) {
+			home := t.TempDir()
+			dir := filepath.Join(home, "keys")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			saveIdentity(t, dir, testDID, seedOf(4))
+			file, _ := keystorePath(dir, testDID)
+			var err error
+			switch how {
+			case "cut short":
+				err = os.WriteFile(file, []byte(`{"id"`), 0o600)
+			case "UTF-16":
+				err = os.WriteFile(file, []byte("\xff\xfe{\x00}\x00"), 0o600)
+			case "shut file":
+				err = os.Chmod(file, 0)
+			case "shut folder":
+				err = os.Chmod(dir, 0)
+			case "names only":
+				err = os.Chmod(dir, 0o400)
+			case "shut home":
+				err = os.Chmod(home, 0)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(home, 0o700); os.Chmod(dir, 0o700) })
+			want := strings.NewReplacer("FILE", file, "DIR", dir).Replace(want)
+			if _, err := resolveIdentity(keyOptions{keystoreDir: dir}); err == nil || err.Error() != want {
+				t.Fatalf("got %v, want %s", err, want)
+			}
+			// Also when it is asked for by name.
+			_, err = resolveIdentity(keyOptions{did: testDID, keystoreDir: dir})
+			if err == nil || strings.Contains(err.Error(), "vouch init") {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+	// Other things in the folder are no identity.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "list.json"), []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("nowhere", filepath.Join(dir, "link.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveIdentity(keyOptions{keystoreDir: dir}); err == nil || !strings.Contains(err.Error(), "vouch init") {
+		t.Fatalf("got %v", err)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Explicit key sources
 // ---------------------------------------------------------------------------

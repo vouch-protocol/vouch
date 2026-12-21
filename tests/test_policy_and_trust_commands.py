@@ -18,7 +18,7 @@ from vouch import Signer, cli
 from vouch.exceptions import PolicyError
 from vouch.guard import Call, Guard
 from vouch.keys import generate_identity
-from vouch.keys.keyfile import encode_secret
+from vouch.keys.keyfile import encode_secret, from_key_pair, save
 from vouch.policy import load_policy
 from vouch.replay import MemoryNonceTracker
 
@@ -1084,7 +1084,6 @@ def _signs_as(command, extra):
 def two(tmp_path, monkeypatch):
     """A saved identity X, and the key file of another one, Y, in VOUCH_KEY."""
     from vouch.keys import KeyManager
-    from vouch.keys.keyfile import from_key_pair, save
 
     for name in ("VOUCH_KEY", "VOUCH_DID", "VOUCH_KEY_PASSPHRASE", "VOUCH_POLICY"):
         monkeypatch.delenv(name, raising=False)
@@ -1130,6 +1129,79 @@ def test_what_a_key_file_says_counts_more_than_vouch_did(capsys, two, monkeypatc
         key = Signer.from_keypair(want).get_public_key_multikey()
         for extra in ({}, shell):
             assert _signs_as(client_lines(out)["Codex"], extra) == [want.did, key]
+
+
+def _shut(home, how):
+    """A saved identity that cannot be read. Returns how to undo it, and what
+    names it."""
+    folder = home / "keys"
+    (file,) = folder.glob("*.json")
+    if how == "cut short":
+        file.write_text('{"id"', encoding="utf-8")
+        return (lambda: None), f"{file} cannot be read. Restore it from a backup"
+    shut = {"file": file, "folder": folder, "home": home}[how]
+    mode = shut.stat().st_mode
+    shut.chmod(0)
+    said = {"file": f"{file} cannot be opened", "folder": f"{folder} cannot be opened"}
+    return (lambda: shut.chmod(mode)), said.get(how, f"cannot use the keystore {folder}") + ": Perm"
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a normal user")
+@pytest.mark.parametrize("how", ["cut short", "file", "folder", "home"])
+def test_an_identity_that_cannot_be_read_is_never_missing(capsys, monkeypatch, tmp_path, how):
+    """Each command says which file it is, and makes none in its place."""
+    from vouch import autosign
+    from vouch.keys import KeyManager
+    from vouch.servers import mcp_signer
+    from vouch.servers.common import SetupError, resolve_identity
+
+    for name in ("VOUCH_KEY", "VOUCH_DID", "VOUCH_KEY_PASSPHRASE", "VOUCH_POLICY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+    home = tmp_path / "vouch"
+    monkeypatch.setenv("VOUCH_DIR", str(home))
+    monkeypatch.setattr("vouch.keys.KEYS_DIR", str(home / "keys"))
+    real, folder = KeyManager.__init__, str(home / "keys")
+    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=folder: real(self, folder))
+    mine = generate_identity("mine.example.com")
+    KeyManager().save_identity(mine)
+    other = tmp_path / "other.json"
+    save(str(other), from_key_pair(generate_identity()))
+    Path("a.png").write_bytes(b"no picture")
+    undo, said = _shut(home, how)
+    commands = [
+        ("whoami",),
+        ("init", "--yes"),
+        ("init", "--env"),
+        ("init", "--env", "--did", mine.did),
+        ("init", "--add-post-quantum-key"),
+        ("media", "sign", "a.png", "-o", "b.png"),
+        ("keys", "convert", "--from-keystore", mine.did, "--out", "new.json"),
+        (*SIGN,),
+        (*SIGN, "--did", mine.did),
+    ]
+    try:
+        for argv in commands:
+            code, out, err = run(capsys, *argv)
+            assert code == 1 and said in err, (argv, out, err)
+            assert "GENERATED" not in out and "signed" not in out
+        with pytest.raises(SetupError) as problem:
+            resolve_identity(did=None, key_path=None)
+        assert said in str(problem.value)
+        for did in (None, mine.did):
+            if did:
+                monkeypatch.setenv("VOUCH_DID", did)
+            autosign.reset_default_signer()
+            assert autosign.resolve_signer() is None
+            assert said in mcp_signer._no_identity_message()
+        # Nor is another identity's key taken for this one's.
+        monkeypatch.setenv("VOUCH_KEY", str(other))
+        code, out, err = run(capsys, *SIGN)
+        assert code == 1 and said in err and "Codex" not in out
+    finally:
+        undo()
+        autosign.reset_default_signer()
+    assert [p.name for p in (home / "keys").glob("*.json")] == ["did-web-mine.example.com.json"]
 
 
 def _multikey_of(identity):
@@ -1184,7 +1256,9 @@ def test_a_signers_policy_for_another_computer(capsys, two, monkeypatch, tmp_pat
     def refused(self, key_dir=None):
         raise PermissionError("cannot use the keystore")
 
+    # A home that cannot be written, where nothing was ever saved.
     monkeypatch.setattr(KeyManager, "__init__", refused)
+    monkeypatch.setattr("vouch.keys.KEYS_DIR", str(tmp_path / "home" / ".vouch" / "keys"))
     assert run(capsys, *SIGN, "--did", "did:web:srv.example")[0] == 0
 
 

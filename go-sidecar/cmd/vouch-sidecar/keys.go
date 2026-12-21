@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -251,16 +252,23 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	// folder that is not there yet holds no identity.
 	if !isFolder(dir) {
 		// Looked at once more: another process may have made it since.
-		if _, err := os.Lstat(dir); err == nil && !isFolder(dir) {
+		_, err := os.Lstat(dir)
+		if err == nil && !isFolder(dir) {
 			return identity{}, fmt.Errorf(
 				"cannot use the keystore %s: it is not a folder, or it is a link that loops or leads nowhere", dir,
 			)
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			return identity{}, fmt.Errorf("cannot use the keystore %s: %w", dir, plainError(err))
 		}
 	}
 	if did == "" {
 		found := listKeystore(dir)
 		switch len(found) {
 		case 0:
+			if err := keystoreProblem(dir); err != nil {
+				return identity{}, err
+			}
 			return identity{}, noKeyError("", dir)
 		case 1:
 			did = found[0]
@@ -278,7 +286,9 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	}
 	// As in the reference (os.path.lexists), a path that cannot even be
 	// looked at, such as a link inside a loop of links, holds no identity.
-	if _, err := os.Lstat(path); err != nil {
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrPermission) {
+		return identity{}, identityError(did, err)
+	} else if err != nil {
 		return identity{}, noKeyError(did, dir)
 	}
 	_, top, err := readIdentityFile(path, true)
@@ -533,6 +543,40 @@ func listKeystore(dir string) []string {
 	}
 	sort.Strings(dids)
 	return dids
+}
+
+// keystoreProblem says why a keystore that seems empty may hold an identity
+// all the same: the folder or a file in it cannot be opened, or a file is
+// damaged. nil when there is none. As in the reference
+// (KeyManager.file_problem), a damaged file is named first.
+func keystoreProblem(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err == nil {
+		// Without the right to pass through it, its files cannot be opened.
+		_, err = os.Lstat(dir + string(os.PathSeparator) + ".")
+	}
+	if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("the folder %s cannot be opened: %w", dir, plainError(err))
+	}
+	var shut error
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.Type().IsRegular() || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		_, _, err := readIdentityFile(path, false)
+		var damage *damageError
+		switch {
+		case errors.As(err, &damage):
+			if damage.what == notJSONFileText || damage.what == notUTF8FileText {
+				return fmt.Errorf("the identity file %s cannot be read. Restore it from a backup", path)
+			}
+		case err != nil && !errors.Is(err, fs.ErrNotExist) && shut == nil:
+			shut = fmt.Errorf("the identity file %s cannot be opened: %w", path, plainError(err))
+		}
+	}
+	return shut
 }
 
 // ---------------------------------------------------------------------------

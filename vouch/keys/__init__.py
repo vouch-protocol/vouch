@@ -544,6 +544,18 @@ def _file_problem(path: str) -> Optional[str]:
     return None
 
 
+def keystore_problem(did: Optional[str] = None) -> Optional[str]:
+    """Why the saved identities, or the one for ``did``, cannot be told: the
+    folder cannot be used, or a file in it cannot be read. None when nothing
+    is wrong, also when no identity was ever saved."""
+    try:
+        return KeyManager().file_problem(did)
+    except OSError as e:
+        above = os.path.dirname(KEYS_DIR)
+        shut = os.path.isdir(above) and not os.access(above, os.X_OK)
+        return (e.strerror or str(e)) if shut or os.path.lexists(KEYS_DIR) else None
+
+
 def _read_json_file(
     path: str, follow_links: bool = False, owner_only: bool = False
 ) -> Dict[str, Any]:

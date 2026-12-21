@@ -111,6 +111,7 @@ Eleven more things to know before you upgrade:
 - `@vouch-protocol-official/mcp-guard` works with `@modelcontextprotocol/sdk` 1.24 or later and with zod 3.25 and 4.
 - Rust: `links_from_parent` takes the keys at hand and the time, `IssueRequest` has `known_keys`, and a `delegation_links` request needs `now`.
 - Key material passed through the C ABI, UniFFI and the Python extension (key generation, SLH-DSA public keys, authority-state signing and threshold signing shares) is wiped after use.
+- An identity file that is damaged, or that you may not open, is named by every command that needs it, and by the signers and the sidecar. `vouch init` makes no new identity beside it until you move that file away.
 - The first start of the Python sidecar no longer hangs for a minute when one of the download server's addresses is down. After five seconds it goes on to the next one.
 
 ### Removed
