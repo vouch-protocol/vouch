@@ -1,7 +1,7 @@
 {
   "openapi": "go-sidecar/openapi.json",
   "base": "http://127.0.0.1:8877",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "routes": [
     {
       "path": "/sign",

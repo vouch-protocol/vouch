@@ -2561,7 +2561,7 @@ services:
             - vouch-sidecar
 
     vouch-sidecar:
-        image: ghcr.io/vouch-protocol/sidecar:0.6.0
+        image: ghcr.io/vouch-protocol/sidecar:0.8.0
         user: "1000:1000" # your own user and group ids, from `id -u` and `id -g`
         command: --did did:web:agent.example.com --key /keys/agent.json --policy /policy/vouch-policy.json --host 0.0.0.0
         environment:
@@ -2580,7 +2580,7 @@ runs as your own user.
 each release (such as `0.3.0`) and `latest`. It works on Intel and Arm machines
 and runs one binary. It's signed with cosign and a build provenance record. Check
 an image with
-`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.6.0 --repo vouch-protocol/vouch`.
+`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.8.0 --repo vouch-protocol/vouch`.
 
 The sidecar listens on `127.0.0.1` by default. Here the app reaches it from
 another container, so it listens on all addresses, and `/sign` requires the
@@ -2601,7 +2601,7 @@ spec:
         - name: llm-app
           image: your-llm-app
         - name: vouch-sidecar
-          image: ghcr.io/vouch-protocol/sidecar:0.6.0
+          image: ghcr.io/vouch-protocol/sidecar:0.8.0
           args: ["--did", "did:web:agent.example.com", "--key", "/keys/agent.json", "--policy", "/etc/vouch/vouch-policy.json"]
           volumeMounts:
               - name: vouch-key
@@ -11791,7 +11791,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \
   -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/policy/vouch-policy.json \
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
   -v "$PWD:/policy:ro" \
-  ghcr.io/vouch-protocol/sidecar:0.6.0 --host 0.0.0.0
+  ghcr.io/vouch-protocol/sidecar:0.8.0 --host 0.0.0.0
 ```
 
 Inside a container, the sidecar listens on all addresses so the port mapping can reach it. So it needs `VOUCH_SIDECAR_TOKEN`.
@@ -13455,12 +13455,12 @@ A setting or name that a release removed is gone. Don't suggest it.
 
 ### Version numbers
 
-Every Vouch Protocol package has three numbers, like 4.3.0. Read them from the
+Every Vouch Protocol package has three numbers, like 4.4.0. Read them from the
 right:
 
-- Last number (4.3.0 to 4.3.1): bug fixes only. Same features, same output.
+- Last number (4.4.0 to 4.4.1): bug fixes only. Same features, same output.
   Safe to take at once.
-- Middle number (4.2 to 4.3): something new, such as a flag, a check, or a
+- Middle number (4.3 to 4.4): something new, such as a flag, a check, or a
   change in what signatures look like. It can also tighten a security check on
   purpose, so a record made the weaker way is refused. The release notes list
   these under "Security-relevant behaviour", and calls that need a new setting
@@ -13469,13 +13469,15 @@ right:
   or name keys). Plan the upgrade.
 
 Each package keeps its own number. A release moves them together on the middle
-number: 4.3 shipped as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar 0.7.0.
+number: 4.4 shipped as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
 
-Why 4.3? A did:key signer now names its key the way the did:key method does, and
-every proof carries a copy of the document's `@context`. Signed output changed, so
-it isn't 4.2.4. Signing and verifying work the same way, so it isn't 5.0.
+Why 4.4? It adds new commands and makes some checks stricter, so it isn't 4.3.1.
+Signing and verifying work the same way, so it isn't 5.0. The CHANGELOG starts
+with what to look through before you upgrade a server that checks calls.
 
-4.3 also tightens four robotics checks:
+4.3 changed signed output: a did:key signer names its key the way the did:key
+method does, and every proof carries a copy of the document's `@context`. It also
+made four robotics checks stricter:
 
 - geoscoped grants need `valid_seconds`
 - wear histories need a fresh newest reading
@@ -13484,11 +13486,34 @@ it isn't 4.2.4. Signing and verifying work the same way, so it isn't 5.0.
 
 Recommend pinning to the middle number:
 
-- `pip install "vouch-protocol~=4.3.0"` (accepts 4.3.x)
-- `npm install @vouch-protocol-official/sdk@~5.3.0` (accepts 5.3.x)
+- `pip install "vouch-protocol~=4.4.0"` (accepts 4.4.x)
+- `npm install @vouch-protocol-official/sdk@~5.4.0` (accepts 5.4.x)
 
 Upgrade verifiers before signers. Pacing records and escrow receipts from a 4.3
-signer need a 4.3 verifier.
+signer need a 4.3 verifier. A 4.3 server accepts calls and grants signed on 4.4,
+but it does not read the list that `vouch revoke` writes.
+
+### v4.6
+
+This version covers Vouch Protocol 4.4.
+
+- Rules for a server in one command: `vouch policy init --root yourcompany.com`
+  writes a policy that works as it is. `vouch policy init --signer --action
+  ACTION` writes what this machine may sign.
+- An agent gets its permission from a file: `VOUCH_GRANT=grant.json python3
+  agent.py`. Every call it signs is then signed under that grant, and a call the
+  grant does not cover does not run.
+- Stop an agent with one command: `vouch revoke AGENT`, in the folder of the
+  server's policy. From the next call on it is refused, with no restart.
+- Take a grant back on every server: give it with `vouch delegate --status-list
+  URL`, and run `vouch revoke grant.json` later.
+- Codex, Claude Code and other assistants can use a protected MCP server:
+  `VOUCH_GRANT=grant.json vouch connect ADDRESS`, once.
+- A tool says what a call acts on (`resource="reports/{path}"`) and what it
+  spends (`amount="amount"`), so a grant can cover a path and hold a spending
+  limit.
+- A server can check which workspace a call came from (SPIFFE), with one small
+  file that `vouch bind` writes.
 
 ### v4.5
 

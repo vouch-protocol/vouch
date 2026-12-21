@@ -265,7 +265,7 @@ export default function SupportPage() {
           <ol className="list-decimal list-outside ml-6 space-y-3 text-ink-soft max-w-prose-wide">
             <li>
               <strong>Check the CHANGELOG.</strong> The feature may already have shipped (or been deprecated) in a version
-              you do not have. Current release is 4.3.0. The last number of a version is bug fixes only, the middle number brings something new
+              you do not have. Current release is 4.4.0. The last number of a version is bug fixes only, the middle number brings something new
               and can tighten a security check on purpose, and the first number changes how you sign or verify. See{' '}
               <Link href="/help/#versions-and-upgrades" className="underline decoration-1 underline-offset-2 hover:text-burgundy">Versions and upgrades</Link>.
             </li>

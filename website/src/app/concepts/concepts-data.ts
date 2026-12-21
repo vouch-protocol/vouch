@@ -746,23 +746,23 @@ These are signatures. They make a record impossible to forge. They don't hide wh
     question: 'What do the three numbers in a version mean?',
     line: 'What each number promises, and how to upgrade without surprises.',
     intro:
-      'A version like 4.3.0 is a promise about what changed and what you need to do about it. Read it as first, middle, last.',
+      'A version like 4.4.0 is a promise about what changed and what you need to do about it. Read it as first, middle, last.',
     body: `
 ## The three numbers
 
-- **The last number (4.3.0 to 4.3.1): fixes.** Nothing you wrote needs to change. Upgrade any time.
-- **The middle number (4.2 to 4.3): new things.** You can choose to use them. Sometimes a security check is also made stricter on purpose, and the release notes list every one. In 4.3, for example, a geofenced grant with no end time is now refused.
+- **The last number (4.4.0 to 4.4.1): fixes.** Nothing you wrote needs to change. Upgrade any time.
+- **The middle number (4.3 to 4.4): new things.** You can choose to use them. Sometimes a security check is also made stricter on purpose, and the release notes list every one. In 4.4, for example, a private key file that other users can read is now refused.
 - **The first number (3.x to 4.0): a change to how you sign or verify.** Read the upgrade notes first.
 
 ## How to upgrade safely
 
-Pin to the middle number and take its fixes, for example \`vouch-protocol~=4.3.0\` with pip or \`@vouch-protocol-official/sdk@~5.3.0\` with npm. A new middle or first number then never arrives by surprise.
+Pin to the middle number and take its fixes, for example \`vouch-protocol~=4.4.0\` with pip or \`@vouch-protocol-official/sdk@~5.4.0\` with npm. A new middle or first number then never arrives by surprise.
 
-Upgrade the services that verify before the ones that sign. A new kind of record from a 4.3 signer needs a 4.3 verifier to read it.
+Upgrade the services that verify before the ones that sign. A new kind of record from a new signer needs a verifier that is just as new.
 
 ## Each package counts on its own
 
-The Python package is at 4.3.0 while the TypeScript SDK is at 5.3.0. The CHANGELOG says which versions go together.
+The Python package is at 4.4.0 while the TypeScript SDK is at 5.4.0. The CHANGELOG says which versions go together.
 
 ## Numbers that aren't package versions
 
@@ -774,9 +774,9 @@ A recipe book. A fix corrects a typo. A new edition adds recipes. A big new edit
 
 ## One small correction
 
-"The protocol is at version 4.3."
+"The protocol is at version 4.4."
 
-4.3 is a package version. The credential format is version 1.0, and the specification has its own number.
+4.4 is a package version. The credential format is version 1.0, and the specification has its own number.
 `,
     related: [
       { label: 'CHANGELOG', href: 'https://github.com/vouch-protocol/vouch/blob/main/CHANGELOG.md' },
