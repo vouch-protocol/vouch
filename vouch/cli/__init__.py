@@ -4173,6 +4173,12 @@ def cmd_whoami(args: argparse.Namespace) -> int:
     return 0
 
 
+_NEVER_SAVED = (
+    "VOUCH_KEY=ephemeral signs each run with a new identity that is never saved, so there is no "
+    "DID to name. Run `vouch init` for an identity that lasts"
+)
+
+
 def _own_did(given: Optional[str]) -> Optional[str]:
     """The DID `vouch whoami` prints, or None (the error is already printed)."""
     from vouch.keys.source import KeySourceError, did_key_for, key_spec, load_private_key
@@ -4184,10 +4190,7 @@ def _own_did(given: Optional[str]) -> Optional[str]:
             return given or os.environ.get("VOUCH_DID") or file_did or did_key_for(key)
         named = given or os.environ.get("VOUCH_DID")
         if spec is not None and spec.kind == "ephemeral":
-            raise KeySourceError(
-                "VOUCH_KEY=ephemeral signs each run with a new identity that is never saved, so "
-                "there is no DID to name. Run `vouch init` for an identity that lasts"
-            )
+            raise KeySourceError(_NEVER_SAVED)
         if spec is not None and spec.kind == "kms":
             if named:
                 return named

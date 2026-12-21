@@ -14,7 +14,13 @@ import sys
 import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from vouch.cli import _add_to_client, _plain, _settings_of_this_shell, _vouch_program
+from vouch.cli import (
+    _NEVER_SAVED,
+    _add_to_client,
+    _plain,
+    _settings_of_this_shell,
+    _vouch_program,
+)
 from vouch.exceptions import PolicyError
 from vouch.servers import _connection as saved
 from vouch.servers._connection import ConnectError
@@ -234,14 +240,17 @@ def _set_up(args: argparse.Namespace) -> int:
     if signer is None:
         raise ConnectError(identity_problem() or NO_IDENTITY_PROBLEM)
     did = signer.get_did()
+    here = _settings_of_this_shell(did)
+    if here is None:
+        raise ConnectError(_NEVER_SAVED)
+    settings, secret = here.settings, here.secret
     source = os.environ.get(GRANT_ENV)
     if source is not None:
         os.environ[GRANT_ENV] = grant_at_start(source, did)
     seen = _look(connection)
     target = args.target or connection.get("target") or _granted_target()
     if target is None:
-        raise ConnectError(_say_the_target(args, seen, *_settings_of_this_shell(did)))
-    settings, secret = _settings_of_this_shell(did)
+        raise ConnectError(_say_the_target(args, seen, settings, secret))
     for name in (GRANT_ENV, "VOUCH_POLICY"):
         if os.environ.get(name):
             settings[name] = os.environ[name]

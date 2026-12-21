@@ -483,6 +483,14 @@ def test_a_program_that_does_not_come_up_says_why(place, run):
     assert code == 1 and "no saved connection" in err
 
 
+def test_a_key_that_is_never_saved_is_no_ones_connection(place, run, monkeypatch):
+    for name in ("VOUCH_DID", "VOUCH_GRANT"):
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("VOUCH_KEY", "ephemeral")
+    code, _, err = run("--save", "--", sys.executable, "server.py")
+    assert code == 1 and "a new identity that is never saved" in err and "vouch init" in err
+
+
 def test_a_grant_that_cannot_be_used_stops_the_set_up(place, run):
     place.hand(to=Agent(persist=False).did)
     code, _, err = run("--save", *place.command)
