@@ -344,7 +344,7 @@ class VouchIntegrator:
                 a template such as ``"calendar:{user}"`` filled from the
                 call's arguments, or a function of the arguments. Default:
                 the granted target under ``parent``, else ``"adk:tool"``.
-            signer: A Signer to use. Without one (and without a key), the
+            signer: A Signer or an Agent to use. Without one (and without a key), the
                 identity ``vouch init`` saved is used.
             parent: A delegation grant (or the grant chain this agent was
                 handed). Every call is signed under it, and a call outside it
@@ -379,7 +379,7 @@ class VouchIntegrator:
         self._valid_seconds = valid_seconds
 
         # Initialize signer
-        self._signer: Optional[Signer] = signer
+        self._signer: Optional[Signer] = None if signer is None else resolve_signer(signer)
         if self._signer is None and self._private_key and did:
             try:
                 self._signer = Signer(private_key=self._private_key, did=did)

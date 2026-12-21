@@ -407,6 +407,9 @@ describe.skipIf(!openssl)('guardServer called again', () => {
     expect(guardServer(server, { guard, peerCertificate })).toBe(server);
     const other = new PeerSpiffe({ bundles: { 'example.org': [ca] } });
     expect(() => guardServer(server, { peerCertificate: other })).toThrow(/guarded already/);
+    const own = new McpServer(info, { guard, peerCertificate });
+    expect(guardServer(own, { guard, peerCertificate })).toBe(own);
+    expect(() => guardServer(own, { peerCertificate: other })).toThrow(/guarded already/);
   });
 });
 

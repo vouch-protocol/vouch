@@ -137,7 +137,7 @@ def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
     Resolution order, mirroring how ``vouch init`` / ``vouch git init`` already
     provision identity:
 
-      1. An explicit ``signer`` argument.
+      1. An explicit ``signer`` argument (a Signer or an Agent).
       2. ``VOUCH_KEY``: a key inline, in a key file or in the OS keyring
          (``keyring:<did>``), with ``VOUCH_DID``, or the DID the key file
          names, or the key's did:key; or ``ephemeral[:<domain>]`` (a freshly generated
@@ -152,7 +152,8 @@ def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
     off, so callers can degrade gracefully rather than crash a whole agent run.
     """
     if signer is not None:
-        return signer
+        # An Agent signs with the signer it holds.
+        return getattr(signer, "signer", signer)
 
     global _DEFAULT_SIGNER, _DEFAULT_RESOLVED
     if _DEFAULT_RESOLVED:

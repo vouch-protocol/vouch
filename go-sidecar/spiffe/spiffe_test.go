@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -611,7 +612,7 @@ func TestAFileOfBindingsIsReadAgainAtEveryCheck(t *testing.T) {
 	}
 	want := func(what, did, id, detail string) {
 		t.Helper()
-		if got := held.Refusal(did, id, nil, live); got != detail {
+		if got := held.Refusal(did, id, nil, nil, live); got != detail {
 			t.Fatalf("%s: got %q, want %q", what, got, detail)
 		}
 	}
@@ -624,7 +625,7 @@ func TestAFileOfBindingsIsReadAgainAtEveryCheck(t *testing.T) {
 	var said bytes.Buffer
 	log.SetOutput(&said)
 	defer log.SetOutput(os.Stderr)
-	for _, bad := range []any{"{", "3", "null", `"text"`, []any{one, forged}} {
+	for _, bad := range []any{"{", "3", "null", `"text"`} {
 		write(one) // one alone is a file of bindings too
 		want("one alone", a.did, peer, "")
 		write(bad)
@@ -636,6 +637,38 @@ func TestAFileOfBindingsIsReadAgainAtEveryCheck(t *testing.T) {
 			t.Fatalf("%v: said %d times: %s", bad, n, said.String())
 		}
 	}
+	// One that does not verify stops only itself, and the log names it, once.
+	write([]any{forged, "junk", one, two})
+	said.Reset()
+	for i := 0; i < 3; i++ {
+		want("beside a forged one", a.did, peer, "")
+		want("beside a forged one", b.did, otherPeer, "")
+		want("the forged one", b.did, peer, spiffe.DetailMismatch)
+	}
+	if n := strings.Count(said.String(), "does not count"); n != 2 || !strings.Contains(said.String(), "(number 1, by "+b.did+")") {
+		t.Fatalf("said %d times: %s", n, said.String())
+	}
+	if _, err := spiffe.LoadBindings(file, spiffe.BindingsOptions{}); err == nil || reason(err) != spiffe.ReasonBindingSignature {
+		t.Fatalf("a forged one at start: %v", err)
+	}
+	write("\ufeff[]")
+	want("a file with a byte order mark", a.did, peer, spiffe.DetailNoBinding)
+	// A pipe or a device in its place never keeps a call waiting.
+	for _, swap := range []func() error{
+		func() error { return syscall.Mkfifo(file, 0o600) },
+		func() error { return os.Symlink("/dev/zero", file) },
+		func() error { return os.Mkdir(file, 0o700) },
+	} {
+		if err := errors.Join(os.Remove(file), swap()); err != nil {
+			t.Fatal(err)
+		}
+		want("not a file", a.did, peer, spiffe.DetailNoBinding)
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		write([]any{one})
+		want("a file again", a.did, peer, "")
+	}
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
@@ -644,6 +677,58 @@ func TestAFileOfBindingsIsReadAgainAtEveryCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("added in code", b.did, otherPeer, "")
+}
+
+// An agent at a domain (did:web) is bound with the key its calls are checked
+// with, and somebody else's signature under its name gives nobody a way in.
+func TestAnAgentAtADomainIsBoundWithItsOwnKey(t *testing.T) {
+	const did = "did:web:agent.example"
+	own, thief := newAgent(t), newAgent(t)
+	own.did, own.vm, thief.did, thief.vm = did, did+"#key-1", did, did+"#key-1"
+	live := time.Now()
+	binding, forged := own.bind(t, peer, live), thief.bind(t, otherPeer, live)
+	file := filepath.Join(t.TempDir(), "bindings.json")
+	write := func(bindings ...any) {
+		t.Helper()
+		raw, _ := json.Marshal(append([]any{}, bindings...))
+		if err := os.WriteFile(file, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask := func(from agent, o spiffe.BindingsOptions, peerID string, sent any) signer.GuardDecision {
+		t.Helper()
+		held, err := spiffe.LoadBindings(file, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := signer.WithGuardKeyResolver(func(string) (ed25519.PublicKey, error) {
+			return from.key.Public().(ed25519.PublicKey), nil
+		})
+		return check(guardFor(t, did, signer.WithGuardPeerCheck(held), found), callCredential(t, from), peerID, sent)
+	}
+	for _, tc := range []struct {
+		what   string
+		from   agent
+		peer   string
+		file   []any
+		sent   any
+		detail string
+	}{
+		{"its own", own, peer, []any{binding}, nil, ""},
+		{"another workspace", own, otherPeer, []any{binding}, nil, spiffe.DetailMismatch},
+		{"beside a forged one", own, peer, []any{forged, binding}, nil, ""},
+		{"the forged one", own, otherPeer, []any{forged, binding}, nil, spiffe.DetailMismatch},
+		{"the forged one alone", own, otherPeer, []any{forged}, nil, spiffe.DetailBindingInvalid},
+		{"after its key changed", thief, peer, []any{binding}, nil, spiffe.DetailBindingInvalid},
+		{"sent with the call", own, peer, nil, binding, ""},
+		{"a forged one sent with the call", own, otherPeer, nil, forged, spiffe.DetailBindingInvalid},
+	} {
+		write(tc.file...)
+		d := ask(tc.from, spiffe.BindingsOptions{AcceptPresented: tc.sent != nil}, tc.peer, tc.sent)
+		if d.Allowed != (tc.detail == "") || d.Detail != tc.detail {
+			t.Errorf("%s: %+v", tc.what, d)
+		}
+	}
 }
 
 func TestAGuardThatChecksNoWorkspaceRefusesACallThatNamesOne(t *testing.T) {

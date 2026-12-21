@@ -323,7 +323,9 @@ const decision = await checkRequest(guard, request, {
 ```
 
 **Files in place of values.** `new SpiffeBindings('bindings.json')` reads the file
-that `vouch bind` writes, again at every call. A bundle can be the path of a PEM
+that `vouch bind` writes, again at every call. One binding that doesn't verify
+stops only itself, and the log names it. For an agent at a domain (a did:web),
+the binding is checked with the key its call was checked with. A bundle can be the path of a PEM
 file: `{ 'example.org': 'workspaces-ca.pem' }`.
 
 **How `peerCertificate` reads the peer.** It's off unless given. The guard needs

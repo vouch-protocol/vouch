@@ -551,7 +551,10 @@ def test_hostname_is_the_name_the_server_answers_to(site):
         assert call(site, port, "alice", site.alice) == "read q3"
         for host in (HOST, f"{HOST}:{port}", f"{HOST}:443"):
             assert call(site, port, "alice", site.alice, Host=host) == "read q3"
-        for host in ("evil.example", f"evil.example:{port}", f"{HOST}.evil.example", "localhost"):
+        # A health check from the machine itself goes on working.
+        for host in ("localhost", f"localhost:{port}", f"127.0.0.1:{port}"):
+            assert call(site, port, "alice", site.alice, Host=host) == "read q3"
+        for host in ("evil.example", f"evil.example:{port}", f"{HOST}.evil.example"):
             assert send(site, port, "alice", signed_call(site.alice), Host=host)[0] == 421, host
 
 
@@ -562,11 +565,53 @@ def test_the_policy_can_name_the_host_too(site):
     guard = Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings))
     with serving(_named(site, guard=guard), site) as port:
         assert call(site, port, "alice", site.alice) == "read q3"
+        assert call(site, port, "alice", site.alice, Host=f"localhost:{port}") == "read q3"
         assert send(site, port, "alice", signed_call(site.alice), Host="evil.example")[0] == 421
 
 
+def _built(site, **settings):
+    """A server that was made with the MCP library's own class."""
+    server = SdkFastMCP("files", json_response=True, stateless_http=True)
+
+    @server.tool()
+    def read(doc: str) -> str:
+        return f"read {doc}"
+
+    return guard_server(server, peer_certificate=site.reader(), **settings)
+
+
+def test_a_server_that_is_already_built_answers_to_a_name_too(site):
+    from vouch.policy import resolve_policy
+
+    policy = resolve_policy({**site.policy, "network": {"allowedHosts": [HOST]}})
+    by_policy = Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings))
+    for made in (
+        _built(site, guard=site.guard(), hostname=HOST.upper()),
+        _built(site, guard=by_policy),
+    ):
+        with serving(made.streamable_http_app(), site) as port:
+            for host in (HOST, f"{HOST}:{port}", f"localhost:{port}"):
+                assert call(site, port, "alice", site.alice, Host=host) == "read q3"
+            assert send(site, port, "alice", signed_call(site.alice), Host="evil.example")[0] == 421
+
+
+def test_a_name_that_would_not_count_is_an_error(site):
+    from mcp.server.lowlevel import Server
+
+    late = SdkFastMCP("files")
+    late.streamable_http_app()
+    with pytest.raises(ValueError, match="comes too late"):
+        guard_server(late, guard=site.guard(), hostname=HOST)
+    with pytest.raises(ValueError, match="where you make its web app"):
+        guard_server(Server("files"), guard=site.guard(), hostname=HOST)
+    twice = _built(site, guard=site.guard(), hostname=HOST)
+    assert guard_server(twice, hostname=HOST) is twice
+    with pytest.raises(ValueError, match="guarded already"):
+        guard_server(twice, hostname="other.example.org")
+
+
 def test_hostname_takes_a_name(site):
-    for bad in ("", f"https://{HOST}", f"{HOST}/mcp", "two names"):
+    for bad in ("", f"https://{HOST}", f"{HOST}/mcp", "two names", "*.example.org", "*"):
         with pytest.raises(ValueError, match="hostname="):
             _named(site, guard=site.guard(), hostname=bad)
     with pytest.raises(ValueError, match="not both"):

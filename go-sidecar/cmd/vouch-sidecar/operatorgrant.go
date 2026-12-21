@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -51,6 +53,31 @@ func operatorGrant(source, did string) (parent any, err error) {
 		return nil, fmt.Errorf("the grant %s names is for %s, and this signs as %s", grantEnv, clip(named), did)
 	}
 	return parent, nil
+}
+
+// grantAtStart is why no request can be signed under the grant now, as far as
+// an operator can be told early: signing makes the exact check, for each call.
+func grantAtStart(source, did string, now time.Time) error {
+	parent, err := operatorGrant(source, did)
+	if err != nil {
+		return err
+	}
+	chain, ok := parent.([]any)
+	if !ok {
+		chain = []any{parent}
+	}
+	for _, one := range chain {
+		grant, _ := one.(map[string]any)
+		from, _ := grant["validFrom"].(string)
+		until, _ := grant["validUntil"].(string)
+		if end, err := timefmt.Parse(until); err == nil && now.After(end) {
+			return fmt.Errorf("the grant %s names ended at %s. Put a new one in its place", grantEnv, until)
+		}
+		if start, err := timefmt.Parse(from); err == nil && now.Before(start) {
+			return fmt.Errorf("the grant %s names starts at %s", grantEnv, from)
+		}
+	}
+	return nil
 }
 
 func readGrantFile(path string) (any, error) {

@@ -22,12 +22,10 @@
  * A port of `vouch/_operator_grant.py` (the Python SDK is the reference).
  */
 
-import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
 
 import { grantChain } from './grant-chain';
 import { DID_ENV, KEY_ENV, didKeyFor, keySpec, loadPrivateKey } from './keysource';
+import { fullPath, readRegularFile } from './readfile';
 import type { SignOptions } from './types';
 import type { VouchCredential } from './vc';
 
@@ -127,25 +125,17 @@ function readGrant(source: string): { file: string; grant: Parent } {
   if (/^\s*[{[]/.test(source)) {
     throw new OperatorGrantError(`${GRANT_ENV} takes the path of the grant file, not the grant`);
   }
-  const file = path.resolve(source === '~' || source.startsWith('~/') ? os.homedir() + source.slice(1) : source);
+  const file = fullPath(source);
   const refuse = (why: string): never => {
     throw new OperatorGrantError(`the grant ${GRANT_ENV} names cannot be used: ${why}`, file);
   };
   let raw: Buffer;
-  let fd: number | undefined;
   try {
-    // A pipe would be empty the second time, and must not keep a call
-    // waiting: it is opened without waiting, then looked at.
-    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
-    if (!fs.fstatSync(fd).isFile()) refuse('it is not a file');
-    raw = readUpTo(fd, MAX_GRANT_FILE_BYTES + 1);
-    if (raw.length > MAX_GRANT_FILE_BYTES) refuse('the file is too large to be a grant or a grant chain');
+    raw = readRegularFile(file, MAX_GRANT_FILE_BYTES);
   } catch (error) {
-    if (error instanceof OperatorGrantError) throw error;
     return refuse(reason(error));
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
   }
+  if (raw.length > MAX_GRANT_FILE_BYTES) refuse('the file is too large to be a grant or a grant chain');
   let grant: unknown;
   try {
     grant = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
@@ -157,18 +147,6 @@ function readGrant(source: string): { file: string; grant: Parent } {
     return refuse('it is not a grant (a JSON object) or a grant chain (a JSON list)');
   }
   return { file, grant: grant as Parent };
-}
-
-function readUpTo(fd: number, limit: number): Buffer {
-  const parts: Buffer[] = [];
-  for (let left = limit; left > 0; ) {
-    const part = Buffer.alloc(Math.min(left, 64 * 1024));
-    const read = fs.readSync(fd, part, 0, part.length, null);
-    if (read === 0) break;
-    parts.push(part.subarray(0, read));
-    left -= read;
-  }
-  return Buffer.concat(parts);
 }
 
 /**

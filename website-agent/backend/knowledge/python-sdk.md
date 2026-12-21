@@ -412,7 +412,7 @@ Use this if your team already gives workloads a SPIFFE identity (SPIRE, a servic
 
 `pip install "vouch-protocol[spiffe]"` (Python 3.10 or later).
 
-The agent signs a small `VouchSpiffeBinding` credential: "I am this DID and I run as this SPIFFE ID". The SDK checks the agent's current SVID (its SPIFFE certificate) first:
+The agent signs a small `VouchSpiffeBinding` credential: "I am this DID and I run as this SPIFFE ID". Made from an SVID (the agent's SPIFFE certificate), it is signed only after the SDK has checked that SVID:
 
 ```python
 from vouch.identity import spiffe
@@ -432,7 +432,7 @@ peer = spiffe.peer_spiffe_id(ssl_socket.getpeercert(binary_form=True))
 decision = guard.check(credential, Call("read", resource, peer_spiffe_id=peer))
 ```
 
-In place of a list, `SpiffeBindings` takes a file name: `spiffe.SpiffeBindings("bindings.json")`. The command `vouch bind alice.pem --valid-for 30d` writes that file: it signs a binding with this machine's identity, for the SPIFFE ID in the certificate (or for a `spiffe://` ID you type). The guard reads the file again at every call, so a new binding counts at once and a removed one stops at once. While the file is missing or damaged, nothing in it counts.
+In place of a list, `SpiffeBindings` takes a file name: `spiffe.SpiffeBindings("bindings.json")`. The command `vouch bind alice.pem --valid-for 30d` writes that file: it signs a binding with this machine's identity, for the SPIFFE ID in the certificate (or for a `spiffe://` ID you type). The guard reads the file again at every call, so a new binding counts at once and a removed one stops at once. While the file is missing or damaged, nothing in it counts. One binding that doesn't verify stops only itself, and the log names it. For an agent at a domain (a did:web), the binding is checked with the key its call was checked with, so run `vouch bind` again when the agent gets a new key.
 
 After the credential verifies, the guard looks for a valid binding signed by the verified issuer that names exactly that peer.
 
@@ -475,7 +475,7 @@ mcp = FastMCP(
 app = mcp.streamable_http_app()
 ```
 
-`hostname` is the name your callers use, on any port. The MCP library answers only to `localhost` until it's told a name.
+`hostname` is the name your callers use, on any port. The MCP library answers only to `localhost` until it's told a name, and `localhost` goes on working. `guard_server` takes `hostname=` too. In its place, the policy can list the names in `network.allowedHosts`.
 
 Uvicorn checks the client's certificate but doesn't pass it on to your app. Add one class to its command, and it does:
 

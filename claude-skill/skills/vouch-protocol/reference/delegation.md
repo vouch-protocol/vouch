@@ -179,7 +179,7 @@ VOUCH_GRANT=grant.json python3 agent.py
 Every call this agent signs is now signed under that grant. A call the grant doesn't cover is refused, and the tool doesn't run.
 
 - Each tool says what a call acts on, as it does under `parent=`: `resource="orders/{claim_id}"`. When a tool doesn't, its call is refused, and the refusal shows the `resource=` to write.
-- It works with every signing wrapper, `sign_intent`, `agent.sign`, `vouch.sign`, the `vouch sign` command, the MCP signer and the sidecar. In TypeScript it works with `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools`. The low-level `Signer` signs only what you hand it.
+- It works with every wrapper that signs a tool's calls, `sign_intent`, `agent.sign`, `vouch.sign`, the `vouch sign` command, the MCP signer and the sidecar. In TypeScript it works with `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools`. The low-level `Signer` signs only what you hand it.
 - The file is read again for each call, so you can swap the grant without a restart. While the file is missing, damaged or out of date, every call is refused.
 - When the agent hands part of its permission on, it gets the whole chain back, ready to give to the helper. This goes for `vouch delegate`, `vouch.delegate`, `agent.delegate`, the MCP signer and the sidecar.
 - A grant given in code (`parent=`) comes first. On the command line, `--parent FILE` uses another grant, and `--no-parent` signs without one.

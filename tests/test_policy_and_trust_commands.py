@@ -961,12 +961,34 @@ def test_signer_lines_carry_the_grant_and_the_identity(capsys, me, monkeypatch, 
         monkeypatch.setenv("VOUCH_GRANT", unusable)
         code, out, err = run(capsys, *argv)
         assert code == 1 and client_lines(out) == {} and why in err
+    # Nor one that adds a signer whose grant is over, or is for somebody else.
+    for grant, why in (
+        ({"validUntil": "2020-01-01T00:00:00Z"}, "ended at 2020-01-01T00:00:00Z"),
+        ([{"validFrom": "2999-01-01T00:00:00Z"}], "starts at 2999-01-01T00:00:00Z"),
+        (
+            {"credentialSubject": {"intent": {"delegatee": "did:web:b.example"}}},
+            "did:web:b.example",
+        ),
+    ):
+        (folder / "grant.json").write_text(json.dumps(grant))
+        monkeypatch.setenv("VOUCH_GRANT", "grant.json")
+        code, out, err = run(capsys, *argv)
+        assert code == 1 and client_lines(out) == {} and why in err
     monkeypatch.delenv("VOUCH_GRANT")
     assert "VOUCH_DID" not in settings_in(client_lines(run(capsys, *argv)[1])["Codex"])
     assert run(capsys, "init", "--domain", "second.example.com", "--yes")[0] == 0
     monkeypatch.delenv("VOUCH_DID", raising=False)
     for command in client_lines(run(capsys, *argv, "--did", me)[1]).values():
         assert settings_in(command)["VOUCH_DID"] == me
+
+
+def test_signer_writes_nothing_when_the_key_cannot_be_read(capsys, me, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VOUCH_KEY", "junk")
+    argv = ["policy", "init", "--signer", "--action", "read", "--did", "did:web:b.example"]
+    code, out, err = run(capsys, *argv)
+    assert code == 1 and "VOUCH_KEY" in err and "junk" not in err
+    assert not (tmp_path / "vouch-policy.json").exists()
 
 
 def test_signer_lines_never_hold_a_secret(capsys, me, monkeypatch, tmp_path):

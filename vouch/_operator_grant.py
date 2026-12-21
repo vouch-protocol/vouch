@@ -22,10 +22,27 @@ from __future__ import annotations
 import json
 import logging
 import os
-import stat
-from typing import Any, Callable, Dict, List, NamedTuple, NoReturn, Optional, Set, Tuple, Union
+from datetime import datetime, timezone
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Dict,
+    List,
+    NamedTuple,
+    NoReturn,
+    Optional,
+    Set,
+    Tuple,
+    Union,
+)
 
+from vouch import timefmt
+from vouch._readfile import read_regular_file
 from vouch.signer import ParentCredential, Signer
+
+if TYPE_CHECKING:
+    from vouch.agent import Agent
 
 logger = logging.getLogger("vouch.autosign")
 
@@ -142,16 +159,8 @@ def read_operator_grant(source: str) -> Tuple[str, Union[Dict[str, Any], List[An
         raise OperatorGrantError(f"{GRANT_ENV} takes the path of the grant file, not the grant")
     path = os.path.abspath(os.path.expanduser(source))
     try:
-        # A pipe would be empty the second time, and must not keep a call
-        # waiting: it is opened without waiting, then looked at.
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))
-        try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise ValueError("it is not a file")
-            with open(fd, "r", encoding="utf-8", closefd=False) as f:
-                return path, parse_grant_text(f.read(MAX_GRANT_FILE_BYTES + 1))
-        finally:
-            os.close(fd)
+        raw = read_regular_file(path, MAX_GRANT_FILE_BYTES)
+        return path, parse_grant_text(raw.decode("utf-8"))
     except UnicodeDecodeError:
         why = "it is not UTF-8 text"
     except OSError as e:
@@ -248,9 +257,43 @@ def grant_for(
     return Under(grant, f" under the grant {GRANT_ENV} names", path)
 
 
-def signer_grant(signer: Optional[Signer], parent: Optional[ParentCredential] = None) -> Under:
+def grant_at_start(source: str, did: Optional[str]) -> str:
+    """The full path of the grant that ``VOUCH_GRANT`` (``source``) names,
+    after what an operator can be told early: that it can be used, by ``did``,
+    now. Signing makes the exact check, for each call.
+
+    Raises:
+      OperatorGrantError: no call can be signed under it now.
+    """
+    path, grant = read_operator_grant(source)
+    named = _delegatee(grant)
+    if did is not None and named is not None and not _same(named, did):
+        raise OperatorGrantError(
+            f"the grant {GRANT_ENV} names is for {named}, and this signs as {did}", path
+        )
+    now = datetime.now(timezone.utc)
+    for one in grant if isinstance(grant, list) else [grant]:
+        dates = [one.get(n) if isinstance(one, dict) else None for n in ("validFrom", "validUntil")]
+        try:
+            state = timefmt.window_state(now, dates[0], dates[1])
+        except (TypeError, ValueError):
+            continue
+        if state == "expired":
+            raise OperatorGrantError(
+                f"the grant {GRANT_ENV} names ended at {dates[1]}. Put a new one in its place", path
+            )
+        if state == "not_yet_valid":
+            raise OperatorGrantError(f"the grant {GRANT_ENV} names starts at {dates[0]}", path)
+    return path
+
+
+def signer_grant(
+    signer: Union[Signer, Agent, None], parent: Optional[ParentCredential] = None
+) -> Under:
     """:func:`grant_for` for a call that ``signer`` (default: the process's
     own identity) signs. Reads no identity when there is nothing to decide."""
+    # An Agent signs with the signer it holds.
+    signer = getattr(signer, "signer", signer)
     if parent is not None or GRANT_ENV not in os.environ:
         return grant_for(None, parent)
     if signer is not None:

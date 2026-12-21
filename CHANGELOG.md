@@ -17,28 +17,33 @@ Do this before you upgrade the servers that check calls. It matters only for a D
 
 If a grant or a list is refused over its proofs, the guard's log line says which: `a proof whose key is not known` (it carries a proof for a key the issuer does not publish: publish that key, or sign again without it) or `a post-quantum proof is missing` (the issuer publishes a key it did not sign with: sign again with every key it publishes). The caller is told only that the credential did not verify.
 
-Five more things to know before you upgrade:
+Eight more things to know before you upgrade:
 
 - `vouch trust` and `vouch untrust` in a folder with a `vouch-policy.json` now change that file. On 4.3.0 they always changed your own policy in `~/.vouch`.
 - A `"*"` rule is for the callers `trust` accepts. The sidecar or the MCP signer that reads the file signs by such a rule only when its own DID is one of those callers, or when it signs under a grant that starts at a root. Otherwise give the signer a rule for its own DID (`vouch policy init --signer --action ACTION` writes one), or send the grant it signs under (`parentCredential` to the sidecar, `parent` to the MCP signer's `sign` and `delegate`).
 - The MCP signer's `delegate` hands authority only to a DID that a rule names.
 - Under a grant that caps spending (`maxSpend`), an action must state what it spends in `intent.amount`, 0 when it spends nothing. On 4.3.0 an action that left it out was accepted.
+- `network.allowedHosts` in the policy now counts for a Python MCP server too. If yours has it, make sure it lists every name your callers use. Any other name gets the answer 421. `localhost` always works.
+- A guard that is told a caller's workspace (`peer_spiffe_id`, `peerSpiffeId`, or Go's `CallFromRequest`) and was given no bindings to compare it with now refuses the call. It used to let it through. Give the guard its bindings: `spiffe=SpiffeBindings("bindings.json")` in Python, `spiffe: new SpiffeBindings('bindings.json')` in TypeScript, `signer.WithGuardPeerCheck(...)` in Go.
+- In Go, a `signer.PeerCheck` that you wrote yourself has to take one more value: the agent's key.
 - The sidecar issues a grant only when a rule allows everything under its resource, because the grant covers all of that. A rule for `reports` alone no longer lets it hand on `reports`: write `reports/**`.
 
 ### Added
 
-- You can give an agent its grant from outside its code. Save the grant in a file and start the agent with `VOUCH_GRANT=grant.json`. Every call it signs is then signed under that grant, and a call the grant does not cover is refused and does not run. It works with the Python signing wrappers, `sign_intent`, `agent.sign`, `vouch.sign`, `vouch sign`, `vouch delegate`, the MCP signer and the sidecar, and with `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools` in TypeScript.
+- You can give an agent its grant from outside its code. Save the grant in a file and start the agent with `VOUCH_GRANT=grant.json`. Every call it signs is then signed under that grant, and a call the grant does not cover is refused and does not run. It works with the Python wrappers that sign a tool's calls, `sign_intent`, `agent.sign`, `vouch.sign`, `vouch sign`, `vouch delegate`, the MCP signer and the sidecar, and with `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools` in TypeScript.
   - A tool says what it acts on with `resource=`. If it does not, the refusal shows you the line to write.
   - The file is read again for each call. While it is missing, damaged or out of date, every call is refused.
   - A model cannot get round it. While it is set, a request to the MCP signer or the sidecar that brings a grant of its own is refused.
   - When the agent hands part of its permission on, it gets the whole chain back, ready to give to the helper.
   - A grant given in code comes first. On the command line, `--parent FILE` uses another grant and `--no-parent` signs without one.
   - Another agent in the same program does not use it, and the log says so once.
+  - The sidecar and the MCP signer tell you when they start if the grant has ended or is for another agent.
 - An MCP server can check which workspace a call came from. If your agents run in workspaces with certificates of their own (SPIFFE), a call signed for one workspace and sent from another is refused. In Python, give `FastMCP` or `guard_server` a `peer_certificate=`. In TypeScript, give `McpServer` or `guardServer` a `peerCertificate`. The guide `docs/spiffe-bridge.md` shows the whole setup, for the server and for the agent.
   - `vouch bind alice.pem` says that this machine's agent runs in the workspace of that certificate. It writes `bindings.json`, the file the server reads.
-  - `SpiffeBindings("bindings.json")` takes that file, and reads it again at every call. You can add an agent or take one out without a restart. Go has `spiffe.LoadBindings` for it.
+  - `SpiffeBindings("bindings.json")` takes that file, and reads it again at every call. You can add an agent or take one out without a restart. A forged one that is added counts for nothing, and the others go on working. Go has `spiffe.LoadBindings` for it.
+  - It works for agents at a domain (did:web) with no more to set up.
   - The authority that signs your workspaces' certificates can be a file too: `PeerCertificate({"example.org": "workspaces-ca.pem"})`.
-  - `FastMCP(hostname="tools.example.org")` is the name your callers use. The MCP library answers only to `localhost` until it is told one.
+  - `FastMCP(hostname="tools.example.org")` is the name your callers use. The MCP library answers only to `localhost` until it is told one. `guard_server` takes `hostname=` too. In its place, your policy can list the names in `network.allowedHosts`.
   - A server that reads the workspace but was given no bindings does not start, and the error shows the line to add.
 - `vouch.integrations.uvicorn_tls` lets the uvicorn web server tell your app which certificate a client used. Add `--http vouch.integrations.uvicorn_tls:HTTPProtocol` to the command that starts it. The MCP guard and the FastAPI guard both read it. If the setup leaves something out, calls are refused and the log says once what to add.
 - `vouch policy init --signer` prints one line that adds the MCP signer to Codex and one for Claude Code. Copy it, run it, and the assistant can sign what you allowed, in every folder you open. The line carries your own settings with it, such as the grant or the key file. It never prints a key or a passphrase.

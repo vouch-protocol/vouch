@@ -210,7 +210,8 @@ def _current_request_meta() -> Any:
 
 def _http_scope(context: Any = None) -> Any:
     """The ASGI scope of the web request the current call came in, or None: a
-    call over stdio has none, and a call made in the same process has none.
+    call over stdio has none. A tool that calls another server in the same
+    process does so for whoever called it, so that call has the same scope.
 
     Args:
       context: an SDK ``Context`` the tool was given, if any.
@@ -348,22 +349,68 @@ def _build_guard(guard: Optional[Guard], policy: Optional[Policy]) -> Guard:
     return Guard(resolve_policy(policy))
 
 
-def _answers_to(names: Sequence[str]) -> Any:
-    """The SDK's setting for the names a server is called by: each on its
-    default port and on any other, or on the one port it gives."""
-    from mcp.server.transport_security import TransportSecuritySettings
+#: The names of this machine itself. A server goes on answering to them, for
+#: a health check or a try from here: no other site can use them.
+_LOCAL_NAMES = ("localhost", "127.0.0.1", "[::1]")
 
+
+def _answers_to(names: Sequence[str], had: Any = None) -> Any:
+    """The SDK's setting for the names a server is called by: each on its
+    default port and on any other, or on the one port it gives. This machine's
+    own names stay, and so does what ``had`` (such a setting) allows. None on
+    an SDK release that does not look at names."""
     hosts: List[str] = []
-    for name in names:
-        if not isinstance(name, str) or not name or set(name) & set("/@ \t\r\n"):
-            raise ValueError("hostname= is a name such as tools.example.org, with no https://")
+    for name in (*names, *_LOCAL_NAMES):
+        if not isinstance(name, str) or not name or set(name) & set("/@* \t\r\n"):
+            raise ValueError(
+                "hostname= is one name, such as tools.example.org, with no https:// and no *"
+            )
+        name = name.lower()  # as clients send it
         port = name.rpartition(":")[2] if not name.endswith("]") else name
         hosts += [name] if port != name else [name, f"{name}:*"]
+    try:
+        from mcp.server.transport_security import TransportSecuritySettings
+    except ImportError:  # before mcp 1.10
+        return None
+    origins = [f"{scheme}://{host}" for host in hosts for scheme in ("https", "http")]
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
-        allowed_hosts=hosts,
-        allowed_origins=[f"{scheme}://{host}" for host in hosts for scheme in ("https", "http")],
+        allowed_hosts=list(dict.fromkeys([*getattr(had, "allowed_hosts", ()), *hosts])),
+        allowed_origins=list(dict.fromkeys([*getattr(had, "allowed_origins", ()), *origins])),
     )
+
+
+def _name_server(server: Any, hostname: Optional[str], names: Sequence[str]) -> None:
+    """Have a server that is already built answer to ``hostname``, or to the
+    names its policy lists.
+
+    Raises:
+      ValueError: ``hostname`` would not count.
+    """
+    settings = getattr(server, "settings", None)
+    if not hasattr(settings, "transport_security"):
+        if hostname is not None:
+            raise ValueError(
+                "hostname= has no meaning here: this kind of server gets its names where you make "
+                "its web app (transport_security=). FastMCP takes hostname= itself"
+            )
+        if names:
+            logger.warning(
+                "Vouch Protocol: the policy's network.allowedHosts does not reach this kind of "
+                "server. Give the names where you make its web app (transport_security=)"
+            )
+        return
+    if hostname is not None and getattr(server, "_session_manager", None) is not None:
+        raise ValueError(
+            "hostname= comes too late: the server's web app is made already. Call guard_server() "
+            "before streamable_http_app()"
+        )
+    had = settings.transport_security
+    if hostname is None and (
+        not names or not getattr(had, "enable_dns_rebinding_protection", True)
+    ):
+        return
+    settings.transport_security = _answers_to([hostname] if hostname is not None else names, had)
 
 
 class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
@@ -388,7 +435,7 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
     ``hostname=`` is the name callers reach the server by, such as
     ``"tools.example.org"``, on any port. The SDK answers to no name but
     ``localhost`` until it is told one, here or in the policy's
-    ``network.allowedHosts``.
+    ``network.allowedHosts``. ``localhost`` goes on working.
 
     The server refuses to start while a tool reached the SDK without this
     server's guard, and refuses a call to such a tool.
@@ -410,8 +457,9 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         if hostname is not None and named is not None:
             raise ValueError("pass hostname= or transport_security=, not both")
         names = [hostname] if hostname is not None else built.policy.network.allowed_hosts
-        if named is None and names:
-            kwargs["transport_security"] = _answers_to(names)
+        allowed = _answers_to(names) if named is None and names else None
+        if allowed is not None:
+            kwargs["transport_security"] = allowed
         super().__init__(*args, **kwargs)
         self._vouch_guard = built
         self._vouch_peer = check_peer_reader(self._vouch_guard, peer_certificate)
@@ -1357,6 +1405,7 @@ def guard_server(
     amount: Optional[Mapping[str, Amount]] = None,
     credential_hint: bool = True,
     peer_certificate: Optional[Any] = None,
+    hostname: Optional[str] = None,
 ) -> Any:
     """Guard an already-built server's tool dispatch.
 
@@ -1382,7 +1431,7 @@ def guard_server(
 
     ``peer_certificate`` is what it is on :class:`FastMCP`: it reads each
     caller's workspace from its client certificate, for a guard built with
-    ``spiffe=``.
+    ``spiffe=``. ``hostname`` is the name callers reach the server by, as there.
 
     Any other object with a ``call_tool`` method is guarded through that
     method, which only protects it when every call goes through it.
@@ -1395,8 +1444,8 @@ def guard_server(
       TypeError: an SDK server whose dispatch cannot be reached, or an object
         with no ``call_tool``. Or ``resource`` or ``amount`` is not a map of
         tool names to what :meth:`FastMCP.tool` takes.
-      ValueError: a template that could not work, or new settings for a server
-        that is guarded already.
+      ValueError: a template that could not work, a ``hostname`` that would
+        not count, or new settings for a server that is guarded already.
       PolicyError: the policy cannot protect anything.
     """
     if resource is not None and not isinstance(resource, Mapping):
@@ -1425,7 +1474,7 @@ def guard_server(
             '@mcp.tool(resource="reports/{path}")'
         )
     lowlevel = _lowlevel_server_of(server)
-    settings = {"resource": resources, "amount": amounts}
+    settings = {"resource": resources, "amount": amounts, "hostname": hostname}
     for there in (server, lowlevel):
         if isinstance(there, FastMCP) or getattr(there, "_vouch_dispatch_guarded", False):
             held = getattr(there, "vouch_guard", None)
@@ -1455,6 +1504,7 @@ def guard_server(
             raise TypeError(f"{type(server).__name__} has no call_tool to guard; use FastMCP")
     guard = _build_guard(guard, policy)
     peer_certificate = check_peer_reader(guard, peer_certificate)
+    _name_server(server, hostname, guard.policy.network.allowed_hosts)
     target = guard.policy.target or getattr(server, "name", None) or "mcp"
 
     async def with_defaults(name: str, payload: Dict[str, Any]) -> Dict[str, Any]:

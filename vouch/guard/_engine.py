@@ -766,6 +766,7 @@ class Guard:
                 now=moment,
                 presented=call.spiffe_binding,
                 post_quantum=post_quantum,
+                issuer_key=verified_key,
             )
             if problem4 is not None:
                 return _deny(REASON_UNTRUSTED_ISSUER, problem4, passport=passport, issuer=printable)

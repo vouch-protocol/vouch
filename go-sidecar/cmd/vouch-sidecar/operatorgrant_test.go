@@ -176,6 +176,35 @@ func TestHandsOnTheWholeChainUnderTheOperatorsGrant(t *testing.T) {
 	}
 }
 
+// What every request would be told, the operator hears when the sidecar starts.
+func TestSaysAtTheStartWhyNoRequestCanBeSigned(t *testing.T) {
+	p := newGrantParties(t)
+	good := readGrant(t, p.root, testDID, nil)
+	until, err := time.Parse(time.RFC3339, good["validUntil"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		held any
+		at   time.Time
+		want string
+	}{
+		{good, time.Now(), ""},
+		{[]any{good}, time.Now(), ""},
+		{good, until.Add(time.Minute), "ended at " + good["validUntil"].(string)},
+		{[]any{good}, until.Add(time.Minute), "ended at "},
+		{good, time.Now().Add(-24 * 365 * time.Hour), "starts at "},
+		{readGrant(t, p.root, midDID, nil), time.Now(), "is for " + midDID},
+		{"{", time.Now(), "cannot be used"},
+		{map[string]any{"validUntil": 3}, time.Now(), ""}, // signing says what is wrong
+	} {
+		err := grantAtStart(grantFile(t, tc.held), testDID, tc.at)
+		if (tc.want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("got %v, want %q", err, tc.want)
+		}
+	}
+}
+
 func TestAnswersNameNeitherTheGrantFileNorWhatIsInIt(t *testing.T) {
 	p := newGrantParties(t)
 	body := map[string]any{"intent": intentFor("read", grantRS+"/1")}

@@ -50,7 +50,9 @@ Anyone with the agent's public key can verify it. It holds no secret and no SVID
 
 The binding lasts one day by default and at most 30 days. That is on purpose. SVIDs rotate every hour or so, but the workload they name stays the same, so the binding names the workload and lives longer than any one SVID.
 
-Before signing, the SDK checks the SVID. An expired SVID, one that is not valid yet, one the trust bundle did not sign, or one from the wrong trust domain is refused. So an agent cannot bind itself to an identity it does not currently hold.
+When your code signs a binding from an SVID, the SDK checks that SVID first. An expired SVID, one that is not valid yet, one the trust bundle did not sign, or one from the wrong trust domain is refused. `vouch bind` checks the dates and the name in the certificate you give it, and it also takes the name alone (`vouch bind spiffe://example.org/alice`), for when the certificate is not at hand.
+
+A binding says where an agent runs. It opens nothing by itself. A call still has to be signed by that agent, and it still has to come from that workspace over mutual TLS. So no binding lets one agent in as another.
 
 Only a CA may sign on the way from the bundle to the SVID. Every certificate that signs, the bundle's own included, must say it is a CA, may sign certificates when it lists its key usages, must stay within its path length, and must allow the SVID's trust domain when it carries name constraints. An SVID leaf may not be a CA or sign certificates, and its key must be allowed to sign (`digitalSignature`). A chain that marks any other extension critical than the ones checked here (basic constraints, key usages, names, name constraints, key identifiers), such as a certificate policy, is refused rather than half checked.
 
@@ -103,7 +105,9 @@ peer = spiffe.peer_spiffe_id(ssl_socket.getpeercert(binary_form=True))
 decision = guard.check(credential, Call("read", resource, peer_spiffe_id=peer))
 ```
 
-`SpiffeBindings` takes the bindings, or the file they are in: `SpiffeBindings("bindings.json")`, which is read again at every call. It verifies every binding when it loads it, and refuses a forged one straight away. Each binding's window is checked again on every call.
+`SpiffeBindings` takes the bindings, or the file they are in: `SpiffeBindings("bindings.json")`, which is read again at every call. It verifies every binding when it loads it, and refuses to start with a forged one. When a forged one is added while the server runs, only that one is left out, and the log names it. Each binding's window is checked again on every call.
+
+An agent at a domain (a did:web) works the same way. Its binding is checked when it calls, with the key its call was checked with. When the agent gets a new key, run `vouch bind` again.
 
 By default the guard uses only the bindings you loaded. If you want callers to send their binding with the call, set `accept_presented=True` and pass `Call(spiffe_binding=...)`. Each presented binding is then fully verified on that call. A binding carries the Ed25519 proof alone, so for an issuer whose post-quantum key is pinned, or under `requirePostQuantum`, only a binding you loaded counts.
 
@@ -190,9 +194,9 @@ app = mcp.streamable_http_app()
 
 - `bindings.json` is read again at every call. A new binding counts at once, and one you take out stops at once.
 - `workspaces-ca.pem` holds the authority that signs your workspaces' certificates. It is read when the server starts.
-- `hostname` is the name your callers use, on any port. The MCP library answers only to `localhost` until it is told a name, and says 421 to the rest.
+- `hostname` is the name your callers use, on any port. The MCP library answers only to `localhost` until it is told a name, and says 421 to the rest. `localhost` goes on working, for a health check on the same machine.
 
-`guard_server(server, guard=..., peer_certificate=...)` does the same for a server you already have.
+`guard_server(server, guard=..., peer_certificate=..., hostname=...)` does the same for a server you already have. In place of `hostname=`, the policy file can list the names in `network.allowedHosts`.
 
 **4. Start it.** Uvicorn checks the client's certificate, but it does not pass it on to your app. One class does that:
 
@@ -319,6 +323,8 @@ https
 ```
 
 `bindings.json` is what `vouch bind` writes (step 1 above). `new Guard(undefined, ...)` reads the policy file, `./vouch-policy.json`.
+
+If your workspaces' certificates are signed through another certificate (an intermediate) and you run more than one Node.js process, put that certificate in `workspaces-ca.pem` too. A client that comes back does not send it again, and may reach a process that never saw it.
 
 ## TypeScript
 

@@ -119,7 +119,7 @@ from vouch._operator_grant import (
     OperatorGrantError,
     Under,
     grant_for,
-    read_operator_grant,
+    grant_at_start,
 )
 from vouch.autosign import (
     check_amount,
@@ -781,8 +781,9 @@ def _check_grant_at_startup() -> None:
     source = os.environ.get(GRANT_ENV)
     if source is None:
         return
+    signer = resolve_signer()
     try:
-        path, _ = read_operator_grant(source)
+        path = grant_at_start(source, None if signer is None else signer.get_did())
     except OperatorGrantError as exc:
         logger.warning(
             "%s: %s. Until then, this server signs nothing.", exc, exc.path or "(no file)"

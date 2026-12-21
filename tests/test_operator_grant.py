@@ -161,6 +161,30 @@ def test_every_client_signs_under_the_operators_grant(process, run):
 
 
 @pytest.mark.parametrize("run", CLIENTS)
+@pytest.mark.parametrize("granted", (True, False))
+def test_an_agent_can_be_the_signer_as_well_as_its_signer(process, monkeypatch, run, granted):
+    if not granted:
+        monkeypatch.delenv("VOUCH_GRANT")
+    for own in (process.me, process.me.signer):
+        assert run("read", signer=own) == ["q3"]
+        credential = current_credential()
+        assert credential["issuer"] == process.me.did
+        assert bool(_links(credential)) is granted
+    if granted:
+        assert "grant VOUCH_GRANT names" in _refused(run, "write", signer=process.me)
+
+
+def test_an_agent_can_be_the_signer_of_an_intent_and_of_a_grant(process):
+    signed = vouch.sign_intent("read", target="files", resource="reports/q3", signer=process.me)
+    assert [link["issuer"] for link in _links(signed)] == [process.owner.did]
+    helper = Agent(persist=False)
+    handed = vouch.delegate(
+        to=helper.did, action="read", target="files", resource="reports/q3", signer=process.me
+    )
+    assert [grant["issuer"] for grant in handed] == [process.owner.did, process.me.did]
+
+
+@pytest.mark.parametrize("run", CLIENTS)
 def test_a_call_the_grant_does_not_cover_does_not_run(process, run):
     assert "grant VOUCH_GRANT names" in _refused(run, "write")
     process.hand(max_spend=10)
@@ -684,9 +708,18 @@ def test_the_signer_server_says_at_the_start_that_the_grant_is_unusable(process,
         server._check_grant_at_startup()
         process.path.unlink()
         server._check_grant_at_startup()
+        process.hand(valid_seconds=1)
+        time.sleep(1.1)
+        server._check_grant_at_startup()
+        process.hand(to=process.helper.did)
+        server._check_grant_at_startup()
     texts = [r.getMessage() for r in caplog.records]
     assert "Signing under the grant" in texts[0]
-    assert "signs nothing" in texts[1] and str(process.path) in texts[1]
+    for text, why in zip(
+        texts[1:], ("cannot be used", "ended at ", f"is for {process.helper.did}")
+    ):
+        assert why in text and "signs nothing" in text and str(process.path) in text
+    assert len(texts) == 4
 
 
 def test_the_signer_server_signs_nothing_outside_the_grant(process, server):

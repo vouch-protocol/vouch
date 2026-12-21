@@ -207,6 +207,7 @@ type verifyConfig struct {
 	maxDepth          *int
 	limitOut          *string
 	causeOut          *string
+	keyOut            *string
 	err               error
 }
 
@@ -521,18 +522,25 @@ type VerifyOutcome struct {
 	// over, "a proof whose key is not known" or "a post-quantum proof is
 	// missing". Reason is the same with and without it.
 	Cause string
+	// IssuerKey is the Ed25519 key a valid credential was checked with (a
+	// Multikey).
+	IssuerKey string
 }
 
 // VerifyWithOutcome is VerifyWithReason returning a VerifyOutcome, which
 // also names the budget limit a refusal reached. err is as for VerifyWith.
 func VerifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyOutcome, error) {
-	var limit, cause string
-	all := append(append([]VerifyOption(nil), opts...), func(c *verifyConfig) { c.limitOut, c.causeOut = &limit, &cause })
+	var limit, cause, key string
+	all := append(append([]VerifyOption(nil), opts...), func(c *verifyConfig) {
+		c.limitOut, c.causeOut, c.keyOut = &limit, &cause, &key
+	})
 	ok, passport, reason, err := VerifyWithReason(credential, all...)
 	if ok {
 		limit, cause = "", ""
+	} else {
+		key = ""
 	}
-	return VerifyOutcome{Valid: ok, Passport: passport, Reason: reason, Limit: limit, Cause: cause}, err
+	return VerifyOutcome{Valid: ok, Passport: passport, Reason: reason, Limit: limit, Cause: cause, IssuerKey: key}, err
 }
 
 // WithGrantRole checks the credential as a delegation grant on its own (for
@@ -686,6 +694,7 @@ type coreDecision struct {
 	Limit    string          `json:"limit"`
 	Cause    string          `json:"cause"`
 	Passport json.RawMessage `json:"passport"`
+	Key      string          `json:"issuerKey"`
 	Replay   *struct {
 		Key       string  `json:"key"`
 		ExpiresAt float64 `json:"expiresAt"`
@@ -1051,6 +1060,9 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		if !fresh {
 			return false, nil, ErrCredentialAlreadyUsed.Error(), ErrCredentialAlreadyUsed
 		}
+	}
+	if cfg.keyOut != nil {
+		*cfg.keyOut = decision.Key
 	}
 	passport, err := passportFrom(decision.Passport, credential)
 	if err != nil {

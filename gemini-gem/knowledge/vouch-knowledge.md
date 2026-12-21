@@ -936,7 +936,7 @@ VOUCH_GRANT=grant.json python3 agent.py
 Every call this agent signs is now signed under that grant. A call the grant doesn't cover is refused, and the tool doesn't run.
 
 - Each tool says what a call acts on, as it does under `parent=`: `resource="orders/{claim_id}"`. When a tool doesn't, its call is refused, and the refusal shows the `resource=` to write.
-- It works with every signing wrapper, `sign_intent`, `agent.sign`, `vouch.sign`, the `vouch sign` command, the MCP signer and the sidecar. In TypeScript it works with `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools`. The low-level `Signer` signs only what you hand it.
+- It works with every wrapper that signs a tool's calls, `sign_intent`, `agent.sign`, `vouch.sign`, the `vouch sign` command, the MCP signer and the sidecar. In TypeScript it works with `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools`. The low-level `Signer` signs only what you hand it.
 - The file is read again for each call, so you can swap the grant without a restart. While the file is missing, damaged or out of date, every call is refused.
 - When the agent hands part of its permission on, it gets the whole chain back, ready to give to the helper. This goes for `vouch delegate`, `vouch.delegate`, `agent.delegate`, the MCP signer and the sidecar.
 - A grant given in code (`parent=`) comes first. On the command line, `--parent FILE` uses another grant, and `--no-parent` signs without one.
@@ -12224,7 +12224,7 @@ Use this if your team already gives workloads a SPIFFE identity (SPIRE, a servic
 
 `pip install "vouch-protocol[spiffe]"` (Python 3.10 or later).
 
-The agent signs a small `VouchSpiffeBinding` credential: "I am this DID and I run as this SPIFFE ID". The SDK checks the agent's current SVID (its SPIFFE certificate) first:
+The agent signs a small `VouchSpiffeBinding` credential: "I am this DID and I run as this SPIFFE ID". Made from an SVID (the agent's SPIFFE certificate), it is signed only after the SDK has checked that SVID:
 
 ```python
 from vouch.identity import spiffe
@@ -12244,7 +12244,7 @@ peer = spiffe.peer_spiffe_id(ssl_socket.getpeercert(binary_form=True))
 decision = guard.check(credential, Call("read", resource, peer_spiffe_id=peer))
 ```
 
-In place of a list, `SpiffeBindings` takes a file name: `spiffe.SpiffeBindings("bindings.json")`. The command `vouch bind alice.pem --valid-for 30d` writes that file: it signs a binding with this machine's identity, for the SPIFFE ID in the certificate (or for a `spiffe://` ID you type). The guard reads the file again at every call, so a new binding counts at once and a removed one stops at once. While the file is missing or damaged, nothing in it counts.
+In place of a list, `SpiffeBindings` takes a file name: `spiffe.SpiffeBindings("bindings.json")`. The command `vouch bind alice.pem --valid-for 30d` writes that file: it signs a binding with this machine's identity, for the SPIFFE ID in the certificate (or for a `spiffe://` ID you type). The guard reads the file again at every call, so a new binding counts at once and a removed one stops at once. While the file is missing or damaged, nothing in it counts. One binding that doesn't verify stops only itself, and the log names it. For an agent at a domain (a did:web), the binding is checked with the key its call was checked with, so run `vouch bind` again when the agent gets a new key.
 
 After the credential verifies, the guard looks for a valid binding signed by the verified issuer that names exactly that peer.
 
@@ -12287,7 +12287,7 @@ mcp = FastMCP(
 app = mcp.streamable_http_app()
 ```
 
-`hostname` is the name your callers use, on any port. The MCP library answers only to `localhost` until it's told a name.
+`hostname` is the name your callers use, on any port. The MCP library answers only to `localhost` until it's told a name, and `localhost` goes on working. `guard_server` takes `hostname=` too. In its place, the policy can list the names in `network.allowedHosts`.
 
 Uvicorn checks the client's certificate but doesn't pass it on to your app. Add one class to its command, and it does:
 
@@ -12695,7 +12695,9 @@ const decision = await checkRequest(guard, request, {
 ```
 
 **Files in place of values.** `new SpiffeBindings('bindings.json')` reads the file
-that `vouch bind` writes, again at every call. A bundle can be the path of a PEM
+that `vouch bind` writes, again at every call. One binding that doesn't verify
+stops only itself, and the log names it. For an agent at a domain (a did:web),
+the binding is checked with the key its call was checked with. A bundle can be the path of a PEM
 file: `{ 'example.org': 'workspaces-ca.pem' }`.
 
 **How `peerCertificate` reads the peer.** It's off unless given. The guard needs

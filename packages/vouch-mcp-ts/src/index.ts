@@ -712,6 +712,8 @@ export class McpServer extends BaseMcpServer {
     self.setToolRequestHandlers();
     const low = self.server as Obj;
     this.#peers = new Peers(low, this.vouchGuard, options.peerCertificate);
+    // What guardServer() on this server compares its own settings with.
+    self.vouchSettings = { peerCertificate: options.peerCertificate };
     this.#hint = options.credentialHint !== false;
     if (this.#hint) tellAgents(low, this.#target, this.vouchGuard.policy);
     const original = (low._requestHandlers as Map<string, Handler>).get('tools/call');

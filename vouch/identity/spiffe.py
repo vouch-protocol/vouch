@@ -41,9 +41,22 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Union,
+)
 
 from vouch import timefmt
+from vouch._readfile import read_regular_file
 from vouch.crypto import data_integrity
 
 logger = logging.getLogger("vouch.identity.spiffe")
@@ -115,10 +128,11 @@ DETAILS = (
 
 
 class SpiffeError(ValueError):
-    """A SPIFFE ID, SVID or binding was refused. ``reason`` is a fixed code."""
+    """A SPIFFE ID, SVID or binding was refused. ``reason`` is a fixed code;
+    the message also says which one it was about, when there are several."""
 
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
+    def __init__(self, reason: str, about: Optional[str] = None) -> None:
+        super().__init__(reason if about is None else f"{reason} ({about})")
         self.reason = reason
 
 
@@ -1109,6 +1123,12 @@ class BindingCheck:
         return self.valid
 
 
+def is_binding(value: Any) -> bool:
+    """Whether ``value`` says it is a binding. It checks nothing else."""
+    types = value.get("type") if isinstance(value, dict) else None
+    return isinstance(types, list) and BINDING_TYPE in types
+
+
 def _binding_fields(binding: Any) -> Tuple[str, str, str, str, Dict[str, Any]]:
     """(did, spiffe id, validFrom, validUntil, proof), or SpiffeError."""
     if not isinstance(binding, dict):
@@ -1247,13 +1267,23 @@ def verify_binding(
 
 _MAX_BINDINGS_BYTES = 8 * 1024 * 1024
 
-#: did -> [(binding, validFrom, validUntil, spiffe id)], each verified.
-_Kept = Dict[str, List[Tuple[Dict[str, Any], str, str, str]]]
+
+class _Held(NamedTuple):
+    """A binding a guard keeps. One that is not ``checked`` waits for its
+    agent's key, which the guard has when that agent calls."""
+
+    binding: Dict[str, Any]
+    valid_from: str
+    valid_until: str
+    spiffe_id: str
+    checked: bool
+
+
+_Kept = Dict[str, List[_Held]]
 
 
 def _read_bindings(path: str) -> bytes:
-    with open(path, "rb") as handle:
-        text = handle.read(_MAX_BINDINGS_BYTES + 1)
+    text = read_regular_file(path, _MAX_BINDINGS_BYTES)
     if len(text) > _MAX_BINDINGS_BYTES:
         raise ValueError("it is too large")
     return text
@@ -1288,18 +1318,21 @@ class SpiffeBindings:
         is read again at every check, so a new binding counts at once and one
         that is taken out stops at once. Each binding is verified when it is
         read or added (its signature and shape then, its window at every
-        check).
+        check). For an agent that is not a did:key the signature is checked
+        when it calls, with the key its call was checked with.
       trust_domains: when given, the only trust domains accepted, for the
         peer and for the bindings.
-      key_resolver: ``did -> public key`` for bindings by agents that are not
-        did:key (for example the guard policy's pinned keys).
+      key_resolver: ``did -> public key``, to check the bindings of agents
+        that are not a did:key with keys of your own choice instead.
       accept_presented: also accept a binding that arrives with the call
         (``Call.spiffe_binding``), verified at that moment. Off by default:
         the server's own list is the safer source.
       clock_skew_seconds: allowed clock drift for the binding's window.
 
     Raises:
-      SpiffeError: a binding given here does not verify.
+      SpiffeError: a binding given here does not verify. (While the program
+        runs, one that does not verify is left out, the others go on
+        counting, and the log names it.)
       OSError: the file cannot be read.
       ValueError: the file holds no list of bindings.
     """
@@ -1330,13 +1363,18 @@ class SpiffeBindings:
         if isinstance(bindings, (str, os.PathLike)):
             self._file = os.path.abspath(os.path.expanduser(bindings))
             text = _read_bindings(self._file)
-            self._read = (text, self._verified(_bindings_in(text)))
+            held, wrong = self._verified(_bindings_in(text))
+            if wrong:
+                raise wrong[0]
+            self._read = (text, held)
             return
         for binding in [bindings] if isinstance(bindings, dict) else bindings:
             self.add(binding)
 
     def add(self, binding: Any) -> BindingCheck:
-        """Verify a binding's shape and signature and keep it.
+        """Verify a binding's shape and signature and keep it. The answer for
+        one whose agent is not a did:key says ``binding_key_unresolved``: its
+        signature is checked when that agent calls.
 
         Raises:
           SpiffeError: it does not verify (its window is checked at each call).
@@ -1351,19 +1389,35 @@ class SpiffeBindings:
             max_lifetime_seconds=self._max,
             check_window=False,
         )
-        if not check.valid:
+        waits = (
+            check.reason == REASON_BINDING_KEY_UNRESOLVED
+            and self._resolver is None
+            and not str(check.did).startswith("did:key:")
+        )
+        if not check.valid and not waits:
             raise SpiffeError(check.reason or REASON_BINDING_MALFORMED)
         assert check.did is not None and check.spiffe_id is not None
         kept.setdefault(check.did, []).append(
-            (binding, binding["validFrom"], binding["validUntil"], check.spiffe_id)
+            _Held(
+                binding, binding["validFrom"], binding["validUntil"], check.spiffe_id, check.valid
+            )
         )
         return check
 
-    def _verified(self, bindings: Iterable[Any]) -> _Kept:
+    def _verified(self, bindings: Iterable[Any]) -> Tuple[_Kept, List[SpiffeError]]:
+        """The bindings that count, and why each other one does not."""
         kept: _Kept = {}
-        for binding in bindings:
-            self._add_to(kept, binding)
-        return kept
+        wrong: List[SpiffeError] = []
+        for number, binding in enumerate(bindings, 1):
+            try:
+                self._add_to(kept, binding)
+            except SpiffeError as exc:
+                from vouch.verifier import showable_did
+
+                issuer = binding.get("issuer") if isinstance(binding, dict) else None
+                by = f", by {issuer}" if showable_did(issuer) else ""
+                wrong.append(SpiffeError(exc.reason, f"number {number} in {self._file}{by}"))
+        return kept, wrong
 
     def _in_the_file(self) -> _Kept:
         """What the file holds now. While it cannot be used, nothing in it
@@ -1374,8 +1428,10 @@ class SpiffeBindings:
             text = _read_bindings(self._file)
             before, held = self._read
             if text != before:
-                held = self._verified(_bindings_in(text))
+                held, wrong = self._verified(_bindings_in(text))
                 self._read = (text, held)
+                for one in wrong:
+                    logger.warning("Vouch Protocol: a SPIFFE binding does not count: %s", one)
             self._told = None
             return held
         except (OSError, ValueError) as exc:
@@ -1390,12 +1446,12 @@ class SpiffeBindings:
             )
         return {}
 
-    def _kept(self, did: str) -> List[Tuple[Dict[str, Any], str, str, str]]:
+    def _kept(self, did: str) -> List[_Held]:
         return self._by_did.get(did, []) + self._in_the_file().get(did, [])
 
     def spiffe_ids(self, did: str) -> List[str]:
         """The SPIFFE IDs kept for ``did`` (valid now or not)."""
-        return [entry[3] for entry in self._kept(did)]
+        return [held.spiffe_id for held in self._kept(did)]
 
     def refusal(
         self,
@@ -1405,9 +1461,13 @@ class SpiffeBindings:
         now: Optional[datetime] = None,
         presented: Any = None,
         post_quantum: bool = False,
+        issuer_key: Any = None,
     ) -> Optional[str]:
         """None when ``peer_spiffe_id`` is bound to ``did``, else the fixed
         detail of the refusal.
+
+        ``issuer_key``: the key ``did``'s call was checked with. The binding of
+        an agent that is not a did:key must be signed with it.
 
         ``post_quantum``: the issuer's credentials must carry a post-quantum
         proof (its post-quantum key is pinned, or the policy requires one). A
@@ -1422,16 +1482,32 @@ class SpiffeBindings:
         if self._trust is not None and parse_spiffe_id(peer).trust_domain not in self._trust:
             return DETAIL_TRUST_DOMAIN
         moment = timefmt.resolve_now(now)
+        key = issuer_key if self._resolver is None else None
+
+        def signed(held: _Held) -> bool:
+            return held.checked or (
+                key is not None
+                and verify_binding(
+                    held.binding,
+                    public_key=key,
+                    trust_domains=self._trust,
+                    max_lifetime_seconds=self._max,
+                    check_window=False,
+                ).valid
+            )
+
         kept = self._kept(did)
         bound: List[str] = [
-            spiffe_id
-            for _b, valid_from, valid_until, spiffe_id in kept
-            if timefmt.window_state(moment, valid_from, valid_until, self._skew) == "ok"
+            held.spiffe_id
+            for held in kept
+            if timefmt.window_state(moment, held.valid_from, held.valid_until, self._skew) == "ok"
+            and signed(held)
         ]
         stale = bool(kept) and not bound
         if presented is not None and self._accept_presented and not post_quantum:
             check = verify_binding(
                 presented,
+                public_key=key,
                 key_resolver=self._resolver,
                 trust_domains=self._trust,
                 now=moment,

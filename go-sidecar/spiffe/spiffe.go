@@ -30,8 +30,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/spiffe/go-spiffe/v2/bundle/jwtbundle"
@@ -591,13 +593,19 @@ func containsString(list []string, want string) bool {
 // The guard option
 // ---------------------------------------------------------------------------
 
+// kept is a binding a guard keeps. One that is not checked waits for its
+// agent's key, which the guard has when that agent calls.
 type kept struct {
+	binding     map[string]any
 	spiffeID    string
 	from, until time.Time
+	checked     bool
 }
 
 // Bindings are the bindings a guard accepts (signer.WithGuardPeerCheck).
-// Each is verified when added; its window is checked at every call.
+// Each is verified when added; its window is checked at every call. For an
+// agent that is not a did:key the signature is checked when it calls, with the
+// key its call was checked with.
 type Bindings struct {
 	mu              sync.RWMutex
 	byDID           map[string][]kept
@@ -617,7 +625,9 @@ type BindingsOptions struct {
 	// TrustDomains, when not empty, are the only trust domains accepted, for
 	// the peer and for the bindings.
 	TrustDomains []string
-	// KeyResolver finds the key of an agent that is not a did:key.
+	// KeyResolver, when set, finds the key of an agent that is not a did:key:
+	// its binding is then checked with that key, and not with the one its
+	// call was checked with.
 	KeyResolver signer.KeyResolver
 	// AcceptPresented also accepts a binding that came with the call
 	// (GuardCall.SpiffeBinding), verified then. Off by default.
@@ -655,65 +665,97 @@ const maxBindingsBytes = 8 << 20
 // LoadBindings is NewBindings with the bindings in a file, such as the
 // bindings.json that `vouch bind` writes. The file is read again at every
 // check, so a new binding counts at once and one that is taken out stops at
-// once. While the file cannot be used, nothing in it counts, and the log says
-// why once.
+// once. A binding that does not verify is an error here. While the program
+// runs it is left out, the others go on counting, and the log names it. While
+// the file cannot be used, nothing in it counts, and the log says why once.
 func LoadBindings(path string, o BindingsOptions) (*Bindings, error) {
 	b, err := NewBindings(nil, o)
 	if err != nil {
 		return nil, err
 	}
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		path = home + path[1:]
+	}
 	if b.file, err = filepath.Abs(path); err != nil {
 		return nil, err
 	}
-	if err := b.readFile(); err != nil {
+	_, wrong, err := b.readFile()
+	if err == nil && len(wrong) > 0 {
+		err = wrong[0]
+	}
+	if err != nil {
 		return nil, fmt.Errorf("the SPIFFE bindings in %s cannot be used: %w", b.file, err)
 	}
 	return b, nil
 }
 
-// readFile brings held up to date with the file.
-func (b *Bindings) readFile() error {
-	f, err := os.Open(b.file)
+// readFile is what the file holds now, and why each other binding in it does
+// not count, when it has not said so before.
+func (b *Bindings) readFile() (map[string][]kept, []error, error) {
+	// A pipe would keep a call waiting, and a device never ends: it is opened
+	// without waiting, then looked at.
+	f, err := os.OpenFile(b.file, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil {
+		return nil, nil, err
+	} else if !info.Mode().IsRegular() {
+		return nil, nil, errors.New("it is not a file")
+	}
 	text, err := io.ReadAll(io.LimitReader(f, maxBindingsBytes+1))
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	if len(text) > maxBindingsBytes {
-		return errors.New("it is too large")
+		return nil, nil, errors.New("it is too large")
 	}
+	text = bytes.TrimPrefix(text, []byte("\ufeff"))
 	b.mu.RLock()
-	same := b.held != nil && bytes.Equal(text, b.text)
+	held, same := b.held, b.held != nil && bytes.Equal(text, b.text)
 	b.mu.RUnlock()
 	if same {
-		return nil
+		return held, nil, nil
 	}
-	var list []map[string]any
+	var list []any
 	if json.Unmarshal(text, &list) != nil || list == nil {
 		var one map[string]any
 		if json.Unmarshal(text, &one) != nil || one == nil {
-			return errors.New("it holds no list of bindings")
+			return nil, nil, errors.New("it holds no list of bindings")
 		}
-		list = []map[string]any{one}
+		list = []any{one}
 	}
-	held := map[string][]kept{}
-	for _, binding := range list {
+	held = map[string][]kept{}
+	var wrong []error
+	for i, entry := range list {
+		binding, _ := entry.(map[string]any)
 		did, one, err := b.verified(binding)
 		if err != nil {
-			return err
+			by := ""
+			if issuer, _ := binding["issuer"].(string); showable.MatchString(issuer) {
+				by = ", by " + issuer
+			}
+			wrong = append(wrong, fmt.Errorf("%w (number %d%s)", err, i+1, by))
+			continue
 		}
 		held[did] = append(held[did], one)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.held, b.text = held, text
-	return nil
+	return held, wrong, nil
 }
 
-// Add verifies a binding (all but its window) and keeps it.
+// showable is a DID that can stand in a log line as it is.
+var showable = regexp.MustCompile(`^did:[!-~]{1,250}$`)
+
+// Add verifies a binding (all but its window) and keeps it. For an agent that
+// is not a did:key the signature is checked when it calls.
 func (b *Bindings) Add(binding map[string]any) error {
 	did, one, err := b.verified(binding)
 	if err != nil {
@@ -730,19 +772,37 @@ func (b *Bindings) verified(binding map[string]any) (string, kept, error) {
 	opts := b.opts
 	opts.SkipWindow = true
 	check := VerifyBinding(binding, opts)
-	if !check.Valid {
+	waits := check.Reason == ReasonBindingKey && b.opts.KeyResolver == nil && !signer.IsDIDKey(check.DID)
+	if !check.Valid && !waits {
 		return "", kept{}, refuse(check.Reason)
 	}
-	return check.DID, kept{check.SpiffeID, check.ValidFrom, check.ValidUntil}, nil
+	return check.DID, kept{binding, check.SpiffeID, check.ValidFrom, check.ValidUntil, check.Valid}, nil
+}
+
+// signed reports whether k is signed by its agent, whose call was checked
+// with key.
+func (b *Bindings) signed(k kept, key ed25519.PublicKey) bool {
+	if k.checked || key == nil || b.opts.KeyResolver != nil {
+		return k.checked
+	}
+	opts := b.opts
+	opts.PublicKey, opts.SkipWindow = key, true
+	return VerifyBinding(k.binding, opts).Valid
 }
 
 // heldFor is what is kept for did now.
 func (b *Bindings) heldFor(did string) []kept {
+	var inFile map[string][]kept
 	var why string
 	if b.file != "" {
-		if err := b.readFile(); err != nil {
+		held, wrong, err := b.readFile()
+		if err != nil {
 			why = err.Error()
 		}
+		for _, one := range wrong {
+			log.Printf("Vouch Protocol: a SPIFFE binding does not count: %s, in %s", one, b.file)
+		}
+		inFile = held
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -750,16 +810,14 @@ func (b *Bindings) heldFor(did string) []kept {
 		log.Printf("Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: %s (%s)", why, b.file)
 	}
 	b.told = why
-	held := append([]kept(nil), b.byDID[did]...)
-	if why == "" {
-		held = append(held, b.held[did]...)
-	}
-	return held
+	return append(append([]kept(nil), b.byDID[did]...), inFile[did]...)
 }
 
 // Refusal implements signer.PeerCheck: "" when peerSpiffeID is bound to
-// issuer at now, else a fixed detail.
-func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, now time.Time) string {
+// issuer at now, else a fixed detail. issuerKey is the key issuer's call was
+// checked with: the binding of an agent that is not a did:key must be signed
+// with it.
+func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, issuerKey ed25519.PublicKey, now time.Time) string {
 	if peerSpiffeID == "" {
 		return DetailNoPeer
 	}
@@ -777,7 +835,7 @@ func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, now time.
 	held := b.heldFor(issuer)
 	var bound []string
 	for _, k := range held {
-		if !now.Add(skew).Before(k.from) && !now.Add(-skew).After(k.until) {
+		if !now.Add(skew).Before(k.from) && !now.Add(-skew).After(k.until) && b.signed(k, issuerKey) {
 			bound = append(bound, k.spiffeID)
 		}
 	}
@@ -785,6 +843,9 @@ func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, now time.
 	if presented != nil && b.acceptPresented {
 		opts := b.opts
 		opts.Now = now
+		if opts.KeyResolver == nil {
+			opts.PublicKey = issuerKey
+		}
 		check := VerifyBinding(presented, opts)
 		if check.Valid && check.DID == issuer {
 			bound = append(bound, check.SpiffeID)

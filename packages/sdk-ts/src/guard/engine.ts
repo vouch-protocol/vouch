@@ -683,6 +683,7 @@ export class Guard {
         now: this.now(),
         presented: call.spiffeBinding,
         postQuantum,
+        issuerKey,
       });
       if (detail !== undefined) return deny(REASON_UNTRUSTED_ISSUER, detail, { issuer: shown, passport });
     } else if (call.peerSpiffeId !== undefined && call.peerSpiffeId !== null) {

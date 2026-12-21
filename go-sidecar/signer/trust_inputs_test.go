@@ -217,7 +217,7 @@ type recordingPeer struct {
 	presented any
 }
 
-func (r *recordingPeer) Refusal(_, _ string, binding any, _ time.Time) string {
+func (r *recordingPeer) Refusal(_, _ string, binding any, _ ed25519.PublicKey, _ time.Time) string {
 	r.called, r.presented = true, binding
 	return ""
 }

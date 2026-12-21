@@ -3687,7 +3687,7 @@ await checkRequest(guard, request, { action: 'read', peerCertificate: { socket: 
 vouch bind alice.pem --valid-for 30d
 \`\`\`
 
-It writes \`bindings.json\`. Put that file next to the server.
+It writes \`bindings.json\`. Put that file next to the server. Run it again when the agent gets a new key, or when the binding is about to end.
 
 **2. Say whose agents may call.** \`yourcompany.com\` is who gives your agents their grants:
 
@@ -3718,7 +3718,7 @@ app = mcp.streamable_http_app()
 
 - \`bindings.json\` is read again at every call. A new binding counts at once, and one you take out stops at once.
 - \`workspaces-ca.pem\` holds the authority that signs your workspaces' certificates.
-- \`hostname\` is the name your callers use. The MCP library answers only to \`localhost\` until it's told a name.
+- \`hostname\` is the name your callers use. The MCP library answers only to \`localhost\` until it's told a name. For a server you already have, \`guard_server\` takes \`hostname=\` too.
 
 **4. Start it.** Uvicorn checks the client's certificate but doesn't pass it on to your app, so add one class that does:
 

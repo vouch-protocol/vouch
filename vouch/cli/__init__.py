@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import codecs
 import contextlib
+import errno
 import sys
 import json
 import os
@@ -36,8 +37,8 @@ from vouch._operator_grant import (
     NO_GRANT,
     OperatorGrantError,
     Under,
+    grant_at_start,
     grant_for,
-    read_operator_grant,
     parse_grant_text,
 )
 from vouch.exceptions import PolicyError
@@ -1658,12 +1659,15 @@ def cmd_bind(args: argparse.Namespace) -> int:
         name = binding["credentialSubject"]["spiffeId"]
         with one_at_a_time(out):
             held: List[Any] = []
-            if os.path.lexists(out):
+            if os.path.isfile(out) and os.path.getsize(out):
                 with open(out, encoding="utf-8") as f:
                     text = json.load(f)
                 held = [text] if isinstance(text, dict) else text
-                if not isinstance(held, list):
-                    raise ValueError(f"{out} holds something else than a list of bindings")
+                if not isinstance(held, list) or not all(map(spiffe.is_binding, held)):
+                    raise ValueError(
+                        f"{out} holds something other than bindings, so it was left as it is. "
+                        "Name another file: --out bindings.json"
+                    )
 
             def said_before(one: Any) -> bool:
                 subject = one.get("credentialSubject") if isinstance(one, dict) else None
@@ -1682,12 +1686,15 @@ def cmd_bind(args: argparse.Namespace) -> int:
     except (OSError, PolicyError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
-    print(f"{'Renewed in' if len(kept) < len(held) else 'Added to' if held else 'Wrote'} {out}")
-    print(f"   {did}")
-    print(f"   runs in {name}")
+    in_a_file = os.path.isfile(out) and not out.startswith("/dev/")
+    # What goes to another program is the bindings alone.
+    say = sys.stdout if in_a_file else sys.stderr
+    did_what = "Renewed in" if len(kept) < len(held) else "Added to" if held else "Wrote"
+    print(f"{did_what} {out}\n   {did}\n   runs in {name}", file=say)
     longer = "" if args.valid_for else ". For longer, add for example --valid-for 30d"
-    print(f"   Until {binding['validUntil'][:16].replace('T', ' ')} UTC{longer}")
-    print(f"   The server reads this file: SpiffeBindings({json.dumps(os.path.basename(out))})")
+    print(f"   Until {binding['validUntil'][:16].replace('T', ' ')} UTC{longer}", file=say)
+    if in_a_file:
+        print(f"   The server reads this file: SpiffeBindings({json.dumps(os.path.basename(out))})")
     return 0
 
 
@@ -2547,11 +2554,11 @@ def _starter_policy(
     return policy
 
 
-def _settings_of_this_shell(did: str, grant: Optional[str]) -> Tuple[Dict[str, str], List[str]]:
+def _settings_of_this_shell(did: str) -> Tuple[Dict[str, str], List[str]]:
     """What a signer started somewhere else has to be told, to be the ``did`` it
-    is here: which folder, which identity and which ``grant``. And the names of
-    the settings it also needs and that hold a secret: those are never printed,
-    nor put in a client's settings file."""
+    is here: which folder and which identity. And the names of the settings it
+    also needs and that hold a secret: those are never printed, nor put in a
+    client's settings file."""
     from vouch.keys.source import key_spec
 
     settings: Dict[str, str] = {}
@@ -2573,8 +2580,6 @@ def _settings_of_this_shell(did: str, grant: Optional[str]) -> Tuple[Dict[str, s
         settings["VOUCH_DID"] = did
     if passphrase_from_env():
         secret.append("VOUCH_KEY_PASSPHRASE")
-    if grant is not None:
-        settings["VOUCH_GRANT"] = grant
     return settings, secret
 
 
@@ -2618,8 +2623,15 @@ def _policy_init(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
+        from vouch.keys.source import KeySourceError
+
         own = args.did or _own_did(None)
         if own is None:
+            return 1
+        try:
+            settings, secret = _settings_of_this_shell(own)
+        except KeySourceError as e:
+            print(f"Error: {e}", file=sys.stderr)
             return 1
     elif args.did:
         print(
@@ -2684,7 +2696,7 @@ def _policy_init(args: argparse.Namespace) -> int:
         # with one that cannot be used there is no line.
         grant = os.environ.get("VOUCH_GRANT")
         try:
-            grant = None if grant is None else read_operator_grant(grant)[0]
+            grant = None if grant is None else grant_at_start(grant, own)
         except OperatorGrantError as e:
             print(
                 f"Error: {e}{'' if e.path is None else f' ({_plain(e.path)})'}. Put that right, or "
@@ -2693,7 +2705,8 @@ def _policy_init(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-        settings, secret = _settings_of_this_shell(own, grant)
+        if grant is not None:
+            settings["VOUCH_GRANT"] = grant
         for client in ("Codex", "Claude Code"):
             print(f"   Add it to {client}: {_add_to_client(client, mcp, settings)}")
         if there:
@@ -3047,8 +3060,13 @@ def _write_json_file(obj, path) -> bool:
     new one, never a half. Returns True on success."""
     text = json.dumps(obj, indent=2)
     try:
+        # /dev/stdout on a pipe names something with no path of its own, so
+        # what is there is looked at by the name that was given.
+        old = os.stat(path) if os.path.exists(path) else None
         real = os.path.realpath(path)
-        old = os.stat(real) if os.path.lexists(real) else None
+        folder = os.path.dirname(real)
+        if old is None and not os.path.isdir(folder):
+            raise FileNotFoundError(errno.ENOENT, "there is no such folder", folder)
         aside = None
         # A device, and a file somebody else owns, are written where they are.
         mine = old is None or os.name != "posix" or old.st_uid == os.geteuid()
@@ -3070,6 +3088,9 @@ def _write_json_file(obj, path) -> bool:
                 with contextlib.suppress(OSError):
                     os.unlink(aside)
         return True
+    except FileNotFoundError as e:
+        print(f"Error writing {path}: {e.strerror}: {e.filename}", file=sys.stderr)
+        return False
     except OSError as e:
         print(f"Error writing {path}: {e}", file=sys.stderr)
         return False

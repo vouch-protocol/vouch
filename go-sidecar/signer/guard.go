@@ -246,9 +246,10 @@ type GuardCall struct {
 // has verified and before it is marked used. spiffe.Bindings is one: it
 // requires the caller's mTLS SPIFFE ID to be the one the credential's
 // verified issuer bound itself to. Refusal returns "" to allow, or a fixed
-// detail; the guard then refuses with "untrusted issuer".
+// detail; the guard then refuses with "untrusted issuer". issuerKey is the
+// Ed25519 key the credential was checked with.
 type PeerCheck interface {
-	Refusal(issuer, peerSpiffeID string, binding any, now time.Time) string
+	Refusal(issuer, peerSpiffeID string, binding any, issuerKey ed25519.PublicKey, now time.Time) string
 }
 
 // GuardDecision is a guard's answer for one call.
@@ -519,7 +520,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		statusTier = p.DefaultTier
 	}
 	if !allow {
-		failed, passport := g.verified(credential, text, claimed, statusTier)
+		failed, passport, _ := g.verified(credential, text, claimed, statusTier)
 		if failed == nil {
 			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport}
 		}
@@ -529,7 +530,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	}
 
 	// 6. Verify, without marking.
-	failed, passport := g.verified(credential, text, claimed, statusTier)
+	failed, passport, issuerKey := g.verified(credential, text, claimed, statusTier)
 	if failed != nil {
 		failed.Issuer = shown
 		return *failed
@@ -579,7 +580,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		if p.postQuantumRequired(passport.Issuer) {
 			presented = nil
 		}
-		if detail := g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, g.now().UTC()); detail != "" {
+		if detail := g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, g.now().UTC()); detail != "" {
 			return GuardDecision{Reason: GuardReasonUntrustedIssuer, Detail: detail, Issuer: shown, Passport: passport}
 		}
 	} else if call.PeerRead || call.PeerSpiffeID != "" {
@@ -809,7 +810,9 @@ func (g *Guard) pinnedPostQuantum() (map[string]*mldsa44.PublicKey, map[string][
 	return ml, slh
 }
 
-func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string) (*GuardDecision, *CredentialPassport) {
+// verified checks a credential without marking it used: the refusal, or its
+// passport and the Ed25519 key it was checked with.
+func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string) (*GuardDecision, *CredentialPassport, ed25519.PublicKey) {
 	p := g.policy
 	opts := []VerifyOption{
 		// The core decides on the text as received, not on Go's reading of it.
@@ -910,20 +913,24 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	if err != nil && reason == "" {
 		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 		d.Note = "error"
-		return &d, nil
+		return &d, nil, nil
 	}
 	if !ok || passport == nil {
 		d := guardVerifyRefusal(reason)
 		// Which proof a grant or a status list was refused over, for the log
 		// only.
 		d.Note = outcome.Cause
-		return &d, nil
+		return &d, nil, nil
 	}
 	if passport.Issuer != claimed {
 		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
-		return &d, nil
+		return &d, nil, nil
 	}
-	return nil, passport
+	algorithm, key, err := MultikeyDecode(outcome.IssuerKey)
+	if err != nil || algorithm != "Ed25519" {
+		key = nil
+	}
+	return nil, passport, key
 }
 
 // mayFetchDID reports whether did's document may be looked up under
