@@ -1,0 +1,540 @@
+"""``vouch revoke``: a server refuses an agent, or everything under one grant,
+from the next call on.
+
+What a list refuses is decided in the core (test-vectors/revoked-list holds the
+cases every SDK runs). Here: the file is found, read again for each call and
+never quietly left out, the command changes it safely, and everything that
+reads a policy applies its list.
+"""
+
+import copy
+import importlib.util
+import json
+import os
+import shlex
+import stat
+import threading
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+import vouch
+from _guard_kit import identity
+from vouch import cli
+from vouch.delegation.grants import grant_chain
+from vouch.exceptions import PolicyError
+from vouch.guard import Call, Guard
+from vouch.policy import Policy, _revoked, load_policy
+from vouch.replay import MemoryNonceTracker
+
+VECTORS = Path(__file__).resolve().parents[1] / "test-vectors" / "revoked-list"
+posix = pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+LIST = "vouch-revoked.json"
+
+
+def _generator():
+    spec = importlib.util.spec_from_file_location("revoked_vector", VECTORS / "generate.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+VECTOR = json.loads((VECTORS / "vector.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", VECTOR["cases"], ids=lambda c: c["name"])
+def test_the_shared_cases(case):
+    assert _generator().answer(VECTOR, case) == case["expect"]
+    # The same through the verifier people call.
+    outcome = vouch.Verifier.verify(
+        VECTOR["credential"],
+        trusted_roots=VECTOR["trustedRoots"],
+        key_resolver=VECTOR["resolvedKeys"].get,
+        now=datetime.fromisoformat(VECTOR["now"].replace("Z", "+00:00")),
+        replay_store=False,
+        check_status=False,
+        allow_did_resolution=False,
+        revoked_list=case["revokedList"],
+    )
+    expect = case["expect"]
+    assert (outcome.valid, outcome.reason) == (expect["valid"], expect["reason"])
+    assert outcome.revoked_entry == expect["entry"]
+
+
+# -- a server --------------------------------------------------------------------
+
+
+class World:
+    """A company, an agent with a grant, a helper it passed a part on to, and a
+    server that trusts the company."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.company, self.company_signer = identity()
+        self.agent, self.agent_signer = identity()
+        self.helper, self.helper_signer = identity()
+        self.grant = self.give(self.company_signer, self.agent)
+        self.passed_on = self.give(self.agent_signer, self.helper, parent_credential=self.grant)
+        self.policy = folder / "vouch-policy.json"
+        self.write_policy()
+
+    @staticmethod
+    def give(signer, to, seconds=1800, **kw):
+        intent = {"action": "read", "target": "files", "resource": "reports", "delegatee": to}
+        return signer.sign(intent, valid_seconds=seconds, **kw)
+
+    def write_policy(self, **checks):
+        document = {
+            "version": 1,
+            "target": "files",
+            "trust": {"roots": [self.company]},
+            "rules": [{"did": "*", "allow": [{"action": "read", "resource": "reports/**"}]}],
+        }
+        if checks:
+            document["checks"] = checks
+        self.policy.write_text(json.dumps(document, indent=2) + "\n")
+        self.policy.chmod(0o600)
+
+    def file(self, name, value):
+        path = self.folder / name
+        path.write_text(json.dumps(value))
+        return name
+
+    def by_agent(self, grant=None):
+        return self.agent_signer.sign(self.intent, parent_credential=grant or self.grant)
+
+    def by_helper(self):
+        chain = grant_chain(self.grant, self.passed_on)
+        return self.helper_signer.sign(self.intent, parent_credential=chain)
+
+    intent = {"action": "read", "target": "files", "resource": "reports/q3"}
+    call = Call("read", "reports/q3")
+
+    def guard(self, policy=None, **kw):
+        kw.setdefault("replay_store", MemoryNonceTracker())
+        return Guard(policy or load_policy(str(self.policy)), **kw)
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    home, folder = tmp_path / "home", tmp_path / "server"
+    home.mkdir()
+    folder.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("VOUCH_DIR", str(home / ".vouch"))
+    for name in ("VOUCH_POLICY", "VOUCH_GRANT", "VOUCH_KEY", "VOUCH_DID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(_revoked, "_SEEN", set())
+    monkeypatch.chdir(folder)
+    return World(folder)
+
+
+@pytest.fixture
+def run(capsys):
+    def go(*argv):
+        capsys.readouterr()
+        code = cli.main(list(argv))
+        said = capsys.readouterr()
+        return code, said.out, said.err
+
+    return go
+
+
+def verdict(decision):
+    return decision.allowed, decision.reason, decision.detail
+
+
+AGENT = (False, "credential revoked", "this server revoked the agent, or one above it")
+GRANT = (False, "grant revoked", "this server revoked it")
+UNUSABLE = (False, "revocation status unavailable", "this server's revoked list cannot be used")
+
+
+def test_revoking_an_agent_stops_it_and_everyone_it_passed_a_part_on_to(world, run):
+    guard = world.guard()
+    assert guard.check(world.by_agent(), world.call).allowed
+    assert guard.check(world.by_helper(), world.call).allowed
+    code, said, _ = run("revoke", world.agent)
+    assert code == 0 and f"Revoked: {world.agent}" in said and str(world.folder / LIST) in said
+    # The same guard, with no restart.
+    assert verdict(guard.check(world.by_agent(), world.call)) == AGENT
+    assert verdict(guard.check(world.by_helper(), world.call)) == AGENT
+    # A new guard, and one that finds the policy by itself.
+    assert verdict(world.guard().check(world.by_agent(), world.call)) == AGENT
+    # Another agent of the same company goes on working.
+    other, other_signer = identity()
+    held = world.give(world.company_signer, other)
+    signed = other_signer.sign(world.intent, parent_credential=held)
+    assert guard.check(signed, world.call).allowed
+    # The command it prints takes it back.
+    back = next(line for line in said.splitlines() if "To take it back: " in line)
+    assert run(*shlex.split(back.partition(": ")[2])[1:])[0] == 0
+    assert guard.check(world.by_agent(), world.call).allowed
+
+
+def test_the_first_giver_and_the_last_receiver_can_be_revoked(world, run):
+    guard = world.guard()
+    assert run("revoke", world.helper)[0] == 0
+    assert verdict(guard.check(world.by_helper(), world.call)) == AGENT
+    assert guard.check(world.by_agent(), world.call).allowed
+    assert run("revoke", world.company)[0] == 0
+    assert verdict(guard.check(world.by_agent(), world.call)) == AGENT
+
+
+def test_revoking_a_grant_stops_what_was_made_from_it(world, run):
+    guard = world.guard()
+    second = world.give(world.company_signer, world.agent)
+    code, said, _ = run("revoke", world.file("grant.json", world.grant))
+    assert code == 0 and f"Revoked: the grant to {world.agent}" in said
+    assert verdict(guard.check(world.by_agent(), world.call)) == GRANT
+    assert verdict(guard.check(world.by_helper(), world.call)) == GRANT
+    # Another grant to the same agent is not that grant.
+    assert guard.check(world.by_agent(second), world.call).allowed
+    assert run("revoke", "--undo", "grant.json")[0] == 0
+    assert guard.check(world.by_agent(), world.call).allowed
+
+
+def test_a_chain_file_means_its_last_grant(world, run):
+    guard = world.guard()
+    chain = grant_chain(world.grant, world.passed_on)
+    code, said, _ = run("revoke", world.file("chain.json", chain))
+    assert code == 0 and f"the grant to {world.helper}" in said
+    assert verdict(guard.check(world.by_helper(), world.call)) == GRANT
+    assert guard.check(world.by_agent(), world.call).allowed
+
+
+def test_a_grant_that_is_signed_again_as_it_was_stays_revoked(world, run):
+    """Its own issuer can make a new proof for the same grant."""
+    from vouch.crypto import data_integrity
+
+    assert run("revoke", world.file("grant.json", world.grant))[0] == 0
+    again = {k: v for k, v in world.grant.items() if k != "proof"}
+    signer = world.company_signer
+    again["proof"] = data_integrity.build_proof(
+        again,
+        signer._raw_priv,
+        data_integrity.signer_verification_method(world.company),
+        created=datetime.now(timezone.utc) - timedelta(seconds=5),
+    )
+    assert again["proof"] != world.grant["proof"]
+    assert verdict(world.guard().check(world.by_agent(again), world.call)) == GRANT
+
+
+def test_a_refused_call_works_after_it_is_taken_back(world, run):
+    """The refusal does not use the credential up."""
+    guard, signed = world.guard(), world.by_agent()
+    assert run("revoke", world.agent)[0] == 0
+    assert verdict(guard.check(signed, world.call)) == AGENT
+    assert run("revoke", "--undo", world.agent)[0] == 0
+    assert guard.check(signed, world.call).allowed
+    assert guard.check(signed, world.call).reason == "credential already used"
+
+
+# -- a list that cannot be used ----------------------------------------------------
+
+
+def test_a_list_that_goes_missing_refuses_every_call(world, run, caplog):
+    guard = world.guard()
+    other, _ = identity()
+    assert run("revoke", other)[0] == 0
+    assert guard.check(world.by_agent(), world.call).allowed
+    os.remove(LIST)
+    for _ in range(3):
+        assert verdict(guard.check(world.by_agent(), world.call)) == UNUSABLE
+    told = [r for r in caplog.records if "is gone" in r.getMessage()]
+    assert len(told) == 1 and str(world.folder / LIST) in told[0].getMessage()
+    # The policy names it, so a server does not start without it either.
+    with pytest.raises(PolicyError, match="is gone"):
+        world.guard()
+
+
+def test_a_list_the_policy_does_not_name_counts_once_it_was_read(world):
+    guard = world.guard()
+    (world.folder / LIST).write_text('{"version": 1, "revoked": []}')
+    os.chmod(LIST, 0o600)
+    assert guard.check(world.by_agent(), world.call).allowed
+    os.remove(LIST)
+    assert verdict(guard.check(world.by_agent(), world.call)) == UNUSABLE
+
+
+@posix
+@pytest.mark.parametrize(
+    "broken", ["text", "half", "unknown", "folder", "pipe", "open", "big", "link"]
+)
+def test_a_list_that_cannot_be_used_refuses_every_call_and_stops_a_start(world, run, broken):
+    guard = world.guard()
+    assert run("revoke", identity()[0])[0] == 0
+    good = Path(LIST).read_text()
+    if broken in ("folder", "pipe", "link"):
+        os.remove(LIST)
+        {
+            "folder": lambda: os.mkdir(LIST),
+            "pipe": lambda: os.mkfifo(LIST),
+            "link": lambda: os.symlink("nowhere", LIST),
+        }[broken]()
+    elif broken == "open":
+        os.chmod(LIST, 0o666)
+    else:
+        entry = '{"version": 1, "revoked": [{"tool": "x"}]}'
+        text = {"text": "x", "half": good[:-4], "unknown": entry, "big": good + " " * 2**20}
+        Path(LIST).write_text(text[broken])
+    assert verdict(guard.check(world.by_agent(), world.call)) == UNUSABLE
+    with pytest.raises(PolicyError):
+        world.guard()
+    # The command changes nothing in a list it does not understand.
+    before = os.lstat(LIST)
+    code, _, said = run("revoke", identity()[0])
+    assert code == 1 and "Error" in said
+    assert os.lstat(LIST).st_mtime_ns == before.st_mtime_ns
+
+
+def test_a_policy_built_in_code_has_no_list_unless_it_names_one(world, run):
+    document = json.loads(world.policy.read_text())
+    assert run("revoke", world.agent)[0] == 0
+    guard = world.guard(Policy.from_dict(document))
+    assert guard.check(world.by_agent(), world.call).allowed
+    named = Policy.from_dict({**document, "checks": {"revokedList": str(world.folder / LIST)}})
+    assert verdict(world.guard(named).check(world.by_agent(), world.call)) == AGENT
+
+
+def test_the_policy_may_put_the_list_somewhere_else(world, run):
+    shared = world.folder / "shared"
+    shared.mkdir()
+    world.write_policy(revokedList="shared/ours.json")
+    # It names a list, so there has to be one.
+    with pytest.raises(PolicyError, match="is gone"):
+        world.guard()
+    (shared / "ours.json").write_text('{"version": 1, "revoked": []}')
+    os.chmod(shared / "ours.json", 0o600)
+    guard = world.guard()
+    code, said, _ = run("revoke", world.agent)
+    assert code == 0 and str(shared / "ours.json") in said and not Path(LIST).exists()
+    assert verdict(guard.check(world.by_agent(), world.call)) == AGENT
+
+
+@posix
+def test_a_linked_policy_uses_the_list_beside_the_real_file(world, run, tmp_path):
+    elsewhere = tmp_path / "links"
+    elsewhere.mkdir()
+    (elsewhere / "vouch-policy.json").symlink_to(world.policy)
+    guard = world.guard(load_policy(str(elsewhere / "vouch-policy.json")))
+    assert run("revoke", world.agent, "--policy", str(elsewhere / "vouch-policy.json"))[0] == 0
+    assert Path(LIST).exists() and not (elsewhere / LIST).exists()
+    assert verdict(guard.check(world.by_agent(), world.call)) == AGENT
+
+
+# -- the command -------------------------------------------------------------------
+
+
+def test_the_policy_names_the_list_from_the_first_revoke_on(world, run):
+    before = json.loads(world.policy.read_text())
+    assert run("revoke", world.agent)[0] == 0
+    after = json.loads(world.policy.read_text())
+    assert after.pop("checks") == {"revokedList": LIST} and after == before
+    text = world.policy.read_text()
+    assert run("revoke", world.helper)[0] == 0
+    assert world.policy.read_text() == text
+
+
+def test_a_yaml_policy_keeps_its_comments(world, run):
+    pytest.importorskip("yaml")
+    world.policy.unlink()
+    text = (
+        "version: 1  # ours\ntarget: files\ntrust:\n  roots:\n    - " + world.company + "\n"
+        "checks:\n  # keep this on\n  revocation: true\nrules:\n  - did: '*'\n    allow:\n"
+        "      - {action: read, resource: 'reports/**'}\n"
+    )
+    path = world.folder / "vouch-policy.yaml"
+    path.write_text(text)
+    path.chmod(0o600)
+    assert run("revoke", world.agent)[0] == 0
+    added = [x for x in path.read_text().splitlines() if x not in text.splitlines()]
+    assert added == [f'  revokedList: "{LIST}"']
+    guard = world.guard(load_policy(str(path)))
+    assert verdict(guard.check(world.by_agent(), world.call)) == AGENT
+
+
+def test_a_changed_copy_of_a_grant_is_not_taken_for_the_grant(world, run):
+    """The agent that is asked for its grant could hand over a changed one, and
+    the real one would go on working."""
+    copied = copy.deepcopy(world.grant)
+    copied["credentialSubject"]["intent"]["resource"] = "reports/other"
+    code, out, said = run("revoke", world.file("grant.json", copied))
+    assert code == 1 and "nothing was revoked" in said and out == ""
+    assert f"vouch revoke {world.agent}" in said
+    assert not Path(LIST).exists()
+
+
+def test_a_call_a_word_or_a_missing_file_is_not_a_grant(world, run):
+    code, _, said = run("revoke", world.file("call.json", world.by_agent()))
+    assert code == 1 and f"vouch revoke {world.agent}" in said
+    for typed in ("not a did", "did:key:", "missing.json", "vouch-policy.json", ""):
+        code, _, said = run("revoke", typed)
+        assert code == 1 and said, typed
+    assert not Path(LIST).exists()
+    assert "checks" not in json.loads(world.policy.read_text())
+
+
+def test_a_grant_that_ended_needs_no_entry(world, run, monkeypatch):
+    start = datetime.now(timezone.utc) - timedelta(hours=2)
+    intent = {"action": "read", "resource": "reports", "delegatee": world.agent}
+    old = world.company_signer.sign(intent, valid_from=start, valid_seconds=600)
+    code, said, _ = run("revoke", world.file("old.json", old))
+    assert code == 0 and "Nothing to do" in said and not Path(LIST).exists()
+
+
+def test_the_list_says_who_and_since_when(world, run):
+    assert "Nothing is revoked" in run("revoke")[1]
+    run("revoke", world.agent)
+    run("revoke", world.file("grant.json", world.passed_on))
+    code, said, _ = run("revoke")
+    assert code == 0 and world.agent in said and f"a grant to {world.helper}" in said
+    digest = next(line.split()[0] for line in said.splitlines() if "a grant to" in line)
+    assert run("revoke", "--undo", digest)[0] == 0
+    assert digest not in run("revoke")[1]
+    code, _, said = run("revoke", "--undo", world.company)
+    assert code == 1 and "Not on the list" in said
+
+
+def test_an_agent_already_on_the_list_is_not_added_twice(world, run):
+    run("revoke", "did:web:Partner.example")
+    code, said, _ = run("revoke", "partner.example")
+    assert code == 0 and "Already revoked" in said
+    assert len(json.loads(Path(LIST).read_text())["revoked"]) == 1
+    assert run("revoke", "--undo", "did:web:partner.example#key-1")[0] == 0
+    assert json.loads(Path(LIST).read_text())["revoked"] == []
+
+
+@posix
+def test_the_list_belongs_to_whoever_owns_the_policy(world, run):
+    os.chmod(world.policy, 0o640)
+    run("revoke", world.agent)
+    held = os.stat(LIST)
+    assert stat.S_IMODE(held.st_mode) == 0o640 and held.st_uid == os.stat(world.policy).st_uid
+
+
+def test_without_a_server_policy_the_command_says_where_to_run_it(world, run, tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    os.chdir(empty)
+    code, _, said = run("revoke", world.agent)
+    assert code == 1 and "folder that holds the server's vouch-policy.json" in said
+    assert os.listdir(empty) == []
+
+
+def test_two_at_the_same_moment_both_count(world):
+    agents = [identity()[0] for _ in range(8)]
+    failed = []
+
+    def one(did):
+        try:
+            _revoked.change(str(world.policy), {"did": did})
+        except Exception as e:  # noqa: BLE001 - reported below
+            failed.append(e)
+
+    threads = [threading.Thread(target=one, args=(did,)) for did in agents]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    held = json.loads(Path(LIST).read_text())["revoked"]
+    assert not failed and sorted(e["did"] for e in held) == sorted(agents)
+    assert load_policy(str(world.policy)).checks.revoked_list == LIST
+
+
+def test_a_full_list_drops_the_grants_that_ended_and_then_says_so(world, monkeypatch):
+    digests = ["uEi" + f"{n:044d}" for n in range(3)]
+    past = "2026-01-01T00:00:00Z"
+    entries = [{"grant": d, "until": past, "at": past} for d in digests]
+    monkeypatch.setattr(_revoked, "MAX_POLICY_BYTES", 420)
+    text = _revoked._list_text([*entries, {"did": world.agent}])
+    assert [*json.loads(text)["revoked"]] == [{"did": world.agent}]
+    with pytest.raises(PolicyError, match="is full"):
+        _revoked._list_text([{"did": identity()[0]} for _ in range(9)])
+
+
+# -- everything else that reads a policy -------------------------------------------
+
+
+def test_vouch_verify_applies_the_policy_s_list(world, run):
+    policy = str(world.policy)
+    signed = world.by_agent()
+    assert vouch.verify(signed, policy=policy, replay_store=False).valid
+    assert run("revoke", world.agent)[0] == 0
+    refused = vouch.verify(signed, policy=policy, replay_store=False)
+    assert (refused.valid, refused.reason) == (False, "revoked_here:agent")
+    assert refused.revoked_entry == world.agent
+    for name, value in (("call.json", signed), ("grant.json", world.grant)):
+        code, said, _ = run("verify", world.file(name, value))
+        assert code == 1 and "this server revoked the agent" in said, name
+        code, said, _ = run("verify", name, "--json")
+        assert code == 1 and json.loads(said)["valid"] is False
+    # A grant chain, and an unusable list.
+    chain = world.file("chain.json", grant_chain(world.grant, world.passed_on))
+    assert run("verify", chain)[0] == 1
+    Path(LIST).write_text("x")
+    code, said, _ = run("verify", "call.json")
+    assert code == 1 and "revoked list cannot be used" in said
+    assert vouch.verify(signed, policy=policy).reason == "revoked_list_unavailable"
+
+
+def test_the_signer_server_signs_nothing_for_who_is_revoked(world, run, monkeypatch):
+    pytest.importorskip("mcp")
+    from vouch.autosign import reset_default_signer
+    from vouch.servers import mcp_signer
+
+    did, _ = identity()
+    keys = vouch.generate_identity()
+    monkeypatch.setenv("VOUCH_KEY", keys.private_key_jwk)
+    monkeypatch.setenv("VOUCH_DID", keys.did)
+    reset_default_signer()
+    document = {
+        "version": 1,
+        "signing": {"allowGrants": True},
+        "rules": [
+            {"did": who, "allow": [{"action": "read", "target": "files", "resource": "**"}]}
+            for who in (keys.did, did)
+        ],
+    }
+    world.policy.write_text(json.dumps(document))
+    monkeypatch.setattr(mcp_signer, "_POLICY_PATH", str(world.policy))
+    monkeypatch.setattr(mcp_signer, "_policy_cache", {})
+    try:
+        assert "proof" in mcp_signer.sign("read", "files", "reports")
+        assert "proof" in mcp_signer.delegate("read", "files", "reports", to=did)
+        assert run("revoke", did)[0] == 0
+        said = mcp_signer.delegate("read", "files", "reports", to=did)
+        assert "this server revoked the agent" in said and "proof" not in said
+        assert "proof" in mcp_signer.sign("read", "files", "reports")
+        assert run("revoke", keys.did)[0] == 0
+        said = mcp_signer.sign("read", "files", "reports")
+        assert "this server revoked the agent" in said and "proof" not in said
+        Path(LIST).write_text("x")
+        with pytest.raises(PolicyError):
+            mcp_signer._check_config_at_startup()
+    finally:
+        reset_default_signer()
+
+
+def test_the_heartbeat_validator_vouches_for_nobody_who_is_revoked(world, run, monkeypatch):
+    pytest.importorskip("fastapi")
+    from test_validator_cli import TestClient, beat, did_key_agent, parse
+    from vouch.servers.validator import server
+
+    keys = vouch.generate_identity("validator.example")
+    monkeypatch.setenv("VOUCH_KEY", keys.private_key_jwk)
+    monkeypatch.setenv("VOUCH_DID", keys.did)
+    agent, other = did_key_agent(), did_key_agent()
+    document = {
+        "version": 1,
+        "heartbeat": {"validator": {"acceptAnyDidKey": True, "requireAudience": False}},
+    }
+    world.policy.write_text(json.dumps(document))
+    app, _ = server.build_validator(parse("--dev", "--policy", str(world.policy)))
+    client = TestClient(app)
+    first = client.post("/heartbeat", json=beat(agent)).json()
+    assert first["ok"] is True, first
+    assert run("revoke", agent.did)[0] == 0
+    refused = client.post("/heartbeat", json=beat(agent)).json()
+    assert refused["ok"] is False and "session_voucher" not in refused
+    assert client.post("/heartbeat", json=beat(other)).json()["ok"] is True
+    Path(LIST).write_text("x")
+    assert client.post("/heartbeat", json=beat(other)).json()["ok"] is False
