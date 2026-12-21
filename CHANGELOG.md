@@ -48,6 +48,14 @@ Eleven more things to know before you upgrade:
   - The authority that signs your workspaces' certificates can be a file too: `PeerCertificate({"example.org": "workspaces-ca.pem"})`.
   - `FastMCP(hostname="tools.example.org")` is the name your callers use. The MCP library answers only to `localhost` until it is told one. `guard_server` takes `hostname=` too. In its place, your policy can list the names in `network.allowedHosts`.
   - A server that reads the workspace but was given no bindings does not start, and the error shows the line to add.
+- You can stop an agent with one command. In the folder of your server's policy, run `vouch revoke did:key:z6Mk...`. From the next call on, the server refuses that agent, and every call under a grant it gave or was given. No restart is needed.
+  - `vouch revoke grant.json` stops one grant, and every grant made from it.
+  - `vouch revoke` lists what is stopped, and `--undo` lets it in again.
+  - The list is a file next to the policy, `vouch-revoked.json`. The guards in Python, TypeScript and Go read it at each call, and so do the sidecar, the MCP signer and the heartbeat validator.
+  - If you built the policy in code, name the file in `checks.revokedList`. Several servers can share one file that way.
+- You can take a grant back on every server at once. Give it with `vouch delegate --status-list https://yourcompany.com/status/agents.json`, and put the file the command names on your web server. Later, `vouch revoke grant.json` takes the grant back: put the file on your web server again, and every server sees it within five minutes.
+  - `vouch revoke` with the agent's DID takes back every grant you gave it this way.
+  - `vouch revoke --refresh` signs your lists again. Do that at least once every 30 days.
 - `vouch.integrations.uvicorn_tls` lets the uvicorn web server tell your app which certificate a client used. Add `--http vouch.integrations.uvicorn_tls:HTTPProtocol` to the command that starts it. The MCP guard and the FastAPI guard both read it. If the setup leaves something out, calls are refused and the log says once what to add.
 - `vouch policy init --signer` prints one line that adds the MCP signer to Codex and one for Claude Code. Copy it, run it, and the assistant can sign what you allowed, in every folder you open. The line carries your own settings with it, such as the grant or the key file. It never prints a key or a passphrase.
 - The Vouch Protocol skill works in Codex. Copy `claude-skill/skills/vouch-protocol` to `~/.agents/skills`.
@@ -120,6 +128,9 @@ Eleven more things to know before you upgrade:
 
 ### Security-relevant behaviour
 
+- Once a server has a list of stopped agents, a list that is missing, damaged or not understood refuses every call. A server does not start with a list it cannot use.
+- A grant that was stopped stays stopped when its issuer signs the same grant again.
+- `vouch delegate --status-list` never gives two grants the same place in a list, not even after the first one ended.
 - The Python and TypeScript guards read `network.fetchHosts` exactly. A subdomain of a listed host, or the same host on another port, is outside the list, and a status list is fetched only from a listed host and port.
 - A SPIFFE binding that comes with a call does not count when `credential.requireSuites` names a post-quantum suite, in the Python, TypeScript and Go guards, the same as when the policy sets `requirePostQuantum` or pins a post-quantum key.
 - On a tier whose policy sets `intentSealMaxAge`, the Python and TypeScript guards refuse a call unless its credential carries an escrow receipt for its intent that verifies under the guard's escrow key (`escrow_key` in Python, `escrowKey` in TypeScript) and was made no longer ago than the tier allows, and after the last heartbeat when the guard is told it (`last_pulse`, `lastPulse`). The reason is `intent not fresh`. A guard with no escrow key refuses every call on such a tier.

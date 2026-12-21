@@ -219,6 +219,26 @@ def test_grants_given_at_the_same_moment_have_their_own_slots(owner, agent):
     assert not failed and set(held.open) == {_slot(g) for g in grants} and len(held.open) == 8
 
 
+def test_a_command_that_stops_halfway_leaves_no_list_without_its_record(
+    run, owner, agent, monkeypatch
+):
+    """The record is there before the list, so the address goes on working."""
+    signs = _issued.IssuedList.sign
+
+    def stops(self, signer):
+        signs(self, signer)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as during:
+        during.setattr(_issued.IssuedList, "sign", stops)
+        with pytest.raises(KeyboardInterrupt):
+            give(run, agent)
+    assert listed().exists()
+    grant, _ = give(run, agent)
+    held, new = _issued.IssuedList.at(URL, owner.did)
+    assert not new and _slot(grant) in held.open
+
+
 # -- a list never loses what it revokes ----------------------------------------------
 
 

@@ -1511,7 +1511,63 @@ Vouch Protocol has two ways to do this, and most production setups use both:
 - **Credential-level revocation** (BitstringStatusList) cancels one credential
   and leaves the rest alone.
 
-### Start here: revocation offline (nothing hosted)
+### Stop an agent, or take back a grant: `vouch revoke`
+
+One command. It counts from the next call on, with no restart.
+
+**At your own server.** Run it in the folder that holds the server's
+`vouch-policy.json`:
+
+```bash
+vouch revoke did:key:z6Mk...   # stop this agent
+vouch revoke grant.json        # or stop one grant, and every grant made from it
+vouch revoke                   # list what is stopped
+vouch revoke --undo did:key:z6Mk...   # let it in again
+```
+
+- Stopping an agent refuses every call it signs, and every call under a grant
+  it gave or was given.
+- The list is a small file next to the policy, `vouch-revoked.json`. The guards
+  in Python, TypeScript and Go read it at each call, and so do the sidecar and
+  the MCP signer.
+- Once there is a list, a missing or damaged one refuses every call, so nobody
+  gets back in by accident.
+- Several servers can read one list: put the same path in
+  `checks.revokedList` of each policy.
+
+**On every server at once.** Give the grant a place in a list you publish on
+your website:
+
+```bash
+vouch delegate --to did:key:z6Mk... --action read --resource reports \
+  --status-list https://yourcompany.com/status/agents.json --out grant.json
+```
+
+The command makes the list, signs it, and says which file to put on your web
+server. Every server that checks the grant reads the list there. To take the
+grant back later, on the same computer:
+
+```bash
+vouch revoke grant.json
+```
+
+Put the file it names on your web server again. Servers look again after five
+minutes at most.
+
+- `vouch revoke did:key:z6Mk...` takes back every grant you gave that agent
+  this way.
+- A published list is good for 30 days. `vouch revoke --refresh` signs it
+  again. A server refuses the grants in a list that is out of date. A rule with
+  the tier `sensitive` wants a list signed in the last day, and `critical` in
+  the last hour.
+- What you take back in a published list stays taken back. For a new start,
+  give the agent a new grant.
+- Guards in Python and TypeScript fetch the list by themselves. A Go server
+  gives its guard the function that fetches it,
+  `signer.WithGuardStatusFetcher(fetch)`. Without one it refuses a grant that
+  names a list.
+
+## Start here: revocation offline (nothing hosted)
 
 Here are both ways to take back what you handed out. Both use in-memory
 did:key identities, with nothing hosted.
@@ -1850,6 +1906,8 @@ Pick the tool by what went wrong:
 
 | Scenario | Use | Reason |
 |---|---|---|
+| Stop an agent at your own server, now | `vouch revoke DID` | Counts from the next call, nothing to host |
+| Take back a grant you gave, on every server | `vouch delegate --status-list`, then `vouch revoke grant.json` | Every server reads the list you publish |
 | Key compromised | DID-level | Kill everything that key signed |
 | Agent decommissioned | DID-level | Cleaner than revoking N credentials individually |
 | One bad action needs retraction | BitstringStatusList | Other credentials from same agent still valid |
@@ -7450,6 +7508,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--parent FILE`: Use it when you hold a grant yourself and want to pass part of it on. Give your grant file or grant chain file. The output is the whole chain to hand the delegatee, and it can only be narrower than yours.
 - `--valid-for DURATION`: Use it to choose how long the grant works. The default is one hour: ask for 30m for a quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to ask again.
 - `--max-spend AMOUNT`: Use it when the agent spends something, such as money. 100 means no single action under the grant may spend more than 100. The server has to know which argument holds the amount: amount="total" on the tool.
+- `--status-list URL`: Use it when you may want to take the grant back before it ends, on every server at once. Give an address on your own website, such as https://yourcompany.com/status/agents.json. The command says which file to put there.
 - `--out FILE`: Use it when you hand the grant over as a file, to a sub-agent's container or a teammate. Without it the grant is printed.
 - `--key KEY`: Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line.
 - `--did DID`: Use it when you have saved several identities and want the grant to come from one of them.
@@ -7493,6 +7552,12 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 - `--policy FILE`: Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else.
 - `--yes`: Use it when the command stopped to show you that others named in the policy are affected too, and you want that. It prints the exact command to run.
+
+### vouch revoke
+
+- `--undo`: Use it to let an agent or a grant in again at this server. A grant you took back in a list on your website stays taken back: give the agent a new grant.
+- `--refresh`: Use it once a month when you publish a list of grants on your website (vouch delegate --status-list). It signs the list again for 30 days and says which file to put on your web server.
+- `--policy FILE`: Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else.
 
 ### vouch policy check
 
@@ -12143,6 +12208,7 @@ vouch delegate --to DID ...             Grant a narrow part of what you may do (
 vouch bind alice.pem                    Say which workspace (SPIFFE) your agent runs in, in bindings.json
 vouch trust DID                         Trust a starting point for delegation chains, in the policy in use
 vouch untrust DID                       Stop trusting it (vouch trust alone lists them)
+vouch revoke DID                        Stop an agent at this server from its next call on (a grant file stops one grant, --undo lets it in again)
 vouch policy init --root DOMAIN         Write a vouch-policy.json for agents that hold a grant from DOMAIN
 vouch policy init --signer --action A   Write one that says what this machine's own identity may sign
 vouch policy check                      Check it, and list every problem (--show prints it as it was read)

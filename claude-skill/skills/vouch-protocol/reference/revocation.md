@@ -14,6 +14,62 @@ Vouch Protocol has two ways to do this, and most production setups use both:
 - **Credential-level revocation** (BitstringStatusList) cancels one credential
   and leaves the rest alone.
 
+## Stop an agent, or take back a grant: `vouch revoke`
+
+One command. It counts from the next call on, with no restart.
+
+**At your own server.** Run it in the folder that holds the server's
+`vouch-policy.json`:
+
+```bash
+vouch revoke did:key:z6Mk...   # stop this agent
+vouch revoke grant.json        # or stop one grant, and every grant made from it
+vouch revoke                   # list what is stopped
+vouch revoke --undo did:key:z6Mk...   # let it in again
+```
+
+- Stopping an agent refuses every call it signs, and every call under a grant
+  it gave or was given.
+- The list is a small file next to the policy, `vouch-revoked.json`. The guards
+  in Python, TypeScript and Go read it at each call, and so do the sidecar and
+  the MCP signer.
+- Once there is a list, a missing or damaged one refuses every call, so nobody
+  gets back in by accident.
+- Several servers can read one list: put the same path in
+  `checks.revokedList` of each policy.
+
+**On every server at once.** Give the grant a place in a list you publish on
+your website:
+
+```bash
+vouch delegate --to did:key:z6Mk... --action read --resource reports \
+  --status-list https://yourcompany.com/status/agents.json --out grant.json
+```
+
+The command makes the list, signs it, and says which file to put on your web
+server. Every server that checks the grant reads the list there. To take the
+grant back later, on the same computer:
+
+```bash
+vouch revoke grant.json
+```
+
+Put the file it names on your web server again. Servers look again after five
+minutes at most.
+
+- `vouch revoke did:key:z6Mk...` takes back every grant you gave that agent
+  this way.
+- A published list is good for 30 days. `vouch revoke --refresh` signs it
+  again. A server refuses the grants in a list that is out of date. A rule with
+  the tier `sensitive` wants a list signed in the last day, and `critical` in
+  the last hour.
+- What you take back in a published list stays taken back. For a new start,
+  give the agent a new grant.
+- Guards in Python and TypeScript fetch the list by themselves. A Go server
+  gives its guard the function that fetches it,
+  `signer.WithGuardStatusFetcher(fetch)`. Without one it refuses a grant that
+  names a list.
+
 ## Start here: revocation offline (nothing hosted)
 
 Here are both ways to take back what you handed out. Both use in-memory
@@ -353,6 +409,8 @@ Pick the tool by what went wrong:
 
 | Scenario | Use | Reason |
 |---|---|---|
+| Stop an agent at your own server, now | `vouch revoke DID` | Counts from the next call, nothing to host |
+| Take back a grant you gave, on every server | `vouch delegate --status-list`, then `vouch revoke grant.json` | Every server reads the list you publish |
 | Key compromised | DID-level | Kill everything that key signed |
 | Agent decommissioned | DID-level | Cleaner than revoking N credentials individually |
 | One bad action needs retraction | BitstringStatusList | Other credentials from same agent still valid |

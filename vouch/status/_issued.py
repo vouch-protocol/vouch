@@ -66,8 +66,11 @@ class IssuedList:
           OSError: the record cannot be read.
         """
         url, path = place(url)
+        # The record is written before the list. Looked for in the other order,
+        # a list another command is making now is never without its record.
+        in_the_way = os.path.lexists(path)
         if not os.path.lexists(path + RECORD):
-            if os.path.lexists(path):
+            if in_the_way:
                 raise IssuedListError(f"the file {path} is in the way. Use another address")
             return cls(url, issuer, path, StatusList(url), StatusList(url)), True
         held = cls._load(path)

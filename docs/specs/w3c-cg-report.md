@@ -913,7 +913,7 @@ A deployment states what it trusts and what it allows in one JSON file, `vouch-p
 |---|---|
 | `trust` | `issuers` (DIDs accepted as issuers), `keys` (DIDs pinned to an Ed25519 Multikey, and optionally ML-DSA-44 and SLH-DSA ones, `mldsa44` and `slhdsa128`, which then make those proofs required from that issuer), `roots` (the starting points of delegation chains), `acceptDelegates`, `allowAnyIssuer` |
 | `credential` | `maxLifetime` (default 1 hour, at most 12 hours), `maxPresentationLifetime` (default 30 days, at most 366 days), `clockSkew` (default 30 seconds), `requirePostQuantum`, `requireSuites` (Section 13.2), `maxBytes` (default 256 KiB) |
-| `checks` | `revocation` (on by default), `chain` (`auto`, `required` or `optional`), `requireResource` (on by default) |
+| `checks` | `revocation` (on by default), `chain` (`auto`, `required` or `optional`), `requireResource` (on by default), `revokedList` (the file with the agents and grants this server has revoked, below) |
 | `rules` | What each issuer DID may do (below) |
 | `freshness` | `defaultTier`, `authorityEpochMaxStep` and the settings of each consequence tier (below) |
 | `network` | The replay store, DID resolution, fetch hosts and budget, the allowed hosts and origins, and limits on workers and pending checks |
@@ -934,12 +934,28 @@ A deployment states what it trusts and what it allows in one JSON file, `vouch-p
 | `credential did not verify` | The signature, the issuer binding or the validity window failed. Details include `delegation chain required`, `delegation chain is not trusted`, `scope exceeds the delegating grant`, `validity window is longer than this server accepts` and `replay store unavailable`. |
 | `credential does not match request` | The credential is for another call. Details: `a delegation grant is not a call credential`, `arguments cannot be canonicalized`, `an argument does not fit the resource template` (then a colon, which argument, and why), `intent.resource does not match these arguments`, `intent.amount does not match the amount this call spends`, `the call's amount is not a finite number the guard can compare`. |
 | `credential already used` | It was accepted before. |
-| `credential revoked`, `credential suspended`, `revocation status unavailable` | The credential's status (Section 11.2). |
-| `grant revoked`, `grant suspended`, `grant status unavailable` | The same, for a grant in its delegation chain. |
+| `credential revoked`, `credential suspended`, `revocation status unavailable` | The credential's status (Section 11.2), or this server's own revoked list (below): `credential revoked` with the detail `this server revoked the agent, or one above it`, and `revocation status unavailable` with `this server's revoked list cannot be used`. |
+| `grant revoked`, `grant suspended`, `grant status unavailable` | The same, for a grant in its delegation chain. On this server's own list the detail is `this server revoked it`. |
 | `tool is not protected` | The call names a tool the guard does not cover. |
 | `too many credential checks in progress`, `too many credential checks in progress for this issuer` | The guard is at its limit and does not answer by guessing. |
 | `no live session`, `trust below threshold`, `authority not fresh`, `intent not fresh` | The freshness tier asked for a session voucher, more trust, a current authority state, or an intent sealed recently enough (below). The note of `intent not fresh` is the intent recheck reason of Section 11.9, such as `intent_seal_missing`, `intent_seal_stale`, `intent_seal_expired` or `escrow_receipt_invalid`. On every tier, `authority not fresh` with the detail `a delegating grant is not under its delegate's current authority epoch` is a grant epoch that does not hold (Section 11.11). |
 | the rule reasons above | The rules refused the call. |
+
+**A server's own revoked list.** A server can revoke an agent or one grant for itself, with no status list and nothing to publish. The list is a JSON file next to the policy (`vouch-revoked.json`, or the file `checks.revokedList` names), and a guard reads it again for each call:
+
+```json
+{
+  "version": 1,
+  "revoked": [
+    {"did": "did:key:z6Mk...", "at": "2026-12-21T09:00:00Z"},
+    {"grant": "uEi...", "issuer": "did:web:yourcompany.com", "until": "2027-01-20T09:00:00Z"}
+  ]
+}
+```
+
+An entry names one `did` or one `grant`; `at`, `until`, `issuer`, `delegatee` and `note` are for people. A DID on the list is refused as the issuer of the credential and as anyone named in its delegation chain. A `grant` is the multibase base64url (prefix `u`) SHA-256 multihash of the JCS form of the grant without its `proof`, so a grant that is signed again with the same content is the same entry. A credential is refused when it, or any grant in its delegation chain, is on the list. A list that is larger than 1 MiB, does not parse, has another version, or holds an entry or a member the guard does not know refuses every call. So does a list that is missing, once the policy names it or the running guard has read it. The shared cases are in `test-vectors/revoked-list/vector.json`.
+
+This list works for the servers that read it. To revoke a grant at every server, its issuer gives it a `credentialStatus` (Section 11.2).
 
 **Freshness tiers.** A rule may name a consequence tier, and `freshness` sets what each tier needs. The reference values are:
 

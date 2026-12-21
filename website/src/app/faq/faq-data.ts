@@ -435,6 +435,30 @@ The sidecar's policy sets two limits. \`signing.defaultValidity\` (5 minutes unl
 The verifier has its own cap too: \`credential.maxLifetime\`, 1 hour by default and never more than 12 hours.`,
       },
       {
+        q: 'How do I stop an agent at my server right now?',
+        a: `Run one command in the folder that holds the server's \`vouch-policy.json\`:
+
+\`\`\`bash
+vouch revoke did:key:z6Mk...
+\`\`\`
+
+From the next call on, the server refuses that agent, and every call under a grant it gave or was given. No restart is needed. To stop one grant and leave the agent alone, name the file the grant is in: \`vouch revoke grant.json\`.
+
+\`vouch revoke\` on its own shows who is stopped. \`vouch revoke --undo did:key:z6Mk...\` lets the agent in again.`,
+        helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],
+      },
+      {
+        q: 'Can I take a grant back on every server at once?',
+        a: `Yes, when you gave it with \`--status-list\`:
+
+\`\`\`bash
+vouch delegate --to did:key:z6Mk... --action read --resource reports --status-list https://yourcompany.com/status/agents.json --out grant.json
+\`\`\`
+
+That gives the grant a place in a small list on your website. To take it back, run \`vouch revoke grant.json\` on the same computer, and put the file it names on your web server again. Every server that checks the grant reads that list, five minutes later at most.`,
+        helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],
+      },
+      {
         q: 'How do I revoke a credential, or a whole agent?',
         a: `There are two levels.
 

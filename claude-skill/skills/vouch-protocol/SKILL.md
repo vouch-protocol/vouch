@@ -331,6 +331,20 @@ the key at all, and is meant for live, repeated signing. Available in every
 SDK (Python, TypeScript, Go, JVM, .NET, C, Swift), all binding the same
 audited `frost-ed25519` core. See `reference/threshold-signing.md`.
 
+### "How do I stop an agent, or take back a grant?"
+
+At a server, in the folder that holds its `vouch-policy.json`:
+
+```bash
+vouch revoke did:key:z6Mk...   # or: vouch revoke grant.json
+```
+
+It counts from the next call on, with no restart. `vouch revoke` alone lists
+what is stopped, and `--undo` lets it in again. To take a grant back on every
+server at once, give it with `vouch delegate --status-list URL`: then
+`vouch revoke grant.json`, and put the file it names on your web server. See
+`reference/revocation.md`.
+
 ### "How do I revoke a specific credential?"
 
 BitstringStatusList: flip the bit at the credential's index, re-sign
@@ -734,6 +748,7 @@ like any other Vouch credential. See `reference/verified-contributor.md`.
 - **User asks whether an upgrade is safe, or what a version number means** -> last number is bug fixes only, middle number adds something and can tighten a security check on purpose (the release notes list each one), first number changes how you sign or verify. See `reference/release-history.md` (Version numbers).
 - **User has long-running agent and prompt injection risk** -> Identity Sidecar (Go).
 - **User is in a regulated sector (healthcare, finance, government)** -> the post-quantum profile + delegation chain + behavioral attestation.
+- **User wants to stop an agent at their server, or take back a grant** -> `vouch revoke`.
 - **User needs to revoke individual credentials** -> BitstringStatusList.
 - **User needs to revoke a compromised key** -> DID-level revocation registry (`vouch.status.registry`).
 - **User wants continuous trust** -> Heartbeat Protocol with validator quorum (Python only today). `vouch validator` runs a validator service.

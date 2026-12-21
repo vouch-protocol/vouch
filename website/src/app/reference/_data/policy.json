@@ -592,6 +592,27 @@
       ]
     },
     {
+      "key": "checks.revokedList",
+      "pointer": "/checks/revokedList",
+      "section": "checks",
+      "description": "The file with the agents and grants this server has revoked, kept by the vouch revoke command and read again for each call. A name without a folder is in the policy's own folder. Without this setting vouch-revoked.json there is read when it exists. Once it is set, a missing file refuses every call.",
+      "type": "string",
+      "allowed": "at most 256 characters",
+      "example": "vouch-revoked.json",
+      "snippet": {
+        "version": 1,
+        "checks": {
+          "revokedList": "vouch-revoked.json"
+        }
+      },
+      "refusals": [
+        {
+          "value": 7,
+          "message": "must be a non-empty string"
+        }
+      ]
+    },
+    {
       "key": "rules",
       "pointer": "/rules",
       "section": "rules",

@@ -173,6 +173,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "under the grant may spend more than 100. The server has to know which argument holds "
             'the amount: amount="total" on the tool.'
         ),
+        "--status-list URL": (
+            "Use it when you may want to take the grant back before it ends, on every server at "
+            "once. Give an address on your own website, such as "
+            "https://yourcompany.com/status/agents.json. The command says which file to put there."
+        ),
         "--out FILE": (
             "Use it when you hand the grant over as a file, to a sub-agent's container or a "
             "teammate. Without it the grant is printed."
@@ -301,6 +306,21 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--yes": (
             "Use it when the command stopped to show you that others named in the policy are "
             "affected too, and you want that. It prints the exact command to run."
+        ),
+    },
+    "revoke": {
+        "--undo": (
+            "Use it to let an agent or a grant in again at this server. A grant you took back in "
+            "a list on your website stays taken back: give the agent a new grant."
+        ),
+        "--refresh": (
+            "Use it once a month when you publish a list of grants on your website "
+            "(vouch delegate --status-list). It signs the list again for 30 days and says which "
+            "file to put on your web server."
+        ),
+        "--policy FILE": (
+            "Leave it out when you run this in your server's folder: the policy there is found by "
+            "itself. Use it for a policy file that is somewhere else."
         ),
     },
     "policy init": {

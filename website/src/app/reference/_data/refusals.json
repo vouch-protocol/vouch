@@ -328,6 +328,30 @@
           ]
         },
         {
+          "reason": "this server revoked the agent, or one above it",
+          "meaning": "The server's owner stopped this agent, or an agent whose grant it works under, with vouch revoke.",
+          "fix": "Ask the server's owner. They let the agent in again with vouch revoke --undo and its DID.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
+          "reason": "this server revoked it",
+          "meaning": "The server's owner stopped this credential, or a grant in its chain, with vouch revoke.",
+          "fix": "Ask the grant's issuer for a new grant, or the server's owner to take it off the list with vouch revoke --undo.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
+          "reason": "this server's revoked list cannot be used",
+          "meaning": "The server keeps a list of stopped agents (vouch-revoked.json, or the file checks.revokedList names), and that file is missing, damaged or not readable. Every call is refused until it is back.",
+          "fix": "The server's log says what is wrong with the file. Put it back, or repair it. vouch revoke, in the server's folder, shows the list when it can be read.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
           "reason": "scope exceeds the delegating grant",
           "meaning": "The credential asks for more than its grant gives: another action, a wider resource, or a longer time.",
           "fix": "Sign inside what the grant allows.",

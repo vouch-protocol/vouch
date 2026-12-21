@@ -1692,6 +1692,7 @@ def _grant_with_a_slot(
         # the web server.
         sign = held.good_until is None or held.good_until - utc_now() < timedelta(days=15)
         if sign:
+            held.save()  # first, so the list is never there without its record
             held.sign(signer)
         held.save()
     lines = _publish_lines(held, "Before the agent uses it, put") if sign else []

@@ -77,6 +77,13 @@ EXAMPLES: Dict[str, List[Example]] = {
             " example) for eight hours, and save the grant to hand it.",
             True,
         ),
+        Example(
+            "vouch delegate --to did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK "
+            "--action read --resource reports --valid-for 30d "
+            "--status-list https://acme.com/status/agents.json --out grant.json",
+            "The same for 30 days, with a place in a list on your website, so you can take the "
+            "grant back on every server.",
+        ),
     ],
     "bind": [
         Example(
@@ -134,6 +141,22 @@ EXAMPLES: Dict[str, List[Example]] = {
     "untrust": [
         Example(
             "vouch untrust acme.com", "Stop trusting chains that start at did:web:acme.com.", True
+        ),
+    ],
+    "revoke": [
+        Example(
+            "vouch revoke did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK "
+            "--policy vouch-policy.json",
+            "Stop this agent at your server, from its next call on.",
+        ),
+        Example(
+            "vouch revoke grant.json",
+            "Take back one grant, and every grant made from it.",
+        ),
+        Example("vouch revoke", "List what is stopped."),
+        Example(
+            "vouch revoke --undo did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+            "Let the agent in again.",
         ),
     ],
     "policy init": [

@@ -17,7 +17,8 @@ There are two families of vectors in this directory:
   key is held twice), `authority-state/`, `http-resource/` (the resource
   string an HTTP request binds to: method, URL and body digest),
   `resource-template/` (what a template such as `reports/{path}` gives for the
-  arguments of a tool call).
+  arguments of a tool call), `revoked-list/` (which credentials a server's own
+  list of revoked agents and grants refuses, and which lists cannot be used).
 - **Runtime-module vectors** (this document), produced by one shared harness at
   [`scripts/gen_runtime_vectors.py`](../scripts/gen_runtime_vectors.py): one
   folder per runtime module that the ports in issues #94 through #105 implement.
