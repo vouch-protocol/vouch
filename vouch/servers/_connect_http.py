@@ -511,13 +511,13 @@ class Client(httpx.AsyncClient):
             raise httpx.ConnectError(f"this agent's certificate: {e}") from None
         request.extensions["trace"] = _ask_if_there
         try:
-            answer = await super().send(request, **options)
+            return await super().send(request, **options)
         except httpx.InvalidURL as e:  # it reads the address a server sends us to all the same
             raise httpx.RemoteProtocolError(str(e)) from e
-        for one in list(self.cookies.jar):  # one that no header can hold would end the next call
-            if not f"{one.name}{one.value}".isascii():
-                self.cookies.jar.clear(one.domain, one.path, one.name)
-        return answer
+        finally:
+            for one in list(self.cookies.jar):  # one no header can hold would end the next call
+                if not f"{one.name}{one.value}".isascii():
+                    self.cookies.jar.clear(one.domain, one.path, one.name)
 
     async def until_cancelled(self, asked: Any, wait: Callable[[], Awaitable[Any]]) -> Any:
         """What ``wait()`` gives, for the request with the id ``asked``.
@@ -580,6 +580,8 @@ class Client(httpx.AsyncClient):
                 self._hello, self._session = request, answer.headers.get(SESSION)
             if answer.status_code < 300:
                 self._there = self._there or time.monotonic()
+                if request.method == "DELETE":  # the library knows no other word for it
+                    answer.status_code = 204
                 return answer if asked is None else await self._whole(request, answer)
             problem = _status_problem(answer, SESSION in request.headers)
             if answer.status_code >= 500:

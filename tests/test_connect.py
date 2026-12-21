@@ -2580,8 +2580,30 @@ def test_a_letter_that_no_header_should_hold(place, broken):
     assert talk(work, broken.address, "--target", "files") == [(False, "report")] * 2
 
 
-def test_a_server_that_takes_no_goodbye(place, run, broken, caplog):
-    for status in (405, 404):
+def test_a_cookie_no_header_can_hold_beside_an_address_that_is_none(place, broken):
+    class Both(Broken):
+        def answer(self, *_args):  # to a call, in place of a page
+            self.send_response(307)
+            self.send_header("location", "https:x")
+            self.send_header("set-cookie", "name=José".encode().decode("latin-1"))
+            self.send_header("content-length", "0")
+            self.end_headers()
+
+    broken.RequestHandlerClass = Both
+
+    async def work(session):
+        await session.list_tools()
+        broken.how = "page"
+        with pytest.raises(McpError, match="which is not a web address"):
+            await said(session, "read")
+        broken.how = "well"
+        return await said(session, "read")
+
+    assert talk(work, broken.address, "--target", "files") == (False, "report")
+
+
+def test_a_server_with_an_answer_of_its_own_to_a_goodbye(place, run, broken, caplog):
+    for status in (202, 405, 404):
         goodbye = {"do_DELETE": lambda self, status=status: self.answer(status)}
         broken.RequestHandlerClass = type("Stays", (Broken,), goodbye)
         code, out, err = run("--save", broken.address, "--target", "files")
@@ -2951,6 +2973,13 @@ def test_a_program_that_prints_a_word_of_its_own(place):
         assert asyncio.run(asyncio.wait_for(go(), 60)) == (False, "report q3")
     text = log.read_text()
     assert r"sent, as it is not MCP: 'Starting \x1b[1m...'" in text and "Traceback" not in text
+
+
+def test_why_a_program_does_not_come_up_is_shown_wherever_it_says_it(place, run):
+    (place.server / "ends.py").write_text("print('Error: set FILES_API_URL first')")
+    code, _, err = run("--save", "--target", "files", "--", sys.executable, "ends.py")
+    assert code == 1 and "the server ended before it answered" in err
+    assert "it is not MCP: 'Error: set FILES_API_URL first'" in err
 
 
 @pytest.mark.parametrize(

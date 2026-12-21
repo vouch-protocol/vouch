@@ -853,8 +853,15 @@ async def look(connection: Mapping[str, Any], errors: Any = None, seconds: float
     from mcp import ClientSession
 
     tools: List[Dict[str, Any]] = []
+
+    async def aside(item: Any) -> None:
+        """What a server program prints that is no message can say why it does
+        not come up."""
+        if isinstance(item, Exception) and errors is not None:
+            print("The server printed, and it is not MCP" + _line_of(item), file=errors, flush=True)
+
     async with open_server(connection, errors) as (read, write):
-        async with ClientSession(read, write) as session:
+        async with ClientSession(read, write, message_handler=aside) as session:
             with anyio.move_on_after(seconds) as waited:
                 about = await session.initialize()
                 following: Optional[str] = None
