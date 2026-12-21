@@ -795,8 +795,16 @@ class HeartbeatValidator:
         agent reports on its own is never counted.
         """
         assert self.lineage is not None
-        epochs = [r["epoch"] for r in self.lineage.authority_records_of(subject_did)]
-        return max(epochs) if epochs else None
+        return max((r["epoch"] for r in self._authority_records(subject_did)), default=None)
+
+    def _authority_records(self, subject_did: str) -> List[Dict[str, Any]]:
+        """What each authority said of the agent, without the revoked ones."""
+        assert self.lineage is not None
+        return [
+            record
+            for record in self.lineage.authority_records_of(subject_did)
+            if self.is_revoked is None or not self.is_revoked(record["issuer"])
+        ]
 
     def push_authority_state(self, state: Any) -> Tuple[bool, str]:
         """Take a newer AuthorityState from anyone (`POST /authority-state`):
@@ -920,11 +928,7 @@ class HeartbeatValidator:
         )
 
         assert self.lineage is not None
-        held = [
-            record
-            for record in self.lineage.authority_records_of(req.subject_did)
-            if self.is_revoked is None or not self.is_revoked(record["issuer"])
-        ]
+        held = self._authority_records(req.subject_did)
         state = req.authority_state
         if state is None and req.authority_state_digest is not None:
             # A state pushed earlier (POST /authority-state) with this digest.

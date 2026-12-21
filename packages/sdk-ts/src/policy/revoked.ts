@@ -32,6 +32,19 @@ const told = new Map<string, string | undefined>();
 
 const MOUNTS = '/proc/self/mountinfo';
 
+/**
+ * Whether a list (its text) names one of `dids`, however it is written, or one
+ * of those that `signed` something, or cannot be used. No list names nobody.
+ */
+export function listNames(text: string | undefined, dids: string[], ...signed: unknown[]): boolean {
+  if (text === undefined) return false;
+  const credentials = [...dids.map((did) => ({ issuer: did })), ...signed.filter(Boolean)];
+  const answer = JSON.parse(core().grantChainRules(JSON.stringify({ fn: 'revokedMatch', text, credentials }))) as {
+    ok?: unknown;
+  };
+  return answer.ok !== null;
+}
+
 /** The revoked list of one policy, read again on every use. */
 export class RevokedList {
   private readonly folder = process.cwd();
@@ -113,20 +126,6 @@ export class RevokedList {
       if (problem !== undefined) console.error(`vouch: ${problem}`);
     }
     return text;
-  }
-
-  /**
-   * Whether the list names one of `dids`, however it is written, or one of
-   * those that `signed` something, or cannot be used.
-   */
-  names(dids: string[], ...signed: unknown[]): boolean {
-    const text = this.text();
-    if (text === undefined) return false;
-    const credentials = [...dids.map((did) => ({ issuer: did })), ...signed.filter(Boolean)];
-    const answer = JSON.parse(core().grantChainRules(JSON.stringify({ fn: 'revokedMatch', text, credentials }))) as {
-      ok?: unknown;
-    };
-    return answer.ok !== null;
   }
 
   /**

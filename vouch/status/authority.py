@@ -871,14 +871,18 @@ class AuthorityEpochs:
         """The guard's authority facts for ``issuer``: its highest epoch, the
         state the voucher records (by ``authorityStateDigest``), and the
         trusted authorities."""
-        return self._facts(issuer, voucher, None)
+        return self._facts(voucher, self.epoch(issuer))
 
-    def without_revoked(self, is_revoked: Callable[[str], bool]) -> "_EpochsThatCount":
+    def without_revoked(self, is_revoked: Callable[[str], bool]) -> Any:
         """These epochs without what an authority said for which
-        ``is_revoked(DID)`` is true. A guard with a revoked list asks this."""
+        ``is_revoked(DID)`` is true. A guard with a revoked list asks this. A
+        subclass that answers in a way of its own is asked as it is."""
+        own = type(self)
+        if own.epoch is not AuthorityEpochs.epoch or own.__call__ is not AuthorityEpochs.__call__:
+            return self
         return _EpochsThatCount(self, is_revoked)
 
-    def _facts(self, issuer: str, voucher: Any, is_revoked: Optional[Callable[[str], bool]]) -> Any:
+    def _facts(self, voucher: Any, epoch: Optional[int]) -> Any:
         from vouch.guard._freshness import AuthorityFacts
 
         subject = voucher.get("credentialSubject") if isinstance(voucher, dict) else None
@@ -886,7 +890,7 @@ class AuthorityEpochs:
         with self._lock:
             state = self._states.get(digest) if isinstance(digest, str) else None
         return AuthorityFacts(
-            last_seen_epoch=self._epoch(issuer, is_revoked),
+            last_seen_epoch=epoch,
             state=state,
             trusted_authorities=self._trusted,
         )
@@ -903,7 +907,7 @@ class _EpochsThatCount:
         return self.epochs._epoch(did, self.is_revoked)
 
     def __call__(self, issuer: str, voucher: Any) -> Any:
-        return self.epochs._facts(issuer, voucher, self.is_revoked)
+        return self.epochs._facts(voucher, self.epoch(issuer))
 
 
 __all__ = [

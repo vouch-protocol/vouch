@@ -573,8 +573,11 @@ def create_validator_app(
         return found is not None
 
     def _authority_revoked(voucher: Dict[str, Any]) -> bool:
-        """Whether a voucher says what an authority said that is revoked now."""
-        return _listed(voucher["credentialSubject"].get("authorityIssuer"))
+        """Whether a voucher says what an authority said that is revoked now:
+        in this server's own list, or by the caller's own answer."""
+        did = voucher["credentialSubject"].get("authorityIssuer")
+        own = (getattr(each, "is_revoked", None) for each in _validators_of(coordinator))
+        return bool(did) and (_listed(did) or any(asked(did) for asked in own if asked))
 
     if revoked_list is not None:
         for each in _validators_of(coordinator):

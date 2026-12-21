@@ -1089,13 +1089,22 @@ def test_what_a_stolen_authority_said_before_it_was_revoked(tmp_path):
     assert refused.json()["reasons"] == ["authority_status_not_active"]
     revoked.write_text(json.dumps({"version": 1, "revoked": [{"did": rogue.did}]}))
     assert beat().status_code == 200  # nobody that counts has said a word yet
+    assert v.highest_authority_epoch(agent.did) is None
     answer = beat(authority_state=state)
     assert answer.status_code == 200, answer.json()
+    assert v.highest_authority_epoch(agent.did) == 2
     signed = agent.sign({"action": "read", "target": "files", "resource": "x"})
     voucher = answer.json()["session_voucher"]
     decision = guard.check(signed, Call("read", "x", tier="sensitive", session_voucher=voucher))
     assert decision.allowed, decision.note
     assert v.is_revoked(mine[0]) and not v.is_revoked(good.did)
+    # The caller's own answer counts for the vouchers that are out, too.
+    where = f"{agent.did}/{voucher['credentialSubject']['sessionId']}"
+    assert client.get(f"/vouchers/{where}").status_code == 200
+    mine.append(good.did)
+    gone = client.get(f"/vouchers/{where}")
+    assert (gone.status_code, gone.json()) == (404, {"error": "authority_revoked"})
+    assert client.get(f"/sessions/{where}").json()["has_active_voucher"] is False
 
 
 def test_an_authority_revoked_while_a_heartbeat_is_checked(tmp_path):

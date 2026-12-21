@@ -85,7 +85,11 @@ export async function grantEpochRefusal(
  * authority source has no `epoch` of its own and a tier checks the epoch.
  */
 export function sourceEpochs(source: AuthoritySource): EpochSource {
+  const without = (source as { withoutRevoked?: unknown }).withoutRevoked;
   return {
     epoch: async (did: string) => (await source(did, undefined))?.lastSeenEpoch,
+    ...(typeof without === 'function' && {
+      withoutRevoked: (isRevoked: (did: string) => boolean) => sourceEpochs(without.call(source, isRevoked) as AuthoritySource),
+    }),
   };
 }

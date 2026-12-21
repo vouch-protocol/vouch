@@ -18,8 +18,9 @@ from vouch import Signer, generate_identity, grant_chain
 from vouch.exceptions import PolicyError
 from vouch.guard import GRANT_EPOCH_KEY, AuthorityFacts, Call, Guard
 from vouch.guard._engine import DETAIL_GRANT_EPOCH, REASON_AUTHORITY
-from vouch.guard._epochs import grant_epoch_refusal
-from vouch.policy import Policy
+from vouch.guard._epochs import SourceEpochs, grant_epoch_refusal
+from vouch.policy import Policy, load_policy
+from vouch.policy._revoked import RevokedList
 from vouch.replay import MemoryNonceTracker
 from vouch.status.authority import AuthorityEpochs, sign_authority_state
 
@@ -55,46 +56,123 @@ def test_the_shared_grant_epoch_vector(case):
         assert note == case["expected"]
 
 
-def test_a_grant_is_not_let_in_on_a_revoked_authority_s_word(tmp_path):
-    from vouch.policy import load_policy
+class Stopping:
+    """A server with a revoked list, and an authority that says epochs."""
 
-    w = World()
-    boss = w.owner
-    file, revoked = tmp_path / "vouch-policy.json", tmp_path / "vouch-revoked.json"
-    text = {
-        **{"version": 1, "target": "t", "trust": {"roots": [w.owner.did]}},
-        "checks": {"chain": "required"},
-        "rules": [{"did": "*", "allow": [{"action": "pay", "resource": "tool-call/**"}]}],
-    }
-    file.write_text(json.dumps(text))
-    revoked.write_text('{"version": 1, "revoked": []}')
-    for one in (file, revoked):
-        one.chmod(0o600)
-    authority = _signer()
-    epochs = AuthorityEpochs({authority.did: authority.get_public_key_multikey()})
-    guards = [
-        Guard(load_policy(str(file), env={}), replay_store=MemoryNonceTracker(), **{by: epochs})
-        for by in ("authority_source", "epochs")
-    ]
-    intent = {"action": "pay", "target": "t", "resource": TOOL, "delegatee": w.worker.did}
-    grant = w.gov.sign(
-        {**intent, GRANT_EPOCH_KEY: 5}, valid_seconds=600, parent_credential=w.standing
-    )
-    chain = grant_chain(w.standing, grant)
+    def __init__(self, folder):
+        self.w = World()
+        self.file, self.list = folder / "vouch-policy.json", folder / "vouch-revoked.json"
+        text = {
+            **{"version": 1, "target": "t", "trust": {"roots": [self.w.owner.did]}},
+            "checks": {"chain": "required"},
+            "rules": [{"did": "*", "allow": [{"action": "pay", "resource": "tool-call/**"}]}],
+        }
+        self.file.write_text(json.dumps(text))
+        self.stop()
+        for one in (self.file, self.list):
+            one.chmod(0o600)
+        self.authority, self.other = _signer(), _signer()
+        self.trusted = {
+            one.did: one.get_public_key_multikey() for one in (self.authority, self.other)
+        }
 
-    def ask(guard):
+    def stop(self, *dids):
+        entries = [{"did": did} for did in dids]
+        self.list.write_text(json.dumps({"version": 1, "revoked": entries}))
+
+    def guard(self, **options):
+        policy = load_policy(str(self.file), env={})
+        return Guard(policy, replay_store=MemoryNonceTracker(), **options)
+
+    def chain(self, epoch):
+        w = self.w
+        intent = {"action": "pay", "target": "t", "resource": TOOL, "delegatee": w.worker.did}
+        intent[GRANT_EPOCH_KEY] = epoch
+        grant = w.gov.sign(intent, valid_seconds=600, parent_credential=w.standing)
+        return grant_chain(w.standing, grant)
+
+    def ask(self, guard, chain):
         call = {"action": "pay", "target": "t", "resource": f"{TOOL}/x"}
-        signed = w.worker.sign(call, parent_credential=chain)
+        signed = self.w.worker.sign(call, parent_credential=chain)
         decision = guard.check(signed, Call("pay", f"{TOOL}/x"))
         return "allowed" if decision.allowed else decision.note
 
-    epochs.publish(sign_authority_state(authority, 5, subject_did=w.worker.did))
-    assert [ask(guard) for guard in guards] == ["allowed"] * 2
-    revoked.write_text(json.dumps({"version": 1, "revoked": [{"did": authority.did}]}))
-    assert [ask(guard) for guard in guards] == ["authority_epoch_unknown"] * 2
-    revoked.write_text(json.dumps({"version": 1, "revoked": [{"did": "did:web:x.example"}]}))
-    assert [ask(guard) for guard in guards] == ["allowed"] * 2
-    assert boss.did != authority.did
+    def state(self, authority, epoch):
+        return sign_authority_state(authority, epoch, subject_did=self.w.worker.did)
+
+
+def test_a_grant_is_not_let_in_on_a_revoked_authority_s_word(tmp_path):
+    s = Stopping(tmp_path)
+    epochs = AuthorityEpochs(s.trusted)
+    guards = [s.guard(**{by: epochs}) for by in ("authority_source", "epochs")]
+    chain = s.chain(5)
+    epochs.publish(s.state(s.authority, 5))
+    assert [s.ask(guard, chain) for guard in guards] == ["allowed"] * 2
+    s.stop(s.authority.did)
+    assert [s.ask(guard, chain) for guard in guards] == ["authority_epoch_unknown"] * 2
+    s.stop("did:web:x.example")
+    assert [s.ask(guard, chain) for guard in guards] == ["allowed"] * 2
+
+
+def test_a_call_is_decided_on_one_reading_of_the_revoked_list(tmp_path, monkeypatch):
+    """The list may be written again while a call is checked: never half of
+    one reading and half of another."""
+    s = Stopping(tmp_path)
+    epochs = AuthorityEpochs(s.trusted)
+    epochs.publish(s.state(s.authority, 5))
+    guard, chain, real, reads = s.guard(authority_source=epochs), s.chain(5), RevokedList.text, []
+
+    def text(self):
+        reads.append(real(self))
+        return reads[-1] if len(reads) == 1 else ""  # half written
+
+    monkeypatch.setattr(RevokedList, "text", text)
+    assert s.ask(guard, chain) == "allowed" and len(reads) == 1
+
+
+def test_a_source_that_learns_of_epochs_elsewhere_too_is_asked_as_it_is(tmp_path):
+    s = Stopping(tmp_path)
+
+    class Shared(AuthorityEpochs):
+        known = 2
+
+        def epoch(self, did):
+            return max(super().epoch(did) or 0, self.known)
+
+    epochs = Shared(s.trusted)
+    epochs.publish(s.state(s.authority, 2))
+    s.stop("did:web:x.example")
+    guards = [s.guard(**{by: epochs}) for by in ("authority_source", "epochs")]
+    assert [s.ask(guard, s.chain(2)) for guard in guards] == ["allowed"] * 2
+    Shared.known = 3  # said to another worker of this server
+    assert epochs(s.w.worker.did, None).last_seen_epoch == 3
+    stale = "grant_epoch_stale:grant=2,current=3"
+    assert [s.ask(guard, s.chain(2)) for guard in guards] == [stale] * 2
+
+
+def test_a_source_that_is_only_a_function_can_leave_an_authority_out(tmp_path):
+    s = Stopping(tmp_path)
+    said = {s.authority.did: 5, s.other.did: 3}
+
+    class Mine:
+        def __init__(self, is_revoked=lambda did: False):
+            self.is_revoked = is_revoked
+
+        def __call__(self, issuer, voucher):
+            counts = [epoch for by, epoch in said.items() if not self.is_revoked(by)]
+            return AuthorityFacts(last_seen_epoch=max(counts, default=None))
+
+        def without_revoked(self, is_revoked):
+            return Mine(is_revoked)
+
+    epochs = SourceEpochs(Mine())
+    guard = s.guard(epochs=epochs)
+    assert s.ask(guard, s.chain(5)) == "allowed"
+    s.stop(s.authority.did)
+    assert s.ask(guard, s.chain(5)) == "grant_epoch_ahead:grant=5,current=3"
+    assert s.ask(guard, s.chain(3)) == "allowed"
+    plain = SourceEpochs(lambda issuer, voucher: AuthorityFacts(last_seen_epoch=5))
+    assert plain.without_revoked(lambda did: True).epoch("did:web:a.example") == 5
 
 
 # -- a world: an owner, a governor holding a standing grant, a worker -----------

@@ -149,6 +149,20 @@ class IssuedList:
         except (KeyError, TypeError, ValueError, StatusListError):
             return None
 
+    def shows(self, there: Any, slots: List[int]) -> bool:
+        """Whether the website's copy of this list still counts and revokes
+        these slots, so that nothing is left to publish for them. Its
+        signature is the servers' business: they take no list without it."""
+        try:
+            if there["issuer"] != self.issuer or there["id"] != self.url:
+                return False
+            if timefmt.parse_protocol_time(there["validUntil"]) <= timefmt.utc_now():
+                return False
+            listed = StatusList.decode(there["credentialSubject"]["encodedList"], self.url)
+            return all(listed.get_status(slot) for slot in slots)
+        except (KeyError, TypeError, ValueError, StatusListError):
+            return False
+
     def save(self) -> None:
         """Write the record. Call it inside ``one_at_a_time(self.path)``."""
         from vouch.policy._edit import replace_text

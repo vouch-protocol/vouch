@@ -1746,20 +1746,25 @@ def _add_what_is_published(held: Any, seen: Optional[Any], signer: Signer) -> No
     if seen is None:
         return
     new = held.add_published(seen.listed, signer) if seen.there else 0
-    alone = "The new one is made from this computer's record alone"
+    alone = (
+        "The new one is made from this computer's record alone. If you put that record back from "
+        "a backup, {}. Then run vouch revoke --refresh, and only then put the file there"
+    )
     if seen.moved:
         note = (
             f"your website sends {held.url} on to another address, and servers do not follow "
-            "that: they refuse each grant that names it. Make your website answer there itself"
+            "that: they refuse each grant that names it. Make your website answer there itself. "
+            + alone.format("wait until it does")
         )
     elif seen.there is None:
         note = (
             f"your website did not answer, so it is not known what the list at {held.url} says "
-            f"now. {alone}. If you put that record back from a backup, first run vouch revoke "
-            "--refresh when the website answers, and only then put the file there"
+            "now. " + alone.format("wait until it answers")
         )
     elif not seen.there:
-        note = f"there is no list at {held.url} now. {alone}"
+        note = f"there is no list at {held.url} now. " + alone.format(
+            "first put the list that was there back on your website"
+        )
     elif new is None:
         note = (
             f"the list on your website at {held.url} is not signed with the key you have here. "
@@ -3314,15 +3319,16 @@ def _take_back(path: Optional[str], entry: Dict[str, str], name: str, slots: Lis
 
 def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
     """Turn on the slots of grants this computer gave, in the lists it keeps.
-    A list that fails does not keep the others from being done."""
+    A list that fails does not keep the others from being done. The website is
+    asked each time: what it has comes into the file to publish, and it may
+    not have what was turned on before."""
     from vouch.policy._edit import one_at_a_time
     from vouch.status._issued import IssuedList, IssuedListError, published
 
     failed = 0
     for found, numbers in slots:
         try:
-            news = found.signed_at is None or not all(map(found.is_revoked, numbers))
-            seen = published(found.url) if news else None
+            seen = published(found.url)
             with one_at_a_time(found.path):
                 held = IssuedList.at(found.url, found.issuer)[0]
                 fresh = [n for n in numbers if not held.is_revoked(n)]
@@ -3333,7 +3339,9 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
                 if fresh:
                     held.signed_at = None  # the file to publish does not say so yet
                 held.save()
-                sign = held.signed_at is None
+                known = seen.there is not None
+                done = not fresh and known and held.shows(seen.listed, numbers)
+                sign = held.signed_at is None or (known and not done)
                 if sign and not _sign_list(held, seen):
                     raise IssuedListError("the list could not be signed")
         except (IssuedListError, PolicyError, OSError) as e:
@@ -3348,13 +3356,19 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
         what = name if grant else f"{count} you gave {name} with --status-list"
         if not here_too:
             print(f"{'Revoked' if fresh else 'Already revoked'}: {what}")
-        if not sign:  # the file here may be older than the one on the website
-            print(f"   It is in your list for {held.url}. For a new copy: vouch revoke --refresh")
-            continue
-        start = "For the other servers, put" if here_too else "Put"
-        for line in _publish_lines(held, start):
-            print(f"   {line}")
-        print("   It counts once it is there. Servers look again after five minutes at most.")
+        if sign:
+            start = "For the other servers, put" if here_too else "Put"
+            for line in _publish_lines(held, start):
+                print(f"   {line}")
+            print("   It counts once it is there. Servers look again after five minutes at most.")
+        elif done:
+            print(f"   The list on your website says so too: {held.url}")
+        else:  # the file here may be older than the one on the website
+            why = "did not answer. When it does"
+            if seen.moved:
+                why = "sends that address on to another one. When it answers there itself"
+            print(f"   It is not known whether the list at {held.url} says so:")
+            print(f"   your website {why}, run this command again.")
         if not grant:
             print(f"   There it takes back {count} you gave with --status-list. Any other grant")
             print("   the agent holds still works, until you revoke it at each server.")

@@ -69,13 +69,12 @@ export class AuthorityEpochs implements EpochSource {
 
   /**
    * The same source without what an authority said for which
-   * `isRevoked(did)` is true. A guard with a revoked list asks this.
+   * `isRevoked(did)` is true. A guard with a revoked list asks this. A
+   * subclass with an `epoch` of its own is asked as it is.
    */
   withoutRevoked(isRevoked: (did: string) => boolean): AuthoritySource & EpochSource {
-    const epoch = (did: string): number | undefined => {
-      const counts = [...(this.highest.get(did) ?? [])].filter(([by]) => !isRevoked(by)).map(([, said]) => said);
-      return counts.length ? Math.max(...counts) : undefined;
-    };
+    const epoch = (did: string): number | undefined =>
+      this.epoch === AuthorityEpochs.prototype.epoch ? this.highestOf(did, isRevoked) : this.epoch(did);
     const facts = (issuer: string, voucher: unknown): AuthorityFacts => this.facts(voucher, epoch(issuer));
     return Object.assign(facts, { epoch });
   }
@@ -98,7 +97,12 @@ export class AuthorityEpochs implements EpochSource {
 
   /** The highest epoch verified for `did`, or undefined when none was. */
   epoch(did: string): number | undefined {
-    return this.authoritySource.epoch(did) as number | undefined;
+    return this.highestOf(did, () => false);
+  }
+
+  private highestOf(did: string, isRevoked: (did: string) => boolean): number | undefined {
+    const counts = [...(this.highest.get(did) ?? [])].filter(([by]) => !isRevoked(by)).map(([, said]) => said);
+    return counts.length ? Math.max(...counts) : undefined;
   }
 
   private facts(voucher: unknown, lastSeenEpoch: number | undefined): AuthorityFacts {

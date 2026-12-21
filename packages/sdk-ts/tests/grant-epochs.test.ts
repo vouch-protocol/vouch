@@ -24,10 +24,12 @@ import {
   loadPolicy,
   policyFromObject,
   signAuthorityState,
+  type AuthoritySource,
 } from '../src';
 import { ed25519RawPublicKey } from '../src/data-integrity';
 import { DETAIL_GRANT_EPOCH } from '../src/guard/engine';
-import { grantEpochRefusal } from '../src/guard/epochs';
+import { grantEpochRefusal, sourceEpochs } from '../src/guard/epochs';
+import { RevokedList } from '../src/policy/revoked';
 
 type Obj = Record<string, unknown>;
 const TOOL = 'tool-call';
@@ -256,6 +258,45 @@ describe('grant epochs at the guard', () => {
     // The highest epoch is the highest that counts.
     expect(w.epochs.withoutRevoked((did) => did === w.authority.did).epoch(w.worker.did)).toBeUndefined();
     expect(w.epochs.epoch(w.worker.did)).toBe(5);
+
+    // The list is read once for a call: never half of one reading and half of
+    // another while it is written again.
+    const real = RevokedList.prototype.text;
+    let reads = 0;
+    const spy = vi.spyOn(RevokedList.prototype, 'text').mockImplementation(function (this: RevokedList) {
+      return reads++ ? '' : real.call(this);
+    });
+    expect((await w.check(guards[1], await w.call(chain))).allowed).toBe(true);
+    expect(reads).toBe(1);
+    spy.mockRestore();
+
+    // A source that learns of epochs elsewhere too is asked as it is.
+    class Shared extends AuthorityEpochs {
+      override epoch(did: string): number {
+        return Math.max(super.epoch(did) ?? 0, 7);
+      }
+    }
+    const shared = new Shared({ [w.authority.did]: w.authority.did });
+    expect(shared.authoritySource.epoch(w.worker.did)).toBe(7);
+    for (const given of [{ epochs: shared }, { authoritySource: shared.authoritySource }]) {
+      const guard = new Guard(loadPolicy(file, { env: {} }), { replayStore: new MemoryReplayStore(), ...given });
+      expect((await w.check(guard, await w.call(chain))).note).toBe('grant_epoch_stale:grant=5,current=7');
+    }
+
+    // And one that is only a function can leave an authority out.
+    const said = { [w.authority.did]: 5, 'did:web:other.example': 3 };
+    const mine = (isRevoked: (did: string) => boolean = () => false): AuthoritySource =>
+      Object.assign(
+        () => ({ lastSeenEpoch: Math.max(...Object.entries(said).map(([by, epoch]) => (isRevoked(by) ? 0 : epoch))) }),
+        { withoutRevoked: mine },
+      );
+    const guard = new Guard(loadPolicy(file, { env: {} }), {
+      replayStore: new MemoryReplayStore(),
+      epochs: sourceEpochs(mine()),
+    });
+    expect((await w.check(guard, await w.call(chain))).allowed).toBe(true);
+    revoke(w.authority.did);
+    expect((await w.check(guard, await w.call(chain))).note).toBe('grant_epoch_ahead:grant=5,current=3');
   });
 
   test('the reference source refuses an untrusted state and answers the guard', async () => {

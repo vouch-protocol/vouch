@@ -956,7 +956,7 @@ fn attached_authority(
 /// list); `chain` is the verified passport's delegation links (issuer,
 /// subject). What an authority on the server's own `revoked` list signed, or
 /// a voucher took from it, refuses the call on a tier that asks for an
-/// authority, and counts as nothing on another.
+/// authority. On another tier a state it signed counts as nothing.
 #[allow(clippy::too_many_arguments)]
 pub fn authority_refusal(
     tier: &str,
@@ -987,15 +987,13 @@ pub fn authority_refusal(
         let stated = state
             .and_then(state_object)
             .and_then(|s| authority_state::authority_issuer(&s).map(String::from));
+        let stated = stated.is_some_and(|did| list.names(&did));
+        if !asks && stated {
+            return Ok(None); // as if it said nothing
+        }
         let vouched = voucher.and_then(authority_state::voucher_authority);
-        let mut said = stated.into_iter().chain(vouched.map(|v| v.issuer));
-        if said.any(|did| list.names(&did)) {
-            // On a tier that asks nothing of an authority: as if it said nothing.
-            return Ok(if asks {
-                refuse(REASON_AUTHORITY, AUTHORITY_REVOKED)
-            } else {
-                None
-            });
+        if asks && (stated || vouched.is_some_and(|v| list.names(&v.issuer))) {
+            return Ok(refuse(REASON_AUTHORITY, AUTHORITY_REVOKED));
         }
     }
     let mut last_seen: Option<i64> = None;
@@ -1673,6 +1671,13 @@ mod tests {
             let unasked = ask(state.clone(), &voucher, false, boss.clone()).unwrap();
             assert_eq!(unasked["refusal"], Value::Null);
         }
+        // But the state another authority signed is checked there as ever.
+        let by_another = json!({"issuer": "did:web:good.example"});
+        let checked = ask(by_another, &voucher, false, boss.clone()).unwrap();
+        assert_eq!(
+            checked["refusal"]["note"],
+            authority_state::AUTHORITY_ISSUER_UNTRUSTED
+        );
         let untrusted = ask(state, &none, true, other).unwrap();
         assert_ne!(untrusted["refusal"]["note"], AUTHORITY_REVOKED);
         for broken in [json!("{"), json!(""), json!({"version": 1, "revoked": []})] {

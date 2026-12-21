@@ -116,9 +116,10 @@ def test_one_command_stops_a_grant_on_every_server(run, owner, agent):
     assert ask(agent, grant, owner) == "grant revoked"
     assert ask(agent, other, owner) == "allowed"
     # Said again, it changes nothing.
-    before = listed().read_text()
     code, said, _ = run("revoke", "grant.json")
-    assert code == 0 and "Already revoked" in said and listed().read_text() == before
+    assert code == 0 and "Already revoked" in said
+    assert ask(agent, grant, owner) == "grant revoked"
+    assert ask(agent, other, owner) == "allowed"
 
 
 def test_a_grant_made_from_a_stopped_one_stops_too(run, owner, agent):
@@ -443,9 +444,40 @@ def test_a_file_that_may_be_old_is_not_offered(run, owner, agent, monkeypatch):
     monkeypatch.setattr(_issued, "published", lambda url: _issued.Published(True, website))
     code, said, _ = run("revoke", "grant.json")
     assert code == 0 and "Already revoked" in said and "on your web server" not in said
-    assert "For a new copy: vouch revoke --refresh" in said
+    assert f"The list on your website says so too: {URL}" in said
     assert run("revoke", "--refresh")[0] == 0
     assert ask(agent, a, owner) == ask(agent, b, owner) == "grant revoked"
+
+
+def test_a_grant_whose_list_was_never_put_on_the_website(run, owner, agent, monkeypatch):
+    """Said again, the command tells what is still to be done."""
+    grant, _ = give(run, agent)
+    website = json.loads(listed().read_text())
+    assert run("revoke", "grant.json")[0] == 0
+    monkeypatch.setattr(_issued, "published", lambda url: _issued.Published(True, website))
+    for what in ("grant.json", agent.did):
+        code, said, _ = run("revoke", what)
+        assert code == 0 and "Already revoked: " in said
+        assert f"Put this file on your web server, as {URL}" in said and "It counts once" in said
+        assert ("Any other grant" in said) is (what == agent.did)
+    # An old answer of the website, or one that is not this list, says nothing.
+    held = _issued.IssuedList.at(URL, owner.did)[0]
+    website = json.loads(listed().read_text())
+    slots = [n for n in held.open if held.is_revoked(n)]
+    assert slots and held.shows(website, slots)
+    for odd in ({"validUntil": "2020-01-01T00:00:00Z"}, {"id": f"{URL}x"}, {"issuer": agent.did}):
+        assert not held.shows({**website, **odd}, slots)
+    assert not held.shows({}, slots) and not held.shows(None, slots)
+    code, said, _ = run("revoke", "grant.json")
+    assert code == 0 and "says so too" in said and "Put this file" not in said
+    for seen, says in (
+        (_issued.Published(None), "did not answer. When it does, run this command again"),
+        (_issued.Published(None, moved=True), "sends that address on to another one"),
+    ):
+        monkeypatch.setattr(_issued, "published", lambda url, seen=seen: seen)
+        code, said, _ = run("revoke", agent.did)
+        assert code == 0 and says in said and "Put this file" not in said
+        assert "Any other grant" in said
 
 
 def test_each_answer_of_the_website_is_said_in_words(run, owner, agent, monkeypatch):
@@ -458,6 +490,8 @@ def test_each_answer_of_the_website_is_said_in_words(run, owner, agent, monkeypa
         monkeypatch.setattr(_issued, "published", lambda url, seen=seen: seen)
         code, _, note = run("revoke", "--refresh")
         assert code == 0 and note.count("Note:") == 1 and says in note
+        # The record here may be an old one, whatever the website answers.
+        assert "record back from a backup" in note and "only then put the file there" in note
     # A new list is not started at an address that servers do not read.
     elsewhere = "https://yourcompany.com/other.json"
     ask_for = ("delegate", "--to", agent.did, "--action", "pay", "--target", "t")

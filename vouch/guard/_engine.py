@@ -681,11 +681,15 @@ class Guard:
                     note="host not in fetchHosts",
                 )
 
+        # This server's revoked list: read once, so that the whole call is
+        # decided on one reading of it.
+        listed = self._revoked.text() if self._revoked is not None else None
+
         # 5. The rules, on the claimed values (D4).
         rules = p.rules.check(claimed, call.action, target or "", call.resource)
         tier = call.tier or rules.tier or p.freshness.default_tier
         if not rules.allow:
-            refusal, passport, _key = self._verified(credential, claimed, tier, text)
+            refusal, passport, _key = self._verified(credential, claimed, tier, text, listed)
             if refusal is None:
                 return _deny(rules.reason, passport=passport, issuer=printable)
             return _with(
@@ -693,7 +697,7 @@ class Guard:
             )
 
         # 6. Verify, without marking.
-        refusal, passport, verified_key = self._verified(credential, claimed, tier, text)
+        refusal, passport, verified_key = self._verified(credential, claimed, tier, text, listed)
         if refusal is not None:
             return _with(refusal, issuer=printable)
         if passport is None:
@@ -731,8 +735,8 @@ class Guard:
             passport=passport,
             validator_keys=self._validator_keys,
             quorum=p.heartbeat.quorum,
-            revoked_list=self._revoked.text() if self._revoked is not None else None,
-            authority_source=self._that_counts(self._authority_source),
+            revoked_list=listed,
+            authority_source=_that_counts(self._authority_source, listed),
             now=moment,
             clock_skew=p.credential.clock_skew,
         )
@@ -748,7 +752,7 @@ class Guard:
                 now=moment,
                 clock_skew=p.credential.clock_skew,
                 pins=p.trust.keys,
-                revoked_list=self._revoked.text() if self._revoked is not None else None,
+                revoked_list=listed,
             )
         if problem2 is not None:
             return _deny(problem2[0], passport=passport, issuer=printable, note=problem2[1])
@@ -759,7 +763,7 @@ class Guard:
                 (getattr(link, "subject", None), getattr(link, "intent", None))
                 for link in passport.delegation_chain
             ]
-            epoch_note = grant_epoch_refusal(links, self._that_counts(self._epochs).epoch)
+            epoch_note = grant_epoch_refusal(links, _that_counts(self._epochs, listed).epoch)
             if epoch_note is not None:
                 return _deny(
                     REASON_AUTHORITY,
@@ -866,15 +870,6 @@ class Guard:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_CHAIN_REQUIRED)
         return None
 
-    def _that_counts(self, source: Any) -> Any:
-        """An authority source without what an authority on this server's own
-        revoked list said, when the source can tell (``AuthorityEpochs``)."""
-        without = getattr(source, "without_revoked", None)
-        text = self._revoked.text() if self._revoked is not None and callable(without) else None
-        if text is None:
-            return source
-        return without(lambda did: refused_by(text, {"issuer": did}) is not None)
-
     def _lifetime_refusal(
         self, valid_from: Any, valid_until: Any, spend: bool, *, strict: bool
     ) -> Optional[Decision]:
@@ -901,11 +896,17 @@ class Guard:
         return None
 
     def _verified(
-        self, credential: Dict[str, Any], claimed: str, tier: str, text: Optional[str] = None
+        self,
+        credential: Dict[str, Any],
+        claimed: str,
+        tier: str,
+        text: Optional[str] = None,
+        listed: Optional[str] = None,
     ) -> Tuple[Optional[Decision], Any, Any]:
         """(None, passport, the key it verified under) when ``credential``
         verifies and names ``claimed`` as its issuer, else (the refusal, None,
-        None). Nothing is marked used."""
+        None). ``listed`` is this server's revoked list. Nothing is marked
+        used."""
         from vouch import verifier as v
 
         p = self._policy
@@ -952,7 +953,7 @@ class Guard:
                 replay_store=None,
                 max_depth=None,
                 chain_outside_roots=False,
-                revoked_list=self._revoked.text() if self._revoked is not None else None,
+                revoked_list=listed,
             )
         except Exception as exc:  # noqa: BLE001 - a verifier failure is a refusal
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__), None, None
@@ -1145,6 +1146,16 @@ def _registry_refusal(registry: Any, passport: Any, budget: float) -> Optional[T
 
 
 # -- configuration -------------------------------------------------------------
+
+
+def _that_counts(source: Any, listed: Optional[str]) -> Any:
+    """An authority source without what an authority on this server's own
+    revoked list (``listed``) said, when the source can tell
+    (``AuthorityEpochs``)."""
+    without = getattr(source, "without_revoked", None)
+    if listed is None or not callable(without):
+        return source
+    return without(lambda did: refused_by(listed, {"issuer": did}) is not None)
 
 
 def _check_policy(policy: Policy, authority_source: Optional[AuthoritySource]) -> None:

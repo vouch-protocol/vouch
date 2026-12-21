@@ -27,6 +27,35 @@ type GuardRevokedList interface {
 	Read() (text string, listed bool, err error)
 }
 
+// revokedReading is one reading of a guard's revoked list. The text of one
+// that cannot be read is empty: no list, which refuses the call.
+type revokedReading struct {
+	text    string
+	there   bool
+	problem string
+}
+
+func readRevokedList(list GuardRevokedList) revokedReading {
+	if list == nil {
+		return revokedReading{}
+	}
+	text, there, err := list.Read()
+	if err != nil {
+		return revokedReading{there: true, problem: err.Error()}
+	}
+	return revokedReading{text: text, there: there}
+}
+
+// names says whether the list names a signer of one of the credentials, or
+// cannot be used.
+func (r revokedReading) names(credentials ...map[string]any) bool {
+	if !r.there {
+		return false
+	}
+	found, _, err := RevokedMatch(r.text, credentials...)
+	return err != nil || found != ""
+}
+
 // WithRevokedList refuses what a revoked list names. text is the list's own
 // text; everything is refused when it is not such a list.
 func WithRevokedList(text string) VerifyOption {

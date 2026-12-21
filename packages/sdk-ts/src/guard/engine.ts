@@ -44,7 +44,7 @@ import {
   tierOf,
   type Policy,
 } from '../policy';
-import { RevokedList } from '../policy/revoked';
+import { RevokedList, listNames } from '../policy/revoked';
 import { type ReplayStore } from '../replay';
 import { type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
@@ -648,17 +648,21 @@ export class Guard {
       if (outside.length > 0) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown, note: 'host not in fetchHosts' });
     }
 
+    // This server's revoked list: read once, so that the whole call is decided
+    // on one reading of it.
+    const listed = this.revoked?.text();
+
     // 5. The rules on the claimed values (D4).
     let rules = p.rules.check(claimed, call.action, target ?? '', call.resource);
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
-      const [failed, passport] = await this.verified(credential, claimed, tier, text);
+      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed);
       if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown });
       return withExtra(failed, { issuer: shown, note: `rules before verification: ${rules.reason}` });
     }
 
     // 6. Verify, without marking.
-    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text);
+    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text, listed);
     if (failed) return withExtra(failed, { issuer: shown });
     if (!passport) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown });
 
@@ -674,15 +678,15 @@ export class Guard {
 
     // 8. Freshness for the tier.
     const fresh =
-      (await this.freshness(tier, call, passport, issuerKey)) ??
-      this.intentRefusal(tier, credential, passport.issuer as string);
+      (await this.freshness(tier, call, passport, issuerKey, listed)) ??
+      this.intentRefusal(tier, credential, passport.issuer as string, listed);
     if (fresh) return deny(fresh[0], undefined, { passport, issuer: shown, note: fresh[1] });
 
     // Grant epochs, on every tier: each grant that records its delegate's
     // epoch (the last one always) holds the epoch this guard knows.
     const grantLinks = (passport.delegationChain ?? []) as Array<{ subject?: unknown; intent?: unknown }>;
     if (this.epochs && grantLinks.length > 0) {
-      const source = this.thatCounts(this.epochs);
+      const source = thatCounts(this.epochs, listed);
       const epochNote = await grantEpochRefusal(
         grantLinks.map((link) => [link.subject, link.intent] as const),
         (did) => source.epoch(did),
@@ -804,6 +808,7 @@ export class Guard {
     claimed: string,
     tier: string,
     text?: string,
+    listed?: string,
   ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined]> {
     const p = this.policy;
     const pinned = p.trust.keys;
@@ -829,7 +834,7 @@ export class Guard {
         chainRequiredOutsideRoots: false,
         // This engine decides issuer trust itself (step 2).
         requirePinnedDidKey: false,
-        revokedList: this.revoked?.text(),
+        revokedList: listed,
       });
     } catch (error) {
       return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note: error instanceof Error ? error.name : 'Error' }), undefined, undefined];
@@ -914,6 +919,7 @@ export class Guard {
     call: Call,
     passport: Record<string, unknown>,
     verifiedKey: string | undefined,
+    listed: string | undefined,
   ): Promise<[string, string] | undefined> {
     const p = this.policy;
     const settings = tierOf(p, tier);
@@ -931,7 +937,7 @@ export class Guard {
       issuerKey: issuerKey ?? null,
       validators: this.validators,
       quorum: p.heartbeat.quorum,
-      revokedList: this.revoked?.text(),
+      revokedList: listed,
       now,
       clockSkewSeconds: p.credential.clockSkew,
       });
@@ -940,7 +946,7 @@ export class Guard {
       return [REASON_NO_SESSION, 'voucher_malformed:ValueError'];
     }
     if (session) return session;
-    const source = this.thatCounts(this.options.authoritySource);
+    const source = thatCounts(this.options.authoritySource, listed);
     if (!source) return undefined;
     const one = Array.isArray(voucher) && voucher.length > 0 ? voucher[0] : voucher;
     let facts: AuthorityFacts;
@@ -965,24 +971,13 @@ export class Guard {
         issuerKey: issuerKey ?? null,
         chain,
         facts: { ...facts, equivocationKeys: keyTexts(facts.equivocationKeys ?? {}) },
-        revokedList: this.revoked?.text(),
+        revokedList: listed,
         now,
         clockSkewSeconds: p.credential.clockSkew,
       });
     } catch (error) {
       return [REASON_AUTHORITY, coreMessage(error).slice(0, 120)];
     }
-  }
-
-  /**
-   * An authority source without what an authority on this server's own revoked
-   * list said, when the source can tell (`AuthorityEpochs`).
-   */
-  private thatCounts<T>(source: T): T {
-    const { revoked } = this;
-    const { withoutRevoked } = (source ?? {}) as { withoutRevoked?: unknown };
-    if (!revoked || typeof withoutRevoked !== 'function') return source;
-    return withoutRevoked.call(source, (did: string) => revoked.names([did])) as T;
   }
 
   /**
@@ -994,7 +989,12 @@ export class Guard {
    * `escrow_revoked` for an escrow this server revoked: by the did:key of its
    * key, by the DID its receipt names, or by a DID the policy pins that key for.
    */
-  private intentRefusal(tier: string, credential: Record<string, unknown>, issuer: string): [string, string] | undefined {
+  private intentRefusal(
+    tier: string,
+    credential: Record<string, unknown>,
+    issuer: string,
+    listed: string | undefined,
+  ): [string, string] | undefined {
     const maxAge = tierOf(this.policy, tier).intentSealMaxAge;
     if (maxAge === undefined) return undefined;
     const note = (text: string) => (text.length <= 120 ? text : `${text.slice(0, 117)}...`);
@@ -1017,7 +1017,7 @@ export class Guard {
       const named = [...this.policy.trust.keys].filter(([, pin]) => pin.ed25519 === own).map(([did]) => did);
       const subject = credential.credentialSubject as { justification?: { escrowReceipt?: unknown } } | undefined;
       const receipt = subject?.justification?.escrowReceipt;
-      return this.revoked?.names([`did:key:${own}`, ...named], receipt) ? [REASON_INTENT, 'escrow_revoked'] : undefined;
+      return listNames(listed, [`did:key:${own}`, ...named], receipt) ? [REASON_INTENT, 'escrow_revoked'] : undefined;
     } catch (error) {
       return [REASON_INTENT, `intent_recheck_error:${error instanceof Error ? error.name : 'Error'}`];
     }
@@ -1352,6 +1352,16 @@ function didWebHost(did: unknown, pinned: { has(did: string): boolean }): string
   } catch {
     return undefined;
   }
+}
+
+/**
+ * An authority source without what an authority on this server's own revoked
+ * list (`listed`) said, when the source can tell (`AuthorityEpochs`).
+ */
+function thatCounts<T>(source: T, listed: string | undefined): T {
+  const { withoutRevoked } = (source ?? {}) as { withoutRevoked?: unknown };
+  if (listed === undefined || typeof withoutRevoked !== 'function') return source;
+  return withoutRevoked.call(source, (did: string) => listNames(listed, [did])) as T;
 }
 
 function hostGroup(host: string): string {
