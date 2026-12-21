@@ -148,19 +148,31 @@ jobs:
           install -d -m 0755 /tmp/vouch-ebpf-tests
           go test -c -tags vouch_ebpf_integration -o /tmp/vouch-ebpf-tests/enforcer.test ./enforcer
           go test -c -tags vouch_ebpf_integration -o /tmp/vouch-ebpf-tests/serve.test ./cmd/vouch-ebpf
-      - name: Go kernel tests as administrator
+      # Each group of tests is a step of its own that always runs, so a
+      # failure in one does not hide a failure in the next.
+      - name: "Go kernel tests as administrator: rules"
         run: |
           cat /sys/kernel/security/lsm || true
           sudo VOUCH_EBPF_REQUIRE=network /tmp/vouch-ebpf-tests/enforcer.test -test.v -test.count=1
-          sudo VOUCH_EBPF_REQUIRE=network /tmp/vouch-ebpf-tests/serve.test -test.v -test.count=1
+      # sudo leaves the caller's user id behind, and the helper then takes only
+      # that user as its launcher. Here the launcher is the test itself, which
+      # runs as administrator, so the traces of sudo are removed.
+      - name: "Go kernel tests as administrator: helper"
+        if: ${{ !cancelled() }}
+        run: |
+          sudo env -u SUDO_UID -u SUDO_GID -u SUDO_USER -u SUDO_COMMAND VOUCH_EBPF_REQUIRE=network \
+            /tmp/vouch-ebpf-tests/serve.test -test.v -test.count=1
       # The Python package carries the Rust protocol core as the vouch._core
       # extension, which pip builds from core/python with maturin.
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: ${{ !cancelled() }}
       - name: Install Vouch Protocol for Python
+        if: ${{ !cancelled() }}
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
       - name: vouch run end to end, only the helper as administrator
+        if: ${{ !cancelled() }}
         run: |
           VOUCH_EBPF_HELPER="sudo -n $RUNNER_TEMP/bin/vouch-ebpf" VOUCH_EBPF_E2E=1 \
             python -m pytest tests/test_fence_kernel.py tests/test_kernel_rules.py -v
