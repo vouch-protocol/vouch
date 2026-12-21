@@ -119,6 +119,9 @@
                     <a class="function" href="#resource_matches">resource_matches</a>
             </li>
             <li>
+                    <a class="function" href="#segment_matches">segment_matches</a>
+            </li>
+            <li>
                     <a class="function" href="#load_rules">load_rules</a>
             </li>
             <li>
@@ -534,6 +537,22 @@ silently resolve, because the author's intent is ambiguous.</p>
             <div class="docstring"><p>Does a normalised resource match a normalised pattern?</p>
 
 <p>Both arguments are expected to have been through the relevant normaliser.</p>
+</div>
+
+
+                </section>
+                <section id="segment_matches">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">segment_matches</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">pattern</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">text</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#segment_matches"></a>
+    
+            <div class="docstring"><p>Whether a pattern, where <code>*</code> stands for any text, covers <code>text</code>. Not
+a regular expression: some patterns would take one very long.</p>
 </div>
 
 
