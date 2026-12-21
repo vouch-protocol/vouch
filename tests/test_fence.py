@@ -291,6 +291,19 @@ def test_extra_protected_paths_are_honoured(layout):
         fence.plan_fence([sys.executable], policy)
 
 
+@pytest.mark.parametrize("name", ["VOUCH_DIR", "VOUCH_KEY"])
+def test_keys_kept_in_the_workspace_are_protected_too(layout, monkeypatch, name):
+    keys = layout.workspace / "id" / "keys"
+    keys.mkdir(parents=True)
+    (keys / "agent.json").write_text("PRIVATE-KEY-MATERIAL")
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    fence.plan_fence([sys.executable], policy)
+    monkeypatch.chdir(layout.workspace)
+    monkeypatch.setenv(name, "id" if name == "VOUCH_DIR" else "id/keys/agent.json")
+    with pytest.raises(fence.FenceError, match="inside the fence, where the agent can read it"):
+        fence.plan_fence([sys.executable], policy)
+
+
 def test_a_path_that_does_not_exist_is_refused(layout):
     policy = fence.FencePolicy(
         workspace=str(layout.workspace), read_only=(str(layout.outside / "nope"),)

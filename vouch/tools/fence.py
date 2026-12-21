@@ -67,6 +67,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, NoReturn, Optional, Sequence, Set, Tuple
 
+from vouch.policy._file import vouch_dir
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -985,8 +987,12 @@ def _protected_paths(policy: FencePolicy) -> Tuple[str, ...]:
     candidates = [
         # Keep in step with vouch.keys.VOUCH_DIR and vouch.cli.PRIVATE_KEY_PATH.
         os.path.join(home, ".vouch"),
+        vouch_dir(),
         os.path.join(home, ".ssh", "vouch_signing"),
     ]
+    key = (os.environ.get("VOUCH_KEY") or "").strip()
+    if os.path.isfile(os.path.expanduser(key)):
+        candidates.append(key)
     candidates.extend(policy.protect)
     resolved: List[str] = []
     for candidate in candidates:
@@ -1065,8 +1071,8 @@ def _prepare(policy: FencePolicy, abi: int, temp_dir: Optional[str]) -> List[_Pr
             for secret in protected:
                 if _overlaps(item.grant.path, secret):
                     raise FenceError(
-                        "path %r would put %s inside the fence; choose a narrower path"
-                        % (path, secret)
+                        "path %r would put %s inside the fence, where the agent can read it; "
+                        "choose a narrower path, or keep it somewhere else" % (path, secret)
                     )
             if kind == KIND_WORKSPACE and not item.grant.is_dir:
                 raise FenceError("workspace %r is not a directory" % path)

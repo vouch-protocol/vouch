@@ -244,7 +244,7 @@ func isFolder(path string) bool {
 // with what ask returns when passphrase is empty.
 func identityFromKeystore(dir, did, passphrase string, ask func(string) (string, error)) (identity, error) {
 	if dir == "" {
-		return identity{}, noKeyError(did)
+		return identity{}, noKeyError(did, dir)
 	}
 	// As in the reference: something in the keystore's place that is not a
 	// folder (a file, a link that leads nowhere or loops) is said so. A
@@ -261,7 +261,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 		found := listKeystore(dir)
 		switch len(found) {
 		case 0:
-			return identity{}, noKeyError("")
+			return identity{}, noKeyError("", dir)
 		case 1:
 			did = found[0]
 		default:
@@ -274,16 +274,16 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	path, err := keystorePath(dir, did)
 	if err != nil {
 		// A DID that makes no usable file name has no saved identity.
-		return identity{}, noKeyError(did)
+		return identity{}, noKeyError(did, dir)
 	}
 	// As in the reference (os.path.lexists), a path that cannot even be
 	// looked at, such as a link inside a loop of links, holds no identity.
 	if _, err := os.Lstat(path); err != nil {
-		return identity{}, noKeyError(did)
+		return identity{}, noKeyError(did, dir)
 	}
 	_, top, err := readIdentityFile(path, true)
 	if errors.Is(err, os.ErrNotExist) {
-		return identity{}, noKeyError(did)
+		return identity{}, noKeyError(did, dir)
 	}
 	var private *privateFileError
 	if errors.As(err, &private) {
@@ -371,16 +371,19 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	return identity{did: did, seed: seed, source: keyFromKeystore, mldsa44: pq, slhdsa128: slh, hasKeyList: hasKeyList}, nil
 }
 
-func noKeyError(did string) error {
+func noKeyError(did, dir string) error {
+	if dir != "" {
+		dir = " in " + dir
+	}
 	if did == "" {
-		return errors.New(
-			"no signing key found: create an identity with `vouch init`, " +
-				"or name a key with --key or VOUCH_KEY. For local testing, VOUCH_KEY=ephemeral uses a throwaway key",
+		return fmt.Errorf(
+			"no signing key found%s: create an identity with `vouch init`, "+
+				"or name a key with --key or VOUCH_KEY. For local testing, VOUCH_KEY=ephemeral uses a throwaway key", dir,
 		)
 	}
 	return fmt.Errorf(
-		"no signing key for %s: create it with `vouch init`, or name a key with --key or VOUCH_KEY. "+
-			"For local testing, VOUCH_KEY=ephemeral uses a throwaway key", did,
+		"no signing key for %s%s: create it with `vouch init`, or name a key with --key or VOUCH_KEY. "+
+			"For local testing, VOUCH_KEY=ephemeral uses a throwaway key", did, dir,
 	)
 }
 

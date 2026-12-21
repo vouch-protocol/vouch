@@ -14,7 +14,7 @@ import * as path from 'path';
 
 import { othersCanWrite, ownedByAnother } from '../file-mode';
 import { b58decode, decode as decodeMultikey } from '../multikey';
-import { vouchDir } from '../readfile';
+import { shellQuote, vouchDir } from '../readfile';
 import { normalizeRoot } from '../trusted-roots';
 import { ANY, RuleError, RuleSet, TIERS, loadPolicyRules, normalizePattern } from './rules';
 import {
@@ -963,10 +963,6 @@ export function findPolicyFile(file: string | undefined, env: Record<string, str
   if (cli && fs.existsSync(cliPolicyPath(env))) return cliPolicyPath(env);
   return undefined;
 }
-
-/** A file name as a POSIX shell reads it. */
-const shellQuote = (text: string): string =>
-  /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'"'"'`)}'`;
 
 /** The command is in the Python package; npm users may not have it. */
 const WRITE_ONE =

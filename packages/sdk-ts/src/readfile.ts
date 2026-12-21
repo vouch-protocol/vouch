@@ -42,7 +42,12 @@ export function readRegularFile(file: string, limit: number): Buffer {
 /** Vouch Protocol's own folder: `$VOUCH_DIR`, default `~/.vouch`. */
 export function vouchDir(env: Record<string, string | undefined> = process.env): string {
   const value = (env.VOUCH_DIR ?? '').trim();
-  const home = env.HOME || env.USERPROFILE || os.homedir();
+  // The home folder as Python and Go see it: Windows has it in USERPROFILE.
+  const home = (process.platform === 'win32' ? env.USERPROFILE : env.HOME) || os.homedir();
   if (!value) return path.join(home, '.vouch');
   return value.startsWith('~') ? path.join(home, value.slice(1)) : value;
 }
+
+/** A file name as a POSIX shell reads it. */
+export const shellQuote = (text: string): string =>
+  /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'"'"'`)}'`;

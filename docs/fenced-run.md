@@ -16,7 +16,8 @@ refused by the kernel, for the agent and for every process it starts, for as
 long as they live. Section 3 says exactly what else the fence refuses and what
 it leaves open, such as the network.
 
-The Vouch Protocol key store is always outside the fence. That is the Identity
+The Vouch Protocol key store is always outside the fence, in `~/.vouch` or
+wherever `VOUCH_DIR` puts it. So is the key file that `VOUCH_KEY` names. That is the Identity
 Sidecar idea held in place by the operating system: the agent reasons and asks,
 a separate process holds the key and signs.
 
@@ -331,7 +332,9 @@ because your home folder holds `~/.vouch`:
 vouch run --workspace ~ -- python agent.py
 ```
 
-Pick the project folder as the workspace. Use `--protect` for other folders
+Pick the project folder as the workspace. If the keys themselves are in the
+project folder, because `VOUCH_DIR` or `VOUCH_KEY` points there, move them out of
+it first. Use `--protect` for other folders
 that hold secrets you want the same guarantee for.
 
 ## 5. The fence report
