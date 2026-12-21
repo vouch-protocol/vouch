@@ -151,6 +151,20 @@ def refused_by(text: Optional[str], *credentials: Any) -> Optional[Tuple[str, st
     return None if found is None else (found[0], found[1])
 
 
+def joined(one: Optional[str], other: Optional[str]) -> Optional[str]:
+    """One list that refuses what either refuses. A text that is no list stays
+    what it is, so it refuses everything."""
+    if one is None or other is None:
+        return other if one is None else one
+    held: List[Dict[str, str]] = []
+    for text in (one, other):
+        try:
+            held += _entries(text, "")
+        except PolicyError:
+            return text
+    return _as_text(held)
+
+
 # -- changing it ------------------------------------------------------------------
 
 

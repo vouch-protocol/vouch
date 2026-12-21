@@ -2296,6 +2296,7 @@ def verify(
     require_suites: Optional[Iterable[str]] = None,
     slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
     as_grant: bool = False,
+    revoked_list: Optional[str] = None,
 ) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
@@ -2360,6 +2361,9 @@ def verify(
         code decides which issuers to trust after this call.
       as_grant: check the credential as a delegation grant on its own (a
         grant may leave ``intent.target`` out); see :meth:`Verifier.verify`.
+      revoked_list: the text of a revoked list (the file ``vouch revoke``
+        keeps). What it names is refused, and so is everything when the text
+        is not such a list. It counts beside the policy's own.
 
     Returns:
       ``(is_valid, CredentialPassport | None)``, with ``.reason`` when not
@@ -2388,8 +2392,9 @@ def verify(
         if credential is None:
             return _refuse("there is no credential to verify")
 
-    revoked_list: Optional[str] = None
     if policy is not None:
+        from vouch.policy._revoked import joined
+
         options = _policy_options(
             policy,
             credential,
@@ -2415,7 +2420,7 @@ def verify(
             suite for suite in options["require_suites"] if suite not in (require_suites or ())
         ]
         check_status = check_status and options["check_status"]
-        revoked_list = options["revoked_list"]
+        revoked_list = joined(options["revoked_list"], revoked_list)
         allow_did_resolution = allow_did_resolution and options["allow_did_resolution"]
         fetch_budget_seconds = min(fetch_budget_seconds, options["fetch_budget_seconds"])
         if options["issuer_listed"]:

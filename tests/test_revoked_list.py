@@ -476,6 +476,29 @@ def test_vouch_verify_applies_the_policy_s_list(world, run):
     assert vouch.verify(signed, policy=policy).reason == "revoked_list_unavailable"
 
 
+def test_the_one_line_verify_takes_a_list_beside_the_policy_s(world):
+    """Each of the two counts, and one that is no list refuses everything."""
+    signed = world.by_agent()
+    other = '{"version": 1, "revoked": [{"did": "did:web:someone.example"}]}'
+    own = json.dumps({"version": 1, "revoked": [{"did": world.agent}]})
+
+    def why(**options):
+        options = {"trusted_roots": [world.company], "replay_store": False, **options}
+        return vouch.verify(signed, **options).reason
+
+    assert why(revoked_list=other) is None
+    assert why(revoked_list=own) == "revoked_here:agent"
+    assert why(revoked_list="{}") == "revoked_list_unavailable"
+    policy = str(world.policy)
+    assert why(policy=policy, revoked_list=other) is None
+    assert why(policy=policy, revoked_list=own) == "revoked_here:agent"
+    for held, given in ((own, other), ("{}", other), (other, "{}")):
+        Path(LIST).write_text(held)
+        Path(LIST).chmod(0o600)
+        expect = "revoked_here:agent" if held == own else "revoked_list_unavailable"
+        assert why(policy=policy, revoked_list=given) == expect
+
+
 def test_the_signer_server_signs_nothing_for_who_is_revoked(world, run, monkeypatch):
     pytest.importorskip("mcp")
     from vouch.autosign import reset_default_signer
