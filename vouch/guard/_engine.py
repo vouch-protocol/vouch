@@ -66,6 +66,7 @@ from vouch import _forksafe
 from vouch._template import TemplateError
 from vouch.exceptions import PolicyError
 from vouch.policy import MAX_LIFETIME_LIMIT, Policy, replay_store_for
+from vouch.policy._revoked import RevokedList
 
 from vouch.guard._epochs import SourceEpochs, grant_epoch_refusal
 from vouch.guard._freshness import AuthoritySource, freshness_refusal, intent_refusal
@@ -133,6 +134,10 @@ DETAIL_OWN_CREDENTIAL = (
 )
 DETAIL_AMOUNT = "intent.amount does not match the amount this call spends"
 DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare"
+# Details for a refusal by this server's own revoked list.
+DETAIL_REVOKED_AGENT = "this server revoked the agent, or one above it"
+DETAIL_REVOKED_GRANT = "this server revoked it"
+DETAIL_REVOKED_LIST = "this server's revoked list cannot be used"
 # Detail under "authority not fresh".
 DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current authority epoch"
 #: The server reads which workspace a call comes from, and its guard was built
@@ -179,7 +184,16 @@ _STATUS_REFUSALS = {
     "delegation_revoked": REASON_GRANT_REVOKED,
     "delegation_suspended": REASON_GRANT_SUSPENDED,
     "delegation_status_unavailable": REASON_GRANT_STATUS_UNAVAILABLE,
+    # This server's own revoked list (vouch revoke).
+    "revoked_here:agent": REASON_REVOKED,
+    "revoked_here:grant": REASON_GRANT_REVOKED,
+    "revoked_list_unavailable": REASON_STATUS_UNAVAILABLE,
     "this credential was already used": REASON_ALREADY_USED,
+}
+_REVOKED_HERE = {
+    "revoked_here:agent": DETAIL_REVOKED_AGENT,
+    "revoked_here:grant": DETAIL_REVOKED_GRANT,
+    "revoked_list_unavailable": DETAIL_REVOKED_LIST,
 }
 
 
@@ -441,6 +455,10 @@ class Guard:
             )
         self._store = replay_store
         self._validator_keys = _validator_keys(policy)
+        # The agents and grants this server revoked for itself. A list that
+        # cannot be used stops the start; later it refuses every call.
+        self._revoked = RevokedList.of(policy)
+        self._revoked_count = len(self._revoked.entries()) if self._revoked is not None else 0
         net = policy.network
         self._slots = _CheckSlots(net.max_pending, net.per_host_limit())
         self._documents = DidDocumentCache()
@@ -493,6 +511,7 @@ class Guard:
             f"issuers={len(set(p.trust.issuers) | set(p.trust.keys))}, roots={len(p.trust.roots)}, "
             f"chain={'required' if p.chain_required() or p.trust.roots else 'optional'}, "
             f"replay={'memory' if p.network.replay_store == 'memory' else 'shared'}"
+            + (f", revoked={self._revoked_count}" if self._revoked_count else "")
         )
 
     # -- the decision --------------------------------------------------------
@@ -926,6 +945,7 @@ class Guard:
                 replay_store=None,
                 max_depth=None,
                 chain_outside_roots=False,
+                revoked_list=self._revoked.text() if self._revoked is not None else None,
             )
         except Exception as exc:  # noqa: BLE001 - a verifier failure is a refusal
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__), None, None
@@ -939,7 +959,9 @@ class Guard:
                 refusal = _with(refusal, note=replica)
             # Which proof a grant or a status list was refused over, for the
             # log only.
-            return _with(refusal, note=getattr(outcome, "cause", None)), None, None
+            entry = getattr(outcome, "revoked_entry", None)
+            note = f"revoked_list:{entry}" if entry else getattr(outcome, "cause", None)
+            return _with(refusal, note=note), None, None
         if passport.iss != claimed:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), None, None
         # The key the signature was checked with, for equivocation proofs.
@@ -1218,7 +1240,7 @@ def _with(decision: Decision, **extra: Any) -> Decision:
 def _verify_refusal(reason: Optional[str]) -> Decision:
     """A fixed refusal for a failed verification. Nothing fetched is echoed."""
     if reason in _STATUS_REFUSALS:
-        return _deny(_STATUS_REFUSALS[reason])
+        return _deny(_STATUS_REFUSALS[reason], _REVOKED_HERE.get(reason))
     if reason in _STORE_FAILURES:
         return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE)
     if isinstance(reason, str):

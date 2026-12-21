@@ -134,6 +134,18 @@ def json_with_rule(text: str, rule: Dict[str, Any]) -> Iterator[str]:
     yield _json_insert(text, rules, whole)
 
 
+def json_with_check(text: str, name: str, value: str) -> Iterator[str]:
+    """``text`` with ``checks.<name>`` set to ``value``, where it was not set."""
+    top, member = _skip(text, 0), f"{json.dumps(name)}: {json.dumps(value, ensure_ascii=False)}"
+    checks = _json_member(text, top, "checks")
+    if checks is None:
+        yield _json_insert(text, top, f'"checks": {{{member}}}')
+    elif text[checks] == "{":
+        yield _json_insert(text, checks, member)
+    else:  # null
+        yield f"{text[:checks]}{{{member}}}{text[_value_end(text, checks) :]}"
+
+
 # -- YAML, line by line ----------------------------------------------------------
 
 _TRUST = re.compile(r"^trust:[ \t]*(?:null|~|\{[ \t]*\})?[ \t]*(#.*)?$")
@@ -238,6 +250,19 @@ def yaml_with_rule(text: str, rule: Dict[str, Any]) -> Iterator[str]:
         yield added(first, [rule])
 
 
+def yaml_with_check(text: str, name: str, value: str) -> Iterator[str]:
+    """``text`` with ``checks.<name>`` set to ``value``, where it was not set."""
+    lines, newline = _lines(text)
+    member = f"{name}: {json.dumps(value, ensure_ascii=False)}"
+    for i, line in enumerate(lines):
+        if re.match(r"^checks:[ \t]*(#.*)?$", line):
+            inside = [x for x in lines[i + 1 : _block_end(lines, i, 0)] if not _blank(x)]
+            pad = " " * (_indent(inside[0]) if inside else 2)
+            yield newline.join([*lines[: i + 1], pad + member, *lines[i + 1 :]])
+    body = text if text.endswith(("\n", "\r")) or not text else text + newline
+    yield body + newline.join(["checks:", f"  {member}", ""])
+
+
 def yaml_without(text: str, written: List[Tuple[str, str]], emptied: List[str]) -> Iterator[str]:
     """``text`` without some entries of ``trust`` (see :func:`json_without`)."""
     lines, newline = _lines(text)
@@ -295,9 +320,11 @@ def _yaml_block(value: Any) -> List[str]:
 
 __all__ = [
     "document_text",
+    "json_with_check",
     "json_with_root",
     "json_with_rule",
     "json_without",
+    "yaml_with_check",
     "yaml_with_root",
     "yaml_with_rule",
     "yaml_without",

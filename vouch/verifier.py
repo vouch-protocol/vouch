@@ -178,6 +178,9 @@ class VerifyOutcome(tuple):
     When the reason is ``verifier_budget_exceeded`` it carries ``limit``:
     the budget limit reached (``"size"`` or ``"depth"``); otherwise None.
 
+    When the policy's own revoked list refused it (``vouch revoke``), it
+    carries ``revoked_entry``: the DID or the grant's digest on the list.
+
     Example:
       ```python
       import vouch
@@ -195,6 +198,7 @@ class VerifyOutcome(tuple):
     issuer_key: Optional[Ed25519PublicKey]
     limit: Optional[str]
     cause: Optional[str]
+    revoked_entry: Optional[str]
 
     def __new__(
         cls,
@@ -204,12 +208,14 @@ class VerifyOutcome(tuple):
         issuer_key: Optional[Ed25519PublicKey] = None,
         limit: Optional[str] = None,
         cause: Optional[str] = None,
+        revoked_entry: Optional[str] = None,
     ) -> "VerifyOutcome":
         outcome = tuple.__new__(cls, (bool(valid), passport))
         outcome.reason = reason
         outcome.issuer_key = issuer_key
         outcome.limit = limit
         outcome.cause = cause
+        outcome.revoked_entry = revoked_entry
         return outcome
 
     @property
@@ -223,23 +229,30 @@ class VerifyOutcome(tuple):
         return self[1]
 
 
-def _refuse(reason: str, limit: Optional[str] = None, cause: Optional[str] = None) -> VerifyOutcome:
+def _refuse(
+    reason: str,
+    limit: Optional[str] = None,
+    cause: Optional[str] = None,
+    revoked_entry: Optional[str] = None,
+) -> VerifyOutcome:
     """A refusal; ``limit`` names the verifier budget limit reached (for
     ``verifier_budget_exceeded``), ``cause`` which proof a grant or a status
-    list was refused over."""
+    list was refused over, ``revoked_entry`` what the revoked list names."""
     logger.debug("Credential refused: %s%s", reason, f" ({cause})" if cause else "")
-    return VerifyOutcome(False, None, reason, limit=limit, cause=cause)
+    return VerifyOutcome(
+        False, None, reason, limit=limit, cause=cause, revoked_entry=revoked_entry
+    )
 
 
 def _refusal_of(answer: Dict[str, Any], reason: str) -> VerifyOutcome:
-    """The refusal a core answer gives, with the budget limit and the cause it
-    names."""
-    limit, cause = answer.get("limit"), answer.get("cause")
-    return _refuse(
-        reason,
-        limit if isinstance(limit, str) else None,
-        cause if isinstance(cause, str) else None,
-    )
+    """The refusal a core answer gives, with the budget limit, the cause and
+    the entry of the revoked list it names."""
+
+    def named(member: str) -> Optional[str]:
+        value = answer.get(member)
+        return value if isinstance(value, str) else None
+
+    return _refuse(reason, named("limit"), named("cause"), named("revokedEntry"))
 
 
 @dataclass
@@ -1358,6 +1371,7 @@ class Verifier:
         require_suites: Optional[Iterable[str]] = None,
         slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
         as_grant: bool = False,
+        revoked_list: Optional[str] = None,
     ) -> VerifyOutcome:
         """
         Verify a Verifiable Credential issued under Vouch Protocol v1.0.
@@ -1465,6 +1479,10 @@ class Verifier:
             presented to act on, and must name its target. Never decide this
             from the credential itself; set it only where the caller knows
             it holds a grant.
+          revoked_list: The text of a revoked list (the file ``vouch revoke``
+            keeps): what it names is refused, and so is everything when the
+            text is not such a list. ``vouch.verify(policy=...)`` reads the
+            policy's own.
 
         Returns:
           A :class:`VerifyOutcome`: unpacks as `(is_valid, CredentialPassport
@@ -1507,6 +1525,7 @@ class Verifier:
             max_replay_window=max_replay_window,
             pin_did_key=require_pinned_did_key,
             as_grant=as_grant,
+            revoked_list=revoked_list,
         )
 
     @staticmethod
@@ -1995,6 +2014,7 @@ def _verify_core(
     chain_outside_roots: bool = True,
     pin_did_key: bool = False,
     as_grant: bool = False,
+    revoked_list: Optional[str] = None,
 ) -> VerifyOutcome:
     """One verification. Every rule runs in the Rust core (``vouch._core``,
     the decision in core/vouch-core/src/decision.rs, the same code every
@@ -2110,7 +2130,11 @@ def _verify_core(
         # lookups, or the issuer's DID document, require of the issuer.
         _supply_post_quantum(source, issuer, supplied)
         _supply_document(source, issuer, supplied, wanted)
-    decision = _ask("verify_decision", dict(supplied.into(request), checkStatus=False))
+    first = dict(supplied.into(request), checkStatus=False)
+    if revoked_list is not None:
+        # The policy's own revoked list, as text: the core reads it.
+        first["revokedList"] = revoked_list
+    decision = _ask("verify_decision", first)
     if isinstance(decision, str):
         return _refuse(decision)
     if not decision["valid"]:
@@ -2392,6 +2416,7 @@ def verify(
             suite for suite in options["require_suites"] if suite not in (require_suites or ())
         ]
         check_status = check_status and options["check_status"]
+        revoked_list = options["revoked_list"]
         allow_did_resolution = allow_did_resolution and options["allow_did_resolution"]
         fetch_budget_seconds = min(fetch_budget_seconds, options["fetch_budget_seconds"])
         if options["issuer_listed"]:
@@ -2426,6 +2451,7 @@ def verify(
         require_suites=require_suites,
         slhdsa128_key_resolver=slhdsa128_key_resolver,
         as_grant=as_grant,
+        revoked_list=revoked_list,
     )
 
 
@@ -2505,8 +2531,10 @@ def _policy_options(
     - ``network``: ``didResolution``, ``fetchBudget``, ``replayStore``.
     """
     from vouch.policy import replay_store_for, resolve_policy
+    from vouch.policy._revoked import RevokedList
 
     policy = resolve_policy(policy)
+    revoked = RevokedList.of(policy)
     if isinstance(credential, (bytes, bytearray)) and len(credential) > policy.credential.max_bytes:
         return REASON_POLICY_TOO_LARGE
     text = credential if isinstance(credential, str) else None
@@ -2599,6 +2627,7 @@ def _policy_options(
         "require_post_quantum": policy.credential.require_post_quantum,
         "require_suites": policy.credential.require_suites,
         "check_status": policy.checks.revocation,
+        "revoked_list": revoked.text() if revoked is not None else None,
         "allow_did_resolution": policy.network.did_resolution,
         "fetch_budget_seconds": policy.network.fetch_budget,
         # The policy names this issuer (or accepts any issuer), which pins

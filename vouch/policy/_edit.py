@@ -360,16 +360,19 @@ def one_at_a_time(file: str) -> Iterator[None]:
         os.close(fd)
 
 
-def replace_text(file: str, text: str, *, private: bool = False) -> None:
+def replace_text(
+    file: str, text: str, *, private: bool = False, like: Optional[str] = None
+) -> None:
     """Write ``text`` in place of ``file`` in one step. A link is followed to
     the file it names, and the owner and permissions stay; with ``private``
-    others lose the right to change it. Call it inside :func:`one_at_a_time`."""
+    others lose the right to change it. A new file gets the owner and the
+    permissions of ``like``. Call it inside :func:`one_at_a_time`."""
     real = os.path.realpath(file)
     folder, name = os.path.split(real)
     try:
         old: Optional[os.stat_result] = os.stat(real)
     except FileNotFoundError:
-        old = None
+        old = None if like is None else os.stat(like)
         os.makedirs(folder, mode=0o700, exist_ok=True)
     left_over = re.compile(re.escape(name) + r"\.[0-9a-f]{16}\.tmp")
     # What a killed command left. The lock says no other one is at work.

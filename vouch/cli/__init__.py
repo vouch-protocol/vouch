@@ -2491,6 +2491,182 @@ def cmd_trust(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_revoke(args: argparse.Namespace) -> int:
+    """Refuse an agent or one grant at this server from the next call on, list
+    what is refused, or take it back (--undo). The list is a file next to the
+    server's policy: --policy, VOUCH_POLICY, else ./vouch-policy.json."""
+    from vouch.policy._edit import policy_in_use
+    from vouch.policy._revoked import RevokedList, change
+
+    try:
+        path, personal = policy_in_use(args.policy)
+        _reach(path)
+        if personal or not os.path.lexists(path):
+            print(
+                "Error: there is no server policy here"
+                if personal
+                else f"Error: there is no file {path}",
+                file=sys.stderr,
+            )
+            print(
+                "   Run this in the folder that holds the server's vouch-policy.json, or name "
+                "the file: --policy /path/to/vouch-policy.json",
+                file=sys.stderr,
+            )
+            return 1
+        path = os.path.abspath(path)
+        if args.what is None:
+            if args.undo:
+                print("Error: say what to take off the list: vouch revoke --undo DID", file=sys.stderr)
+                return 1
+            return _print_revoked(RevokedList.of(load_policy(path, env={})))
+        entry = _what_to_revoke(args)
+        if entry is None:
+            return 1
+        ended = entry.get("until") if not args.undo else None
+        if ended is not None and parse_protocol_time(ended) < utc_now():
+            print(f"Nothing to do: that grant ended {_day(ended)}, so no server accepts it now.")
+            return 0
+        done = change(path, entry, undo=args.undo)
+    except PolicyError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"Error: cannot change {e.filename or path}: {e.strerror or e}", file=sys.stderr)
+        return 1
+    grant = "grant" in entry
+    name = f"the grant to {entry['delegatee']}" if entry.get("delegatee") else entry.get("did")
+    name = name or f"the grant {entry['grant']}"
+    if args.undo:
+        if not done.changed:
+            print(f"Not on the list: {name} ({done.path})", file=sys.stderr)
+            return 1
+        print(f"No longer revoked: {name}")
+        print(f"   Taken off {done.path}, from the next call on.")
+        return 0
+    print(f"{'Revoked' if done.changed else 'Already revoked'}: {name}")
+    if grant:
+        print("   Refused from the next call on: every call under it, and under what was made from it.")
+    else:
+        print("   Refused from the next call on: every call it signs, and every call under a grant")
+        print("   it gave or was given.")
+    print(f"   Saved in {done.path}")
+    print("   This stops it at the servers that read this file (version 4.4 or newer), no others.")
+    print(f"   To take it back: {_undo_command(args, entry)}")
+    if done.by_hand is not None:
+        print(f"Note: {done.by_hand}. Then a list that goes missing stops every call,", file=sys.stderr)
+        print("   in place of letting this one in again.", file=sys.stderr)
+    return 0
+
+
+def _undo_command(args: argparse.Namespace, entry: Dict[str, str]) -> str:
+    words = ["vouch", "revoke", "--undo", entry.get("did") or args.what]
+    if args.policy:
+        words += ["--policy", args.policy]
+    return " ".join(shlex.quote(w) for w in words)
+
+
+def _day(moment: str) -> str:
+    return moment[:16].replace("T", " ") + " UTC"
+
+
+def _print_revoked(revoked: Optional[Any]) -> int:
+    entries = revoked.entries() if revoked is not None else []
+    if not entries:
+        print("Nothing is revoked at this server. To revoke an agent: vouch revoke did:key:...")
+        return 0
+    print(f"Revoked at this server ({revoked.path}):")
+    for entry in entries:
+        since = f", since {entry['at'][:10]}" if entry.get("at") else ""
+        if "did" in entry:
+            print(f"   {entry['did']}{since}")
+            continue
+        given = f" to {entry['delegatee']}" if entry.get("delegatee") else ""
+        ends = f", ends {entry['until'][:10]}" if entry.get("until") else ""
+        print(f"   {entry['grant']} (a grant{given}{ends}){since}")
+    print("To take one off: vouch revoke --undo, then its first word here")
+    return 0
+
+
+def _what_to_revoke(args: argparse.Namespace) -> Optional[Dict[str, str]]:
+    """The list entry for what was typed: an agent's DID, a domain, or a file
+    with a grant. None on error (the error is printed)."""
+    from vouch.delegation.grants import _rule
+    from vouch.policy._edit import typed_root
+    from vouch.trusted_roots import TrustedRootError
+
+    what = args.what.strip()
+    now = {"at": utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")}
+    if args.undo and re.fullmatch(r"uEi[A-Za-z0-9_-]{44}", what):
+        return {"grant": what}
+    if not os.path.isfile(what) and not what.endswith(".json"):
+        try:
+            return {"did": typed_root(what), **now}
+        except TrustedRootError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            print("   Give an agent's DID, or the file its grant is in", file=sys.stderr)
+            return None
+    held = _read_parent_file(what)
+    if held is None:
+        return None
+    grant = held[-1] if isinstance(held, list) and held else held
+    subject = grant.get("credentialSubject") if isinstance(grant, dict) else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    if not isinstance(intent, dict):
+        print(f"Error: {what} holds no grant", file=sys.stderr)
+        return None
+    delegatee, issuer = intent.get("delegatee"), _issuer_name(grant)
+    if not isinstance(delegatee, str):
+        print(
+            f"Error: {what} holds a signed call, which works for a few minutes at most. To stop "
+            "the agent that signed it: " + f"vouch revoke {shlex.quote(issuer or 'did:...')}",
+            file=sys.stderr,
+        )
+        return None
+    if not args.undo:
+        # A copy that someone changed is another grant to the server, and
+        # revoking it would leave the real one working.
+        problem = _grant_as_signed_problem(grant)
+        if problem is not None:
+            print(
+                f"Error: nothing was revoked, because the grant in {what} could not be confirmed "
+                f"as its issuer signed it ({problem})",
+                file=sys.stderr,
+            )
+            print(
+                f"   To stop the agent it names: vouch revoke {shlex.quote(delegatee)}",
+                file=sys.stderr,
+            )
+            return None
+    facts = {"issuer": issuer, "delegatee": delegatee, "until": grant.get("validUntil")}
+    return {
+        "grant": _rule("contentDigest", grant=grant),
+        **{name: fact for name, fact in facts.items() if isinstance(fact, str)},
+        **now,
+    }
+
+
+def _issuer_name(credential: Dict[str, Any]) -> Optional[str]:
+    issuer = credential.get("issuer")
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    return issuer if isinstance(issuer, str) else None
+
+
+def _grant_as_signed_problem(grant: Dict[str, Any]) -> Optional[str]:
+    """Why a grant's signature does not hold, or cannot be checked, or None.
+    Its dates do not matter here."""
+    start = grant.get("validFrom")
+    try:
+        moment = parse_protocol_time(start)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return "it has no start date"
+    outcome = Verifier.verify(
+        grant, as_grant=True, check_status=False, allow_did_resolution=True, now=moment
+    )
+    return None if outcome.valid else str(outcome.reason)
+
+
 def _policy_option(path: str) -> str:
     """`` --policy FILE`` for a command about ``path``, or nothing when the
     command finds that file by itself."""
@@ -5309,6 +5485,22 @@ def main(argv: "list[str] | None" = None) -> int:
             help="Go ahead when the change also concerns others the policy names",
         )
 
+    # revoke: refuse an agent or a grant at this server
+    p_revoke = subparsers.add_parser(
+        "revoke", help="Stop an agent, or one grant, at this server, or list what is stopped"
+    )
+    p_revoke.add_argument(
+        "what",
+        nargs="?",
+        help="The agent's DID, or the file its grant is in. With nothing, show the list",
+    )
+    p_revoke.add_argument("--undo", action="store_true", help="Take it off the list again")
+    p_revoke.add_argument(
+        "--policy",
+        metavar="FILE",
+        help="The server's policy file (default: VOUCH_POLICY, else ./vouch-policy.json)",
+    )
+
     # policy: check or start a vouch-policy.json
     p_policy = subparsers.add_parser("policy", help="Check a policy file, or write a starter one")
     policy_subparsers = p_policy.add_subparsers(dest="policy_command")
@@ -6045,6 +6237,8 @@ def main(argv: "list[str] | None" = None) -> int:
             p_policy.print_help()
             return 0
         return cmd_policy(args)
+    elif args.command == "revoke":
+        return cmd_revoke(args)
     elif args.command in ("trust", "untrust"):
         return cmd_trust(args)
     elif args.command == "git":

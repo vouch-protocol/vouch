@@ -264,10 +264,15 @@ pub fn grant_digest(grant: &Value) -> Result<String, GrantDigestError> {
     if !grant.is_object() {
         return Err(GrantDigestError("a grant must be a JSON object".into()));
     }
+    Ok(multihash_text(&Sha256::digest(jcs::canonicalize(grant))))
+}
+
+/// A SHA-256 digest as `"u" + base64url_nopad(0x12 0x20 || digest)`.
+pub(crate) fn multihash_text(sha256: &[u8]) -> String {
     let mut multihash = Vec::with_capacity(34);
     multihash.extend_from_slice(&MULTIHASH_SHA2_256);
-    multihash.extend_from_slice(&Sha256::digest(jcs::canonicalize(grant)));
-    Ok(format!("u{}", URL_SAFE_NO_PAD.encode(multihash)))
+    multihash.extend_from_slice(sha256);
+    format!("u{}", URL_SAFE_NO_PAD.encode(multihash))
 }
 
 /// `credentialSubject` when it is an object, else nothing (the reference reads
@@ -1059,6 +1064,11 @@ pub fn grant_chain(parent: &Value, grant: &Value) -> Result<Vec<Value>, GrantCha
 /// "kind": "digest" | "type" | "refused"}`. The names and arguments:
 ///
 /// - `grantDigest` (`grant`) -> the digest;
+/// - `contentDigest` (`grant`) -> the digest without the grant's `proof`, the
+///   one a [`crate::revoked_list`] names;
+/// - `readRevokedList` (`text`) -> the entries of a revoked list;
+/// - `revokedMatch` (`text`, `credentials`) -> `[reason, entry]` for the first
+///   of the credentials a revoked list refuses, or null;
 /// - `bindingFieldsProblem` (`subject`), `chainBindingProblem` (`chain`) ->
 ///   the reason or null;
 /// - `isReplicaGrant` (`grant`), `isGrantIntent` (`intent`) -> true or false;
@@ -1090,6 +1100,28 @@ pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
             Ok(d) => ok(json!(d)),
             Err(e) => json!({ "error": e.0, "kind": "digest" }),
         },
+        "contentDigest" => match crate::revoked_list::content_digest(arg("grant")) {
+            Ok(d) => ok(json!(d)),
+            Err(e) => json!({ "error": e.0, "kind": "digest" }),
+        },
+        "readRevokedList" => {
+            match crate::revoked_list::read_entries(arg("text").as_str().unwrap_or_default()) {
+                Ok(entries) => ok(json!(entries)),
+                Err(problem) => json!({ "error": problem, "kind": "refused" }),
+            }
+        }
+        "revokedMatch" => {
+            let text = arg("text").as_str().unwrap_or_default();
+            match crate::revoked_list::RevokedList::from_text(text) {
+                Ok(revoked) => ok(
+                    match list("credentials").iter().find_map(|c| revoked.refuses(c)) {
+                        Some(found) => json!([found.reason, found.entry]),
+                        None => Value::Null,
+                    },
+                ),
+                Err(problem) => json!({ "error": problem, "kind": "refused" }),
+            }
+        }
         "bindingFieldsProblem" => ok(json!(binding_fields_problem(arg("subject")))),
         "chainBindingProblem" => ok(json!(chain_binding_problem(&list("chain")))),
         "isReplicaGrant" => ok(json!(is_replica_grant(arg("grant")))),

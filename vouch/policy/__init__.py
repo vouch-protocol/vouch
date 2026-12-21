@@ -176,6 +176,9 @@ class ChecksPolicy:
     revocation: bool = True
     chain: str = "auto"
     require_resource: bool = True
+    #: The file ``vouch revoke`` keeps, when the policy names it. A name
+    #: without a folder is in the policy's own.
+    revoked_list: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -490,6 +493,11 @@ class Policy:
                     "revocation": self.checks.revocation,
                     "chain": self.checks.chain,
                     "requireResource": self.checks.require_resource,
+                    **(
+                        {"revokedList": self.checks.revoked_list}
+                        if self.checks.revoked_list is not None
+                        else {}
+                    ),
                 },
                 "rules": rules,
                 "freshness": {
@@ -1024,7 +1032,7 @@ class _Reader:
 
     def checks(self, value: Any) -> ChecksPolicy:
         p = "/checks"
-        s = self.obj(value, p, ("revocation", "chain", "requireResource"))
+        s = self.obj(value, p, ("revocation", "chain", "requireResource", "revokedList"))
         chain = s.get("chain", "auto")
         if chain not in ("auto", "required", "optional"):
             self.err(f"{p}/chain", 'must be "auto", "required" or "optional"')
@@ -1033,6 +1041,9 @@ class _Reader:
             revocation=self.boolean(s, "revocation", p, True),
             chain=chain,
             require_resource=self.boolean(s, "requireResource", p, True),
+            revoked_list=(
+                self.name(s["revokedList"], f"{p}/revokedList") if "revokedList" in s else None
+            ),
         )
 
     def rules(
