@@ -23,6 +23,7 @@ from typing import (
     List,
     Mapping,
     Optional,
+    Set,
     Tuple,
 )
 from urllib.parse import urlsplit
@@ -44,6 +45,12 @@ GOODBYE_SECONDS = 5
 #: How long the start of a new session may take, and its first stream.
 STARTING_SECONDS = 30
 STREAM_SECONDS = 5
+
+#: A stream that ends sooner than this was not held open: it ended at once.
+AT_ONCE = 1
+
+#: How long the server's own stream has to stay open before a call goes out.
+OPEN_SECONDS = 0.1
 
 #: How often a stream that broke is asked for again while the server is away,
 #: or gives nothing, and how often the user's answer is sent again.
@@ -219,16 +226,26 @@ def _as_event(text: bytes) -> bytes:
     return b"event: message\ndata: %b\n\n" % text
 
 
+def _as_events(messages: List[bytes]) -> bytes:
+    return b"".join(map(_as_event, messages))
+
+
 class _Stream:
     """The messages of one event stream of the server, over one connection or
     more: ``last`` is the last event it gave a number, and ``wait`` how many
     seconds it wants us to wait before we ask for more, 0 when it does not say.
     ``empty`` counts the connections in a row that ended at once with nothing.
-    ``ends`` says whether it is there to give one answer."""
+    ``asked`` is the id of the request it answers, None for the server's own
+    stream, and ``opened`` is when its last connection was made."""
 
-    def __init__(self, client: "Client", ends: bool) -> None:
-        self._client, self._ends = client, ends
+    def __init__(self, client: "Client", asked: Any = None) -> None:
+        self._client, self.asked = client, asked
         self.last, self.wait, self.empty = b"", 0.0, 0
+        self.opened: Optional[float] = None
+
+    def lasted(self, seconds: float) -> bool:
+        """Whether the server held the last connection open for so long."""
+        return self.opened is not None and time.monotonic() - self.opened > seconds
 
     async def messages(self, answer: Any) -> AsyncIterator[Tuple[bytes, Any]]:
         """Each message as :func:`_readable` gives it.
@@ -236,11 +253,12 @@ class _Stream:
         Raises:
           ValueError: an answer to a request cannot be read.
         """
-        session, since = answer.request.headers.get(SESSION), time.monotonic()
+        session, self.opened = answer.request.headers.get(SESSION), time.monotonic()
         self.empty += 1
         try:
             async for event in _events(answer.aiter_bytes()):
-                self.empty = 0
+                if event.get(b"id") or event.get(b"data"):  # a comment is nothing
+                    self.empty = 0
                 self.last = event.get(b"id", self.last)
                 if re.fullmatch(rb"[0-9]{1,9}", event.get(b"retry", b"")):
                     self.wait = min(max(int(event[b"retry"]) / 1000, 0.5), 30)
@@ -250,7 +268,9 @@ class _Stream:
                     text, answers = _readable(event[b"data"])
                 except ValueError:
                     words = event[b"data"].decode("utf-8", "replace")
-                    if self._ends and ('"method"' not in words or id_in(words) is not None):
+                    if self.asked is not None and (
+                        '"method"' not in words or id_in(words) is not None
+                    ):
                         raise
                     logger.warning("Left out a message the server sent that is not MCP")
                     continue
@@ -260,8 +280,8 @@ class _Stream:
                 for one in self._client.numbered(text, session, self):
                     yield one, None
         finally:
-            if time.monotonic() - since > STREAM_SECONDS:
-                self.empty = 0  # the server held it open
+            if self.lasted(AT_ONCE):
+                self.empty = 0
 
 
 async def _next(messages: AsyncIterator[Any]) -> Any:
@@ -269,6 +289,16 @@ async def _next(messages: AsyncIterator[Any]) -> Any:
     async for one in messages:
         return one
     return None
+
+
+class _Question:
+    """Something the server asks the user. ``calls`` are the requests that were
+    open when it did: once they are all lost, nobody waits for the answer.
+    ``sending`` is the scope in which the answer goes to the server."""
+
+    def __init__(self, session: Optional[str], theirs: Any, stream: _Stream, calls: Set[str]):
+        self.session, self.theirs, self.stream, self.calls = session, theirs, stream, calls
+        self.sending = anyio.CancelScope()
 
 
 class _Answer(httpx.AsyncByteStream):
@@ -281,8 +311,8 @@ class _Answer(httpx.AsyncByteStream):
         self._first = first
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
-        asked, stream, problem = _asked(self._request), _Stream(self._client, True), _BROKEN
-        until = self._client.until_cancelled
+        asked, problem = _asked(self._request), _BROKEN
+        stream, until = _Stream(self._client, asked), self._client.until_cancelled
         if self._first:
             yield self._first
         while self._answer is not None and problem == _BROKEN:
@@ -297,6 +327,8 @@ class _Answer(httpx.AsyncByteStream):
                         # The MCP library would take it for the end.
                         logger.warning("Left out an answer to another request")
                         continue
+                    if answers is not None:
+                        self._client.answered(asked)
                     yield _as_event(text)
                     if answers is not None:
                         return
@@ -314,9 +346,7 @@ class _Answer(httpx.AsyncByteStream):
                     self._answer = rest
                 except _Cancelled:
                     problem = _CANCELLED_CALL
-        # A yes to what this call asked would come too late, and might even
-        # count for a question of the next one.
-        yield self._client.closed(stream)
+        yield _as_events(self._client.last_words(asked))
         if problem != _CANCELLED_CALL:
             logger.warning("%s", problem)
             problem += _may_have_run(self._request)
@@ -414,15 +444,18 @@ class Client(httpx.AsyncClient):
         self._starting = anyio.Lock()
         self._cancelled: set = set()  # requests that nobody waits for any more
         self._waiting: Dict[str, Any] = {}  # the scope in which each request waits
-        # The server's own requests that are not answered yet: our number for
-        # each -> (its session, its id, the stream it came on).
-        self._questions: Dict[str, Tuple[Optional[str], Any, _Stream]] = {}
+        self._calls: Set[str] = set()  # requests that have no answer yet
+        # What the server asks and the user has not answered yet, by our number
+        # for it, and what is answered and the server may not know yet.
+        self._questions: Dict[str, _Question] = {}
+        self._answers: Set[_Question] = set()
         self._numbers = 0
-        self._news = b""  # what the client has to learn of a new session
+        self._news: List[bytes] = []  # what the client has to learn with the next answer
         self._listening: Any = None  # the scope in which the server's own stream is read
         self._heard = anyio.Event()  # it is open, or it cannot be had
         self._hurry = anyio.Event()  # a call is about to go out: open it now
-        self._was_open = False  # and is worth waiting for
+        self._has_one = False  # the server opened one before
+        self._was_open = False  # and it is worth waiting for
         self._away = False  # the last try to open it reached no server
         self._held_up = 0  # calls that wait for it
 
@@ -458,13 +491,17 @@ class Client(httpx.AsyncClient):
             if question is None:
                 logger.warning("Left out an answer to nothing the server still asks")
             else:
-                session, theirs, _ = question
-                answers = json.dumps({**message, "id": theirs}).encode("ascii")
-                self.start(self._deliver, _copy(request, answers, session), session)
+                answers = json.dumps({**message, "id": question.theirs}).encode("ascii")
+                self._answers.add(question)
+                self.start(self._deliver, _copy(request, answers, question.session), question)
             return httpx.Response(202, request=request)
         if method == "notifications/cancelled":
-            self._cancelled.add(key_of((message.get("params") or {}).get("requestId")))
+            stopped = (message.get("params") or {}).get("requestId")
+            self._cancelled.add(key_of(stopped))
+            # At once: the server may hear of this later than of a yes.
+            self._news += self.lose(stopped)
         if asked is not None:
+            self._calls.add(key_of(asked))
             await self._own_stream()
         if SESSION in request.headers:
             request.headers.pop(SESSION)
@@ -494,7 +531,7 @@ class Client(httpx.AsyncClient):
             if answer.status_code >= 500:
                 problem += _may_have_run(request)
         except _Cancelled:
-            return httpx.Response(200, json=lost(asked, _CANCELLED_CALL), request=request)
+            return self._no_answer(request, _CANCELLED_CALL)
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as e:
             problem = f"the server cannot be reached ({str(e) or type(e).__name__})"
         except (httpx.HTTPError, OSError, ValueError, RuntimeError) as e:
@@ -513,18 +550,36 @@ class Client(httpx.AsyncClient):
         logger.warning("%s", problem)
         if asked is None:
             return httpx.Response(202, request=request)
-        return httpx.Response(200, json=lost(asked, problem), request=request)
+        return self._no_answer(request, problem)
 
-    async def _deliver(self, request: Any, session: Optional[str]) -> None:
+    def _no_answer(self, request: Any, problem: str) -> Any:
+        """The answer to a request that gets none from the server."""
+        asked = _asked(request)
+        text = _as_events(self.last_words(asked) + [json.dumps(lost(asked, problem)).encode()])
+        headers = {"content-type": "text/event-stream"}
+        return httpx.Response(200, headers=headers, content=text, request=request)
+
+    async def _deliver(self, request: Any, question: _Question) -> None:
+        try:
+            with question.sending:
+                await self._send_until_there(request, question)
+        finally:
+            self._answers.discard(question)
+
+    async def _send_until_there(self, request: Any, question: _Question) -> None:
         """Send the user's answer until the server has it: its tool waits for
         it. The server takes one, so a second copy does no harm. Without a
-        session it is sent once: the server may have started again, and its
-        questions have the same numbers then."""
-        problem = ""
-        for attempt in range(1 if session is None else TRIES):
+        session it is sent again only while the call that asked is open: the
+        server may have started again, and its questions have the same numbers
+        then."""
+        problem, session = "", question.session
+        for attempt in range(TRIES):
             await anyio.sleep(min(attempt, 5))
             if session != self._session:
                 return  # nobody waits for it any more
+            asked = question.stream.asked
+            if attempt and session is None and (asked is None or key_of(asked) not in self._calls):
+                break
             try:
                 asks = _limit(self._with_cookies(request), SENDING_SECONDS)
                 answer = await self._send(asks, stream=True)
@@ -585,7 +640,7 @@ class Client(httpx.AsyncClient):
         await (await self._send(ready, stream=True)).aclose()
         logger.warning("The server was started again, and so was the connection to it")
         # It no longer waits for an answer to what it asked before.
-        self._news += self.closed() + _as_event(_OTHER_TOOLS)
+        self._news += [*self._over(lambda question: True), _OTHER_TOOLS]
         self._session = session
         if self._listening is not None:  # or a question of the next call may go unheard
             self._heard = anyio.Event()
@@ -612,28 +667,52 @@ class Client(httpx.AsyncClient):
             return [text]
         theirs = message["id"] if asks else (message.get("params") or {}).get("requestId")
         # One with the same id is over: it is taken back, or asked anew.
-        over = [
-            ours
-            for ours, (its_session, its_id, _) in self._questions.items()
-            if its_session == session and key_of(its_id) == key_of(theirs)
-        ]
-        out = [self._close(ours) for ours in over]
+        same = key_of(theirs)
+        over = self._over(lambda q: q.session == session and key_of(q.theirs) == same)
         if asks:
             self._numbers += 1
-            self._questions[str(self._numbers)] = (session, theirs, stream)
-            out.append(json.dumps({**message, "id": self._numbers}).encode("ascii"))
-        return out
+            calls = set(self._calls) if stream.asked is None else {key_of(stream.asked)}
+            self._questions[str(self._numbers)] = _Question(session, theirs, stream, calls)
+            over.append(json.dumps({**message, "id": self._numbers}).encode("ascii"))
+        return over
 
-    def _close(self, ours: str) -> bytes:
-        """Tell the client that nobody waits for its answer to a question."""
-        del self._questions[ours]
-        return json.dumps({**_TAKEN_BACK, "params": {"requestId": int(ours)}}).encode("ascii")
+    def _over(self, which: Callable[[_Question], bool]) -> List[bytes]:
+        """Nobody waits for the answer to these questions any more. One that is
+        on its way is not sent again: it would come too late, and might count
+        for another question. The messages that tell the client to ask the user
+        no longer."""
+        for question in [q for q in self._answers if which(q)]:
+            question.sending.cancel()
+        over = [ours for ours, question in self._questions.items() if which(question)]
+        for ours in over:
+            del self._questions[ours]
+        ends = [{**_TAKEN_BACK, "params": {"requestId": int(ours)}} for ours in over]
+        return [json.dumps(end).encode("ascii") for end in ends]
 
-    def closed(self, stream: Optional[_Stream] = None) -> bytes:
-        """Close the open questions that came on ``stream``, or all of them.
-        The events that say so to the client."""
-        over = [n for n, (_, _, on) in self._questions.items() if stream in (None, on)]
-        return b"".join(_as_event(self._close(ours)) for ours in over)
+    def answered(self, asked: Any) -> None:
+        self._calls.discard(key_of(asked))
+
+    def lose(self, asked: Any) -> List[bytes]:
+        """This request gets no answer from the server any more. What the
+        client has to hear of that is what :meth:`_over` gives."""
+        key = key_of(asked)
+        if key not in self._calls:
+            return []
+        self._calls.discard(key)
+
+        def alone(question: _Question) -> bool:
+            if key not in question.calls:
+                return False
+            question.calls.discard(key)
+            return not question.calls
+
+        return self._over(alone)
+
+    def last_words(self, asked: Any) -> List[bytes]:
+        """What the client has to learn before it hears that this request
+        gets no answer."""
+        news, self._news = self._news + self.lose(asked), []
+        return news
 
     # -- the server's streams ----------------------------------------------------------
 
@@ -649,10 +728,10 @@ class Client(httpx.AsyncClient):
         after a second break, and then a tool that asks the user something
         would wait for ever."""
         while True:
-            session, stream, wait = self._session, _Stream(self, False), 0.0
+            session, stream, wait = self._session, _Stream(self), 0.0
             with anyio.CancelScope() as self._listening:  # cancelled when a new session starts
                 while True:
-                    since = anyio.current_time()
+                    stream.opened = None
                     try:
                         if not await self._hear_once(request, session, stream, put):
                             self._heard.set()
@@ -668,15 +747,20 @@ class Client(httpx.AsyncClient):
                             stream.last = b""  # or it would come again
                         self._away = True
                         self._heard.set()  # no call waits for a server that is away
-                    if stream.empty > 2:  # as some do for an event they have forgotten
-                        stream.last = b""
+                    if stream.lasted(OPEN_SECONDS) or not stream.empty:
+                        self._was_open = True
+                    if stream.lasted(AT_ONCE):
+                        wait = 0.1
+                    else:
+                        if stream.empty > 2:  # as some do for an event they have forgotten
+                            stream.last = b""
+                        wait = min(max(wait * 2, 1), 30)
                     # What the server asks before it is open again is lost.
-                    lasted = anyio.current_time() - since > 1
-                    wait = 0.1 if lasted else min(max(wait * 2, 1), 30)
                     if self._heard.is_set():
                         self._heard = anyio.Event()
                     self._hurry = anyio.Event()
-                    with anyio.move_on_after(wait if self._held_up else max(wait, stream.wait)):
+                    pause = min(wait, 0.5) if self._held_up else max(wait, stream.wait)
+                    with anyio.move_on_after(pause):
                         await self._hurry.wait()
                         wait = 0.0
 
@@ -695,7 +779,7 @@ class Client(httpx.AsyncClient):
                     await heard.wait()
                     if self._away:
                         return
-                    await anyio.sleep(0.1)  # some servers end it at once
+                    await anyio.sleep(OPEN_SECONDS)  # some servers end it at once
                     if self._heard is heard:
                         return
         finally:
@@ -713,8 +797,14 @@ class Client(httpx.AsyncClient):
                     return True
                 # It may only have forgotten that event.
                 stream.last = b""
-                return bool(more)
-            self._was_open, self._away = True, False
+                if more or not self._has_one or answer.status_code == 405:
+                    return bool(more)
+                # It has one, so this is no server that says no: it does not
+                # know the session any more, or something in front of it answers.
+                self._away = True
+                self._heard.set()  # no call waits for it
+                return True
+            self._has_one, self._away = True, False
             self._heard.set()
             async for text, _ in stream.messages(answer):
                 await put.send(text)
@@ -747,7 +837,8 @@ class Client(httpx.AsyncClient):
 
     async def _whole(self, request: Any, answer: Any) -> Any:
         """``answer`` to a request, so that it always holds one."""
-        first, self._news = self._news, b""
+        news, self._news = self._news, []
+        first = _as_events(news)
         kind = answer.headers.get("content-type", "").lower()
         left_out = ("content-encoding", "content-length", "transfer-encoding", "content-type")
         headers = {n: value for n, value in answer.headers.items() if n not in left_out}
@@ -771,9 +862,11 @@ class Client(httpx.AsyncClient):
         await answer.aclose()
         if text is None:
             logger.warning("%s", problem)
-            text = json.dumps(lost(_asked(request), problem + _may_have_run(request))).encode()
-        text = first + _as_event(text)
-        return httpx.Response(200, headers=headers, content=text, request=request)
+            self._news[:0] = news
+            return self._no_answer(request, problem + _may_have_run(request))
+        self.answered(_asked(request))
+        content = first + _as_event(text)
+        return httpx.Response(200, headers=headers, content=content, request=request)
 
 
 async def _all_of(answer: Any) -> bytes:

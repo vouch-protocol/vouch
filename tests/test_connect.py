@@ -6,6 +6,7 @@ the client is the MCP library's own."""
 
 import asyncio
 import contextlib
+import functools
 import io
 import json
 import logging
@@ -1305,17 +1306,22 @@ def test_whether_a_call_may_have_run_is_said(numbered):
 
 class Asking(Numbered):
     """One that asks questions, on the stream of a call and on its own.
-    ``server.own`` holds what each opening of its own stream brings."""
+    ``server.own`` holds what each opening of its own stream brings, with the
+    seconds it takes when there is more than one."""
 
     def do_GET(self):
         last, session = self.headers.get("last-event-id"), self.headers.get("mcp-session-id")
         self.server.heard.append(("GET", session, last))
         if last is not None and not (self.server.own and last in ("5", "6")):
             return self.answer(404)
-        part = self.server.own.pop(0) if self.server.own else 405
+        part, seconds = self.server.own.pop(0) if self.server.own else 405, 0
+        if isinstance(part, tuple):
+            seconds, part = part
         if isinstance(part, int):
+            time.sleep(seconds)
             return self.answer(part)
         self.stream(part)
+        time.sleep(seconds)
         if not self.server.own:
             self.server.stop.wait(30)
 
@@ -1443,6 +1449,102 @@ def test_a_server_without_sessions_that_was_started_again(asking):
     assert [one for one in asking.heard if one[0] == "answer"] == [("answer", None, 0)]
 
 
+def answers_heard(site):
+    return sum(one[0] == "answer" for one in site.heard)
+
+
+@pytest.mark.parametrize("asks_on", ["the call", "its own stream"])
+@pytest.mark.parametrize("then", ["the user stops the call", "the call is lost", "asks anew"])
+def test_a_yes_is_not_sent_again_once_nobody_waits_for_it(asking, asks_on, then, monkeypatch):
+    """It would let a call run that the user stopped, or count for the next
+    question with the same number."""
+    monkeypatch.setattr(_connect_http, "TRIES", 6)
+
+    async def work(post, client, group):
+        draft, ends = question(3, "Delete the draft?"), []
+        asking.takes = [503] * 9
+        asking.held = [draft if asks_on == "the call" else b""]
+        asking.own = [draft] if asks_on == "its own stream" else []
+
+        async def call():
+            ends.append(await post(id=2, method="tools/call"))
+
+        async def listen():
+            async with client.stream("GET", asking.address) as answer:
+                async for _ in answer.aiter_lines():
+                    pass
+
+        group.start_soon(call)
+        while asking.held:
+            await anyio.sleep(0.01)
+        group.start_soon(listen)
+        while not client._questions:
+            await anyio.sleep(0.01)
+        (yes,) = client._questions
+        if then == "the user stops the call":
+            await post(id=yes, result={"action": "accept"})
+            await anyio.sleep(0.2)
+            await post(method="notifications/cancelled", params={"requestId": 2})
+        elif then == "the call is lost":  # and the user says yes after that
+            asking.stop.set()
+            while not ends:
+                await anyio.sleep(0.01)
+            await post(id=yes, result={"action": "accept"})
+        else:
+            await post(id=yes, result={"action": "accept"})
+            await anyio.sleep(0.2)
+            asking.how = [question(3, "Delete it all?") + answer_of(1)]
+            await post(id=4, method="tools/call")
+        before = answers_heard(asking)
+        await anyio.sleep(1.5)
+        return before, answers_heard(asking), ends
+
+    before, after, ends = directly(asking, work)
+    assert before == after == (0 if then == "the call is lost" else 1)
+    if then != "asks anew":
+        assert "error" in ends[0][-1]
+
+
+def test_what_the_server_asks_outside_a_call_stays_open(asking):
+    """A call that is lost has nothing to do with it."""
+
+    async def work(post, client, group):
+        asking.own = [question(3, "May I look at your folders?")]
+
+        async def listen():
+            async with client.stream("GET", asking.address) as answer:
+                async for _ in answer.aiter_lines():
+                    pass
+
+        group.start_soon(listen)
+        while not client._questions:
+            await anyio.sleep(0.01)
+        (yes,) = client._questions
+        asking.how = [b""]
+        await post(id=2, method="tools/call")
+        await post(id=yes, result={"action": "accept"})
+        await anyio.sleep(0.2)
+
+    directly(asking, work)
+    assert answers_heard(asking) == 1
+
+
+def test_a_yes_is_sent_again_without_a_session_while_the_call_is_open(asking):
+    """The same server waits for it then."""
+
+    async def work(post, client, group):
+        client._session = asking.session = None
+        asking.takes, asking.held = [503], [question(3, "Which one?")]
+        group.start_soon(functools.partial(post, id=2, method="tools/call"))
+        while not client._questions:
+            await anyio.sleep(0.01)
+        await post(id=next(iter(client._questions)), result={"action": "accept"})
+        await anyio.sleep(1.5)
+
+    directly(asking, work)
+    assert answers_heard(asking) == 2
+
+
 @pytest.mark.parametrize("takes, sent", [([503, 409, 429], 4), ([400], 1)])
 def test_the_users_answer_is_sent_until_the_server_has_it(asking, takes, sent, monkeypatch):
     real = anyio.sleep
@@ -1491,16 +1593,30 @@ def test_an_answer_to_another_request_is_not_the_end(asking):
     assert end["id"] == 2
 
 
-def test_an_answer_whose_rest_is_empty_each_time(asking, monkeypatch):
+@pytest.mark.parametrize("nothing", [b"", b": connected\n\n"])
+def test_an_answer_whose_rest_is_empty_each_time(asking, monkeypatch, nothing):
     """The server no longer has the event, and does not say so."""
     monkeypatch.setattr(_connect_http, "TRIES", 3)
 
     async def work(post, _client, _group):
-        asking.how, asking.own = [b"id: 5\nretry: 500\ndata:\n\n"], [b""] * 9
+        asking.how, asking.own = [b"id: 5\nretry: 500\ndata:\n\n"], [nothing] * 9
         return await post(id=2, method="tools/call")
 
     assert "may have run" in str(directly(asking, work))
     assert [one[2] for one in asking.heard if one[0] == "GET"] == ["5"] * 3
+
+
+def test_the_rest_of_an_answer_when_the_server_holds_no_connection_for_long(asking, monkeypatch):
+    """The tool still works, however often the connection ends."""
+    monkeypatch.setattr(_connect_http, "TRIES", 2)
+    monkeypatch.setattr(_connect_http, "AT_ONCE", 0.1)
+
+    async def work(post, _client, _group):
+        asking.how = [b"id: 5\nretry: 500\ndata:\n\n"]
+        asking.own = [*[(0.2, b"")] * 4, answer_of(1)]
+        return await post(id=2, method="tools/call")
+
+    assert "result" in directly(asking, work)[-1]
 
 
 def test_the_rest_of_an_answer_when_the_old_connection_still_counts(asking):
@@ -1577,6 +1693,90 @@ def test_a_call_waits_until_the_servers_own_stream_stays_open(asking):
     directly(asking, work)
     names = [one[0] for one in asking.heard]
     assert names[-6:] == ["GET"] * 5 + ["tools/call"]
+
+
+def opened(site):
+    return [last for what, _, last in (one for one in site.heard if one[0] == "GET")]
+
+
+def listening(site, seconds, *calls):
+    """Listen for some seconds, with a call at each of ``calls``. How long
+    each call took."""
+
+    async def work(post, client, group):
+        took = []
+
+        async def listen():
+            async with client.stream("GET", site.address) as answer:
+                async for _ in answer.aiter_lines():
+                    pass
+
+        async def call(number, after):
+            await anyio.sleep(after)
+            since = time.monotonic()
+            await post(id=number, method="tools/call")
+            took.append(time.monotonic() - since)
+
+        group.start_soon(listen)
+        for number, after in enumerate(calls, 2):
+            group.start_soon(call, number, after)
+        await anyio.sleep(seconds)
+        return took
+
+    return directly(site, work)
+
+
+@pytest.mark.parametrize("held_before", [False, True])
+def test_a_server_that_ends_its_own_stream_at_once_holds_up_one_call(
+    asking, monkeypatch, held_before
+):
+    """At most: only when it once held the stream open."""
+    monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 0.5)
+    asking.own = [*[(0.3, b"")] * held_before, *[b""] * 99]
+    first, *others = listening(asking, 4, 0.5, 2, 3.3)
+    assert (first >= 0.5) is held_before and len(others) == 2 and max(others) < 0.3
+
+
+def test_a_stream_that_is_cut_early_is_still_worth_waiting_for(asking, monkeypatch):
+    """After a call waited for it in vain, too."""
+    monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 0.7)
+    asking.own = [(0.3, b""), 409, 409, (0.4, b""), 409, question(6, "two")]
+    listening(asking, 4, 0.35, 2.5)
+    names = [one[0] for one in asking.heard]
+    assert names[-8:] == [*["GET"] * 3, "tools/call", *["GET"] * 3, "tools/call"]
+
+
+def test_something_in_front_of_the_server_says_no_for_a_while(asking):
+    """The server has a stream of its own, and it comes back by itself."""
+    asking.own = [question(5, "one"), 404, 403, question(6, "two")]
+    (took,) = listening(asking, 4.5, 1.5)
+    assert len(opened(asking)) == 4 and took < 0.5
+    asking.heard.clear()
+    asking.own = [question(5, "one"), 405, question(6, "two")]
+    listening(asking, 2)
+    assert len(opened(asking)) == 2  # it has none any more
+
+
+def test_a_call_waits_while_the_server_is_not_ready_for_its_own_stream(asking):
+    asking.own = [question(5, "one"), *[409] * 7, question(6, "two")]
+    (took,) = listening(asking, 5, 0.3)
+    names = [one[0] for one in asking.heard]
+    assert names[-10:] == ["GET"] * 9 + ["tools/call"] and took < 5
+
+
+def test_the_last_event_is_kept_when_the_server_held_the_stream_open(asking, monkeypatch):
+    """What it asked in between comes after that one."""
+    monkeypatch.setattr(_connect_http, "AT_ONCE", 0.1)
+    asking.own = [question(5, "one", "id: 5\nretry: 500\n"), *[(0.2, b"")] * 5, question(6, "two")]
+    listening(asking, 5)
+    assert opened(asking) == [None, *["5"] * 6]
+
+
+def test_a_slow_no_is_not_an_open_stream(asking, monkeypatch):
+    monkeypatch.setattr(_connect_http, "AT_ONCE", 0.1)
+    asking.own = [question(5, "one"), *[(0.2, 409)] * 50]
+    listening(asking, 3)
+    assert len(opened(asking)) <= 4
 
 
 def test_a_call_that_is_cancelled_lets_its_connection_go(asking):
