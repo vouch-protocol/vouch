@@ -322,3 +322,63 @@ func TestAnOriginCountsAsABrowserWritesIt(t *testing.T) {
 		t.Fatal(p.Network.AllowedOrigins)
 	}
 }
+
+// The cases Python and TypeScript decide too, in test-vectors/policy-rules.
+func TestTheSharedRuleCases(t *testing.T) {
+	folder := filepath.Join("..", "..", "test-vectors", "policy-rules")
+	read := func(name string, into any) {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(folder, name))
+		if err == nil {
+			err = json.Unmarshal(raw, into)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	type rulesFile struct {
+		Rules json.RawMessage `json:"rules"`
+	}
+	var shared struct {
+		DID   string
+		Cases []struct {
+			Name, DID, Action, Target, Resource string
+			Rules                               *rulesFile
+			Expect                              struct {
+				Allow  bool
+				Reason string
+			}
+		}
+	}
+	var ordinary rulesFile
+	read("cases.json", &shared)
+	read("rules.json", &ordinary)
+	checked := 0
+	for _, c := range shared.Cases {
+		if strings.HasPrefix(c.Name, "load:") {
+			continue // about a rules file of its own, which Go does not read
+		}
+		rules := ordinary
+		if c.Rules != nil {
+			rules = *c.Rules
+		}
+		text := []byte(`{"version": 1, "rules": ` + string(rules.Rules) + `}`)
+		p, err := Load(write(t, "vouch-policy.json", string(text), 0o600))
+		if err != nil {
+			t.Errorf("%s: %v", c.Name, err)
+			continue
+		}
+		did := c.DID
+		if did == "" {
+			did = shared.DID
+		}
+		checked++
+		got := p.Rules.Check(did, c.Action, c.Target, c.Resource)
+		if (got.Reason == Allowed) != c.Expect.Allow || got.Reason != c.Expect.Reason {
+			t.Errorf("%s: %q, want %q", c.Name, got.Reason, c.Expect.Reason)
+		}
+	}
+	if checked < 60 {
+		t.Fatalf("only %d cases", checked)
+	}
+}
