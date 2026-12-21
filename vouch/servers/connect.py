@@ -19,13 +19,13 @@ arguments of the call.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import re
 import secrets
 import sys
-from contextlib import asynccontextmanager
 from typing import (
     Any,
     AsyncIterator,
@@ -556,6 +556,9 @@ class Relay:
         if waiting[1] is None:
             del self._ours[key_of(request_id)]
             raise NotSentError(f"the server did not list its tools within {LIST_SECONDS} seconds")
+        problem = waiting[1].get("error")
+        if isinstance(problem, dict):
+            raise NotSentError(f"the server did not list its tools: {problem.get('message')}")
         result = waiting[1].get("result")
         return result if isinstance(result, dict) else {}
 
@@ -639,7 +642,7 @@ def server_environment(env: Optional[Mapping[str, str]] = None) -> Dict[str, str
     return {name: value for name, value in source.items() if name not in OWN_SETTINGS}
 
 
-@asynccontextmanager
+@contextlib.asynccontextmanager
 async def open_server(
     connection: Mapping[str, Any], errors: Any = None
 ) -> AsyncIterator[Tuple[Any, Any]]:
@@ -652,19 +655,23 @@ async def open_server(
     """
     library()
     if connection.get("url"):
+        import anyio
         from mcp.client import streamable_http
 
-        client = http_client(connection)
         opened = getattr(streamable_http, "streamable_http_client", None)
-        if opened is not None:
-            async with client:
-                async with opened(connection["url"], http_client=client) as streams:
-                    yield streams[0], streams[1]
-            return
-        async with streamable_http.streamablehttp_client(
-            connection["url"], httpx_client_factory=lambda **_given: client
-        ) as streams:
-            yield streams[0], streams[1]
+        async with http_client(connection) as client, anyio.create_task_group() as beside:
+            client.start = beside.start_soon
+            streams = (
+                opened(connection["url"], http_client=client)
+                if opened is not None
+                else streamable_http.streamablehttp_client(
+                    connection["url"],
+                    httpx_client_factory=lambda **_given: contextlib.nullcontext(client),
+                )
+            )
+            async with streams as ends:
+                yield ends[0], ends[1]
+            beside.cancel_scope.cancel()
         return
     from mcp.client.stdio import StdioServerParameters, stdio_client
 

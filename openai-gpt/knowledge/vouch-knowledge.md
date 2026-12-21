@@ -13173,13 +13173,15 @@ credential argument and no words about signing.
 - If the connection to the server breaks during a call, the assistant gets the
   answer when the server still has it, or an error that says whether the call
   may have run. If a server at a web address is started again, the next call
-  goes on. A server that is a program belongs to the assistant: if it stops,
-  start the connection again there.
+  goes on. A question it had asked the user is then closed, and the answer to it
+  never counts for another one. A server that is a program belongs to the
+  assistant: if it stops, start the connection again there.
 - The target comes from the grant, or from `--target`, never from the server.
 - `--resource 'read_report=reports/{path}'` signs a tool's calls for something
   else than the server says. That stays your choice when you look again, until
   `--resource 'read_report='` takes it back. `--policy FILE` adds rules of your own.
 - `--cert`, `--cert-key` and `--ca` are for a server that asks for a certificate.
+  Other files there count when the connection is started again in the assistant.
 - An address starts with `https://`. `http://` is for a server on this computer.
 - `vouch connect` alone lists the saved connections. They are in
   `~/.vouch/connections`, with no key and no passphrase in them.

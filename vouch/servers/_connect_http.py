@@ -28,16 +28,25 @@ SESSION = "mcp-session-id"
 SENDING_SECONDS = 10
 GOODBYE_SECONDS = 5
 
+#: How long the start of a new session may take, and its first stream.
+STARTING_SECONDS = 30
+STREAM_SECONDS = 5
+
 #: How often a stream that broke is asked for again while the server is away.
 TRIES = 10
+
+#: The largest answer, or event, that is read.
+MOST_MB = 64
 
 #: What a call ends with when the server may have got it.
 MAY_HAVE_RUN = ". The call may have run: check that before you send it again"
 _BROKEN = "the connection broke before the answer came"
 _CANNOT_BE_READ = "the server's answer cannot be read"
+_TOO_LARGE = f"the server's answer is larger than {MOST_MB} MB"
 
 _INITIALIZED = b'{"jsonrpc":"2.0","method":"notifications/initialized"}'
 _OTHER_TOOLS = b'{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}'
+_CANCELLED = {"jsonrpc": "2.0", "method": "notifications/cancelled"}
 
 
 # -- messages ----------------------------------------------------------------------
@@ -104,18 +113,18 @@ def mended(text: str) -> Dict[str, Any]:
     return to_dict(library()[1].model_validate_json(whole))
 
 
-def _readable(text: bytes) -> Tuple[bytes, bool]:
-    """``(a message as the MCP library can read it, whether it is an answer)``.
+def _readable(text: bytes) -> Tuple[bytes, Any]:
+    """``(a message as the MCP library can read it, the id it answers or None)``.
 
     Raises:
       ValueError: it cannot be read.
     """
     try:
         message = library()[1].model_validate_json(text).root
-        return text, not hasattr(message, "method")
+        return text, None if hasattr(message, "method") else message.id
     except ValueError:
         held = mended(text.decode("utf-8", "replace"))
-        return json.dumps(held).encode("ascii"), "method" not in held
+        return json.dumps(held).encode("ascii"), None if "method" in held else held.get("id")
 
 
 def read_after_all(problem: Exception) -> Optional[Dict[str, Any]]:
@@ -147,6 +156,10 @@ _BLANK_LINE = re.compile(rb"(?:\r\n|\n|\r(?!\n))(?:\r\n|\n|\r)")
 _LINE_END = re.compile(rb"\r\n|\n|\r")
 
 
+class _TooLarge(ValueError):
+    pass
+
+
 async def _events(parts: AsyncIterator[bytes]) -> AsyncIterator[Dict[bytes, bytes]]:
     """The whole events in ``parts``, as their fields. One that was cut off is
     left out: the server sends it again to whoever asks for it."""
@@ -157,14 +170,21 @@ async def _events(parts: AsyncIterator[bytes]) -> AsyncIterator[Dict[bytes, byte
         start = 0
         for end in [found.end() for found in _BLANK_LINE.finditer(held, looked)]:
             fields: Dict[bytes, bytes] = {}
+            data: List[bytes] = []
             for line in _LINE_END.split(bytes(held[start:end])):
                 name, _, value = line.partition(b":")
                 value = value[1:] if value.startswith(b" ") else value
-                more = name == b"data" and name in fields
-                fields[name] = fields[name] + b"\n" + value if more else value
+                if name == b"data":
+                    data.append(value)
+                else:
+                    fields[name] = value
+            if data:
+                fields[b"data"] = b"\n".join(data)
             start = end
             yield fields
         del held[:start]
+        if len(held) > MOST_MB * 1024 * 1024:
+            raise _TooLarge(_TOO_LARGE)
 
 
 def _as_event(text: bytes) -> bytes:
@@ -172,8 +192,42 @@ def _as_event(text: bytes) -> bytes:
     the rest of a stream with numbers by itself, a few times."""
     for held, plain in ((b"\xe2\x80\xa8", b"\\u2028"), (b"\xe2\x80\xa9", b"\\u2029")):
         text = text.replace(held, plain)  # which some readers take for the end of a line
-    text = text.replace(b"\xc2\x85", b"\\u0085")
-    return b"event: message\n" + b"".join(b"data: %b\n" % n for n in _LINE_END.split(text)) + b"\n"
+    text = _LINE_END.sub(b" ", text.replace(b"\xc2\x85", b"\\u0085"))
+    return b"event: message\ndata: %b\n\n" % text
+
+
+class _Stream:
+    """The messages of one event stream of the server, over one connection or
+    more: ``last`` is the last event it gave a number, and ``wait`` how many
+    seconds it wants us to wait before we ask for more, 0 when it does not say.
+    ``ends`` says whether it is there to give one answer."""
+
+    def __init__(self, client: "Client", ends: bool) -> None:
+        self._client, self._ends = client, ends
+        self.last, self.wait = b"", 0.0
+
+    async def messages(self, answer: Any) -> AsyncIterator[Tuple[bytes, Any]]:
+        """Each message as :func:`_readable` gives it.
+
+        Raises:
+          ValueError: an answer to a request cannot be read.
+        """
+        session = answer.request.headers.get(SESSION)
+        async for event in _events(answer.aiter_bytes()):
+            self.last = event.get(b"id", self.last)
+            if re.fullmatch(rb"[0-9]{1,9}", event.get(b"retry", b"")):
+                self.wait = min(max(int(event[b"retry"]) / 1000, 0.5), 30)
+            if not event.get(b"data") or event.get(b"event", b"message") != b"message":
+                continue
+            try:
+                text, answers = _readable(event[b"data"])
+            except ValueError:
+                words = event[b"data"].decode("utf-8", "replace")
+                if self._ends and ('"method"' not in words or id_in(words) is not None):
+                    raise
+                logger.warning("Left out a message the server sent that is not MCP")
+                continue
+            yield text if answers is not None else self._client.numbered(text, session), answers
 
 
 class _Answer(httpx.AsyncByteStream):
@@ -186,42 +240,44 @@ class _Answer(httpx.AsyncByteStream):
         self._first = first
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
-        asked = _asked(self._request)
-        problem, last, wait = _BROKEN, b"", 1.0
+        asked, stream, problem = _asked(self._request), _Stream(self._client, True), _BROKEN
         if self._first:
             yield self._first
-        while self._answer is not None:
+        while self._answer is not None and problem == _BROKEN:
             try:
-                async for event in _events(self._answer.aiter_bytes()):
-                    last = event.get(b"id", last)
-                    if event.get(b"retry", b"").isdigit():
-                        wait = min(max(int(event[b"retry"]) / 1000, 0.5), 30)
-                    if not event.get(b"data") or event.get(b"event", b"message") != b"message":
-                        continue
-                    try:
-                        text, whole = _readable(event[b"data"])
-                    except ValueError:
-                        words = event[b"data"].decode("utf-8", "replace")
-                        if '"method"' in words and id_in(words) is None:
-                            logger.warning("Left out a message the server sent that is not MCP")
-                            continue
-                        problem = _CANNOT_BE_READ
-                        break
+                async for text, answers in stream.messages(self._answer):
                     yield _as_event(text)
-                    if whole:
+                    if answers is not None and str(answers) == str(asked):
                         return
-            except httpx.HTTPError as e:
+            except ValueError as e:
+                problem = str(e) if isinstance(e, _TooLarge) else _CANNOT_BE_READ
+            except Exception as e:  # noqa: BLE001 - however it broke, it ends in an answer
                 logger.info("The server's answer was cut off (%s)", str(e) or type(e).__name__)
-            if problem != _BROKEN:
-                break
             await self._answer.aclose()
-            self._answer = await self._client.rest_of(self._request, last, wait) if last else None
+            self._answer = None
+            if problem == _BROKEN and stream.last:
+                self._answer = await self._client.rest_of(self._request, stream)
         logger.warning("%s", problem)
         yield _as_event(json.dumps(lost(asked, problem + _may_have_run(self._request))).encode())
 
     async def aclose(self) -> None:
         if self._answer is not None:
             await self._answer.aclose()
+
+
+class _Heard(httpx.AsyncByteStream):
+    """What the server says of its own accord, for as long as the MCP library
+    listens."""
+
+    def __init__(self, messages: Any) -> None:
+        self._messages = messages
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        async for text in self._messages:
+            yield _as_event(text)
+
+    async def aclose(self) -> None:
+        self._messages.close()
 
 
 # -- the client --------------------------------------------------------------------
@@ -262,11 +318,18 @@ def _limit(request: Any, seconds: Optional[float]) -> Any:
     return request
 
 
+def _is_event_stream(answer: Any) -> bool:
+    return answer.headers.get("content-type", "").lower().startswith("text/event-stream")
+
+
 class Client(httpx.AsyncClient):
     """An HTTP client for the MCP library. It follows no redirect. A request
     that failed gets an answer that says so, so one failure does not end the
     connection. When the server no longer knows the session (it was started
     again), the session is started again too, and the request goes out in it."""
+
+    #: Runs a coroutine function until the connection ends.
+    start: Callable[..., Any]
 
     def __init__(
         self, connection: Mapping[str, Any], context: Any, refresh: Callable[[], None]
@@ -287,46 +350,64 @@ class Client(httpx.AsyncClient):
         self._session: Optional[str] = None  # the one there is now
         self._starting = anyio.Lock()
         self._cancelled: set = set()  # requests that nobody waits for any more
+        # The server's own requests that are not answered yet: our number for
+        # each -> (its session, its id).
+        self._questions: Dict[str, Tuple[Optional[str], Any]] = {}
+        self._numbers = 0
+        self._news = b""  # what the client has to learn of a new session
+        self._listening: Any = None  # the scope in which the server's own stream is read
+        self._heard = anyio.Event()  # it is open, or there is none
 
     async def send(self, request: Any, **options: Any) -> Any:
         message = _message(request)
         method, asked = message.get("method"), _asked(request)
+        if request.method == "GET":
+            return self._listen(request)
         if method == "notifications/cancelled":
             self._cancelled.add(key_of((message.get("params") or {}).get("requestId")))
-        if SESSION in request.headers:
+        if method is None and "id" in message:
+            session, theirs = self._questions.pop(str(message["id"]), (None, None))
+            if theirs is None:
+                logger.warning("Left out an answer to nothing the server still asks")
+                return httpx.Response(202, request=request)
+            answers = json.dumps({**message, "id": theirs}).encode("ascii")
+            request = _copy(request, answers, session)
+        elif SESSION in request.headers:
             request.headers.pop(SESSION)
             if self._session is not None:
                 request.headers[SESSION] = self._session
         if request.method == "DELETE":  # goodbye, which need not be heard
             _limit(request, GOODBYE_SECONDS)
-        elif request.method == "POST" and asked is None:
+        elif asked is None:
             _limit(request, SENDING_SECONDS)
-        answer, first = None, b""
+        answer = None
         try:
-            self._refresh()
+            try:
+                self._refresh()
+            except OSError as e:
+                raise httpx.ConnectError(f"this agent's certificate: {e}") from None
             answer = await super().send(request, **options)
             if asked is not None and await self._unknown(request, answer):
                 again = await self._start_again(request)
                 if again is not None:
                     await answer.aclose()
-                    request, first = again, _as_event(_OTHER_TOOLS)
+                    if key_of(asked) in self._cancelled:
+                        return httpx.Response(200, json=lost(asked, "cancelled"), request=request)
+                    request, answer = again, None
                     answer = await super().send(again, **options)
             if method == "initialize" and answer.status_code < 300:
                 self._hello, self._session = request, answer.headers.get(SESSION)
             if answer.status_code < 300:
-                return answer if asked is None else await self._whole(request, answer, first)
+                return answer if asked is None else await self._whole(request, answer)
             problem = _status_problem(answer, SESSION in request.headers)
             if answer.status_code >= 500:
                 problem += _may_have_run(request)
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, OSError) as e:
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as e:
             problem = f"the server cannot be reached ({str(e) or type(e).__name__})"
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, OSError) as e:
             problem = f"{_BROKEN} ({str(e) or type(e).__name__}){_may_have_run(request)}"
             if method == "initialize" and not self._shows_itself:
                 problem += ". It may want this agent's certificate: --cert FILE --cert-key FILE"
-        if request.method == "GET":
-            # The server may have no stream of its own.
-            return httpx.Response(405, request=request) if answer is None else answer
         if answer is not None:
             await answer.aclose()
         logger.warning("%s", problem)
@@ -334,75 +415,187 @@ class Client(httpx.AsyncClient):
             return httpx.Response(202, request=request)
         return httpx.Response(200, json=lost(asked, problem), request=request)
 
+    # -- the session -------------------------------------------------------------------
+
     async def _unknown(self, request: Any, answer: Any) -> bool:
         """Whether the server refused a request because it does not know the
         session. MCP says 404 for that, and some servers say 400."""
         if SESSION not in request.headers or answer.status_code not in (400, 404):
             return False
-        said = await answer.aread()
-        return answer.status_code == 404 or bool(re.search(rb"(?i)session|not initialized", said))
+        if answer.status_code == 404:
+            return True
+        said = b""
+        with anyio.move_on_after(SENDING_SECONDS):
+            said = await _all_of(answer)
+        return bool(re.search(rb"(?i)session|not initialized", said))
 
     async def _start_again(self, request: Any) -> Optional[Any]:
-        """``request`` for a new session, or None when there is none to be had."""
-        content, used = request.content, request.headers[SESSION]
-        async with self._starting:
-            if self._session == used:  # else another request did it already
-                if self._hello is None:
-                    return None
-                hello = _limit(_copy(self._hello, self._hello.content, None), 30)
-                answer = await super().send(hello, stream=True)
-                try:
-                    if answer.status_code >= 300 or not await _agreed(answer):
-                        return None
-                finally:
-                    await answer.aclose()
-                self._session = answer.headers.get(SESSION)
-                ready = _limit(_copy(request, _INITIALIZED, self._session), SENDING_SECONDS)
-                await (await super().send(ready, stream=True)).aclose()
-                logger.warning("The server was started again, and so was the connection to it")
-        return _limit(_copy(request, content, self._session), None)
+        """``request`` for a new session, or None when the server gives none.
 
-    async def rest_of(self, request: Any, last: bytes, wait: float) -> Optional[Any]:
-        """What comes after the event ``last`` of the stream that answers
-        ``request``, or None when that cannot be had."""
+        Raises:
+          httpx.ConnectError: it cannot be reached, or does not answer.
+        """
+        content, used = request.content, request.headers[SESSION]
+        try:
+            with anyio.fail_after(STARTING_SECONDS):
+                async with self._starting:
+                    # Else another request did it already.
+                    if self._session == used and not await self._say_hello(request):
+                        return None
+        except (httpx.HTTPError, OSError, ValueError) as e:  # a TimeoutError is an OSError
+            raise httpx.ConnectError(str(e) or "it does not answer") from None
+        return _limit(self._with_cookies(_copy(request, content, self._session)), None)
+
+    async def _say_hello(self, request: Any) -> bool:
+        if self._hello is None:
+            return False
+        hello = _limit(self._with_cookies(_copy(self._hello, self._hello.content, None)), None)
+        answer = await super().send(hello, stream=True)
+        try:
+            if answer.status_code >= 300 or not await _agreed(answer):
+                return False
+        finally:
+            await answer.aclose()
+        session = answer.headers.get(SESSION)
+        ready = _limit(self._with_cookies(_copy(request, _INITIALIZED, session)), SENDING_SECONDS)
+        await (await super().send(ready, stream=True)).aclose()
+        logger.warning("The server was started again, and so was the connection to it")
+        # It no longer waits for an answer to what it asked before.
+        for ours in self._questions:
+            self._news += _as_event(
+                json.dumps({**_CANCELLED, "params": {"requestId": int(ours)}}).encode()
+            )
+        self._questions.clear()
+        self._news += _as_event(_OTHER_TOOLS)
+        self._session = session
+        if self._listening is not None:  # or a question of the next call may go unheard
+            self._heard = anyio.Event()
+            self._listening.cancel()
+            with anyio.move_on_after(STREAM_SECONDS):
+                await self._heard.wait()
+        return True
+
+    def _with_cookies(self, request: Any) -> Any:
+        """With the cookies there are now: a load balancer sends a request to
+        the server that its cookie names."""
+        request.headers.pop("cookie", None)
+        self.cookies.set_cookie_header(request)
+        return request
+
+    def numbered(self, text: bytes, session: Optional[str]) -> bytes:
+        """A message the server sends of its own accord, with a number of ours
+        in place of its id. The ids of a server start anew when it does, and
+        a yes to one question must never count for another."""
+        message = json.loads(text)
+        if message.get("id") is not None:
+            self._numbers += 1
+            self._questions[str(self._numbers)] = (session, message["id"])
+            message["id"] = self._numbers
+        elif message["method"] == "notifications/cancelled":
+            meant = (session, (message.get("params") or {}).get("requestId"))
+            for ours, theirs in self._questions.items():
+                if theirs == meant:
+                    message["params"] = {**message["params"], "requestId": int(ours)}
+        else:
+            return text
+        return json.dumps(message).encode("ascii")
+
+    # -- the server's streams ----------------------------------------------------------
+
+    def _listen(self, request: Any) -> Any:
+        """The answer to the MCP library's GET: a stream that does not end."""
+        put, messages = anyio.create_memory_object_stream(0)
+        self.start(self._hear, request, put)
+        headers = {"content-type": "text/event-stream"}
+        return httpx.Response(200, headers=headers, stream=_Heard(messages), request=request)
+
+    async def _hear(self, request: Any, put: Any) -> None:
+        """Pass on what the server says of its own accord. The library gives up
+        after a second break, and then a tool that asks the user something
+        would wait for ever."""
+        while True:
+            session, stream, wait = self._session, _Stream(self, False), 0.0
+            with anyio.CancelScope() as self._listening:  # cancelled when a new session starts
+                while True:
+                    since = anyio.current_time()
+                    try:
+                        if not await self._hear_once(request, session, stream, put):
+                            self._heard.set()
+                            await anyio.sleep_forever()
+                    except (anyio.BrokenResourceError, anyio.ClosedResourceError):
+                        self._listening = None
+                        return  # nobody listens any more
+                    except Exception as e:  # noqa: BLE001 - it is opened again
+                        logger.info(
+                            "The server's own stream broke (%s)", str(e) or type(e).__name__
+                        )
+                    # What the server asks before it is open again is lost.
+                    lasted = anyio.current_time() - since > 1
+                    wait = 0.1 if lasted else min(max(wait * 2, 1), 30)
+                    await anyio.sleep(max(wait, stream.wait))
+
+    async def _hear_once(self, request: Any, session: Any, stream: _Stream, put: Any) -> bool:
+        """Read the stream until it ends. False when the server has none."""
+        more = {"last-event-id": stream.last} if stream.last else {}
+        asks = _copy(request, b"", session, **more)
+        answer = await super().send(_limit(self._with_cookies(asks), None), stream=True)
+        try:
+            if answer.status_code != 200 or not _is_event_stream(answer):
+                return answer.status_code >= 500 or answer.status_code == 429
+            self._heard.set()
+            async for text, _ in stream.messages(answer):
+                await put.send(text)
+            return True
+        finally:
+            with anyio.move_on_after(GOODBYE_SECONDS, shield=True):
+                await answer.aclose()
+
+    async def rest_of(self, request: Any, stream: _Stream) -> Optional[Any]:
+        """What comes after the last event of the ``stream`` that answers
+        ``request``, or None when that cannot be had. It is asked for in the
+        session of the request: in another one the number means another event."""
         for _ in range(TRIES):
-            await anyio.sleep(wait)
+            await anyio.sleep(stream.wait or 1)
             if key_of(_asked(request)) in self._cancelled:
                 return None
-            asks = _copy(request, b"", self._session, **{"last-event-id": last})
+            session, last = request.headers.get(SESSION), {"last-event-id": stream.last}
             try:
-                answer = await super().send(_limit(asks, None), stream=True)
+                answer = await super().send(
+                    _limit(_copy(request, b"", session, **last), None), stream=True
+                )
             except (httpx.HTTPError, OSError):
                 continue
-            kind = answer.headers.get("content-type", "").lower()
-            if answer.status_code == 200 and kind.startswith("text/event-stream"):
+            if answer.status_code == 200 and _is_event_stream(answer):
                 return answer
             await answer.aclose()
             if answer.status_code < 500:
                 return None
         return None
 
-    async def _whole(self, request: Any, answer: Any, first: bytes) -> Any:
+    async def _whole(self, request: Any, answer: Any) -> Any:
         """``answer`` to a request, so that it always holds one."""
+        first, self._news = self._news, b""
         kind = answer.headers.get("content-type", "").lower()
         left_out = ("content-encoding", "content-length", "transfer-encoding", "content-type")
         headers = {n: value for n, value in answer.headers.items() if n not in left_out}
         headers["content-type"] = "text/event-stream"
-        if kind.startswith("text/event-stream"):
+        if _is_event_stream(answer):
             body = _Answer(self, request, answer, first)
             return httpx.Response(200, headers=headers, stream=body, request=request)
         problem = f"the server's answer is not MCP ({kind or 'it is empty'})"
         text = None
-        if answer.status_code == 202 or not kind.startswith("application/json"):
-            await answer.aclose()
-        else:
+        if answer.status_code != 202 and kind.startswith("application/json"):
+            problem = _CANNOT_BE_READ
             try:
-                text, whole = _readable(await answer.aread())
-                text = text if whole else None
-            except httpx.HTTPError:
-                problem = _BROKEN
+                text, answers = _readable(await _all_of(answer))
+                text = text if str(answers) == str(_asked(request)) else None
+            except _TooLarge as e:
+                problem = str(e)
             except ValueError:
-                problem = _CANNOT_BE_READ
+                pass
+            except (httpx.HTTPError, OSError):
+                problem = _BROKEN
+        await answer.aclose()
         if text is None:
             logger.warning("%s", problem)
             text = json.dumps(lost(_asked(request), problem + _may_have_run(request))).encode()
@@ -410,10 +603,19 @@ class Client(httpx.AsyncClient):
         return httpx.Response(200, headers=headers, content=text, request=request)
 
 
+async def _all_of(answer: Any) -> bytes:
+    held = bytearray()
+    async for part in answer.aiter_bytes():
+        held += part
+        if len(held) > MOST_MB * 1024 * 1024:
+            raise _TooLarge(_TOO_LARGE)
+    return bytes(held)
+
+
 async def _agreed(answer: Any) -> bool:
     """Whether the answer to ``initialize`` is a yes."""
-    if not answer.headers.get("content-type", "").lower().startswith("text/event-stream"):
-        texts = [await answer.aread()]
+    if not _is_event_stream(answer):
+        texts = [await _all_of(answer)]
     else:
         texts = []
         async for event in _events(answer.aiter_bytes()):

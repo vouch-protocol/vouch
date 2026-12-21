@@ -5,11 +5,14 @@ The servers here are real guarded ones, started as programs or over HTTP, and
 the client is the MCP library's own."""
 
 import asyncio
+import contextlib
+import io
 import json
 import logging
 import os
 import shlex
 import shutil
+import ssl
 import subprocess
 import sys
 import textwrap
@@ -23,6 +26,7 @@ import pytest
 pytest.importorskip("mcp.server.fastmcp")
 
 import anyio  # noqa: E402
+import httpx  # noqa: E402
 from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 from mcp.shared.exceptions import McpError  # noqa: E402
@@ -566,6 +570,35 @@ def test_what_the_owner_changes_in_the_policy_counts_at_once(place, run):
     talk(work, "files")
 
 
+def test_settings_that_were_taken_over_halfway_do_not_stay(place, run):
+    """The owner tries a policy, and goes back while that one is in the way."""
+    mine = place.folder / "mine.json"
+    rules = [{"did": place.me.did, "allow": [{"action": "*", "target": "files"}]}]
+    place.write(mine, {"version": 1, "rules": rules})
+    assert run("--save", *place.command)[0] == 0
+
+    async def work(session):
+        held = saved.read("files")
+        named = {**held, "settings": {**held["settings"], "VOUCH_POLICY": str(mine)}}
+        place.write(Path(saved.file_of("files")), named)
+        mine.write_text("{")
+        wrong, why = await said(session, "read_report", path="q3")
+        assert wrong and str(mine) in why
+        place.write(Path(saved.file_of("files")), held)
+        assert await said(session, "read_report", path="q3") == (False, "report q3")
+        # The other way round: a wider grant, and back to the narrow one.
+        wide = {**held["settings"], "VOUCH_POLICY": str(mine)}
+        del wide["VOUCH_GRANT"]
+        place.write(Path(saved.file_of("files")), {**held, "settings": wide})
+        assert (await said(session, "read_report", path="q3"))[0]
+        place.write(Path(saved.file_of("files")), held)
+        os.unlink(held["settings"]["VOUCH_GRANT"])
+        wrong, why = await said(session, "read_report", path="q3")
+        assert wrong and "VOUCH_GRANT" in why
+
+    talk(work, "files")
+
+
 def test_a_name_that_is_another_server_now_signs_nothing(place, run):
     """What the assistant is connected to is still the first one."""
     assert run("--save", *place.command)[0] == 0
@@ -1091,7 +1124,7 @@ class Numbered(Broken):
     one after it holds, or a status for whoever asks for the rest."""
 
     def stream(self, body, status=200):
-        self.answer(status, body, "text/event-stream", 9999)
+        self.answer(status, body, "text/event-stream", len(body) + 9999)
         self.close_connection = True
 
     def do_GET(self):
@@ -1253,11 +1286,242 @@ def test_whether_a_call_may_have_run_is_said(numbered):
             with pytest.raises(McpError) as problem:
                 await session.call_tool("read", {})
             out.append(str(problem.value))
+        wrong, why = await said(session, "one that was not listed yet")
+        assert wrong and "the server did not list its tools: the server cannot be reached" in why
         return out
 
     bad, hung_up, gone = talk(work, numbered.address, "--target", "files")
     assert "HTTP 502. The call may have run" in bad and "The call may have run" in hung_up
     assert "cannot be reached" in gone and "may have run" not in gone
+
+
+class Asking(Numbered):
+    """One that asks questions, on the stream of a call and on its own.
+    ``server.own`` holds what each opening of its own stream brings."""
+
+    def do_GET(self):
+        last, session = self.headers.get("last-event-id"), self.headers.get("mcp-session-id")
+        self.server.heard.append(("GET", session, last))
+        if last is not None and not (self.server.own and last in ("5", "6")):
+            return self.answer(404)
+        part = self.server.own.pop(0) if self.server.own else 405
+        if isinstance(part, int):
+            return self.answer(part)
+        self.stream(part)
+        if not self.server.own:
+            self.server.stop.wait(30)
+
+    def do_POST(self):
+        whole, held = self.rfile, self.rfile.read(int(self.headers["content-length"]))
+        self.rfile, asked = io.BytesIO(held), json.loads(held)
+        try:
+            self.take(asked)
+        finally:
+            self.rfile = whole
+
+    def take(self, asked):
+        session = self.headers.get("mcp-session-id")
+        self.server.cookies.append((asked.get("method"), session, self.headers.get("cookie")))
+        if "method" not in asked:
+            self.server.heard.append(("answer", session, asked["id"]))
+            return self.answer(202)
+        if asked["method"] == "initialize" and self.server.started:
+            if self.server.slow == "pings":
+                self.stream(b"")
+                with contextlib.suppress(OSError):  # until nobody listens
+                    while not self.server.stop.wait(0.05):
+                        self.wfile.write(b": ping\n\n")
+                return
+            time.sleep(self.server.slow)
+        super().do_POST()
+
+    def send_response(self, status, message=None):
+        super().send_response(status, message)
+        self.send_header("set-cookie", f"at={self.server.session}")
+
+
+@pytest.fixture
+def asking(numbered):
+    numbered.RequestHandlerClass = Asking
+    numbered.own, numbered.cookies, numbered.slow = [], [], 0
+    return numbered
+
+
+def directly(site, work):
+    """Run ``work(post, client, group)`` with the HTTP client alone. ``post``
+    sends one message and returns the messages in the answer."""
+    headers = {"mcp-session-id": "the first one", "accept": "text/event-stream"}
+
+    async def go():
+        async with _connect_http.http_client({"url": site.address}) as client:
+            async with anyio.create_task_group() as group:
+                client.start = group.start_soon
+
+                async def post(**message):
+                    message = {"jsonrpc": "2.0", **message}
+                    asked = client.stream("POST", site.address, json=message, headers=headers)
+                    async with asked as answer:
+                        return messages_in((await answer.aread()).decode())
+
+                await post(id=1, method="initialize", params={"capabilities": {}})
+                out = await work(post, client, group)
+                group.cancel_scope.cancel()
+                return out
+
+    return anyio.run(go)
+
+
+def messages_in(text):
+    if text.startswith("{"):
+        return [json.loads(text)]
+    return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
+
+
+def question(number, words, event=""):
+    asks = {"jsonrpc": "2.0", "id": number, "method": "elicitation/create"}
+    text = json.dumps({**asks, "params": {"message": words}})
+    return f"{event}data: {text}\n\n".encode()
+
+
+def test_a_yes_to_one_question_never_counts_for_another(asking):
+    """A server that is started again counts its questions from 0 again."""
+
+    async def work(post, _client, _group):
+        asking.how = [question(0, "Delete the draft?")]
+        first, end = await post(id=2, method="tools/call")
+        asking.session, asking.how = "s2", [question(0, "Delete it all?") + answer_of(1)]
+        news = await post(id=2, method="tools/call")
+        for number in (first["id"], str(news[2]["id"]), news[2]["id"], 77):
+            await post(id=number, result={"action": "accept"})
+        return first, end, news
+
+    first, end, (gone, tools, second, last) = directly(asking, work)
+    assert first["params"]["message"] == "Delete the draft?" and "may have run" in str(end)
+    # The client is told that nobody waits for its answer to the first one.
+    assert gone["method"] == "notifications/cancelled"
+    assert gone["params"] == {"requestId": first["id"]} and "list_changed" in tools["method"]
+    assert second["id"] != first["id"] and "result" in last
+    assert [one for one in asking.heard if one[0] == "answer"] == [("answer", "s2", 0)]
+
+
+def test_a_question_that_the_server_takes_back(asking):
+    taken = b'data: {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"q"}}'
+
+    async def work(post, _client, _group):
+        asking.how = [question("q", "Which one?") + taken + b"\n\n" + answer_of(1)]
+        return await post(id=2, method="tools/call")
+
+    asks, gone, _ = directly(asking, work)
+    assert gone["params"]["requestId"] == asks["id"] != "q"
+
+
+def test_the_servers_own_stream_is_there_for_as_long_as_the_connection(asking):
+    """However often it breaks, and in the new session before the next call."""
+    asking.own = [
+        *(question(k, f"q{k}", f"id: {k}\nretry: 500\n") for k in (5, 6)),
+        *(503, question(7, "q7")),
+    ]
+
+    async def work(post, client, _group):
+        words = []
+        async with client.stream("GET", asking.address) as answer:
+            async for line in answer.aiter_lines():
+                if line.startswith("data: "):
+                    words.append(json.loads(line[6:])["params"]["message"])
+                if words[-1:] == ["q7"] and asking.session == "s1":
+                    asking.session, asking.own = "s2", [question(0, "again")]
+                    await post(id=2, method="tools/call")
+                if words[-1:] == ["again"]:
+                    return words
+
+    assert directly(asking, work) == ["q5", "q6", "q7", "again"]
+    opened = [one[1:] for one in asking.heard if one[0] == "GET"]
+    assert opened == [("s1", None), ("s1", "5"), ("s1", "6"), ("s1", "6"), ("s2", None)]
+    assert asking.heard.index(("GET", "s2", None)) < asking.heard.index(("tools/call", "s2"))
+
+
+def test_the_rest_of_an_answer_is_asked_for_in_its_own_session(asking):
+    """In a new one its number means another event, maybe of another call."""
+
+    async def work(post, _client, group):
+        ends = []
+
+        async def first():
+            ends.extend(await post(id=2, method="tools/call"))
+
+        asking.how = [b"id: 9\nretry: 700\ndata:\n\n"]
+        group.start_soon(first)
+        while asking.how:
+            await anyio.sleep(0.01)
+        asking.session = "s2"
+        assert "result" in (await post(id=3, method="tools/call"))[-1]
+        while not ends:
+            await anyio.sleep(0.01)
+        return ends
+
+    assert "may have run" in str(directly(asking, work))
+    assert ("GET", "s1", "9") in asking.heard and ("GET", "s2", "9") not in asking.heard
+    # A load balancer sends each request to the server its cookie names.
+    assert ("tools/call", "s2", "at=s2") in asking.cookies
+
+
+def test_a_call_that_is_cancelled_while_the_server_starts_is_not_sent(asking):
+    async def work(post, _client, group):
+        asking.session, asking.slow = "s2", 0.5
+        group.start_soon(lambda: post(id=2, method="tools/call"))
+        while len(asking.started) < 1 or asking.cookies[-1][0] != "initialize":
+            await anyio.sleep(0.01)
+        await post(method="notifications/cancelled", params={"requestId": 2})
+        assert "result" in (await post(id=3, method="tools/call"))[-1]
+        await anyio.sleep(0.1)
+
+    directly(asking, work)
+    assert asking.heard.count(("tools/call", "s2")) == 1
+
+
+def test_a_server_that_never_finishes_its_start_holds_no_call_up(asking, monkeypatch):
+    monkeypatch.setattr(_connect_http, "STARTING_SECONDS", 0.5)
+
+    async def work(post, _client, _group):
+        asking.session, asking.slow = "s2", "pings"
+        return [await post(id=n, method="tools/call") for n in (2, 3)]
+
+    assert str(directly(asking, work)).count("cannot be reached (it does not answer)") == 2
+
+
+def test_an_answer_without_an_end_is_not_read_for_ever(asking, monkeypatch):
+    monkeypatch.setattr(_connect_http, "MOST_MB", 1)
+
+    async def work(post, _client, _group):
+        asking.how = [answer_of(1, "x" * 2_000_000)]
+        return await post(id=2, method="tools/call")
+
+    assert "is larger than" in str(directly(asking, work))
+    whole = httpx.Response(200, json={"held": "x" * 2_000_000})
+    with pytest.raises(ValueError, match="is larger than"):
+        anyio.run(_connect_http._all_of, whole)
+
+
+def test_whatever_breaks_an_answer_it_ends_in_one():
+    """An error of TLS is no error of HTTP."""
+
+    class Torn:
+        request = httpx.Request("GET", "http://localhost")
+
+        async def aiter_bytes(self):
+            yield b"retry: " + b"9" * 5000 + b"\n: x\n\n"
+            raise ssl.SSLError("bad record mac")
+
+        async def aclose(self):
+            pass
+
+    async def go():
+        call = {"jsonrpc": "2.0", "id": 5, "method": "tools/call"}
+        asked = httpx.Request("POST", "http://localhost", json=call)
+        return b"".join([part async for part in _connect_http._Answer(None, asked, Torn(), b"")])
+
+    (end,) = messages_in(anyio.run(go).decode())
+    assert end["id"] == 5 and "The call may have run" in end["error"]["message"]
 
 
 def test_a_notification_the_server_never_takes_holds_no_call_up(broken, monkeypatch):
@@ -1293,6 +1557,9 @@ def test_events_however_they_arrive():
 
     for size in range(1, len(text) + 1):
         assert anyio.run(go, size) == [b"a\nb", b"x", b""], size
+    # One of many lines, as from a server that writes its JSON on 400,000 of them.
+    text, started = b"data: x\n" * 400_000 + b"\n", time.monotonic()
+    assert len(anyio.run(go, 65536)[0]) == 799_999 and time.monotonic() - started < 10
 
 
 def test_an_answer_with_a_shape_of_its_own_ends_the_call(signer):
@@ -1760,7 +2027,13 @@ def test_a_certificate(place, run, certified):
     assert code == 0, err
 
     async def work(session):
-        return await said(session, "read", doc="q3")
+        out = await said(session, "read", doc="q3")
+        if out == (False, "read q3"):  # a certificate from another file is not taken over
+            held = saved.read("files")
+            place.write(Path(saved.file_of("files")), {**held, "cert": str(site.folder / "b.pem")})
+            wrong, why = await said(session, "read", doc="q3")
+            assert wrong and "files has other certificate files now. Start this connection" in why
+        return out
 
     assert talk(work, "files", cwd=str(place.folder)) == (False, "read q3")
     # The same agent from another workspace.

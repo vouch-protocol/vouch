@@ -8119,6 +8119,18 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "cl-173-an-answer-never-counts-for-another-question",
+      "source": "CHANGELOG.md",
+      "line": 57,
+      "text": "If the server had just asked you something, that question is closed, and your answer to it never counts for another one.",
+      "tests": [
+        "tests/test_connect.py::test_a_yes_to_one_question_never_counts_for_another"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }

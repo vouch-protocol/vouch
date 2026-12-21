@@ -3162,11 +3162,11 @@ If your grant doesn't cover a call, it isn't sent. The assistant is told why, so
 read_report was not sent: it cannot be signed under the grant VOUCH_GRANT names: ...
 \`\`\`
 
-A new grant in the same file counts from the next call on. So does what you change with \`vouch connect files\` in a terminal, or in your own rules (\`--policy\`). You don't restart anything.
+A new grant in the same file counts from the next call on. So does what you change with \`vouch connect files\` in a terminal, or in your own rules (\`--policy\`). You don't restart anything. Only other certificate files (\`--cert\`, \`--cert-key\`, \`--ca\`) need a new start of the connection in your assistant, and it tells you so.
 
-If the connection to the server breaks during a call, the assistant gets the answer when the server still has it. If not, it gets an error that says whether the call may have run. So it can check before it tries again, for example before it pays twice.
+If the connection to the server breaks during a call, the assistant gets the answer when the server still has it. If not, it gets an error that says whether the call may have run. So it can check before it tries again, for example before it pays twice. An answer of more than 64 MB ends in an error too.
 
-If a server at a web address is started again, the next call goes on. A server that is a program belongs to your assistant: if it stops, start the connection again there.
+If a server at a web address is started again, the next call goes on. If that server had just asked you something through your assistant, the question is closed, and your answer to it never counts for another one. A server that is a program belongs to your assistant: if it stops, start the connection again there.
 
 ## A server that is a program
 

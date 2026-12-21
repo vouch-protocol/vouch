@@ -436,6 +436,7 @@ def _serve(args: argparse.Namespace) -> int:
                 "%s%s. No call is signed until that is put right", e, where
             )
     held, read_from = [connection], [stamp]
+    halfway = [False]  # what is held was not taken over to the end
 
     def renew(by: Any) -> None:
         """Take over what the owner changed since, while the assistant runs:
@@ -445,12 +446,17 @@ def _serve(args: argparse.Namespace) -> int:
         except (ConnectError, OSError):  # taken out, or damaged: what was accepted counts
             now, its_name = {}, None
         now = _with_options(now, args) if its_name is not None else held[0]
-        if now != held[0]:
-            if saved.where(now) != saved.where(connection):
+        for part, what in (
+            (saved.where, "is another server"),
+            (_certificates, "has other certificate files"),
+        ):
+            if part(now) != part(connection):
                 raise ConnectError(
-                    f"{its_name} is another server now. Start this connection again in your "
-                    "assistant, so that it goes there"
+                    f"{its_name} {what} now. Start this connection again in your assistant, so "
+                    "that it uses the new one"
                 )
+        if now != held[0] or halfway[0]:
+            held[0], halfway[0] = now, True
             settings = now.get("settings", {})
             for setting in set(saved.SETTINGS) - from_outside - {"VOUCH_DIR"}:
                 if setting in settings:
@@ -460,11 +466,11 @@ def _serve(args: argparse.Namespace) -> int:
             reset_default_signer()
             by.target = args.target or now["target"]
             by.tools = _with_templates(now, args)
-            by.set_up = f"vouch connect {its_name}"
-        if now != held[0] or _stamp() != read_from[0]:
+            by.set_up = f"vouch connect {its_name}" if its_name else by.set_up
+        if halfway[0] or _stamp() != read_from[0]:
             stamp = _stamp()
             by.policy = _policy(args)
-            held[0], read_from[0] = now, stamp
+            read_from[0], halfway[0] = stamp, False
 
     # The words of one that is not saved may hold a secret, and the model reads
     # what a refusal says.
@@ -482,6 +488,10 @@ def _serve(args: argparse.Namespace) -> int:
         file=sys.stderr,
     )
     return 1
+
+
+def _certificates(connection: Mapping[str, Any]) -> Tuple[Any, ...]:
+    return tuple(connection.get(part) for part in ("ca", "cert", "certKey"))
 
 
 def _with_templates(connection: Mapping[str, Any], args: argparse.Namespace) -> Dict[str, Any]:
