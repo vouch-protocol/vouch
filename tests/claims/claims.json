@@ -3925,6 +3925,19 @@
       ]
     },
     {
+      "id": "cl-44-before-every-one-was-refused-so-a-program-that",
+      "source": "CHANGELOG.md",
+      "line": 175,
+      "text": "Before, every one was refused, so a program that uses them to stop or watch a program it started could not.",
+      "tests": [
+        "ebpf/enforcer::TestSignalsAndTracingStayInTheTree",
+        "ebpf/enforcer::TestOtherProcessesOutOfReach"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
       "id": "cl-ebpf1-kernel-checks-files-and-connections",
       "source": "CHANGELOG.md",
       "line": 232,
