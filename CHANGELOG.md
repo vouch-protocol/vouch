@@ -53,6 +53,7 @@ Eleven more things to know before you upgrade:
   - `vouch revoke` lists what is stopped, and `--undo` lets it in again.
   - The list is a file next to the policy, `vouch-revoked.json`. The guards in Python, TypeScript and Go read it at each call, and so do the sidecar, the MCP signer and the heartbeat validator.
   - If you built the policy in code, name the file in `checks.revokedList`. Several servers can share one file that way.
+  - Upgrade a server to 4.4 before you write `checks.revokedList` in its policy. A server on 4.3 does not know that line and does not start with it, and it does not read `vouch-revoked.json` at all.
 - You can take a grant back on every server at once. Give it with `vouch delegate --status-list https://yourcompany.com/status/agents.json`, and put the file the command names on your web server. Later, `vouch revoke grant.json` takes the grant back: put the file on your web server again, and every server sees it within five minutes.
   - `vouch revoke` with the agent's DID takes back every grant you gave it this way.
   - `vouch revoke --refresh` signs your lists again. Do that at least once every 30 days.

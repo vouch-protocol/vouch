@@ -4158,6 +4158,7 @@ Then put the file it names on your web server again. Every server that checks th
 - **The list at your server** is a small file next to the policy, \`vouch-revoked.json\`. The guards in Python, TypeScript and Go read it at each call, and so do the sidecar and the MCP signer.
 - **If that file goes missing or is damaged**, your server refuses every call until it is back. That way nobody gets in again by accident.
 - **Several servers, one list:** put the same path in \`checks.revokedList\` of each policy.
+- **Upgrade your servers to 4.4 first.** An older server doesn't read \`vouch-revoked.json\`, and doesn't start when its policy has \`checks.revokedList\`.
 - **The list on your website** is good for 30 days. \`vouch revoke --refresh\` signs it again. After 30 days, servers refuse the grants in it until they find a fresh one. A rule with the tier \`sensitive\` wants a list signed in the last day, and \`critical\` in the last hour.
 - **What you take back on your website stays taken back.** For a new start, give the agent a new grant.
 - **Servers in Go** need a function that fetches the list: \`signer.WithGuardStatusFetcher(fetch)\`. Without one, they refuse a grant that names a list. Python and TypeScript servers fetch it by themselves.
