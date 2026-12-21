@@ -64,6 +64,7 @@ from vouch.guard._engine import (
     Decision,
     Guard,
 )
+from vouch.guard._peer import check_peer_reader
 from vouch.guard.function import ALREADY_GUARDED
 from vouch.guard._resource import (
     CREDENTIAL_ARG,
@@ -228,24 +229,6 @@ def _http_scope(context: Any = None) -> Any:
         return None
 
 
-def _check_peer_reader(guard: Guard, reader: Any) -> Any:
-    """``peer_certificate=`` as it was given. A guard that checks workspaces
-    and is told nothing about them refuses every call, so say so at start."""
-    if reader is not None:
-        if not callable(getattr(reader, "read_or_none", None)):
-            raise TypeError(
-                "peer_certificate= takes a vouch.identity.spiffe.PeerCertificate: "
-                'PeerCertificate({"example.org": [ca_pem]})'
-            )
-    elif guard.checks_workspace:
-        logger.warning(
-            "Vouch Protocol: the guard checks each caller's workspace (spiffe=), and nothing tells it "
-            "which one a call came from, so it refuses every call. Add "
-            'peer_certificate=PeerCertificate({"example.org": [ca_pem]})'
-        )
-    return reader
-
-
 def _peer_of(reader: Any, context: Any = None) -> Optional[str]:
     """The SPIFFE ID of the workspace the current call came from."""
     return None if reader is None else reader.read_or_none(_http_scope(context))
@@ -365,6 +348,24 @@ def _build_guard(guard: Optional[Guard], policy: Optional[Policy]) -> Guard:
     return Guard(resolve_policy(policy))
 
 
+def _answers_to(names: Sequence[str]) -> Any:
+    """The SDK's setting for the names a server is called by: each on its
+    default port and on any other, or on the one port it gives."""
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    hosts: List[str] = []
+    for name in names:
+        if not isinstance(name, str) or not name or set(name) & set("/@ \t\r\n"):
+            raise ValueError("hostname= is a name such as tools.example.org, with no https://")
+        port = name.rpartition(":")[2] if not name.endswith("]") else name
+        hosts += [name] if port != name else [name, f"{name}:*"]
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=hosts,
+        allowed_origins=[f"{scheme}://{host}" for host in hosts for scheme in ("https", "http")],
+    )
+
+
 class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
     """An MCP server whose tools are guarded by default.
 
@@ -384,6 +385,11 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
     ``mcp.streamable_http_app()`` over HTTPS with
     ``vouch.integrations.uvicorn_tls``.
 
+    ``hostname=`` is the name callers reach the server by, such as
+    ``"tools.example.org"``, on any port. The SDK answers to no name but
+    ``localhost`` until it is told one, here or in the policy's
+    ``network.allowedHosts``.
+
     The server refuses to start while a tool reached the SDK without this
     server's guard, and refuses a call to such a tool.
     """
@@ -395,12 +401,20 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         guard: Optional[Guard] = None,
         credential_hint: bool = True,
         peer_certificate: Optional[Any] = None,
+        hostname: Optional[str] = None,
         **kwargs: Any,
     ) -> None:
         prebuilt = kwargs.pop("tools", None)
+        built = _build_guard(guard, policy)
+        named = kwargs.get("transport_security")
+        if hostname is not None and named is not None:
+            raise ValueError("pass hostname= or transport_security=, not both")
+        names = [hostname] if hostname is not None else built.policy.network.allowed_hosts
+        if named is None and names:
+            kwargs["transport_security"] = _answers_to(names)
         super().__init__(*args, **kwargs)
-        self._vouch_guard = _build_guard(guard, policy)
-        self._vouch_peer = _check_peer_reader(self._vouch_guard, peer_certificate)
+        self._vouch_guard = built
+        self._vouch_peer = check_peer_reader(self._vouch_guard, peer_certificate)
         # What this server gave the SDK to run, by identity.
         self._vouch_made: "weakref.WeakSet[Any]" = weakref.WeakSet()
         # Of those, the ones on their way through the SDK's tool() to add_tool().
@@ -1440,7 +1454,7 @@ def guard_server(
         if not callable(original):
             raise TypeError(f"{type(server).__name__} has no call_tool to guard; use FastMCP")
     guard = _build_guard(guard, policy)
-    peer_certificate = _check_peer_reader(guard, peer_certificate)
+    peer_certificate = check_peer_reader(guard, peer_certificate)
     target = guard.policy.target or getattr(server, "name", None) or "mcp"
 
     async def with_defaults(name: str, payload: Dict[str, Any]) -> Dict[str, Any]:

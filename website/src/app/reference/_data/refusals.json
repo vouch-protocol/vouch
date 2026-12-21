@@ -304,6 +304,14 @@
           ]
         },
         {
+          "reason": "this server does not check which workspace a call comes from",
+          "meaning": "The call names the workspace it came from, but the guard was given no SPIFFE bindings to check it against.",
+          "fix": "Give the guard its bindings: Guard(spiffe=SpiffeBindings(\"bindings.json\")), in TypeScript new Guard(undefined, { spiffe: new SpiffeBindings('bindings.json') }), in Go signer.WithGuardPeerCheck(bindings). vouch bind writes that file.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
           "reason": "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name",
           "meaning": "The MCP tool has an argument called credential. The guard reads the caller's credential from that name, so the two would clash.",
           "fix": "Remove the tool's credential argument, or give it another name.",

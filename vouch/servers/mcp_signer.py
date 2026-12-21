@@ -113,7 +113,14 @@ except ImportError:
 
 from pydantic import BeforeValidator
 
-from vouch._operator_grant import GRANT_ENV, NO_GRANT, OperatorGrantError, Under, grant_for
+from vouch._operator_grant import (
+    GRANT_ENV,
+    NO_GRANT,
+    OperatorGrantError,
+    Under,
+    grant_for,
+    read_operator_grant,
+)
 from vouch.autosign import (
     check_amount,
     NO_IDENTITY_PROBLEM,
@@ -771,19 +778,41 @@ def _operator_grant(signer: Any) -> Under:
 def _check_grant_at_startup() -> None:
     """Tell the operator now what every request would be told: that the grant
     ``VOUCH_GRANT`` names cannot be used. It is read again for each request."""
+    source = os.environ.get(GRANT_ENV)
+    if source is None:
+        return
     try:
-        under = grant_for(None)
+        path, _ = read_operator_grant(source)
     except OperatorGrantError as exc:
-        logger.warning("%s. Until then, sign and delegate refuse every request.", exc)
+        logger.warning(
+            "%s: %s. Until then, this server signs nothing.", exc, exc.path or "(no file)"
+        )
     else:
-        if under.path is not None:
-            logger.info("Signing under the grant %s names: %s", GRANT_ENV, under.path)
+        logger.info("Signing under the grant %s names: %s", GRANT_ENV, path)
 
 
 def _which_grant(under: Under) -> str:
     """For a refusal: that the operator's grant is the one it is about. The
     caller is the model, so the answer names no path."""
     return "" if under.path is None else f" (the grant {GRANT_ENV} names)"
+
+
+def _outside_grant(signer: Any, action: str, target: str, resource: str) -> Optional[str]:
+    """Why the grant ``VOUCH_GRANT`` names does not cover this, else None. For
+    what cannot carry the grant itself: it is checked like a call, by signing
+    one that is not handed out."""
+    under = NO_GRANT
+    try:
+        under = _operator_grant(signer)
+        if under.parent is not None:
+            signer.sign(
+                {"action": action, "target": target, "resource": resource},
+                parent_credential=under.parent,
+                key_resolver=_policy().trust.keys.get,
+            )
+    except ValueError as exc:
+        return f"Error: {exc}{_which_grant(under)}"
+    return None
 
 
 def _parent_argument(parent: Any) -> "tuple[Any, Optional[str]]":
@@ -1255,7 +1284,9 @@ def create_session(
     problem = _session_values_problem(decay_lambda, initial_trust)
     if problem is not None:
         return problem
-    refusal = _signing_refusal(signer.get_did(), "create_session", "session", purpose)
+    refusal = _signing_refusal(
+        signer.get_did(), "create_session", "session", purpose
+    ) or _outside_grant(signer, "create_session", "session", purpose)
     if refusal is not None:
         return refusal
     try:
@@ -2267,17 +2298,23 @@ def disclose_ai_origin(content_hash: str, content_ref: Optional[str] = None) -> 
     valid_seconds, problem = _lifetime(None, _default_validity())
     if problem is not None:
         return problem
-    refusal = _signing_refusal(signer.get_did(), "disclose", target, content_hash)
-    if refusal is not None:
-        return refusal
+    under = NO_GRANT
     try:
+        under = _operator_grant(signer)
+        refusal = _signing_refusal(
+            signer.get_did(), "disclose", target, content_hash, parent=under.parent
+        )
+        if refusal is not None:
+            return refusal
         credential = signer.sign(
             intent={"action": "disclose", "target": target, "resource": content_hash},
             valid_seconds=valid_seconds,
+            parent_credential=under.parent,
+            key_resolver=_policy().trust.keys.get,
         )
         return json.dumps(credential, separators=(",", ":"))
     except Exception as e:
-        return f"Error signing disclosure: {e}"
+        return f"Error signing disclosure: {e}{_which_grant(under)}"
 
 
 # Authority Freshness tools. Time-decay trust answers "how long ago was this
@@ -2384,7 +2421,7 @@ def create_authority_state(
     subject = subject_did or signer.did
     refusal = _signing_refusal(
         signer.get_did(), "create_authority_state", "authority-state", f"{subject}/{status}"
-    )
+    ) or _outside_grant(signer, "create_authority_state", "authority-state", f"{subject}/{status}")
     if refusal is not None:
         return refusal
     key = (signer.get_did(), subject)

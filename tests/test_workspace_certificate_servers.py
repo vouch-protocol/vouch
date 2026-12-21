@@ -12,15 +12,17 @@ import http.client
 import json
 import logging
 import os
+import re
+import shlex
 import socket
 import ssl
 import subprocess
 import sys
-import textwrap
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from _spiffe_kit import Authority
@@ -268,8 +270,8 @@ def test_a_certificate_that_does_not_count_gives_no_workspace(site, build, caplo
                 # A partner's authority cannot name a workspace of this trust domain.
                 assert "no SPIFFE ID" in call(site, port, "impostor", site.alice)
     lines = [r.getMessage() for r in caplog.records]
-    assert sum("trust_domain_not_accepted" in line for line in lines) == 1
-    assert sum("svid_untrusted" in line for line in lines) == 1
+    assert sum("no entry for its trust domain" in line for line in lines) == 1
+    assert sum("no authority in peer_certificate= signed it" in line for line in lines) == 1
 
 
 def test_a_client_with_no_certificate_is_turned_away(site, build):
@@ -487,65 +489,236 @@ def test_the_same_class_serves_the_fastapi_guard(site):
         assert get(port, "bob", site.bob) == 200
 
 
-def test_the_command_in_the_guide_with_two_workers(site, tmp_path):
-    """The command line, as the guide gives it, plus ``--workers 2``. Each worker
-    is a process of its own, so ``stateless_http=True``: a session would live in
-    one of them."""
-    (tmp_path / "policy.json").write_text(json.dumps(site.policy))
-    (tmp_path / "bindings.json").write_text(json.dumps(site.bindings))
-    (tmp_path / "server.py").write_text(
-        textwrap.dedent(
-            f"""
-            import json, os
-            from mcp.server.transport_security import TransportSecuritySettings
-            from vouch.guard import Guard
-            from vouch.guard.mcp import FastMCP
-            from vouch.identity.spiffe import PeerCertificate, SpiffeBindings
+# -- a certificate signed through another one --------------------------------------------
 
-            bindings = SpiffeBindings(json.load(open("bindings.json")), trust_domains=["example.org"])
-            mcp = FastMCP(
-                "files",
-                guard=Guard("policy.json", spiffe=bindings),
-                peer_certificate=PeerCertificate({{"example.org": [{site.ca_pem!r}]}}),
-                transport_security=TransportSecuritySettings(allowed_hosts=["{HOST}:*"]),
-                stateless_http=True,
-            )
 
-            @mcp.tool()
-            def read(doc: str) -> str:
-                return f"read {{doc}} {{os.getpid()}}"
+@pytest.mark.skipif(sys.version_info < (3, 13), reason="Python gives the leaf alone before 3.13")
+def test_a_resumed_connection_keeps_its_workspace(site, build):
+    """The second connection resumes the first one's TLS session, and the server
+    then sees the workspace's certificate alone, without the one that signed it."""
+    middle, middle_key = site.ca.svid(ca=True, uris=[], subject="middle", **site.times)
+    under = Authority("example.org", now=datetime.now(timezone.utc))
+    under.cert, under.key = middle, middle_key
+    site.save("through", under.svid("/alice", **site.times))
+    with open(site.files["through"][0], "a") as handle:
+        handle.write(_pem(middle))
+    reader = site.reader()
+    context = site.client("through")
+    session = None
+    with serving(build(reader).streamable_http_app(), site) as port:
+        for number in range(3):
+            raw = socket.create_connection(("127.0.0.1", port), timeout=20)
+            with context.wrap_socket(raw, server_hostname=HOST, session=session) as sock:
+                body = signed_call(site.alice, f"q{number}").encode()
+                head = [
+                    "POST /mcp HTTP/1.1",
+                    f"Host: {HOST}:{port}",
+                    "Content-Type: application/json",
+                    "Accept: application/json, text/event-stream",
+                    "Connection: close",
+                    f"Content-Length: {len(body)}",
+                ]
+                sock.sendall("\r\n".join(head).encode() + b"\r\n\r\n" + body)
+                text = b"".join(iter(lambda: sock.recv(65536), b"")).decode()
+                assert sock.session_reused is (number > 0)
+                session = sock.session
+            assert outcome(text) == f"read q{number}"
+    # What was kept serves its own trust domain, and only what it signed.
+    chain = [Path(site.files[name][0]).read_text() for name in ("impostor", "alice")]
+    tls = {"tls_used": True, "client_cert_chain": chain[:1]}
+    assert reader.read_or_none({"extensions": {"tls": tls}}) is None
+    fresh = {"tls_used": True, "client_cert_chain": [_pem(under.svid("/bob", **site.times)[0])]}
+    assert site.reader().read_or_none({"extensions": {"tls": fresh}}) is None
 
-            app = mcp.streamable_http_app()
-            """
-        )
+
+# -- the name callers use ----------------------------------------------------------------
+
+
+def _named(site, **settings):
+    server = FastMCP(
+        "files", peer_certificate=site.reader(), json_response=True, stateless_http=True, **settings
     )
+
+    @server.tool()
+    def read(doc: str) -> str:
+        return f"read {doc}"
+
+    return server.streamable_http_app()
+
+
+def test_hostname_is_the_name_the_server_answers_to(site):
+    with serving(_named(site, guard=site.guard(), hostname=HOST), site) as port:
+        assert call(site, port, "alice", site.alice) == "read q3"
+        for host in (HOST, f"{HOST}:{port}", f"{HOST}:443"):
+            assert call(site, port, "alice", site.alice, Host=host) == "read q3"
+        for host in ("evil.example", f"evil.example:{port}", f"{HOST}.evil.example", "localhost"):
+            assert send(site, port, "alice", signed_call(site.alice), Host=host)[0] == 421, host
+
+
+def test_the_policy_can_name_the_host_too(site):
+    from vouch.policy import resolve_policy
+
+    policy = resolve_policy({**site.policy, "network": {"allowedHosts": [HOST]}})
+    guard = Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings))
+    with serving(_named(site, guard=guard), site) as port:
+        assert call(site, port, "alice", site.alice) == "read q3"
+        assert send(site, port, "alice", signed_call(site.alice), Host="evil.example")[0] == 421
+
+
+def test_hostname_takes_a_name(site):
+    for bad in ("", f"https://{HOST}", f"{HOST}/mcp", "two names"):
+        with pytest.raises(ValueError, match="hostname="):
+            _named(site, guard=site.guard(), hostname=bad)
+    with pytest.raises(ValueError, match="not both"):
+        _named(site, guard=site.guard(), hostname=HOST, transport_security=SECURITY)
+
+
+# -- a reader that nothing uses ----------------------------------------------------------
+
+
+def test_a_certificate_reader_needs_a_guard_that_checks_the_workspace(site):
+    """Reading the workspace and checking nothing would let every workspace in."""
+    from vouch.policy import resolve_policy
+
+    policy = resolve_policy(site.policy)
+    for wrong in (
+        lambda: FastMCP("files", guard=Guard(policy), peer_certificate=site.reader()),
+        lambda: FastMCP("files", policy=policy, peer_certificate=site.reader()),
+        lambda: guard_server(SdkFastMCP("f"), guard=Guard(policy), peer_certificate=site.reader()),
+        lambda: guard_server(SdkFastMCP("f"), policy=policy, peer_certificate=site.reader()),
+        lambda: RouteGuard(Guard(policy), peer_certificate=site.reader()),
+    ):
+        with pytest.raises(ValueError, match="spiffe=SpiffeBindings"):
+            wrong()
+
+
+# -- the guide, word for word --------------------------------------------------------------
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _steps():
+    """The commands and programs of the guide's five steps."""
+    guide = (ROOT / "docs" / "spiffe-bridge.md").read_text()
+    part = guide.split("### An MCP server, from start to end", 1)[1].split("\n### ", 1)[0]
+    found = re.findall(r"```(bash|python)\n(.*?)```", part, re.S)
+    assert [kind for kind, _ in found] == ["bash", "bash", "python", "bash", "python", "bash"]
+    return [text.strip() for _, text in found]
+
+
+def _program(folder):
+    environment = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join([str(folder), str(ROOT)]),
+        "HOME": str(folder / "home"),
+        "COLUMNS": "200",
+    }
+    for name in ("VOUCH_DIR", "VOUCH_DID", "VOUCH_KEY", "VOUCH_GRANT", "VOUCH_POLICY"):
+        environment.pop(name, None)
+    (folder / "home").mkdir(exist_ok=True)
+    return environment
+
+
+def _vouch(folder, line):
+    words = shlex.split(line)
+    assert words.pop(0) == "vouch"
+    done = subprocess.run(
+        [sys.executable, "-m", "vouch.cli", *words],
+        cwd=folder,
+        env=_program(folder),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip()
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_the_guide_from_start_to_end(site, tmp_path, workers):
+    """Every step as the guide gives it. Only the port, the address behind the
+    name, and who gives the grants are the test's own."""
+    bind, policy, server, start, client, call_it = _steps()
+    here, there = tmp_path / "server", tmp_path / "agent"
+    owner = tmp_path / "owner"
+    for folder in (here, there, owner):
+        folder.mkdir()
+    for folder, name, saved in (
+        (there, "alice", "alice"),
+        (there, "bob", "bob"),
+        (here, "server", "server"),
+    ):
+        for path, end in zip(site.files[name], ("pem", "key")):
+            (folder / f"{saved}.{end}").write_bytes(Path(path).read_bytes())
+    (there / "server-ca.pem").write_text(site.ca_pem)
+    (here / "workspaces-ca.pem").write_text(site.ca_pem)
+    (here / "reports").mkdir()
+    (here / "reports" / "q3.md").write_text("the third quarter")
+
+    root = _vouch(owner, "vouch init -y") and _vouch(owner, "vouch whoami")
+    agent = _vouch(there, "vouch init -y") and _vouch(there, "vouch whoami")
+    give = f"vouch delegate --to {agent} --action read --resource reports --out {there}/grant.json"
+    _vouch(owner, give)
+    said = _vouch(there, bind)
+    assert "spiffe://example.org/alice" in said
+    (here / "bindings.json").write_bytes((there / "bindings.json").read_bytes())
+    _vouch(here, policy.replace("yourcompany.com", root))
+    if workers > 1:
+        server = server.replace("    hostname=", "    stateless_http=True,\n    hostname=")
+    (here / "server.py").write_text(server)
+
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
-    command = [sys.executable, "-m", "uvicorn", "server:app", "--workers", "2"]
-    command += ["--http", "vouch.integrations.uvicorn_tls:HTTPProtocol", "--port", str(port)]
-    command += ["--ssl-certfile", site.files["server"][0], "--ssl-keyfile", site.files["server"][1]]
-    command += ["--ssl-ca-certs", str(site.ca_file), "--ssl-cert-reqs", "2"]
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    paths = [str(tmp_path), root, os.environ.get("PYTHONPATH", "")]
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in paths if p)}
-    log = open(tmp_path / "log.txt", "w+")
-    process = subprocess.Popen(command, cwd=tmp_path, env=env, stdout=log, stderr=log)
-    try:
-        workers, limit = set(), time.monotonic() + 60
-        while len(workers) < 2:
-            log.seek(0)
-            assert process.poll() is None and time.monotonic() < limit, log.read()
-            try:
-                text = call(site, port, "alice", site.alice)
-            except (OSError, http.client.HTTPException):
-                time.sleep(0.1)  # not listening yet
-                continue
-            assert text.startswith("read q3 "), text
-            workers.add(text.split()[-1])
-        for _ in range(8):
-            assert "untrusted issuer" in call(site, port, "bob", site.alice)
-    finally:
-        process.terminate()
-        process.wait(20)
-        log.close()
+    command = [sys.executable, "-m", *shlex.split(start), "--port", str(port)]
+    command += ["--workers", str(workers)] if workers > 1 else []
+    # The name leads to this computer, and to the port that is free.
+    prelude = f"""
+import socket
+real = socket.getaddrinfo
+socket.getaddrinfo = lambda host, *rest, **more: real(
+    "127.0.0.1" if host in ("{HOST}", b"{HOST}") else host, *rest, **more
+)
+"""
+    program = client.replace(":8000/", f":{port}/")
+    assert program != client
+    (there / "alice.py").write_text(prelude + program)
+    (there / "bob.py").write_text(
+        prelude + program.replace("alice.pem", "bob.pem").replace("alice.key", "bob.key")
+    )
+
+    def run(name):
+        setting, python, script = call_it.replace("alice", name).split()
+        assert python == "python"
+        return subprocess.run(
+            [sys.executable, script],
+            cwd=there,
+            env={**_program(there), **dict([setting.split("=")])},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    with open(tmp_path / "log.txt", "w+") as log:
+        process = subprocess.Popen(command, cwd=here, env=_program(here), stdout=log, stderr=log)
+        try:
+            limit = time.monotonic() + 60
+            while True:
+                log.seek(0)
+                assert process.poll() is None and time.monotonic() < limit, log.read()
+                try:
+                    socket.create_connection(("127.0.0.1", port), timeout=5).close()
+                    break
+                except OSError:
+                    time.sleep(0.1)  # not listening yet
+            good, bad = run("alice"), run("bob")
+            assert "the third quarter" in good.stdout, good.stdout + good.stderr
+            assert "untrusted issuer" in bad.stdout, bad.stdout + bad.stderr
+            assert "the third quarter" not in bad.stdout
+            # A binding that is taken out stops counting, with no restart.
+            (here / "bindings.json").write_text("[]")
+            late = run("alice")
+            assert "no SPIFFE binding for this issuer" in late.stdout, late.stdout + late.stderr
+        finally:
+            process.terminate()
+            process.wait(20)

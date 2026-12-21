@@ -30,6 +30,7 @@ import {
   SLHDSA128_CRYPTOSUITE_ID,
 } from './data-integrity-hybrid';
 import { PARENT_NOT_PLAIN_JSON } from './grant-chain';
+import { grantFor } from './operator-grant';
 import { knownGrantKeys, sayUnchecked } from './parent-check';
 import {
   b58encode,
@@ -721,6 +722,8 @@ export async function generateDidKeyIdentity(): Promise<{
 
 /**
  * Sign an intent as a Vouch Credential in one line, no Signer to construct.
+ * Without a `parentCredential` it is signed under the grant the environment
+ * variable `VOUCH_GRANT` names, when there is one.
  *
  * The sending-side counterpart to {@link verify}:
  * ```typescript
@@ -743,7 +746,8 @@ export async function sign(
   keypair: { privateKeyJwk: string; did: string | null },
   opts: SignOptions
 ): Promise<VouchCredential> {
-  return Signer.fromKeypair(keypair).sign(opts);
+  const signer = Signer.fromKeypair(keypair);
+  return (await grantFor(signer, opts?.parentCredential)).sign(signer, opts);
 }
 
 // ---------------------------------------------------------------------------

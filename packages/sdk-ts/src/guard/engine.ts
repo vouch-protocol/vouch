@@ -119,6 +119,8 @@ export const DETAIL_AMOUNT = 'intent.amount does not match the amount this call 
 export const DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare";
 // Detail under "authority not fresh".
 export const DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current authority epoch";
+/** The server reads which workspace a call comes from, and its guard was built without `spiffe`. */
+export const DETAIL_NO_WORKSPACE_CHECK = 'this server does not check which workspace a call comes from';
 
 /** A detail for a trace: a fixed one, or the fixed start of the one for a template. */
 function fixedDetail(detail: string | undefined): string | undefined {
@@ -148,6 +150,7 @@ const FIXED_DETAILS = new Set([
   DETAIL_AMOUNT,
   DETAIL_CALL_AMOUNT,
   DETAIL_GRANT_EPOCH,
+  DETAIL_NO_WORKSPACE_CHECK,
 ]);
 
 /** Every reason a guard can give (the rules' reasons included). */
@@ -215,7 +218,7 @@ export interface Call {
   sessionVoucher?: unknown;
   /**
    * The caller's SPIFFE ID, read from its verified mTLS certificate
-   * (`peerSpiffeIdFromSocket`). Used only by a guard given `spiffe`.
+   * (`peerSpiffeIdFromSocket`). A guard built without `spiffe` does not check it, so it refuses the call.
    */
   peerSpiffeId?: string;
   /** A `VouchSpiffeBinding` that came with the call. Used only by bindings that accept presented ones. */
@@ -682,6 +685,13 @@ export class Guard {
         postQuantum,
       });
       if (detail !== undefined) return deny(REASON_UNTRUSTED_ISSUER, detail, { issuer: shown, passport });
+    } else if (call.peerSpiffeId !== undefined && call.peerSpiffeId !== null) {
+      // The server read the caller's workspace, and nothing here checks it.
+      return deny(REASON_UNTRUSTED_ISSUER, DETAIL_NO_WORKSPACE_CHECK, {
+        issuer: shown,
+        passport,
+        note: 'build the guard with spiffe: new SpiffeBindings(...)',
+      });
     }
 
     // 9. Mark it used, last.

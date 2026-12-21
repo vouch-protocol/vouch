@@ -43,6 +43,7 @@ from vouch.autosign import (
     SigningRefusedError,
     _intent_field,
     _parent_intent,
+    _resource_hint,
     call_amount,
     with_own_defaults,
     call_arguments,
@@ -610,12 +611,7 @@ class VouchIntegrator:
             if credential is not None and signing.get("on_signed") is not None:
                 signing["on_signed"](credential)
         except Exception as e:  # noqa: BLE001 - any signing failure refuses the call
-            hint = ""
-            if parent is not None and resource_field is None:
-                hint = (
-                    ". Pass resource= (for example 'calendar:{user}/{day}') to say which "
-                    "resource this call acts on"
-                )
+            hint = "" if resource_field is not None else _resource_hint(parent, call_args)
             return None, f"{tool_name} was not run: it cannot be signed{under} ({e}){hint}"
         if credential is None:
             return None, (

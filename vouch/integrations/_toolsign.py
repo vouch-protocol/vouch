@@ -34,6 +34,7 @@ from vouch.autosign import (
     _current_credential,
     _intent_field,
     _parent_intent,
+    _resource_hint,
     call_amount,
     with_own_defaults,
     call_arguments,
@@ -249,12 +250,7 @@ class CallSigner:
         try:
             credential = self._sign(name, named, signer, {**(defaults or {}), **named}, parent)
         except Exception as e:  # noqa: BLE001 - any signing failure refuses the call
-            hint = ""
-            if parent is not None and self.resource is None:
-                hint = (
-                    ". Pass resource= (for example 'calendar:{user}/{day}') to say which "
-                    "resource this call acts on"
-                )
+            hint = "" if self.resource is not None else _resource_hint(parent, named)
             raise SigningRefusedError(
                 f"{name} was not run: it cannot be signed{under} ({e}){hint}"
             ) from e

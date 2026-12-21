@@ -34,7 +34,9 @@ be logged and traced without echoing what the caller sent.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+import os
 import re
 import uuid
 from dataclasses import dataclass
@@ -331,16 +333,31 @@ def _bundle(bundle: Any) -> Tuple[List[Any], Optional[str]]:
     return _certificates(bundle), None
 
 
+def _bundle_file(bundle: Any) -> Any:
+    """What the PEM file ``bundle`` names holds, or ``bundle`` itself."""
+    if isinstance(bundle, os.PathLike) or (
+        isinstance(bundle, str) and "-----BEGIN" not in bundle and len(bundle) < 4096
+    ):
+        with open(os.path.expanduser(bundle), "rb") as handle:
+            return handle.read()
+    return bundle
+
+
 _MAX_CHAIN_DEPTH = 8
 """The most intermediates one path may hold."""
+
+_MAX_BETWEEN = 32
+"""The most certificates between a leaf and a bundle remembered for one trust
+domain."""
 
 _MAX_SIGNATURE_CHECKS = 64
 """The most signature checks one chain may cost."""
 
 
-def _chains_to(chain: Sequence[Any], roots: Sequence[Any], moment: datetime) -> Any:
-    """The anchor in ``roots`` that ``chain`` (leaf first) is signed up to, or
-    None when there is no such anchor.
+def _path_to(chain: Sequence[Any], roots: Sequence[Any], moment: datetime) -> Optional[List[Any]]:
+    """The certificates that sign ``chain`` (leaf first) up to an anchor in
+    ``roots``, nearest first and the anchor last, or None when there is no
+    such path.
 
     The path runs from the leaf through some of the intermediates the peer
     sent, in any order, to an anchor. Every certificate on the path is inside
@@ -377,11 +394,11 @@ def _chains_to(chain: Sequence[Any], roots: Sequence[Any], moment: datetime) -> 
 
     on_path = {id(leaf)}
 
-    def search(current: Any, signers: List[Any]) -> Any:
+    def search(current: Any, signers: List[Any]) -> Optional[List[Any]]:
         for root in roots:
             if _inside(root, moment) and issued_by(current, root):
                 if _may_sign_for(signers + [root], leaf, anchor=root):
-                    return root
+                    return signers + [root]
         if len(signers) >= _MAX_CHAIN_DEPTH:
             return None
         for candidate in sent:
@@ -619,9 +636,10 @@ def x509_svid_facts(
     if expected is not None and spiffe_id.trust_domain != expected:
         raise SpiffeError(REASON_TRUST_DOMAIN)
     if bundle is not None:
-        anchor = _chains_to(chain, roots, moment)
-        if anchor is None:
+        path = _path_to(chain, roots, moment)
+        if path is None:
             raise SpiffeError(REASON_SVID_UNTRUSTED)
+        anchor = path[-1]
         # A bundle belongs to one trust domain. Given as bare certificates,
         # with no trust domain named, the anchor must name it in its SPIFFE
         # URI SAN; otherwise one domain's CA could vouch for another's IDs.
@@ -684,9 +702,10 @@ class PeerCertificate:
 
     Args:
       bundles: ``{trust domain: trust bundle}`` for each trust domain you
-        accept, such as ``{"example.org": [ca_cert]}``. A bundle is what
-        :func:`x509_svid_facts` takes: a py-spiffe ``X509Bundle``,
-        ``cryptography`` certificates or PEM.
+        accept, such as ``{"example.org": "workspaces-ca.pem"}``. A bundle is
+        the path of a PEM file, read once, or what :func:`x509_svid_facts`
+        takes: a py-spiffe ``X509Bundle``, ``cryptography`` certificates or
+        PEM.
     """
 
     def __init__(self, bundles: Any) -> None:
@@ -694,16 +713,22 @@ class PeerCertificate:
             raise ValueError("bundles must map each accepted trust domain to its trust bundle")
         accepted = _accepted(list(bundles))
         assert accepted is not None
+        self._bundles: Dict[str, List[Any]] = {}
         for domain, bundle in bundles.items():
             try:
-                roots, named = _bundle(bundle)
-            except SpiffeError as exc:
-                raise ValueError(f"the bundle for {domain} cannot be read") from exc
+                roots, named = _bundle(_bundle_file(bundle))
+            except (OSError, SpiffeError) as exc:
+                why = f": {exc.strerror}" if isinstance(exc, OSError) and exc.strerror else ""
+                raise ValueError(f"the bundle for {domain} cannot be read{why}") from exc
             if not roots:
                 raise ValueError(f"the bundle for {domain} holds no authority")
             if named is not None and named != domain:
                 raise ValueError(f"the bundle for {domain} belongs to {named}")
-        self._bundles: Dict[str, Any] = dict(bundles)
+            self._bundles[domain] = roots
+        # trust domain -> the certificates between a leaf and the bundle that
+        # were on a checked path, by their bytes. A connection that resumes an
+        # earlier TLS session shows the leaf alone, so these are tried for it.
+        self._between: Dict[str, Dict[bytes, Any]] = {domain: {} for domain in self._bundles}
         self._told: Set[str] = set()
 
     def read(self, scope: Any, *, now: Optional[datetime] = None) -> str:
@@ -715,14 +740,33 @@ class PeerCertificate:
             chain to its trust domain's bundle), ``trust_domain_not_accepted``,
             or as :func:`x509_svid_facts`.
         """
-        chain = _scope_certificates(scope)
+        chain = _certificates(_scope_certificates(scope))
         named = x509_svid_facts(chain, now=now)
-        bundle = self._bundles.get(named.trust_domain)
-        if bundle is None:
+        domain = named.trust_domain
+        roots = self._bundles.get(domain)
+        if roots is None:
             raise SpiffeError(REASON_TRUST_DOMAIN)
-        return x509_svid_facts(
-            chain, bundle=bundle, trust_domain=named.trust_domain, now=now
-        ).spiffe_id
+        moment = timefmt.resolve_now(now)
+        path = _path_to(chain, roots, moment)
+        if path is None and len(chain) == 1:
+            path = _path_to([*chain, *list(self._between[domain].values())], roots, moment)
+        if path is None:
+            raise SpiffeError(REASON_SVID_UNTRUSTED)
+        self._keep(domain, path[:-1])
+        return named.spiffe_id
+
+    def _keep(self, domain: str, between: Sequence[Any]) -> None:
+        """Remember the certificates that signed a leaf. Each is checked again
+        whenever it is used, so what is kept only saves asking for it."""
+        from cryptography.hazmat.primitives.serialization import Encoding
+
+        kept = self._between[domain]
+        for cert in between:
+            raw = cert.public_bytes(Encoding.DER)
+            if raw in kept:
+                continue
+            fresh = list(kept.items())[-(_MAX_BETWEEN - 1) :] + [(raw, cert)]
+            kept = self._between[domain] = dict(fresh)
 
     def read_or_none(self, scope: Any, *, now: Optional[datetime] = None) -> Optional[str]:
         """:meth:`read`, but None on any refusal (what an adapter uses)."""
@@ -757,9 +801,11 @@ def _why_no_peer(scope: Any, reason: str) -> str:
     extensions = scope.get("extensions")
     tls = extensions.get("tls") if isinstance(extensions, dict) else None
     if not isinstance(tls, dict):
+        # Without HTTPS both parts are missing: say so in one go.
+        add = _UVICORN_HTTP if scope.get("scheme") == "https" else f"{_UVICORN_HTTP} {_UVICORN_TLS}"
         return (
             "the web server does not say which certificate a client used, so a guard with spiffe= "
-            f"refuses every call. With uvicorn, add: {_UVICORN_HTTP}"
+            f"refuses every call. With uvicorn, add: {add}"
         )
     if tls.get("tls_used") is not True:
         return (
@@ -771,9 +817,13 @@ def _why_no_peer(scope: Any, reason: str) -> str:
             "a call came over a connection with no verified client certificate, so its workspace is "
             "not known. With uvicorn, ask for one: --ssl-ca-certs workspaces-ca.pem --ssl-cert-reqs 2"
         )
+    why = {
+        REASON_SVID_UNTRUSTED: "no authority in peer_certificate= signed it. If it was signed "
+        "through another certificate, add that one to the same file",
+        REASON_TRUST_DOMAIN: "peer_certificate= has no entry for its trust domain",
+    }.get(reason, reason)
     return (
-        "a call came with a client certificate that names no workspace this server accepts "
-        f"({reason})"
+        f"a call came with a client certificate that names no workspace this server accepts ({why})"
     )
 
 
@@ -1195,6 +1245,33 @@ def verify_binding(
 # ---------------------------------------------------------------------------
 
 
+_MAX_BINDINGS_BYTES = 8 * 1024 * 1024
+
+#: did -> [(binding, validFrom, validUntil, spiffe id)], each verified.
+_Kept = Dict[str, List[Tuple[Dict[str, Any], str, str, str]]]
+
+
+def _read_bindings(path: str) -> bytes:
+    with open(path, "rb") as handle:
+        text = handle.read(_MAX_BINDINGS_BYTES + 1)
+    if len(text) > _MAX_BINDINGS_BYTES:
+        raise ValueError("it is too large")
+    return text
+
+
+def _bindings_in(text: bytes) -> List[Any]:
+    """The bindings in a file: a list of them, or one."""
+    try:
+        held = json.loads(text)
+    except (ValueError, RecursionError):
+        raise ValueError("it is not JSON") from None
+    if isinstance(held, dict):
+        return [held]
+    if not isinstance(held, list):
+        raise ValueError("it holds no list of bindings")
+    return held
+
+
 class SpiffeBindings:
     """The bindings a guard accepts, and the check it runs with them.
 
@@ -1206,8 +1283,12 @@ class SpiffeBindings:
     ``untrusted issuer`` and one of the fixed ``DETAIL_`` texts.
 
     Args:
-      bindings: binding credentials to accept. Each is verified when added
-        (its signature and shape now, its window at every check).
+      bindings: the file that holds them, such as ``"bindings.json"`` (what
+        ``vouch bind`` writes), or the binding credentials themselves. A file
+        is read again at every check, so a new binding counts at once and one
+        that is taken out stops at once. Each binding is verified when it is
+        read or added (its signature and shape then, its window at every
+        check).
       trust_domains: when given, the only trust domains accepted, for the
         peer and for the bindings.
       key_resolver: ``did -> public key`` for bindings by agents that are not
@@ -1219,11 +1300,13 @@ class SpiffeBindings:
 
     Raises:
       SpiffeError: a binding given here does not verify.
+      OSError: the file cannot be read.
+      ValueError: the file holds no list of bindings.
     """
 
     def __init__(
         self,
-        bindings: Iterable[Any] = (),
+        bindings: Union[str, "os.PathLike[str]", Iterable[Any]] = (),
         *,
         trust_domains: Optional[Iterable[str]] = None,
         key_resolver: Optional[Callable[[str], Any]] = None,
@@ -1238,8 +1321,18 @@ class SpiffeBindings:
         self._max = max_lifetime_seconds
         # did -> [(binding, validFrom, validUntil, spiffe id)], each verified
         # when added.
-        self._by_did: Dict[str, List[Tuple[Dict[str, Any], str, str, str]]] = {}
-        for binding in bindings:
+        self._by_did: _Kept = {}
+        self._file: Optional[str] = None
+        # What the file held when it was last read, and the bytes it was read
+        # from: one value, so that calls side by side never mix two readings.
+        self._read: Tuple[Optional[bytes], _Kept] = (None, {})
+        self._told: Optional[str] = None
+        if isinstance(bindings, (str, os.PathLike)):
+            self._file = os.path.abspath(os.path.expanduser(bindings))
+            text = _read_bindings(self._file)
+            self._read = (text, self._verified(_bindings_in(text)))
+            return
+        for binding in [bindings] if isinstance(bindings, dict) else bindings:
             self.add(binding)
 
     def add(self, binding: Any) -> BindingCheck:
@@ -1248,6 +1341,9 @@ class SpiffeBindings:
         Raises:
           SpiffeError: it does not verify (its window is checked at each call).
         """
+        return self._add_to(self._by_did, binding)
+
+    def _add_to(self, kept: _Kept, binding: Any) -> BindingCheck:
         check = verify_binding(
             binding,
             key_resolver=self._resolver,
@@ -1258,14 +1354,48 @@ class SpiffeBindings:
         if not check.valid:
             raise SpiffeError(check.reason or REASON_BINDING_MALFORMED)
         assert check.did is not None and check.spiffe_id is not None
-        self._by_did.setdefault(check.did, []).append(
+        kept.setdefault(check.did, []).append(
             (binding, binding["validFrom"], binding["validUntil"], check.spiffe_id)
         )
         return check
 
+    def _verified(self, bindings: Iterable[Any]) -> _Kept:
+        kept: _Kept = {}
+        for binding in bindings:
+            self._add_to(kept, binding)
+        return kept
+
+    def _in_the_file(self) -> _Kept:
+        """What the file holds now. While it cannot be used, nothing in it
+        counts, and the log says why once."""
+        if self._file is None:
+            return {}
+        try:
+            text = _read_bindings(self._file)
+            before, held = self._read
+            if text != before:
+                held = self._verified(_bindings_in(text))
+                self._read = (text, held)
+            self._told = None
+            return held
+        except (OSError, ValueError) as exc:
+            why = getattr(exc, "strerror", None) or getattr(exc, "reason", None) or str(exc)
+        if why != self._told:
+            self._told = why
+            logger.warning(
+                "Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it "
+                "counts: %s (%s)",
+                why,
+                self._file,
+            )
+        return {}
+
+    def _kept(self, did: str) -> List[Tuple[Dict[str, Any], str, str, str]]:
+        return self._by_did.get(did, []) + self._in_the_file().get(did, [])
+
     def spiffe_ids(self, did: str) -> List[str]:
         """The SPIFFE IDs kept for ``did`` (valid now or not)."""
-        return [entry[3] for entry in self._by_did.get(did, [])]
+        return [entry[3] for entry in self._kept(did)]
 
     def refusal(
         self,
@@ -1292,12 +1422,13 @@ class SpiffeBindings:
         if self._trust is not None and parse_spiffe_id(peer).trust_domain not in self._trust:
             return DETAIL_TRUST_DOMAIN
         moment = timefmt.resolve_now(now)
+        kept = self._kept(did)
         bound: List[str] = [
             spiffe_id
-            for _b, valid_from, valid_until, spiffe_id in self._by_did.get(did, [])
+            for _b, valid_from, valid_until, spiffe_id in kept
             if timefmt.window_state(moment, valid_from, valid_until, self._skew) == "ok"
         ]
-        stale = bool(self._by_did.get(did)) and not bound
+        stale = bool(kept) and not bound
         if presented is not None and self._accept_presented and not post_quantum:
             check = verify_binding(
                 presented,

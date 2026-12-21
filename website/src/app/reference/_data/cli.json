@@ -1,7 +1,7 @@
 {
   "program": "vouch",
   "description": "Vouch Protocol CLI - Identity & Reputation for AI Agents",
-  "usage": "vouch [-h] [-v] [--version] {init,whoami,did-document,did-log,sign,delegate,verify,history,trust,untrust,policy,git,media,root,agent,scan,attribute,trifecta,grade,run,mcp-signer,sidecar,keys,validator,onboard} ...",
+  "usage": "vouch [-h] [-v] [--version] {init,whoami,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,policy,git,media,root,agent,scan,attribute,trifecta,grade,run,mcp-signer,sidecar,keys,validator,onboard} ...",
   "globalOptions": [
     {
       "name": "-v, --verbose",
@@ -547,6 +547,81 @@
         {
           "command": "vouch delegate --to did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK --action read --resource reports --valid-for 8h --out grant.json",
           "says": "Let another agent read reports and anything under reports/ (reports/q3, for example) for eight hours, and save the grant to hand it.",
+          "runs": true
+        }
+      ]
+    },
+    {
+      "path": "bind",
+      "summary": "Say which workspace your agent runs in, for a server that checks it",
+      "description": "",
+      "usage": "vouch bind [-h] [--out FILE] [--valid-for DURATION] [--key KEY] [--did DID] CERTIFICATE",
+      "group": false,
+      "source": "python",
+      "options": [
+        {
+          "name": "CERTIFICATE",
+          "flags": [],
+          "positional": true,
+          "help": "The workspace's certificate (a PEM file), or its name (spiffe://example.org/alice)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--out FILE",
+          "flags": [
+            "--out"
+          ],
+          "positional": false,
+          "help": "The file to add it to (default: bindings.json). An older one for the same agent and workspace is replaced",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "default": "bindings.json",
+          "useWhen": "Use it when the server reads its bindings from another file. Several agents can be in one file: each run adds yours, or renews it."
+        },
+        {
+          "name": "--valid-for DURATION",
+          "flags": [
+            "--valid-for"
+          ],
+          "positional": false,
+          "help": "How long it holds, for example 8h or 30d, the most (default: 1d)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when the default of one day is too short. The most is 30d. Run the command again before it ends: a running server reads the new file by itself."
+        },
+        {
+          "name": "--key KEY",
+          "flags": [
+            "--key"
+          ],
+          "positional": false,
+          "help": "Where the signing key is, in the VOUCH_KEY forms: a key file path, keyring:<did>, or ephemeral[:<domain>]. The key itself is never taken on the command line (default: VOUCH_KEY, else the saved identity)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when the agent's key is not the saved identity: point at a key file, or a system keyring entry."
+        },
+        {
+          "name": "--did DID",
+          "flags": [
+            "--did"
+          ],
+          "positional": false,
+          "help": "Your DID",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when several identities are saved, to say which agent runs in the workspace."
+        }
+      ],
+      "examples": [
+        {
+          "command": "vouch bind spiffe://example.org/alice",
+          "says": "Say that your agent runs in the workspace alice, and write that to bindings.json, the file a server that checks workspaces reads.",
           "runs": true
         }
       ]

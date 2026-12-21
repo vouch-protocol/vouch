@@ -518,6 +518,7 @@ def _sign_under(
         for k, v in extra.items():
             intent.setdefault(k, v)
 
+    under.check(intent)
     issue = resolved.sign_hybrid if post_quantum else resolved.sign
     try:
         credential = issue(intent, parent_credential=under.parent, valid_seconds=valid_seconds)
@@ -635,8 +636,13 @@ def delegate(
     )
 
 
+#: The largest whole number every language reads exactly. A guard refuses more.
+MAX_AMOUNT = 2**53 - 1
+
+
 def check_amount(value: Any, what: str = "amount") -> Union[int, float]:
-    """``value`` as an amount: a finite number of zero or more (not a bool).
+    """``value`` as an amount: a finite number of zero or more (not a bool), and
+    at most 2**53 - 1, the largest whole number every language reads exactly.
 
     Raises:
       ValueError: it is not one.
@@ -649,6 +655,8 @@ def check_amount(value: Any, what: str = "amount") -> Union[int, float]:
         or value < 0
     ):
         raise ValueError(f"{what} must be a finite number of zero or more, not {value!r}")
+    if value > MAX_AMOUNT:
+        raise ValueError(f"{what} must be at most {MAX_AMOUNT}, not {value!r}")
     return value
 
 
@@ -824,6 +832,21 @@ def _derive_resource(arguments: Dict[str, Any], action: str) -> str:
         if arguments.get(key) is not None:
             return str(arguments[key])
     return action
+
+
+def _resource_hint(parent: Optional[ParentCredential], arguments: Mapping[str, Any]) -> str:
+    """For a refusal under a grant of a tool that does not say what it acts on:
+    what to write, from the granted resource and the call's own arguments."""
+    granted = _parent_intent(parent).get("resource")
+    if parent is None:
+        return ""
+    example = "'invoices/{invoice_id}'"
+    plain = [n for kind in (str, int) for n, v in arguments.items() if isinstance(v, kind)]
+    if isinstance(granted, str) and granted.isprintable() and "{" not in granted and plain:
+        base = granted.rstrip("/")
+        whole = [n for n in plain if str(arguments[n]).startswith(f"{base}/")]
+        example = f"'{{{whole[0]}}}'" if whole else f"'{base}/{{{plain[0]}}}'"
+    return f". Pass resource= (for example {example}) to say which resource this call acts on"
 
 
 def is_async_callable(func: Any) -> bool:
@@ -1053,6 +1076,7 @@ def sign_function(
         except OperatorGrantError as e:
             raise SigningRefusedError(f"{resolved_action} was not run: {e}") from e
         required = parent is not None or bool(settings.get("required"))
+        arguments: Dict[str, Any] = {}
         try:
             arguments = call_arguments(func, args, kwargs, skip=skipped)
             filled = with_own_defaults(func, arguments, skipped)
@@ -1075,12 +1099,7 @@ def sign_function(
             )
         except Exception as e:
             if required:
-                hint = (
-                    ""
-                    if resource is not None or parent is None
-                    else ". Pass resource= (for example 'invoices/{invoice_id}') to say "
-                    "which resource this call acts on"
-                )
+                hint = "" if resource is not None else _resource_hint(parent, arguments)
                 raise SigningRefusedError(
                     f"{resolved_action} was not run: it cannot be signed{under} ({e}){hint}"
                 ) from e

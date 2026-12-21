@@ -135,6 +135,9 @@ DETAIL_AMOUNT = "intent.amount does not match the amount this call spends"
 DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare"
 # Detail under "authority not fresh".
 DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current authority epoch"
+#: The server reads which workspace a call comes from, and its guard was built
+#: without ``spiffe=``.
+DETAIL_NO_WORKSPACE_CHECK = "this server does not check which workspace a call comes from"
 
 #: Every reason a guard can give (the rules' reasons included).
 REASONS = (
@@ -200,8 +203,8 @@ class Call:
       resource_error: set by an adapter that could not compute the resource
         (the error's type name, for the log only).
       peer_spiffe_id: the caller's SPIFFE ID, read from its verified mTLS
-        certificate (``vouch.identity.spiffe.peer_spiffe_id``). Used only by
-        a guard given ``spiffe=``.
+        certificate (``vouch.identity.spiffe.peer_spiffe_id``). A guard
+        built without ``spiffe=`` does not check it, so it refuses the call.
       spiffe_binding: a ``VouchSpiffeBinding`` that came with the call. Used
         only by a guard whose bindings accept presented ones.
       amount: what this call really spends, read by the tool from its own
@@ -766,6 +769,15 @@ class Guard:
             )
             if problem4 is not None:
                 return _deny(REASON_UNTRUSTED_ISSUER, problem4, passport=passport, issuer=printable)
+        elif call.peer_spiffe_id is not None:
+            # The server read the caller's workspace, and nothing here checks it.
+            return _deny(
+                REASON_UNTRUSTED_ISSUER,
+                DETAIL_NO_WORKSPACE_CHECK,
+                passport=passport,
+                issuer=printable,
+                note="build the guard with spiffe=SpiffeBindings(...)",
+            )
 
         if call.amount is None:
             self._say_uncounted(call, credential)

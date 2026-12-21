@@ -760,11 +760,11 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 				"issuer", clip(unchecked.DID), "not_checked", unchecked.What, "grant", unchecked.GrantDigest)
 		}
 		if _, err := signer.DelegationLinksWith(parent, intent, h.cfg.did, opts.GrantKeys); err != nil {
-			h.refuse(w, r, http.StatusForbidden, err.Error())
+			h.refuse(w, r, http.StatusForbidden, err.Error()+h.whichGrant())
 			return
 		}
 		if why := grantRefusal(h.cfg.policy, h.cfg.did, parent, opts.GrantKeys, action, target, resource, isGrant); why != "" {
-			h.refuse(w, r, http.StatusForbidden, why)
+			h.refuse(w, r, http.StatusForbidden, why+h.whichGrant())
 			return
 		}
 		switch p := parent.(type) {
@@ -816,7 +816,7 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	if err != nil && hasParent && h.signer.HoldsPrivateKey() {
 		// Signing under the grant can still refuse it (an expired grant, or
 		// one with no validity window).
-		h.refuse(w, r, http.StatusForbidden, err.Error())
+		h.refuse(w, r, http.StatusForbidden, err.Error()+h.whichGrant())
 		return
 	}
 	if err != nil {
@@ -841,6 +841,15 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	info.validUntil, _ = cred["validUntil"].(string)
 	h.lastSigned.Store(time.Now().UnixNano())
 	writeJSON(w, answer)
+}
+
+// whichGrant says, in a refusal, that the grant is the operator's: the caller
+// did not send one.
+func (h *handler) whichGrant() string {
+	if !h.cfg.grantSet {
+		return ""
+	}
+	return " (the grant " + grantEnv + " names)"
 }
 
 // validity settles how long the credential lasts. The caller chooses; zero

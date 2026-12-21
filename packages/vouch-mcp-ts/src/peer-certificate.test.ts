@@ -12,6 +12,7 @@ import * as fs from 'node:fs';
 import * as https from 'node:https';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -43,13 +44,13 @@ const files: Record<string, Pair> = {};
 const run = (args: string[]) => execFileSync('openssl', args, { cwd: dir, stdio: 'pipe' });
 const read = (name: string): Pair => ({ cert: fs.readFileSync(path.join(dir, `${name}.pem`)), key: fs.readFileSync(path.join(dir, `${name}.key`)) });
 
-function leaf(name: string, san: string): void {
+function leaf(name: string, san: string, by = 'ca'): void {
   run(['req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', `${name}.key`, '-out', `${name}.csr`, '-subj', `/CN=${name}`]);
   fs.writeFileSync(
     path.join(dir, `${name}.ext`),
     `basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=serverAuth,clientAuth\nsubjectAltName=${san}\n`,
   );
-  run(['x509', '-req', '-in', `${name}.csr`, '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', `${name}.pem`, '-days', '2', '-extfile', `${name}.ext`]);
+  run(['x509', '-req', '-in', `${name}.csr`, '-CA', `${by}.pem`, '-CAkey', `${by}.key`, '-CAcreateserial', '-out', `${name}.pem`, '-days', '2', '-extfile', `${name}.ext`]);
   files[name] = read(name);
 }
 
@@ -180,6 +181,11 @@ beforeAll(async () => {
   leaf('alice', 'URI:spiffe://example.org/alice');
   leaf('bob', 'URI:spiffe://example.org/bob');
   leaf('elsewhere', 'URI:spiffe://other.org/alice');
+  // One whose certificate is signed through another one.
+  run(['req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', 'middle.key', '-out', 'middle.csr', '-subj', '/CN=middle']);
+  fs.writeFileSync(path.join(dir, 'middle.ext'), 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n');
+  run(['x509', '-req', '-in', 'middle.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'middle.pem', '-days', '2', '-extfile', 'middle.ext']);
+  leaf('through', 'URI:spiffe://example.org/alice', 'middle');
   alice = await worker('alice');
   bob = await worker('bob');
   peerCertificate = new PeerSpiffe({ bundles: { 'example.org': [ca] } });
@@ -236,7 +242,7 @@ describe.skipIf(!openssl).each(BUILDERS)('%s with peerCertificate, over HTTPS', 
 
   it('refuses a call with no certificate, or one from another trust domain, and tells the owner once', async () => {
     const guard = newGuard();
-    const server = build({ guard, peerCertificate });
+    const server = build({ guard, peerCertificate: new PeerSpiffe({ bundles: { 'example.org': [ca] } }) });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => crypto.randomUUID() });
     await server.connect(transport);
     const port = await serve((req, res) => transport.handleRequest(req, res));
@@ -249,7 +255,7 @@ describe.skipIf(!openssl).each(BUILDERS)('%s with peerCertificate, over HTTPS', 
     const spoofed = { ...session, 'x-forwarded-client-cert': 'URI=spiffe://example.org/alice' };
     expect(outcome((await post(port, undefined, await signedCall(alice), spoofed)).text)).toContain('no SPIFFE ID');
     expect(lines.filter((line) => line.includes('requestCert: true'))).toHaveLength(1);
-    expect(lines.filter((line) => line.includes('trust_domain_not_accepted'))).toHaveLength(1);
+    expect(lines.filter((line) => line.includes('no bundle for its trust domain'))).toHaveLength(1);
   });
 
   it("goes by the connection of the call, not of the session's first request", async () => {
@@ -302,7 +308,7 @@ describe.skipIf(!openssl).each(BUILDERS)('%s with peerCertificate, over HTTPS', 
   });
 
   it('has no workspace without a web request, and a tool cannot lend its caller to another server', async () => {
-    const inner = build({ guard: newGuard(), peerCertificate });
+    const inner = build({ guard: newGuard(), peerCertificate: new PeerSpiffe({ bundles: { 'example.org': [ca] } }) });
     const [there, here] = InMemoryTransport.createLinkedPair();
     await inner.connect(there);
     const client = new Client({ name: 'in-process', version: '1.0.0' });
@@ -336,6 +342,42 @@ describe.skipIf(!openssl).each(BUILDERS)('%s with peerCertificate, over HTTPS', 
     expect(lines.some((line) => line.includes('Add peerCertificate'))).toBe(true);
   });
 
+  it('refuses to build with a guard that would not check what is read', () => {
+    const guard = new Guard(newGuard().policy, { log: false });
+    expect(() => build({ guard, peerCertificate })).toThrow(/spiffe: new SpiffeBindings/);
+    expect(() => build({ policy: newGuard().policy, peerCertificate })).toThrow(/spiffe: new SpiffeBindings/);
+  });
+
+  it('tells the owner once, also when each request gets a server of its own', async () => {
+    const reader = new PeerSpiffe({ bundles: { 'example.org': [ca] } });
+    const port = await stateless({ guard: newGuard(), peerCertificate: reader });
+    for (let i = 0; i < 4; i += 1) await post(port, undefined, await signedCall(alice));
+    expect(lines.filter((line) => line.includes('requestCert: true'))).toHaveLength(1);
+    const unread = await stateless({ guard: newGuard() });
+    for (let i = 0; i < 4; i += 1) await post(unread, 'alice', await signedCall(alice));
+    expect(lines.filter((line) => line.includes('Add peerCertificate'))).toHaveLength(1);
+  });
+
+  it('knows the workspace on a connection that resumes an earlier one', async () => {
+    // The server then sees the workspace's certificate alone, without the one that signed it.
+    const reader = new PeerSpiffe({ bundles: { 'example.org': [ca] } });
+    const port = await stateless({ guard: newGuard(), peerCertificate: reader });
+    const resumed: boolean[] = [];
+    class Remembers extends https.Agent {
+      createConnection(...args: any[]): any {
+        const socket = (https.Agent.prototype as any).createConnection.apply(this, args);
+        socket.once('secureConnect', () => resumed.push(socket.isSessionReused()));
+        return socket;
+      }
+    }
+    const cert = Buffer.concat([files.through.cert, fs.readFileSync(path.join(dir, 'middle.pem'))]);
+    files.resuming = { ...files.through, cert, agent: new Remembers({ keepAlive: false }) } as Pair;
+    for (let i = 0; i < 3; i += 1) {
+      expect(outcome((await post(port, 'resuming', await signedCall(alice, `r${i}`))).text)).toBe(`read r${i}`);
+    }
+    expect(resumed).toEqual([false, true, true]);
+  });
+
   it('takes a PeerSpiffe only', () => {
     for (const wrong of [{}, 'ca.pem', { bundles: {} }, null]) {
       expect(() => build({ guard: newGuard(), peerCertificate: wrong as never })).toThrow(/new PeerSpiffe/);
@@ -365,5 +407,62 @@ describe.skipIf(!openssl)('guardServer called again', () => {
     expect(guardServer(server, { guard, peerCertificate })).toBe(server);
     const other = new PeerSpiffe({ bundles: { 'example.org': [ca] } });
     expect(() => guardServer(server, { peerCertificate: other })).toThrow(/guarded already/);
+  });
+});
+
+describe.skipIf(!openssl)('the guide, word for word', () => {
+  it('serves both workspaces, and refuses a call sent from the wrong one', async () => {
+    const guide = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'docs', 'spiffe-bridge.md'), 'utf8');
+    const found = Array.from(guide.matchAll(/```ts\n([\s\S]*?)```/g), (m) => m[1]).filter((text) => text.includes("from '@vouch-protocol-official/mcp-guard'"));
+    expect(found).toHaveLength(1);
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-'));
+    const program = path.join(__dirname, `.guide-${process.pid}.ts`);
+    const before = process.cwd();
+    try {
+      fs.mkdirSync(path.join(home, 'reports'));
+      fs.writeFileSync(path.join(home, 'reports', 'q3.md'), 'the third quarter');
+      for (const [from, to] of [['server.key', 'server.key'], ['server.pem', 'server.pem'], ['ca.pem', 'workspaces-ca.pem']]) {
+        fs.copyFileSync(path.join(dir, from), path.join(home, to));
+      }
+      fs.writeFileSync(path.join(home, 'bindings.json'), JSON.stringify([alice.binding, bob.binding]));
+      fs.writeFileSync(
+        path.join(home, 'vouch-policy.json'),
+        JSON.stringify({
+          version: 1,
+          trust: { issuers: [alice.agent.did, bob.agent.did] },
+          checks: { revocation: false },
+          rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
+        }),
+      );
+      // Only the port, and a name for the server so that the test can stop it, are the test's own.
+      const text = found[0]
+        .replace('@vouch-protocol-official/mcp-guard', './index')
+        .replace('https\n  .createServer(', 'export const server = https\n  .createServer(')
+        .replace('.listen(8000)', '.listen(0)');
+      expect(text).toContain('export const server');
+      fs.writeFileSync(program, text);
+      process.chdir(home);
+      const { server } = (await import(pathToFileURL(program).href)) as { server: https.Server };
+      running.push(server);
+      if (!server.listening) await new Promise((resolve) => server.once('listening', resolve));
+      const port = (server.address() as { port: number }).port;
+      const ask = async (who: string, by: typeof alice) => {
+        const message = await signedCall(by, 'q3.md');
+        message.params._meta[CREDENTIAL_META_KEY] = await by.agent.sign({
+          intent: { action: 'read', target: 'files', resource: 'reports/q3.md' },
+        } as never);
+        return outcome((await post(port, who, message)).text);
+      };
+      expect(await ask('alice', alice)).toBe('the third quarter');
+      expect(await ask('bob', bob)).toBe('the third quarter');
+      expect(await ask('bob', alice)).toContain('untrusted issuer');
+      // A binding that is taken out stops counting, with no restart.
+      fs.writeFileSync(path.join(home, 'bindings.json'), JSON.stringify([bob.binding]));
+      expect(await ask('alice', alice)).toContain('no SPIFFE binding for this issuer');
+    } finally {
+      process.chdir(before);
+      fs.rmSync(program, { force: true });
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 });

@@ -57,6 +57,9 @@ class Authority:
                 ),
                 critical=False,
             )
+            .add_extension(
+                x509.SubjectKeyIdentifier.from_public_key(self.key.public_key()), critical=False
+            )
             .sign(self.key, hashes.SHA256())
         )
 
@@ -70,6 +73,7 @@ class Authority:
         ca: bool = False,
         trust_domain: Optional[str] = None,
         dns: Optional[List[str]] = None,
+        subject: str = "SPIRE",
     ) -> Tuple[x509.Certificate, Any]:
         """(leaf certificate, its private key) for a workload, or for a web
         server when ``dns`` gives its host names."""
@@ -78,13 +82,20 @@ class Authority:
         names = uris if uris is not None else [f"spiffe://{td}{path}"]
         builder = (
             x509.CertificateBuilder()
-            .subject_name(x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "SPIRE")]))
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, subject)]))
             .issuer_name(self.cert.subject)
             .public_key(key.public_key())
             .serial_number(x509.random_serial_number())
             .not_valid_before(not_before or NOW - timedelta(minutes=5))
             .not_valid_after(not_after or NOW + timedelta(hours=1))
             .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+            .add_extension(
+                x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False
+            )
+            .add_extension(
+                x509.AuthorityKeyIdentifier.from_issuer_public_key(self.key.public_key()),
+                critical=False,
+            )
             .add_extension(
                 x509.KeyUsage(
                     digital_signature=True,

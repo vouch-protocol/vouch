@@ -61,18 +61,18 @@ JSON needs nothing extra. A policy written as YAML (`vouch-policy.yaml`) also wo
 **Codex.** Copy the line that Step 3 printed. It looks like this:
 
 ```bash
-codex mcp add vouch -- vouch mcp-signer --policy /full/path/to/vouch-policy.json
+codex mcp add vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
 ```
 
 `vouch` is the name you give the server. Everything after `--` is the command Codex runs to start it.
 
-**Claude Code.** The same, with its own line:
+**Claude Code.** The same, with its own line. `--scope user` means it is there in every folder you open:
 
 ```bash
-claude mcp add vouch -- vouch mcp-signer --policy /full/path/to/vouch-policy.json
+claude mcp add --scope user vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
 ```
 
-**If somebody gave this agent a grant**, put `VOUCH_GRANT=grant.json` in front of the command in Step 3. The lines it prints then include the grant, and the server signs everything under it. The assistant cannot name a wider one.
+**If somebody gave this agent a grant**, put `VOUCH_GRANT=grant.json` in front of the command in Step 3. The lines it prints then include the grant, and the server signs nothing that grant does not cover. The assistant cannot name a wider one.
 
 **Claude Desktop.** It has no such command, so edit its config file:
 
@@ -95,9 +95,9 @@ claude mcp add vouch -- vouch mcp-signer --policy /full/path/to/vouch-policy.jso
 
 Use the full path to your `vouch-policy.json`. To sign as an identity other than the one `vouch init` saved, add an `env` block with `VOUCH_DID` and `VOUCH_KEY` (a key file, or `keyring:<did>`).
 
-### Step 5: Restart Claude Desktop
+### Step 5: Restart your assistant
 
-You'll see 🛠️ tools with:
+You'll see its tools. These are the ones most people use:
 - **sign** - Sign one action your rules allow
 - **verify** - Verify a credential another agent presented
 - **get_identity** - Show your DID
@@ -113,6 +113,8 @@ You'll see 🛠️ tools with:
 - **verify_disconnected_edge** - Authenticate a disconnected-edge (DTN) credential
 - **check_revocation** - Check a trusted issuer's credential against the status list the issuer signed (anything it cannot check is UNAVAILABLE, never ACTIVE)
 - **check_intent_freshness** - Verify a reasoned action's signature, then whether its escrow-witnessed seal is fresh enough for its tier
+
+There are more, for sessions, for revoking and for robots. [The full list](../packages/vouch-mcp-signer/README.md#tools) says what each one takes.
 
 ---
 

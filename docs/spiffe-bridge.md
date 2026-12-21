@@ -71,13 +71,15 @@ After the credential verifies, the guard does one more check. It looks for a val
 | `the SPIFFE binding did not verify` | this agent's bindings have expired, or a presented one is forged |
 | `the mTLS peer SPIFFE ID does not match the binding` | the agent is bound, but to another workload |
 
-The option is off unless you turn it on. Without it, the guard behaves exactly as before, and the verification rules do not change. A refused call does not use the credential up.
+The option is off unless you turn it on, and the verification rules do not change. A server that reads the workspace and has a guard without this option would check nothing, so an adapter given a certificate reader refuses to build with such a guard, and the guard refuses a call that names a workspace with `this server does not check which workspace a call comes from`. A refused call does not use the credential up.
 
 The TLS layer still does its job. It verifies the peer's X.509-SVID against the SPIFFE trust bundle. The bridge reads the SPIFFE ID from that certificate and adds the agent check on top.
 
 ## Using it in Python
 
-Fetch the SVID, sign the binding, and publish it:
+On the command line, `vouch bind alice.pem` does it all: it checks the workspace's certificate, signs the binding with the agent's saved identity, and adds it to `bindings.json`.
+
+In code, fetch the SVID, sign the binding, and publish it:
 
 ```python
 from vouch.identity import spiffe
@@ -101,7 +103,7 @@ peer = spiffe.peer_spiffe_id(ssl_socket.getpeercert(binary_form=True))
 decision = guard.check(credential, Call("read", resource, peer_spiffe_id=peer))
 ```
 
-`SpiffeBindings` verifies every binding when you load it, and refuses a forged one straight away. Each binding's window is checked again on every call.
+`SpiffeBindings` takes the bindings, or the file they are in: `SpiffeBindings("bindings.json")`, which is read again at every call. It verifies every binding when it loads it, and refuses a forged one straight away. Each binding's window is checked again on every call.
 
 By default the guard uses only the bindings you loaded. If you want callers to send their binding with the call, set `accept_presented=True` and pass `Call(spiffe_binding=...)`. Each presented binding is then fully verified on that call. A binding carries the Ed25519 proof alone, so for an issuer whose post-quantum key is pinned, or under `requirePostQuantum`, only a binding you loaded counts.
 
@@ -117,6 +119,8 @@ guard, err := policy.Guard(signer.WithGuardPeerCheck(check))
 peer, err := spiffe.PeerID(tlsConn.ConnectionState(), nil, time.Now())
 decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: r, PeerSpiffeID: peer})
 ```
+
+`spiffe.LoadBindings("bindings.json", options)` does the same with the file that `vouch bind` writes, and reads it again at every call.
 
 The Go package uses go-spiffe for SPIFFE IDs, SVID chains and the Workload API. A binding made in Python is byte for byte the binding Go makes from the same inputs. The shared vector is `test-vectors/spiffe/binding.json`. The SVID chain vector, `test-vectors/spiffe/svid-chains.json`, holds chains both must accept or refuse alike.
 
@@ -143,26 +147,38 @@ from vouch.identity import spiffe
 
 route_guard = RouteGuard(
     Guard(policy, spiffe=spiffe.SpiffeBindings([binding], trust_domains=["example.org"])),
-    peer_certificate=spiffe.PeerCertificate({"example.org": [example_org_ca]}),
+    peer_certificate=spiffe.PeerCertificate({"example.org": "workspaces-ca.pem"}),
 )
 ```
 
-An MCP server takes the same setting. This is a whole `server.py`:
+### An MCP server, from start to end
+
+**1. Say where each agent runs.** Run this where the agent's identity is, with the certificate of its workspace:
+
+```bash
+vouch bind alice.pem --valid-for 30d
+```
+
+It signs the binding and writes it to `bindings.json`. Run it again for another agent, or before the 30 days are over. Then put the file next to the server.
+
+**2. Say whose agents may call.** The server needs a policy file, like every guarded server. `yourcompany.com` is who gives your agents their grants:
+
+```bash
+vouch policy init --root yourcompany.com
+```
+
+**3. Write the server.** This is a whole `server.py`:
 
 ```python
-import json
-
-from mcp.server.transport_security import TransportSecuritySettings
 from vouch.guard import Guard
 from vouch.guard.mcp import FastMCP
 from vouch.identity import spiffe
 
-bindings = spiffe.SpiffeBindings(json.load(open("bindings.json")), trust_domains=["example.org"])
 mcp = FastMCP(
     "files",
-    guard=Guard(spiffe=bindings),
-    peer_certificate=spiffe.PeerCertificate({"example.org": [open("workspaces-ca.pem").read()]}),
-    transport_security=TransportSecuritySettings(allowed_hosts=["tools.example.org"]),
+    guard=Guard(spiffe=spiffe.SpiffeBindings("bindings.json")),
+    peer_certificate=spiffe.PeerCertificate({"example.org": "workspaces-ca.pem"}),
+    hostname="tools.example.org",
 )
 
 @mcp.tool(resource="reports/{path}")
@@ -172,9 +188,13 @@ def read(path: str) -> str:
 app = mcp.streamable_http_app()
 ```
 
-`allowed_hosts` is the name your callers use. The MCP library answers only `localhost` until you name another one, and says 421 to the rest. `guard_server(server, guard=..., peer_certificate=...)` does the same for a server you already have.
+- `bindings.json` is read again at every call. A new binding counts at once, and one you take out stops at once.
+- `workspaces-ca.pem` holds the authority that signs your workspaces' certificates. It is read when the server starts.
+- `hostname` is the name your callers use, on any port. The MCP library answers only to `localhost` until it is told a name, and says 421 to the rest.
 
-Uvicorn checks the client's certificate, but it does not pass it on to your app. One class does that. Add it to the command that starts the server:
+`guard_server(server, guard=..., peer_certificate=...)` does the same for a server you already have.
+
+**4. Start it.** Uvicorn checks the client's certificate, but it does not pass it on to your app. One class does that:
 
 ```bash
 uvicorn server:app --http vouch.integrations.uvicorn_tls:HTTPProtocol --ssl-keyfile server.key --ssl-certfile server.pem --ssl-ca-certs workspaces-ca.pem --ssl-cert-reqs 2
@@ -187,7 +207,47 @@ uvicorn server:app --http vouch.integrations.uvicorn_tls:HTTPProtocol --ssl-keyf
 
 The same command serves a FastAPI app.
 
-To run several workers, add `--workers 2` and give `FastMCP` `stateless_http=True`. Each worker is a program of its own. A session would live in one of them, and the next call may reach another.
+**5. Call it.** The agent shows its workspace's certificate when it connects, and signs the call as always. This is a whole `alice.py`, where `server-ca.pem` is the authority that signed the server's certificate:
+
+```python
+import asyncio
+import ssl
+
+import httpx
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
+from vouch import sign_intent
+
+tls = ssl.create_default_context(cafile="server-ca.pem")
+tls.load_cert_chain("alice.pem", "alice.key")
+
+
+def over_tls(headers=None, timeout=None, auth=None):
+    return httpx.AsyncClient(verify=tls, headers=headers, timeout=timeout, auth=auth)
+
+
+async def main():
+    signed = sign_intent("read", target="files", resource="reports/q3.md")
+    url = "https://tools.example.org:8000/mcp"
+    async with streamablehttp_client(url, httpx_client_factory=over_tls) as (read, write, _):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            meta = {"com.vouch-protocol/credential": signed}
+            print(await session.call_tool("read", {"path": "q3.md"}, meta=meta))
+
+
+asyncio.run(main())
+```
+
+Start it with the grant the agent was given:
+
+```bash
+VOUCH_GRANT=grant.json python alice.py
+```
+
+The same call sent from another workspace is refused.
+
+To run several workers, add `--workers 2` to the command and give `FastMCP` `stateless_http=True`. Each worker is a program of its own. A session would live in one of them, and the next call may reach another.
 
 A few things to know:
 
@@ -195,8 +255,9 @@ A few things to know:
 - A call over stdio has no certificate, and a guard that checks workspaces refuses it. A WebSocket connection has none either.
 - When the setup leaves something out, every call is refused, and the log says once what to add.
 - If a proxy in front of your server ends the TLS connection, the server never sees the workspace's certificate. End it at uvicorn.
+- If your workspaces' certificates are signed through another certificate (an intermediate), it works on Python 3.13 and later. On an earlier Python, add that certificate to `workspaces-ca.pem`.
 
-Hypercorn, Daphne and Granian do not pass the client's certificate on either. There, end TLS in a layer you control that sets `scope["extensions"]["tls"]`, or subclass the server's protocol and set it with `spiffe.tls_extension_from_ssl_object(transport.get_extra_info("ssl_object"))`. That helper reports a client certificate only when the connection's SSL context requires one and the handshake validated it. On Python 3.13 and later it also passes the verified chain, so a workload certificate issued through an intermediate works. On earlier versions it passes the leaf alone, so only a leaf signed directly by an authority in your bundle is accepted. The uvicorn class uses the same helper.
+Hypercorn, Daphne and Granian do not pass the client's certificate on either. There, end TLS in a layer you control that sets `scope["extensions"]["tls"]`, or subclass the server's protocol and set it with `spiffe.tls_extension_from_ssl_object(transport.get_extra_info("ssl_object"))`. That helper reports a client certificate only when the connection's SSL context requires one and the handshake validated it. On Python 3.13 and later it also passes the verified chain, so a workload certificate issued through an intermediate works. On earlier versions it passes the leaf alone, so only a leaf signed directly by a certificate in your bundle is accepted. The uvicorn class uses the same helper.
 
 In Go, build a `spiffe.PeerReader` with `NewPeerReader`, giving it the trust domains and a bundle source such as a go-spiffe `x509bundle.Set`. `PeerFromRequest` takes the certificates the client presented (`r.TLS.PeerCertificates`) and verifies them itself with go-spiffe against the bundle of the leaf's own trust domain. It therefore works with `tls.RequireAndVerifyClientCert`, with `tls.RequestClientCert`, and with go-spiffe's `tlsconfig.MTLSServerConfig`, which verifies in its own callback and leaves `r.TLS.VerifiedChains` empty. `CallFromRequest` fills `PeerSpiffeID` on a `GuardCall` and replaces any value that was already there.
 
@@ -209,20 +270,55 @@ decision := guard.Check(credential, call)
 In TypeScript, build a `PeerSpiffe` from your bundles and give `checkRequest` the Node.js socket of the request. It reads the certificate only when `socket.authorized` is `true`, which is Node's own verdict that the chain verified against the `ca` you gave `https.createServer`. It then walks the chain the peer sent, trying every certificate that could have issued the one below it, up to an authority of the leaf's trust domain. Every signer on the way has to be a CA that may sign certificates, inside its validity window, within its path length and its name constraints (matched against the SPIFFE ID's trust domain), and with no critical extension the check does not read. These are the same rules Python and Go apply, and `test-vectors/spiffe/svid-chains.json` holds the chains all three must judge alike. Two details are worth knowing. A signer that constrains IP or email names refuses a leaf that carries one, and so does a DNS constraint with a leaf name written with a trailing dot: all three refuse, rather than each placing the name its own way. And Go's certificate parser cannot load a URI name constraint written with a trailing dot at all, so Go refuses such a chain before the SPIFFE check runs. The TypeScript search is bounded: it refuses a chain of more than nine certificates, counts a certificate sent twice once, and stops after 64 signature checks. Set `requestCert: true` on the server, and `rejectUnauthorized: false` if you want the guard to answer a caller with no certificate instead of the handshake failing.
 
 ```ts
-const peer = new PeerSpiffe({ bundles: { 'example.org': [exampleOrgCa] } });
+const peer = new PeerSpiffe({ bundles: { 'example.org': 'workspaces-ca.pem' } });
 const decision = await checkRequest(guard, request, {
   action: 'read',
   peerCertificate: { socket: req.socket, peer },
 });
 ```
 
-An MCP server built with `@vouch-protocol-official/mcp-guard` takes the same reader. There is nothing else to add: it learns the connection of each call from the transport you connect.
+An MCP server built with `@vouch-protocol-official/mcp-guard` takes the same reader. This is a whole server. It makes a server and a transport for each request, with one guard for them all, so any number of agents can call it:
 
 ```ts
-const server = new McpServer({ name: 'files', version: '1.0.0' }, { guard, peerCertificate: peer });
-await server.connect(transport);                 // StreamableHTTPServerTransport
-https.createServer({ key, cert, ca, requestCert: true }, (req, res) => transport.handleRequest(req, res));
+import * as fs from 'node:fs';
+import * as https from 'node:https';
+
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { Guard, PeerSpiffe, SpiffeBindings } from '@vouch-protocol-official/sdk';
+import { McpServer } from '@vouch-protocol-official/mcp-guard';
+import { z } from 'zod';
+
+const guard = new Guard(undefined, { spiffe: new SpiffeBindings('bindings.json') });
+const peerCertificate = new PeerSpiffe({ bundles: { 'example.org': 'workspaces-ca.pem' } });
+
+function files() {
+  const server = new McpServer({ name: 'files', version: '1.0.0' }, { guard, peerCertificate });
+  server.registerTool(
+    'read',
+    { inputSchema: { path: z.string() }, resource: 'reports/{path}' },
+    async ({ path }: { path: string }) => ({
+      content: [{ type: 'text', text: fs.readFileSync(`reports/${path}`, 'utf8') }],
+    }),
+  );
+  return server;
+}
+
+const tls = {
+  key: fs.readFileSync('server.key'),
+  cert: fs.readFileSync('server.pem'),
+  ca: fs.readFileSync('workspaces-ca.pem'),
+  requestCert: true,
+};
+https
+  .createServer(tls, async (req, res) => {
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await files().connect(transport);
+    await transport.handleRequest(req, res);
+  })
+  .listen(8000);
 ```
+
+`bindings.json` is what `vouch bind` writes (step 1 above). `new Guard(undefined, ...)` reads the policy file, `./vouch-policy.json`.
 
 ## TypeScript
 

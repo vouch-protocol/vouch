@@ -63,7 +63,7 @@ The last command prints one line for Codex and one for Claude Code. Copy the one
 you need. For Codex it looks like this:
 
 ```bash
-codex mcp add vouch -- vouch mcp-signer --policy /full/path/to/vouch-policy.json
+codex mcp add vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
 ```
 
 ### How it triggers
@@ -102,6 +102,9 @@ cd vouch
 git pull
 cp -r claude-skill/skills/vouch-protocol ~/.agents/skills/
 ```
+
+That is the place Codex looks in. For Claude Code, the last line is
+`cp -r claude-skill/skills/vouch-protocol ~/.claude/skills/`.
 
 The skill changes along with the protocol. Pull again whenever Vouch Protocol
 releases a new cryptosuite or SDK shape.

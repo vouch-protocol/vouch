@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -28,7 +29,9 @@ const grantNotTaken = "the operator of this sidecar set the grant it signs under
 
 // operatorGrant reads the grant that VOUCH_GRANT names (source), for the
 // sidecar's own DID. It is read again for each request, so a new grant needs
-// no restart. The texts are the Python SDK's (vouch/_operator_grant.py).
+// no restart. The texts are the Python SDK's (vouch/_operator_grant.py). They
+// name neither the file nor anything in it: the caller reads them. The log
+// names the file (whichGrant).
 func operatorGrant(source, did string) (parent any, err error) {
 	if strings.TrimSpace(source) == "" {
 		return nil, errors.New(grantEnv + " is set but empty: give it the path of the grant")
@@ -42,26 +45,27 @@ func operatorGrant(source, did string) (parent any, err error) {
 	}
 	parent, err = readGrantFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("the grant %s names cannot be used: %s: %w", grantEnv, path, err)
+		return nil, fmt.Errorf("the grant %s names cannot be used: %w", grantEnv, err)
 	}
 	if named := delegateeOf(parent); named != "" && !sameAgent(named, did) {
-		return nil, fmt.Errorf("the grant %s names is for %s, and this signs as %s: %s", grantEnv, clip(named), did, path)
+		return nil, fmt.Errorf("the grant %s names is for %s, and this signs as %s", grantEnv, clip(named), did)
 	}
 	return parent, nil
 }
 
 func readGrantFile(path string) (any, error) {
-	// A pipe would be empty the second time, and could keep a request waiting.
-	if info, err := os.Stat(path); err != nil {
-		return nil, plainFileError(err)
-	} else if !info.Mode().IsRegular() {
-		return nil, errors.New("it is not a file")
-	}
-	file, err := os.Open(path)
+	// A pipe would be empty the second time, and must not keep a request
+	// waiting: it is opened without waiting, then looked at.
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, plainFileError(err)
 	}
 	defer file.Close()
+	if info, err := file.Stat(); err != nil {
+		return nil, plainFileError(err)
+	} else if !info.Mode().IsRegular() {
+		return nil, errors.New("it is not a file")
+	}
 	raw, err := io.ReadAll(io.LimitReader(file, maxGrantFileBytes+1))
 	if err != nil {
 		return nil, plainFileError(err)
@@ -74,7 +78,7 @@ func readGrantFile(path string) (any, error) {
 	}
 	var value any
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(string(raw), "\ufeff")), &value); err != nil {
-		return nil, fmt.Errorf("it is not JSON (%w)", err)
+		return nil, errors.New("it is not JSON")
 	}
 	if grant, ok := value.(map[string]any); ok && len(grant) > 0 {
 		return grant, nil

@@ -73,7 +73,7 @@ SIGN_REQUEST: Dict[str, Any] = {
             "description": "The grant this agent signs under: a grant object, or a grant chain (a list of "
             "grants, root first). The sidecar checks the intent against it and builds the chain links. "
             "parent_credential is the same field. Leave it out while the sidecar runs with VOUCH_GRANT: "
-            "everything is then signed under that grant.",
+            "every credential is then signed under that grant.",
             "oneOf": [
                 {"type": "object"},
                 {"type": "array", "items": {"type": "object"}, "minItems": 1},

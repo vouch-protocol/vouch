@@ -17,13 +17,19 @@
 package spiffe
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -597,6 +603,13 @@ type Bindings struct {
 	byDID           map[string][]kept
 	opts            VerifyOptions
 	acceptPresented bool
+
+	// The file LoadBindings was given, the bytes it held when it was last
+	// read, what they hold, and what the log last said about it.
+	file string
+	text []byte
+	held map[string][]kept
+	told string
 }
 
 // BindingsOptions configures NewBindings.
@@ -636,18 +649,112 @@ func NewBindings(bindings []map[string]any, o BindingsOptions) (*Bindings, error
 	return b, nil
 }
 
+// maxBindingsBytes is the largest file of bindings that is read.
+const maxBindingsBytes = 8 << 20
+
+// LoadBindings is NewBindings with the bindings in a file, such as the
+// bindings.json that `vouch bind` writes. The file is read again at every
+// check, so a new binding counts at once and one that is taken out stops at
+// once. While the file cannot be used, nothing in it counts, and the log says
+// why once.
+func LoadBindings(path string, o BindingsOptions) (*Bindings, error) {
+	b, err := NewBindings(nil, o)
+	if err != nil {
+		return nil, err
+	}
+	if b.file, err = filepath.Abs(path); err != nil {
+		return nil, err
+	}
+	if err := b.readFile(); err != nil {
+		return nil, fmt.Errorf("the SPIFFE bindings in %s cannot be used: %w", b.file, err)
+	}
+	return b, nil
+}
+
+// readFile brings held up to date with the file.
+func (b *Bindings) readFile() error {
+	f, err := os.Open(b.file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	text, err := io.ReadAll(io.LimitReader(f, maxBindingsBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(text) > maxBindingsBytes {
+		return errors.New("it is too large")
+	}
+	b.mu.RLock()
+	same := b.held != nil && bytes.Equal(text, b.text)
+	b.mu.RUnlock()
+	if same {
+		return nil
+	}
+	var list []map[string]any
+	if json.Unmarshal(text, &list) != nil || list == nil {
+		var one map[string]any
+		if json.Unmarshal(text, &one) != nil || one == nil {
+			return errors.New("it holds no list of bindings")
+		}
+		list = []map[string]any{one}
+	}
+	held := map[string][]kept{}
+	for _, binding := range list {
+		did, one, err := b.verified(binding)
+		if err != nil {
+			return err
+		}
+		held[did] = append(held[did], one)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.held, b.text = held, text
+	return nil
+}
+
 // Add verifies a binding (all but its window) and keeps it.
 func (b *Bindings) Add(binding map[string]any) error {
+	did, one, err := b.verified(binding)
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.byDID[did] = append(b.byDID[did], one)
+	return nil
+}
+
+// verified checks a binding (all but its window) and says whose it is.
+func (b *Bindings) verified(binding map[string]any) (string, kept, error) {
 	opts := b.opts
 	opts.SkipWindow = true
 	check := VerifyBinding(binding, opts)
 	if !check.Valid {
-		return refuse(check.Reason)
+		return "", kept{}, refuse(check.Reason)
+	}
+	return check.DID, kept{check.SpiffeID, check.ValidFrom, check.ValidUntil}, nil
+}
+
+// heldFor is what is kept for did now.
+func (b *Bindings) heldFor(did string) []kept {
+	var why string
+	if b.file != "" {
+		if err := b.readFile(); err != nil {
+			why = err.Error()
+		}
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.byDID[check.DID] = append(b.byDID[check.DID], kept{check.SpiffeID, check.ValidFrom, check.ValidUntil})
-	return nil
+	if why != "" && why != b.told {
+		log.Printf("Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: %s (%s)", why, b.file)
+	}
+	b.told = why
+	held := append([]kept(nil), b.byDID[did]...)
+	if why == "" {
+		held = append(held, b.held[did]...)
+	}
+	return held
 }
 
 // Refusal implements signer.PeerCheck: "" when peerSpiffeID is bound to
@@ -667,9 +774,7 @@ func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, now time.
 	if skew == 0 {
 		skew = 30 * time.Second
 	}
-	b.mu.RLock()
-	held := b.byDID[issuer]
-	b.mu.RUnlock()
+	held := b.heldFor(issuer)
 	var bound []string
 	for _, k := range held {
 		if !now.Add(skew).Before(k.from) && !now.Add(-skew).After(k.until) {

@@ -183,6 +183,23 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             " them."
         ),
     },
+    "bind": {
+        "--out FILE": (
+            "Use it when the server reads its bindings from another file. Several agents can be "
+            "in one file: each run adds yours, or renews it."
+        ),
+        "--valid-for DURATION": (
+            "Use it when the default of one day is too short. The most is 30d. Run the command "
+            "again before it ends: a running server reads the new file by itself."
+        ),
+        "--key KEY": (
+            "Use it when the agent's key is not the saved identity: point at a key file, or a "
+            "system keyring entry."
+        ),
+        "--did DID": (
+            "Use it when several identities are saved, to say which agent runs in the workspace."
+        ),
+    },
     "verify": {
         "--key KEY": (
             "Use it when you already have the signer's public key and want to check against that "

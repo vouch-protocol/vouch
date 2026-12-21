@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from vouch._operator_grant import signer_grant
 from vouch.keys import KeyPair, generate_identity, passphrase_from_env
 from vouch.keys.store import KeyStore, open_keystore
-from vouch.signer import ParentCredential, Signer
+from vouch.signer import ParentCredential, Signer, _merge_intent
 from vouch.verifier import CredentialPassport, Verifier, verify
 
 logger = logging.getLogger(__name__)
@@ -284,20 +284,12 @@ class Agent:
         (a list of grants, root first). Left out, it is the grant the
         environment variable ``VOUCH_GRANT`` names, when there is one.
         """
-        under = signer_grant(self._signer, parent_credential)
-        try:
-            return self._signer.sign(
-                intent,
-                action=action,
-                target=target,
-                resource=resource,
-                amount=amount,
-                valid_seconds=valid_seconds,
-                reputation_score=reputation_score,
-                parent_credential=under.parent,
-            )
-        except ValueError as e:
-            under.refuse(e)
+        return signer_grant(self._signer, parent_credential).sign(
+            self._signer,
+            _merge_intent(intent, action=action, target=target, resource=resource, amount=amount),
+            valid_seconds=valid_seconds,
+            reputation_score=reputation_score,
+        )
 
     def delegate(
         self,

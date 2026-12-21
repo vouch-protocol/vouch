@@ -16,6 +16,7 @@ import os
 import posixpath
 import re
 import shlex
+import shutil
 import stat
 import logging
 import subprocess
@@ -36,6 +37,7 @@ from vouch._operator_grant import (
     OperatorGrantError,
     Under,
     grant_for,
+    read_operator_grant,
     parse_grant_text,
 )
 from vouch.exceptions import PolicyError
@@ -1470,7 +1472,8 @@ def _command_grant(args: argparse.Namespace, did: str) -> Optional[Under]:
             tell=lambda text: print(f"Note: {text}", file=sys.stderr),
         )
     except OperatorGrantError as e:
-        print(f"Error: {e}. To sign without a grant, add --no-parent", file=sys.stderr)
+        file = "" if e.path is None else f" ({_plain(e.path)})"
+        print(f"Error: {e}{file}. To sign without a grant, add --no-parent", file=sys.stderr)
         return None
 
 
@@ -1607,6 +1610,84 @@ def cmd_delegate(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
     print(f"   It ends {grant['validUntil'][:16].replace('T', ' ')} UTC{longer}", file=sys.stderr)
+    return 0
+
+
+def cmd_bind(args: argparse.Namespace) -> int:
+    """`vouch bind CERTIFICATE`: say which workspace this agent runs in, signed
+    by the agent, in the file a server reads (``SpiffeBindings``)."""
+    from vouch.identity import spiffe
+    from vouch.policy._edit import one_at_a_time
+    from vouch.servers.common import parse_duration
+
+    given = args.certificate
+    try:
+        workspace: Any = given
+        if given.startswith("spiffe://"):
+            spiffe._workload_id(given)
+        else:
+            with open(os.path.expanduser(given), "rb") as f:
+                workspace = spiffe.x509_svid_facts(f.read())
+        seconds = parse_duration(args.valid_for or "1d")
+        if not 1 <= seconds <= spiffe.MAX_BINDING_SECONDS:
+            raise ValueError("--valid-for takes one second to 30 days, for example 7d")
+    except OSError as e:
+        print(f"Error: cannot read {given}: {e.strerror or e}", file=sys.stderr)
+        return 1
+    except spiffe.SpiffeError as e:
+        why = {
+            spiffe.REASON_SVID_EXPIRED: "it has expired",
+            spiffe.REASON_SVID_NOT_YET_VALID: "it is not valid yet",
+            spiffe.REASON_SPIFFE_ID_MALFORMED: "a workspace's name is like "
+            "spiffe://example.org/alice, in small letters",
+        }.get(e.reason, "it is not the certificate (PEM) of a workspace, with a spiffe:// name")
+        print(f"Error: cannot use {given}: {why}", file=sys.stderr)
+        return 1
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    identity = _signing_identity(args)
+    if identity is None:
+        return 1
+    private_key, did = identity
+    out = os.path.expanduser(args.out)
+    try:
+        binding = spiffe.issue_binding(
+            Signer(private_key=private_key, did=did), workspace, valid_seconds=seconds
+        )
+        name = binding["credentialSubject"]["spiffeId"]
+        with one_at_a_time(out):
+            held: List[Any] = []
+            if os.path.lexists(out):
+                with open(out, encoding="utf-8") as f:
+                    text = json.load(f)
+                held = [text] if isinstance(text, dict) else text
+                if not isinstance(held, list):
+                    raise ValueError(f"{out} holds something else than a list of bindings")
+
+            def said_before(one: Any) -> bool:
+                subject = one.get("credentialSubject") if isinstance(one, dict) else None
+                return (
+                    isinstance(subject, dict)
+                    and one.get("issuer") == did
+                    and subject.get("spiffeId") == name
+                )
+
+            kept = [one for one in held if not said_before(one)]
+            if not _write_json_file([*kept, binding], out):
+                return 1
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+        print(f"Error: {out} is not JSON. Move it away, or name another --out", file=sys.stderr)
+        return 1
+    except (OSError, PolicyError, ValueError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    print(f"{'Renewed in' if len(kept) < len(held) else 'Added to' if held else 'Wrote'} {out}")
+    print(f"   {did}")
+    print(f"   runs in {name}")
+    longer = "" if args.valid_for else ". For longer, add for example --valid-for 30d"
+    print(f"   Until {binding['validUntil'][:16].replace('T', ' ')} UTC{longer}")
+    print(f"   The server reads this file: SpiffeBindings({json.dumps(os.path.basename(out))})")
     return 0
 
 
@@ -2466,31 +2547,52 @@ def _starter_policy(
     return policy
 
 
-def _needs_naming(did: str) -> bool:
-    """Whether a server started here would not sign as ``did`` by itself."""
-    if os.environ.get("VOUCH_DID") or os.environ.get("VOUCH_KEY"):
-        return os.environ.get("VOUCH_DID") != did
+def _settings_of_this_shell(did: str, grant: Optional[str]) -> Tuple[Dict[str, str], List[str]]:
+    """What a signer started somewhere else has to be told, to be the ``did`` it
+    is here: which folder, which identity and which ``grant``. And the names of
+    the settings it also needs and that hold a secret: those are never printed,
+    nor put in a client's settings file."""
+    from vouch.keys.source import key_spec
+
+    settings: Dict[str, str] = {}
+    secret: List[str] = []
+    folder = os.environ.get("VOUCH_DIR")
+    if folder:
+        settings["VOUCH_DIR"] = os.path.abspath(os.path.expanduser(folder))
     try:
-        return len(KeyManager().list_identities()) > 1
+        saved = [entry.get("did") for entry in KeyManager().list_identities()]
     except OSError:
-        return False
+        saved = []
+    spec = None if did in saved else key_spec()
+    if spec is not None and spec.kind == "inline":
+        secret.append("VOUCH_KEY")
+    elif spec is not None:
+        named = os.path.abspath(spec.value) if spec.kind == "file" else spec.value
+        settings["VOUCH_KEY"] = named if spec.kind == "file" else f"{spec.kind}:{named}"
+    if len(saved) > 1 or did not in saved:
+        settings["VOUCH_DID"] = did
+    if passphrase_from_env():
+        secret.append("VOUCH_KEY_PASSPHRASE")
+    if grant is not None:
+        settings["VOUCH_GRANT"] = grant
+    return settings, secret
 
 
-def _add_to_client(client: str, policy: str, did: Optional[str]) -> str:
-    """The one command that adds the MCP signer to ``client``: with the grant
-    ``VOUCH_GRANT`` names now, and ``did`` when several identities are saved."""
-    settings = {} if did is None else {"VOUCH_DID": did}
-    grant = os.environ.get("VOUCH_GRANT")
-    if grant and os.path.isfile(grant):
-        settings["VOUCH_GRANT"] = os.path.abspath(grant)
+def _vouch_program() -> str:
+    """This vouch, by its full path: a client starts it by itself, outside this
+    virtual environment."""
+    beside = shutil.which("vouch", path=os.path.dirname(sys.executable))
+    found = beside or shutil.which("vouch")
+    return "vouch" if found is None else os.path.abspath(found)
+
+
+def _add_to_client(client: str, policy: str, settings: Dict[str, str]) -> str:
+    """The one command that adds the MCP signer to ``client``."""
     given = "".join(f" --env {shlex.quote(f'{n}={value}')}" for n, value in settings.items())
-    # The client starts the program by itself, outside this virtual environment.
-    vouch = "vouch"
-    if sys.prefix != sys.base_prefix:
-        here = os.path.join(os.path.dirname(sys.executable), "vouch")
-        vouch = shlex.quote(here) if os.path.isfile(here) else vouch
-    program = "codex" if client == "Codex" else "claude"
-    return f"{program} mcp add vouch{given} -- {vouch} mcp-signer{policy}"
+    # Codex adds it for every folder. Claude Code adds it for this one alone,
+    # unless it is told otherwise.
+    adds = "codex mcp add vouch" if client == "Codex" else "claude mcp add vouch --scope user"
+    return f"{adds}{given} -- {shlex.quote(_vouch_program())} mcp-signer{policy}"
 
 
 def _policy_init(args: argparse.Namespace) -> int:
@@ -2576,15 +2678,37 @@ def _policy_init(args: argparse.Namespace) -> int:
         if added is not None:
             print("   A server that is running reads it when it starts again.")
         mcp = "" if is_personal(path) else f" --policy {shlex.quote(os.path.abspath(path))}"
-        # With several saved identities, the server has to be told which.
-        pick = f"VOUCH_DID={shlex.quote(own)} " if args.did and _needs_naming(own) else ""
         if importlib.util.find_spec("mcp") is None:
             print('   First: pip install "vouch-protocol[mcp-signer]"')
+        # A line without the grant would start a signer that no grant holds, so
+        # with one that cannot be used there is no line.
+        grant = os.environ.get("VOUCH_GRANT")
+        try:
+            grant = None if grant is None else read_operator_grant(grant)[0]
+        except OperatorGrantError as e:
+            print(
+                f"Error: {e}{'' if e.path is None else f' ({_plain(e.path)})'}. Put that right, or "
+                "unset VOUCH_GRANT to sign without a grant. Then run this again to get the "
+                "line that adds the signer to Codex or Claude Code",
+                file=sys.stderr,
+            )
+            return 1
+        settings, secret = _settings_of_this_shell(own, grant)
         for client in ("Codex", "Claude Code"):
-            print(f"   Add it to {client}: {_add_to_client(client, mcp, own if pick else None)}")
-        print(f"   Or start the MCP signer yourself: {pick}vouch mcp-signer{mcp}")
+            print(f"   Add it to {client}: {_add_to_client(client, mcp, settings)}")
+        if there:
+            print(
+                "   (If Claude Code has it already, first run: claude mcp remove vouch --scope user)"
+            )
+        inline = "".join(f"{n}={shlex.quote(value)} " for n, value in settings.items())
+        print(f"   Or start the MCP signer yourself: {inline}vouch mcp-signer{mcp}")
         if not is_personal(path) and not is_yaml:  # the sidecar reads JSON only
-            print(f"   Or the sidecar: {pick}vouch sidecar{_policy_option(path)}")
+            print(f"   Or the sidecar: {inline}vouch sidecar{_policy_option(path)}")
+        if secret:
+            print(
+                f"   The signer also needs {' and '.join(secret)}, which you have set here. These "
+                "lines leave out a secret: give it to the signer yourself"
+            )
         return 0
     if roots:
         print(f"   Who may call: anyone with a grant from {' or '.join(roots)}")
@@ -2918,10 +3042,33 @@ def _load_stored_signer(target_did, flag: str = "--did"):
 
 
 def _write_json_file(obj, path) -> bool:
-    """Write ``obj`` as pretty JSON to ``path``. Returns True on success."""
+    """Write ``obj`` as pretty JSON to ``path``, in one step: a program that
+    reads the file at that moment (an agent its grant) sees the old one or the
+    new one, never a half. Returns True on success."""
+    text = json.dumps(obj, indent=2)
     try:
-        with open(path, "w") as f:
-            json.dump(obj, f, indent=2)
+        real = os.path.realpath(path)
+        old = os.stat(real) if os.path.lexists(real) else None
+        aside = None
+        # A device, and a file somebody else owns, are written where they are.
+        mine = old is None or os.name != "posix" or old.st_uid == os.geteuid()
+        if mine and (old is None or stat.S_ISREG(old.st_mode)):
+            aside = f"{real}.{os.getpid()}.tmp"
+        try:
+            if aside is None:
+                raise PermissionError
+            with open(aside, "x") as f:
+                f.write(text)
+            if old is not None:
+                os.chmod(aside, stat.S_IMODE(old.st_mode))
+            os.replace(aside, real)
+        except PermissionError:  # a folder that takes no new files
+            with open(path, "w") as f:
+                f.write(text)
+        finally:
+            if aside is not None:
+                with contextlib.suppress(OSError):
+                    os.unlink(aside)
         return True
     except OSError as e:
         print(f"Error writing {path}: {e}", file=sys.stderr)
@@ -4804,6 +4951,31 @@ def main(argv: "list[str] | None" = None) -> int:
     p_delegate.add_argument("--key", help=_KEY_OPTION_HELP)
     p_delegate.add_argument("--did", help="Your DID")
 
+    # bind command
+    p_bind = subparsers.add_parser(
+        "bind", help="Say which workspace your agent runs in, for a server that checks it"
+    )
+    p_bind.add_argument(
+        "certificate",
+        metavar="CERTIFICATE",
+        help="The workspace's certificate (a PEM file), or its name (spiffe://example.org/alice)",
+    )
+    p_bind.add_argument(
+        "--out",
+        metavar="FILE",
+        default="bindings.json",
+        help="The file to add it to (default: bindings.json). An older one for the same agent "
+        "and workspace is replaced",
+    )
+    p_bind.add_argument(
+        "--valid-for",
+        dest="valid_for",
+        metavar="DURATION",
+        help="How long it holds, for example 8h or 30d, the most (default: 1d)",
+    )
+    p_bind.add_argument("--key", help=_KEY_OPTION_HELP)
+    p_bind.add_argument("--did", help="Your DID")
+
     # verify command
     p_verify = subparsers.add_parser("verify", help="Verify a Vouch Protocol credential")
     p_verify.add_argument(
@@ -5668,6 +5840,8 @@ def main(argv: "list[str] | None" = None) -> int:
         return cmd_sign(args)
     elif args.command == "delegate":
         return cmd_delegate(args)
+    elif args.command == "bind":
+        return cmd_bind(args)
     elif args.command == "verify":
         return cmd_verify(args)
     elif args.command == "history":

@@ -78,6 +78,14 @@ EXAMPLES: Dict[str, List[Example]] = {
             True,
         ),
     ],
+    "bind": [
+        Example(
+            "vouch bind spiffe://example.org/alice",
+            "Say that your agent runs in the workspace alice, and write that to bindings.json, "
+            "the file a server that checks workspaces reads.",
+            True,
+        ),
+    ],
     "keys convert": [
         Example(
             'vouch keys convert --from-keystore "$(vouch whoami)" --out key.json',

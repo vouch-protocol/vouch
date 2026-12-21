@@ -103,10 +103,11 @@ export interface VouchServerOptions {
    * For a guard built with `spiffe`: read each caller's workspace (its SPIFFE
    * ID) from the client certificate of the HTTPS connection the call came
    * over. It takes the trust bundle of each trust domain you accept:
-   * `new PeerSpiffe({ bundles: { 'example.org': [caPem] } })`.
+   * `new PeerSpiffe({ bundles: { 'example.org': 'workspaces-ca.pem' } })`.
    *
    * Serve with `https.createServer({ key, cert, ca, requestCert: true })` and
-   * the SDK's `StreamableHTTPServerTransport`; there is nothing else to call. A
+   * the SDK's `StreamableHTTPServerTransport`, a server and a transport for
+   * each request, with one guard for them all. A
    * header is never read, and a call with no such connection behind it (stdio,
    * for example) has no workspace, so the guard refuses it.
    */
@@ -124,23 +125,40 @@ const CONNECTION = new AsyncLocalStorage<{ low: object; socket: TlsSocketLike | 
 /** The transport methods that take a web request, from any SDK release. */
 const TAKES_A_REQUEST = ['handleRequest', 'handlePostMessage'];
 
+const WHY_NOT: Record<string, string> = {
+  svid_untrusted:
+    'no authority in peerCertificate signed it. If it was signed through another certificate, add that one to the same file',
+  trust_domain_not_accepted: 'peerCertificate has no bundle for its trust domain',
+};
+
+/** What the owner was told about each certificate reader, or about each guard that has none. */
+const TOLD = new WeakMap<object, Set<string>>();
+
 /** How one server learns which workspace a call came from. */
 class Peers {
   readonly #low: Obj;
   readonly #peer: PeerSpiffe | undefined;
-  readonly #told = new Set<string>();
+  readonly #guard: Guard;
 
   constructor(low: Obj, guard: Guard, peer: PeerSpiffe | undefined) {
     if (peer !== undefined && !(peer instanceof PeerSpiffe)) {
-      throw new TypeError("peerCertificate takes a PeerSpiffe: new PeerSpiffe({ bundles: { 'example.org': [caPem] } })");
+      throw new TypeError("peerCertificate takes a PeerSpiffe: new PeerSpiffe({ bundles: { 'example.org': 'workspaces-ca.pem' } })");
+    }
+    // Read, but never checked: a call would run whatever workspace it came from.
+    if (peer !== undefined && !guard.checksWorkspace) {
+      throw new TypeError(
+        "peerCertificate says which workspace a call comes from, and the guard does not check it. Say which workspace " +
+          "each agent may call from: new Guard(policy, { spiffe: new SpiffeBindings('bindings.json') })",
+      );
     }
     this.#low = low;
     this.#peer = peer;
+    this.#guard = guard;
     if (!peer) {
       if (guard.checksWorkspace) {
         this.#tell(
           "the guard checks each caller's workspace (spiffe), and nothing tells it which one a call came from, so it " +
-            "refuses every call. Add peerCertificate: new PeerSpiffe({ bundles: { 'example.org': [caPem] } })",
+            "refuses every call. Add peerCertificate: new PeerSpiffe({ bundles: { 'example.org': 'workspaces-ca.pem' } })",
         );
       }
       return;
@@ -193,17 +211,21 @@ class Peers {
             'one: https.createServer({ key, cert, ca: [caPem], requestCert: true })',
         );
       } else {
-        const why = error instanceof SpiffeError ? error.reason : 'svid_malformed';
+        const reason = error instanceof SpiffeError ? error.reason : 'svid_malformed';
+        const why = WHY_NOT[reason] ?? reason;
         this.#tell(`a call came with a client certificate that names no workspace this server accepts (${why})`);
       }
       return undefined;
     }
   }
 
-  /** Tell the server's owner each thing once. */
+  /** Tell the server's owner each thing once, also when each request gets a server of its own. */
   #tell(line: string): void {
-    if (this.#told.has(line)) return;
-    this.#told.add(line);
+    const about = this.#peer ?? this.#guard;
+    const told = TOLD.get(about) ?? new Set<string>();
+    TOLD.set(about, told);
+    if (told.has(line)) return;
+    told.add(line);
     // eslint-disable-next-line no-console
     console.error(`Vouch Protocol: ${line}`);
   }

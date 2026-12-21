@@ -30,6 +30,8 @@
 
 import * as crypto from 'crypto';
 import { randomUUID } from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
 
 import { buildProof, ed25519RawPublicKey, verifyProof } from './data-integrity';
 import { ed25519KeyFromDidKey } from './did-resolve';
@@ -433,13 +435,29 @@ export type BundleCertificate = string | Uint8Array | crypto.X509Certificate;
 
 export interface PeerSpiffeOptions {
   /**
-   * The trust bundle of each trust domain you accept: `{ 'example.org': [ca, ...] }`
-   * or a Map. Required. A leaf is accepted only when it chains to an authority of the
+   * The trust bundle of each trust domain you accept: `{ 'example.org': 'workspaces-ca.pem' }`,
+   * a PEM file that is read once, or the certificates themselves in a list. A Map works too. Required. A leaf is accepted only when it chains to an authority of the
    * trust domain its own SPIFFE ID names, so a certificate authority of one domain (or a
    * federated partner) cannot mint IDs for another.
    */
-  bundles: ReadonlyMap<string, readonly BundleCertificate[]> | Readonly<Record<string, readonly BundleCertificate[]>>;
+  bundles: ReadonlyMap<string, string | readonly BundleCertificate[]> | Readonly<Record<string, string | readonly BundleCertificate[]>>;
 }
+
+/** The certificates in the PEM file `named`, or in PEM text given as it is. */
+function bundleFile(domain: string, named: string): string[] {
+  let text = named;
+  if (!named.includes('-----BEGIN')) {
+    try {
+      text = fs.readFileSync(named, 'latin1');
+    } catch (error) {
+      throw new TypeError(`the bundle for ${domain} cannot be read (${(error as NodeJS.ErrnoException).code ?? 'unreadable'})`);
+    }
+  }
+  return text.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? [];
+}
+
+/** The most certificates between a leaf and a bundle remembered for one trust domain. */
+const MAX_BETWEEN = 32;
 
 function toCertificate(value: BundleCertificate): crypto.X509Certificate {
   try {
@@ -499,6 +517,11 @@ function validAt(cert: crypto.X509Certificate, now: Date): boolean {
  */
 export class PeerSpiffe {
   private readonly anchors = new Map<string, Entry[]>();
+  /**
+   * The certificates between a leaf and the bundle that were on a checked path, for each trust domain. A
+   * connection that resumes an earlier TLS session shows the leaf alone, so these are tried for it.
+   */
+  private readonly between = new Map<string, Map<string, Entry>>();
 
   /** @throws TypeError no trust domain, a bad name, or a domain with no CA certificate */
   constructor(options: PeerSpiffeOptions) {
@@ -506,10 +529,11 @@ export class PeerSpiffe {
     const entries =
       bundles instanceof Map ? Array.from(bundles.entries()) : bundles && typeof bundles === 'object' ? Object.entries(bundles) : [];
     if (entries.length === 0) throw new TypeError('PeerSpiffe needs a trust bundle for each trust domain it accepts');
-    for (const [domain, list] of entries) {
+    for (const [domain, given] of entries) {
       if (typeof domain !== 'string' || !TRUST_DOMAIN.test(domain)) {
         throw new TypeError('bundles must be keyed by SPIFFE trust domain names, such as example.org');
       }
+      const list = typeof given === 'string' ? bundleFile(domain, given) : given;
       if (!Array.isArray(list) || list.length === 0) throw new TypeError(`the bundle for ${domain} holds no authority`);
       const certs = list.map(toCertificate);
       for (const cert of certs) if (!cert.ca) throw new TypeError(`an authority in the bundle for ${domain} is not a CA certificate`);
@@ -567,36 +591,59 @@ export class PeerSpiffe {
     // The leaf may not sign certificates or lists, or carry a critical extension nobody read.
     if ((info.keyUsage & KEY_USAGE_CERT_OR_CRL_SIGN) !== 0 || info.unhandledCritical) throw new SpiffeError(REASON_SVID_UNTRUSTED);
 
+    const known = this.between.get(id.trustDomain) ?? new Map<string, Entry>();
+    const found =
+      this.pathTo(leaf, info, id.trustDomain, sent, anchors, now) ??
+      (chain.length === 1 ? this.pathTo(leaf, info, id.trustDomain, [...known.values()], anchors, now) : undefined);
+    if (!found) throw new SpiffeError(REASON_SVID_UNTRUSTED);
+    for (const entry of found) {
+      // Checked again whenever it is used, so what is kept only saves asking for it.
+      const key = entry.cert.fingerprint256;
+      if (!known.has(key)) known.set(key, entry);
+      if (known.size > MAX_BETWEEN) known.delete(known.keys().next().value as string);
+    }
+    this.between.set(id.trustDomain, known);
+    return idText(id);
+  }
+
+  /** The certificates between `leaf` and an authority in `anchors` that sign it, nearest first, or `undefined`. */
+  private pathTo(
+    leaf: crypto.X509Certificate,
+    info: CertInfo,
+    trustDomain: string,
+    signers: readonly Entry[],
+    anchors: readonly Entry[],
+    now: Date,
+  ): Entry[] | undefined {
     // Depth-first over every certificate that could have issued the current one,
     // so a cross-signed intermediate tried first cannot hide a valid path.
     let budget = MAX_SIGNATURE_CHECKS;
     const issuedBy = (below: crypto.X509Certificate, signer: crypto.X509Certificate) => {
       if (!below.checkIssued(signer)) return false;
       // Signature checks are the cost of the search: stop after a fixed number of them.
-      if (budget-- <= 0) throw new SpiffeError(REASON_SVID_UNTRUSTED);
+      if (budget-- <= 0) return false;
       return below.verify(signer.publicKey);
     };
     const onPath = new Set<string>([identity(leaf)]);
-    const search = (current: crypto.X509Certificate, path: Entry[]): boolean => {
+    const search = (current: crypto.X509Certificate, path: Entry[]): Entry[] | undefined => {
       for (const anchor of anchors) {
         if (validAt(anchor.cert, now) && issuedBy(current, anchor.cert)) {
-          if (maySignFor([...path, anchor].map((e) => e.info), info, id.trustDomain)) return true;
+          if (maySignFor([...path, anchor].map((e) => e.info), info, trustDomain)) return path;
         }
       }
-      if (path.length >= MAX_CHAIN_DEPTH) return false;
-      for (const candidate of sent) {
+      if (path.length >= MAX_CHAIN_DEPTH) return undefined;
+      for (const candidate of signers) {
         const key = identity(candidate.cert);
         if (onPath.has(key) || !candidate.info.basic?.ca || !validAt(candidate.cert, now)) continue;
         if (!issuedBy(current, candidate.cert)) continue;
         onPath.add(key);
         const found = search(candidate.cert, [...path, candidate]);
         onPath.delete(key);
-        if (found) return true;
+        if (found) return found;
       }
-      return false;
+      return undefined;
     };
-    if (search(leaf, [])) return idText(id);
-    throw new SpiffeError(REASON_SVID_UNTRUSTED);
+    return search(leaf, []);
   }
 
   /**
@@ -930,6 +977,27 @@ interface Kept {
   spiffeId: string;
 }
 
+const MAX_BINDINGS_BYTES = 8 * 1024 * 1024;
+
+function readBindings(file: string): string {
+  const raw = fs.readFileSync(file);
+  if (raw.length > MAX_BINDINGS_BYTES) throw new Error('it is too large');
+  return raw.toString('utf8');
+}
+
+/** The bindings in a file: a list of them, or one. */
+function bindingsIn(text: string): unknown[] {
+  let held: unknown;
+  try {
+    held = JSON.parse(text);
+  } catch {
+    throw new Error('it is not JSON');
+  }
+  if (Array.isArray(held)) return held;
+  if (held !== null && typeof held === 'object') return [held];
+  throw new Error('it holds no list of bindings');
+}
+
 /**
  * The bindings a guard accepts, and the check it runs with them. Give it to
  * `new Guard(policy, { spiffe })` and pass the caller's mTLS peer SPIFFE ID on
@@ -963,19 +1031,39 @@ export class SpiffeBindings {
   private readonly skew: number;
   private readonly max: number;
   private readonly byDid = new Map<string, Kept[]>();
+  private readonly file: string | undefined;
+  /** What the file held when it was last read, and the text it was read from. */
+  private read: { text: string; held: Map<string, Kept[]> } | undefined;
+  private told: string | undefined;
 
-  /** @throws SpiffeError a binding given here does not verify */
-  constructor(bindings: Iterable<unknown> = [], options: SpiffeBindingsOptions = {}) {
+  /**
+   * @param bindings the file that holds them, such as `'bindings.json'` (what `vouch bind` writes), or the
+   *   bindings themselves. A file is read again at every check, so a new binding counts at once and one
+   *   that is taken out stops at once.
+   * @throws SpiffeError a binding given here does not verify
+   * @throws Error the file cannot be read, or holds no list of bindings
+   */
+  constructor(bindings: string | Iterable<unknown> = [], options: SpiffeBindingsOptions = {}) {
     this.trust = acceptedDomains(options.trustDomains);
     this.resolver = options.keyResolver;
     this.acceptPresented = options.acceptPresented === true;
     this.skew = checkClockSkew(options.clockSkewSeconds ?? 30);
     this.max = options.maxLifetimeSeconds ?? MAX_BINDING_SECONDS;
+    if (typeof bindings === 'string') {
+      this.file = path.resolve(bindings);
+      const text = readBindings(this.file);
+      this.read = { text, held: this.verified(bindingsIn(text)) };
+      return;
+    }
     for (const binding of bindings) this.add(binding);
   }
 
   /** Verify a binding's shape and signature and keep it. Its window is checked at each call. */
   add(binding: unknown): BindingCheck {
+    return this.addTo(this.byDid, binding);
+  }
+
+  private addTo(kept: Map<string, Kept[]>, binding: unknown): BindingCheck {
     const check = verifyBinding(binding, {
       keyResolver: this.resolver,
       trustDomains: this.trust ?? undefined,
@@ -984,15 +1072,43 @@ export class SpiffeBindings {
     });
     if (!check.valid) throw new SpiffeError(check.reason ?? REASON_BINDING_MALFORMED);
     const b = binding as Obj;
-    const list = this.byDid.get(check.did as string) ?? [];
+    const list = kept.get(check.did as string) ?? [];
     list.push({ validFrom: b.validFrom as string, validUntil: b.validUntil as string, spiffeId: check.spiffeId as string });
-    this.byDid.set(check.did as string, list);
+    kept.set(check.did as string, list);
     return check;
+  }
+
+  private verified(bindings: Iterable<unknown>): Map<string, Kept[]> {
+    const kept = new Map<string, Kept[]>();
+    for (const binding of bindings) this.addTo(kept, binding);
+    return kept;
+  }
+
+  /** What is kept for `did` now. While the file cannot be used, nothing in it counts, and the log says why once. */
+  private kept(did: string): Kept[] {
+    const added = this.byDid.get(did) ?? [];
+    if (this.file === undefined) return added;
+    let why: string;
+    try {
+      const text = readBindings(this.file);
+      if (this.read?.text !== text) this.read = { text, held: this.verified(bindingsIn(text)) };
+      this.told = undefined;
+      return [...added, ...(this.read.held.get(did) ?? [])];
+    } catch (error) {
+      const { code, reason, message } = error as { code?: string; reason?: string; message?: string };
+      why = code ?? reason ?? message ?? 'it cannot be read';
+    }
+    if (why !== this.told) {
+      this.told = why;
+      // eslint-disable-next-line no-console
+      console.error(`Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: ${why} (${this.file})`);
+    }
+    return added;
   }
 
   /** The SPIFFE IDs kept for `did` (valid now or not). */
   spiffeIds(did: string): string[] {
-    return (this.byDid.get(did) ?? []).map((k) => k.spiffeId);
+    return this.kept(did).map((k) => k.spiffeId);
   }
 
   /**
@@ -1015,7 +1131,7 @@ export class SpiffeBindings {
     }
     if (this.trust !== null && !this.trust.has(parseSpiffeId(peer).trustDomain)) return DETAIL_TRUST_DOMAIN;
     const moment = options.now ?? new Date();
-    const kept = this.byDid.get(did) ?? [];
+    const kept = this.kept(did);
     const bound = kept
       .filter((k) => windowState(moment, k.validFrom, k.validUntil, this.skew) === 'ok')
       .map((k) => k.spiffeId);

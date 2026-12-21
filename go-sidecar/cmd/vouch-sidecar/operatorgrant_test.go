@@ -175,3 +175,23 @@ func TestHandsOnTheWholeChainUnderTheOperatorsGrant(t *testing.T) {
 		}
 	}
 }
+
+func TestAnswersNameNeitherTheGrantFileNorWhatIsInIt(t *testing.T) {
+	p := newGrantParties(t)
+	body := map[string]any{"intent": intentFor("read", grantRS+"/1")}
+	for _, text := range []string{"sk-live-0123456789", `{"n": ` + strings.Repeat("9", 5000) + `}`, strings.Repeat("[", 20000)} {
+		path := grantFile(t, text)
+		code, said := signAsOperatorSet(t, p, serverConfig{}, path, body)
+		if code != http.StatusForbidden || !strings.Contains(said, "cannot be used") {
+			t.Fatalf("%d %.200s", code, said)
+		}
+		if strings.Contains(said, filepath.Dir(path)) || strings.Contains(said, "sk-live") || len(said) > 200 {
+			t.Fatalf("the answer says too much: %.300s", said)
+		}
+	}
+	held := grantFile(t, readGrant(t, p.root, testDID, nil))
+	_, said := signAsOperatorSet(t, p, serverConfig{}, held, map[string]any{"intent": intentFor("write", grantRS+"/1")})
+	if !strings.Contains(said, "the grant VOUCH_GRANT names") {
+		t.Fatalf("the refusal does not say whose grant it is: %s", said)
+	}
+}

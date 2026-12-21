@@ -903,55 +903,94 @@ def client_lines(out):
     return lines
 
 
-def test_signer_prints_the_line_for_each_client(capsys, me, monkeypatch):
+def _vouch_here(monkeypatch, folder):
+    """A vouch program in ``folder``, as the one this Python came with."""
+    folder.mkdir(parents=True, exist_ok=True)
+    program = folder / "vouch"
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    monkeypatch.setattr(sys, "executable", str(folder / "python"))
+    return str(program)
+
+
+def test_signer_prints_the_line_for_each_client(capsys, me, monkeypatch, tmp_path):
     """One line to copy for Codex and one for Claude Code, on the first run and
-    on every later one."""
-    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
-    argv = ["policy", "init", "--signer", "--action", "read"]
-    tail = ["--", "vouch", "mcp-signer", "--policy", os.path.abspath("vouch-policy.json")]
+    on every later one. Each names the program and the policy in full, because
+    a client starts it from another folder."""
+    program = _vouch_here(monkeypatch, tmp_path / "the venv" / "bin")
+    argv = ["policy", "init", "--signer", "--action", "read", "--did", me]
+    kept = ["--env", f"VOUCH_DIR={os.environ['VOUCH_DIR']}"]
+    tail = ["--", program, "mcp-signer", "--policy", os.path.abspath("vouch-policy.json")]
     for _ in range(2):
         code, out, err = run(capsys, *argv)
         assert code == 0, err
-        assert client_lines(out) == {
-            "Codex": ["codex", "mcp", "add", "vouch", *tail],
-            "Claude Code": ["claude", "mcp", "add", "vouch", *tail],
-        }
+        lines = client_lines(out)
+        assert lines["Codex"] == ["codex", "mcp", "add", "vouch", *kept, *tail]
+        assert lines["Claude Code"] == [
+            *["claude", "mcp", "add", "vouch", "--scope", "user"],
+            *kept,
+            *tail,
+        ]
+
+
+def settings_in(command):
+    """The --env settings of a printed line."""
+    named = [command[i + 1] for i, word in enumerate(command) if word == "--env"]
+    return dict(one.split("=", 1) for one in named)
 
 
 def test_signer_lines_carry_the_grant_and_the_identity(capsys, me, monkeypatch, tmp_path):
     """A folder with a space, a grant in VOUCH_GRANT and several identities:
     the client gets the full path of each and the DID, and starts as it is."""
-    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
     folder = tmp_path / "my agent"
     folder.mkdir()
     monkeypatch.chdir(folder)
-    (folder / "grant.json").write_text("{}")
+    (folder / "grant.json").write_text('{"a": 1}')
     monkeypatch.setenv("VOUCH_GRANT", "grant.json")
     argv = ["policy", "init", "--signer", "--action", "read"]
-    env = ["--env", f"VOUCH_GRANT={folder / 'grant.json'}"]
     codex = client_lines(run(capsys, *argv)[1])["Codex"]
-    assert codex[4:6] == env and codex[-1] == str(folder / "vouch-policy.json")
-    # A name that is no file is not passed on: the server would refuse everything.
-    monkeypatch.setenv("VOUCH_GRANT", "gone.json")
-    assert "--env" not in client_lines(run(capsys, *argv)[1])["Codex"]
+    assert settings_in(codex)["VOUCH_GRANT"] == str(folder / "grant.json")
+    assert codex[-1] == str(folder / "vouch-policy.json")
+    # The shell leaves a ~ in quotes alone, and so does a client.
+    monkeypatch.setenv("HOME", str(folder))
+    monkeypatch.setenv("VOUCH_GRANT", "~/grant.json")
+    codex = client_lines(run(capsys, *argv)[1])["Codex"]
+    assert settings_in(codex)["VOUCH_GRANT"] == str(folder / "grant.json")
+    # Never a line that leaves the grant out without a word.
+    for unusable, why in (("gone.json", "gone.json"), ("", "empty"), ("{}", "takes the path")):
+        monkeypatch.setenv("VOUCH_GRANT", unusable)
+        code, out, err = run(capsys, *argv)
+        assert code == 1 and client_lines(out) == {} and why in err
     monkeypatch.delenv("VOUCH_GRANT")
+    assert "VOUCH_DID" not in settings_in(client_lines(run(capsys, *argv)[1])["Codex"])
     assert run(capsys, "init", "--domain", "second.example.com", "--yes")[0] == 0
     monkeypatch.delenv("VOUCH_DID", raising=False)
-    codex = client_lines(run(capsys, *argv, "--did", me)[1])["Codex"]
-    assert codex[4:6] == ["--env", f"VOUCH_DID={me}"]
+    for command in client_lines(run(capsys, *argv, "--did", me)[1]).values():
+        assert settings_in(command)["VOUCH_DID"] == me
 
 
-def test_signer_lines_name_the_program_of_a_virtual_environment(capsys, me, monkeypatch, tmp_path):
-    """The client starts the program outside the virtual environment, so the
-    line names it in full."""
-    folder = tmp_path / "the venv" / "bin"
-    folder.mkdir(parents=True)
-    (folder / "vouch").write_text("")
-    monkeypatch.setattr(sys, "prefix", str(folder.parent))
-    monkeypatch.setattr(sys, "executable", str(folder / "python"))
-    _, out, _ = run(capsys, "policy", "init", "--signer", "--action", "read")
+def test_signer_lines_never_hold_a_secret(capsys, me, monkeypatch, tmp_path):
+    """A key or a passphrase in the environment stays there: the command names
+    the setting, and prints none of it."""
+    from vouch.keys import generate_identity
+
+    other = generate_identity()
+    secret = other.private_key_jwk if isinstance(other.private_key_jwk, str) else None
+    secret = secret or json.dumps(other.private_key_jwk)
+    monkeypatch.setenv("VOUCH_KEY", secret)
+    monkeypatch.setenv("VOUCH_DID", other.did)
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse")
+    code, out, err = run(
+        *[capsys, "policy", "init", "--signer", "--action", "read", "--did", other.did]
+    )
+    assert code == 0, err
+    said = out + err
+    assert "correct horse" not in said and json.loads(secret)["d"] not in said
+    assert "VOUCH_KEY" in said and "VOUCH_KEY_PASSPHRASE" in said
     for command in client_lines(out).values():
-        assert command[command.index("--") + 1] == str(folder / "vouch")
+        named = settings_in(command)
+        assert named["VOUCH_DID"] == other.did
+        assert "VOUCH_KEY" not in named and "VOUCH_KEY_PASSPHRASE" not in named
 
 
 def test_signer_says_what_to_install_first(capsys, me, monkeypatch):
@@ -1100,8 +1139,8 @@ def test_signer_for_a_did_says_how_to_start_as_it(capsys, me, monkeypatch):
     assert "VOUCH_DID" not in out
     monkeypatch.setenv("VOUCH_DID", me)
     out = run(capsys, *argv, "did:web:other.example", "o.json")[1]
-    assert "yourself: VOUCH_DID=did:web:other.example vouch mcp-signer --policy" in out
-    assert "sidecar: VOUCH_DID=did:web:other.example vouch sidecar --policy o.json" in out
+    assert "VOUCH_DID=did:web:other.example vouch mcp-signer --policy" in out
+    assert "VOUCH_DID=did:web:other.example vouch sidecar --policy o.json" in out
 
 
 def test_a_grant_says_when_it_ends_and_may_cap_what_is_spent(capsys, me):

@@ -274,7 +274,7 @@ func main() {
 		// It is read again for each request; this tells the operator now what
 		// every request would be told.
 		if _, err := operatorGrant(grant, id.did); err != nil {
-			logger.Warn("every request is refused until this is fixed: " + err.Error())
+			logger.Warn("every request is refused until this is fixed: "+err.Error(), "grant", grant)
 		} else {
 			logger.Info("signing under the grant "+grantEnv+" names", "grant", grant)
 		}

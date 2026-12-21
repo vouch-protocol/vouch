@@ -20,7 +20,7 @@ is never read. A WebSocket gets no certificate, so a guard refuses it.
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 try:
     from uvicorn.protocols.http.auto import AutoHTTPProtocol
@@ -41,23 +41,16 @@ class HTTPProtocol(AutoHTTPProtocol):  # type: ignore[misc, valid-type]
     or, in code, ``http=HTTPProtocol``.
     """
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
+    def connection_made(self, transport: Any) -> None:
+        super().connection_made(transport)
         app = self.app
+        # The handshake is over, and cannot change the certificate after.
+        client = tls_extension_from_ssl_object(transport.get_extra_info("ssl_object"))
 
-        async def with_client_certificate(scope: Any, receive: Any, send: Any) -> None:
+        async def with_client_certificate(scope: Any, receive: Any, send: Any) -> Any:
             # Always this connection's own, whatever was there before. The scope
             # itself stays uvicorn's: its access log reads what the app changes.
-            scope["extensions"] = {**(scope.get("extensions") or {}), "tls": self._vouch_client()}
-            await app(scope, receive, send)
+            scope["extensions"] = {**(scope.get("extensions") or {}), "tls": dict(client)}
+            return await app(scope, receive, send)
 
         self.app = with_client_certificate
-
-    def _vouch_client(self) -> Dict[str, Any]:
-        """The ``tls`` extension of this connection. The handshake is over
-        before the first request, and cannot change the certificate after."""
-        found = self.__dict__.get("_vouch_tls")
-        if found is None:
-            found = tls_extension_from_ssl_object(self.transport.get_extra_info("ssl_object"))
-            self._vouch_tls = found
-        return dict(found)

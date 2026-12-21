@@ -32,6 +32,10 @@ import { PeerSpiffe, type TlsSocketLike } from '../spiffe';
 import { checkResource, fillTemplate, resourceProblem } from '../template';
 import { callSpend, checkAmount } from './amount';
 
+const NO_WORKSPACE_CHECK =
+  'peerCertificate says which workspace a call comes from, and the guard does not check it. Say which workspace each ' +
+  "agent may call from: new Guard(policy, { spiffe: new SpiffeBindings('bindings.json') })";
+
 /**
  * Opt in to reading the caller's SPIFFE ID from the TLS connection. `socket` is the
  * Node.js socket of the request (`req.socket`; with Hono's node server
@@ -328,6 +332,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   if (options.peerCertificate && !(options.peerCertificate.peer instanceof PeerSpiffe)) {
     throw new TypeError('peerCertificate.peer must be a PeerSpiffe');
   }
+  if (options.peerCertificate && !guard.checksWorkspace) throw new TypeError(NO_WORKSPACE_CHECK);
   return guard.check(credential, {
     action: options.action,
     resource,

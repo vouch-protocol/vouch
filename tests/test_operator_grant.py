@@ -14,7 +14,7 @@ import time
 import pytest
 
 import vouch
-from vouch import Agent, _operator_grant, autosign
+from vouch import Agent, KeyPair, Signer, _operator_grant, autosign
 from vouch.autosign import SigningRefusedError, current_credential, reset_default_signer
 from vouch.cli import main as cli_main
 
@@ -25,6 +25,7 @@ def _clean(monkeypatch, tmp_path):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("VOUCH_DIR", str(tmp_path / "vouch"))
     monkeypatch.setattr(_operator_grant, "_TOLD", set())
+    monkeypatch.setattr(_operator_grant, "_LAST_NAMED", {})
     reset_default_signer()
     yield
     reset_default_signer()
@@ -51,7 +52,9 @@ class Process:
             "valid_seconds": 600,
             **over,
         }
-        grant = self.owner.delegate(**given)
+        with self.env.context() as elsewhere:  # the owner runs somewhere else
+            elsewhere.delenv("VOUCH_GRANT")
+            grant = self.owner.delegate(**given)
         self.path.write_text(json.dumps(grant))
         return grant
 
@@ -280,12 +283,136 @@ def test_another_signer_does_not_use_it_and_the_log_says_so_once(process, caplog
     assert len(lines) == 1 and other.did in lines[0] and process.me.did in lines[0]
 
 
-def test_a_broken_grant_file_does_not_stop_another_signer(process):
-    process.path.write_text("{")
+@pytest.mark.parametrize("broken", [None, "", "{", "{}"])
+def test_no_signer_gets_round_a_grant_file_that_cannot_be_read(process, broken):
+    """Nobody knows whose grant it holds, so it may be this signer's."""
+    process.path.unlink()
+    if broken is not None:
+        process.path.write_text(broken)
+    named = Signer(process.me.private_key_jwk, did="did:web:agent.example.com")
+    for signer in (named, Agent(persist=False).signer):
+        with pytest.raises(SigningRefusedError):
+            _run_signed("write", signer=signer)
+        with pytest.raises(ValueError):
+            vouch.sign_intent("write", target="files", resource="x", signer=signer)
+
+
+def test_once_the_grant_was_seen_to_be_for_another_a_broken_file_stops_only_that_one(process):
     other = Agent(persist=False)
+    assert _run_signed("write", signer=other.signer) == ["q3"]
+    process.path.write_text("{")
     assert _run_signed("write", signer=other.signer) == ["q3"]
     with pytest.raises(SigningRefusedError):
         _run_signed("read")
+
+
+def test_the_process_is_itself_under_every_did_it_signs_as(process):
+    """A grant for somebody else stops the process's own key, whatever DID the
+    code gives it."""
+    named = Signer(process.me.private_key_jwk, did="did:web:agent.example.com")
+    assert "did:web:agent.example.com" in _refused(_run_signed, "read", signer=named)
+    process.hand(to="did:web:agent.example.com")
+    assert _run_signed("read", signer=named) == ["q3"]
+    assert len(_links(current_credential())) == 1
+    _refused(_run_signed, "write", signer=named)
+
+
+def test_a_grant_file_being_replaced_never_lets_a_call_out(process, tmp_path):
+    """The command line writes a grant in one step, so a reader sees the old
+    one or the new one."""
+    from vouch.cli import _write_json_file
+
+    grant = json.loads(process.path.read_text())
+    before = process.path.stat().st_ino
+    process.path.chmod(0o640)
+    assert _write_json_file(grant, str(process.path))
+    assert process.path.stat().st_ino != before
+    assert process.path.stat().st_mode & 0o777 == 0o640
+    assert json.loads(process.path.read_text()) == grant
+    link = tmp_path / "link.json"
+    link.symlink_to(process.path)
+    assert _write_json_file({"a": 1}, str(link))
+    assert link.is_symlink() and json.loads(process.path.read_text()) == {"a": 1}
+    assert sorted(p.name for p in tmp_path.glob("*.tmp")) == []
+
+
+def test_no_refusal_names_the_file_or_what_is_in_it(process, caplog):
+    secret = "sk-live-0123456789"
+    with caplog.at_level(logging.WARNING, logger="vouch.autosign"):
+        told = _refused(_run_signed, "write")
+        for text in (secret, json.dumps(secret), "{" + secret):
+            process.path.write_text(text)
+            told += _refused(_run_signed, "read")
+        process.path.unlink()
+        told += _refused(_run_signed, "read")
+    assert str(process.path.parent) not in told and secret not in told
+    assert str(process.path) in caplog.text  # the operator's log does
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no pipes here")
+def test_a_pipe_in_place_of_the_grant_never_keeps_a_call_waiting(process):
+    process.path.unlink()
+    os.mkfifo(process.path)
+    assert "not a file" in _refused(_run_signed, "read")
+
+
+def test_every_one_line_way_to_sign_is_held_to_the_grant(process):
+    from vouch.integrations.n8n import N8NHelper
+
+    keys = KeyPair(process.me.private_key_jwk, process.me.public_key_jwk, process.me.did)
+    signed = vouch.sign(keys, action="read", target="files", resource="reports/q3")
+    assert len(_links(signed)) == 1
+    with pytest.raises(ValueError):
+        vouch.sign(keys, action="write", target="files", resource="reports/q3")
+    with pytest.raises(ValueError):
+        N8NHelper.sign_workflow_item({"a": 1})
+
+
+def test_signing_a_grant_as_a_call_says_to_use_delegate(process):
+    intent = {"action": "read", "target": "files", "resource": "reports/q3", "delegatee": "did:x:y"}
+    keys = KeyPair(process.me.private_key_jwk, process.me.public_key_jwk, process.me.did)
+    for run in (
+        lambda: process.me.sign(intent),
+        lambda: vouch.sign(keys, intent),
+        lambda: vouch.sign_intent(
+            "read", target="files", resource="reports/q3", extra={"delegatee": "did:x:y"}
+        ),
+    ):
+        with pytest.raises(ValueError, match=r"Use delegate\(\)"):
+            run()
+    process.env.delenv("VOUCH_GRANT")
+    assert process.me.sign(intent)
+
+
+@pytest.mark.parametrize(
+    "resource, line",
+    [("reports/q3", "'{name}'"), ("q3", "'reports/{name}'")],
+)
+def test_the_refusal_says_what_to_write_when_a_tool_does_not_name_its_resource(
+    process, resource, line
+):
+    def read(count, name):
+        raise AssertionError("it ran")
+
+    for tool in (vouch.signed(read), vouch.sign_tools([read])[0]):
+        with pytest.raises(SigningRefusedError) as error:
+            tool(3, resource)
+        assert f"Pass resource= (for example {line})" in str(error.value)
+
+
+def test_the_owners_word_to_a_governor_is_not_under_a_grant(process):
+    from vouch.profiles.governor import inputs
+
+    governor, peer = "did:web:gov.example", Agent(persist=False).did
+    given = inputs.peer_grant(
+        process.me.signer,
+        peer_did=peer,
+        scopes=inputs.PEER_SCOPES[:1],
+        governor_did=governor,
+        valid_seconds=60,
+    )
+    asked = inputs.sign_owner_request(process.me.signer, "hi", governor_did=governor)
+    assert not _links(given) and not _links(asked)
 
 
 def test_the_agent_the_grant_names_uses_it_whoever_the_process_is(process):
@@ -497,13 +624,18 @@ def server(process, tmp_path):
     helper = Agent(persist=False)
     process.helper = helper
     allow = [{"action": a, "target": "files", "resource": "**"} for a in ("read", "write")]
+    records = [
+        {"action": "disclose", "target": "files", "resource": "**"},
+        {"action": "create_session", "target": "session", "resource": "**"},
+        {"action": "create_authority_state", "target": "authority-state", "resource": "**"},
+    ]
     policy = tmp_path / "policy.json"
     policy.write_text(
         json.dumps(
             {
                 "version": 1,
                 "rules": [
-                    {"did": process.me.did, "allow": allow},
+                    {"did": process.me.did, "allow": allow + records},
                     {"did": helper.did, "allow": allow},
                 ],
                 "signing": {"allowGrants": True},
@@ -554,7 +686,31 @@ def test_the_signer_server_says_at_the_start_that_the_grant_is_unusable(process,
         server._check_grant_at_startup()
     texts = [r.getMessage() for r in caplog.records]
     assert "Signing under the grant" in texts[0]
-    assert "refuse every request" in texts[1]
+    assert "signs nothing" in texts[1] and str(process.path) in texts[1]
+
+
+def test_the_signer_server_signs_nothing_outside_the_grant(process, server):
+    """Every tool that signs, not the two main ones only."""
+    tools = {
+        "disclose": lambda: server.disclose_ai_origin("reports/q3", "files"),
+        "create_session": lambda: server.create_session("reports/q3"),
+        "create_authority_state": lambda: server.create_authority_state(1),
+    }
+    resources = {"disclose": "reports", "create_session": "reports"}
+    targets = {"disclose": "files", "create_session": "session"}
+    for name, run in tools.items():
+        process.hand()
+        assert "VOUCH_GRANT names" in run(), name
+        process.hand(
+            action=name,
+            target=targets.get(name, "authority-state"),
+            resource=resources.get(name, f"{process.me.did}/active"),
+        )
+        assert "proof" in json.loads(run()), name
+        process.path.write_text("{")
+        assert "cannot be used" in run(), name
+    process.hand(action="disclose")
+    assert len(_links(json.loads(tools["disclose"]()))) == 1
 
 
 def test_nothing_changes_when_it_is_not_set(process):

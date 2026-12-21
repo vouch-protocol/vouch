@@ -22,7 +22,7 @@
  */
 
 import { callResource } from '../guard/engine';
-import { Under, didOf, grantFor, grantedIntent } from '../operator-grant';
+import { Under, grantFor, grantedIntent } from '../operator-grant';
 import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
 
@@ -107,6 +107,7 @@ function checkAmount(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
     throw new Error(`amount must be a finite number of zero or more, not ${JSON.stringify(value) ?? String(value)}`);
   }
+  if (value > Number.MAX_SAFE_INTEGER) throw new Error(`amount must be at most ${Number.MAX_SAFE_INTEGER}, not ${value}`);
   return value;
 }
 
@@ -179,13 +180,14 @@ export function signToolRecord<T extends Record<string, unknown>>(
       let credential: VouchCredential;
       let under: Under | undefined;
       try {
-        under = grantFor(didOf(options.signer), options.parent);
+        under = await grantFor(options.signer, options.parent);
         credential = await signCall(name, input, options, under.parent, defaultTarget);
       } catch (error) {
         const why = (error as Error).message;
+        const hint = under?.parent && options.resource === undefined ? resourceHint(under.parent, input) : '';
         const refused = new AiSdkSigningRefused(
           name,
-          `${name} was not run: ${under ? `it cannot be signed${under.words} (${why})` : why}`,
+          `${name} was not run: ${under ? `it cannot be signed${under.words} (${why})${hint}` : why}`,
         );
         if (options.onRefused === 'throw') throw refused;
         return aiSdkRefusalText(refused);
@@ -200,6 +202,23 @@ export function signToolRecord<T extends Record<string, unknown>>(
     out[name] = { ...(entry as Record<string, unknown>), execute };
   }
   return out as T;
+}
+
+/**
+ * For a refusal under a grant of a tool that does not say what it acts on:
+ * what to write, from the granted resource and the call's own input.
+ */
+function resourceHint(parent: unknown, rawInput: unknown): string {
+  const granted = grantedIntent(parent).resource;
+  const input = Object.entries(plainInput(rawInput));
+  const plain = ['string', 'number'].flatMap((kind) => input.filter(([, value]) => typeof value === kind));
+  let example = "'invoices/{invoiceId}'";
+  if (typeof granted === 'string' && !/[{\p{C}]/u.test(granted) && plain.length) {
+    const base = granted.replace(/\/+$/, '');
+    const whole = plain.find(([, value]) => String(value).startsWith(`${base}/`));
+    example = whole ? `'{${whole[0]}}'` : `'${base}/{${plain[0][0]}}'`;
+  }
+  return `. Pass resource (for example ${example}) to say which resource this call acts on`;
 }
 
 async function signCall(

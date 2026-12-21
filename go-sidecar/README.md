@@ -77,7 +77,7 @@ A `"*"` rule is for the callers `trust` accepts. The sidecar signs by it only wh
 | `--policy` | `VOUCH_POLICY` | The policy file (else `./vouch-policy.json`) |
 | `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins |
 | `--did` | `VOUCH_DID` | The identity to sign as, when the keystore holds more than one |
-| | `VOUCH_GRANT` | A file that holds a grant or a grant chain. Everything is signed under it |
+| | `VOUCH_GRANT` | A file that holds a grant or a grant chain. Every credential is signed under it |
 | `--host` | `VOUCH_SIDECAR_HOST` | Address to listen on (default `127.0.0.1`) |
 | `--port` | `VOUCH_SIDECAR_PORT` | Port (default 8877) |
 | | `VOUCH_SIDECAR_TOKEN` | The bearer token callers send. Required on any address but loopback |
@@ -110,7 +110,7 @@ A request carries `intent`, and may add `validSeconds` (a whole number above zer
 
 To sign under a grant, send the grant (or the grant chain, root first) as `parentCredential`. The sidecar checks the intent against it with the same rules the SDKs apply when they sign, builds the delegation links itself, and refuses anything outside the grant with the SDK's reason. It never signs links sent to it. For an action that spends, put the amount in the intent (`"amount": 50`). A grant with a spending cap needs it on every action, 0 for one that spends nothing.
 
-To sign everything under one grant, start the sidecar with `VOUCH_GRANT=grant.json` and leave `parentCredential` out. The file is read again for each request. While it is set, a request that brings a grant of its own gets a 403, and so does every request when the file cannot be used. When the intent names a `delegatee`, the answer is the whole grant chain (a JSON list, root first), so the helper can use it as it is.
+To sign every credential under one grant, start the sidecar with `VOUCH_GRANT=grant.json` and leave `parentCredential` out. The file is read again for each request. While it is set, a request that brings a grant of its own gets a 403, and so does every request when the file cannot be used. When the intent names a `delegatee`, the answer is the whole grant chain (a JSON list, root first), so the helper can use it as it is.
 
 ### Desktop use
 

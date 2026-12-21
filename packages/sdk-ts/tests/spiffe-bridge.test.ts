@@ -16,7 +16,7 @@ import * as https from 'https';
 import * as os from 'os';
 import * as path from 'path';
 
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import {
   Agent,
@@ -48,6 +48,7 @@ import {
   DETAIL_PEER_MALFORMED,
   DETAIL_TRUST_DOMAIN,
 } from '../src/spiffe';
+import { DETAIL_NO_WORKSPACE_CHECK } from '../src/guard/engine';
 
 const PEER = 'spiffe://example.org/ns/prod/sa/agent';
 const OTHER = 'spiffe://example.org/ns/prod/sa/intruder';
@@ -266,7 +267,7 @@ describe('the guard option', () => {
     expect(d.reason).toBe('untrusted issuer');
   });
 
-  test('a guard without the option ignores the peer, and the option must be a SpiffeBindings', async () => {
+  test('a guard without the option takes a call that names no workspace, and the option must be a SpiffeBindings', async () => {
     const one = await agent();
     const g = guardWith(one.did, undefined);
     expect((await g.check(await one.a.sign(intent()), { action: 'read', resource: 'reports/q3' })).allowed).toBe(true);
@@ -495,6 +496,88 @@ describe.skipIf(!openssl)('reading the peer from a real TLS connection', () => {
     };
     const d = await decide(undefined, spoof);
     expect([d.allowed, d.detail]).toEqual([false, DETAIL_NO_PEER]);
+  });
+});
+
+describe('a reader that nothing uses', () => {
+  test('a guard that checks no workspace refuses a call that names one, and its adapter does not start', async () => {
+    const one = await agent();
+    const g = guardWith(one.did, undefined);
+    const resource = 'GET https://svc.example/charge';
+    const credential = JSON.stringify(await one.a.sign(intent(resource)));
+    for (const peerSpiffeId of [PEER, '']) {
+      const d = await g.check(credential, { action: 'read', resource, peerSpiffeId });
+      expect([d.allowed, d.reason, d.detail]).toEqual([false, 'untrusted issuer', DETAIL_NO_WORKSPACE_CHECK]);
+    }
+    const request = new Request('https://svc.example/charge', { headers: { 'Vouch-Credential': credential } });
+    const peer = files.good ? new PeerSpiffe(trust) : new PeerSpiffe({ bundles: { 'example.org': chainsBundle() } });
+    await expect(checkRequest(g, request, { action: 'read', resource, peerCertificate: { socket: undefined, peer } })).rejects.toThrow(
+      /spiffe: new SpiffeBindings/,
+    );
+    expect((await g.check(credential, { action: 'read', resource })).allowed).toBe(true);
+  });
+});
+
+function chainsBundle(): string[] {
+  const file = path.join(__dirname, '..', '..', '..', 'test-vectors', 'spiffe', 'svid-chains.json');
+  return JSON.parse(fs.readFileSync(file, 'utf8')).cases[0].bundle;
+}
+
+describe('files in place of values', () => {
+  test('a file of bindings is read again at every check, and one that cannot be used counts for nothing', async () => {
+    const [one, two] = [await agent(), await agent()];
+    const made = [issueBinding(one.signer, PEER), issueBinding(two.signer, OTHER)];
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bindings-'));
+    const file = path.join(home, 'bindings.json');
+    const said: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: string) => void said.push(line));
+    try {
+      expect(() => new SpiffeBindings(file)).toThrow(/ENOENT/);
+      fs.writeFileSync(file, '{');
+      expect(() => new SpiffeBindings(file)).toThrow('it is not JSON');
+      fs.writeFileSync(file, JSON.stringify(made.slice(0, 1)));
+      const held = new SpiffeBindings(file);
+      expect(held.refusal(one.did, PEER)).toBeUndefined();
+      expect(held.refusal(two.did, OTHER)).toBe(DETAIL_NO_BINDING);
+      fs.writeFileSync(file, JSON.stringify(made));
+      expect(held.refusal(two.did, OTHER)).toBeUndefined();
+      const forged = JSON.parse(JSON.stringify(made));
+      forged[1].credentialSubject.spiffeId = PEER;
+      for (const text of ['{', '"text"', '3', 'null', JSON.stringify(forged), '['.repeat(100_000)]) {
+        fs.writeFileSync(file, JSON.stringify(made[0])); // one alone is a file of bindings too
+        expect(held.refusal(one.did, PEER)).toBeUndefined();
+        fs.writeFileSync(file, text);
+        said.length = 0;
+        for (let i = 0; i < 3; i += 1) expect(held.refusal(one.did, PEER)).toBe(DETAIL_NO_BINDING);
+        expect(said).toHaveLength(1);
+      }
+      fs.rmSync(file);
+      expect(held.refusal(one.did, PEER)).toBe(DETAIL_NO_BINDING);
+      held.add(made[1]);
+      expect(held.refusal(two.did, OTHER)).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('a bundle may be the path of a PEM file, with several authorities in it', () => {
+    if (!files.good) return;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-'));
+    try {
+      const file = path.join(home, 'workspaces-ca.pem');
+      expect(() => new PeerSpiffe({ bundles: { 'example.org': file } })).toThrow(/cannot be read/);
+      fs.writeFileSync(file, 'nothing');
+      expect(() => new PeerSpiffe({ bundles: { 'example.org': file } })).toThrow(/no authority/);
+      fs.writeFileSync(file, `${chainsBundle()[0]}
+${ca}`);
+      const leaf = new crypto.X509Certificate(files.good.cert).raw;
+      for (const bundle of [file, String(ca)]) {
+        expect(new PeerSpiffe({ bundles: { 'example.org': bundle } }).fromChain([leaf])).toBe(PEER);
+      }
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 

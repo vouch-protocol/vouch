@@ -26,9 +26,10 @@ import hashlib
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from vouch.autosign import delegate, sign_intent
+from vouch.autosign import resolve_signer, sign_intent
 from vouch.guard import Call, Decision, Guard, Policy
 from vouch.profiles.reasoning import verify_justification
+from vouch.signer import Signer
 
 from vouch.profiles.governor._common import (
     Malformed,
@@ -140,17 +141,23 @@ def peer_grant(
     Level 1)."""
     if not scopes or any(s not in PEER_SCOPES for s in scopes):
         raise ValueError(f"scopes must be some of {PEER_SCOPES}")
-    grant = delegate(
-        action=sorted(set(scopes)),  # type: ignore[arg-type]
-        target=governor_did,
-        resource=INPUT_RESOURCE,
-        to=peer_did,
-        signer=owner_signer,
+    # The owner's own word, which no grant the owner holds is about.
+    return _owner(owner_signer).sign(
+        {
+            "action": sorted(set(scopes)),
+            "target": governor_did,
+            "resource": INPUT_RESOURCE,
+            "delegatee": peer_did,
+        },
         valid_seconds=valid_seconds,
     )
-    if grant is None:
+
+
+def _owner(signer: Any) -> Signer:
+    found = resolve_signer(signer)
+    if found is None:
         raise ValueError("no signing identity")
-    return grant
+    return found
 
 
 def sign_owner_request(
@@ -158,17 +165,10 @@ def sign_owner_request(
 ) -> Dict[str, Any]:
     """The owner's credential for a request: action ``request``, audience the
     governor, resource the content hash."""
-    credential = sign_intent(
-        OWNER_ACTION,
-        target=governor_did,
-        resource=input_resource(content),
-        signer=owner_signer,
-        publish=False,
+    return _owner(owner_signer).sign(
+        {"action": OWNER_ACTION, "target": governor_did, "resource": input_resource(content)},
         valid_seconds=valid_seconds,
     )
-    if credential is None:
-        raise ValueError("no signing identity")
-    return credential
 
 
 def sign_peer_message(

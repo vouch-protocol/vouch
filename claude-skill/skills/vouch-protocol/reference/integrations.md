@@ -835,7 +835,7 @@ vouch-mcp-signer --policy vouch-policy.json
 
 To add it to Codex or Claude Code, run `vouch policy init --signer --action read`. It writes the policy and prints the `codex mcp add` line and the `claude mcp add` line, ready to copy.
 
-To sign everything under a grant, set `VOUCH_GRANT=grant.json` where the server runs. A `parent` in a tool call is then refused, so a model can't name a wider grant.
+To work under a grant, set `VOUCH_GRANT=grant.json` where the server runs. It then signs nothing that grant doesn't cover. A `parent` in a tool call is then refused, so a model can't name a wider grant.
 
 `vouch mcp-signer` starts the same server. Its flags are `--policy`, `--allow-caller-time`, `--traceback`, and `--aat-chain`, `--aat-holder-key` and `--aat-root-key` for taking authority from an AAT delegation chain.
 

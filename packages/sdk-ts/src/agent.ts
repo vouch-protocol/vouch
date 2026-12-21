@@ -283,12 +283,7 @@ export class Agent {
    * there is one.
    */
   async sign(opts: SignOptions): Promise<VouchCredential> {
-    const under = grantFor(this.did, opts?.parentCredential);
-    try {
-      return await this.signerInstance.sign(under.parent ? { ...opts, parentCredential: under.parent } : opts);
-    } catch (error) {
-      throw under.refusal(error);
-    }
+    return (await grantFor(this.signerInstance, opts?.parentCredential)).sign(this.signerInstance, opts);
   }
 
   /**
@@ -325,9 +320,12 @@ export class Agent {
       if (typeof opts.maxSpend !== 'number' || !Number.isFinite(opts.maxSpend) || opts.maxSpend < 0) {
         throw new TypeError('maxSpend must be a finite number of zero or more');
       }
+      if (opts.maxSpend > Number.MAX_SAFE_INTEGER) {
+        throw new TypeError(`maxSpend must be at most ${Number.MAX_SAFE_INTEGER}`);
+      }
       intent.policy = { maxSpend: opts.maxSpend };
     }
-    const under = grantFor(this.did, opts.parentCredential);
+    const under = await grantFor(this.signerInstance, opts.parentCredential);
     if (under.path !== undefined && !opts.to) throw new Error('a grant needs to, the DID of the agent it is for');
     try {
       return under.handOn(

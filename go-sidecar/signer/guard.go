@@ -63,6 +63,9 @@ const (
 	GuardDetailAmount           = "intent.amount does not match the amount this call spends"
 	GuardDetailCallAmount       = "the call's amount is not a finite number the guard can compare"
 	GuardDetailGrantEpoch       = "a delegating grant is not under its delegate's current authority epoch"
+	// GuardDetailNoWorkspaceCheck: the server reads which workspace a call
+	// comes from, and its guard was built without WithGuardPeerCheck.
+	GuardDetailNoWorkspaceCheck = "this server does not check which workspace a call comes from"
 	guardMaxNesting             = 64
 )
 
@@ -220,9 +223,13 @@ type GuardCall struct {
 	// applies.
 	Presentation bool
 	// PeerSpiffeID is the caller's SPIFFE ID, read from its verified mTLS
-	// certificate (spiffe.PeerID). Used only by a guard given
-	// WithGuardPeerCheck.
+	// certificate (spiffe.PeerID). A guard built without WithGuardPeerCheck
+	// does not check it, so it refuses the call.
 	PeerSpiffeID string
+	// PeerRead says that the server read this call's workspace, whatever it
+	// found (spiffe.PeerReader.CallFromRequest sets it). A guard built without
+	// WithGuardPeerCheck refuses the call then too.
+	PeerRead bool
 	// SpiffeBinding is a VouchSpiffeBinding that came with the call. Used
 	// only by a peer check that accepts presented bindings.
 	SpiffeBinding any
@@ -574,6 +581,12 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		}
 		if detail := g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, g.now().UTC()); detail != "" {
 			return GuardDecision{Reason: GuardReasonUntrustedIssuer, Detail: detail, Issuer: shown, Passport: passport}
+		}
+	} else if call.PeerRead || call.PeerSpiffeID != "" {
+		// The server read the caller's workspace, and nothing here checks it.
+		return GuardDecision{
+			Reason: GuardReasonUntrustedIssuer, Detail: GuardDetailNoWorkspaceCheck,
+			Note: "build the guard with signer.WithGuardPeerCheck(spiffe bindings)", Issuer: shown, Passport: passport,
 		}
 	}
 

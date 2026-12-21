@@ -935,12 +935,13 @@ VOUCH_GRANT=grant.json python3 agent.py
 
 Every call this agent signs is now signed under that grant. A call the grant doesn't cover is refused, and the tool doesn't run.
 
-- It works with every signing wrapper, `sign_intent`, `agent.sign`, the `vouch sign` command, the MCP signer and the sidecar. In TypeScript it works with `agent.sign`, `signAiSdkTools` and `signMastraTools`. The low-level `Signer` signs only what you hand it.
+- Each tool says what a call acts on, as it does under `parent=`: `resource="orders/{claim_id}"`. When a tool doesn't, its call is refused, and the refusal shows the `resource=` to write.
+- It works with every signing wrapper, `sign_intent`, `agent.sign`, `vouch.sign`, the `vouch sign` command, the MCP signer and the sidecar. In TypeScript it works with `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools`. The low-level `Signer` signs only what you hand it.
 - The file is read again for each call, so you can swap the grant without a restart. While the file is missing, damaged or out of date, every call is refused.
 - When the agent hands part of its permission on, it gets the whole chain back, ready to give to the helper. This goes for `vouch delegate`, `vouch.delegate`, `agent.delegate`, the MCP signer and the sidecar.
 - A grant given in code (`parent=`) comes first. On the command line, `--parent FILE` uses another grant, and `--no-parent` signs without one.
 - While it's set, a request to the MCP signer or the sidecar can't bring a grant of its own. So a model can't swap the grant you chose for a wider one.
-- It counts for the agent this program runs as. If the same program also signs as another agent, that one doesn't use it, and the log says so once.
+- It counts for the agent this program runs as. If the same program also signs as another agent, that one doesn't use it, and the log says so once. A program that starts with a grant file nobody can read signs nothing, as any agent.
 
 To pass part of a grant you hold on to another agent:
 
@@ -2234,8 +2235,8 @@ grant, or a grant chain with the root first).
   apply.
 - It builds the delegation links itself.
 - It refuses anything outside the grant with a 403.
-- Start the sidecar with `VOUCH_GRANT=grant.json` and it signs everything under
-  that grant. A request that brings a grant of its own is then a 403. When the
+- Start the sidecar with `VOUCH_GRANT=grant.json` and it signs every credential
+  under that grant. A request that brings a grant of its own is then a 403. When the
   intent names a `delegatee`, the answer is the whole grant chain (a list),
   ready to hand on.
 - A `delegationChain` in the request is a 400. So is any field the sidecar
@@ -4572,7 +4573,7 @@ vouch-mcp-signer --policy vouch-policy.json
 
 To add it to Codex or Claude Code, run `vouch policy init --signer --action read`. It writes the policy and prints the `codex mcp add` line and the `claude mcp add` line, ready to copy.
 
-To sign everything under a grant, set `VOUCH_GRANT=grant.json` where the server runs. A `parent` in a tool call is then refused, so a model can't name a wider grant.
+To work under a grant, set `VOUCH_GRANT=grant.json` where the server runs. It then signs nothing that grant doesn't cover. A `parent` in a tool call is then refused, so a model can't name a wider grant.
 
 `vouch mcp-signer` starts the same server. Its flags are `--policy`, `--allow-caller-time`, `--traceback`, and `--aat-chain`, `--aat-holder-key` and `--aat-root-key` for taking authority from an AAT delegation chain.
 
@@ -7452,6 +7453,13 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--out FILE`: Use it when you hand the grant over as a file, to a sub-agent's container or a teammate. Without it the grant is printed.
 - `--key KEY`: Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line.
 - `--did DID`: Use it when you have saved several identities and want the grant to come from one of them.
+
+### vouch bind
+
+- `--out FILE`: Use it when the server reads its bindings from another file. Several agents can be in one file: each run adds yours, or renews it.
+- `--valid-for DURATION`: Use it when the default of one day is too short. The most is 30d. Run the command again before it ends: a running server reads the new file by itself.
+- `--key KEY`: Use it when the agent's key is not the saved identity: point at a key file, or a system keyring entry.
+- `--did DID`: Use it when several identities are saved, to say which agent runs in the workspace.
 
 ### vouch verify
 
@@ -11777,11 +11785,13 @@ decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: r
 
 A call whose mTLS peer isn't the workload the agent bound itself to is refused with `untrusted issuer` and a fixed detail.
 
+`spiffe.LoadBindings("bindings.json", spiffe.BindingsOptions{})` takes the file that `vouch bind` writes, and reads it again at every call.
+
 For an HTTP server:
 
 - `spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains, Bundles})` builds a reader. It refuses to build without a bundle for every trust domain.
 - `reader.PeerFromRequest(r)` verifies the certificates the client presented (`r.TLS.PeerCertificates`) against the bundle of the leaf's own trust domain. So it works with go-spiffe's `tlsconfig.MTLSServerConfig` as well as `crypto/tls` client verification.
-- `reader.CallFromRequest(r, call)` puts the peer on a `GuardCall`, replacing any value already there.
+- `reader.CallFromRequest(r, call)` puts the peer on a `GuardCall`, replacing any value already there. The guard needs `signer.WithGuardPeerCheck(bindings)`: without it, a call read this way is refused with `this server does not check which workspace a call comes from`.
 - A header, two SPIFFE URI SANs, a CA leaf, a certificate from another domain's CA or a trust domain outside the list gives no peer.
 
 The shared vectors are `test-vectors/spiffe/binding.json` and `test-vectors/spiffe/svid-chains.json`.
@@ -12130,6 +12140,7 @@ vouch did-document [--out did.json]     Print the DID document a did:web identit
 vouch sign MESSAGE                      Sign a message or payload
 vouch verify credential.json            Verify a credential, a grant or a grant chain (--key, --trust, --policy)
 vouch delegate --to DID ...             Grant a narrow part of what you may do (--parent passes on a grant you hold)
+vouch bind alice.pem                    Say which workspace (SPIFFE) your agent runs in, in bindings.json
 vouch trust DID                         Trust a starting point for delegation chains, in the policy in use
 vouch untrust DID                       Stop trusting it (vouch trust alone lists them)
 vouch policy init --root DOMAIN         Write a vouch-policy.json for agents that hold a grant from DOMAIN
@@ -12233,6 +12244,8 @@ peer = spiffe.peer_spiffe_id(ssl_socket.getpeercert(binary_form=True))
 decision = guard.check(credential, Call("read", resource, peer_spiffe_id=peer))
 ```
 
+In place of a list, `SpiffeBindings` takes a file name: `spiffe.SpiffeBindings("bindings.json")`. The command `vouch bind alice.pem --valid-for 30d` writes that file: it signs a binding with this machine's identity, for the SPIFFE ID in the certificate (or for a `spiffe://` ID you type). The guard reads the file again at every call, so a new binding counts at once and a removed one stops at once. While the file is missing or damaged, nothing in it counts.
+
 After the credential verifies, the guard looks for a valid binding signed by the verified issuer that names exactly that peer.
 
 - With none, it refuses with `untrusted issuer` and a fixed detail (`no SPIFFE ID from the mTLS peer`, `no SPIFFE binding for this issuer`, `the mTLS peer SPIFFE ID does not match the binding`, and a few more).
@@ -12242,13 +12255,15 @@ After the credential verifies, the guard looks for a valid binding signed by the
 
 The Go sidecar has the same bridge (`go-sidecar/spiffe`), and a binding made in Python is byte for byte the one Go makes. The full guide is `docs/spiffe-bridge.md`.
 
-To have the FastAPI or Starlette adapter read the peer for you, give `RouteGuard` a `PeerCertificate` built from the trust bundle of each trust domain you accept. It's off unless given; no bundle, no reader.
+To have the FastAPI or Starlette adapter read the peer for you, give `RouteGuard` a `PeerCertificate` built from the trust bundle of each trust domain you accept. It's off unless given; no bundle, no reader. The bundle is the path of a PEM file, or a list of certificates.
 
 ```python
 from vouch.guard.fastapi import RouteGuard
 
-route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate({"example.org": [ca]}))
+route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate({"example.org": "workspaces-ca.pem"}))
 ```
+
+The guard needs `spiffe=` as well. A reader whose guard has no bindings would check nothing, so the server doesn't start, and the error shows the line to add.
 
 How it reads the peer:
 
@@ -12256,7 +12271,23 @@ How it reads the peer:
 - The leaf must have exactly one SPIFFE URI SAN, not be a CA, and chain to the bundle of the trust domain its own ID names. So another domain's CA can't mint its IDs.
 - Anything else gives no peer, and the guard refuses with `no SPIFFE ID from the mTLS peer`.
 
-An MCP server takes the same `peer_certificate=`, on `vouch.guard.mcp.FastMCP` and `guard_server`. Serve its web app, `app = mcp.streamable_http_app()`.
+An MCP server takes the same `peer_certificate=`, on `vouch.guard.mcp.FastMCP` and `guard_server`:
+
+```python
+from vouch.guard import Guard
+from vouch.guard.mcp import FastMCP
+from vouch.identity import spiffe
+
+mcp = FastMCP(
+    "files",
+    guard=Guard(spiffe=spiffe.SpiffeBindings("bindings.json")),
+    peer_certificate=spiffe.PeerCertificate({"example.org": "workspaces-ca.pem"}),
+    hostname="tools.example.org",
+)
+app = mcp.streamable_http_app()
+```
+
+`hostname` is the name your callers use, on any port. The MCP library answers only to `localhost` until it's told a name.
 
 Uvicorn checks the client's certificate but doesn't pass it on to your app. Add one class to its command, and it does:
 
@@ -12636,7 +12667,10 @@ Every guard:
 - always applies the rules
 
 For an MCP server, `@vouch-protocol-official/mcp-guard` is a thin adapter over
-`Guard` (`McpServer`, `guardServer`, `VouchRefusedError`).
+`Guard` (`McpServer`, `guardServer`, `VouchRefusedError`). Over HTTP, make a
+server and a transport for each request, with one guard for them all. The MCP
+SDK allows one connection for each server, and a transport without a session
+serves one request.
 
 ### SPIFFE bridge
 
@@ -12660,7 +12694,13 @@ const decision = await checkRequest(guard, request, {
 });
 ```
 
-**How `peerCertificate` reads the peer.** It's off unless given.
+**Files in place of values.** `new SpiffeBindings('bindings.json')` reads the file
+that `vouch bind` writes, again at every call. A bundle can be the path of a PEM
+file: `{ 'example.org': 'workspaces-ca.pem' }`.
+
+**How `peerCertificate` reads the peer.** It's off unless given. The guard needs
+`spiffe` as well: with a reader and no bindings there is nothing to check, so
+that is an error that shows what to add.
 
 - It reads the certificate only when `socket.authorized` is true, never from a
   header.
@@ -12899,7 +12939,7 @@ Checking heartbeat sessions isn't the sidecar's job. That lives in its own servi
 - `GET  /did` - the sidecar's DID
 - `GET  /pubkey` - the public keys as Multikeys
 - `GET  /.well-known/did.json` - the DID document
-- `POST /sign` - sign an intent and return a Verifiable Credential. It takes `intent` and may add `validSeconds` (a whole number above zero), `reputationScore`, `credentialStatus` and `parentCredential` (a grant or grant chain, root first). A field it doesn't know is a 400 that names it. With `VOUCH_GRANT=grant.json` set, the sidecar signs everything under that grant, and the request leaves `parentCredential` out
+- `POST /sign` - sign an intent and return a Verifiable Credential. It takes `intent` and may add `validSeconds` (a whole number above zero), `reputationScore`, `credentialStatus` and `parentCredential` (a grant or grant chain, root first). A field it doesn't know is a 400 that names it. With `VOUCH_GRANT=grant.json` set, the sidecar signs every credential under that grant, and the request leaves `parentCredential` out
 - `POST /sign/hybrid` - the same, with the post-quantum proof set
 - `POST /sign/content` - sign page content for the browser extension (only with `signing.consent` on)
 
@@ -12993,7 +13033,7 @@ The last command prints one line for Codex and one for Claude Code. Copy the one
 you need. For Codex it looks like this:
 
 ```bash
-codex mcp add vouch -- vouch mcp-signer --policy /full/path/to/vouch-policy.json
+codex mcp add vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
 ```
 
 #### How it triggers
@@ -13032,6 +13072,9 @@ cd vouch
 git pull
 cp -r claude-skill/skills/vouch-protocol ~/.agents/skills/
 ```
+
+That is the place Codex looks in. For Claude Code, the last line is
+`cp -r claude-skill/skills/vouch-protocol ~/.claude/skills/`.
 
 The skill changes along with the protocol. Pull again whenever Vouch Protocol
 releases a new cryptosuite or SDK shape.

@@ -129,17 +129,18 @@ file) are given.
 policy and prints one line for each. Copy the one you need. They look like this:
 
 ```bash
-codex mcp add vouch -- vouch mcp-signer --policy /full/path/to/vouch-policy.json
+codex mcp add vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
 ```
 
 ```bash
-claude mcp add vouch -- vouch mcp-signer --policy /full/path/to/vouch-policy.json
+claude mcp add --scope user vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
 ```
 
 **Under a grant.** If somebody gave this agent a grant, name its file in
-`VOUCH_GRANT` where the server runs. The server then signs everything under it,
-and `delegate` returns the whole chain, ready to hand on. A `parent` in a tool
-call is refused while it is set, so a model cannot name a wider grant.
+`VOUCH_GRANT` where the server runs. The server then signs nothing that grant
+does not cover, and `delegate` returns the whole chain, ready to hand on. A
+`parent` in a tool call is refused while it is set, so a model cannot name a
+wider grant.
 
 **Local (stdio)** for Claude Desktop, Cursor, and desktop agents:
 

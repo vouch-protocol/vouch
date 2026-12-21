@@ -404,6 +404,8 @@ VOUCH_GRANT=grant.json python3 agent.py
 
 Every call the agent signs is now signed under that grant. If the grant covers reading reports, the agent can read reports, and a call to delete one doesn't run.
 
+The agent's tools have to say what they act on, for example \`resource="reports/{name}"\`. If one doesn't, its call is refused, and the refusal shows the line to write.
+
 You can swap the file at any time, because it's read again for each call. If the file is missing or out of date, nothing runs. And while it's set, a model can't bring a wider grant of its own.`,
         helpLinks: [{ label: 'Permission chains', href: '/help/#delegation-chains' }],
       },
@@ -1094,7 +1096,7 @@ Want to see refusals from partners you know? Name their DIDs with \`record_refus
         q: 'Does Vouch Protocol work with SPIFFE and SPIRE?',
         a: `Yes. If SPIFFE already gives each of your workloads an identity, the SPIFFE bridge ties an agent to the workload it runs as. A credential copied off the agent's machine is then no use anywhere else.
 
-1. The agent signs a small binding: "I am this agent, and I run as this SPIFFE ID". The SDK checks the agent's current SVID (its SPIFFE identity document) before it signs.
+1. The agent signs a small binding: "I am this agent, and I run as this SPIFFE ID". \`vouch bind alice.pem\` does it from the command line. In code, the SDK checks the agent's current SVID (its SPIFFE identity document) before it signs.
 2. A server hands its guard the bindings it accepts, and passes the SPIFFE ID of each mutual TLS caller.
 3. A credential that arrives from any other workload is refused.
 
@@ -1107,7 +1109,7 @@ The MCP guard and the HTTP guards can also read the caller's SPIFFE ID from the 
         q: 'How does a guard learn who the mTLS caller is?',
         a: `It can read it straight from the TLS connection, so you don't pass the caller's SPIFFE ID by hand. Turn it on, and give it the trust bundle of each trust domain you accept.
 
-- In Python, that's a \`PeerCertificate\`, given as \`peer_certificate=\` to your MCP server or your route guard. On uvicorn, add \`--http vouch.integrations.uvicorn_tls:HTTPProtocol\` to the command that starts it.
+- In Python, that's a \`PeerCertificate\`, given as \`peer_certificate=\` to your MCP server or your route guard. An MCP server also needs the name your callers use, \`hostname="tools.example.org"\`. On uvicorn, add \`--http vouch.integrations.uvicorn_tls:HTTPProtocol\` to the command that starts it.
 - In TypeScript, it's the \`peerCertificate\` option on \`McpServer\`, \`guardServer\` and \`checkRequest\`.
 - In Go, it's \`spiffe.NewPeerReader\`.
 

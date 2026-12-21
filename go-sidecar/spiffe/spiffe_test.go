@@ -1,6 +1,7 @@
 package spiffe_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -11,6 +12,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
+	"log"
 	"math/big"
 	"net"
 	"net/url"
@@ -361,6 +364,15 @@ func TestAnExpiredSVIDCannotBeBound(t *testing.T) {
 
 func spiffeGuard(t *testing.T, issuer string, bindings []map[string]any, o spiffe.BindingsOptions) *signer.Guard {
 	t.Helper()
+	check, err := spiffe.NewBindings(bindings, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return guardFor(t, issuer, signer.WithGuardPeerCheck(check))
+}
+
+func guardFor(t *testing.T, issuer string, options ...signer.GuardOption) *signer.Guard {
+	t.Helper()
 	doc := map[string]any{
 		"version": 1,
 		"target":  "files",
@@ -373,15 +385,7 @@ func spiffeGuard(t *testing.T, issuer string, bindings []map[string]any, o spiff
 	if err != nil {
 		t.Fatal(err)
 	}
-	check, err := spiffe.NewBindings(bindings, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g, err := p.Guard(
-		signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
-		signer.WithGuardLog(nil),
-		signer.WithGuardPeerCheck(check),
-	)
+	g, err := p.Guard(append(options, signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)), signer.WithGuardLog(nil))...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,5 +575,91 @@ func TestTheDetailsAreThePythonOnes(t *testing.T) {
 		if !strings.Contains(string(raw), `"`+r+`"`) {
 			t.Errorf("reason %q is not in the Python reference", r)
 		}
+	}
+}
+
+func TestAFileOfBindingsIsReadAgainAtEveryCheck(t *testing.T) {
+	a, b := newAgent(t), newAgent(t)
+	live := time.Now()
+	one, two := a.bind(t, peer, live), b.bind(t, otherPeer, live)
+	file := filepath.Join(t.TempDir(), "bindings.json")
+	write := func(v any) {
+		t.Helper()
+		raw, ok := v.(string)
+		if !ok {
+			made, err := json.Marshal(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw = string(made)
+		}
+		if err := os.WriteFile(file, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := spiffe.LoadBindings(file, spiffe.BindingsOptions{}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("no file: %v", err)
+	}
+	write("{")
+	if _, err := spiffe.LoadBindings(file, spiffe.BindingsOptions{}); err == nil {
+		t.Fatal("a broken file was taken")
+	}
+	write([]any{one})
+	held, err := spiffe.LoadBindings(file, spiffe.BindingsOptions{TrustDomains: []string{"example.org"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := func(what, did, id, detail string) {
+		t.Helper()
+		if got := held.Refusal(did, id, nil, live); got != detail {
+			t.Fatalf("%s: got %q, want %q", what, got, detail)
+		}
+	}
+	want("bound", a.did, peer, "")
+	want("not bound yet", b.did, otherPeer, spiffe.DetailNoBinding)
+	write([]any{one, two})
+	want("added", b.did, otherPeer, "")
+	forged := b.bind(t, otherPeer, live)
+	forged["credentialSubject"].(map[string]any)["spiffeId"] = peer
+	var said bytes.Buffer
+	log.SetOutput(&said)
+	defer log.SetOutput(os.Stderr)
+	for _, bad := range []any{"{", "3", "null", `"text"`, []any{one, forged}} {
+		write(one) // one alone is a file of bindings too
+		want("one alone", a.did, peer, "")
+		write(bad)
+		said.Reset()
+		for i := 0; i < 3; i++ {
+			want("a file that cannot be used", a.did, peer, spiffe.DetailNoBinding)
+		}
+		if n := strings.Count(said.String(), "none in it counts"); n != 1 {
+			t.Fatalf("%v: said %d times: %s", bad, n, said.String())
+		}
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	want("no file", a.did, peer, spiffe.DetailNoBinding)
+	if err := held.Add(two); err != nil {
+		t.Fatal(err)
+	}
+	want("added in code", b.did, otherPeer, "")
+}
+
+func TestAGuardThatChecksNoWorkspaceRefusesACallThatNamesOne(t *testing.T) {
+	a := newAgent(t)
+	unchecked := guardFor(t, a.did)
+	cred := callCredential(t, a)
+	for _, call := range []signer.GuardCall{
+		{Action: "read", Resource: "reports/q3", PeerSpiffeID: peer},
+		{Action: "read", Resource: "reports/q3", PeerRead: true},
+	} {
+		d := unchecked.Check(cred, call)
+		if d.Allowed || d.Reason != signer.GuardReasonUntrustedIssuer || d.Detail != signer.GuardDetailNoWorkspaceCheck {
+			t.Fatalf("%+v: %+v", call, d)
+		}
+	}
+	if d := check(unchecked, cred, "", nil); !d.Allowed {
+		t.Fatalf("a call that names none: %+v", d)
 	}
 }

@@ -11,5 +11,6 @@ export default defineConfig({
       '@vouch-protocol-official/sdk': resolve(__dirname, '../sdk-ts/src/index.ts'),
     },
   },
-  test: { globals: true, environment: 'node', include: ['src/**/*.test.ts'] },
+  // Processes, so that a test can work in a folder of its own.
+  test: { globals: true, environment: 'node', pool: 'forks', include: ['src/**/*.test.ts'] },
 });

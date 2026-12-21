@@ -9,7 +9,7 @@ import * as path from 'path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Agent, Signer, signAiSdkTools, signMastraTools, verify } from '../src/index';
+import { Agent, Signer, sign, signAiSdkTools, signMastraTools, verify } from '../src/index';
 import type { VouchCredential } from '../src/index';
 
 type Obj = Record<string, any>;
@@ -183,6 +183,55 @@ describe.each([
     expect((await call(wrap, 'write', { signer: other })).ran).toBe(1);
   });
 
+  it('refuses every signer while nobody knows whose the grant is', async () => {
+    const named = new Signer({ privateKey: me.privateKeyJwk(), did: 'did:web:agent.example.com' });
+    const other = await Agent.create(undefined, quiet);
+    for (const broken of [undefined, '', '{', '{}']) {
+      // Another path each time: whose grant it was is remembered for a path.
+      process.env.VOUCH_GRANT = path.join(folder, `broken-${String(broken)}`);
+      if (broken !== undefined) fs.writeFileSync(process.env.VOUCH_GRANT, broken);
+      for (const signer of [named, other]) {
+        expect(await call(wrap, 'write', { signer })).toMatchObject({ ran: 0, signed: [] });
+      }
+    }
+    // Once it was seen to be for another agent, a broken file stops only that one.
+    process.env.VOUCH_GRANT = file;
+    expect((await call(wrap, 'write', { signer: other })).ran).toBe(1);
+    fs.writeFileSync(file, '{');
+    expect((await call(wrap, 'write', { signer: other })).ran).toBe(1);
+    expect((await call(wrap, 'read')).ran).toBe(0);
+  });
+
+  it('knows the process under every DID it signs as', async () => {
+    const named = new Signer({ privateKey: me.privateKeyJwk(), did: 'did:web:agent.example.com' });
+    expect((await call(wrap, 'read', { signer: named })).refused).toContain('did:web:agent.example.com');
+    await hand({ delegatee: 'did:web:agent.example.com' });
+    expect((await call(wrap, 'read', { signer: named })).ran).toBe(1);
+    expect((await call(wrap, 'write', { signer: named })).ran).toBe(0);
+  });
+
+  it('names neither the file nor what is in it, except in the log', async () => {
+    const secret = 'sk-live-0123456789';
+    let said = (await call(wrap, 'write')).refused as string;
+    for (const text of [secret, `"${secret}`, `{${secret}`]) {
+      fs.writeFileSync(file, text);
+      said += (await call(wrap, 'read')).refused;
+    }
+    fs.rmSync(file);
+    said += (await call(wrap, 'read')).refused;
+    expect(said).not.toContain(folder);
+    expect(said).not.toContain('sk-live');
+    expect(warned.join()).toContain(file);
+  });
+
+  it('says what to write when a tool does not name its resource', async () => {
+    const bare = { resource: undefined };
+    const whole = await call(wrap, 'read', bare, { count: 3, name: 'reports/q3' });
+    expect(whole.refused).toContain("Pass resource (for example '{name}')");
+    const part = await call(wrap, 'read', bare, { count: 3, name: 'q3' });
+    expect(part.refused).toContain("Pass resource (for example 'reports/{name}')");
+  });
+
   it('counts for a signer that does not say who it is', async () => {
     const nameless = { sign: (opts: Obj) => me.signer.sign(opts as never) };
     expect((await call(wrap, 'read', { signer: nameless })).ran).toBe(1);
@@ -200,12 +249,20 @@ describe('Agent under VOUCH_GRANT', () => {
     expect(links(await me.sign({ intent: inside } as never))).toHaveLength(1);
     fs.rmSync(file);
     await expect(me.sign({ intent: inside } as never)).rejects.toThrow(/cannot be used/);
+    // So does the one-line form.
+    const keys = { privateKeyJwk: me.privateKeyJwk(), did: me.did };
+    await expect(sign(keys, inside)).rejects.toThrow(/cannot be used/);
+    await hand();
+    expect(links(await sign(keys, inside))).toHaveLength(1);
+    await expect(sign(keys, { ...inside, action: 'write' })).rejects.toThrow(/VOUCH_GRANT names/);
     // The low-level Signer signs what it is given.
     expect(links(await (me.signer as Signer).sign({ intent: inside } as never))).toHaveLength(0);
   });
 
   it('hands on the whole chain, which the delegatee can use as it is', async () => {
     const helper = await Agent.create(undefined, quiet);
+    const asCall = { intent: { ...inside, delegatee: helper.did } };
+    await expect(me.sign(asCall as never)).rejects.toThrow(/Use delegate\(\)/);
     const chain = (await me.delegate({ ...inside, to: helper.did })) as VouchCredential[];
     expect(chain.map((grant) => grant.issuer)).toEqual([owner.did, me.did]);
     delete process.env.VOUCH_GRANT;

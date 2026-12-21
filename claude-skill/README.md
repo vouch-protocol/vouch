@@ -51,10 +51,12 @@ Copy just the skill folder into your skills directory:
 
 ```bash
 # Linux / macOS / WSL
-cp -r claude-skill/skills/vouch-protocol ~/.claude/skills/vouch-protocol
+mkdir -p ~/.claude/skills
+cp -r claude-skill/skills/vouch-protocol ~/.claude/skills/
 
 # Windows (PowerShell)
-Copy-Item -Recurse claude-skill\skills\vouch-protocol "$env:USERPROFILE\.claude\skills\vouch-protocol"
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills"
+Copy-Item -Recurse -Force claude-skill\skills\vouch-protocol "$env:USERPROFILE\.claude\skills"
 ```
 
 Restart Claude Code and run `/skills`; you should see `vouch-protocol` in the list.
@@ -79,9 +81,11 @@ custom instructions.
 
 ## How Claude uses it
 
-1. Claude reads `SKILL.md` on every session start (it's small).
+1. When a session starts, Claude reads the skill's name and its short
+   description.
 2. When your question matches one of the trigger phrases, Claude opens
-   the relevant `reference/*.md` file before answering.
+   `SKILL.md`, and then the `reference/*.md` file about your topic, before
+   answering.
 3. Code blocks in the references are the canonical shapes; Claude
    reproduces them rather than guessing.
 
@@ -101,6 +105,8 @@ cd vouch
 git pull
 cp -r claude-skill/skills/vouch-protocol ~/.claude/skills/
 ```
+
+For Codex, the last line is `cp -r claude-skill/skills/vouch-protocol ~/.agents/skills/`.
 
 **Windows (PowerShell)**
 

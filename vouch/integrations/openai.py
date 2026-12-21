@@ -53,6 +53,7 @@ from vouch.autosign import (
     _current_credential,
     _intent_field,
     _parent_intent,
+    _resource_hint,
     call_amount,
     with_own_defaults,
     call_arguments,
@@ -234,12 +235,7 @@ def _sign(
     except ValueError as e:
         if not required:
             raise
-        hint = (
-            ""
-            if resource is not None or parent is None
-            else ". Pass resource= (for example 'calendar:{user}/{day}') to say which "
-            "resource this call acts on"
-        )
+        hint = "" if resource is not None else _resource_hint(parent, named)
         raise SigningRefusedError(
             f"{action} was not run: it cannot be signed{under} ({e}){hint}"
         ) from e

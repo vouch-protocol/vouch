@@ -209,8 +209,8 @@ grant, or a grant chain with the root first).
   apply.
 - It builds the delegation links itself.
 - It refuses anything outside the grant with a 403.
-- Start the sidecar with `VOUCH_GRANT=grant.json` and it signs everything under
-  that grant. A request that brings a grant of its own is then a 403. When the
+- Start the sidecar with `VOUCH_GRANT=grant.json` and it signs every credential
+  under that grant. A request that brings a grant of its own is then a 403. When the
   intent names a `delegatee`, the answer is the whole grant chain (a list),
   ready to hand on.
 - A `delegationChain` in the request is a 400. So is any field the sidecar

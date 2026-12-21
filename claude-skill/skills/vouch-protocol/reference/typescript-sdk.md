@@ -295,7 +295,10 @@ Every guard:
 - always applies the rules
 
 For an MCP server, `@vouch-protocol-official/mcp-guard` is a thin adapter over
-`Guard` (`McpServer`, `guardServer`, `VouchRefusedError`).
+`Guard` (`McpServer`, `guardServer`, `VouchRefusedError`). Over HTTP, make a
+server and a transport for each request, with one guard for them all. The MCP
+SDK allows one connection for each server, and a transport without a session
+serves one request.
 
 ## SPIFFE bridge
 
@@ -319,7 +322,13 @@ const decision = await checkRequest(guard, request, {
 });
 ```
 
-**How `peerCertificate` reads the peer.** It's off unless given.
+**Files in place of values.** `new SpiffeBindings('bindings.json')` reads the file
+that `vouch bind` writes, again at every call. A bundle can be the path of a PEM
+file: `{ 'example.org': 'workspaces-ca.pem' }`.
+
+**How `peerCertificate` reads the peer.** It's off unless given. The guard needs
+`spiffe` as well: with a reader and no bindings there is nothing to check, so
+that is an error that shows what to add.
 
 - It reads the certificate only when `socket.authorized` is true, never from a
   header.
