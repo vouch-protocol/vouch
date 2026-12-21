@@ -177,16 +177,47 @@ func (p *Policy) ChainRoots() []string {
 	return out
 }
 
-// SignerMaySign reports whether a signer with this DID may sign under the
-// policy: the rules name it (or have a "*" block), or signing.allowAnyAction.
+// isACaller reports whether trust accepts calls this DID signs on its own.
+func (p *Policy) isACaller(did string) bool {
+	_, pinned := p.Keys[did]
+	return p.AllowAnyIssuer || pinned || contains(p.Issuers, did) || contains(p.Roots, did)
+}
+
+// SignerMaySign reports whether a signer with this DID may sign something: the
+// rules name it, a "*" rule counts for it or would under a grant (see
+// SignerRules), or signing.allowAnyAction is set.
 func (p *Policy) SignerMaySign(did string) bool {
-	return p.Signing.AllowAnyAction || len(p.Rules.byDID[did]) > 0 || len(p.Rules.byDID[Any]) > 0
+	if p.Signing.AllowAnyAction || len(p.Rules.byDID[did]) > 0 {
+		return true
+	}
+	return len(p.Rules.byDID[Any]) > 0 && (p.isACaller(did) || p.DelegatesAccepted())
+}
+
+// SignerRules are the rules a signer with this DID is held to. A rule that
+// names the DID always counts. A "*" rule is for the callers trust accepts, so
+// it counts for a signer that is one of them: its DID is an issuer, a pinned
+// key or a root (or trust.allowAnyIssuer is set), or underGrant is true: it
+// signs under a grant, with its signatures checked, that starts at a root.
+func (p *Policy) SignerRules(did string, underGrant bool) *RuleSet {
+	if len(p.Rules.byDID[Any]) == 0 || p.isACaller(did) || (underGrant && p.DelegatesAccepted()) {
+		return p.Rules
+	}
+	named := map[string][]Rule{}
+	if own := p.Rules.byDID[did]; did != Any && len(own) > 0 {
+		named[did] = own
+	}
+	return &RuleSet{byDID: named}
 }
 
 // CheckSigner is the start-up check of a signer.
 func (p *Policy) CheckSigner(did string) error {
 	if !p.SignerMaySign(did) {
-		return newError(fmt.Sprintf("the signer has no rules for its own DID %s; add rules or set signing.allowAnyAction", cut(did)))
+		shown, star := cut(did), ""
+		if len(p.Rules.byDID[Any]) > 0 {
+			star = ` (a "*" rule is for the callers in "trust", and this DID is not one)`
+		}
+		return newError(fmt.Sprintf(`the signer has no rules for its own DID %s%s. Add what it may sign to "rules", for example `+
+			`{"did": "%s", "allow": [{"action": "read_report", "target": "files", "resource": "reports/**"}]}`, shown, star, shown))
 	}
 	return nil
 }
@@ -207,9 +238,12 @@ func Find(path string, getenv func(string) string) string {
 	return ""
 }
 
-// NoPolicyMessage names every place a policy can come from, in the same words
-// as the Python and TypeScript loaders.
-const NoPolicyMessage = "no policy file: pass one in code (or --policy), set VOUCH_POLICY, or put vouch-policy.json in the working directory"
+// NoPolicyPlaces names every place a policy can come from.
+const NoPolicyPlaces = "no policy file: pass one in code (or --policy), set VOUCH_POLICY, or put vouch-policy.json in the working directory"
+
+// NoPolicyMessage is what Load answers when it finds none, in the same words as
+// the TypeScript loader. The command is in the Python package.
+const NoPolicyMessage = NoPolicyPlaces + ". To write one: pip install vouch-protocol, then vouch policy init --root yourcompany.com"
 
 // Load finds, reads and checks the policy file. VOUCH_REPLAY_STORE overrides
 // network.replayStore.
@@ -217,6 +251,9 @@ func Load(path string) (*Policy, error) {
 	file := Find(path, os.Getenv)
 	if file == "" {
 		return nil, newError(NoPolicyMessage)
+	}
+	if ext := strings.ToLower(filepath.Ext(file)); ext == ".yaml" || ext == ".yml" {
+		return nil, newError(file + ": the sidecar and the Go SDK read a policy as JSON only. Write it as vouch-policy.json")
 	}
 	raw, err := ReadFile(file)
 	if err != nil {
@@ -228,6 +265,10 @@ func Load(path string) (*Policy, error) {
 // ReadFile reads a policy file under the file rules.
 func ReadFile(file string) ([]byte, error) {
 	f, err := openPolicy(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, newError(fmt.Sprintf("%s: there is no such file. To make it: pip install vouch-protocol, then "+
+			"vouch policy init %s --root yourcompany.com", file, ShellQuote(file)))
+	}
 	if err != nil {
 		return nil, newError(fmt.Sprintf("%s: cannot read the policy file (%s)", file, errorKind(err)))
 	}
@@ -240,7 +281,11 @@ func ReadFile(file string) ([]byte, error) {
 		return nil, newError(fmt.Sprintf("%s: cannot read the policy file (not a regular file)", file))
 	}
 	if othersCanWrite(info) {
-		return nil, newError(fmt.Sprintf("%s: policy file can be changed by other users", file))
+		fix := "to fix it, run: chmod go-w " + ShellQuote(file)
+		if ownedByAnother(info) {
+			fix = "it belongs to another user"
+		}
+		return nil, newError(fmt.Sprintf("%s: policy file can be changed by other users (%s)", file, fix))
 	}
 	if info.Size() > MaxPolicyBytes {
 		return nil, newError(fmt.Sprintf("%s: policy file is larger than 1 MiB", file))
@@ -258,6 +303,16 @@ func ReadFile(file string) ([]byte, error) {
 		return nil, newError(fmt.Sprintf("%s: policy file is larger than 1 MiB", file))
 	}
 	return buf[:total], nil
+}
+
+var plainName = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+
+// ShellQuote is a file name as a POSIX shell reads it.
+func ShellQuote(text string) string {
+	if plainName.MatchString(text) {
+		return text
+	}
+	return "'" + strings.ReplaceAll(text, "'", `'"'"'`) + "'"
 }
 
 func errorKind(err error) string {
@@ -288,7 +343,12 @@ func Parse(raw []byte, source string, getenv func(string) string) (*Policy, erro
 		return nil, newError(fmt.Sprintf("%s: nested more than %d levels", source, MaxDepth))
 	}
 	if err != nil {
-		return nil, newError(source + ": not valid JSON")
+		near := ""
+		var at *syntaxError
+		if errors.As(err, &at) {
+			near = fmt.Sprintf(" (near line %d)", at.line)
+		}
+		return nil, newError(source + ": not valid JSON" + near)
 	}
 	r := &reader{source: source}
 	for _, pr := range problems {
@@ -405,6 +465,9 @@ type reader struct {
 
 func (r *reader) err(pointer, message string) {
 	line := fmt.Sprintf("%s: %s: %s", r.source, pointer, message)
+	if pointer == "" {
+		line = r.source + ": " + message
+	}
 	for _, e := range r.errors {
 		if e == line {
 			return
@@ -779,6 +842,8 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	r.obj(d, "", "$schema", "version", "description", "target", "trust", "credential", "checks", "rules", "freshness", "network", "heartbeat", "signing", "robotics")
 	if v, has := d["version"]; !has {
 		r.err("/version", "version is required")
+	} else if v == "1" {
+		r.err("/version", `must be the number 1, not the text "1": take the quotes away`)
 	} else if f, isNum := v.(float64); !isNum || f != 1 {
 		r.err("/version", fmt.Sprintf("unsupported version %s; this loader reads version 1", cut(pyRepr(v))))
 	}

@@ -5,7 +5,7 @@ Collects every fixed reason string a credential check can give:
 - the guard's reasons and details (``vouch/guard/_engine.py``, the vocabulary
   the TypeScript and Go guards share) and the rules' reasons
   (``vouch/policy/rules.py``);
-- the Rust core's reasons: the ``REASON_*`` and ``STATUS_*`` constants, and
+- the Rust core's reasons: the ``REASON_*``, ``STATUS_*`` and ``DETAIL_*`` constants, and
   the literal reasons the verifier decision and the delegation chain check
   return (``core/vouch-core/src``);
 - every reason the shared test vectors expect (``test-vectors/``), so a reason
@@ -130,6 +130,8 @@ def core_reasons() -> List[Tuple[str, str, str]]:
             if m.group(1) == "STATUS" and m.group(2) not in ("REVOKED", "SUSPENDED", "UNAVAILABLE"):
                 continue  # purposes and "no problem" values, never a refusal
             out.append((m.group(3), group, name))
+        for m in re.finditer(r"const DETAIL_\w+: &str =\s*\"((?:[^\"\\]|\\.)*)\";", src):
+            out.append((m.group(1), group, name))
         # Literals returned as a refusal.
         for m in re.finditer(r"(?:Some|Err|Refused|refuse)\(\s*\"((?:[^\"\\]|\\.)*)\"", src):
             text = m.group(1)

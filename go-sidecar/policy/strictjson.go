@@ -21,7 +21,10 @@ type problem struct{ pointer, message string }
 
 var errTooDeep = errors.New("nested too deeply")
 
-type syntaxError struct{ msg string }
+type syntaxError struct {
+	msg  string
+	line int // the line the parser stopped at, counted from 1
+}
 
 func (e *syntaxError) Error() string { return e.msg }
 
@@ -51,7 +54,11 @@ type jsonReader struct {
 }
 
 func (r *jsonReader) fail(what string) {
-	panic(&syntaxError{fmt.Sprintf("%s at offset %d", what, r.i)})
+	at := r.i
+	if at > len(r.text) {
+		at = len(r.text)
+	}
+	panic(&syntaxError{fmt.Sprintf("%s at offset %d", what, r.i), strings.Count(r.text[:at], "\n") + 1})
 }
 
 func (r *jsonReader) ws() {

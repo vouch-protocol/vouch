@@ -796,6 +796,27 @@ def test_concurrent_first_runs_of_vouch_init_make_one_identity(tmp_path):
     assert on_disk in created[0]
 
 
+def test_a_keystore_made_by_another_process_meanwhile_is_used(tmp_path, monkeypatch):
+    """The folder appears between the first look at it and the second."""
+    folder = tmp_path / "keys"
+    real = os.path.isdir
+    looks = []
+
+    def isdir(path):
+        if str(path) == str(folder) and not looks:
+            looks.append(path)
+            folder.mkdir()
+            return False
+        return real(path)
+
+    monkeypatch.setattr("vouch.keys.os.path.isdir", isdir)
+    assert KeyManager(str(folder)).key_dir == str(folder) and looks
+
+    (tmp_path / "file").write_text("x")
+    with pytest.raises(OSError, match="it is not a folder"):
+        KeyManager(str(tmp_path / "file"))
+
+
 def test_sidecar_reports_a_damaged_identity(temp_keystore):
     init()
     _damage_row(KeyManager())

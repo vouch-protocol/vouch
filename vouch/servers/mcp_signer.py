@@ -84,10 +84,11 @@ import math
 import os
 import re
 import secrets
+import shlex
 import stat
 import sys
 import threading
-from typing import Any, Iterator, List, Optional
+from typing import Annotated, Any, Dict, Iterator, List, Optional
 
 # The official MCP Python SDK renamed its high-level server class for the
 # 2026-07-28 protocol revision: mcp>=2.0 ships ``mcp.server.MCPServer``
@@ -110,12 +111,32 @@ except ImportError:
             f" (import error: {exc})"
         ) from exc
 
+from pydantic import BeforeValidator
+
 from vouch.autosign import (
+    check_amount,
     NO_IDENTITY_PROBLEM,
     identity_problem,
     resolve_signer,
     sign_intent,
 )
+
+
+def _as_text(value: Any) -> Any:
+    """An argument that holds JSON, as the text the tools read. The MCP SDK
+    hands over the object when it can read the text, and a client may send the
+    object itself."""
+    if value is None or isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value)
+    except (TypeError, ValueError, RecursionError):  # not from a JSON request
+        return "?"  # refused as not valid JSON
+
+
+#: A tool argument that holds JSON, or a key that may be a JWK.
+JsonText = Annotated[str, BeforeValidator(_as_text)]
+OptionalJsonText = Annotated[Optional[str], BeforeValidator(_as_text)]
 
 _HOST = os.getenv("VOUCH_MCP_HOST", "127.0.0.1")
 _PORT = int(os.getenv("VOUCH_MCP_PORT", "8080"))
@@ -185,39 +206,139 @@ def _rules_example(did: str, action: str, target: str, resource: str) -> str:
 
 
 def _rules_fix(
-    decision, did: str, action: str, target: str, resource: str, *, own_did: bool = False
+    reason: str,
+    did: str,
+    action: str,
+    target: str,
+    resource: str,
+    *,
+    own_did: bool = False,
+    grant: Optional[str] = None,
 ) -> Optional[str]:
     """What to do about a refusal that comes from the policy setup rather than
     the rules themselves, or None.
 
-    With no policy the server signs nothing (deny by default), so the fix
-    names --policy and VOUCH_POLICY and gives a minimal file for this action.
-    A policy that could not be loaded gives its cause. With ``own_did`` (the
-    sign tool), a policy with no rules for the DID this server signs as names
-    that DID and the entry to add.
+    With no policy the server signs nothing (deny by default), so the fix is
+    the command that writes one where the server reads it. A policy that could
+    not be loaded gives its cause. With ``own_did`` (the sign tool), it is the
+    command that lets the DID this server signs as do it. ``grant`` is what
+    was wrong with the grant it was asked to sign under.
     """
-    from vouch.policy.rules import REASON_MALFORMED_RULES, REASON_UNKNOWN_DID
+    from vouch.policy.rules import (
+        ANY,
+        REASON_MALFORMED_RULES,
+        REASON_NO_MATCHING_RULE,
+        REASON_RESOURCE_OUTSIDE_SCOPE,
+        REASON_UNKNOWN_DID,
+    )
 
     problem = _policy_cache.get("problem")
     if problem:
         return problem
     if not _policy_cache.get("loaded"):
-        return (
-            "no policy file is loaded, so this server signs nothing: start it with --policy, "
-            "set VOUCH_POLICY, or save one at $VOUCH_DIR/policy.json; minimal JSON example: "
-            + _rules_example(did, action, target, resource)
+        from vouch.policy import cli_policy_path
+
+        return "no policy file is loaded, so this server signs nothing. " + _allow_it(
+            cli_policy_path(os.environ), did, action, target, resource
         )
-    if decision.reason == REASON_MALFORMED_RULES:
+    if reason == REASON_MALFORMED_RULES:
         cause = _shield().rules.malformed_reason
         if cause:
             return cause
-    if decision.reason == REASON_UNKNOWN_DID and own_did:
+    known = (REASON_UNKNOWN_DID, REASON_NO_MATCHING_RULE, REASON_RESOURCE_OUTSIDE_SCOPE)
+    if not own_did or reason not in known:
+        return None
+    source = _policy().source
+    add = _allow_it(source, did, action, target, resource)
+    if reason != REASON_UNKNOWN_DID:
+        return f"the policy ({source}) does not allow this. {add}"
+    here = f"the policy ({source}) has no rules for {did}, the DID this server signs as"
+    if ANY not in _policy().rules.by_did:
+        return f"{here}. {add}"
+    if grant is not None:
+        return f'{here}. Its "*" rules need a grant, and this one did not do: {grant}'
+    if _policy().trust.delegates_accepted:
         return (
-            f"the policy ({_policy().source}) has no rules for {did}, the DID this server "
-            "signs as: add an entry for it; minimal JSON example: "
-            + _rules_example(did, action, target, resource)
+            f'{here}. Its "*" rules are for callers with a grant from trust.roots: pass the '
+            "grant as parent"
         )
-    return None
+    return f'{here}. Its "*" rules are for the callers trust names, and this is not one. {add}'
+
+
+def _allow_it(source: Optional[str], did: str, action: str, target: str, resource: str) -> str:
+    """What the owner does to allow this: a command to run when the words can
+    stand in one, else the rule to add.
+
+    The words are the caller's, so the text says what the command allows, and
+    the command names all of them: one that left the target out would allow far
+    more than was asked for. Only a call's arguments, as JSON, are left out: a
+    rule for them would allow that one call again. A rule reads ``*`` as "any",
+    so a request that holds one gets no command."""
+    arguments = _is_object(resource)
+    words = (did, action, target) if arguments else (did, action, target, resource)
+    if any("*" in word for word in words):
+        return (
+            'The request holds a *, which a rule reads as "any". The owner decides what to allow '
+            "and writes that rule"
+        )
+    if not action or not target:
+        return "Say what the request is for: its action and its target"
+    if not arguments and not _fits_a_rule(resource):
+        return "No rule can name that resource, so ask for it by its plain path"
+    if not arguments and re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*:/*", resource):
+        return (
+            "Every such address is under that resource. The owner decides what to allow and "
+            "writes that rule"
+        )
+    plain = all(  # no &, which ends a command in the Windows prompt, quoted or not
+        len(w) <= 200 and re.fullmatch(r"[\w.:/@%+=,~#?][\w.:/@%+=,~#?-]*", w, re.ASCII)
+        for w in words
+    )
+    covers = (
+        "for any arguments or resource"
+        if arguments
+        else "for that resource and everything under it"
+    )
+    if source and source[:1] != "<" and plain and "," not in action:
+        command = (
+            f"vouch policy init {shlex.quote(os.path.abspath(source))} --signer "
+            f"--did {shlex.quote(did)} --action {shlex.quote(action)} "
+            f"--target {shlex.quote(target)}"
+        )
+        runs = "the owner runs this and starts the server again"
+        if arguments:
+            return f"To allow {action} on {target} {covers}, {runs}: {command}"
+        return (
+            f"To allow it, {covers}, {runs} (leave out --resource to allow every resource): "
+            f"{command} --resource {shlex.quote(resource)}"
+        )
+    under = "**" if arguments else resource.rstrip("/") + "/**"
+    return (
+        f"To allow it, {covers}, the owner adds an entry to the policy; minimal JSON example: "
+        + _rules_example(did, action, target, under)
+    )
+
+
+def _is_object(text: str) -> bool:
+    """Whether ``text`` is a JSON object, as the arguments of a call are."""
+    from vouch.guard._engine import _finite
+
+    try:
+        return text[:1] == "{" and isinstance(json.loads(text, parse_constant=_finite), dict)
+    except (ValueError, RecursionError):
+        return False
+
+
+def _fits_a_rule(resource: str) -> bool:
+    """Whether a rule can be written for ``resource``: not for one with a ``.``
+    or ``..`` part."""
+    from vouch.policy.rules import RuleError, normalize_pattern
+
+    try:
+        normalize_pattern(resource)
+    except RuleError:
+        return False
+    return True
 
 
 def _startup_policy_path(given: Optional[str], env: Any) -> Optional[str]:
@@ -352,25 +473,24 @@ def _subtree_of(resource: str) -> str:
     return resource.rstrip("/") + "/**"
 
 
-def _rules_cover_subtree(did: str, action: str, target: str, resource: str) -> bool:
-    """True when one rule for ``did`` allows ``resource`` and everything under
-    it, at any depth.
+def _rules_cover_subtree(rules: Any, did: str, action: str, target: str, resource: str) -> bool:
+    """True when one rule for ``did`` (or for ``"*"``) allows ``resource`` and
+    everything under it, at any depth.
 
     A grant for ``r`` covers ``r/a``, ``r/a/b`` and so on, so the rules must
     hold a pattern that ends in ``**`` after a part that matches ``r`` or a
     parent of it. A one-level pattern such as ``r/*`` is not enough, even
     though it matches the text ``r/**`` as a single segment.
     """
-    from vouch.policy.rules import normalize_resource, resource_matches
+    from vouch.policy.rules import ANY, normalize_resource, resource_matches
 
-    rules = _shield().rules
     if not rules.ok:
         return False
     normalised = normalize_resource(resource)
     if normalised is None:
         return False
     segments = normalised.split("/")
-    for rule in rules.by_did.get(did) or []:
+    for rule in [*rules.by_did.get(did, ()), *rules.by_did.get(ANY, ())]:
         if not rule.matches_act(action, target):
             continue
         pattern = rule.resource.split("/")
@@ -386,40 +506,88 @@ def _rules_cover_subtree(did: str, action: str, target: str, resource: str) -> b
 
 
 def _rules_refusal(
-    did: str, action: str, target: str, resource: str, *, subtree: bool
+    did: str, action: str, target: str, resource: str, *, subtree: bool, rules: Any = None
 ) -> Optional[tuple]:
-    """``(decision reason, checked resource, decision)`` when the rules do not
-    allow ``did`` the action, else None.
+    """``(reason, checked resource)`` when the rules do not allow ``did`` the
+    action, else None.
 
     With ``subtree`` the rules must also allow everything under the resource
-    (see :func:`_rules_cover_subtree`). ``decision`` is None when the only
-    problem is that the rules cover the resource but not everything under it.
+    (see :func:`_rules_cover_subtree`).
     """
     from vouch.policy.rules import REASON_RESOURCE_OUTSIDE_SCOPE
 
+    rules = _shield().rules if rules is None else rules
     checked_resources = (resource, _subtree_of(resource)) if subtree else (resource,)
     for checked in checked_resources:
-        decision = _shield().check(did, action=action, target=target, resource=checked)
+        decision = rules.check(did, action, target, checked)
         if not decision.allow:
-            return decision.reason, checked, decision
-    if subtree and not _rules_cover_subtree(did, action, target, resource):
-        return REASON_RESOURCE_OUTSIDE_SCOPE, _subtree_of(resource), None
+            return decision.reason, checked
+    if subtree and not _rules_cover_subtree(rules, did, action, target, resource):
+        return REASON_RESOURCE_OUTSIDE_SCOPE, _subtree_of(resource)
     return None
 
 
+def _grant_start(parent: Any) -> "tuple[Optional[str], Optional[str]]":
+    """``(the DID a grant or grant chain starts at, None)``, with every
+    signature in it checked, else ``(None, why not)``."""
+    from vouch.delegation.grants import check_parent_grants, parent_grants
+
+    try:
+        check = check_parent_grants(parent, key_resolver=_policy().trust.keys.get)
+        grants = parent_grants(parent)
+    except (TypeError, ValueError) as exc:
+        return None, str(exc)
+    if check["refusal"]:
+        return None, check["refusal"]
+    unsigned = next((u["did"] for u in check["unchecked"] if u["what"] == "signature"), None)
+    if unsigned is not None:
+        return None, (
+            f"the signature of the grant from {unsigned} cannot be checked here. Add that key "
+            f"to trust.keys in the policy ({_policy().source})"
+        )
+    first = grants[0]
+    # A grant that says it was itself made under another is not a start,
+    # whatever it claims.
+    if (first.get("credentialSubject") or {}).get("delegationChain"):
+        return None, "the first grant names a chain above it; pass the whole chain, root first"
+    return _claimed_issuer(first), None
+
+
 def _signing_refusal(
-    signer_did: str, action: str, target: str, resource: str, *, subtree: bool = False
+    signer_did: str,
+    action: str,
+    target: str,
+    resource: str,
+    *,
+    subtree: bool = False,
+    parent: Any = None,
 ) -> Optional[str]:
     """The JSON refusal when the rules do not let this server sign the
     statement, else None. Every tool that signs asks this first.
 
     With ``subtree`` the rules must also allow everything under the resource
     (a delegation grant for ``r`` also covers everything under ``r/``).
+    ``parent`` is the grant it signs under, if any: a ``"*"`` rule counts for
+    one that starts at a root (see Policy.signer_rules).
     """
-    problem = _rules_refusal(signer_did, action, target, resource, subtree=subtree)
+    policy = _policy()
+    if policy.signing.allow_any_action:
+        return None
+
+    def problem_with(rules: Any) -> Optional[tuple]:
+        return _rules_refusal(signer_did, action, target, resource, subtree=subtree, rules=rules)
+
+    problem = problem_with(policy.signer_rules(signer_did))
+    why = None
+    if problem is not None and parent is not None and policy.trust.delegates_accepted:
+        start, why = _grant_start(parent)
+        if why is None and start not in policy.trust.roots:
+            why = "the grant does not start at one of the policy's trust.roots"
+        if why is None:
+            problem = problem_with(policy.signer_rules(signer_did, root=start))
     if problem is None:
         return None
-    reason, checked, decision = problem
+    reason, checked = problem
     refusal = {
         "error": "refused",
         "reason": reason,
@@ -427,11 +595,7 @@ def _signing_refusal(
         "target": target,
         "resource": checked,
     }
-    fix = (
-        _rules_fix(decision, signer_did, action, target, checked, own_did=True)
-        if decision is not None
-        else None
-    )
+    fix = _rules_fix(reason, signer_did, action, target, resource, own_did=True, grant=why)
     if fix:
         refusal["fix"] = fix
     return json.dumps(refusal, separators=(",", ":"))
@@ -442,13 +606,15 @@ def _delegatee_refusal(delegatee: str, action: str, target: str, resource: str) 
     for ``action`` on ``target``/``resource`` (and everything under it), else
     None.
 
-    The delegate tool hands authority only to a DID the rules file already
-    allows to do the same thing, so the model cannot pick who receives it.
+    The delegate tool hands authority only to a DID the rules name and allow
+    to do the same thing, so the model cannot pick who receives it. A ``"*"``
+    rule names nobody, so it does not count here.
     """
-    problem = _rules_refusal(delegatee, action, target, resource, subtree=True)
+    named = _policy().rules_naming(delegatee)
+    problem = _rules_refusal(delegatee, action, target, resource, subtree=True, rules=named)
     if problem is None:
         return None
-    reason, checked, _decision = problem
+    reason, checked = problem
     refusal = {
         "error": "refused",
         "reason": reason,
@@ -458,9 +624,8 @@ def _delegatee_refusal(delegatee: str, action: str, target: str, resource: str) 
         "delegatee": delegatee,
         "fix": (
             f"the policy ({_policy().source}) does not allow {delegatee}, the delegatee, this "
-            "action on this resource and everything under it: add an entry for that DID; "
-            "minimal JSON example: "
-            + _rules_example(delegatee, action, target, _subtree_of(resource))
+            "action on this resource and everything under it. "
+            + _allow_it(_policy().source, delegatee, action, target, resource)
         ),
     }
     return json.dumps(refusal, separators=(",", ":"))
@@ -585,6 +750,20 @@ else:
     mcp = _ServerClass("vouch", host=_HOST, port=_PORT)
 
 
+def _parent_argument(parent: Any) -> "tuple[Any, Optional[str]]":
+    """``(the grant or grant chain, None)`` from a ``parent`` argument, else
+    ``(None, what is wrong with it)``. Given means given: an empty one is
+    refused, never read as "no parent"."""
+    problem = "'parent' must be a grant or a list of grants."
+    if not isinstance(parent, str) or not parent.strip():
+        return None, problem
+    try:
+        value = _load_json(parent)
+    except ValueError as exc:
+        return None, f"{problem} This is not valid JSON ({exc})"
+    return (value, None) if value and isinstance(value, (dict, list)) else (None, problem)
+
+
 @mcp.tool()
 def sign(
     action: str,
@@ -592,6 +771,8 @@ def sign(
     resource: str = "",
     post_quantum: bool = False,
     valid_seconds: Optional[int] = None,
+    parent: OptionalJsonText = None,
+    amount: Optional[float] = None,
 ) -> str:
     """Issue a Vouch Credential authorizing a single sensitive action.
 
@@ -612,10 +793,17 @@ def sign(
         valid_seconds: How long the credential stays valid, in seconds.
             Leave it out for the default of five minutes. At most
             signing.maxValidity (default 3600).
+        parent: The grant this server's identity was handed, as JSON, or the
+            grant chain (a list of grants, root first). Give it when the
+            service asks for a grant from its owner. The action, target and
+            resource must be inside it.
+        amount: What this action spends, as a number. A grant with a spending
+            cap (maxSpend) needs it on every action: 0 for one that spends
+            nothing.
 
     Signing needs policy rules that allow the action. Without
-    one every request is refused, and the refusal carries a "fix" with a
-    minimal rules file for the action asked for.
+    one every request is refused, and the refusal carries a "fix": what the
+    owner does to allow it. Show it to them.
 
     Returns:
         A compact JSON Vouch Credential to attach as a 'Vouch-Credential' header.
@@ -628,18 +816,36 @@ def sign(
     valid_seconds, problem = _lifetime(valid_seconds, _default_validity())
     if problem is not None:
         return problem
+    grant = None
+    if parent is not None:
+        grant, problem = _parent_argument(parent)
+        if problem is not None:
+            return f"Error issuing Vouch Credential: {problem}"
+    try:
+        spends = None if amount is None else check_amount(amount)
+    except ValueError as exc:
+        return f"Error issuing Vouch Credential: {exc}"
 
     # Consult the policy rules before signing. A credential is a statement this agent
     # authorised the action; if policy says it may not, there is nothing to
     # attest and no credential is issued. The refusal is structured so a caller
     # can tell it apart from a signing error.
-    refusal = _signing_refusal(signer.get_did(), action, target, resolved_resource)
+    refusal = _signing_refusal(signer.get_did(), action, target, resolved_resource, parent=grant)
     if refusal is not None:
         return refusal
 
-    intent = {"action": action, "target": target, "resource": resolved_resource}
+    intent: Dict[str, Any] = {"action": action, "target": target, "resource": resolved_resource}
+    if spends is not None:
+        intent["amount"] = spends
     try:
-        if post_quantum:
+        if grant is not None:
+            credential = (signer.sign_hybrid if post_quantum else signer.sign)(
+                intent,
+                valid_seconds=valid_seconds,
+                parent_credential=grant,
+                key_resolver=_policy().trust.keys.get,
+            )
+        elif post_quantum:
             credential = signer.sign_hybrid(intent, valid_seconds=valid_seconds)
         elif requested is not None or valid_seconds != getattr(signer, "default_expiry", 300):
             # The caller chose how long this credential lasts, or the limit
@@ -651,6 +857,7 @@ def sign(
                 target=target,
                 resource=resolved_resource,
                 signer=signer,
+                extra=None if spends is None else {"amount": spends},
                 publish=False,
             )
         return json.dumps(credential, separators=(",", ":"))
@@ -660,8 +867,8 @@ def sign(
 
 @mcp.tool()
 def verify(
-    credential_json: str,
-    public_key: Optional[str] = None,
+    credential_json: JsonText,
+    public_key: OptionalJsonText = None,
     trusted_issuers: str = "",
     expected_action: str = "",
     expected_target: str = "",
@@ -1060,7 +1267,7 @@ def _session_values_problem(decay_lambda: object, initial_trust: object) -> Opti
 
 
 @mcp.tool()
-def check_revocation(credential_json: str) -> str:
+def check_revocation(credential_json: JsonText) -> str:
     """Check whether a credential has been revoked via its status list.
 
     Reads the credential's BitstringStatusList entry (credentialStatus) and,
@@ -1172,7 +1379,7 @@ _DISCONNECTED_EDGE_TYPES = {
 @mcp.tool()
 def evaluate_freshness(
     tier: str = "critical",
-    snapshot_json: Optional[str] = None,
+    snapshot_json: OptionalJsonText = None,
     now_iso: Optional[str] = None,
 ) -> str:
     """Decide if a revocation snapshot is fresh enough for a disconnected action.
@@ -1234,11 +1441,11 @@ def evaluate_freshness(
 
 @mcp.tool()
 def check_intent_freshness(
-    credential_json: str,
+    credential_json: JsonText,
     last_pulse: str,
     tier: str = "high",
-    escrow_public_key: Optional[str] = None,
-    public_key: Optional[str] = None,
+    escrow_public_key: OptionalJsonText = None,
+    public_key: OptionalJsonText = None,
     now_iso: Optional[str] = None,
 ) -> str:
     """Decide if a reasoned action's intent seal is fresh enough for its tier.
@@ -1457,7 +1664,7 @@ NO_ISSUER_KEY = (
 
 @mcp.tool()
 def verify_disconnected_edge(
-    credential_json: str, public_key: str, issuer_did: Optional[str] = None
+    credential_json: JsonText, public_key: JsonText, issuer_did: Optional[str] = None
 ) -> str:
     """Authenticate a disconnected-edge (DTN) credential and bind it to its issuer.
 
@@ -1628,7 +1835,8 @@ def delegate(
     to: Optional[str] = None,
     valid_seconds: Optional[int] = None,
     reputation_score: Optional[int] = None,
-    parent: Optional[str] = None,
+    parent: OptionalJsonText = None,
+    max_spend: Optional[float] = None,
 ) -> str:
     """Issue a narrowed delegation grant to another agent.
 
@@ -1654,6 +1862,8 @@ def delegate(
             it, the new grant is a sub-grant that names its parent by digest,
             and ``to`` is required. An empty string is refused; leave it out
             for a root grant.
+        max_spend: Optional most that one action under the grant may spend.
+            The sub-agent then states what each action spends, as ``amount``.
 
     Grants are off unless the policy sets ``signing.allowGrants``, as for
     the signing sidecar. This server only hands on authority its policy rules give
@@ -1693,21 +1903,19 @@ def delegate(
 
         parent_value = None
         if parent is not None:
-            # Given means given: an empty parent is refused, never read as
-            # "no parent" (which would issue a root grant instead).
-            if not isinstance(parent, str) or not parent.strip():
-                return "Error issuing delegation: 'parent' must be a grant or a list of grants."
+            parent_value, problem = _parent_argument(parent)
+            if problem is not None:
+                return f"Error issuing delegation: {problem}"
             if not to:
                 return "Error issuing delegation: 'to' is required when 'parent' is given."
-            parent_value = _load_json(parent)
-            if not isinstance(parent_value, (dict, list)):
-                return "Error issuing delegation: 'parent' must be a grant or a list of grants."
         if to and not _is_did(to):
             return "Error issuing delegation: 'to' must be a DID."
 
         # Hand on only what the rules give this server's own DID, for the
         # resource and everything under it (a grant covers both).
-        refusal = _signing_refusal(signer.get_did(), action, target, resource, subtree=True)
+        refusal = _signing_refusal(
+            signer.get_did(), action, target, resource, subtree=True, parent=parent_value
+        )
         if refusal is not None:
             return refusal
         # And only to a delegatee the rules allow the same.
@@ -1716,6 +1924,9 @@ def delegate(
             if refusal is not None:
                 return refusal
 
+        if parent_value is not None:
+            # Check its signatures with the keys this server's policy pins.
+            signer._grant_key_resolver = _policy().trust.keys.get
         grant = _delegate(
             action=action,
             target=target,
@@ -1725,6 +1936,7 @@ def delegate(
             valid_seconds=valid_seconds,
             reputation_score=reputation_score,
             parent=parent_value,
+            max_spend=max_spend,
         )
         if grant is None:
             return "Error: delegation could not be issued."
@@ -1763,10 +1975,16 @@ def check_action(
         'no matching rule', 'resource outside scope', 'unknown did',
         'invalid resource', 'malformed rules'.
     """
-    decision = _shield().check(did, action=action, target=target, resource=resource)
+    own = resolve_signer()
+    is_own = own is not None and own.get_did() == did
+    # For this server's own DID: the answer its signing tools give.
+    if is_own and _policy().signing.allow_any_action:
+        return f"ALLOW: {action} on {resource} (signing.allowAnyAction)."
+    rules = _policy().signer_rules(did) if is_own else _shield().rules
+    decision = rules.check(did, action, target, resource)
     if decision.allow:
         return f"ALLOW: {action} on {resource} (rule {decision.rule_id})."
-    fix = _rules_fix(decision, did, action, target, resource)
+    fix = _rules_fix(decision.reason, did, action, target, resource, own_did=is_own)
     if fix:
         return f"DENY: {decision.reason}. {fix[0].upper()}{fix[1:]}"
     return f"DENY: {decision.reason}"
@@ -1832,7 +2050,7 @@ def _load_aat_gate():
 
 
 @mcp.tool()
-def check_action_aat(tool: str, args_json: str = "{}") -> str:
+def check_action_aat(tool: str, args_json: JsonText = "{}") -> str:
     """Decide whether an AAT delegation chain permits a tool call (the AAT rules).
 
     The counterpart to ``check_action`` for deployments that carry authority as
@@ -1885,10 +2103,10 @@ def check_action_aat(tool: str, args_json: str = "{}") -> str:
 
 @mcp.tool()
 def check_trust(
-    voucher_json: str,
+    voucher_json: JsonText,
     threshold: float = 0.5,
     now_iso: Optional[str] = None,
-    validator_public_key: Optional[str] = None,
+    validator_public_key: OptionalJsonText = None,
 ) -> str:
     """Recompute a session voucher's live trust and compare it to a threshold.
 
@@ -2367,9 +2585,16 @@ def _check_config_at_startup() -> None:
     Raises:
         PolicyError: the policy cannot be used.
     """
+    from vouch.exceptions import PolicyError
     from vouch.policy import check_signer, load_policy
 
     _policy_cache.clear()
+    if _POLICY_PATH and not os.path.lexists(_POLICY_PATH):
+        raise PolicyError(
+            f"it reads what it may sign from {_POLICY_PATH}, and there is no such file. To make "
+            f"it: vouch policy init {shlex.quote(_POLICY_PATH)} --signer --action ACTION (what "
+            "it may sign for, such as send_email)"
+        )
     policy = load_policy(_POLICY_PATH)
     _policy_cache["policy"] = policy
     _policy_cache["loaded"] = True
@@ -2410,7 +2635,7 @@ def _authority_epoch_max_step() -> int:
 
 @mcp.tool()
 def verify_authority_state(
-    credential_json: str, public_key: str, issuer_did: Optional[str] = None
+    credential_json: JsonText, public_key: JsonText, issuer_did: Optional[str] = None
 ) -> str:
     """Verify an AuthorityState credential an authority published.
 
@@ -2528,7 +2753,7 @@ def check_authority_freshness(
 
 
 @mcp.tool()
-async def reputation(did: str, events_json: str) -> str:
+async def reputation(did: str, events_json: JsonText) -> str:
     """Compute an agent's reputation score from a history of outcomes.
 
     Replays a sequence of recorded outcomes for ``did`` and returns the current
@@ -2580,7 +2805,7 @@ async def reputation(did: str, events_json: str) -> str:
 
 
 @mcp.tool()
-def attribute(manifest_json: str, path: Optional[str] = None) -> str:
+def attribute(manifest_json: JsonText, path: Optional[str] = None) -> str:
     """Attribute authorship from a signed attribution manifest.
 
     Given an attribution manifest (which records, per file, what a human wrote
@@ -2622,9 +2847,9 @@ def attribute(manifest_json: str, path: Optional[str] = None) -> str:
 
 @mcp.tool()
 def robot_check_action(
-    scope_json: str,
-    action_json: str,
-    issuer_public_key: str,
+    scope_json: JsonText,
+    action_json: JsonText,
+    issuer_public_key: JsonText,
     issuer_did: Optional[str] = None,
     robot_did: Optional[str] = None,
 ) -> str:
@@ -2717,7 +2942,7 @@ def robot_check_action(
 
 @mcp.tool()
 def robot_check_conformance(
-    credentials_json: str, profile_id: str, robot_did: Optional[str] = None
+    credentials_json: JsonText, profile_id: str, robot_did: Optional[str] = None
 ) -> str:
     """Check a robot's credentials against a regulatory conformance profile.
 
@@ -2777,7 +3002,7 @@ def robot_check_conformance(
 
 @mcp.tool()
 def robot_verify_conformance_attestation(
-    attestation_json: str, issuer_public_key_jwk: str, issuer_did: Optional[str] = None
+    attestation_json: JsonText, issuer_public_key_jwk: JsonText, issuer_did: Optional[str] = None
 ) -> str:
     """Verify a signed robot conformance attestation offline.
 
@@ -2827,9 +3052,9 @@ def robot_verify_conformance_attestation(
 
 @mcp.tool()
 def robot_verify_credential(
-    credential_json: str,
-    ed25519_public_key_jwk: str,
-    mldsa44_public_key: Optional[str] = None,
+    credential_json: JsonText,
+    ed25519_public_key_jwk: JsonText,
+    mldsa44_public_key: OptionalJsonText = None,
     issuer_did: Optional[str] = None,
 ) -> str:
     """Check a robot credential's signature, bound to its issuer, classical or post-quantum.

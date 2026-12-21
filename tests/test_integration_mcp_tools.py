@@ -311,7 +311,8 @@ def test_delegate_reads_the_parent_with_the_bounded_loader(server_with_identity)
         to=helper.did,
         parent="[" * 100000 + "]" * 100000,
     )
-    assert out.startswith("Error issuing delegation: nested too deeply")
+    assert out.startswith("Error issuing delegation: 'parent' must be a grant")
+    assert "nested too deeply" in out
 
 
 def test_verify_notes_a_sub_grant(server_with_identity, monkeypatch):
@@ -373,9 +374,9 @@ def test_verify_on_a_grant_chain_says_what_to_pass(server_with_identity):
     out = server.verify(json.dumps([root]))
     assert out == (
         "REJECTED: the credential must be a JSON object\n"
-        "  This is a JSON list, such as a grant chain. Pass one grant or one credential "
-        "instead: a grant chain is checked when you run `vouch verify` on a credential "
-        "signed under it."
+        "  This is a JSON list, such as a grant chain. A grant chain is checked when you use "
+        "it: pass it to `delegate` as `parent`, or sign under it. To check it by itself, run "
+        "`vouch verify chain.json` in a terminal."
     )
 
 

@@ -13,7 +13,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { othersCanWrite } from '../file-mode';
+import { othersCanWrite, ownedByAnother } from '../file-mode';
 import { b58decode, decode as decodeMultikey } from '../multikey';
 import { normalizeRoot } from '../trusted-roots';
 import { ANY, RuleError, RuleSet, TIERS, loadPolicyRules, normalizePattern } from './rules';
@@ -290,7 +290,7 @@ class Reader {
   constructor(private readonly source: string) {}
 
   err(pointer: string, message: string): void {
-    const line = `${this.source}: ${pointer}: ${message}`;
+    const line = `${this.source}: ${pointer ? `${pointer}: ` : ''}${message}`;
     if (!this.errors.includes(line)) this.errors.push(line);
   }
 
@@ -689,6 +689,7 @@ export function policyFromObject(
   }
   const doc = r.obj(document, '', TOP);
   if (!own(doc, 'version')) r.err('/version', 'version is required');
+  else if (doc.version === '1') r.err('/version', 'must be the number 1, not the text "1": take the quotes away');
   else if (isDecimal(doc, 'version') && typeof doc.version === 'number') {
     r.err('/version', `unsupported version ${cut(decimalText(doc.version))}; this loader reads version 1`);
   } else if (doc.version !== 1) r.err('/version', `unsupported version ${cut(pyRepr(doc.version))}; this loader reads version 1`);
@@ -905,18 +906,32 @@ export function policyFromObject(
   }) as Policy;
 }
 
-/** True when a signer with DID `did` may sign under `policy`. */
+const rulesFor = (policy: Policy, did: string): number =>
+  (policy.rules as unknown as { byDid?: Map<string, unknown[]> }).byDid?.get(did)?.length ?? 0;
+
+/**
+ * True when a signer with DID `did` may sign something under `policy`: the
+ * rules name it, or `signing.allowAnyAction` is set, or there is a `"*"` rule
+ * and the signer is one of the callers `trust` accepts, or could be with a
+ * grant from a root.
+ */
 export function signerMaySign(policy: Policy, did: string): boolean {
-  if (policy.signing.allowAnyAction) return true;
-  const byDid = (policy.rules as unknown as { byDid?: Map<string, unknown[]> }).byDid;
-  if (!byDid) return false;
-  return (byDid.get(did)?.length ?? 0) > 0 || (byDid.get(ANY)?.length ?? 0) > 0;
+  if (policy.signing.allowAnyAction || rulesFor(policy, did) > 0) return true;
+  if (rulesFor(policy, ANY) === 0) return false;
+  const { issuers, keys, roots, allowAnyIssuer } = policy.trust;
+  return allowAnyIssuer || issuers.includes(did) || keys.has(did) || roots.includes(did) || delegatesAccepted(policy.trust);
 }
 
 /** The start-up check of a signer. @throws PolicyError */
 export function checkSigner(policy: Policy, did: string): void {
   if (!signerMaySign(policy, did)) {
-    throw new PolicyError(`the signer has no rules for its own DID ${cut(did)}; add rules or set signing.allowAnyAction`);
+    const shown = cut(did);
+    const star =
+      rulesFor(policy, ANY) > 0 ? ' (a "*" rule is for the callers in "trust", and this DID is not one)' : '';
+    throw new PolicyError(
+      `the signer has no rules for its own DID ${shown}${star}. Add what it may sign to "rules", for example ` +
+        `{"did": "${shown}", "allow": [{"action": "read_report", "target": "files", "resource": "reports/**"}]}`,
+    );
   }
 }
 
@@ -946,10 +961,18 @@ export function findPolicyFile(file: string | undefined, env: Record<string, str
   return undefined;
 }
 
+/** A file name as a POSIX shell reads it. */
+const shellQuote = (text: string): string =>
+  /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'"'"'`)}'`;
+
+/** The command is in the Python package; npm users may not have it. */
+const WRITE_ONE =
+  'To write one: pip install vouch-protocol, then vouch policy init --root yourcompany.com';
+
 function noPolicyMessage(cli: boolean): string {
   let places = 'pass one in code (or --policy), set VOUCH_POLICY, or put vouch-policy.json in the working directory';
-  if (cli) places += ', or save one at $VOUCH_DIR/policy.json (vouch policy init)';
-  return `no policy file: ${places}`;
+  if (cli) places += ', or save one at $VOUCH_DIR/policy.json';
+  return `no policy file: ${places}. ${WRITE_ONE}`;
 }
 
 
@@ -960,12 +983,21 @@ export function readPolicyBytes(file: string): Buffer {
     fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? 'Error';
+    if (code === 'ENOENT') {
+      throw new PolicyError(
+        `${file}: there is no such file. To make it: pip install vouch-protocol, then ` +
+          `vouch policy init ${shellQuote(file)} --root yourcompany.com`,
+      );
+    }
     throw new PolicyError(`${file}: cannot read the policy file (${code})`);
   }
   try {
     const st = fs.fstatSync(fd);
     if (!st.isFile()) throw new PolicyError(`${file}: cannot read the policy file (not a regular file)`);
-    if (othersCanWrite(st)) throw new PolicyError(`${file}: policy file can be changed by other users`);
+    if (othersCanWrite(st)) {
+      const fix = ownedByAnother(st) ? 'it belongs to another user' : `to fix it, run: chmod go-w ${shellQuote(file)}`;
+      throw new PolicyError(`${file}: policy file can be changed by other users (${fix})`);
+    }
     if (st.size > MAX_POLICY_BYTES) throw new PolicyError(`${file}: policy file is larger than 1 MiB`);
     const buf = Buffer.alloc(MAX_POLICY_BYTES + 1);
     let total = 0;
@@ -992,7 +1024,8 @@ function defaultYamlParse(): YamlParse | undefined {
       const doc = yaml.parseDocument(text, { schema: 'core', merge: false, uniqueKeys: true, prettyErrors: false });
       // Any warning (an unknown tag such as !foo or !!binary) is an error, as
       // in the Python reference.
-      if (doc.errors.length > 0 || doc.warnings.length > 0) throw new JsonSyntaxError('not valid YAML');
+      const [first] = [...doc.errors, ...doc.warnings];
+      if (first) throw new JsonSyntaxError('not valid YAML', text.slice(0, first.pos[0]).split('\n').length);
       return yamlNodeToPlain(yaml, doc.contents);
     };
   } catch {
@@ -1033,8 +1066,8 @@ export function parsePolicyText(raw: Uint8Array, source: string, options: { yaml
     if (error instanceof JsonTooDeepError || error instanceof RangeError) {
       throw new PolicyError(`${source}: nested more than ${MAX_DEPTH} levels`);
     }
-    if (error instanceof JsonSyntaxError) throw new PolicyError(`${source}: not valid ${kind}`);
-    throw new PolicyError(`${source}: not valid ${kind}`);
+    const near = error instanceof JsonSyntaxError && error.line !== undefined ? ` (near line ${error.line})` : '';
+    throw new PolicyError(`${source}: not valid ${kind}${near}`);
   }
 }
 
@@ -1080,6 +1113,7 @@ export function loadPolicy(
 /** A Policy from what a component was given: a Policy, a path, a document, or nothing (the search order). */
 export function resolvePolicy(policy?: Policy | string | Record<string, unknown>, options: { env?: Record<string, string | undefined> } = {}): Policy {
   if (policy === undefined || typeof policy === 'string') return loadPolicy(policy, options);
+  if (policy === null || typeof policy !== 'object') throw new PolicyError('a policy is a Policy, a file path or an object');
   if ((policy as Policy).rules instanceof RuleSet && own(policy, 'source')) return policy as Policy;
   return policyFromObject(policy, options);
 }

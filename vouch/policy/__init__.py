@@ -27,7 +27,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -525,11 +525,41 @@ class Policy:
         )
         return out
 
+    def signer_rules(self, did: str, *, root: Optional[str] = None) -> RuleSet:
+        """The rules a signer with this DID is held to.
+
+        A rule that names the DID always counts. A ``"*"`` rule is for the
+        callers ``trust`` accepts, so it counts for a signer that is one of
+        them: its DID is an issuer, a pinned key or a root (or
+        ``trust.allowAnyIssuer`` is set), or it signs under a grant that
+        starts at a root (``root``: that root, once the grant's signatures
+        are checked).
+        """
+        by_grant = self.trust.delegates_accepted and root in self.trust.roots
+        if by_grant or self._is_a_caller(did) or ANY not in self.rules.by_did:
+            return self.rules
+        return self.rules_naming(did)
+
+    def rules_naming(self, did: str) -> RuleSet:
+        """The rules that name ``did``, without the ``"*"`` ones."""
+        own = self.rules.by_did.get(did) if did != ANY else None
+        return replace(self.rules, by_did={did: own} if own else {})
+
+    def _is_a_caller(self, did: str) -> bool:
+        """True when ``trust`` accepts calls ``did`` signs on its own."""
+        trust = self.trust
+        return trust.allow_any_issuer or any(
+            did in known for known in (trust.issuers, trust.keys, trust.roots)
+        )
+
     def signer_may_sign(self, did: str) -> bool:
-        """True when the rules name ``did`` (or have a ``"*"`` block), or
-        ``signing.allowAnyAction`` is set."""
-        return self.signing.allow_any_action or bool(
-            self.rules.by_did.get(did) or self.rules.by_did.get(ANY)
+        """True when a signer with this DID may sign something: the rules name
+        it, a ``"*"`` rule counts for it or would under a grant (see
+        :meth:`signer_rules`), or ``signing.allowAnyAction`` is set."""
+        if self.signing.allow_any_action or self.rules.by_did.get(did):
+            return True
+        return bool(self.rules.by_did.get(ANY)) and (
+            self._is_a_caller(did) or self.trust.delegates_accepted
         )
 
 
@@ -600,7 +630,7 @@ class _Reader:
         self.errors: List[str] = []
 
     def err(self, pointer: str, message: str) -> None:
-        line = f"{self.source}: {pointer}: {message}"
+        line = f"{self.source}: {pointer}: {message}" if pointer else f"{self.source}: {message}"
         if line not in self.errors:
             self.errors.append(line)
 
@@ -850,6 +880,8 @@ class _Reader:
         version = document.get("version")
         if "version" not in document:
             self.err("/version", "version is required")
+        elif version == "1":
+            self.err("/version", 'must be the number 1, not the text "1": take the quotes away')
         elif version != 1 or isinstance(version, bool) or not isinstance(version, int):
             self.err(
                 "/version", f"unsupported version {_cut(version)}; this loader reads version 1"
@@ -1420,9 +1452,16 @@ def check_signer(policy: Policy, did: str) -> None:
         ``signing.allowAnyAction`` is off, so it would refuse everything.
     """
     if not policy.signer_may_sign(did):
+        shown = _cut(did)
+        star = (
+            ' (a "*" rule is for the callers in "trust", and this DID is not one)'
+            if policy.rules.by_did.get(ANY)
+            else ""
+        )
         raise PolicyError(
-            f"the signer has no rules for its own DID {_cut(did)}; add rules or set "
-            "signing.allowAnyAction"
+            f"the signer has no rules for its own DID {shown}{star}. Add what it may sign to "
+            f'"rules", for example {{"did": "{shown}", "allow": [{{"action": "read_report", '
+            '"target": "files", "resource": "reports/**"}]}'
         )
 
 

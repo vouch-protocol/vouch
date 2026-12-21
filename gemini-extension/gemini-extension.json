@@ -36,7 +36,7 @@
     },
     {
       "name": "Policy file",
-      "description": "Path to vouch-policy.json, the rules for what this agent may sign. Leave empty to use your own policy, policy.json in the Vouch Protocol folder (vouch policy init writes it). A policy file inside the workspace is never read unless you name it here.",
+      "description": "Path to vouch-policy.json, the rules for what this agent may sign. Leave empty to use your own policy, policy.json in the Vouch Protocol folder (vouch policy init writes it, with --signer --action). A policy file inside the workspace is never read unless you name it here.",
       "envVar": "VOUCH_POLICY"
     },
     {

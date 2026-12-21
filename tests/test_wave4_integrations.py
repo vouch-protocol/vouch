@@ -428,12 +428,21 @@ def test_amount_naming_a_missing_argument_is_refused():
     _, root = _party()
     _, agent = _party()
 
+    with pytest.raises(ValueError, match=r"amount='cost'.*not one of the arguments \(total\)"):
+
+        @signed(
+            signer=agent, parent=_spend_grant(root, agent), resource="invoices/x", amount="cost"
+        )
+        def pay(total: int) -> str:
+            return "paid"
+
+    # A function that takes any name is only known to lack it when it is called.
     @signed(signer=agent, parent=_spend_grant(root, agent), resource="invoices/x", amount="cost")
-    def pay(total: int) -> str:
+    def pay_any(**fields: int) -> str:
         return "paid"
 
     with pytest.raises(SigningRefusedError, match="cost"):
-        pay(1)
+        pay_any(total=1)
 
 
 # ---------------------------------------------------------------------------

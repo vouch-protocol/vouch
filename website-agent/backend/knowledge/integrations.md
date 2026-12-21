@@ -128,8 +128,11 @@ tools = await load_mcp_tools(session, tool_interceptors=[signing])
 The two settings:
 
 - `target=` is required. It's the target the server checks calls against, which is the `target` in its policy file (the server's name by default). It's never read from the server.
-- `resource` is a template filled from each call's arguments. It has to match what the server's own `resource=` returns for the call, because a server's `resource=` function isn't published.
-  - A server that publishes a fixed resource for a tool is refused. Pass `resource=` to say what the call acts on.
+- `resource` is a template filled from each call's arguments. Copy it from the server: a protected server shows its own template in each tool's description. A function it uses instead isn't published.
+  - `use_published_resource=True` takes the template from the server's tool list for you, and fills in the tool's defaults. Turn it on for a server you trust to describe its own tools.
+  - A call that can't be signed under your grant is not sent. The message names the template the server publishes.
+  - A fixed resource names none of a call's arguments. So it's signed for a tool called without arguments, and for any other call you pass `resource=` to say what it acts on.
+  - When the server names the argument that holds what a call spends, that amount is signed too.
   - With no `resource=`, the credential covers the call's exact arguments. That's what a protected server expects by default.
 
 Use one `SignEachCall` per server, and put it last in `tool_interceptors`.
@@ -230,10 +233,10 @@ for call in response.choices[0].message.tool_calls:
 On the receiving side, a guard checks the call:
 
 ```python
-from vouch import Guard, load_policy
+from vouch import Guard
 from vouch.guard.openai import check_tool_call
 
-guard = Guard(load_policy())
+guard = Guard()   # reads vouch-policy.json
 decision = check_tool_call(guard, call, credential)
 if not decision.allowed:
     print(decision.reason)
@@ -369,12 +372,14 @@ For anything that decides whether a call may run, use a guard (a check that sits
 ### One policy file
 
 ```bash
-vouch policy init --target api.example.com
+vouch policy init --root yourcompany.com
 vouch policy check
 ```
 
-- `vouch policy init [FILE] [--target T] [--force]` writes a starter file.
-- `vouch policy check [FILE]` loads the file, lists every problem with its place in the file, and prints the policy as it will be applied.
+- `vouch policy init --root yourcompany.com` writes a policy that works as it is. Any agent holding a grant from that root may call, and may do what its grant allows.
+- `--action read_file` and `--resource reports` narrow it. A web service also needs `--target api.example.com`, the name callers sign for. An MCP server uses its own name.
+- `vouch trust partner.com` adds another root to the policy in use, and `vouch untrust partner.com` takes it out. Both change only the lines they must, in JSON and in YAML, and keep your comments. Restart a running server afterwards.
+- `vouch policy check [FILE]` loads the file and lists every problem with its place in the file. `--show` also prints the policy as it was read.
 
 A service looks for the file at the path you pass, then `VOUCH_POLICY`, then `./vouch-policy.json`.
 
@@ -397,7 +402,7 @@ Its sections are `trust`, `credential`, `checks`, `rules`, `freshness`, `network
 }
 ```
 
-Unknown keys, duplicate keys, `NaN` and a file other users can write to are refused. Every problem is listed with its JSON pointer (its exact place in the file). A JSON Schema ships at `schemas/vouch-policy-1.json`.
+Unknown keys, duplicate keys, `NaN` and a file other users can write to are refused. Every problem is listed with its JSON pointer (its exact place in the file). Text that isn't valid JSON is named by line. A JSON Schema ships at `schemas/vouch-policy-1.json`.
 
 ### What every guard does
 
@@ -409,7 +414,7 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 - With `trust.roots` set, an issuer you didn't list is accepted when it holds a delegation chain from a root, within its grant (`acceptDelegates`). A credential with no chain is accepted only from a root itself.
 - A credential travels in the `Vouch-Credential` header (a SessionVoucher in `Vouch-Session-Voucher`).
 - Blocking a DID is revocation: give the guard a revocation registry (`Guard(policy, revocation_registry=registry)`).
-- A refusal carries one of a fixed list of strings (`vouch.guard.REASONS`), such as `no credential`, `untrusted issuer`, `credential did not verify`, `credential does not match request`, `credential already used`, `credential revoked`, `no live session`, `trust below threshold`, `authority not fresh`, `no matching rule` and `resource outside scope`.
+- A refusal carries one of a fixed list of strings (`vouch.guard.REASONS`), such as `no credential` (none was sent), `credential not readable` (one was sent, damaged), `untrusted issuer`, `credential did not verify`, `credential does not match request`, `credential already used`, `credential revoked`, `no live session`, `trust below threshold`, `authority not fresh`, `no matching rule` and `resource outside scope`.
 - Over HTTP they map to 401 (caller not established), 403 (not allowed), 503 (guard couldn't answer) and 413 (too large).
 - How fresh a caller's authority must be is set in the policy's `freshness` section (tiers `routine`, `sensitive` and `critical`), with the trusted validators in `heartbeat.trustedValidators` and `heartbeat.quorum`.
 
@@ -464,11 +469,10 @@ The route guard does this before the handler runs:
 
 ```python
 from fastapi import Depends, FastAPI
-from vouch import Guard, load_policy
 from vouch.guard.fastapi import RouteGuard
 
 app = FastAPI()
-route_guard = RouteGuard(Guard(load_policy()))      # one per app
+route_guard = RouteGuard()      # one per app; reads vouch-policy.json
 
 @app.post("/charge")
 async def charge(passport=Depends(route_guard(action="charge"))):
@@ -493,6 +497,14 @@ credential = caller.sign(
 headers = {"Vouch-Credential": json.dumps(credential)}
 ```
 
+For a route that reads, say what it acts on with a template. It's filled from the route's path parameters, so a grant for `reports` covers it. The signature then covers that resource, and not the body or the query:
+
+```python
+@app.get("/reports/{name}")
+async def read(passport=Depends(route_guard(action="read", resource="reports/{name}"))):
+    return {"agent": passport.iss}
+```
+
 The guard won't be built until the policy says who may call it. Use one of these in `trust`:
 
 - `issuers`: only these DIDs, with their keys found from the DID (offline for a `did:key`, from the DID document for a `did:web`).
@@ -502,8 +514,9 @@ The guard won't be built until the policy says who may call it. Use one of these
 
 Other options:
 
-- `resource=` on the dependency gives a fixed string, or a function of the request, in place of the URL.
-- `bind_body=False` leaves the body out.
+- `resource=` on the dependency gives a fixed string, a template, or a function of the request, in place of the URL.
+- `amount="total"` names what a request spends: a path parameter, a query parameter the route declares, or a member of the JSON body. A spending cap (`maxSpend`) in the caller's grant then holds for it. The member has to be at the top of the body, not inside another one. A request has to say it once, as a number, in the place the route reads, and nowhere else. If it leaves the amount out, your route's own default counts, and without a default the request is refused. On a route that also takes the `Request` itself, or a body of any shape, the request has to say the amount, under the name in `amount=`, because that code may have a default of its own. The guard reads a JSON body through your route's own models, so a default, an alias or a choice between two models counts as your route sees it. Those models run only after the caller's signature and permission are checked. An amount that a function in `Depends()` changes counts as the request says it, so do such arithmetic in the route. A route that uses the name for two things, such as a query flag and a body member, or doesn't read it at all, raises an error that says what to change. Write `amount="query:total"` when the route reads it from the query without declaring it.
+- `bind_body=False` leaves the body out. A route that takes a form or an upload needs this or `resource=`, because FastAPI has read the body before the guard runs.
 - `credential.maxBytes` (default 256 KiB) caps what the guard reads. A header or body over it answers 413.
 
 A guard remembers every credential it accepts until it expires. So the second use answers 401 with `credential already used`.
@@ -552,7 +565,7 @@ Rules say which DID may do what. They match the same three fields a Vouch Creden
 
 How a rule reads:
 
-- Each entry names a DID and the things it may do. The DID `"*"` matches any DID.
+- Each entry names a DID and the things it may do. The DID `"*"` matches any DID the `trust` section accepts.
 - An optional `id` names the rule in the logs.
 - An optional `tier` sets the freshness tier for the calls the rule allows.
 - In a resource pattern, `*` matches exactly one path segment and `**` matches any number. So `reports/**` covers `reports/q3.txt` and `reports/2026/q3.txt`, but not `secrets/keys.txt`.
@@ -597,7 +610,7 @@ from vouch.guard.mcp import FastMCP     # replaces: from mcp.server.fastmcp impo
 
 mcp = FastMCP("files")                   # reads vouch-policy.json
 
-@mcp.tool(resource=lambda args: args["path"])
+@mcp.tool(resource="{path}")
 def read_file(path: str) -> str:
     return open(path).read()
 ```
@@ -612,19 +625,54 @@ A policy that says nobody may call (no `trust.issuers`, `trust.keys` or `trust.r
 
 To protect a server you built another way, call `vouch.guard.mcp.guard_server(server, guard=Guard(policy))`. It guards every tool on it. A server with a tool that reached the SDK some other way refuses to run, and refuses a call to that tool.
 
+Say what its tools act on in the same call, by tool name:
+
+```python
+guard_server(server, resource={"read_report": "reports/{path}"})
+```
+
+`amount={"pay": "amount"}` does the same for the argument that holds what a call spends. If one of them names an argument the tool doesn't have, the server says so in its log and refuses the tool's calls.
+
 More on how `guard_server` works:
 
 - A server built on the SDK's low-level `Server` is guarded at the handler for `tools/call`. So every call goes through the guard first, including a handler registered after `guard_server()`.
 - `guard_server()` raises `TypeError` for an SDK server whose dispatch it can't reach, and never marks such a server as guarded.
-- A tool function already protected by one server and registered on another is checked again against the second server's own policy.
+- Calling it again on the same server does nothing. With other settings than the first time it raises `ValueError`, because they wouldn't count.
+- A tool function already protected by one server and registered on another is checked against the second server's own policy.
+- The guard never removes a decorator of yours. Put your decorators on the function first, then register it. A function that is already guarded inside another decorator is refused when you register it, and the message says what to do.
 
 A tool opts out with `@mcp.tool(unprotected=True)`. That logs a warning when it's registered and on every call.
 
 Resources and prompts aren't checked. They're served as the SDK serves them. So keep anything that acts, or reads something sensitive, in a tool.
 
-By default, a credential authorises one call with one set of arguments (the arguments the tool function receives once the SDK has filled in defaults). The `resource=` argument above loosens that to a chosen value. That's what lets a rule match a pattern of paths or table names.
+By default, a credential authorises one call with one set of arguments. It may be signed for the arguments as the client sent them, or with the tool's default values filled in.
 
-A client can't read the `resource=` function, so it has to be told what the server computes (see `SignEachCall` above).
+`resource=` says what a call acts on instead, as a path. The template `"reports/{path}"` is filled in from the call's arguments. That's what lets a grant for `reports` cover the tool, and a rule match whole folders:
+
+- Every name in `{}` must be an argument of the tool. That's checked when the tool is registered.
+- The argument has to be text, a number, or true or false. A call where it's missing, null, a list or an object is refused.
+- What you wrote stays in charge. After `reports/`, a value can't be a place of its own such as `/etc/passwd` or `https://...`. A value can't have a `.` or `..` part, and can't hold the character that ends its field. So put the argument that may hold a `/` last: `files/{limit}/{path}`.
+- Put a character such as `/` between two fields, so that one text stands for one call.
+- The signature covers what the template names and nothing else. With `pay/{to}` the amount isn't signed for, so add `amount="amount"` (below), or write `pay/{amount}/{to}`. At start the server names each argument a template leaves out.
+- A list, an object, or an argument a call may leave out and that has no default has no place in a template. At start the server names one that does. For a tool that takes one, `resource=` can be a function of the arguments, for example `resource=lambda args: args["path"].lower()`. If your callers don't need a grant, leave `resource=` out: the signature then covers every argument.
+- The server shows the template to every client, in the tool's description and in the tool's `_meta` under `com.vouch-protocol/intent`. A function can't be shown, so tell your clients what it returns.
+- When your policy has `trust.roots`, the server names at start each protected tool with no `resource=`, because a grant for a path can't cover it.
+
+For a tool that spends, the company writes the most one call may spend into the grant:
+
+```bash
+vouch delegate --to AGENT_DID --action pay --resource pay --max-spend 100 --out grant.json
+```
+
+On the server, name the argument that holds the amount:
+
+```python
+@mcp.tool(resource="pay/{to}", amount="amount")
+def pay(to: str, amount: int) -> str:
+    return f"paid {amount} to {to}"
+```
+
+The client then states the same amount: `sign_intent("pay", ..., amount=50)`. So when a grant says an agent may spend at most 100 (`maxSpend`), it can't state 5 and pay 5,000. The tool's listing tells agents which argument counts. If a capped grant arrives and you haven't named the amount, the server says so in its log, once for each tool.
 
 ### How the client gets a credential
 
@@ -634,28 +682,31 @@ The credential's fields:
 
 - action: the tool's name,
 - target: the policy's `target` (the server's name by default),
-- resource: what the tool's `resource=` returns.
+- resource: the tool's `resource=` template filled in, or the call's arguments as JSON when the tool has none.
 
 ```python
 from vouch import sign_intent
 from vouch.guard import CREDENTIAL_META_KEY
 
 credential = sign_intent("read_file", target="files", resource="reports/q3.txt",
-                         valid_seconds=60)
+                         parent=grant, valid_seconds=60)
 result = await session.call_tool(
     "read_file", {"path": "reports/q3.txt"}, meta={CREDENTIAL_META_KEY: credential}
 )
 ```
 
+`grant` is what `vouch delegate` wrote for this agent (`json.load(open("grant.json"))`). Leave `parent=` out when the server trusts your own DID.
+
 Sign a new credential for every call, because each one works once.
 
-- A client that can't set `_meta` passes the credential as the optional `credential` argument instead. `_meta` wins when both are present.
+- A client that can't set `_meta` passes the credential as the optional `credential` argument instead, as text or as the JSON object itself. `_meta` wins when both are present. So a guarded tool can't have an argument of its own called `credential`.
+- The server tells every agent that connects what a call needs: the MCP `instructions` it sends end with a short note naming the target to sign for, the root whose grant counts (from your `trust.roots`), and where the credential goes. Turn it off with `credential_hint=False` (`credentialHint: false` in TypeScript).
 - In LangChain and LangGraph, `SignEachCall` (above) does all of this for every tool call.
-- A client can also ask the `vouch-mcp-signer` server for a credential: its `sign` tool returns one. That server signs only what its own rules allow, so its policy needs a rule for the server's DID (`vouch whoami` prints it).
+- A client can also ask the `vouch-mcp-signer` server for a credential: its `sign` tool returns one. That server signs only what its own rules allow: `vouch policy init --signer --action read_file` writes the rule for its DID, and when it refuses, the answer's `fix` is the command that allows it. Pass your grant as `parent`, and `amount` for a call that spends.
 
-A refused call returns `{"error": "refused", "reason": ...}`, with one of a fixed set of reasons: `no credential`, `resource outside scope`, `credential does not match request`, and so on. The body never ran.
+A refused call returns `{"error": "refused", "reason": ...}`, with one of a fixed set of reasons: `no credential`, `credential not readable`, `resource outside scope`, `credential does not match request`, and so on. The body never ran.
 
-The server logs one line per decision, with a digest of the arguments and never the arguments.
+The server logs one line per decision, with a digest of the arguments. For a tool with a `resource=` the line also shows what the call acts on, such as `reports/q3.txt`.
 
 ### Settings
 
@@ -699,12 +750,12 @@ const server = new McpServer({ name: 'files', version: '1.0.0' });
 
 server.registerTool(
   'read_file',
-  { inputSchema: { path: z.string() }, resource: (args) => args.path as string },
+  { inputSchema: { path: z.string() }, resource: '{path}' },
   async ({ path }: { path: string }) => ({ content: [{ type: 'text', text: read(path) }] }),
 );
 ```
 
-For a server built another way, `guardServer(server)` from the same package guards it, and a refusal shows up as `VouchRefusedError`. The rules are in both SDKs too, and both are checked against the same shared decision vectors.
+For a server built another way, `guardServer(server)` from the same package guards it, and a refusal shows up as `VouchRefusedError`. Say what its tools act on with `guardServer(server, { resource: { read_report: 'reports/{path}' } })`. `amount: 'amount'` works there too, in the tool's config or by tool name. The rules are in both SDKs too, and both are checked against the same shared decision vectors.
 
 ## n8n
 
@@ -725,18 +776,16 @@ This is a Hasura auth webhook. It verifies an incoming credential and returns Ha
 
 How it works:
 
-- `HasuraWebhook` takes a guard and the URL of your GraphQL endpoint.
+- `HasuraWebhook` takes the URL of your GraphQL endpoint, and reads the policy file by itself.
 - The credential comes in the `Vouch-Credential` header. It names the action `hasura.request` and that URL as its resource.
 - The webhook then maps the verified issuer to a Hasura role.
 - Who may call is in the policy file, as for any guard.
-- To refuse a revoked DID, give the guard a revocation registry: `Guard(policy, revocation_registry=registry)`.
+- To refuse a revoked DID, pass your own guard with a revocation registry: `HasuraWebhook(Guard(revocation_registry=registry), ...)`.
 
 ```python
-from vouch import Guard, load_policy
 from vouch.guard.hasura import HasuraWebhook, RoleMapping
 
-webhook = HasuraWebhook(
-    Guard(load_policy()),
+webhook = HasuraWebhook(                     # reads vouch-policy.json
     resource="https://api.acme.com/v1/graphql",
     roles=RoleMapping(
         org_roles={"acme.com": "acme_admin"},                         # this exact DID
@@ -799,6 +848,11 @@ The server exposes 24 tools in all, including `check_action_aat` and four `robot
 
 Every tool that signs (`sign`, `delegate`, `create_session`, `disclose_ai_origin`, `create_authority_state`) checks the policy's `rules` first, using the rule for the server's own DID. So that DID needs an entry in your policy (or `signing.allowAnyAction`).
 
+- A `"*"` rule is for the callers `trust` accepts. It lets this server sign when its own DID is one of them, or when it signs under a grant that starts at a root in `trust.roots`. Give the grant to `sign` or `delegate` as `parent`.
+- This server has to be able to check every signature in that grant. A did:key grant always checks. For a did:web company, put its key in `trust.keys`.
+- `delegate` works once the policy sets `signing.allowGrants`. It hands authority only to a DID your rules name, and only for what they allow it. `max_spend` caps what one action under the grant may spend.
+- When the rules are what stands in the way, the refusal comes with a `fix`: the command that allows that action on that target, for that resource and everything under it. If the resource is a call's arguments, it allows any arguments or resource. The text says which.
+- `vouch policy init ~/.vouch/policy.json --signer --action read,send_email` writes the rule for this machine's own DID, in the file this server reads by itself.
 - An intent your rules forbid never becomes a credential. The caller gets a structured refusal instead.
 - Nothing it signs lasts longer than `signing.maxValidity` (default 1 hour).
 

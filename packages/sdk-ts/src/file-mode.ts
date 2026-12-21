@@ -3,14 +3,20 @@
  */
 import * as fs from 'fs';
 
+/** True when the file belongs to a user other than this one and root. */
+export function ownedByAnother(st: fs.Stats): boolean {
+  if (process.platform === 'win32') return false;
+  const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
+  return uid !== undefined && st.uid !== uid && st.uid !== 0;
+}
+
 /**
  * True when a user other than the file's owner (and root) can change it.
  * Group write is allowed only on the owner's own private group.
  */
 export function othersCanWrite(st: fs.Stats): boolean {
   if (process.platform === 'win32') return false;
-  const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
-  if (uid !== undefined && st.uid !== uid && st.uid !== 0) return true;
+  if (ownedByAnother(st)) return true;
   if (st.mode & 0o002) return true;
   if (st.mode & 0o020) {
     // Group write is harmless only on the owner's own private group: the

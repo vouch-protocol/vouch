@@ -225,13 +225,14 @@ it. You see this in `vouch verify` and in the Python and TypeScript `verify`.
 **Fix.** Pick the one that fits:
 
 - In code, pass `trusted_roots=[<root DID>]`.
-- For a service, list it under `trust.roots` in the policy file. (`vouch policy
-  check` shows the effective policy.)
-- For the command-line tools, run `vouch trust <root DID>` once.
+- For a service or the command-line tools, run `vouch trust <root DID>` once, in
+  the folder the service starts from. Restart a service that is running.
 
-`vouch trust` writes `trust.roots` into `$VOUCH_DIR/policy.json` (default
-`~/.vouch/policy.json`). Only the `vouch` command reads that file. Library
-verifiers and services read only what they're given.
+`vouch trust` changes the policy in use and prints its path: the file
+`VOUCH_POLICY` names, then `./vouch-policy.json`, then your own
+`$VOUCH_DIR/policy.json` (default `~/.vouch/policy.json`). `--policy FILE` names
+another. If the change also decides who else may call, it says who and waits for
+`--yes`. Library verifiers read only what they're given.
 
 A refusal that adds "it is not one of the trusted roots" means trusted roots were
 given, and the chain starts somewhere else.
@@ -267,15 +268,45 @@ The error says which part is missing:
   apply.
 - "has no target and the policy has no top-level target": give each allow entry
   a `target`, or set `target` once at the top of the file.
-- An unknown key, a duplicate key, a number that is NaN, or a file other users
-  can write: the policy is refused, and every problem is listed with its JSON
-  pointer. `vouch policy check` prints the same list and, when the file is fine,
-  the effective policy. `vouch policy init --target <name>` writes a starter
-  file.
+- "the policy does not say what callers sign for": a web route, a Hasura webhook
+  or a guarded function needs `target` at the top of the file. An MCP server
+  uses its own name.
+- An unknown key, a duplicate key, or a number that is NaN: the policy is
+  refused, and every problem is listed with its JSON pointer. `vouch policy
+  check` prints the same list, and `--show` prints the policy as it was read.
+- "not valid JSON (near line 12)": look at that line and the one above it. A
+  missing comma or an extra one is the usual cause.
+- "policy file can be changed by other users": run the `chmod go-w` command the
+  message ends with.
+- "no policy file" or "there is no such file": run the command the message ends
+  with. For a server it's `vouch policy init --root yourcompany.com`, and for a
+  signer `vouch policy init --signer --action ACTION`. The file works as it is.
+- "the policy trusts nobody yet": run `vouch trust yourcompany.com`.
 
 `checks.chain` set to `"required"` also needs `trust.roots`. A Redis
 `VOUCH_REPLAY_STORE` (or `network.replayStore`) that doesn't answer stops the
 server at start.
+
+### "no credential" or "credential not readable"
+
+- `no credential`: none was sent. Look at the caller: the credential goes in the
+  `Vouch-Credential` header, or in `_meta` for MCP.
+- `credential not readable`: one was sent, and it was damaged on the way. The
+  `detail` says how: `not valid JSON`, `nested too deeply`, `credential must be a
+  JSON object` or `credential too large`.
+- `request body too large`: the request's body is over `credential.maxBytes`.
+
+### A grant or a status list is refused over its proofs
+
+The caller sees `credential did not verify` or `grant status unavailable`. The
+guard's log line ends with the cause:
+
+- `[a proof whose key is not known]`: the grant or the list carries a
+  post-quantum proof, and the issuer does not publish that key. Sign it with
+  Ed25519 alone: `sign` for a grant, `sign_status_list(lst)` for a list.
+- `[a post-quantum proof is missing]`: the issuer publishes a post-quantum key.
+  Sign with it too: `sign_hybrid` for a grant,
+  `sign_status_list(lst, post_quantum=True)` for a list.
 
 ### "credential does not match request" or "credential already used"
 
@@ -334,7 +365,7 @@ policy file), or `connections=` with `MultiServerMCPClient`.
 
 **When it refuses a call:**
 
-- the server publishes a fixed resource (pass `resource=`)
+- `use_published_resource=True` is set, the server publishes a fixed resource and the call has arguments (pass `resource=`)
 - the call is for a different server than the one it sends to (use one
   `SignEachCall` per server)
 - another interceptor comes after it (put it last)
@@ -343,8 +374,13 @@ policy file), or `connections=` with `MultiServerMCPClient`.
 Install `pip install 'langchain-mcp-adapters>=0.3,<0.4'`.
 
 If the server answers `intent.resource does not match these arguments`, then
-`resource=` doesn't match what the server's own `resource=` function returns. A
-server's `resource=` function isn't published, so copy it into the client.
+`resource=` doesn't match what the server works out for the call. The server
+shows its template in the tool's description: copy it into the client. A
+function it uses instead isn't published, so ask the server's owner.
+
+If it answers `an argument does not fit the resource template`, the rest of that
+line says which argument and why. The server's owner fixes most of them by
+putting that argument last in the template: `files/{limit}/{path}`.
 
 ### A delegation reason
 
@@ -405,9 +441,20 @@ Verification works across both.
 
 - Port already in use: `netstat -an | grep 8877`
 - No policy file: the sidecar reads `--policy`, `VOUCH_POLICY` or
-  `./vouch-policy.json`. Its rules must allow the sidecar's own DID the actions
-  it signs (or set `signing.allowAnyAction`). `vouch policy check` lists any
+  `./vouch-policy.json`. `vouch policy init --signer --action ACTION` writes one
+  that lets this machine's own DID sign ACTION. `vouch policy check` lists any
   problem
+- "the signer has no rules for its own DID": the rules name somebody else. The
+  message ends with the rule to add. A `"*"` rule is for the callers `trust`
+  accepts, so it doesn't count for a sidecar that isn't one of them
+- "read a policy as JSON only": the sidecar doesn't read YAML. Write the policy as
+  `vouch-policy.json`
+- "its "*" rule is for callers with a grant from trust.roots", when you ask it to
+  sign: send the grant as `parentCredential`, or add a rule for the sidecar's own
+  DID
+- "the signature of the grant from ... cannot be checked here": the company that
+  gave the grant has a did:web, and its key isn't at hand. Put the key in
+  `trust.keys`
 - DID not resolvable: see "No key to check the signature with" above
 - Key file unreadable: check permissions and ownership
 - "The key file can be read by other users, so it is not used": on Linux and macOS a private key file must be readable only by its owner. Run `chmod 600` on it (or set `defaultMode: 0400` on a Kubernetes Secret)

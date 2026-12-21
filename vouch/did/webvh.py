@@ -133,7 +133,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 from vouch.did import web as did_web
 from vouch.crypto import multikey
 from vouch.net import ssrf
-from vouch import timefmt
+from vouch import _forksafe, timefmt
 
 __all__ = [
     "DEACTIVATED",
@@ -641,6 +641,10 @@ class MemoryVersionRecord:
         self._seen: "OrderedDict[str, str]" = OrderedDict()  # least recently used first
         self._pinned: Dict[str, Optional[str]] = {}
         self._lock = threading.Lock()
+        _forksafe.track(self)
+
+    def _after_fork(self) -> None:
+        self._lock = threading.Lock()
 
     def get(self, did: str) -> Optional[str]:
         """The latest versionId recorded for ``did``, or None."""
@@ -696,6 +700,10 @@ class _StateCache:
     def __init__(self, max_dids: int = 1024) -> None:
         self._max = max_dids
         self._items: "OrderedDict[str, Tuple[float, WebvhResolution]]" = OrderedDict()
+        self._lock = threading.Lock()
+        _forksafe.track(self)
+
+    def _after_fork(self) -> None:
         self._lock = threading.Lock()
 
     def get(self, did: str) -> Optional[WebvhResolution]:

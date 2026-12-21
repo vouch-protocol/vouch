@@ -119,7 +119,7 @@ const GROUPS: Group[] = [
             {
                 name: 'Guards and the policy file',
                 blurb: 'One guard engine checks every tool call against your rules before it runs, like a customs officer at the door. MCP servers, FastAPI routes, Hasura webhooks, OpenAI tool calls and A2A agent cards all read one file, vouch-policy.json. vouch policy check validates it.',
-                start: 'vouch policy init',
+                start: 'vouch policy init --root yourcompany.com',
             },
             {
                 name: 'SPIFFE bridge',

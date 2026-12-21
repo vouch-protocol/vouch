@@ -47,8 +47,9 @@ from vouch.guard._cards import (
 )
 
 from vouch.guard._engine import (
+    DETAIL_NOT_OBJECT,
     REASON_MISMATCH,
-    REASON_NO_CREDENTIAL,
+    REASON_NOT_READABLE,
     REASON_UNTRUSTED_ISSUER,
     Call,
     Decision,
@@ -72,7 +73,7 @@ def check_agent_card(guard: Guard, card: Dict[str, Any], *, single_use: bool = F
     if not isinstance(guard, Guard):
         raise TypeError("check_agent_card takes a vouch.guard.Guard")
     if not isinstance(card, dict):
-        return Decision(False, REASON_NO_CREDENTIAL, "credential must be a JSON object")
+        return Decision(False, REASON_NOT_READABLE, DETAIL_NOT_OBJECT)
     call = Call(
         CARD_ACTION,
         CARD_RESOURCE,

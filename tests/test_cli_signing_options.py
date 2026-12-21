@@ -64,7 +64,7 @@ def keys():
 def test_inline_jwk_in_key_is_refused_without_echo(home, keys, command):
     args = list(command)
     if command[0] == "delegate":
-        args += ["--action", "read", "--resource", "calendar:*"]
+        args += ["--action", "read", "--resource", "calendar"]
     done = _vouch(home, *args, "--key", keys.private_key_jwk)
     assert done.returncode == 1 and done.stdout == ""
     assert "--key takes where the key is, never the key itself" in done.stderr

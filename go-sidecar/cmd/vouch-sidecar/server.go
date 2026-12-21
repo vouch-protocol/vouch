@@ -254,6 +254,8 @@ type handler struct {
 	signer *signer.Signer
 	cfg    serverConfig
 	log    *slog.Logger
+	// grantKeys is the policy's trust.keys, to check parent grants with.
+	grantKeys map[string]signer.GuardKey
 
 	// lastSigned is the time of the last successful signature, in Unix
 	// nanoseconds. Zero until the first one.
@@ -303,7 +305,7 @@ func newHandler(s *signer.Signer, cfg serverConfig) http.Handler {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	h := &handler{signer: s, cfg: cfg, log: logger}
+	h := &handler{signer: s, cfg: cfg, log: logger, grantKeys: cfg.policy.PinnedKeys()}
 
 	// Paths are matched exactly as sent, up to any query: no redirects, no
 	// percent-decoding, no tidying of "//" or "/./".
@@ -667,7 +669,9 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		}
 	}
 	info.action = clip(intent["action"].(string))
-	if why := policyRefusal(h.cfg.policy, h.cfg.did, intent["action"].(string), intent["target"].(string), intent["resource"].(string)); why != "" {
+	parent, hasParent, parentProblem := parentOf(top)
+	action, target, resource := intent["action"].(string), intent["target"].(string), intent["resource"].(string)
+	if why := policyRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent); why != "" {
 		h.refuse(w, r, http.StatusForbidden, why)
 		return
 	}
@@ -678,6 +682,12 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	if isGrant && (h.cfg.policy == nil || !h.cfg.policy.Signing.AllowGrants) {
 		h.refuse(w, r, http.StatusForbidden, grantsNotAllowed)
 		return
+	}
+	if isGrant {
+		if why := handOnRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent); why != "" {
+			h.refuse(w, r, http.StatusForbidden, why)
+			return
+		}
 	}
 
 	// validSeconds (or valid_seconds, the Python name). Left out means the
@@ -717,17 +727,27 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		}
 		opts.ReputationScore = &score
 	}
-	parent, hasParent, problem := parentOf(top)
-	if problem != "" {
-		h.refuse(w, r, http.StatusBadRequest, problem)
+	if parentProblem != "" {
+		h.refuse(w, r, http.StatusBadRequest, parentProblem)
 		return
 	}
 	if hasParent {
 		// The same check the SDK runs when it signs under a grant: the last
-		// grant names this agent, the chain holds together, and the intent
-		// stays inside it. A refusal carries the SDK's reason.
-		if _, err := signer.DelegationLinks(parent, intent, h.cfg.did); err != nil {
+		// grant names this agent, the chain holds together, the intent stays
+		// inside it, and every grant's signature verifies (with the keys the
+		// policy pins, for an issuer that is not a did:key). A refusal carries
+		// the SDK's reason.
+		opts.GrantKeys = signer.GrantKeys{Keys: h.grantKeys}
+		opts.OnUncheckedGrant = func(unchecked signer.UncheckedGrant) {
+			h.log.Warn("a grant was signed under without checking it: the key of its issuer is not in the policy (trust.keys)",
+				"issuer", clip(unchecked.DID), "not_checked", unchecked.What, "grant", unchecked.GrantDigest)
+		}
+		if _, err := signer.DelegationLinksWith(parent, intent, h.cfg.did, opts.GrantKeys); err != nil {
 			h.refuse(w, r, http.StatusForbidden, err.Error())
+			return
+		}
+		if why := grantRefusal(h.cfg.policy, h.cfg.did, parent, opts.GrantKeys, action, target, resource, isGrant); why != "" {
+			h.refuse(w, r, http.StatusForbidden, why)
 			return
 		}
 		switch p := parent.(type) {

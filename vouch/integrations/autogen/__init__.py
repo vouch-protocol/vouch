@@ -26,6 +26,7 @@ from vouch.autosign import (
     install_callable_arg_autosign,
     sign_intent,
     has_options,
+    sign_function,
     signed,
     to_wrap,
 )
@@ -67,15 +68,13 @@ def sign_tools(
             out.append(_protect_callables([t], signer=signer, parent=parent, **signed_kwargs)[0])
             signed_kwargs.pop("action", None)
             continue
-        fn = to_wrap(t._func, options)
-        if fn is not None:
-            t._func = signed(
-                fn,
-                action=action or t.name,
-                signer=signer,
-                parent=parent,
-                skip_arguments=_PLUMBING,
-                **signed_kwargs,
+        if to_wrap(t._func, options) is not None:
+            t._func = sign_function(
+                t._func,
+                {**signed_kwargs, "action": action, "signer": signer, "parent": parent},
+                options=options,
+                default_action=t.name,
+                also_skip=_PLUMBING,
             )
         out.append(t)
     return out

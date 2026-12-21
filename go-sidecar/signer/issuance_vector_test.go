@@ -95,6 +95,7 @@ func TestIssuanceVectorThroughSign(t *testing.T) {
 		default:
 			continue
 		}
+		opts.GrantKeys = knownInRequest(r)
 		if raw, ok := r["delegationChain"]; ok {
 			list, isList := raw.([]any)
 			if !isList {
@@ -132,4 +133,25 @@ func TestIssuanceVectorThroughSign(t *testing.T) {
 	if ran < 10 {
 		t.Fatalf("only %d cases map onto Signer.Sign", ran)
 	}
+}
+
+// knownInRequest is what a vector's request has at hand to check its parent
+// grants with, as SignOptions takes it.
+func knownInRequest(r map[string]any) GrantKeys {
+	known := GrantKeys{Keys: map[string]GuardKey{}, Documents: map[string]map[string]any{}}
+	ed, _ := r["resolvedKeys"].(map[string]any)
+	ml, _ := r["mldsa44Keys"].(map[string]any)
+	for did, key := range ed {
+		known.Keys[did] = GuardKey{Ed25519: asString(key)}
+	}
+	for did, key := range ml {
+		pinned := known.Keys[did]
+		pinned.MLDSA44 = asString(key)
+		known.Keys[did] = pinned
+	}
+	documents, _ := r["documents"].(map[string]any)
+	for did, document := range documents {
+		known.Documents[did], _ = document.(map[string]any)
+	}
+	return known
 }

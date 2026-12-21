@@ -69,12 +69,13 @@ code that called ``tool.invoke(...)`` or ``tool.ainvoke(...)``.
 from __future__ import annotations
 
 import inspect
+import json
 import logging
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple, Union
 
 from vouch.crypto import jcs
+from vouch._template import field_names, fill_template
 from vouch.autosign import (
-    _TEMPLATE_FIELD,
     NO_IDENTITY_PROBLEM,
     AmountField,
     IntentField,
@@ -82,10 +83,11 @@ from vouch.autosign import (
     SigningRefusedError,
     _current_credential,
     call_amount,
-    fill_template,
     identity_problem,
     mark_signed,
     resolve_signer,
+    to_wrap,
+    with_earlier,
 )
 from vouch.signer import ParentCredential, Signer
 
@@ -93,11 +95,13 @@ logger = logging.getLogger(__name__)
 
 #: Where the credential goes in an MCP request's ``_meta`` (the key the guard
 #: reads first).
-from vouch.guard._resource import CREDENTIAL_META_KEY  # noqa: E402
-
-#: Where a server may publish, per tool, a ``resource`` template to sign, in
-#: the tool listing's ``_meta``.
-INTENT_META_KEY = "com.vouch-protocol/intent"
+# And where a server publishes, per tool, the ``resource`` template to sign, in
+# the tool listing's ``_meta`` (a guarded server does it by itself).
+from vouch.guard._resource import (  # noqa: E402
+    CREDENTIAL_ARG,
+    CREDENTIAL_META_KEY,
+    INTENT_META_KEY,
+)
 
 __all__ = [
     "SignEachCall",
@@ -269,7 +273,9 @@ class SignEachCall:
 
     async def __call__(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
         name = request.name
-        args = dict(request.args or {})
+        # The server reads the caller's credential in an argument of that name,
+        # and checks the call without it. One the model made up is not signed.
+        args = {k: v for k, v in dict(request.args or {}).items() if k != CREDENTIAL_ARG}
         server_name = getattr(request, "server_name", None)
         # Nothing signed yet for this call: no earlier credential may stand in for it.
         _current_credential.set(None)
@@ -281,7 +287,7 @@ class SignEachCall:
                 "target": self._target_for(server_name),
                 "resource": self._resource_for(name, args, spec),
             }
-            spend = call_amount(self._amount, args, self._parent)
+            spend = call_amount(self._amount_for(spec), self._filled(args, spec), self._parent)
             if spend is not None:
                 intent["amount"] = spend
         except ValueError as e:  # the template, or the amount, does not fit the call
@@ -300,11 +306,28 @@ class SignEachCall:
         except ValueError as e:
             # Outside the grant: nothing widened is signed, and nothing is sent.
             where = " under the grant" if self._parent is not None else ""
-            return _error_result(f"{name} was not sent: it cannot be signed{where} ({e})")
+            hint = await self._published_hint(name) if self._parent is not None else ""
+            return _error_result(f"{name} was not sent: it cannot be signed{where} ({e}){hint}")
         _current_credential.set(credential)
         if self._on_signed is not None:
             self._on_signed(credential)
         return await _send(session, connection, request, {CREDENTIAL_META_KEY: credential})
+
+    def _settings(self, server_name: Optional[str]) -> Dict[str, Any]:
+        """What the calls of a tool loaded under ``server_name`` are signed with."""
+        settings = {
+            "signer": self._signer,
+            "parent": self._parent,
+            "action": self._action,
+            "target": self._target_for(server_name),
+            "resource": self._resource,
+            "valid_seconds": self._valid_seconds,
+            "on_signed": self._on_signed,
+            "amount": self._amount,
+            "use_published_resource": self._use_published or None,
+        }
+        # valid_seconds=None is a setting too: as long as the signer gives.
+        return {k: v for k, v in settings.items() if v is not None or k == "valid_seconds"}
 
     # -- where the call goes -------------------------------------------------
 
@@ -380,17 +403,37 @@ class SignEachCall:
             return _resource_value(given, args)
         template = (spec or {}).get("resource") if self._use_published else None
         if isinstance(template, str):
-            if not _TEMPLATE_FIELD.search(template):
+            if args and not field_names(template):
                 raise ValueError(
                     "the server publishes a fixed resource for this tool, which names none of "
                     "the call's arguments; pass resource= to say what the call acts on"
                 )
-            return _fill_resource(template, args)
+            # The server fills an argument the call leaves out with its default.
+            return _fill_resource(template, {**(spec or {}).get("defaults", {}), **args})
         return jcs.canonicalize_str(args)
+
+    def _amount_for(self, spec: Optional[Dict[str, Any]]) -> Any:
+        """Which argument holds what a call spends: ``amount=``, else the one
+        the server names when its templates are used."""
+        published = (spec or {}).get("amount")
+        if self._amount is None and isinstance(published, str) and published:
+            return published
+        return self._amount
+
+    def _filled(self, args: Dict[str, Any], spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """The arguments, with the tool's default for a published amount the
+        call leaves out."""
+        name = (spec or {}).get("amount") if self._amount is None else None
+        defaults = (spec or {}).get("defaults", {})
+        return {**args, name: defaults[name]} if name in defaults and name not in args else args
 
     async def _published_intent(self, name: str) -> Optional[Dict[str, Any]]:
         if not self._use_published:
             return None  # the server's templates are only signed on request
+        return await self._listed_intent(name)
+
+    async def _listed_intent(self, name: str) -> Optional[Dict[str, Any]]:
+        """What the server's listing says to sign for the tool ``name``."""
         if self._connections is not None:
             return None  # several servers: one tool name could mean any of them
         if self._published is None:
@@ -401,12 +444,39 @@ class SignEachCall:
                 except Exception as e:  # the defaults still apply
                     logger.debug("Could not list MCP tools for their intents: %s", e)
                 else:
-                    for tool in listed.tools:
-                        self._published[tool.name] = (getattr(tool, "meta", None) or {}).get(
-                            INTENT_META_KEY
-                        )
+                    self._published = {tool.name: published_intent(tool) for tool in listed.tools}
         spec = self._published.get(name)
         return spec if isinstance(spec, dict) else None
+
+    async def _published_hint(self, name: str) -> str:
+        """What to turn on, when the server says what to sign for this tool and
+        this SignEachCall was not told to use it."""
+        given = self._resource.get(name) if isinstance(self._resource, Mapping) else self._resource
+        if self._use_published or given is not None:
+            return ""
+        template = (await self._listed_intent(name) or {}).get("resource")
+        if not isinstance(template, str):
+            return ""
+        return (
+            f". The server says to sign {json.dumps(template, ensure_ascii=False)} for this tool: "
+            "use_published_resource=True does that, if you trust the server to describe its tools"
+        )
+
+
+def published_intent(tool: Any) -> Optional[Dict[str, Any]]:
+    """What a listed MCP tool says to sign: its ``resource`` template, and the
+    ``defaults`` of the arguments a call may leave out."""
+    spec = (getattr(tool, "meta", None) or {}).get(INTENT_META_KEY)
+    if not isinstance(spec, dict):
+        return None
+    schema = getattr(tool, "inputSchema", None) or getattr(tool, "input_schema", None)
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    defaults = {
+        name: field["default"]
+        for name, field in (properties.items() if isinstance(properties, dict) else ())
+        if isinstance(field, dict) and field.get("default") is not None
+    }
+    return {**spec, "defaults": defaults}
 
 
 def _target_map(target: Any, connections: Mapping[str, Any]) -> Dict[str, str]:
@@ -448,11 +518,10 @@ def _check_resource(resource: Any) -> None:
 
 def _fill_resource(template: str, args: Dict[str, Any]) -> str:
     """Fill a resource template, saying plainly which argument is missing."""
-    for match in _TEMPLATE_FIELD.finditer(template):
-        if match.group(1) not in args:
+    for name in field_names(template):
+        if args.get(name) is None:
             raise ValueError(
-                f"the resource template needs the argument {match.group(1)!r}, which this "
-                "call does not pass"
+                f"the resource template needs the argument {name!r}, which this call does not pass"
             )
     return fill_template(template, args)
 
@@ -541,6 +610,23 @@ def _error_result(text: str) -> Any:
     return CallToolResult(content=[TextContent(type="text", text=text)], isError=True)
 
 
+def _sign_each_call_of(tool: Any) -> Optional[SignEachCall]:
+    """The interceptor that signs the calls of a loaded adapter tool now, or
+    None: the last one, as only the last sends the call."""
+    try:
+        captured = inspect.getclosurevars(tool.coroutine).nonlocals
+    except (TypeError, ValueError):
+        return None
+    signing = [i for i in captured.get("tool_interceptors") or [] if isinstance(i, SignEachCall)]
+    return signing[-1] if signing else None
+
+
+def earlier_on_signed(tool: Any) -> Optional[OnSigned]:
+    """The ``on_signed`` a loaded adapter tool has already, or None."""
+    earlier = _sign_each_call_of(tool)
+    return earlier._on_signed if earlier is not None else None
+
+
 def sign_adapter_tool(
     tool: Any,
     *,
@@ -550,7 +636,7 @@ def sign_adapter_tool(
     target: Optional[str] = None,
     resource: Optional[ResourceSpec] = None,
     on_signed: Optional[OnSigned] = None,
-    valid_seconds: Optional[int] = 60,
+    valid_seconds: Optional[int] = None,
     use_published_resource: bool = False,
     amount: Optional[AmountField] = None,
 ) -> Any:
@@ -560,7 +646,12 @@ def sign_adapter_tool(
     interceptors, plus a :class:`SignEachCall` last, and its ``coroutine``
     is swapped in place. Returns the tool.
 
-    The target is ``target=``, else the server name the tool was loaded under
+    A tool that has a :class:`SignEachCall` already (it was loaded with one,
+    or signed here before) keeps each of its settings that is not given again,
+    the grant and the signer included.
+
+    ``valid_seconds`` is 60 unless given. The target is ``target=``, else the
+    server name the tool was loaded under
     (``load_mcp_tools(..., server_name=...)`` or the ``MultiServerMCPClient``
     config name), which you chose. It is never read from the server.
 
@@ -576,7 +667,7 @@ def sign_adapter_tool(
       TypeError: the tool was not made by a langchain-mcp-adapters version
         this knows; load it with ``tool_interceptors=[SignEachCall(session)]``.
     """
-    original = getattr(tool.coroutine, "__vouch_original__", None) or tool.coroutine
+    original = to_wrap(tool.coroutine, True)
     try:
         from langchain_mcp_adapters.tools import convert_mcp_tool_to_langchain_tool
 
@@ -594,42 +685,58 @@ def sign_adapter_tool(
         ) from e
 
     server_name = captured.get("server_name")
-    if target is None and isinstance(server_name, str) and server_name != _NO_SERVER_NAME:
-        target = server_name or None
+    if not isinstance(server_name, str) or server_name == _NO_SERVER_NAME:
+        server_name = None
+    given = {
+        "signer": signer,
+        "parent": parent,
+        "action": action,
+        "target": target,
+        "resource": resource,
+        "valid_seconds": valid_seconds,
+        "on_signed": on_signed,
+        "amount": amount,
+        "use_published_resource": use_published_resource or None,
+    }
+    if isinstance(resource, Mapping) and getattr(mcp_tool, "name", None) not in resource:
+        given["resource"] = None  # the map says nothing about this tool
+        _check_resource(resource)
+    earlier = _sign_each_call_of(tool)
+    settings = with_earlier(given, earlier._settings(server_name) if earlier else {})
+    target = settings.get("target") or server_name or None
     if target is None:
         raise ValueError(
             f"cannot sign the MCP tool {getattr(tool, 'name', tool)!r}: it was loaded without "
             f"a server name, so {_TARGET_NEEDED}"
         )
 
-    meta = getattr(mcp_tool, "meta", None) or {}
     interceptor = SignEachCall(
         session,
         connection=connection,
-        signer=signer,
-        parent=parent,
+        signer=settings.get("signer"),
+        parent=settings.get("parent"),
         target=target,
-        resource=resource,
-        action=action,
-        valid_seconds=valid_seconds,
-        on_signed=on_signed,
-        published={mcp_tool.name: meta.get(INTENT_META_KEY)},
-        use_published_resource=use_published_resource,
-        amount=amount,
+        resource=settings.get("resource"),
+        action=settings.get("action"),
+        valid_seconds=settings.get("valid_seconds", 60),
+        on_signed=settings.get("on_signed"),
+        published={mcp_tool.name: published_intent(mcp_tool)},
+        use_published_resource=bool(settings.get("use_published_resource")),
+        amount=settings.get("amount"),
     )
-    # An earlier SignEachCall on the tool is replaced, so these options apply.
+    # It stands in for an earlier SignEachCall on the tool, so a call is signed once.
     kept = [i for i in captured.get("tool_interceptors") or [] if not isinstance(i, SignEachCall)]
     accepted = inspect.signature(convert_mcp_tool_to_langchain_tool).parameters
     options: Dict[str, Any] = {
         "connection": connection,
         "callbacks": captured.get("callbacks"),
-        "server_name": server_name,
+        "server_name": captured.get("server_name"),
         "tool_interceptors": kept + [interceptor],
     }
     rebuilt = convert_mcp_tool_to_langchain_tool(
         session, mcp_tool, **{k: v for k, v in options.items() if k in accepted}
     )
     coroutine = rebuilt.coroutine
-    mark_signed(coroutine, original)
+    mark_signed(coroutine, original, settings=interceptor._settings(server_name))
     object.__setattr__(tool, "coroutine", coroutine)
     return tool

@@ -34,7 +34,7 @@ _db.executescript(
 )
 
 
-@mcp.tool(resource=lambda args: args["table"])
+@mcp.tool(resource="{table}")
 def run_query(table: str, where: str = "1=1") -> list[dict]:
     """Read rows from a table.
 

@@ -14,10 +14,18 @@ sending side signs the same way: ``vouch.integrations.openai.sign_tool_call``.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Optional
 
+from vouch._template import Resource, check_resource
 from vouch.guard._engine import Call, Decision, Guard
-from vouch.guard._resource import args_digest, call_resource
+from vouch.guard._resource import (
+    Amount,
+    args_digest,
+    call_resource,
+    call_spend,
+    check_amount_setting,
+    resource_problem,
+)
 
 __all__ = ["check_tool_call"]
 
@@ -27,9 +35,18 @@ def check_tool_call(
     tool_call: Any,
     credential: Any,
     *,
-    resource: Optional[Callable[[Dict[str, Any]], str]] = None,
+    resource: Optional[Resource] = None,
+    amount: Optional[Amount] = None,
 ) -> Decision:
-    """Decide whether ``credential`` authorises ``tool_call``."""
+    """Decide whether ``credential`` authorises ``tool_call``.
+
+    ``resource`` (a template such as ``"reports/{path}"``, or a function of the
+    arguments) says what the call acts on, so that a grant for ``reports``
+    covers it. ``amount`` names the argument that holds what the call spends,
+    so that a spending cap (``maxSpend``) in the grant holds for it. The model
+    may leave an argument out: one that either of them names and the call does
+    not pass refuses the call.
+    """
     from vouch.guard._tool_calls import _extract
 
     if not isinstance(guard, Guard):
@@ -38,6 +55,8 @@ def check_tool_call(
         name, arguments = _extract(tool_call)
     except ValueError:
         name, arguments = "", None
+    check_resource(resource, None, name)
+    check_amount_setting(amount, None, name)
     if not isinstance(arguments, dict):
         call = Call(
             name or "-", "", transport="openai", resource_error="arguments are not an object"
@@ -46,8 +65,13 @@ def check_tool_call(
     try:
         value, error = call_resource(arguments, resource), None
     except Exception as exc:  # noqa: BLE001 - refused as not canonical
-        value, error = "", type(exc).__name__
+        value, error = "", resource_problem(exc)
     call = Call(
-        name, value, transport="openai", log_resource=args_digest(arguments), resource_error=error
+        name,
+        value,
+        transport="openai",
+        log_resource=args_digest(arguments),
+        resource_error=error,
+        amount=call_spend(arguments, amount),
     )
     return guard.check(credential, call)

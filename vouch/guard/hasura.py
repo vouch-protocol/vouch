@@ -2,10 +2,9 @@
 
 ::
 
-    from vouch.guard import Guard, load_policy
     from vouch.guard.hasura import HasuraWebhook
 
-    webhook = HasuraWebhook(Guard(load_policy()), resource="https://api.acme.com/v1/graphql")
+    webhook = HasuraWebhook(resource="https://api.acme.com/v1/graphql")
     ok, session_vars = webhook.authenticate(request.headers)
 
 The credential comes in the ``Vouch-Credential`` header. It must name the
@@ -78,7 +77,8 @@ class HasuraWebhook:
     """The Hasura auth webhook over one :class:`Guard`.
 
     Args:
-      guard: the guard that decides.
+      guard: the guard that decides; by default ``Guard()``, which reads the
+        policy file.
       resource: the GraphQL endpoint URL the agents sign for (required).
       roles: the role mapping (default :class:`RoleMapping`).
       header: the request header that carries the credential.
@@ -86,14 +86,16 @@ class HasuraWebhook:
 
     def __init__(
         self,
-        guard: Guard,
+        guard: Optional[Guard] = None,
         *,
         resource: str,
         roles: Optional[RoleMapping] = None,
         header: str = "Vouch-Credential",
     ) -> None:
+        guard = Guard() if guard is None else guard
         if not isinstance(guard, Guard):
             raise TypeError("HasuraWebhook takes a vouch.guard.Guard")
+        guard._needs_target()
         if not isinstance(resource, str) or not resource:
             raise PolicyError(
                 "HasuraWebhook needs resource=: the GraphQL endpoint URL agents sign for"
@@ -167,7 +169,7 @@ def create_webhook_app(guard: Optional[Guard] = None, **kwargs: Any) -> Any:
     """A Flask app serving the webhook at ``GET /auth`` (and ``/health``).
 
     Args:
-      guard: the guard; by default ``Guard(load_policy())``.
+      guard: the guard; by default ``Guard()``, which reads the policy file.
       **kwargs: passed to :class:`HasuraWebhook` (``resource=`` is required).
     """
     try:
@@ -176,10 +178,6 @@ def create_webhook_app(guard: Optional[Guard] = None, **kwargs: Any) -> Any:
         raise ImportError(
             'the webhook app needs Flask: pip install "vouch-protocol[hasura]"'
         ) from None
-    if guard is None:
-        from vouch.policy import load_policy
-
-        guard = Guard(load_policy())
     webhook = HasuraWebhook(guard, **kwargs)
     app = Flask(__name__)
 

@@ -20,7 +20,7 @@ func writePolicy(t *testing.T, body string) string {
 	return path
 }
 
-// actionPolicy is a policy whose rules let any signer sign the named actions,
+// actionPolicy is a policy whose rules let the test signer sign the named actions,
 // on any target and resource.
 func actionPolicy(t *testing.T, actions ...string) *policy.Policy {
 	t.Helper()
@@ -28,7 +28,7 @@ func actionPolicy(t *testing.T, actions ...string) *policy.Policy {
 	for _, action := range actions {
 		allow = append(allow, `{"action": "`+action+`", "target": "*", "resource": "**"}`)
 	}
-	p, err := policy.Parse([]byte(`{"version": 1, "rules": [{"did": "*", "allow": [`+strings.Join(allow, ",")+`]}]}`),
+	p, err := policy.Parse([]byte(`{"version": 1, "rules": [{"did": "`+testDID+`", "allow": [`+strings.Join(allow, ",")+`]}]}`),
 		"p.json", func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
@@ -92,14 +92,23 @@ func TestNoPolicyFileStopsTheSidecar(t *testing.T) {
 		t.Fatal("no policy file must stop the sidecar")
 	}
 	want := "no policy file: pass one in code (or --policy), set VOUCH_POLICY, or put vouch-policy.json " +
-		"in the working directory; `vouch policy init` writes one"
+		"in the working directory. To write one: pip install vouch-protocol, then " +
+		"vouch policy init --signer --action ACTION (what it may sign for, such as send_email)"
 	if err.Error() != want || strings.Contains(err.Error(), "\n") {
 		t.Fatalf("got %q", err.Error())
 	}
 	// A named file that is not there is an error, never a fall-through.
 	t.Setenv("VOUCH_POLICY", filepath.Join(dir, "missing.json"))
-	if _, err := loadSidecarPolicy(""); err == nil || !strings.Contains(err.Error(), "cannot read the policy file") {
+	if _, err := loadSidecarPolicy(""); err == nil || !strings.Contains(err.Error(),
+		"missing.json: there is no such file. To make it: pip install vouch-protocol, then vouch policy init "+policy.ShellQuote(filepath.Join(dir, "missing.json"))) ||
+		!strings.HasSuffix(err.Error(), "--signer --action ACTION (what it may sign for, such as send_email)") {
 		t.Fatalf("missing VOUCH_POLICY file: %v", err)
+	}
+	// A YAML policy is a good one that this program cannot read.
+	yaml := filepath.Join(dir, "p.YAML")
+	os.WriteFile(yaml, []byte("version: 1\n"), 0o600)
+	if _, err := loadSidecarPolicy(yaml); err == nil || !strings.Contains(err.Error(), "read a policy as JSON only") {
+		t.Fatalf("a YAML policy: %v", err)
 	}
 }
 
@@ -173,10 +182,10 @@ func TestAllowAnyActionSignsAnything(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if policyRefusal(p, testDID, "x", "y", "z") != "" {
+	if policyRefusal(p, testDID, "x", "y", "z", false) != "" {
 		t.Fatal("allowAnyAction signs anything")
 	}
-	if policyRefusal(nil, testDID, "x", "y", "z") != "" {
+	if policyRefusal(nil, testDID, "x", "y", "z", false) != "" {
 		t.Fatal("no policy refuses nothing here")
 	}
 }

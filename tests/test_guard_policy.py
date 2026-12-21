@@ -224,7 +224,11 @@ def test_vouch_mcp_server_refuses_to_start_on_an_unusable_policy(tmp_path, monke
         notary._check_config_at_startup()
         assert notary._policy().source == "vouch-policy.json"
         monkeypatch.setattr(notary, "_POLICY_PATH", str(tmp_path / "missing.json"))
-        with pytest.raises(PolicyError, match=r"missing\.json: cannot read the policy file"):
+        with pytest.raises(
+            PolicyError,
+            match=r"missing\.json, and there is no such file\. To make it: vouch policy init .*missing\.json"
+            " --signer --action ACTION",
+        ):
             notary._check_config_at_startup()
     finally:
         notary._policy_cache.clear()

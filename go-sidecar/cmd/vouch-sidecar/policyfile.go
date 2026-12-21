@@ -1,17 +1,28 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
-// noPolicyHint is added to the loader's "no policy file" line, so the one
-// line also says how to make one.
-const noPolicyHint = "; `vouch policy init` writes one"
+// makeOne is the command that writes the sidecar's policy, which says what it
+// may sign (a server's policy, with --root, says who may call).
+func makeOne(file string) string {
+	if file != "" {
+		file = policy.ShellQuote(file) + " "
+	}
+	return "pip install vouch-protocol, then vouch policy init " + file +
+		"--signer --action ACTION (what it may sign for, such as send_email)"
+}
 
 // sidecarSettings is what the policy file sets for the sidecar.
 type sidecarSettings struct {
@@ -37,7 +48,10 @@ type sidecarSettings struct {
 func loadSidecarPolicy(path string) (sidecarSettings, error) {
 	file := policy.Find(path, os.Getenv)
 	if file == "" {
-		return sidecarSettings{}, errors.New(policy.NoPolicyMessage + noPolicyHint)
+		return sidecarSettings{}, errors.New(policy.NoPolicyPlaces + ". To write one: " + makeOne(""))
+	}
+	if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
+		return sidecarSettings{}, errors.New(file + ": there is no such file. To make it: " + makeOne(file))
 	}
 	p, err := policy.Load(file)
 	if err != nil {
@@ -65,10 +79,12 @@ func loadSidecarPolicy(path string) (sidecarSettings, error) {
 }
 
 // policyRefusal is why the policy does not let this sidecar sign the intent,
-// or "" when it does: the rules must allow the sidecar's own DID (or "*") the
-// action on the target and the resource, unless signing.allowAnyAction is
-// set; with checks.requireResource a resource of "unspecified" is refused.
-func policyRefusal(p *policy.Policy, did, action, target, resource string) string {
+// or "" when it does: the rules must allow the sidecar's own DID the action on
+// the target and the resource (see policy.SignerRules for the "*" rules),
+// unless signing.allowAnyAction is set; with checks.requireResource a resource
+// of "unspecified" is refused. underGrant says the request carries a grant to
+// sign under, which grantRefusal then checks.
+func policyRefusal(p *policy.Policy, did, action, target, resource string, underGrant bool) string {
 	if p == nil {
 		return ""
 	}
@@ -78,8 +94,153 @@ func policyRefusal(p *policy.Policy, did, action, target, resource string) strin
 	if p.Signing.AllowAnyAction {
 		return ""
 	}
-	if d := p.Rules.Check(did, action, target, resource); !d.Allow {
-		return "the policy does not allow this sidecar to sign that (" + d.Reason + ")"
+	if d := p.SignerRules(did, underGrant).Check(did, action, target, resource); !d.Allow {
+		why := "the policy does not allow this sidecar to sign that (" + d.Reason + ")"
+		if !underGrant && p.SignerRules(did, true).Check(did, action, target, resource).Allow {
+			why += `: its "*" rule is for callers with a grant from trust.roots. Send the grant as parentCredential`
+		} else if p.Rules.Check(did, action, target, resource).Allow {
+			why += `: its "*" rule is for the callers in trust, and this sidecar is not one. ` + allowIt(p, did, action, target, resource)
+		} else if d.Reason != policy.ReasonInvalidResource {
+			why += ". " + allowIt(p, did, action, target, resource)
+		}
+		return why
 	}
 	return ""
+}
+
+// plainWord is text that can stand in a command a person is asked to run. It
+// has no &, which ends a command in the Windows prompt, quoted or not.
+var plainWord = regexp.MustCompile(`^[\w.:/@%+=,~#?][\w.:/@%+=,~#?-]*$`)
+
+// schemeAlone is an address that every web address is under, such as https://.
+var schemeAlone = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:/*$`)
+
+// allowIt is what the owner does to allow this: a command to run when the
+// words can stand in one, else the rule to add.
+//
+// The words are the caller's, so the text says what the command allows, and the
+// command names all of them: one that left the target out would allow far more
+// than was asked for. Only a call's arguments, as JSON, are left out: a rule
+// for them would allow that one call again. A rule reads * as "any", so a
+// request that holds one gets no command.
+func allowIt(p *policy.Policy, did, action, target, resource string) string {
+	arguments := strings.HasPrefix(resource, "{") && json.Valid([]byte(resource))
+	words := []string{action, target}
+	if !arguments {
+		words = append(words, resource)
+	}
+	if strings.Contains(strings.Join(words, ""), "*") {
+		return `The request holds a *, which a rule reads as "any". The owner decides what to allow and writes that rule`
+	}
+	if _, err := policy.NormalizePattern(resource); err != nil && !arguments {
+		return "No rule can name that resource, so ask for it by its plain path"
+	}
+	if schemeAlone.MatchString(resource) {
+		return "Every such address is under that resource. The owner decides what to allow and writes that rule"
+	}
+	source := p.Source
+	if full, err := filepath.Abs(source); err == nil {
+		source = full
+	}
+	short, plain := true, !strings.Contains(action, ",")
+	for _, word := range words {
+		short = short && len(word) <= 200
+		plain = plain && plainWord.MatchString(word)
+	}
+	if !short {
+		return "To allow it, the owner adds a rule for " + did + " to " + source
+	}
+	covers, under := "for that resource and everything under it", strings.TrimRight(resource, "/")+"/**"
+	if arguments {
+		covers, under = "for any arguments or resource", "**"
+	}
+	if !plain {
+		return "To allow it, " + covers + ", the owner adds this rule to " + source + " and starts the sidecar again: " +
+			`{"did":` + asciiJSON(did) + `,"allow":[{"action":` + asciiJSON(action) + `,"target":` + asciiJSON(target) +
+			`,"resource":` + asciiJSON(under) + `}]}`
+	}
+	const runs = "the owner runs this and starts the sidecar again"
+	command := "vouch policy init " + policy.ShellQuote(source) + " --signer --did " + policy.ShellQuote(did) +
+		" --action " + policy.ShellQuote(action) + " --target " + policy.ShellQuote(target)
+	if arguments {
+		return "To allow " + action + " on " + target + " " + covers + ", " + runs + ": " + command
+	}
+	return "To allow it, " + covers + ", " + runs +
+		" (leave out --resource to allow every resource): " + command + " --resource " + policy.ShellQuote(resource)
+}
+
+// asciiJSON is text as a JSON string that shows every character as it is, also
+// one that would change the order of the line it stands in.
+func asciiJSON(text string) string {
+	quoted, _ := json.Marshal(text) // a string always has a JSON form
+	var out strings.Builder
+	for _, unit := range utf16.Encode([]rune(string(quoted))) {
+		if unit > 126 {
+			fmt.Fprintf(&out, `\u%04x`, unit)
+		} else {
+			out.WriteByte(byte(unit))
+		}
+	}
+	return out.String()
+}
+
+// handOnRefusal is why the policy does not let this sidecar hand on authority
+// over the resource, or "". A grant for "reports" covers everything under it
+// too, so the rules must as well.
+func handOnRefusal(p *policy.Policy, did, action, target, resource string, underGrant bool) string {
+	if p == nil || p.Signing.AllowAnyAction || p.SignerRules(did, underGrant).CoversEverythingUnder(did, action, target, resource) {
+		return ""
+	}
+	return "a grant for " + clip(resource) + " covers everything under it too, and the policy does not allow this sidecar " +
+		"that. " + allowIt(p, did, action, target, resource)
+}
+
+// grantRefusal is why the grant a request carries does not let this sidecar
+// sign by a "*" rule, or "": every signature in it must check out here, and it
+// must start at one of trust.roots. A rule that names the sidecar needs no
+// grant. handsOn says the sidecar would issue a grant itself, which needs the
+// rule to cover everything under the resource.
+func grantRefusal(p *policy.Policy, did string, parent any, keys signer.GrantKeys, action, target, resource string, handsOn bool) string {
+	if p == nil || p.Signing.AllowAnyAction {
+		return ""
+	}
+	own := p.SignerRules(did, false)
+	if own.Check(did, action, target, resource).Allow &&
+		(!handsOn || own.CoversEverythingUnder(did, action, target, resource)) {
+		return ""
+	}
+	check, err := signer.CheckParentGrants(parent, keys)
+	if err != nil {
+		return err.Error()
+	}
+	if check.Refusal != "" {
+		return check.Refusal
+	}
+	for _, unchecked := range check.Unchecked {
+		if unchecked.What == "signature" {
+			return "the signature of the grant from " + unchecked.DID + " cannot be checked here. Add that key to " +
+				"trust.keys in the policy"
+		}
+	}
+	grants, err := signer.ParentGrants(parent)
+	if err != nil {
+		return err.Error()
+	}
+	// The first grant is where authority starts. One that says it was itself
+	// made under another is not a start, whatever it claims.
+	if len(grants) > 0 {
+		first := grants[0]
+		start, _ := first["issuer"].(string)
+		if object, isObject := first["issuer"].(map[string]any); isObject {
+			start, _ = object["id"].(string)
+		}
+		subject, _ := first["credentialSubject"].(map[string]any)
+		for _, root := range p.Roots {
+			chain, isList := subject["delegationChain"].([]any)
+			if root == start && (subject["delegationChain"] == nil || (isList && len(chain) == 0)) {
+				return ""
+			}
+		}
+	}
+	return "the grant does not start at one of the policy's trust.roots"
 }

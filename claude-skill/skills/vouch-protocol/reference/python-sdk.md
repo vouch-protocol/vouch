@@ -69,7 +69,7 @@ For everyday use, `Agent` keeps the identity for you:
 
 - `Agent()` makes an identity and saves it to the most secure store available. `Agent(persist=False)` keeps it in memory.
 - `Agent.load(private_key_jwk, did)` loads one back.
-- `agent.sign(action=..., target=..., resource=...)` signs.
+- `agent.sign(action=..., target=..., resource=...)` signs. `amount=` states what the action spends, when a grant caps spending.
 - `vouch.open_keystore()` opens the keystore at `~/.vouch/keys` (`$VOUCH_DIR/keys`).
 - `vouch.resolve_did(did)` fetches a DID document (a `did:key` offline; `did:web` and `did:webvh` over the network).
 
@@ -182,7 +182,7 @@ On an instance, `await Verifier(...).acheck_vouch_credential(...)` is the async 
 
 A guard decides whether a call may run. It sits on the receiving side.
 
-1. `Guard(load_policy())` reads the policy file `vouch-policy.json`.
+1. `Guard()` reads the policy file `vouch-policy.json`.
 2. `guard.check(credential, Call(action=..., resource=...))` returns a `Decision` (`.allowed`, `.reason`, `.detail`, `.passport`, `.rule_id`).
 
 The same engine sits behind `vouch.guard.require` for functions, `vouch.guard.mcp`, `vouch.guard.fastapi`, `vouch.guard.hasura`, `vouch.guard.openai` and `vouch.guard.a2a`.
@@ -263,13 +263,12 @@ Backends: `MemoryReputationStore`, `RedisReputationStore`, `KafkaReputationStore
 This cancels a whole identity at once, for example when its key is stolen:
 
 ```python
-import redis.asyncio as redis
+import redis
 from vouch import RevocationRegistry
 from vouch.status.registry import RedisRevocationStore
 
-registry = RevocationRegistry(
-    local_store=RedisRevocationStore(redis.from_url("redis://localhost:6379")),
-)
+client = redis.from_url("redis://localhost:6379", socket_timeout=2, socket_connect_timeout=2)
+registry = RevocationRegistry(local_store=RedisRevocationStore(client))
 
 await registry.revoke(
     did="did:web:compromised-agent.example.com",
@@ -310,9 +309,9 @@ entry = build_status_list_entry(
 # Revoke later
 status_list.revoke(index)
 store.save(status_list)
-published = signer.sign_status_list(status_list)   # valid_seconds=; post_quantum=True only if every credential carries both proofs
-# publish the signed list at the stable URL. With post_quantum=True, a did:key
-# issuer's credentials that carry a single classical proof read status_unavailable.
+published = signer.sign_status_list(status_list)   # publish it at the stable URL
+# It signs with Ed25519 alone, like sign(). An issuer that publishes a
+# post-quantum key passes post_quantum=True.
 
 # Verifier side: credentialStatus is checked by default
 ok, passport = vouch.verify(signed)   # refused with "revoked" once the bit is set
@@ -327,11 +326,13 @@ vouch init [--domain DOMAIN]            Generate keypair + DID (did:key, or did:
 vouch whoami                            Print the saved identity's DID
 vouch did-document [--out did.json]     Print the DID document a did:web identity hosts
 vouch sign MESSAGE                      Sign a message or payload
-vouch verify credential.json            Verify a Vouch Credential (--key, --trust, --policy)
+vouch verify credential.json            Verify a credential, a grant or a grant chain (--key, --trust, --policy)
 vouch delegate --to DID ...             Grant a narrow part of what you may do (--parent passes on a grant you hold)
-vouch trust DID                         Trust a starting point for delegation chains
+vouch trust DID                         Trust a starting point for delegation chains, in the policy in use
 vouch untrust DID                       Stop trusting it (vouch trust alone lists them)
-vouch policy init | check               Write a starter vouch-policy.json, or check one
+vouch policy init --root DOMAIN         Write a vouch-policy.json for agents that hold a grant from DOMAIN
+vouch policy init --signer --action A   Write one that says what this machine's own identity may sign
+vouch policy check                      Check it, and list every problem (--show prints it as it was read)
 vouch keys convert                      Convert an older key into the one Multikey key file format
 vouch git init                          One-command Git workflow setup
 vouch sidecar                           Run the signing sidecar (starts the Go vouch-sidecar binary)
@@ -364,8 +365,8 @@ Otherwise the answer is not valid, with the reason "the issuer is a did:key that
 
 You can put a spending cap in a grant, and every call under it must state its amount:
 
-- `vouch.delegate(..., max_spend=100, policy={...})` writes a spend cap into the grant (`policy.maxSpend`).
-- The signing wrappers take `amount=`: the name of the argument that holds the amount, or a function of the arguments. It's signed as `intent.amount`.
+- `vouch.delegate(..., max_spend=100)`, `agent.delegate(..., max_spend=100)` and `vouch delegate --max-spend 100` write a spend cap into the grant (`policy.maxSpend`).
+- The signing wrappers take `amount=`: the name of the argument that holds the amount, or a function of the arguments. It's signed as `intent.amount`. An argument the call leaves out counts with the function's own default. A decorator that fills in the amount from inside its body can't be seen, so let the call pass it.
 - Under a capped grant, a call that states no amount, or one over the cap, doesn't run.
 
 ```python

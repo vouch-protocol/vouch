@@ -245,8 +245,7 @@ vouch trust did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com
 
 Where the root goes:
 
-- **Command line:** `vouch trust` writes the root into `trust.roots` of `~/.vouch/policy.json`, which the command-line tools read.
-- **A service:** lists the same DID under `trust.roots` in its `vouch-policy.json`.
+- **Command line and services:** `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json`. It prints the file it changed.
 - **A library call:** passes it as `trusted_roots=[...]`.
 
 `vouch.resolve_did(did)` returns the DID document of a did:key (offline), did:web or did:webvh DID.

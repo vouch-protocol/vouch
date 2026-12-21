@@ -52,6 +52,22 @@ class VouchDecisionTest {
         assertNotNull(replay.get("key"));
     }
 
+    private static String checkParent(String grant) {
+        return Vouch.checkParentGrants("{\"parentCredential\":" + grant + ",\"now\":\"" + now() + "\"}");
+    }
+
+    @Test
+    void aGrantThatWasChangedIsRefused() {
+        Map<String, Object> boss = key();
+        String grant = Vouch.issueCredential("{\"issuer\":\"" + boss.get("did_key") + "\",\"intent\":{\"action\":\"read\","
+                + "\"target\":\"t\",\"resource\":\"files\",\"delegatee\":\"" + key().get("did_key") + "\"},\"now\":\"" + now()
+                + "\",\"validSeconds\":300,\"ed25519Seed\":\"" + boss.get("seed_b64") + "\"}");
+        assertEquals("{\"refusal\":null,\"unchecked\":[]}", checkParent(grant));
+        String refusal = (String) Json.parseObject(checkParent(grant.replace("\"files\"", "\"everything\""))).get("refusal");
+        assertTrue(refusal.contains("the parent grant's signature does not verify"), refusal);
+        assertThrows(Vouch.VouchException.class, () -> Vouch.checkParentGrants("not json"));
+    }
+
     @Test
     void malformedRequestsThrow() {
         assertThrows(Vouch.VouchException.class, () -> Vouch.verifyDecision("{\"now\": 1}"));

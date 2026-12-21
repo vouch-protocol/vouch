@@ -2,14 +2,23 @@ package policy
 
 import "github.com/vouch-protocol/vouch/go-sidecar/signer"
 
+// PinnedKeys is trust.keys, by DID, as the signer package takes them.
+func (p *Policy) PinnedKeys() map[string]signer.GuardKey {
+	keys := map[string]signer.GuardKey{}
+	if p == nil {
+		return keys
+	}
+	for did, k := range p.Keys {
+		keys[did] = signer.GuardKey{Ed25519: k.Ed25519, MLDSA44: k.MLDSA44, SLHDSA128: k.SLHDSA128}
+	}
+	return keys
+}
+
 // GuardPolicy is what a signer.Guard decides by, from this policy: trust,
 // credential limits, the chain rule, revocation, freshness tiers, heartbeat
 // validators, the hosts it may fetch from and the rules.
 func (p *Policy) GuardPolicy() signer.GuardPolicy {
-	keys := map[string]signer.GuardKey{}
-	for did, k := range p.Keys {
-		keys[did] = signer.GuardKey{Ed25519: k.Ed25519, MLDSA44: k.MLDSA44, SLHDSA128: k.SLHDSA128}
-	}
+	keys := p.PinnedKeys()
 	tiers := map[string]signer.GuardTier{}
 	for name, t := range p.Tiers {
 		gt := signer.GuardTier{

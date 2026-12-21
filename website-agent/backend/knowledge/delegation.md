@@ -25,6 +25,8 @@ vouch delegate --to <agent DID> --action submit_claim --target claim:HC-001 --re
 
 The resource is a plain prefix, not a pattern. `--resource orders` covers `orders` and anything under it at a `/`, such as `orders/HC-001`, but not `ordersX`. Write `orders`, not `orders/**`.
 
+A grant ends after an hour unless you say otherwise: `--valid-for 8h` for a work day, `--valid-for 30d` for a month. The command prints when it ends. If the agent spends money, `--max-spend 100` says the most one action may spend.
+
 2. The agent passes a narrower part on to a worker. `--parent` is the grant the agent holds. The file written is the grant chain for the worker:
 
 ```bash
@@ -46,7 +48,7 @@ vouch verify action.json
 
 Without the `vouch trust` line, the check is refused. The message says the chain's starting point is not trusted.
 
-A worker that tries to sign for a resource outside its grant (here, `orders/HC-002`) is refused while signing.
+A worker that tries to sign for a resource outside its grant (here, `orders/HC-002`) is refused while signing. So is a worker whose grant was changed after the company signed it.
 
 The same flow in one Python file, with three in-memory identities:
 
@@ -238,15 +240,32 @@ action = sub_signer.sign(
 
 A sub-grant handed on alone is refused at signing: "this grant names a parent grant; pass the whole grant chain (a list, root first)". A single root grant (the first grant in a chain) can still be passed alone.
 
-You can check a sub-grant on its own, with `vouch verify --as-grant` or `vouch.verify(..., as_grant=True)` (`asGrant: true` in TypeScript, `WithGrantRole()` in Go). A grant may leave its target out, so you say you are checking a grant; without the flag it is checked as a credential presented to act on, which must name its target:
+### The signer checks the grant first
 
-- It passes its signature and window checks.
-- Its `parentGrantDigest` is returned in the passport as `parent_grant_digest`.
-- The CLI also prints "This is a sub-grant: verify it with its grant chain."
+Before it signs, the signer checks the signature of every grant above it. A grant that was changed is refused: "Delegation refused: the parent grant's signature does not verify". There is nothing to turn on.
 
-Whether it was made under a trusted chain is checked with its grant chain. Verify a credential signed under it, or present the chain as a fleet.
+Signing never opens a connection, so the check uses the keys at hand:
 
-From the command line, `vouch delegate` writes the grant or the chain to hand on. Here:
+- A did:key grant is always checked, because the DID is the key.
+- A did:web or did:webvh grant is checked when the policy pins its issuer's key (`trust.keys`), or when you pass `key_resolver=` or `documents=` to the signer (`keyResolver` or `documents` in TypeScript, `GrantKeys` in Go).
+- For any other grant, the signer signs and says which signature it could not check. Whoever receives the call checks it.
+
+### Check a grant, or a whole chain
+
+`vouch verify` reads a grant, and a grant chain as `vouch delegate --parent` writes it:
+
+```bash
+vouch verify grant.json
+vouch verify chain.json
+```
+
+It says in words what each grant lets whom do, and until when. When you don't trust who gave the first one, it prints the command to run if you do.
+
+A sub-grant handed over alone only proves who signed it. To learn whether it comes from a root you trust, check the whole chain. In code, pass `as_grant=True` to `vouch.verify` (`asGrant: true` in TypeScript, `WithGrantRole()` in Go) for a grant that names no target. The `parentGrantDigest` of a sub-grant comes back in the passport as `parent_grant_digest`.
+
+From the command line, `vouch delegate` writes the grant or the chain to hand on. A resource covers everything under it, so write `--resource reports`. The command refuses `reports/**` and `./reports`, which would cover nothing, and prints what to type instead.
+
+Here:
 
 1. The sub-agent runs the first line, with the chain it was handed.
 2. The worker signs under the result with the second.
@@ -277,7 +296,7 @@ vouch verify credential.json
 
 Where the trusted roots come from:
 
-- `vouch trust` writes the root into `trust.roots` of `~/.vouch/policy.json` (or `$VOUCH_DIR/policy.json`). The command-line tools read it.
+- `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json` (or `$VOUCH_DIR/policy.json`). It prints the file it changed. `--policy FILE` names another.
 - The Python and TypeScript libraries read only what you hand them. Pass `trusted_roots=`, or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
 - Services keep `trust.roots` in their `vouch-policy.json`.
 - `vouch verify` also takes `--trust ROOT` and `--policy FILE`.
@@ -398,7 +417,7 @@ Policy limits narrow by name:
 - A `min*` limit can only be raised.
 - Other numeric limits are carried unchanged.
 
-`policy.maxSpend` caps the `amount` of every action under the grant. A dimension a link leaves out is inherited from its parent, so a later link is held to it.
+`policy.maxSpend` caps the `amount` of every action under the grant. Set it with `vouch delegate --max-spend 100`, `max_spend=100` in Python or `maxSpend: 100` in TypeScript. A dimension a link leaves out is inherited from its parent, so a later link is held to it.
 
 ## Chain length and verifier budgets
 

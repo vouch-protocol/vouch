@@ -522,7 +522,7 @@ func TestNonExpansionIsAgainstTheWholeChain(t *testing.T) {
 	chain := mustGrantChain(t, []map[string]any{g1}, g2)
 	mustSign(t, p.b, SignOptions{Intent: readIntent(map[string]any{"amount": 40}), ParentChain: chain})
 	_, err := p.b.Sign(SignOptions{Intent: readIntent(map[string]any{"amount": 80}), ParentChain: chain})
-	wantErrContaining(t, err, "non-expansion", "policy")
+	wantErrContaining(t, err, "and the parent grant allows at most", "(maxSpend)")
 	_, err = p.b.Sign(SignOptions{Intent: readIntent(map[string]any{"resource": "https://calendar.example.com"}), ParentChain: chain})
 	wantErrContaining(t, err, "resource-narrowing")
 	_, err = p.a.Sign(SignOptions{Intent: grantTo(p.b.DID(), map[string]any{"action": "delete"}), ParentCredential: g1})

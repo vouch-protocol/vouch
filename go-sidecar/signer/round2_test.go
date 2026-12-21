@@ -3,6 +3,7 @@ package signer
 import (
 	"crypto/ed25519"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,16 +20,27 @@ func grantChain(t *testing.T, root, leaf *Signer, edit func(grant map[string]any
 	if err != nil {
 		t.Fatal(err)
 	}
+	intent := map[string]any{"action": "read", "target": "t", "resource": "https://x/a/b"}
 	if edit != nil {
 		edit(grant)
+		return underUncheckedGrant(t, leaf, intent, grant)
 	}
-	cred, err := leaf.Sign(SignOptions{Intent: map[string]any{
-		"action": "read", "target": "t", "resource": "https://x/a/b",
-	}, ParentCredential: grant})
+	return mustSign(t, leaf, SignOptions{Intent: intent, ParentCredential: grant})
+}
+
+// underUncheckedGrant signs under a grant the signer refuses, as someone who
+// skips the signer's check would: the links are put together alone.
+func underUncheckedGrant(t *testing.T, leaf *Signer, intent, grant map[string]any) map[string]any {
+	t.Helper()
+	if _, err := leaf.Sign(SignOptions{Intent: intent, ParentCredential: grant}); err == nil ||
+		!strings.Contains(err.Error(), "Delegation refused: the parent grant") {
+		t.Fatalf("signed under a grant that does not verify: %v", err)
+	}
+	links, err := chainLinks([]map[string]any{grant}, intent)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cred
+	return mustSign(t, leaf, SignOptions{Intent: intent, DelegationChain: links})
 }
 
 func chainReason(cred map[string]any, roots ...string) string {
@@ -248,12 +260,9 @@ func TestGrantPostQuantumMembers(t *testing.T) {
 	}, ValidSeconds: 600})
 	// The grant's composite proof carries two valid signatures.
 	grant["proof"] = buildCompositeProofForTest(t, grant, root.ed25519Private, root.mldsa44Private, root.VerificationMethodID())
-	cred, err = leaf.Sign(SignOptions{Intent: map[string]any{
+	cred = underUncheckedGrant(t, leaf, map[string]any{
 		"action": "read", "target": "t", "resource": "https://x/a",
-	}, ParentCredential: grant})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, grant)
 	cfg = chainConfig{now: now, skew: 30, rootDIDs: []string{root.DID()}}
 	if got, _ := verifyDelegationChainCfg(cred, cfg); got != reasonSignatureInvalid {
 		t.Fatalf("composite grant without the ML key: %q", got)

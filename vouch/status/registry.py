@@ -7,13 +7,18 @@ Supports memory, Redis, and HTTP (remote registry) backends.
 
 import asyncio
 import concurrent.futures
+import contextvars
+import functools
+import inspect
 import json
 import logging
 import threading
 import time
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+
+from vouch import _forksafe
 
 logger = logging.getLogger(__name__)
 
@@ -91,11 +96,230 @@ class RevocationRecord:
         return self.effective_from is None or moment >= self.effective_from
 
 
+# -- asking without an event loop ------------------------------------------------
+
+#: Seconds left to answer a question in.
+TimeLeft = Callable[[], float]
+
+
+def _in_daemon_thread(run: Callable[[], None], name: str) -> None:
+    """Start ``run`` on a thread of its own, with the caller's context
+    variables. A daemon thread, so one that hangs never holds up the exit."""
+    context = contextvars.copy_context()
+    threading.Thread(target=context.run, args=(run,), name=name, daemon=True).start()
+
+
+async def _await_shared(shared: "concurrent.futures.Future[Any]") -> Any:
+    """The answer another thread puts in ``shared``, from any event loop.
+    Giving up on the wait leaves ``shared`` and its thread alone."""
+    loop = asyncio.get_running_loop()
+    done: "asyncio.Future[Any]" = loop.create_future()
+
+    def settle() -> None:
+        if done.done():
+            return
+        error = shared.exception()
+        if isinstance(error, StopIteration):  # no asyncio future can hold one
+            done.set_exception(RevocationUnavailable("StopIteration"))
+        elif error is not None:
+            done.set_exception(error)
+        else:
+            done.set_result(shared.result())
+
+    def notify(_shared: Any) -> None:
+        try:
+            loop.call_soon_threadsafe(settle)
+        except RuntimeError:  # the loop is closed, so nobody waits any more
+            pass
+
+    shared.add_done_callback(notify)
+    return await done
+
+
+async def _off_loop(call: Callable[..., Any], *args: Any) -> Any:
+    """Run a blocking ``call`` on a thread of its own and await its answer."""
+    shared: "concurrent.futures.Future[Any]" = concurrent.futures.Future()
+
+    def run() -> None:
+        try:
+            answer = call(*args)
+        except BaseException as e:  # noqa: BLE001 - handed to the caller
+            shared.set_exception(e)
+        else:
+            shared.set_result(answer)
+
+    _in_daemon_thread(run, "vouch-revocation-call")
+    return await _await_shared(shared)
+
+
+#: Questions one store may leave unanswered past their deadline, with their
+#: threads still running, before a guard refuses without asking it again.
+MAX_LEFT_BEHIND = 8
+
+_left_behind: Dict[int, int] = {}
+_left_behind_lock = threading.Lock()
+
+
+@_forksafe.on_fork
+def _forget_left_behind() -> None:
+    global _left_behind, _left_behind_lock
+    _left_behind, _left_behind_lock = {}, threading.Lock()
+
+
+class _Question:
+    """One question to a store that answers with an awaitable, run on a
+    short-lived thread with an event loop of its own."""
+
+    def __init__(self, store: Any, awaitable: Awaitable[Any]) -> None:
+        # Held until the thread ends, so id(store) names this store and no other.
+        self._store = store
+        self._awaitable = awaitable
+        self._shared: "concurrent.futures.Future[Any]" = concurrent.futures.Future()
+        self._cancel: Optional[Callable[[], None]] = None
+        self._late = False
+        self._ended = False
+        self._counts = _left_behind
+
+    def answer(self, seconds: float) -> Any:
+        with _left_behind_lock:
+            refused = _left_behind.get(id(self._store), 0) >= MAX_LEFT_BEHIND
+        if refused:
+            close = getattr(self._awaitable, "close", None)
+            if callable(close):
+                close()
+            raise RevocationUnavailable("the revocation store still owes earlier answers")
+        _in_daemon_thread(self._run, "vouch-revocation-question")
+        try:
+            return self._shared.result(max(0.0, seconds))
+        except concurrent.futures.TimeoutError:
+            if self._shared.done():  # the store itself raised a timeout
+                raise
+            self._give_up()
+            raise RevocationUnavailable("the revocation store did not answer in time") from None
+
+    def _give_up(self) -> None:
+        key = id(self._store)
+        with _left_behind_lock:
+            self._late = True
+            if not self._ended:
+                count = self._counts.get(key, 0) + 1
+                self._counts[key] = count
+                if count == MAX_LEFT_BEHIND:
+                    logger.warning(
+                        "A revocation store left %d questions unanswered past their deadline; "
+                        "calls are refused until some of them end",
+                        count,
+                    )
+            cancel = self._cancel
+        if cancel is not None:
+            cancel()
+
+    def _result(self) -> Any:
+        return asyncio.run(self._ask())
+
+    def _run(self) -> None:
+        try:
+            answer = self._result()
+        except BaseException as e:  # noqa: BLE001 - handed to the asker, who refuses
+            self._shared.set_exception(
+                e if isinstance(e, Exception) else RevocationUnavailable(type(e).__name__)
+            )
+        else:
+            self._shared.set_result(answer)
+        finally:
+            key = id(self._store)
+            with _left_behind_lock:
+                self._ended = True
+                if self._late:
+                    left = self._counts.get(key, 1) - 1
+                    if left > 0:
+                        self._counts[key] = left
+                    else:
+                        self._counts.pop(key, None)
+
+    async def _ask(self) -> Any:
+        loop = asyncio.get_running_loop()
+        task = asyncio.current_task()
+
+        def cancel() -> None:
+            try:
+                loop.call_soon_threadsafe(task.cancel)  # type: ignore[union-attr]
+            except RuntimeError:  # it ended by itself
+                pass
+
+        with _left_behind_lock:
+            self._cancel = cancel
+            late = self._late
+        if late:
+            cancel()
+        return await self._awaitable
+
+
+class _BlockingQuestion(_Question):
+    """One question to a blocking client. The client may try several times,
+    each with its own time limit, so the asker's deadline is kept here."""
+
+    def __init__(self, store: Any, call: Callable[[], Any]) -> None:
+        super().__init__(store, call)  # type: ignore[arg-type]
+        self._blocking = call
+
+    def _result(self) -> Any:
+        return self._blocking()
+
+
+def ask_is_revoked(target: Any, did: str, left: TimeLeft) -> Any:
+    """What ``target.is_revoked(did)`` answers, without needing an event loop
+    and with or without one running in this thread.
+
+    ``target`` is a store or a registry, ours or anyone's, with ``is_revoked``
+    sync or async. Our own classes are read directly. A subclass, a proxy or a
+    patched object is asked through its own ``is_revoked``, so what its author
+    wrote always runs. The caller treats anything but True or False, and every
+    exception, as "unknown".
+    """
+    method = target.is_revoked
+    owner = getattr(method, "__self__", None)
+    original, direct = _DIRECT.get(type(owner), (None, None))
+    if direct is not None and getattr(method, "__func__", None) is original:
+        return direct(owner, did, left)
+    answer = method(did)
+    if inspect.isawaitable(answer):
+        return _Question(target, answer).answer(left())
+    return answer
+
+
+def _yes_or_no(answer: Any) -> bool:
+    if answer is True or answer is False:
+        return answer
+    raise RevocationUnavailable("a revocation store answered neither True nor False")
+
+
+async def _ask_from_loop(store: Any, did: str) -> bool:
+    """:func:`ask_is_revoked` for a caller on an event loop, which a store
+    with a plain ``is_revoked`` must not hold up."""
+    method = store.is_revoked
+    if inspect.iscoroutinefunction(method):
+        return _yes_or_no(await method(did))
+    answer = await _off_loop(method, did)
+    if inspect.isawaitable(answer):
+        answer = await answer
+    return _yes_or_no(answer)
+
+
 class RevocationStoreInterface(ABC):
     """Abstract interface for revocation storage backends.
 
     ``is_revoked`` raises :class:`RevocationUnavailable` when it cannot answer;
-    it never answers "not revoked" because a store failed.
+    it never answers "not revoked" because a store failed. It answers True or
+    False; a guard refuses the call on anything else.
+
+    A guard asks in the middle of a check and waits for the answer. Write
+    ``is_revoked`` as a plain ``def`` when the store has a blocking client (give
+    that client its own time limit: the guard cannot interrupt it). Written as
+    ``async def``, each question runs in an event loop of its own that ends
+    with the answer, so open the connection inside the call and do not keep it
+    between calls. At the guard's ``network.fetchBudget`` the question is
+    cancelled and the call refused.
     """
 
     @abstractmethod
@@ -140,6 +364,15 @@ class MemoryRevocationStore(RevocationStoreInterface):
         # held, and it works from any thread and any event loop (an asyncio
         # lock made here fails outside a running loop on Python 3.9).
         self._lock = threading.Lock()
+        _forksafe.track(self)
+
+    def _after_fork(self) -> None:
+        self._lock = threading.Lock()
+
+    def _answer(self, did: str, left: "TimeLeft") -> bool:
+        with self._lock:
+            record = self._revocations.get(did)
+        return record is not None and record.in_effect()
 
     async def add_revocation(self, record: RevocationRecord) -> None:
         """Add a revocation record."""
@@ -186,9 +419,15 @@ class RedisRevocationStore(RevocationStoreInterface):
     or holds a record that does not parse: a revoked DID never reads as
     active because Redis was down.
 
+    Use a blocking client with a time limit (``redis.Redis``). A guard waits
+    for the answer in the middle of a check, and this client works from every
+    thread. The store's async methods run it on a thread, so they never hold
+    up an event loop. An async client (``redis.asyncio``) works for the async
+    methods alone; a guard refuses to start with one.
+
     Example:
-        >>> import redis.asyncio as redis
-        >>> client = redis.Redis(host='localhost', port=6379)
+        >>> import redis
+        >>> client = redis.Redis.from_url("redis://localhost:6379", socket_timeout=2)
         >>> store = RedisRevocationStore(client)
     """
 
@@ -197,6 +436,14 @@ class RedisRevocationStore(RevocationStoreInterface):
         self._prefix = key_prefix
         self._list_key = f"{key_prefix}:list"
 
+    async def _call(self, command: str, *args: Any) -> Any:
+        """One Redis command, from an event loop, with either kind of client."""
+        run = getattr(self._redis, command)
+        if _is_async_redis(self._redis):
+            return await run(*args)
+        answer = await _off_loop(run, *args)
+        return await answer if inspect.isawaitable(answer) else answer
+
     def _key(self, did: str) -> str:
         """Generate prefixed key."""
         return f"{self._prefix}{did}"
@@ -204,8 +451,8 @@ class RedisRevocationStore(RevocationStoreInterface):
     async def add_revocation(self, record: RevocationRecord) -> None:
         """Add revocation to Redis."""
         try:
-            await self._redis.set(self._key(record.did), json.dumps(record.to_dict()))
-            await self._redis.sadd(self._list_key, record.did)
+            await self._call("set", self._key(record.did), json.dumps(record.to_dict()))
+            await self._call("sadd", self._list_key, record.did)
             logger.info(f"Revoked DID: {record.did}")
         except Exception as e:
             logger.error(f"Redis revocation error: {type(e).__name__}")
@@ -213,17 +460,40 @@ class RedisRevocationStore(RevocationStoreInterface):
 
     async def _read(self, did: str) -> Optional[RevocationRecord]:
         try:
-            data = await self._redis.get(self._key(did))
+            data = await self._call("get", self._key(did))
         except Exception as e:  # noqa: BLE001 - any store failure fails closed
             raise RevocationUnavailable("revocation store unavailable") from e
+        return self._record(data)
+
+    @staticmethod
+    def _record(data: Any) -> Optional[RevocationRecord]:
         if data is None:
             return None
         try:
             if isinstance(data, (bytes, bytearray)):
                 data = bytes(data).decode("utf-8")
             return RevocationRecord.from_dict(json.loads(data))
-        except (ValueError, UnicodeDecodeError, RecursionError) as e:
+        except (ValueError, TypeError, RecursionError) as e:
             raise RevocationUnavailable("revocation store holds a malformed record") from e
+
+    def _answer(self, did: str, left: TimeLeft) -> bool:
+        def read() -> Any:
+            return self._redis.get(self._key(did))
+
+        try:
+            data = _BlockingQuestion(self, read).answer(left())
+        except RevocationUnavailable:
+            raise
+        except Exception as e:  # noqa: BLE001 - any store failure fails closed
+            raise RevocationUnavailable("revocation store unavailable") from e
+        if inspect.isawaitable(data):
+            close = getattr(data, "close", None)
+            if callable(close):
+                close()
+            logger.warning("%s", _USE_A_BLOCKING_CLIENT)
+            raise RevocationUnavailable("the revocation store has an async Redis client")
+        record = self._record(data)
+        return record is not None and record.in_effect()
 
     async def is_revoked(self, did: str) -> bool:
         """Check if DID is revoked.
@@ -249,7 +519,7 @@ class RedisRevocationStore(RevocationStoreInterface):
             RevocationUnavailable: Redis failed or a record is malformed.
         """
         try:
-            dids = await self._redis.smembers(self._list_key)
+            dids = await self._call("smembers", self._list_key)
         except Exception as e:  # noqa: BLE001 - any store failure fails closed
             raise RevocationUnavailable("revocation store unavailable") from e
         records = []
@@ -267,11 +537,84 @@ class RedisRevocationStore(RevocationStoreInterface):
             RevocationUnavailable: Redis failed (the DID may still be revoked).
         """
         try:
-            deleted = await self._redis.delete(self._key(did))
-            await self._redis.srem(self._list_key, did)
+            deleted = await self._call("delete", self._key(did))
+            await self._call("srem", self._list_key, did)
         except Exception as e:  # noqa: BLE001 - a failed reinstatement is not a success
             raise RevocationUnavailable("revocation store unavailable") from e
         return deleted > 0
+
+
+_USE_A_BLOCKING_CLIENT = (
+    "a guard needs a blocking Redis client with a time limit: "
+    "RedisRevocationStore(redis.Redis.from_url(url, socket_timeout=2))"
+)
+
+
+def _is_async_redis(client: Any) -> bool:
+    try:
+        import redis.asyncio as aio
+    except ImportError:
+        aio = None  # type: ignore[assignment]
+    if aio is not None:
+        kinds = tuple(
+            kind
+            for kind in (getattr(aio, "Redis", None), getattr(aio, "RedisCluster", None))
+            if kind
+        )
+        if isinstance(client, kinds):
+            return True
+    return inspect.iscoroutinefunction(getattr(client, "get", None))
+
+
+def _default_time_limit(connection_class: Any) -> Any:
+    """The socket_timeout a redis connection has when none is given: None up to
+    redis 7, 5 seconds from redis 8."""
+    for kind in getattr(connection_class, "__mro__", ()):
+        init = vars(kind).get("__init__")
+        try:
+            named = inspect.signature(init).parameters.get("socket_timeout") if init else None
+        except (TypeError, ValueError):
+            return None
+        if named is not None:
+            return None if named.default is inspect.Parameter.empty else named.default
+    return None
+
+
+def _redis_problem(client: Any) -> Optional[str]:
+    """Why a guard cannot wait for this Redis client, or None."""
+    if _is_async_redis(client):
+        return _USE_A_BLOCKING_CLIENT
+    settings = pool = None
+    for holder in ("connection_pool", "nodes_manager"):  # a cluster has the second
+        pool = getattr(client, holder, None)
+        found = getattr(pool, "connection_kwargs", None)
+        if isinstance(found, dict):
+            settings = found
+            break
+    if settings is None:
+        logger.warning(
+            "The time limit of the revocation store's Redis client cannot be read; "
+            "make sure it has a socket_timeout"
+        )
+        return None
+    if "socket_timeout" in settings:
+        limit = settings["socket_timeout"]
+    else:
+        limit = _default_time_limit(getattr(pool, "connection_class", None))
+    if isinstance(limit, (int, float)) and not isinstance(limit, bool) and limit > 0:
+        return None
+    return _USE_A_BLOCKING_CLIENT
+
+
+def guard_problem(registry: Any) -> Optional[str]:
+    """Why a guard cannot ask this registry, or None. Raises nothing."""
+    stores = [registry]
+    if isinstance(registry, RevocationRegistry):
+        stores = [getattr(registry, "_local", None)]
+    for store in stores:
+        if isinstance(store, RedisRevocationStore):
+            return _redis_problem(getattr(store, "_redis", None))
+    return None
 
 
 # (url, timeout_seconds, max_bytes) -> the body of a 200 answer, or None for 404.
@@ -360,6 +703,11 @@ class HTTPRevocationStore(RevocationStoreInterface):
         self._lock = threading.Lock()
         # One fetch per domain at a time: later callers wait for it.
         self._inflight: Dict[str, "concurrent.futures.Future[List[RevocationRecord]]"] = {}
+        _forksafe.track(self)
+
+    def _after_fork(self) -> None:
+        self._lock = threading.Lock()
+        self._inflight = {}  # the threads that fetch are the parent's
 
     @staticmethod
     def _authority(did: str) -> Optional[str]:
@@ -397,18 +745,15 @@ class HTTPRevocationStore(RevocationStoreInterface):
         except RevocationUnavailable:
             return None
 
-    async def _fetch_revocations(self, authority: str) -> List[RevocationRecord]:
+    def _fetch_revocations(self, authority: str) -> List[RevocationRecord]:
         """Fetch and parse the revocation list of one domain.
 
         Raises:
             RevocationUnavailable: the fetch failed or the list is malformed.
         """
         url = f"https://{authority}/.well-known/did-revocations.json"
-        loop = asyncio.get_running_loop()
         try:
-            body = await loop.run_in_executor(
-                None, self._transport, url, self._timeout, self._max_bytes
-            )
+            body = self._transport(url, self._timeout, self._max_bytes)
         except Exception as e:  # noqa: BLE001 - any fetch failure fails closed
             logger.debug("revocation list fetch failed for %s: %s", authority, type(e).__name__)
             raise RevocationUnavailable("revocation list could not be fetched") from e
@@ -421,33 +766,38 @@ class HTTPRevocationStore(RevocationStoreInterface):
         except (ValueError, UnicodeDecodeError, RecursionError) as e:
             raise RevocationUnavailable("revocation list is malformed") from e
 
-    async def _records(self, authority: str) -> List[RevocationRecord]:
+    def _claim(self, authority: str) -> Tuple[Optional[List[RevocationRecord]], Any, bool]:
+        """(the cached list, the fetch in progress, whether the caller must do
+        that fetch)."""
         now = time.monotonic()
         with self._lock:
             cached = self._cache.get(authority)
             if cached is not None and now - cached[1] < self._cache_ttl:
-                return cached[0]
+                return cached[0], None, False
             shared = self._inflight.get(authority)
-            if shared is None:
-                shared = concurrent.futures.Future()
-                self._inflight[authority] = shared
-                owner = True
-            else:
-                owner = False
-        if not owner:
-            # Another check is fetching this domain's list: wait for its answer
-            # (a thread-safe future, so this works from any event loop).
-            return await asyncio.wrap_future(shared)
+            if shared is not None:
+                return None, shared, False
+            shared = concurrent.futures.Future()
+            self._inflight[authority] = shared
+            return None, shared, True
+
+    def _fetch_into(
+        self, authority: str, shared: "concurrent.futures.Future[List[RevocationRecord]]"
+    ) -> None:
+        """Fetch one domain's list, cache it, and answer everyone who waits
+        on ``shared``. A failed fetch is not cached."""
         try:
-            records = await self._fetch_revocations(authority)  # raises: nothing cached
-        except BaseException as exc:
+            records = self._fetch_revocations(authority)
+        except BaseException as e:  # noqa: BLE001 - handed to everyone who waits
             with self._lock:
                 self._inflight.pop(authority, None)
-            if isinstance(exc, RevocationUnavailable):
-                shared.set_exception(exc)
-            else:
-                shared.set_exception(RevocationUnavailable("revocation list could not be fetched"))
-            raise
+            known = isinstance(e, RevocationUnavailable)
+            shared.set_exception(
+                e if known else RevocationUnavailable("revocation list could not be fetched")
+            )
+            if not isinstance(e, Exception):  # Ctrl-C in the thread that asks
+                raise
+            return
         with self._lock:
             if authority not in self._cache and len(self._cache) >= _MAX_CACHED_DOMAINS:
                 oldest = min(self._cache, key=lambda k: self._cache[k][1])
@@ -455,7 +805,38 @@ class HTTPRevocationStore(RevocationStoreInterface):
             self._cache[authority] = (records, time.monotonic())
             self._inflight.pop(authority, None)
         shared.set_result(records)
-        return records
+
+    async def _records(self, authority: str) -> List[RevocationRecord]:
+        """From an event loop: the fetch has a thread of its own, so it goes
+        on for the others when this caller gives up."""
+        records, shared, mine = self._claim(authority)
+        if records is not None:
+            return records
+        if mine:
+            fetch = functools.partial(self._fetch_into, authority, shared)
+            try:
+                _in_daemon_thread(fetch, "vouch-revocation-fetch")
+            except BaseException as e:  # no thread to be had: the next caller tries again
+                with self._lock:
+                    self._inflight.pop(authority, None)
+                shared.set_exception(RevocationUnavailable("revocation list could not be fetched"))
+                if not isinstance(e, Exception):
+                    raise
+        return await _await_shared(shared)
+
+    def _answer(self, did: str, left: TimeLeft) -> bool:
+        authority = self._authority(did)
+        if authority is None:
+            return False
+        records, shared, mine = self._claim(authority)
+        if records is None:
+            if mine:
+                self._fetch_into(authority, shared)
+            try:
+                records = shared.result(max(0.0, left()))
+            except concurrent.futures.TimeoutError:
+                raise RevocationUnavailable("revocation list did not arrive in time") from None
+        return any(r.did == did and r.in_effect() for r in records)
 
     async def is_revoked(self, did: str) -> bool:
         """Check if a did:web or did:webvh DID is revoked by querying its domain.
@@ -585,14 +966,19 @@ class RevocationRegistry:
                 Treat the DID as refused.
         """
         # Check local first
-        if await self._local.is_revoked(did):
+        if await _ask_from_loop(self._local, did):
             return True
 
         # Check remote if enabled
-        if self._remote:
-            if await self._remote.is_revoked(did):
-                return True
+        if self._remote is not None:
+            return await _ask_from_loop(self._remote, did)
 
+        return False
+
+    def _answer(self, did: str, left: TimeLeft) -> bool:
+        for store in (self._local, self._remote):
+            if store is not None and _yes_or_no(ask_is_revoked(store, did, left)):
+                return True
         return False
 
     async def get_revocation(self, did: str) -> Optional[RevocationRecord]:
@@ -659,3 +1045,16 @@ class RevocationRegistry:
         if "error" in box:
             raise box["error"]
         return box["value"]
+
+
+# Each of our classes: the is_revoked it was written with, and the same answer
+# without an event loop.
+_DIRECT: Dict[type, Tuple[Any, Callable[[Any, str, TimeLeft], bool]]] = {
+    cls: (cls.__dict__["is_revoked"], cls.__dict__["_answer"])
+    for cls in (
+        MemoryRevocationStore,
+        HTTPRevocationStore,
+        RedisRevocationStore,
+        RevocationRegistry,
+    )
+}

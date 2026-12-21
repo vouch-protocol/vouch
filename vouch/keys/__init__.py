@@ -892,7 +892,8 @@ class KeyManager:
         """
         if os.path.isdir(self.key_dir):
             return
-        if os.path.lexists(self.key_dir):
+        # Looked at once more: another process may have made the folder since.
+        if os.path.lexists(self.key_dir) and not os.path.isdir(self.key_dir):
             raise OSError(
                 errno.ENOTDIR,
                 f"cannot use the keystore {self.key_dir}: it is not a folder, or it is a "

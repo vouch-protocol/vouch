@@ -60,10 +60,9 @@ pip install "vouch-protocol[hasura]"
 `webhook.py` puts one guard over that policy and serves it at `GET /auth`:
 
 ```python
-from vouch.guard import Guard, load_policy
 from vouch.guard.hasura import create_webhook_app
 
-app = create_webhook_app(Guard(load_policy()), resource="http://localhost:8080/v1/graphql")
+app = create_webhook_app(resource="http://localhost:8080/v1/graphql")
 app.run(host="127.0.0.1", port=3000)
 ```
 

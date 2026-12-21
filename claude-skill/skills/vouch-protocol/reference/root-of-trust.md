@@ -221,10 +221,7 @@ vouch agent enroll \
 vouch agent verify --bundle identity-bundle.json --root did:key:z6MkRoot...
 ```
 
-If you leave out `--root`, it uses:
-
-- the roots you saved with `vouch trust <root DID>` (they live in `trust.roots` of `~/.vouch/policy.json`), or
-- a `vouch-policy.json` that lists them under `trust.roots`, when you point `--policy` at it.
+If you leave out `--root`, it uses the roots of the policy in use: the ones you saved with `vouch trust <root DID>`. `--policy FILE` names another policy file.
 
 A library verifier reads no saved list: `verify_bundle` and `verify_identity_chain` take the `trusted_root` you hand them.
 

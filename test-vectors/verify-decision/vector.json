@@ -3102,6 +3102,278 @@
       }
     },
     {
+      "name": "did:web issuer, its key handed over, a document of another DID",
+      "request": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-05-01T11:59:00Z",
+          "validUntil": "2026-05-01T12:04:00Z",
+          "credentialSubject": {
+            "id": "did:web:agent.example",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "did:web:files.example",
+              "resource": "https://files.example/q3"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-18T22:43:52Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5odnwBawq44yopj3LeVKrKULnimzGaqHpYoJWnztNc3VWb9VKyRcbGK1Pe5JubKj53dSTZjBHQtQVoa57F3yHmhE"
+          }
+        },
+        "now": "2026-05-01T12:00:00Z",
+        "publicKey": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+        "documents": {
+          "did:web:agent.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1",
+              "https://w3id.org/security/multikey/v1"
+            ],
+            "id": "did:web:someone.example",
+            "verificationMethod": [
+              {
+                "id": "did:web:agent.example#key-1",
+                "type": "Multikey",
+                "controller": "did:web:agent.example",
+                "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+              }
+            ],
+            "assertionMethod": [
+              "did:web:agent.example#key-1"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "valid": false,
+        "reason": "no key to check the signature with",
+        "passport": null,
+        "replay": null
+      }
+    },
+    {
+      "name": "did:web issuer, its key handed over, a document with no id",
+      "request": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-05-01T11:59:00Z",
+          "validUntil": "2026-05-01T12:04:00Z",
+          "credentialSubject": {
+            "id": "did:web:agent.example",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "did:web:files.example",
+              "resource": "https://files.example/q3"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-18T22:43:52Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5odnwBawq44yopj3LeVKrKULnimzGaqHpYoJWnztNc3VWb9VKyRcbGK1Pe5JubKj53dSTZjBHQtQVoa57F3yHmhE"
+          }
+        },
+        "now": "2026-05-01T12:00:00Z",
+        "publicKey": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+        "documents": {
+          "did:web:agent.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1",
+              "https://w3id.org/security/multikey/v1"
+            ],
+            "verificationMethod": [
+              {
+                "id": "did:web:agent.example#key-1",
+                "type": "Multikey",
+                "controller": "did:web:agent.example",
+                "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+              }
+            ],
+            "assertionMethod": [
+              "did:web:agent.example#key-1"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "valid": false,
+        "reason": "no key to check the signature with",
+        "passport": null,
+        "replay": null
+      }
+    },
+    {
+      "name": "did:web issuer, its key handed over, a document whose id is not text",
+      "request": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-05-01T11:59:00Z",
+          "validUntil": "2026-05-01T12:04:00Z",
+          "credentialSubject": {
+            "id": "did:web:agent.example",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "did:web:files.example",
+              "resource": "https://files.example/q3"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-18T22:43:52Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5odnwBawq44yopj3LeVKrKULnimzGaqHpYoJWnztNc3VWb9VKyRcbGK1Pe5JubKj53dSTZjBHQtQVoa57F3yHmhE"
+          }
+        },
+        "now": "2026-05-01T12:00:00Z",
+        "publicKey": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+        "documents": {
+          "did:web:agent.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1",
+              "https://w3id.org/security/multikey/v1"
+            ],
+            "id": [
+              "did:web:agent.example"
+            ],
+            "verificationMethod": [
+              {
+                "id": "did:web:agent.example#key-1",
+                "type": "Multikey",
+                "controller": "did:web:agent.example",
+                "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+              }
+            ],
+            "assertionMethod": [
+              "did:web:agent.example#key-1"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "valid": false,
+        "reason": "no key to check the signature with",
+        "passport": null,
+        "replay": null
+      }
+    },
+    {
+      "name": "did:web issuer, its key handed over, no document",
+      "request": {
+        "credential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "type": [
+            "VerifiableCredential",
+            "VouchCredential"
+          ],
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-05-01T11:59:00Z",
+          "validUntil": "2026-05-01T12:04:00Z",
+          "credentialSubject": {
+            "id": "did:web:agent.example",
+            "vouchVersion": "1.0",
+            "intent": {
+              "action": "read",
+              "target": "did:web:files.example",
+              "resource": "https://files.example/q3"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-18T22:43:52Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5odnwBawq44yopj3LeVKrKULnimzGaqHpYoJWnztNc3VWb9VKyRcbGK1Pe5JubKj53dSTZjBHQtQVoa57F3yHmhE"
+          }
+        },
+        "now": "2026-05-01T12:00:00Z",
+        "publicKey": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+        "documents": {}
+      },
+      "expect": {
+        "valid": true,
+        "reason": null,
+        "passport": {
+          "sub": "did:web:agent.example",
+          "iss": "did:web:agent.example",
+          "validFrom": "2026-05-01T11:59:00Z",
+          "validUntil": "2026-05-01T12:04:00Z",
+          "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "intent": {
+            "action": "read",
+            "target": "did:web:files.example",
+            "resource": "https://files.example/q3"
+          },
+          "reputationScore": null,
+          "delegationChain": [],
+          "parentGrantDigest": null
+        },
+        "replay": {
+          "key": "833d0870d35c5d572ff6ff8eed3f0b35ab650087177d80994704a48d421dc8d2",
+          "expiresAt": 1777637070.0,
+          "singleUse": true
+        }
+      }
+    },
+    {
       "name": "did:web key not listed for assertions",
       "request": {
         "credential": {
@@ -4951,6 +5223,7 @@
       "expect": {
         "valid": false,
         "reason": "delegation_signature_invalid",
+        "cause": "a post-quantum proof is missing",
         "passport": null,
         "replay": null
       }
@@ -5069,6 +5342,7 @@
       "expect": {
         "valid": false,
         "reason": "delegation_signature_invalid",
+        "cause": "a post-quantum proof is missing",
         "passport": null,
         "replay": null
       }
@@ -6064,6 +6338,7 @@
       "expect": {
         "valid": false,
         "reason": "delegation_issuer_key_unresolved",
+        "cause": "a proof whose key is not known",
         "passport": null,
         "replay": null
       }
@@ -6758,6 +7033,7 @@
       "expect": {
         "valid": false,
         "reason": "delegation_issuer_key_unresolved",
+        "cause": "a proof whose key is not known",
         "passport": null,
         "replay": null
       }
@@ -7823,6 +8099,7 @@
       "expect": {
         "valid": false,
         "reason": "status_unavailable",
+        "cause": "a proof whose key is not known",
         "passport": null,
         "replay": null
       }
@@ -7922,6 +8199,7 @@
       "expect": {
         "valid": false,
         "reason": "status_unavailable",
+        "cause": "a proof whose key is not known",
         "passport": null,
         "replay": null
       }
@@ -8279,6 +8557,7 @@
       "expect": {
         "valid": false,
         "reason": "status_unavailable",
+        "cause": "a proof whose key is not known",
         "passport": null,
         "replay": null
       }
@@ -8379,6 +8658,7 @@
       "expect": {
         "valid": false,
         "reason": "status_unavailable",
+        "cause": "a proof whose key is not known",
         "passport": null,
         "replay": null
       }
@@ -8482,6 +8762,7 @@
       "expect": {
         "valid": false,
         "reason": "status_unavailable",
+        "cause": "a post-quantum proof is missing",
         "passport": null,
         "replay": null
       }

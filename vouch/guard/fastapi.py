@@ -3,11 +3,10 @@
 ::
 
     from fastapi import Depends, FastAPI
-    from vouch.guard import Guard, load_policy
     from vouch.guard.fastapi import RouteGuard
 
     app = FastAPI()
-    route_guard = RouteGuard(Guard(load_policy()))      # one per app
+    route_guard = RouteGuard()      # one per app; reads vouch-policy.json
 
     @app.post("/charge")
     async def charge(passport = Depends(route_guard(action="charge"))):
@@ -19,15 +18,17 @@ endpoint function's name) and the resource: by default the method and the
 request URL (``METHOD scheme://host/path`` plus ``?query``), and for ``POST``,
 ``PUT`` and ``PATCH``, and ``DELETE`` with a body, the body too
 (``METHOD <url>#sha256:<hex>``, see :func:`vouch.guard.http_resource`).
-``bind_body=False`` leaves the body out; ``resource=`` gives a string or a
-function of the request instead.
+``bind_body=False`` leaves the body out. ``resource=`` gives what the request
+acts on instead: text such as ``"reports"``, a template filled from the route's
+path parameters (``"reports/{name}"`` on ``/reports/{name}``), or a function of
+the request.
 
 Scheme and host come from the ASGI scope, so put the app behind a proxy that
 sets them (as Starlette's ``ProxyHeadersMiddleware`` does).
 
 A refusal is an ``HTTPException`` with the refusal JSON as ``detail``: 401
-when the caller is not established (no credential, untrusted issuer, did not
-verify, already used, revoked or suspended), 403 when it is established but
+when the caller is not established (no credential, one that cannot be read,
+untrusted issuer, did not verify, already used, revoked or suspended), 403 when it is established but
 not allowed (wrong call, the rules, freshness), 503 when the guard could not
 answer (busy, status or replay store unavailable), and 413 for a header or
 bound body over ``credential.maxBytes``.
@@ -35,12 +36,19 @@ bound body over ``credential.maxBytes``.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional, Union
+import asyncio
+import json
+import logging
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FutureTimeout
+from typing import Any, Callable, Optional, Set, Tuple, Union
 
+from vouch._template import check_resource, field_names, fill_template
 from vouch.guard._engine import (
     DETAIL_STORE_UNAVAILABLE,
     DETAIL_TOO_LARGE,
     REASON_ALREADY_USED,
+    REASON_BODY_TOO_LARGE,
     REASON_BUSY,
     REASON_BUSY_ISSUER,
     REASON_DID_NOT_VERIFY,
@@ -48,6 +56,7 @@ from vouch.guard._engine import (
     REASON_GRANT_STATUS_UNAVAILABLE,
     REASON_GRANT_SUSPENDED,
     REASON_NO_CREDENTIAL,
+    REASON_NOT_READABLE,
     REASON_REVOKED,
     REASON_STATUS_UNAVAILABLE,
     REASON_SUSPENDED,
@@ -56,11 +65,13 @@ from vouch.guard._engine import (
     Decision,
     Guard,
 )
-from vouch.guard._resource import BODY_BOUND_METHODS, http_resource
+from vouch.guard._resource import BODY_BOUND_METHODS, http_resource, resource_problem
 
 try:
     from fastapi import HTTPException
     from starlette.requests import Request
+
+    from vouch.guard._route_amount import GUARD, QUERY, Place, Reading, find_place, read_json
 except ImportError as exc:  # pragma: no cover - optional dependency
     raise ImportError(
         'vouch.guard.fastapi needs FastAPI: pip install "vouch-protocol[fastapi]"'
@@ -69,9 +80,15 @@ except ImportError as exc:  # pragma: no cover - optional dependency
 
 __all__ = ["RouteGuard", "status_for"]
 
+logger = logging.getLogger("vouch.guard")
+
+#: How long, in seconds, a thread of the guard waits for a route's validators.
+_LONGEST_READ = 60
+
 _UNAUTHENTICATED = frozenset(
     (
         REASON_NO_CREDENTIAL,
+        REASON_NOT_READABLE,
         REASON_UNTRUSTED_ISSUER,
         REASON_DID_NOT_VERIFY,
         REASON_ALREADY_USED,
@@ -92,7 +109,9 @@ def status_for(decision: Decision) -> int:
     """The HTTP status a refusal maps to."""
     if decision.reason in _UNAVAILABLE or decision.detail == DETAIL_STORE_UNAVAILABLE:
         return 503
-    if decision.reason == REASON_NO_CREDENTIAL and decision.detail == DETAIL_TOO_LARGE:
+    if decision.reason == REASON_BODY_TOO_LARGE or (
+        decision.reason == REASON_NOT_READABLE and decision.detail == DETAIL_TOO_LARGE
+    ):
         return 413
     if decision.reason in _UNAUTHENTICATED:
         return 401
@@ -103,7 +122,8 @@ class RouteGuard:
     """Makes FastAPI dependencies from one :class:`Guard`.
 
     Args:
-      guard: the guard that decides.
+      guard: the :class:`Guard` that decides. Leave it out to make one from the
+        policy file (``VOUCH_POLICY``, else ``./vouch-policy.json``).
       header: the request header that carries the credential.
       voucher_header: the request header that carries a SessionVoucher.
       peer_certificate: a :class:`vouch.identity.spiffe.PeerCertificate`. With
@@ -116,14 +136,17 @@ class RouteGuard:
 
     def __init__(
         self,
-        guard: Guard,
+        guard: Optional[Guard] = None,
         *,
         header: str = "Vouch-Credential",
         voucher_header: str = "Vouch-Session-Voucher",
         peer_certificate: Optional[Any] = None,
     ) -> None:
+        if guard is None:
+            guard = Guard()
         if not isinstance(guard, Guard):
             raise TypeError("RouteGuard takes a vouch.guard.Guard")
+        guard._needs_target()
         if peer_certificate is not None and not callable(
             getattr(peer_certificate, "read_or_none", None)
         ):
@@ -132,6 +155,7 @@ class RouteGuard:
         self.guard = guard
         self.header = header
         self.voucher_header = voucher_header
+        self._advised: Set[Any] = set()
 
     def __call__(
         self,
@@ -139,18 +163,51 @@ class RouteGuard:
         resource: ResourceSpec = None,
         *,
         bind_body: bool = True,
+        amount: Optional[str] = None,
     ) -> Callable[..., Any]:
-        """A dependency: the verified passport, or an ``HTTPException``."""
+        """A dependency: the verified passport, or an ``HTTPException``.
+
+        ``resource`` says what a request acts on, as a template filled from the
+        route's path parameters or a function of the request. Leave it out and
+        a credential is for the whole request: method, URL and body.
+        ``amount`` names the path parameter, the query parameter or the member
+        of the JSON body that holds what a request spends, so that a spending
+        cap (``maxSpend``) in the caller's grant holds for it. The guard reads
+        it where the route does, and refuses a request that does not say it
+        there once, as a number, or that says it somewhere else too. For a
+        route that reads the query by hand, say so: ``amount="query:total"``.
+        To count what the route gets, it fills the argument that holds the
+        amount with the route's own models, once more than FastAPI does, and
+        only after the caller's signature and permission are checked. The
+        amount is a member at the top of the body, not one inside another. One
+        that a function in ``Depends()`` changes counts as the request says it.
+
+        A route that takes a form or an upload needs ``resource`` or
+        ``bind_body=False``: FastAPI has read the body before the guard runs.
+
+        Raises:
+          ValueError: a ``resource`` template that could not work.
+          TypeError: ``resource`` is not text or a function of the request, or
+            ``amount`` is not a name.
+        """
+        check_resource(resource, None, action or "route")
+        if amount is not None and (not isinstance(amount, str) or amount in ("", QUERY)):
+            raise TypeError(
+                "amount= takes the name of a path or query parameter, or of a JSON body member"
+            )
 
         async def dependency(request: Request) -> Any:
-            decision = await self.check_request(
-                request, action=action, resource=resource, bind_body=bind_body
-            )
+            decision, spends = await self._check(request, action, resource, bind_body, amount)
             if not decision.allowed:
+                if spends is not None and spends.problem is not None:
+                    # Signed, but not a request this route takes: it says why, as
+                    # it does without the guard.
+                    raise spends.problem
                 name = action or _endpoint_name(request)
                 raise HTTPException(status_code=status_for(decision), detail=decision.refusal(name))
             return decision.passport
 
+        setattr(dependency, GUARD, dependency)
         return dependency
 
     async def check_request(
@@ -160,21 +217,53 @@ class RouteGuard:
         action: Optional[str] = None,
         resource: ResourceSpec = None,
         bind_body: bool = True,
+        amount: Optional[str] = None,
     ) -> Decision:
-        """Decide one request (for a plain Starlette or ASGI app)."""
-        limit = self.guard.policy.credential.max_bytes
+        """Decide one request (for a plain Starlette or ASGI app).
+
+        Raises:
+          ValueError: a ``resource`` template that could not work, or that
+            names something the route has no path parameter for. Or ``amount``
+            names something the route does not read, or reads in two places.
+        """
+        return (await self._check(request, action, resource, bind_body, amount))[0]
+
+    async def _check(
+        self,
+        request: Request,
+        action: Optional[str],
+        resource: ResourceSpec,
+        bind_body: bool,
+        amount: Optional[str],
+    ) -> Tuple[Decision, Optional[Reading]]:
+        """The decision on one request, and how its amount was read."""
         name = action or _endpoint_name(request)
+        check_resource(resource, request.path_params, name)
+        limit = self.guard.policy.credential.max_bytes
         credential = request.headers.get(self.header)
         if credential is not None and len(credential.encode("utf-8", "surrogateescape")) > limit:
-            return Decision(False, REASON_NO_CREDENTIAL, DETAIL_TOO_LARGE)
+            return Decision(False, REASON_NOT_READABLE, DETAIL_TOO_LARGE), None
         voucher = _voucher(request.headers.get(self.voucher_header), limit)
+        in_body = request.method.upper() in BODY_BOUND_METHODS
+        if resource is None and bind_body and in_body and _body_is_gone(request):
+            self._say_gone(name)
         try:
-            value = await self._resource(request, resource, bind_body, limit)
-            error = None
+            value, error = await self._resource(request, resource, bind_body, limit), None
         except _TooLarge:
-            return Decision(False, REASON_NO_CREDENTIAL, DETAIL_TOO_LARGE)
+            return Decision(False, REASON_BODY_TOO_LARGE), None
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
-            value, error = "", type(exc).__name__
+            value, error = "", resource_problem(exc)
+        spends = None
+        if amount is not None:
+            place = find_place(request, amount, name)
+            try:
+                sent = await read_json(request, place, lambda: _body(request, limit))
+            except _TooLarge:
+                return Decision(False, REASON_BODY_TOO_LARGE), None
+            spends = Reading(request, amount, place, sent)
+            self._say_where(name, amount, place, spends)
+        if resource is not None and bind_body and in_body:
+            self._say_unsigned(name)
         call = Call(
             name,
             value,
@@ -182,19 +271,83 @@ class RouteGuard:
             session_voucher=voucher,
             log_resource=f"{request.method} {request.url.path}",
             resource_error=error,
+            amount=None if spends is None else _in_this_loop(spends),
             peer_spiffe_id=(
                 self.peer_certificate.read_or_none(request.scope)
                 if self.peer_certificate is not None
                 else None
             ),
         )
-        return await self.guard.acheck(credential, call)
+        decision = await self.guard.acheck(credential, call)
+        if spends is not None and spends.unsaid:
+            self._say_unsaid(name, spends.unsaid)
+        return decision, spends
+
+    def _say_unsaid(self, name: str, why: str) -> None:
+        """Tell the owner, once for each route, why an amount did not count."""
+        if (name, why) not in self._advised and len(self._advised) < 1000:
+            self._advised.add((name, why))
+            logger.warning(
+                "Vouch Protocol: a request for %s %s, so it is refused. The route also takes the "
+                "Request, or a body of any shape, and may read it there in another way. Have "
+                "callers send the amount as it is spent, or write the name they send in amount=",
+                name,
+                why,
+            )
+
+    def _say_unsigned(self, name: str) -> None:
+        """Tell the owner, once for each route, what ``resource=`` leaves out."""
+        if name not in self._advised and len(self._advised) < 1000:
+            self._advised.add(name)
+            logger.warning(
+                "Vouch Protocol: a signature for %s covers its resource and not the request's "
+                "body or query. Leave resource out, and it covers the whole request",
+                name,
+            )
+
+    def _say_gone(self, name: str) -> None:
+        """Tell the owner, once for each route, why a form is always refused."""
+        if (name, "gone") not in self._advised and len(self._advised) < 1000:
+            self._advised.add((name, "gone"))
+            logger.warning(
+                "Vouch Protocol: a request for %s is a form, which FastAPI reads before the guard "
+                "can compare it with the signature, so it is refused. Say what a request acts on "
+                "with resource=, or write bind_body=False to have the signature cover its method "
+                "and URL",
+                name,
+            )
+
+    def _say_where(self, name: str, amount: str, place: Place, spends: Reading) -> None:
+        """Tell the owner, once for each route that reads the request by hand,
+        where the guard looks for the amount, when that may be the wrong place."""
+        found = spends.elsewhere
+        if not (found or place.guessed) or (name, found) in self._advised:
+            return
+        if len(self._advised) >= 1000:
+            return
+        self._advised.add((name, found))
+        here = f"the guard reads {amount} from the JSON body"
+        if found == "form":
+            said = f"a request for {name} is a form, and {here}. Put the amount in the URL"
+        elif found:
+            said = (
+                f"a request for {name} says {amount} in its query, and {here}. If the route reads "
+                f'the query, write amount="query:{amount}"'
+            )
+        else:
+            said = (
+                f"{name} declares no argument called {amount}, so {here}, by that name. If that is "
+                "not what the route spends, correct amount="
+            )
+        logger.warning("Vouch Protocol: %s", said)
 
     async def _resource(
         self, request: Request, resource: ResourceSpec, bind_body: bool, limit: int
     ) -> str:
         if isinstance(resource, str):
-            return resource
+            if not field_names(resource):
+                return resource
+            return fill_template(resource, dict(request.path_params))
         if resource is not None:
             value = resource(request)
             if not isinstance(value, str) or not value:
@@ -204,27 +357,63 @@ class RouteGuard:
         base = f"{url.scheme}://{url.netloc}{url.path}" + (f"?{url.query}" if url.query else "")
         if not bind_body or request.method.upper() not in BODY_BOUND_METHODS:
             return f"{request.method.upper()} {base}"
-        declared = request.headers.get("content-length")
-        if declared and declared.isdigit() and int(declared) > limit:
-            raise _TooLarge()
-        body = getattr(request, "_body", None)
-        if body is None:
-            chunks = []
-            size = 0
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > limit:
-                    raise _TooLarge()
-                chunks.append(chunk)
-            body = b"".join(chunks)
-            request._body = body  # the endpoint reads the same bytes
-        if len(body) > limit:
-            raise _TooLarge()
-        return http_resource(request.method, base, body)
+        return http_resource(request.method, base, await _body(request, limit))
 
 
 class _TooLarge(Exception):
     pass
+
+
+def _body_is_gone(request: Request) -> bool:
+    """Whether the body was read before the guard, as FastAPI does with a form."""
+    return getattr(request, "_stream_consumed", False) and not hasattr(request, "_body")
+
+
+def _in_this_loop(spends: Reading) -> Callable[[], Any]:
+    """``spends`` for the guard's own threads, run where FastAPI runs a route's
+    validators: in the event loop."""
+    loop = asyncio.get_running_loop()
+
+    def wait() -> Any:
+        read: Future[Any] = Future()
+
+        def run() -> None:
+            try:
+                read.set_result(spends())
+            except BaseException as exc:  # noqa: BLE001 - raised in the thread that waits
+                read.set_exception(exc)
+
+        loop.call_soon_threadsafe(run)
+        for _ in range(_LONGEST_READ):
+            try:
+                return read.result(1)
+            except FutureTimeout:
+                if read.done() or loop.is_closed():
+                    raise
+        raise TimeoutError("the route's validators take too long")
+
+    return wait
+
+
+async def _body(request: Request, limit: int) -> bytes:
+    """The request's body, at most ``limit`` bytes of it."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise _TooLarge()
+    body = getattr(request, "_body", None)
+    if body is None:
+        chunks = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > limit:
+                raise _TooLarge()
+            chunks.append(chunk)
+        body = b"".join(chunks)
+        request._body = body  # the endpoint reads the same bytes
+    if len(body) > limit:
+        raise _TooLarge()
+    return body
 
 
 def _endpoint_name(request: Request) -> str:
@@ -235,8 +424,6 @@ def _endpoint_name(request: Request) -> str:
 def _voucher(text: Optional[str], limit: int) -> Any:
     if not text or len(text) > limit:
         return None
-    import json
-
     try:
         return json.loads(text)
     except (ValueError, RecursionError):

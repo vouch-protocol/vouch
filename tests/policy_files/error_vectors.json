@@ -49,6 +49,15 @@
    ]
   },
   {
+   "name": "version as text",
+   "document": {
+    "version": "1"
+   },
+   "errors": [
+    "vouch-policy.json: /version: must be the number 1, not the text \"1\": take the quotes away"
+   ]
+  },
+  {
    "name": "version true",
    "document": {
     "version": true
@@ -88,7 +97,7 @@
     "resourse": 1
    },
    "errors": [
-    "vouch-policy.json: : unknown key \"resourse\""
+    "vouch-policy.json: unknown key \"resourse\""
    ]
   },
   {
@@ -1767,7 +1776,7 @@
     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": 1
    },
    "errors": [
-    "vouch-policy.json: : unknown key \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...\""
+    "vouch-policy.json: unknown key \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...\""
    ]
   },
   {
@@ -1992,7 +2001,7 @@
    "name": "a scalar inside 64 containers",
    "text": "{\"version\":1,\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
    "errors": [
-    "vouch-policy.json: : unknown key \"x\""
+    "vouch-policy.json: unknown key \"x\""
    ]
   },
   {

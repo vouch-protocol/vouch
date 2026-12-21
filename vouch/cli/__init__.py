@@ -13,13 +13,16 @@ import contextlib
 import sys
 import json
 import os
+import posixpath
 import re
+import shlex
 import stat
 import logging
 import subprocess
 import webbrowser
 import hashlib
 import base64
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 
@@ -29,7 +32,6 @@ from cryptography.hazmat.primitives import serialization
 from vouch.exceptions import PolicyError
 from vouch.signer import Signer
 from vouch.delegation.grants import (
-    JSON_LIST_HINT,
     REASON_PARENT_MISMATCH,
     SUB_GRANT_NOTE,
     is_grant_intent,
@@ -38,8 +40,10 @@ from vouch.verifier import (
     REASON_CHAIN_REQUIRED,
     REASON_NO_KEY,
     REASON_UNPINNED_DID_KEY,
+    showable_did,
     verify as resolve_and_verify,
 )
+from vouch.trusted_roots import TrustedRootError
 from vouch.keys import (
     MLDSA44,
     SLHDSA128,
@@ -1374,6 +1378,8 @@ def cmd_sign(args: argparse.Namespace) -> int:
                 return 1
 
         signer = Signer(private_key=private_key, did=did)
+        if parent is not None:
+            _check_parent_grants(signer, parent, args.parent)
         credential = signer.sign(
             intent=intent, valid_seconds=valid_seconds, parent_credential=parent
         )
@@ -1405,6 +1411,28 @@ def cmd_sign(args: argparse.Namespace) -> int:
 _MAX_CREDENTIAL_FILE_BYTES = 1024 * 1024 + 64 * 1024
 
 
+def _check_parent_grants(signer: Signer, parent: Any, path: str) -> None:
+    """Have ``signer`` check the grants in ``path`` before it signs under
+    them, with the keys the policy pins, and say on stderr what it could not
+    check. Signing fetches nothing."""
+    from vouch.delegation.grants import unchecked_grant_note
+    from vouch.policy.personal import check_grants_with_pinned_keys
+
+    problem = check_grants_with_pinned_keys(signer)
+    if problem is not None:
+        print(f"Note: the keys your policy pins were not used: {problem}", file=sys.stderr)
+    command = f"vouch verify {shlex.quote(path)}"
+    first = parent[0] if isinstance(parent, list) and parent else parent
+    root = (_chain_issuers(first) or [_credential_issuer(first)])[0]
+    if showable_did(root):
+        command += f" --trust {root}"
+
+    def note(unchecked: Dict[str, Any]) -> None:
+        print(f"Note: {unchecked_grant_note(unchecked)}; check it with: {command}", file=sys.stderr)
+
+    signer._on_unchecked_grant = note
+
+
 def _read_parent_file(path: str) -> Optional[Union[Dict[str, Any], List[Any]]]:
     """A grant file (one grant, a JSON object) or a grant chain file (a JSON
     list of grants, root first). None on error (the error is printed)."""
@@ -1426,6 +1454,38 @@ def _read_parent_file(path: str) -> Optional[Union[Dict[str, Any], List[Any]]]:
     return parent
 
 
+def _grant_text_problem(actions: List[str], resource: str) -> Optional[str]:
+    """Why a grant with these words would cover nothing, and what to type
+    instead, or None. In a grant * is an ordinary character."""
+    if not actions:
+        return "--action names no action"
+    if not resource:
+        return "--resource names nothing. A resource covers everything under it: --resource reports"
+    segments = resource.split("/")
+    # What to type instead: what stands before the first *, without . and .. parts.
+    before = next((i for i, s in enumerate(segments) if "*" in s), len(segments))
+    plain = "/".join(s for s in segments[:before] if s not in (".", "..")).rstrip("/")
+    if any("*" in action for action in actions) or not plain:
+        return (
+            "a grant names what it allows; * does not mean everything in one. Name the "
+            "actions (--action read,write) and the resource. A resource covers everything "
+            "under it: --resource reports covers reports/q3"
+        )
+    if "*" in resource:
+        return (
+            "* means nothing special in a grant. This covers everything under "
+            f"{_plain(plain)}: --resource {shlex.quote(plain)} (for less, name the exact one)"
+        )
+    if any(s in (".", "..") for s in segments):
+        clean = posixpath.normpath(resource)
+        known = "//" not in resource and clean.split("/")[0] not in (".", "..")
+        return (
+            "a resource is a name, and . and .. do not count in one. Write it as the service does"
+            + (f": --resource {shlex.quote(clean)}" if known else "")
+        )
+    return None
+
+
 def cmd_delegate(args: argparse.Namespace) -> int:
     """Issue a delegation grant to another agent's DID.
 
@@ -1435,22 +1495,32 @@ def cmd_delegate(args: argparse.Namespace) -> int:
     """
     from vouch.delegation.grants import grant_chain
 
+    actions = [a.strip() for a in args.action.split(",") if a.strip()]
+    resource = args.resource.strip()
+    problem = _grant_text_problem(actions, resource)
+    if problem is not None:
+        print(f"Error: {problem}", file=sys.stderr)
+        return 1
     identity = _signing_identity(args)
     if identity is None:
         return 1
     private_key, did = identity
-
-    actions = [a.strip() for a in args.action.split(",") if a.strip()]
-    if not actions:
-        print("Error: --action names no action", file=sys.stderr)
+    if not args.to.startswith("did:"):
+        print(
+            "Error: --to takes the agent's DID, which starts with did: (vouch whoami prints it, "
+            "run by that agent)",
+            file=sys.stderr,
+        )
         return 1
     intent: Dict[str, Any] = {
         "action": actions[0] if len(actions) == 1 else actions,
-        "resource": args.resource,
+        "resource": resource,
         "delegatee": args.to,
     }
     if args.target:
         intent["target"] = args.target
+    if getattr(args, "max_spend", None) is not None:
+        intent["policy"] = {"maxSpend": args.max_spend}
 
     parent = None
     if args.parent:
@@ -1467,6 +1537,8 @@ def cmd_delegate(args: argparse.Namespace) -> int:
             if valid_seconds < 1:
                 raise ValueError("--valid-for must be at least one second, for example 1h")
         signer = Signer(private_key=private_key, did=did)
+        if parent is not None:
+            _check_parent_grants(signer, parent, args.parent)
         grant = signer.sign(
             intent=intent,
             valid_seconds=valid_seconds or 3600,
@@ -1484,7 +1556,26 @@ def cmd_delegate(args: argparse.Namespace) -> int:
         print(f"{kind} for {args.to} written to: {args.out}")
     else:
         print(json.dumps(out, separators=(",", ":")))
+    start, end = (
+        datetime.fromisoformat(grant[name].replace("Z", "+00:00"))
+        for name in ("validFrom", "validUntil")
+    )
+    if (end - start).total_seconds() < (valid_seconds or 3600):  # cut short to fit
+        longer = ", because the grant it is made from ends then"
+    else:
+        longer = "" if args.valid_for else ". For longer, add for example --valid-for 30d"
+    print(f"   It ends {grant['validUntil'][:16].replace('T', ' ')} UTC{longer}", file=sys.stderr)
     return 0
+
+
+def _spend_cap(text: str) -> Union[int, float]:
+    """What --max-spend takes: a number of zero or more."""
+    from vouch.autosign import check_amount
+
+    try:
+        return check_amount(int(text) if text.isdigit() else float(text), "--max-spend")
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of zero or more") from None
 
 
 class _CredentialFileError(ValueError):
@@ -1510,10 +1601,34 @@ def _read_credential_argument(token: str) -> str:
     return text
 
 
+def _shown(did: Any) -> str:
+    """A DID read from a file, as `vouch verify` prints it. One with characters
+    no DID needs is not repeated: it could change the screen, or a command
+    someone pastes."""
+    return did if showable_did(did) else "a DID with unusual characters (not shown)"
+
+
+def _plain(text: Any) -> str:
+    """Text read from a file, on one line and without control characters."""
+    return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in str(text))
+
+
+def _trust_lines(did: Any) -> List[str]:
+    """How to accept what ``did`` signs, for one check or from now on."""
+    if not showable_did(did):
+        return ["   Its signer's DID has unusual characters, so there is no command to trust it"]
+    return [
+        f"   To accept it, run `vouch trust {did}`",
+        f"   (or pass --trust {did} to trust it for this check only)",
+    ]
+
+
 def _no_key_lines(did: str, signed: str, can_pass_key: bool) -> List[str]:
     """What `vouch verify` says when no key was found for ``did``: who it is,
     where its key is looked for, and how to fix it."""
-    lines = [f"   Reason: no key was found for {did}, which signed {signed}"]
+    lines = [f"   Reason: no key was found for {_shown(did)}, which signed {signed}"]
+    if not showable_did(did):
+        return lines
     if did.startswith("did:web:"):
         lines.append(
             f"   Its key is read from its DID document at {_did_web_url(did)}, and none could be "
@@ -1643,13 +1758,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
     public_key = args.key
     # --trust (repeatable); without it, trust.roots of the command-line policy
     # (--policy, VOUCH_POLICY, ./vouch-policy.json, $VOUCH_DIR/policy.json).
-    trusted_roots = list(args.trust) if getattr(args, "trust", None) else None
-    if trusted_roots is None:
-        try:
+    try:
+        if getattr(args, "trust", None):
+            trusted_roots: Optional[List[str]] = [_root_did(r) for r in args.trust]
+        else:
             trusted_roots = _cli_policy_roots(getattr(args, "policy", None))
-        except PolicyError as e:
-            print(f"Error: {e}", file=sys.stderr)
-            return 1
+    except (PolicyError, TrustedRootError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
 
     try:
         try:
@@ -1663,6 +1779,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
         except (OSError, UnicodeDecodeError, ValueError) as e:
             print(f"Error: credential is not valid JSON: {e}", file=sys.stderr)
             return 1
+
+        if isinstance(credential, list):
+            return _verify_grant_chain(credential, trusted_roots, as_json=args.json)
 
         try:
             km: Optional[KeyManager] = KeyManager()
@@ -1783,6 +1902,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         # key `vouch init --env` exports), and this inspection check reads
         # those as they are.
         carried = _proof_suites_of(credential)
+        grant_delegatee = _delegatee_of(credential)
         outcome = resolve_and_verify(
             credential,
             public_key=public_key or None,
@@ -1798,7 +1918,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
             trusted_roots=trusted_roots,
             replay_store=False,
             did_log_fetcher=did_log_fetcher if local_logs else None,
-            as_grant=bool(getattr(args, "as_grant", False)),
+            # A grant is recognised by itself: it names a delegatee.
+            as_grant=grant_delegatee is not None,
         )
         valid, passport = outcome
         issuer = _credential_issuer(credential)
@@ -1846,16 +1967,23 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     result["delegation_root"] = passport.delegation_chain[0].issuer
                 if passport.parent_grant_digest is not None:
                     result["parent_grant_digest"] = passport.parent_grant_digest
+                if grant_delegatee is not None:
+                    result["grant_to"] = grant_delegatee
                 if from_keystore:
                     result["keys_from_local_keystore"] = list(from_keystore)
                 print(json.dumps(result, indent=2))
             else:
                 print("✅ VALID")
-                print(f"   Subject: {passport.sub}")
-                print(f"   Issuer:  {passport.iss}")
+                print(f"   Subject: {_plain(passport.sub)}")
+                print(f"   Issuer:  {_plain(passport.iss)}")
                 print(f"   Intent:  {json.dumps(passport.intent)}")
+                if grant_delegatee is not None:
+                    print(
+                        f"   A grant: it lets {_plain(grant_delegatee)} act, within the intent "
+                        f"above, until {passport.valid_until}"
+                    )
                 if passport.delegation_chain:
-                    print(f"   Chain:   starts at {passport.delegation_chain[0].issuer}")
+                    print(f"   Chain:   starts at {_plain(passport.delegation_chain[0].issuer)}")
                 print(f"   Signature checked against {key_source}")
                 for note in keystore_notes:
                     print(note)
@@ -1866,11 +1994,17 @@ def cmd_verify(args: argparse.Namespace) -> int:
             return 0
 
         reason = getattr(outcome, "reason", None)
+        sub_grant_alone = _names_parent_grant(credential) and reason in (
+            REASON_CHAIN_REQUIRED,
+            REASON_UNPINNED_DID_KEY,
+        )
         if args.json:
             # Same reason the plain output gives, so a script can tell a
             # tampered credential from an expired one or an unnamed signer.
             shown = reason or "verification_failed"
-            if reason == REASON_CHAIN_REQUIRED:
+            if sub_grant_alone:
+                shown = _SUB_GRANT_ALONE
+            elif reason == REASON_CHAIN_REQUIRED:
                 shown = _NOT_TRUSTED_NO_GRANT
             refusal = {"valid": False, "reason": shown}
             if issuer:
@@ -1881,18 +2015,20 @@ def cmd_verify(args: argparse.Namespace) -> int:
         chain_issuers = _chain_issuers(credential)
         if reason == REASON_NO_KEY:
             lines = _no_key_lines(issuer, "this credential", can_pass_key=True)
-        elif reason == REASON_CHAIN_REQUIRED:
+        elif sub_grant_alone:
+            # Never advise trusting its issuer: that agent holds a grant, and
+            # would become a starting point of its own.
             lines = [
-                f"   Reason: {_NOT_TRUSTED_NO_GRANT}",
-                f"   To accept it, run `vouch trust {issuer}`",
-                f"   (or pass --trust {issuer} to trust it for this check only)",
+                f"   Reason: {_SUB_GRANT_ALONE}",
+                "   Check the whole grant chain: the file `vouch delegate --parent` wrote",
             ]
+        elif reason == REASON_CHAIN_REQUIRED:
+            lines = [f"   Reason: {_NOT_TRUSTED_NO_GRANT}", *_trust_lines(issuer)]
         elif reason == REASON_UNPINNED_DID_KEY:
             lines = [
                 f"   Reason: {reason}",
-                "   Anyone can make a did:key, so this check trusts one only when you name it:",
-                f"   pass --key with its public key, or --trust {issuer}",
-                f"   (or run `vouch trust {issuer}` to trust it from now on)",
+                "   Anyone can make a did:key, so this check trusts one only when you name it",
+                *_trust_lines(issuer),
             ]
         elif reason == "delegation_issuer_key_unresolved":
             # Grants are checked root first, and each one's key is looked up
@@ -1903,31 +2039,184 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 unresolved = chain_issuers[0] if chain_issuers else "a grant's issuer"
             lines = _no_key_lines(unresolved, "a grant in the chain", can_pass_key=False)
         elif reason and reason.startswith("the chain's starting point is not trusted"):
-            if chain_issuers:
-                root = chain_issuers[0]
-                lines = [
-                    "   Reason: the chain's starting point is not trusted: "
-                    f"run `vouch trust {root}`",
-                    f"   (or pass --trust {root} to trust it for this check only)",
-                ]
-            else:
-                lines = [f"   Reason: {reason}"]
+            lines = [
+                "   Reason: the chain's starting point is not trusted",
+                *_trust_lines(chain_issuers[0] if chain_issuers else None),
+            ]
         else:
             lines = [f"   Reason: {reason}"] if reason else []
             if reason == REASON_PARENT_MISMATCH:
-                lines.append(
-                    "   A grant in the chain was not made under the grant before it: "
-                    "the chain was cut short or put together from other chains."
-                )
+                lines.append(f"   {_PARENT_MISMATCH_NOTE}")
         for line in lines + keystore_notes:
             print(line)
-        if isinstance(credential, list):
-            print(f"   {JSON_LIST_HINT}")
         return 1
 
     except Exception as e:
         print(f"Error verifying credential: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
+
+
+def _delegatee_of(credential: Any) -> Optional[str]:
+    """Who a grant lets act, or None when the credential is not a grant."""
+    subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    return intent["delegatee"] if is_grant_intent(intent) else None
+
+
+_PARENT_MISMATCH_NOTE = (
+    "A grant in the chain was not made under the grant before it: a grant was changed, or the "
+    "chain was cut short or put together from other chains."
+)
+
+
+_SUB_GRANT_ALONE = "this is a sub-grant, and the grants above it are not in this file"
+
+
+def _names_parent_grant(credential: Any) -> bool:
+    subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
+    return isinstance(subject, dict) and "parentGrantDigest" in subject
+
+
+_ORDINALS = "first second third fourth fifth sixth seventh eighth ninth tenth".split()
+
+
+def _nth(index: int) -> str:
+    return f"the {_ORDINALS[index]} grant" if index < len(_ORDINALS) else f"grant {index + 1}"
+
+
+def _not_a_grant_chain(grants: List[Any]) -> Optional[str]:
+    """Why the list is not one `vouch delegate --parent` would write, from the
+    entries alone, or None."""
+    if not grants:
+        return "the file holds no grants"
+    for index, grant in enumerate(grants):
+        if not isinstance(grant, dict):
+            return f"entry {index + 1} in the file is not a grant"
+        if _delegatee_of(grant) is None:
+            return (
+                f"entry {index + 1} in the file is not a grant: it names nobody it lets act, "
+                "as a credential for one call does. A chain file holds only grants"
+            )
+    return _SUB_GRANT_ALONE if _names_parent_grant(grants[0]) else None
+
+
+def _chain_reason(grants: List[Any], reason: str) -> List[str]:
+    """What is wrong with a grant chain, in words."""
+    if reason.endswith(REASON_PARENT_MISMATCH):
+        return [f"   Reason: {_PARENT_MISMATCH_NOTE}"]
+    found = re.match(r"credential (\d+)\b", reason)
+    if found and reason.endswith("failed verification"):
+        grant = grants[int(found.group(1))]
+        issuer = _credential_issuer(grant)
+        detail = resolve_and_verify(
+            grant, as_grant=True, replay_store=False, require_pinned_did_key=False
+        ).reason
+        if detail == REASON_NO_KEY:
+            return _no_key_lines(issuer, "a grant in the chain", can_pass_key=False)
+        return [f"   Reason: the grant from {_shown(issuer)} was refused: {detail}"]
+    if found and int(found.group(1)) and not _names_parent_grant(grants[int(found.group(1))]):
+        return [
+            f"   Reason: {_nth(int(found.group(1)))} was not made under the one before it, so this "
+            "is not one chain",
+            "   Check each grant by itself, in a file of its own",
+        ]
+    if found:
+        return [f"   Reason: {_nth(int(found.group(1)))} is not written the way a grant is"]
+    link = re.match(r"link (\d+): (.*)", reason, re.DOTALL)
+    if link is None:
+        return [f"   Reason: {_plain(reason)}"]
+    upper, lower = _nth(int(link.group(1))), _nth(int(link.group(1)) + 1)
+    said = link.group(2)
+    wider = re.match(r"(\w+) .* is not within the granted", said, re.DOTALL)
+    if wider:
+        given, asked = (
+            json.dumps(
+                (grants[int(link.group(1)) + step]["credentialSubject"]["intent"]).get(wider[1])
+            )
+            for step in (0, 1)
+        )
+        return [
+            f"   Reason: {lower} allows more than the one before it: {wider[1]} {asked}, where "
+            f"{given} was granted"
+        ]
+    if "child validity" in said:
+        return [f"   Reason: {lower} is valid outside the time of the one before it"]
+    if "child issuer" in said:
+        return [
+            f"   Reason: {lower} is signed by {_shown(_credential_issuer(grants[int(link.group(1)) + 1]))}, "
+            f"and {upper} was given to {_shown(_delegatee_of(grants[int(link.group(1))]))}"
+        ]
+    return [f"   Reason: {_plain(reason)}"]
+
+
+def _verify_grant_chain(grants: List[Any], roots: Optional[List[str]], *, as_json: bool) -> int:
+    """`vouch verify` on a grant chain: a JSON list of grants, root first, as
+    `vouch delegate --parent` writes it. Every grant is checked, from a root
+    you trust down to the agent that holds the chain."""
+    from vouch.identity.fleet import KEY_FROM_DID, verify_delegated_chain
+
+    root = _credential_issuer(grants[0]) if grants else None
+    trusted = {_root_did(r) for r in roots or []}
+    lines: List[str] = []
+    leaf = None
+    reason = _not_a_grant_chain(grants)
+    if reason is not None:
+        lines = [f"   Reason: {reason}"]
+        if reason == _SUB_GRANT_ALONE:
+            # Never advise trusting its issuer, which holds a grant itself.
+            lines.append("   Check the whole file `vouch delegate --parent` wrote")
+    elif root not in trusted:
+        reason = "the chain's starting point is not trusted"
+        lines = [f"   Reason: {reason}", *_trust_lines(root)]
+    else:
+        result = verify_delegated_chain(
+            grants,
+            trusted_roots={did: KEY_FROM_DID for did in trusted},
+            replay_store=False,
+            grants_only=True,
+        )
+        leaf = result.leaf if result.ok else None
+        if leaf is None:
+            reason = result.reason or "verification_failed"
+            lines = _chain_reason(grants, reason)
+    if leaf is None:
+        if as_json:
+            refusal = {"valid": False, "reason": reason}
+            if root is not None:
+                refusal["delegation_root"] = root
+            print(json.dumps(refusal, indent=2))
+        else:
+            print("❌ INVALID")
+            for line in lines:
+                print(line)
+        return 1
+    holder = (leaf.intent or {}).get("delegatee")
+    if as_json:
+        answer = {
+            "valid": True,
+            "delegation_root": root,
+            "grants": len(grants),
+            "grant_to": holder,
+            "intent": leaf.intent,
+            "valid_from": leaf.valid_from,
+            "valid_until": leaf.valid_until,
+        }
+        print(json.dumps(answer, indent=2))
+        return 0
+    count = "one grant" if len(grants) == 1 else f"{len(grants)} grants"
+    print("✅ VALID")
+    print(f"   Chain:   {count}, starting at {_plain(root)}")
+    print(f"   Intent:  {json.dumps(leaf.intent)}")
+    print(f"   It lets {_plain(holder)} act, within the intent above, until {leaf.valid_until}")
+    return 0
+
+
+def _root_did(value: str) -> str:
+    """The DID a --trust or --root names: a DID, a domain, or the web address
+    a domain was copied from."""
+    from vouch.policy._edit import typed_root
+
+    return typed_root(value)
 
 
 def _cli_policy_roots(path: Optional[str] = None) -> Optional[List[str]]:
@@ -1948,52 +2237,324 @@ def _cli_policy_roots(path: Optional[str] = None) -> Optional[List[str]]:
     return list(policy.trust.roots) or None
 
 
+def _trust_command(args: argparse.Namespace, *, name: str = "", yes: bool = False) -> str:
+    """The trust (or untrust) command this run was, for a message to repeat."""
+    words = ["vouch", name or args.command, args.root]
+    if getattr(args, "policy", None):
+        words += ["--policy", args.policy]
+    return " ".join(shlex.quote(w) for w in words) + (" --yes" if yes else "")
+
+
+def _reach(path: str) -> None:
+    """Raise the PermissionError of a folder this user may not open, in which
+    every file would look missing."""
+    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+        os.lstat(path)
+
+
 def cmd_trust(args: argparse.Namespace) -> int:
     """Save, list or remove trusted starting points for delegation chains, in
-    trust.roots of the personal policy ($VOUCH_DIR/policy.json)."""
-    from vouch.policy import cli_policy_path
-    from vouch.policy.personal import add_personal_root, personal_roots, remove_personal_root
-    from vouch.trusted_roots import normalize_root
+    the policy in use here: --policy, VOUCH_POLICY,
+    ./vouch-policy.json, else the personal one ($VOUCH_DIR/policy.json)."""
+    from vouch.policy import load_policy
+    from vouch.policy._edit import change_root, policy_in_use, root_argument
 
-    path = cli_policy_path()
+    add = args.command != "untrust"
     try:
-        if args.command == "untrust":
-            removed = remove_personal_root(args.root)
-            did = normalize_root(args.root)
-            if removed:
-                print(f"No longer trusted: {did}")
-                return 0
-            print(f"{did} was not in your trusted roots.")
+        path, personal = policy_in_use(args.policy)
+        _reach(path)
+        if not personal and not os.path.lexists(path):
+            named = "--policy" if args.policy else "VOUCH_POLICY"
+            wanted = shlex.quote(args.root) if args.root and add else "yourcompany.com"
+            print(f"Error: there is no file {path} ({named} names it)", file=sys.stderr)
+            print(
+                f"   To make it: vouch policy init {shlex.quote(path)} --root {wanted}",
+                file=sys.stderr,
+            )
             return 1
-        if args.root:
-            did = add_personal_root(args.root)
-            print(f"Trusted: {did}")
-            print(f"   Saved in {path} (trust.roots)")
-            if not args.root.startswith("did:"):
-                print(
-                    "   A bare domain means its did:web. A did:webvh identity on that domain "
-                    "is trusted by its exact DID: vouch trust did:webvh:..."
-                )
+        if args.root is None:
+            saved = load_policy(path, env={}).trust.roots if os.path.lexists(path) else ()
+            if not saved:
+                print("No trusted roots saved. Add one with: vouch trust yourcompany.com")
+                return 0
+            print(f"Trusted roots ({path}):")
+            for did in saved:
+                print(f"   {did}")
             return 0
-        saved = personal_roots()
+        change = change_root(args.root, add=add, path=args.policy, confirmed=args.yes)
     except PolicyError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     except OSError as e:
-        print(f"Error: cannot save the trusted roots: {e}", file=sys.stderr)
+        print(f"Error: cannot change {path}: {e.strerror or e}", file=sys.stderr)
         return 1
-    if not saved:
-        print("No trusted roots saved. Add one with: vouch trust yourcompany.com")
-        return 0
-    print(f"Trusted roots ({path}):")
-    for did in saved:
-        print(f"   {did}")
+    if change.affected and not change.changed:
+        print(f"Nothing was changed yet, because this also changes who else may call ({path}):")
+        for name in change.affected:
+            print(f"   {name}")
+        if add:
+            print("   They may call on their own today. They would then need a grant from a root.")
+        else:
+            print("   They need a grant from a root today. They could then call on their own.")
+        print(f"To go ahead: {_trust_command(args, yes=True)}")
+        return 1
+    if not change.changed:
+        print(
+            f"Already trusted: {change.root} ({path})"
+            if add
+            else f"{change.root} was not trusted ({path})."
+        )
+        return 0 if add else 1
+    print(f"Trusted: {change.root}" if add else f"No longer trusted: {change.root}")
+    print(f"   Saved in {path}")
+    if change.anyone:
+        print("   It may still call, as anyone may: trust.allowAnyIssuer is on in that file.")
+    if add and not root_argument(args.root).startswith("did:"):
+        print(
+            "   A bare domain means its did:web. A did:webvh identity on that domain "
+            "is trusted by its exact DID: vouch trust did:webvh:..."
+        )
+    if not personal:
+        print("   A server that is running reads it when it starts again.")
+    elif add:
+        print(f"   For a server: vouch policy init --root {shlex.quote(root_argument(args.root))}")
     return 0
+
+
+def _policy_option(path: str) -> str:
+    """`` --policy FILE`` for a command about ``path``, or nothing when the
+    command finds that file by itself."""
+    from vouch.policy._edit import policy_in_use
+
+    used, _ = policy_in_use()
+    if os.path.exists(used) and os.path.exists(path) and os.path.samefile(used, path):
+        return ""
+    return f" --policy {shlex.quote(path)}"
+
+
+def _rule_resource(value: str) -> str:
+    """A resource as a rule writes it. Plain text covers itself and anything
+    under it at a /, as it does in a grant. A pattern stays as it is."""
+    return value if "*" in value else value.rstrip("/") + "/**"
+
+
+def _under_pattern(resource: str) -> str:
+    """What a grant names for a rule's resource: the part before its first
+    pattern, or "" when there is none."""
+    segments = resource.strip().split("/")
+    before = next((i for i, s in enumerate(segments) if "*" in s), len(segments))
+    return "/".join(segments[:before]).rstrip("/")
+
+
+def _starter_policy(
+    args: argparse.Namespace, roots: List[str], own: Optional[str] = None
+) -> Dict[str, Any]:
+    """The file ``vouch policy init`` writes. Once it names a root it works as
+    it is: a caller needs a grant from that root, and may do what the grant
+    allows. With ``own`` (--signer) it says what that DID may sign.
+
+    Raises:
+      PolicyError: --action, --resource or --target is empty.
+    """
+    actions = [a.strip() for given in args.action or [] for a in given.split(",")]
+    resources = [r.strip() for r in args.resource or []]
+    target = args.target.strip() if args.target is not None else None
+    for option, empty, without in (
+        ("--action", "" in actions, "to allow whatever a grant allows"),
+        ("--resource", "" in resources, "to allow whatever a grant allows"),
+        ("--target", target == "", "for an MCP server, which uses its own name"),
+    ):
+        if empty:
+            if own is not None:
+                without = "to allow any"
+            what = f"Leave it out {without}"
+            if own is not None and option == "--action":
+                what = "Name what it may sign, such as --action send_email"
+            raise PolicyError(f"{option} is empty. {what}")
+    policy: Dict[str, Any] = {
+        "$schema": "https://vouch-protocol.com/schemas/vouch-policy-1.json",
+        "version": 1,
+        "description": (
+            "Callers need a grant from one of trust.roots, and may do what the grant allows, "
+            "within these rules. Check it with: vouch policy check"
+        ),
+    }
+    if target:
+        policy["target"] = target
+    allow = [
+        {"action": action, "resource": resource}
+        for action in actions or ["*"]
+        for resource in map(_rule_resource, resources or ["**"])
+    ]
+    if not target:
+        # An MCP server fills in its own name as the target.
+        allow = [{**entry, "target": "*"} for entry in allow]
+    if own is not None:
+        # A signer signs for many services, so each entry names its own.
+        policy.pop("target", None)
+        allow = [
+            {"action": e["action"], "target": target or "*", "resource": e["resource"]}
+            for e in allow
+        ]
+        policy["description"] = (
+            "What this identity may sign, for vouch sidecar and vouch mcp-signer. Check it "
+            "with: vouch policy check"
+        )
+        policy["rules"] = [{"did": own, "allow": allow}]
+        return policy
+    policy["trust"] = {"roots": roots}
+    policy["credential"] = {"maxLifetime": "1h"}
+    policy["rules"] = [{"did": "*", "allow": allow}]
+    return policy
+
+
+def _needs_naming(did: str) -> bool:
+    """Whether a server started here would not sign as ``did`` by itself."""
+    if os.environ.get("VOUCH_DID") or os.environ.get("VOUCH_KEY"):
+        return os.environ.get("VOUCH_DID") != did
+    try:
+        return len(KeyManager().list_identities()) > 1
+    except OSError:
+        return False
+
+
+def _policy_init(args: argparse.Namespace) -> int:
+    from vouch.policy import Policy
+    from vouch.policy._edit import allow_signing, is_personal, one_at_a_time, replace_text
+    from vouch.policy._file import DEFAULT_POLICY_FILES, parse_policy_text
+    from vouch.policy._textedit import document_text
+
+    path = args.file or DEFAULT_POLICY_FILES[0]
+    own = None
+    if args.signer:
+        if args.root:
+            print(
+                "Error: --signer says what this machine signs, and --root whose grants a server "
+                "accepts. Write a file for each",
+                file=sys.stderr,
+            )
+            return 1
+        if not args.action:
+            print(
+                "Error: say what it may sign: vouch policy init --signer --action ACTION "
+                "(such as send_email; --resource and --target narrow it)",
+                file=sys.stderr,
+            )
+            return 1
+        own = args.did or _own_did(None)
+        if own is None:
+            return 1
+    elif args.did:
+        print(
+            "Error: --did goes with --signer: it names whose signing the rule is for",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        roots = list(dict.fromkeys(_root_did(r) for r in args.root or []))
+        starter = _starter_policy(args, roots, own)
+        is_yaml = path.lower().endswith((".yaml", ".yml"))
+        text = document_text(starter, yaml=is_yaml)
+        Policy.from_dict(
+            parse_policy_text(text.encode(), path, yaml=is_yaml)[0], source=path, env={}
+        )
+        os.makedirs(os.path.dirname(os.path.realpath(path)), exist_ok=True)
+        with one_at_a_time(path):
+            # Any policy this folder already uses counts: only one is read.
+            folder, name = os.path.split(path)
+            names = [path]
+            if name in DEFAULT_POLICY_FILES:
+                names += [os.path.join(folder, n) for n in DEFAULT_POLICY_FILES if n != name]
+            there = next((name for name in names if os.path.lexists(name)), None)
+            added = None
+            if there and not args.force:
+                if own is None:
+                    return _policy_exists(there, args)
+                path, is_yaml = there, there.lower().endswith((".yaml", ".yml"))
+                added = allow_signing(there, own, starter["rules"][0]["allow"])
+            else:
+                replace_text(path, text, private=True)
+    except (PolicyError, TrustedRootError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"Error: cannot write {path}: {e.strerror or e}", file=sys.stderr)
+        return 1
+    if added is None:
+        print(f"Wrote {path}")
+    else:
+        print(f"Added to {path}" if added else f"{path} says so already")
+    if there and there != path:
+        order = [DEFAULT_POLICY_FILES.index(os.path.basename(n)) for n in (path, there)]
+        if order[0] < order[1]:
+            print(f"   {there} is still here, but is not read any more")
+        else:
+            print(f"   {there} is still here, and is read in place of it. Delete that one")
+    if own is not None:
+        acts = ", ".join(dict.fromkeys(rule["action"] for rule in starter["rules"][0]["allow"]))
+        print(f"   {own} may sign: {acts}")
+        targets = f"target {_plain(args.target.strip())}" if args.target else "any target"
+        kept = [_plain(r.strip()) for r in args.resource or []]
+        under = "" if all("*" in r for r in kept) else " and anything under it"
+        resources = f"resource {' or '.join(kept)}{under}" if kept else "any resource"
+        print(f"   On: {targets}, {resources}")
+        if added is not None:
+            print("   A server that is running reads it when it starts again.")
+            return 0
+        mcp = "" if is_personal(path) else f" --policy {shlex.quote(os.path.abspath(path))}"
+        # With several saved identities, the server has to be told which.
+        pick = f"VOUCH_DID={shlex.quote(own)} " if args.did and _needs_naming(own) else ""
+        print(f"   Start the MCP signer: {pick}vouch mcp-signer{mcp}")
+        if not is_personal(path) and not is_yaml:  # the sidecar reads JSON only
+            print(f"   Or the sidecar: {pick}vouch sidecar{_policy_option(path)}")
+        return 0
+    if roots:
+        print(f"   Who may call: anyone with a grant from {' or '.join(roots)}")
+    if args.action or args.resource:
+        print(f"   What they may do: what their grant allows, within the rules in {path}")
+    else:
+        print("   What they may do: what their grant allows")
+    if not args.target:
+        print(
+            "   Callers sign for: your MCP server's own name (for an HTTP API, add --target NAME)"
+        )
+    option = _policy_option(path)
+    if not roots:
+        print(f"   Next, say whose grants count: vouch trust yourcompany.com{option}")
+    if is_personal(path):
+        print("   This is your own policy: the vouch command reads it, and a server does not.")
+        print("   For a server, run the same command in its folder, without the file name.")
+    elif not option:
+        print("   Start your server in this folder. It reads the file by itself.")
+    else:
+        print(f"   Start your server with VOUCH_POLICY={shlex.quote(os.path.abspath(path))}")
+    if roots:
+        print("   Then give each agent a grant, as the company named above:")
+        resource = next(filter(None, map(_under_pattern, args.resource or [])), "TOOL")
+        action = ",".join(args.action) if args.action else "TOOL"
+        target = f" --target {shlex.quote(args.target)}" if args.target else ""
+        print(
+            f"   vouch delegate --to AGENT_DID --action {shlex.quote(action)}{target} "
+            f"--resource {shlex.quote(resource)} --out grant.json"
+        )
+    return 0
+
+
+def _policy_exists(path: str, args: argparse.Namespace) -> int:
+    """`vouch policy init` where a policy already is: nothing is written, and
+    the command that does what was asked is named."""
+    print(f"Error: {path} already exists (use --force to replace it)", file=sys.stderr)
+    if args.root:
+        print("   To add to it instead:", file=sys.stderr)
+        for given in args.root:
+            print(f"   vouch trust {shlex.quote(given)}{_policy_option(path)}", file=sys.stderr)
+    return 1
 
 
 def cmd_policy(args: argparse.Namespace) -> int:
     """`vouch policy check [file]` and `vouch policy init [file]`."""
     from vouch.policy import load_policy
+    from vouch.policy._edit import callers_without_a_grant
 
     if args.policy_command == "check":
         try:
@@ -2001,37 +2562,39 @@ def cmd_policy(args: argparse.Namespace) -> int:
         except PolicyError as e:
             print(str(e), file=sys.stderr)
             return 1
+        show = getattr(args, "show", False)
+        # With --show, what is printed after the first line is JSON.
+        notes = sys.stderr if show else sys.stdout
         print(f"the policy loads: {policy.source}")
-        if getattr(args, "show", False):
+        trust = policy.trust
+        if not (trust.roots or trust.issuers or trust.keys or trust.allow_any_issuer):
+            signers = [did for did in policy.rules.by_did if did != "*"]
+            if signers:
+                print(f"it is for a signer: it says what {', '.join(signers)} may sign", file=notes)
+            else:
+                print(
+                    "it trusts nobody yet, so a server does not start with it: "
+                    f"vouch trust yourcompany.com{_policy_option(policy.source)}",
+                    file=notes,
+                )
+        elif policy.target is None:
+            print(
+                "no target: an MCP server uses its own name, any other server needs one",
+                file=notes,
+            )
+        also = callers_without_a_grant(policy.trust) if policy.trust.roots else ()
+        if also and not policy.chain_required():
+            print(
+                "trust.roots is set, so these need a grant from a root too, to call at all:",
+                file=notes,
+            )
+            for name in also:
+                print(f"   {name}", file=notes)
+        if show:
             print(json.dumps(policy.to_dict(), indent=2))
         return 0
     if args.policy_command == "init":
-        target = args.file or "vouch-policy.json"
-        if os.path.lexists(target) and not args.force:
-            print(f"Error: {target} already exists (use --force to replace it)", file=sys.stderr)
-            return 1
-        starter = {
-            "$schema": "https://vouch-protocol.com/schemas/vouch-policy-1.json",
-            "version": 1,
-            "description": (
-                "Starter policy. List who may call under trust, and what each caller may do "
-                "under rules. Check it with: vouch policy check"
-            ),
-            "target": args.target,
-            "trust": {"issuers": [], "roots": []},
-            "credential": {"maxLifetime": "1h"},
-            "rules": [
-                {
-                    "did": "*",
-                    "allow": [{"id": "example-read", "action": "read", "resource": "public/**"}],
-                }
-            ],
-        }
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(starter, indent=2) + "\n")
-        print(f"Wrote {target}. Add who may call (trust) and check it with: vouch policy check")
-        return 0
+        return _policy_init(args)
     return 2
 
 
@@ -2120,28 +2683,36 @@ def cmd_whoami(args: argparse.Namespace) -> int:
     VOUCH_DID, else the DID of the key VOUCH_KEY names, else the saved
     identity in the keystore folder: the only one there.
     """
-    from vouch.keys.source import KeySourceError, did_key_for, key_spec, load_private_key
-
-    given = getattr(args, "did", None)
-    try:
-        spec = key_spec()
-        if spec is not None and spec.kind in ("inline", "file", "keyring"):
-            key, file_did = load_private_key(spec, passphrase_from_env())
-            print(given or os.environ.get("VOUCH_DID") or file_did or did_key_for(key))
-            return 0
-    except KeySourceError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    try:
-        km = KeyManager()
-    except OSError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    did = _saved_identity_did(km, given)
+    did = _own_did(getattr(args, "did", None))
     if did is None:
         return 1
     print(did)
     return 0
+
+
+def _own_did(given: Optional[str]) -> Optional[str]:
+    """The DID `vouch whoami` prints, or None (the error is already printed)."""
+    from vouch.keys.source import KeySourceError, did_key_for, key_spec, load_private_key
+
+    try:
+        spec = key_spec()
+        if spec is not None and spec.kind in ("inline", "file", "keyring"):
+            key, file_did = load_private_key(spec, passphrase_from_env())
+            return given or os.environ.get("VOUCH_DID") or file_did or did_key_for(key)
+        named = given or os.environ.get("VOUCH_DID")
+        if spec is not None and spec.kind == "ephemeral":
+            raise KeySourceError(
+                "VOUCH_KEY=ephemeral signs each run with a new identity that is never saved, so "
+                "there is no DID to name. Run `vouch init` for an identity that lasts"
+            )
+        if spec is not None and spec.kind == "kms":
+            if named:
+                return named
+            raise KeySourceError("VOUCH_KEY names a key in a KMS: set VOUCH_DID to its DID")
+        return _saved_identity_did(KeyManager(), given)
+    except (KeySourceError, OSError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return None
 
 
 def cmd_did_document(args: argparse.Namespace) -> int:
@@ -4148,7 +4719,14 @@ def main(argv: "list[str] | None" = None) -> int:
         "--valid-for",
         dest="valid_for",
         metavar="DURATION",
-        help="How long the grant stays valid, for example 30m or 8h (default: 1h)",
+        help="How long the grant stays valid, for example 30m, 8h or 30d (default: 1h)",
+    )
+    p_delegate.add_argument(
+        "--max-spend",
+        type=_spend_cap,
+        metavar="AMOUNT",
+        help="The most one action under the grant may spend. The agent then states what each "
+        "action spends",
     )
     p_delegate.add_argument("--out", metavar="FILE", help="Write to FILE instead of printing")
     p_delegate.add_argument("--key", help=_KEY_OPTION_HELP)
@@ -4156,7 +4734,10 @@ def main(argv: "list[str] | None" = None) -> int:
 
     # verify command
     p_verify = subparsers.add_parser("verify", help="Verify a Vouch Protocol credential")
-    p_verify.add_argument("token", help="The credential: a file such as credential.json, or JSON")
+    p_verify.add_argument(
+        "token",
+        help="The credential, grant or grant chain: a file such as credential.json, or JSON",
+    )
     p_verify.add_argument(
         "--key", help="Public key (Multikey or JWK JSON) for signature verification"
     )
@@ -4180,14 +4761,6 @@ def main(argv: "list[str] | None" = None) -> int:
         help=(
             "A did:webvh log file (did.jsonl) to read instead of fetching it, for example "
             "before it is hosted (repeatable). The log is still checked"
-        ),
-    )
-    p_verify.add_argument(
-        "--as-grant",
-        action="store_true",
-        help=(
-            "Check the credential as a delegation grant on its own, which may leave "
-            "intent.target out (for example a root grant you publish)"
         ),
     )
     p_verify.add_argument("--json", action="store_true", help="Output as JSON")
@@ -4285,6 +4858,18 @@ def main(argv: "list[str] | None" = None) -> int:
     )
     p_untrust = subparsers.add_parser("untrust", help="Stop trusting a delegation starting point")
     p_untrust.add_argument("root", help="The DID or domain to remove")
+    for p_roots in (p_trust, p_untrust):
+        p_roots.add_argument(
+            "--policy",
+            metavar="FILE",
+            help="Change this policy file (default: the one used in this folder, that is "
+            "VOUCH_POLICY, else ./vouch-policy.json, else your own $VOUCH_DIR/policy.json)",
+        )
+        p_roots.add_argument(
+            "--yes",
+            action="store_true",
+            help="Go ahead when the change also concerns others the policy names",
+        )
 
     # policy: check or start a vouch-policy.json
     p_policy = subparsers.add_parser("policy", help="Check a policy file, or write a starter one")
@@ -4300,11 +4885,44 @@ def main(argv: "list[str] | None" = None) -> int:
     p_policy_check.add_argument(
         "--show", action="store_true", help="Also print the policy as it was read, as JSON"
     )
-    p_policy_init = policy_subparsers.add_parser("init", help="Write a starter vouch-policy.json")
+    p_policy_init = policy_subparsers.add_parser(
+        "init", help="Write a vouch-policy.json, ready to use when you name a --root"
+    )
     p_policy_init.add_argument(
         "file", nargs="?", help="Where to write it (default: vouch-policy.json)"
     )
-    p_policy_init.add_argument("--target", default="my-service", help="The service name (target)")
+    p_policy_init.add_argument(
+        "--root",
+        action="append",
+        metavar="DOMAIN",
+        help="Whose grants count: a DID or a domain (yourcompany.com means "
+        "did:web:yourcompany.com); repeatable. Enough on its own: callers may then do what "
+        "their grant allows",
+    )
+    p_policy_init.add_argument(
+        "--action",
+        action="append",
+        help="Allow only this action, or a comma-separated list of actions; repeatable",
+    )
+    p_policy_init.add_argument(
+        "--resource",
+        action="append",
+        help="Allow only this resource and anything under it at a / (reports covers "
+        "reports/q3), or a pattern with * and **; repeatable",
+    )
+    p_policy_init.add_argument(
+        "--signer",
+        action="store_true",
+        help="Say what this machine's own identity (vouch whoami) may sign, for vouch sidecar "
+        "and vouch mcp-signer. Needs --action. Run it again to allow more",
+    )
+    p_policy_init.add_argument(
+        "--did",
+        help="With --signer: the DID the rule is for (default: the one vouch whoami prints)",
+    )
+    p_policy_init.add_argument(
+        "--target", help="The service name callers sign for (an MCP server has its own name)"
+    )
     p_policy_init.add_argument("--force", action="store_true", help="Replace an existing file")
 
     # git subcommand group

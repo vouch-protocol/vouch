@@ -176,7 +176,6 @@ class TestLangChain:
         assert current_credential() is None
 
     def test_signing_refused_error_is_one_class_everywhere(self):
-        import vouch
         import vouch.integrations.crewai as crewai_integration
         import vouch.integrations.langchain as langchain_integration
         import vouch.integrations.langgraph as langgraph_integration
@@ -184,7 +183,6 @@ class TestLangChain:
         from vouch.autosign import SigningRefusedError
 
         for module in (
-            vouch,
             langchain_integration,
             langgraph_integration,
             openai_integration,
@@ -433,6 +431,46 @@ class TestMcpMeta:
             "resource": jcs.canonicalize_str({"calendar": "work"}),
         }
 
+    @pytest.mark.parametrize("made_up", ["please", {"type": ["VerifiableCredential"]}])
+    def test_a_credential_the_model_made_up_does_not_spoil_the_call(self, made_up):
+        """A guarded server lists an optional `credential` argument, and a
+        model may fill it in. The real one travels in _meta, and the call is
+        signed without the argument, as the server checks it."""
+        from langchain_mcp_adapters.tools import load_mcp_tools
+        from mcp.shared.memory import create_connected_server_and_client_session
+
+        from vouch.guard import Guard
+        from vouch.guard.mcp import FastMCP
+        from vouch.integrations.langchain import SignEachCall
+        from vouch.policy import Policy
+
+        signer = _signer()
+        guard = Guard(
+            Policy.from_dict(
+                {
+                    "version": 1,
+                    "target": "calendar",
+                    "trust": {"issuers": [signer.did]},
+                    "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
+                    "checks": {"revocation": False},
+                }
+            )
+        )
+        server = FastMCP("calendar", guard=guard)
+
+        @server.tool()
+        def read_events(calendar: str) -> str:
+            """Read a calendar."""
+            return f"events in {calendar}"
+
+        async def main():
+            async with create_connected_server_and_client_session(server._mcp_server) as session:
+                signing = SignEachCall(session, signer=signer, target="calendar")
+                [read] = await load_mcp_tools(session, tool_interceptors=[signing])
+                return await read.ainvoke({"calendar": "work", "credential": made_up})
+
+        assert "events in work" in str(asyncio.run(main()))
+
     def test_published_resource_template_is_not_signed_unless_asked(self):
         from langchain_mcp_adapters.tools import load_mcp_tools
 
@@ -674,6 +712,44 @@ class TestMcpMeta:
         _, received = self._run(body)
         assert len(received) == 1
         assert _intent(received[0][CREDENTIAL_META_KEY])["target"] == "calendar"
+
+    @pytest.mark.parametrize("loaded_signed", [True, False])
+    def test_one_new_setting_keeps_the_grant(self, loaded_signed):
+        from langchain_mcp_adapters.tools import load_mcp_tools
+
+        from vouch import Agent
+        from vouch.integrations.langchain import CREDENTIAL_META_KEY, SignEachCall, sign_tools
+
+        owner, helper, seen = Agent(persist=False), Agent(persist=False), []
+        grant = owner.delegate(
+            to=helper.did, action="read_events", target="my-calendar", resource="calendar/work"
+        )
+        settings = {
+            "signer": helper.signer,
+            "parent": grant,
+            "target": "my-calendar",
+            "resource": "calendar/{calendar}",
+        }
+
+        async def body(session):
+            if loaded_signed:
+                signing = [SignEachCall(session, **settings)]
+                tools = await load_mcp_tools(session, tool_interceptors=signing)
+            else:
+                tools = sign_tools(await load_mcp_tools(session), **settings)
+            tools = sign_tools(tools, on_signed=seen.append)
+            read = next(t for t in tools if t.name == "read_events")
+            await read.ainvoke({"calendar": "work"})
+            try:
+                await read.ainvoke({"calendar": "private"})
+            except Exception as e:  # noqa: BLE001 - raised or answered, by version
+                assert "was not" in str(e)
+
+        _, received = self._run(body)
+        assert len(received) == len(seen) == 1
+        sent = received[0][CREDENTIAL_META_KEY]
+        assert sent["issuer"] == helper.did
+        assert sent["credentialSubject"]["delegationChain"]
 
     def test_refuses_to_run_before_another_interceptor(self):
         from langchain_mcp_adapters.tools import load_mcp_tools

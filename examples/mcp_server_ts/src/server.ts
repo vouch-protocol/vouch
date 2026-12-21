@@ -44,14 +44,12 @@ function resolveInRoot(path: string): string {
 
 const server = new McpServer({ name: 'files', version: '2.2.0' });
 
-const byPath = (args: Record<string, unknown>) => args.path as string;
-
 server.registerTool(
   'read_file',
   {
     description: "Read a file inside the server's root.",
     inputSchema: { path: z.string().describe("Path relative to the root, e.g. 'reports/q3.txt'") },
-    resource: byPath,
+    resource: '{path}',
   },
   async ({ path }: { path: string }) => ({
     content: [{ type: 'text' as const, text: readFileSync(resolveInRoot(path), 'utf8') }],
@@ -63,7 +61,7 @@ server.registerTool(
   {
     description: "Write a file inside the server's root.",
     inputSchema: { path: z.string(), content: z.string() },
-    resource: byPath,
+    resource: '{path}',
   },
   async ({ path, content }: { path: string; content: string }) => {
     const target = resolveInRoot(path);
@@ -78,7 +76,7 @@ server.registerTool(
   {
     description: "Delete a file inside the server's root.",
     inputSchema: { path: z.string() },
-    resource: byPath,
+    resource: '{path}',
   },
   async ({ path }: { path: string }) => {
     unlinkSync(resolveInRoot(path));
@@ -91,7 +89,7 @@ server.registerTool(
   {
     description: "List a directory inside the server's root.",
     inputSchema: { path: z.string() },
-    resource: byPath,
+    resource: '{path}',
   },
   async ({ path }: { path: string }) => ({
     content: [

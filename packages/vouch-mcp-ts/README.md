@@ -29,7 +29,7 @@ work happens.
 npm install @vouch-protocol-official/mcp-guard @vouch-protocol-official/sdk @modelcontextprotocol/sdk zod
 ```
 
-It depends on `@vouch-protocol-official/sdk` 5.0 or newer (the guard engine lives in the SDK, and this package is the MCP adapter over it).
+It depends on `@vouch-protocol-official/sdk` 5.4 or newer (the guard engine lives in the SDK, and this package is the MCP adapter over it).
 
 ## Use
 
@@ -43,13 +43,29 @@ server.registerTool(
   'read_file',
   {
     inputSchema: { path: z.string() },
-    resource: (args) => args.path as string,
+    resource: 'reports/{path}',
   },
   async ({ path }: { path: string }) => ({
     content: [{ type: 'text', text: read(path) }],
   }),
 );
 ```
+
+`resource` says what each call acts on, filled in from its arguments, so a grant
+for `reports` covers this tool. Clients read the template in the tool's description,
+and in its `_meta` under `com.vouch-protocol/intent`. A function of the arguments
+works too. Without `resource`, a credential is for exactly one set of arguments.
+
+The signature covers what the template names and nothing else, so name every
+argument that matters: `files/{limit}/{path}`, with the one that may hold a `/`
+last. An argument has to be text, a number, or true or false, and a value cannot
+lead out of what you wrote in front of it.
+
+For a tool that spends, `amount: 'amount'` names the argument that holds the
+amount. The credential must then state the same amount, so a spending cap in the
+caller's grant holds for what the call really spends. The company sets the cap
+when it writes the grant: `vouch delegate ... --max-spend 100`, or
+`company.delegate({ ..., maxSpend: 100 })`.
 
 The wrapper adds a `credential` argument to each tool's schema and consumes it
 before your function runs, so your function body is unchanged. A client can
@@ -73,7 +89,7 @@ The guard's options (`statusFetch` to supply your own status list fetcher, `repl
 ## Refusals
 
 A refusal always carries one of these fixed reasons, never text fetched from a
-verifier: `no credential`, `untrusted issuer`, `credential does not match
+verifier: `no credential`, `credential not readable`, `untrusted issuer`, `credential does not match
 request`, `credential did not verify`, `credential revoked`, `credential
 suspended`, `revocation status unavailable`, `credential already used`, `grant
 revoked`, `grant suspended`, `grant status unavailable`, plus the rules' own
@@ -83,7 +99,8 @@ its credential is checked, the guard still verifies the credential without using
 it up. A genuine credential gets the rules' own reason, such as `resource outside
 scope`, and a credential that does not verify gets the ordinary refusal for that
 failure, so a forged one learns nothing about your rules. The decision log line
-shows a digest of the arguments, not the arguments.
+shows a digest of the arguments, and for a tool with a `resource` also what the
+call acts on.
 
 ## Large integers
 
@@ -145,7 +162,7 @@ returned object looks like a result, which a model can read straight past, and
 an error cannot be mistaken for data.
 
 Reasons are stable strings you can alert on: `no credential`,
-`credential did not verify`, `untrusted issuer`,
+`credential not readable`, `credential did not verify`, `untrusted issuer`,
 `credential does not match request`, `no matching rule`,
 `resource outside scope`, `unknown did`, `invalid resource`, `malformed rules`.
 
@@ -168,7 +185,8 @@ unchanged.
 
 `guardServer(server, { guard })` applies the same checks to a server this package did not
 construct. It cannot add a `credential` parameter to a schema it does not own,
-so the tool has to accept one already. Prefer `McpServer` where you can: a
+so the tool has to accept one already, or the client sends it in `_meta`. Say what its tools act
+on with `guardServer(server, { guard, resource: { read_report: 'reports/{path}' } })`. Prefer `McpServer` where you can: a
 wrapper someone has to remember to apply is a wrapper someone will forget.
 
 ## Related

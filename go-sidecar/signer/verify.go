@@ -206,6 +206,7 @@ type verifyConfig struct {
 	asGrant           bool
 	maxDepth          *int
 	limitOut          *string
+	causeOut          *string
 	err               error
 }
 
@@ -516,18 +517,22 @@ type VerifyOutcome struct {
 	Passport *CredentialPassport
 	Reason   string
 	Limit    string
+	// Cause is for a log: which proof a grant or a status list was refused
+	// over, "a proof whose key is not known" or "a post-quantum proof is
+	// missing". Reason is the same with and without it.
+	Cause string
 }
 
 // VerifyWithOutcome is VerifyWithReason returning a VerifyOutcome, which
 // also names the budget limit a refusal reached. err is as for VerifyWith.
 func VerifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyOutcome, error) {
-	var limit string
-	all := append(append([]VerifyOption(nil), opts...), func(c *verifyConfig) { c.limitOut = &limit })
+	var limit, cause string
+	all := append(append([]VerifyOption(nil), opts...), func(c *verifyConfig) { c.limitOut, c.causeOut = &limit, &cause })
 	ok, passport, reason, err := VerifyWithReason(credential, all...)
 	if ok {
-		limit = ""
+		limit, cause = "", ""
 	}
-	return VerifyOutcome{Valid: ok, Passport: passport, Reason: reason, Limit: limit}, err
+	return VerifyOutcome{Valid: ok, Passport: passport, Reason: reason, Limit: limit, Cause: cause}, err
 }
 
 // WithGrantRole checks the credential as a delegation grant on its own (for
@@ -679,6 +684,7 @@ type coreDecision struct {
 	Valid    bool            `json:"valid"`
 	Reason   *string         `json:"reason"`
 	Limit    string          `json:"limit"`
+	Cause    string          `json:"cause"`
 	Passport json.RawMessage `json:"passport"`
 	Replay   *struct {
 		Key       string  `json:"key"`
@@ -691,6 +697,7 @@ type coreDecision struct {
 type corePlan struct {
 	Refusal     *string  `json:"refusal"`
 	Limit       string   `json:"limit"`
+	Cause       string   `json:"cause"`
 	DIDs        []string `json:"dids"`
 	StatusLists []string `json:"statusLists"`
 }
@@ -829,9 +836,12 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if cfg.didLogFetch != nil {
 		documents = newDIDDocumentSource(cfg.didLogFetch, cfg.webvhRecordInUse(), cfg.webvhCache)
 	}
-	verdict := func(reason, limit string) (bool, *CredentialPassport, string, error) {
+	verdict := func(reason, limit, cause string) (bool, *CredentialPassport, string, error) {
 		if cfg.limitOut != nil && reason == ReasonBudgetExceeded {
 			*cfg.limitOut = limit
+		}
+		if cfg.causeOut != nil {
+			*cfg.causeOut = cause
 		}
 		switch {
 		// A did:webvh issuer resolved through the caller's fetcher whose
@@ -860,7 +870,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	}
 	delete(request, "phase")
 	if plan.Refusal != nil {
-		return verdict(*plan.Refusal, plan.Limit)
+		return verdict(*plan.Refusal, plan.Limit, plan.Cause)
 	}
 
 	// 2. The keys, from the trusted root down: first the grant issuers of the
@@ -934,6 +944,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			var probe struct {
 				Reason *string `json:"reason"`
 				Limit  string  `json:"limit"`
+				Cause  string  `json:"cause"`
 			}
 			request["throughLink"] = i
 			err := ask(core.VerifyDelegationChainRequest, request, &probe)
@@ -942,7 +953,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 				return failed(err)
 			}
 			if probe.Reason != nil {
-				return verdict(*probe.Reason, probe.Limit)
+				return verdict(*probe.Reason, probe.Limit, probe.Cause)
 			}
 		}
 		gather([]string{did}, false)
@@ -951,12 +962,13 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		var chain struct {
 			Reason *string `json:"reason"`
 			Limit  string  `json:"limit"`
+			Cause  string  `json:"cause"`
 		}
 		if err := ask(core.VerifyDelegationChainRequest, request, &chain); err != nil {
 			return failed(err)
 		}
 		if chain.Reason != nil {
-			return verdict(*chain.Reason, chain.Limit)
+			return verdict(*chain.Reason, chain.Limit, chain.Cause)
 		}
 	}
 	gather([]string{issuer}, true)
@@ -969,7 +981,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		return failed(err)
 	}
 	if !decision.Valid {
-		return verdict(reasonText(decision.Reason), decision.Limit)
+		return verdict(reasonText(decision.Reason), decision.Limit, decision.Cause)
 	}
 	// A did:key carries its own key, so anyone can make one: it is accepted
 	// only when the caller pinned or listed it. Named trusted roots do not
@@ -979,7 +991,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if !cfg.noDidKeyPin && strings.HasPrefix(issuer, "did:key:") && !explicit &&
 		len(signers) == 0 && !containsDID(cfg.trustedRoots, issuer) &&
 		resolvedText(resolved[issuer]) == "" {
-		return verdict(ReasonUnpinnedDidKey, "")
+		return verdict(ReasonUnpinnedDidKey, "", "")
 	}
 	if cfg.statusFetch != nil {
 		request["checkStatus"] = true
@@ -990,7 +1002,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		}
 		delete(request, "phase")
 		if lists.Refusal != nil {
-			return verdict(*lists.Refusal, lists.Limit)
+			return verdict(*lists.Refusal, lists.Limit, lists.Cause)
 		}
 		statusLists := map[string]any{}
 		for _, url := range lists.StatusLists {
@@ -1024,7 +1036,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			return failed(err)
 		}
 		if !decision.Valid {
-			return verdict(reasonText(decision.Reason), decision.Limit)
+			return verdict(reasonText(decision.Reason), decision.Limit, decision.Cause)
 		}
 	}
 

@@ -388,7 +388,7 @@ The sidecar reads one policy file, \`vouch-policy.json\`, which says what it may
 }
 \`\`\`
 
-(\`vouch policy init\` writes a starter file you can edit, and \`vouch policy check\` tells you if a file is right.)
+(With an identity saved by \`vouch init\`, \`vouch policy init --signer --action submit_claim\` writes one for you. \`vouch policy check\` tells you if a file is right.)
 
 Run it locally with a placeholder DID:
 
@@ -1675,7 +1675,7 @@ vouch agent enroll \\
 
 \`\`\`bash
 vouch agent verify --bundle identity-bundle.json --root did:key:z6MkRoot...
-# Or leave out --root and list the root in trust.roots of a policy file: --policy vouch-policy.json
+# Or save the root once with: vouch trust <root DID>, and leave out --root
 \`\`\`
 
 In code, \`build_identity_bundle\` packs the pieces and \`verify_bundle\` checks them. One check confirms the agent identity against the pinned root, and any action in the bundle too.
@@ -1859,7 +1859,9 @@ Each step adds one grant, and every grant is tied to its exact parent.
 
 A sub-grant handed on alone is refused at signing with "this grant names a parent grant; pass the whole grant chain". Pass the chain instead.
 
-You can check a sub-grant on its own with \`vouch verify --as-grant\` (a grant may leave its target out, and the flag says you are checking a grant, not a credential presented to act on). It passes the signature and time checks, and its digest comes back as \`parent_grant_digest\`, with the note "This is a sub-grant: verify it with its grant chain." To know it was made under a trusted chain, check it with its chain: verify a credential signed under it, or present the chain as a fleet.
+Before it signs, the signer checks the signature of every grant above it. A grant that was changed is refused: "Delegation refused: the parent grant's signature does not verify". There is nothing to turn on. Signing never opens a connection, so a did:key grant is always checked, and a did:web grant is checked when the signer has its issuer's key (\`trust.keys\` in the policy, or \`key_resolver=\`). For any other grant, the signer says which signature it could not check, and whoever receives the call checks it.
+
+To check what you were handed, run \`vouch verify grant.json\`, or \`vouch verify chain.json\` for a whole chain. A sub-grant alone only proves who signed it. The chain shows whether it comes from a root you trust.
 
 Here the sub-agent from the chain above (the one holding \`chain\`) passes part of its grant to a helper. In Python, the agent holding a grant (or a chain) passes it on with one call. An \`Agent\` does the same with \`agent.delegate(..., parent_credential=chain)\`:
 
@@ -1908,7 +1910,7 @@ Each link must be the same as, or smaller than, the one above. Here's what that 
 - **Resource:** the child's resource is the parent's, or goes further down at a \`/\`. So \`claims\` covers \`claims/HC-001\`. But \`claims/*\` is a literal name and covers nothing below it. A resource with a \`.\` or \`..\` segment, a backslash, \`%2F\` or \`%5C\` is refused.
 - **Time:** the child's validity window sits inside the parent's.
 - **Rate:** a child can't allow a burst the parent forbids. Under 10 an hour, 240 a day is refused (all 240 could land in one hour), and 2 every 12 minutes is allowed.
-- **Number limits** narrow by name. A \`max*\` limit can only go down, and a \`min*\` limit can only go up. \`policy.maxSpend\` caps the \`amount\` of every action under the grant.
+- **Number limits** narrow by name. A \`max*\` limit can only go down, and a \`min*\` limit can only go up. \`policy.maxSpend\` caps the \`amount\` of every action under the grant. \`vouch delegate --max-spend 100\` sets it.
 - **Left out:** a part a link leaves out comes from its parent. A part written as \`null\` is refused.
 
 ## Verify
@@ -1921,7 +1923,7 @@ import vouch
 ok, passport = vouch.verify(action, trusted_roots=["principal.example.com"])
 \`\`\`
 
-Or, at the command line, save it once with \`vouch trust principal.example.com\`. After that, \`vouch verify credential.json\` uses it. The command writes \`trust.roots\` in \`$VOUCH_DIR/policy.json\` (\`~/.vouch/policy.json\` by default), and only the command-line tools read that file.
+Or, at the command line, save it once with \`vouch trust principal.example.com\`. After that, \`vouch verify credential.json\` uses it. The command writes \`trust.roots\` in the policy in use and prints its path: the file \`VOUCH_POLICY\` names, then \`./vouch-policy.json\`, then your own \`~/.vouch/policy.json\`.
 
 In code, name the roots yourself with \`trusted_roots=\`. Or load a policy file whose \`trust.roots\` lists them, and pass \`policy=\`.
 
@@ -1997,12 +1999,15 @@ This guide helps you write and check \`vouch-policy.json\`, the one file that se
 One file says who may call, what each caller may do, how old a credential may be, and the network settings. Every guard reads the same file, and so do the MCP signer, the validator, the sidecar and the media server. Write it once, check it, and point each service at it.
 
 \`\`\`bash
-vouch policy init --target api.example.com
+vouch policy init --root yourcompany.com
 vouch policy check
 \`\`\`
 
-- \`vouch policy init [FILE] [--target T] [--force]\` writes a starter file, \`vouch-policy.json\` by default. It won't overwrite an existing file unless you pass \`--force\`.
-- \`vouch policy check [FILE]\` loads the file and lists every problem with where it is. Then it prints the policy as it will be used, with every default filled in.
+- \`vouch policy init --root yourcompany.com\` writes a policy that works as it is. Any agent holding a grant from that root may call, and may do what its grant allows. There's nothing to edit.
+- \`--action read_file\` and \`--resource reports\` narrow it. A web service also needs \`--target api.example.com\`, the name callers sign for. An MCP server uses its own name.
+- It writes \`vouch-policy.json\` unless you name another file. It won't overwrite one unless you pass \`--force\`.
+- \`vouch policy init --signer --action send_email\` writes one for a signer: what this machine's own identity may sign. Run it again with another action to allow more.
+- \`vouch policy check [FILE]\` loads the file and lists every problem with where it is. \`--show\` also prints the policy as it was read.
 
 ## Where a service looks for it
 
@@ -2056,28 +2061,34 @@ A typo shouldn't quietly loosen your rules, so the file is checked closely. Thes
 - \`NaN\`
 - a file other users can write to
 
-Every problem is listed with its place in the file (its JSON pointer), so you can fix them all in one go. A JSON Schema is in the repository at \`schemas/vouch-policy-1.json\`, for editors that check as you type.
+Every problem is listed with its place in the file (its JSON pointer), so you can fix them all in one go. If the text isn't JSON at all, the message names the line. If others can change the file, it ends with the command that fixes that. A JSON Schema is in the repository at \`schemas/vouch-policy-1.json\`, for editors that check as you type.
 
 ## Use it in code
 
 \`\`\`python
-from vouch import Guard, load_policy
+from vouch import Guard
 
-policy = load_policy()              # the search order above, or load_policy("my-policy.json")
-guard = Guard(policy)
+guard = Guard()                     # the search order above, or Guard("my-policy.json")
 \`\`\`
 
-\`vouch.verify(credential, policy=policy)\` applies the policy's \`trust\`, \`credential\`, \`checks\` and \`network\` sections to a plain check. A credential from an issuer the policy doesn't trust comes back not valid, with the reason "the policy does not trust this issuer".
+\`vouch.verify(credential, policy=guard.policy)\` applies the policy's \`trust\`, \`credential\`, \`checks\` and \`network\` sections to a plain check. A credential from an issuer the policy doesn't trust comes back not valid, with the reason "the policy does not trust this issuer".
 
 \`\`\`ts
-import { Guard, loadPolicy } from '@vouch-protocol-official/sdk';
+import { Guard } from '@vouch-protocol-official/sdk';
 
-const guard = new Guard(loadPolicy());
+const guard = new Guard();
 \`\`\`
 
-## Trusted roots for the command line
+## Add or remove a trusted root
 
-\`vouch trust <DID or domain>\` and \`vouch untrust\` write \`trust.roots\` in \`$VOUCH_DIR/policy.json\` (\`~/.vouch/policy.json\` by default). Only the command-line tools read that file. A verifier in code reads only what it's given, so a service names its roots in its own policy file.
+\`\`\`bash
+vouch trust partner.com
+vouch untrust partner.com
+\`\`\`
+
+Both change the policy in use and print the path they changed. Only the lines that must change do, so your comments and layout stay. They work on JSON and YAML files. The policy in use is the file \`VOUCH_POLICY\` names, then \`./vouch-policy.json\`, then your own \`~/.vouch/policy.json\`. \`--policy FILE\` names another. Restart a running service afterwards.
+
+If the change also decides who else may call, the command says who and waits for \`--yes\`. A verifier in code reads only what it's given.
 
 ## Other environment settings
 
@@ -2167,7 +2178,7 @@ except Refused as err:
 
 What the example uses:
 
-- \`require(guard, action=..., resource=...)\` guards one function. \`require_all(guard, functions)\` guards several.
+- \`require(guard, action=..., resource=..., amount=...)\` guards one function. \`require_all(guard, functions)\` guards several.
 - The credential comes in the \`credential\` keyword.
 - A refusal raises \`vouch.exceptions.Refused\`, and its \`.decision\` says why.
 - Inside the function, \`current_passport()\` returns the checked passport.
@@ -2204,7 +2215,7 @@ The TypeScript SDK also has \`requireAll\`, \`checkRequest\` for a web-standard 
 
 ## The refusal reasons
 
-A refusal carries one of a fixed list of reasons, so you can set alerts on them: \`no credential\`, \`untrusted issuer\`, \`credential did not verify\`, \`credential does not match request\`, \`credential already used\`, \`credential revoked\`, \`credential suspended\`, \`revocation status unavailable\`, \`grant revoked\`, \`grant suspended\`, \`grant status unavailable\`, \`tool is not protected\`, \`no live session\`, \`trust below threshold\`, \`authority not fresh\`, \`unknown did\`, \`no matching rule\`, \`resource outside scope\`, \`invalid resource\`, \`malformed rules\`, and two for a busy guard. The list is \`vouch.guard.REASONS\`.
+A refusal carries one of a fixed list of reasons, so you can set alerts on them: \`no credential\` (none was sent), \`credential not readable\` (one was sent, damaged), \`request body too large\`, \`untrusted issuer\`, \`credential did not verify\`, \`credential does not match request\`, \`credential already used\`, \`credential revoked\`, \`credential suspended\`, \`revocation status unavailable\`, \`grant revoked\`, \`grant suspended\`, \`grant status unavailable\`, \`tool is not protected\`, \`no live session\`, \`trust below threshold\`, \`authority not fresh\`, \`unknown did\`, \`no matching rule\`, \`resource outside scope\`, \`invalid resource\`, \`malformed rules\`, and two for a busy guard. The list is \`vouch.guard.REASONS\`.
 
 Over HTTP, each reason maps to a status code:
 
@@ -2259,7 +2270,7 @@ Each entry names a DID and what it may do.
 
 Anything not allowed is refused. There's nothing to switch on, and no way to switch it off.
 
-\`vouch policy check\` loads the file, lists every problem it finds, and prints the policy as it will be used.
+\`vouch policy check\` loads the file and lists every problem it finds.
 
 ### Ask it directly
 
@@ -2771,7 +2782,7 @@ Inside \`create_agent\`, the error comes out of \`agent.invoke\` and \`agent.ain
 
 When a grant caps spending, each call has to say what it spends.
 
-- \`vouch.delegate(..., max_spend=100)\` writes the cap into the grant as \`policy.maxSpend\`.
+- \`vouch.delegate(..., max_spend=100)\`, or \`vouch delegate --max-spend 100\` on the command line, writes the cap into the grant as \`policy.maxSpend\`.
 - On the agent side, \`amount=\` names the argument that holds the amount, or is a function of the arguments. The amount is signed as \`intent.amount\`.
 
 \`\`\`python
@@ -2794,8 +2805,8 @@ tools = await load_mcp_tools(session, tool_interceptors=[signing])
 \`\`\`
 
 - \`target=\` is required. It's the target the server checks calls against: the \`target\` in its policy file (the server's name by default). It's never read from the server.
-- \`resource\` is a template filled in from each call's arguments. It has to match what the server's own \`resource=\` function returns for that call, for example \`args["path"]\` above. The server doesn't publish that function, so you set it here.
-- A server that publishes a fixed resource for a tool is refused. Pass \`resource=\` to say what the call acts on.
+- \`resource\` is a template filled in from each call's arguments. Copy it from the server: a protected server shows its own template in each tool's description. With \`use_published_resource=True\` it's taken from there for you, with the tool's defaults filled in. Turn that on for a server you trust to describe its own tools. A call your grant doesn't cover isn't sent, and the message names the template the server shows.
+- A fixed resource names none of a call's arguments. So it's signed for a tool called without arguments, and for any other call you pass \`resource=\` to say what it acts on.
 - With no \`resource=\`, the credential covers the call's exact arguments. That's what a protected server expects by default.
 
 Use one \`SignEachCall\` per server, and put it last in \`tool_interceptors\`. With \`MultiServerMCPClient\`, give it the same connections. Each call is then signed for its server's name in that dictionary:
@@ -2931,22 +2942,34 @@ from vouch.guard.mcp import FastMCP     # replaces: from mcp.server.fastmcp impo
 
 mcp = FastMCP("files")                   # reads vouch-policy.json
 
-@mcp.tool(resource=lambda args: args["path"])
+@mcp.tool(resource="{path}")
 def read_file(path: str) -> str:
     return open(path).read()
 \`\`\`
 
 That's all the code you change. Every tool on this server is protected by default, whether you add it with \`@mcp.tool()\`, \`mcp.add_tool(fn)\` or \`FastMCP(tools=[...])\`. The credential arrives in the request's \`_meta\` field and is checked before your function runs, so your function stays the same.
 
-A server built another way can call \`vouch.guard.mcp.guard_server(server, guard=Guard(policy))\`, which guards every tool on it.
+A server built another way can call \`vouch.guard.mcp.guard_server(server, guard=Guard(policy))\`, which guards every tool on it. \`resource={"read_report": "reports/{path}"}\` and \`amount={"pay": "amount"}\` say what its tools act on and spend, by tool name.
 
 - That includes a server built on the MCP SDK's low-level \`Server\`. The guard wraps its \`tools/call\` handler, so a handler registered later is guarded too.
 - If \`guard_server\` can't reach the part of the server that hands out calls, it raises \`TypeError\`. It never leaves the server unguarded.
 - If a tool reached the SDK some other way, the server refuses to run, and refuses a call to that tool.
 
+For a tool that spends, name the argument that holds the amount:
+
+\`\`\`python
+@mcp.tool(resource="pay/{to}", amount="amount")
+def pay(to: str, amount: int) -> str:
+    return f"paid {amount} to {to}"
+\`\`\`
+
+The client then states the same amount: \`sign_intent("pay", ..., amount=50)\`. So when a grant says an agent may spend at most 100, it can't state 5 and pay 5,000.
+
+If an argument may hold a \`/\`, put it last in the template: \`files/{limit}/{path}\`. When the server starts, it names each argument a template leaves out, because the signature doesn't cover it.
+
 ## Write the policy file
 
-One file, \`vouch-policy.json\`, says who may call and what each caller may do. \`vouch policy init --target files\` writes a starter. The server finds it in the folder it runs from, or at \`VOUCH_POLICY\`. Or you pass \`FastMCP("files", policy=...)\`.
+One file, \`vouch-policy.json\`, says who may call and what each caller may do. \`vouch policy init --root yourcompany.com\` writes one that works as it is. The server finds it in the folder it runs from, or at \`VOUCH_POLICY\`. Or you pass \`FastMCP("files", policy=...)\`.
 
 \`\`\`json
 {
@@ -2994,26 +3017,28 @@ The client signs each call itself. It sends the credential in the MCP request's 
 
 - The credential's action is the tool's name.
 - Its target is the policy's \`target\`.
-- Its resource is what the tool's \`resource=\` returns. A client can't read the server's \`resource=\` function, so someone has to tell it what the server works out.
+- Its resource is the tool's \`resource=\` template filled in from the call's arguments. The server shows the template in the tool's description, and to programs in the tool's \`_meta\` under \`com.vouch-protocol/intent\`. A tool with no \`resource=\` is signed for the arguments themselves, as JSON.
 
 \`\`\`python
 from vouch import sign_intent
 from vouch.guard import CREDENTIAL_META_KEY
 
 credential = sign_intent("read_file", target="files", resource="reports/q3.txt",
-                         valid_seconds=60)
+                         parent=grant, valid_seconds=60)
 result = await session.call_tool(
     "read_file", {"path": "reports/q3.txt"}, meta={CREDENTIAL_META_KEY: credential}
 )
 \`\`\`
 
+\`grant\` is what \`vouch delegate\` wrote for this agent (\`json.load(open("grant.json"))\`). Leave \`parent=\` out when the server trusts your own DID.
+
 Sign a new credential for every call, because each one works once. In LangChain and LangGraph, \`SignEachCall\` does this for every tool call (see Framework Integrations).
 
-A client that can't set \`_meta\` can pass the credential as the optional \`credential\` argument. If both are there, \`_meta\` wins. The \`vouch-mcp-signer\` server's \`sign\` tool also returns a credential, for the actions its own rules allow.
+A client that can't set \`_meta\` can pass the credential as the optional \`credential\` argument. If both are there, \`_meta\` wins. The \`vouch-mcp-signer\` server's \`sign\` tool also returns a credential, for the actions its own rules allow. When they don't, its answer carries the command that allows it.
 
 ## What you see per call
 
-The server logs one line per decision. Allowed calls log at INFO and refused calls at WARNING. Each line carries a fingerprint (digest) of the arguments, never the arguments themselves:
+The server logs one line per decision. Allowed calls log at INFO and refused calls at WARNING. Each line carries a fingerprint (digest) of the arguments. For a tool with a \`resource=\` it also shows what the call acts on:
 
 \`\`\`
 ALLOW  did:key:z6Mkt8AJSrr1WLq8KecbzQvBFv1ynWj7AD5SKS5kzEqJAbPX  read_file  reports/q3.txt  args=sha256:8eaed9be67cd4415
@@ -3027,13 +3052,21 @@ The client sees the refusal as the tool's error text, with the same reason insid
 Error executing tool read_file: {"error":"refused","reason":"resource outside scope","tool":"read_file"}
 \`\`\`
 
-Read the \`reason\` field from that JSON. The reasons are fixed strings you can set alerts on, and the tool never ran. A credential sent a second time reads \`credential already used\`. A call with no credential reads \`no credential\`.
+Read the \`reason\` field from that JSON. The reasons are fixed strings you can set alerts on, and the tool never ran. A credential sent a second time reads \`credential already used\`. A call with no credential reads \`no credential\`, and one whose credential was damaged on the way reads \`credential not readable\`.
 
 ## Resource binding
 
 By default, a credential allows one call with one exact set of arguments. So a credential made for one file won't open another. And it works once: each accepted credential is remembered, and a second use is refused.
 
-The \`resource=\` argument in the example above loosens that on purpose, to the path alone. That's what lets a rule match whole folders. Make that choice on purpose.
+\`resource=\` says what a call acts on instead, as a path. With \`resource="reports/{path}"\`, a call for \`q3.txt\` acts on \`reports/q3.txt\`. That's what lets a grant for \`reports\` cover the tool, and a rule match whole folders. The credential then covers that path and nothing else. So name every argument that matters: \`resource="files/{limit}/{path}"\`, not \`files/{path}\`, with the one that may hold a \`/\` last. At start the server names each argument a template leaves out. For money, \`amount="amount"\` beside the resource names the argument that holds what a call spends.
+
+- Every name in \`{}\` must be an argument of the tool. You hear at once if it isn't.
+- An argument is text, a number, or true or false. A missing one, a list or an object is refused.
+- A value can't lead out of what you wrote. After \`reports/\`, a full path such as \`/etc/passwd\` or a web address is refused.
+- Put a character such as \`/\` between two fields, so that one text stands for one call.
+- For a server you already have, say it by tool name: \`guard_server(server, resource={"read_report": "reports/{path}"})\`.
+- A function of the arguments works too. The server can't show a function to its clients, so tell them what it returns.
+- If your policy has \`trust.roots\`, the server names at start each protected tool with no \`resource=\`, because a grant for a path can't cover it.
 
 ## Opting a tool out
 
@@ -3079,7 +3112,7 @@ That adds FastAPI. The Hasura webhook handler needs Flask (\`pip install "vouch-
 
 ## Say who may call you
 
-Who may call, and what each caller may do, goes in the policy file. \`vouch policy init --target api.example.com\` writes a starter. This one trusts one issuer:
+Who may call, and what each caller may do, goes in the policy file. \`vouch policy init --root yourcompany.com --target api.example.com\` writes one for agents that hold a grant from your company. This one trusts one issuer instead:
 
 \`\`\`json
 {
@@ -3094,14 +3127,21 @@ Who may call, and what each caller may do, goes in the policy file. \`vouch poli
 
 \`\`\`python
 from fastapi import Depends, FastAPI
-from vouch.guard import Guard, load_policy
 from vouch.guard.fastapi import RouteGuard
 
 app = FastAPI()
-route_guard = RouteGuard(Guard(load_policy()))      # one per app
+route_guard = RouteGuard()      # one per app; reads vouch-policy.json
 
 @app.post("/charge")
 async def charge(passport=Depends(route_guard(action="charge"))):
+    return {"agent": passport.iss}
+\`\`\`
+
+For a route that reads, say what it acts on. The template is filled from the route's own path, so a grant for \`reports\` covers it. The signature then covers that resource, and not the body or the query:
+
+\`\`\`python
+@app.get("/reports/{name}")
+async def read(passport=Depends(route_guard(action="read", resource="reports/{name}"))):
     return {"agent": passport.iss}
 \`\`\`
 
@@ -3141,14 +3181,15 @@ The guard won't be built until the policy says who may call it. Use one of these
 
 More options:
 
-- \`resource=\` on the dependency gives a fixed string, or a function of the request, in place of the URL.
-- \`bind_body=False\` leaves the body out.
+- \`resource=\` on the dependency gives a fixed string, a template, or a function of the request, in place of the URL.
+- \`amount="total"\` names what a request spends: a path parameter, a query parameter the route declares, or a member at the top of the JSON body. A spending cap in the caller's grant then holds for it. Write \`amount="query:total"\` when the route reads it from the query without declaring it. If your route uses that name for two things, or doesn't read it, the guard raises an error that says what to change.
+- \`bind_body=False\` leaves the body out. A route that takes a form or an upload needs this or \`resource=\`, because FastAPI has read the body before the guard runs.
 - \`credential.maxBytes\` (default 256 KiB) caps what the guard reads. A header or body over it gets a 413.
 - The scheme and host come from the request, so put the app behind a proxy that sets them.
 
 A refusal answers with a status code, and the body carries the reason from a fixed list:
 
-- **401** when we don't know who the caller is: no credential, untrusted issuer, didn't verify, already used, revoked or suspended.
+- **401** when we don't know who the caller is: no credential, one that can't be read, untrusted issuer, didn't verify, already used, revoked or suspended.
 - **403** when we know who it is, but it's not allowed: the call doesn't match, the rules, freshness.
 - **503** when the guard couldn't answer: busy, or the status or replay store isn't available.
 - **413** when the request is too large.
@@ -3163,19 +3204,17 @@ The caller signs a new credential for every request.
 
 ## Hasura
 
-\`HasuraWebhook\` takes a guard and the URL of your GraphQL endpoint.
+\`HasuraWebhook\` takes the URL of your GraphQL endpoint, and reads the policy file by itself.
 
 1. The credential comes in the \`Vouch-Credential\` header. Its action is \`hasura.request\`, and its resource is that URL.
 2. The webhook checks it, then maps the issuer to a Hasura role.
 
-Who may call goes in the policy file, as for any guard. To refuse a revoked DID, give the guard a revocation registry: \`Guard(policy, revocation_registry=registry)\`.
+Who may call goes in the policy file, as for any guard. To refuse a revoked DID, pass your own guard with a revocation registry: \`HasuraWebhook(Guard(revocation_registry=registry), ...)\`.
 
 \`\`\`python
-from vouch import Guard, load_policy
 from vouch.guard.hasura import HasuraWebhook, RoleMapping
 
-webhook = HasuraWebhook(
-    Guard(load_policy()),
+webhook = HasuraWebhook(                     # reads vouch-policy.json
     resource="https://api.acme.com/v1/graphql",
     roles=RoleMapping(
         org_roles={"acme.com": "acme_admin"},                         # this exact DID
@@ -3293,10 +3332,10 @@ This is the one sidecar. The Python \`vouch sidecar\` and the TypeScript \`vouch
 
 The sidecar needs a policy file, \`vouch-policy.json\`, and won't start without one.
 
-- Its \`rules\` say what the sidecar may sign.
+- Its \`rules\` say what the sidecar may sign. They name the sidecar's own DID. A \`"*"\` rule is for the callers \`trust\` accepts, so it counts for the sidecar only when its DID is one of them, or when it signs under a grant that starts at a root in \`trust.roots\`.
 - Its \`signing\` section sets how long a credential lasts, whether to add the post-quantum proof, and whether to ask a person first in the browser.
 
-\`vouch policy init\` writes a starter, and \`vouch policy check\` tells you if it's right.
+\`vouch policy init --signer --action transfer\` writes one that lets this machine's own identity sign \`transfer\` and nothing else. \`vouch policy check\` tells you if it's right.
 
 Run it next to your agent with your identity folder and your policy file mounted read-only:
 
@@ -3368,7 +3407,7 @@ The Python command \`vouch sidecar ...\` and the TypeScript \`vouch-sidecar-ts\`
 
 ### What it reads
 
-A policy file. The sidecar won't start without one. It looks at \`--policy\`, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`. \`vouch policy init\` writes one.
+A policy file. The sidecar won't start without one. It looks at \`--policy\`, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`. \`vouch policy init --signer --action ACTION\` writes one, where ACTION is what the sidecar may sign.
 
 - \`rules\` must allow the sidecar's own DID the actions it signs, or \`signing.allowAnyAction\` must be true. A sidecar with no rules for its own DID won't start.
 - \`signing\` sets \`defaultValidity\`, \`maxValidity\`, \`hybrid\` (the post-quantum proof set) and \`consent\` (\`never\`, \`first-use\` or \`always\`). A first-use approval covers one kind of request, credentials or grants, and signing page content always asks.
@@ -4052,7 +4091,9 @@ published = signer.sign_status_list(status_list)
 - \`valid_seconds\`: how long the signed list is good for (30 days by default).
 - \`valid_from\`: when it starts.
 - \`credential_id\`: the list's own id (its URL by default).
-- \`post_quantum=True\`: sign the list with both proofs. For a did:key issuer, a credential with only one classical proof then reads \`status_unavailable\`. So use it only when the issuer signs its credentials with both proofs too.
+- \`post_quantum=True\`: for an issuer that publishes a post-quantum key. The list then carries those proofs too. Leave it out for a did:key, and for a did:web whose document lists the Ed25519 key only.
+
+The list and the grants of one issuer always use the same form of proof.
 
 \`vouch.verify\` and \`check_credential_status\` accept the result.
 
@@ -4367,12 +4408,11 @@ print(outcome[0], outcome.reason)   # False revoked
 The registry can keep its list in memory or in Redis (Redis needs \`pip install "vouch-protocol[redis]"\`). To keep it somewhere else, such as a remote HTTP registry or a shared key-value store, write your own class on \`RevocationStoreInterface\`.
 
 \`\`\`python
-import redis.asyncio as redis
+import redis
 from vouch.status.registry import RevocationRegistry, RedisRevocationStore
 
-registry = RevocationRegistry(
-  local_store=RedisRevocationStore(redis.from_url("redis://prod:6379/1")),
-)
+client = redis.from_url("redis://prod:6379/1", socket_timeout=2, socket_connect_timeout=2)
+registry = RevocationRegistry(local_store=RedisRevocationStore(client))
 
 # Revoke a DID
 await registry.revoke(
@@ -4394,7 +4434,7 @@ is_revoked = await registry.is_revoked("did:web:compromised-agent.example.com")
 
 If either can't answer, it raises \`RevocationUnavailable\` and caches nothing. In other words, when in doubt it says no.
 
-Hand the registry to a guard and it runs the same check on every incoming call: \`Guard(policy, revocation_registry=registry)\`. It refuses with \`credential revoked\`, or with \`revocation status unavailable\` when the registry can't answer.
+Hand the registry to a guard and it runs the same check on every incoming call: \`Guard(policy, revocation_registry=registry)\`. It refuses with \`credential revoked\`, or with \`revocation status unavailable\` when the registry can't answer. A guard asks in plain blocking calls, so it needs a \`redis.Redis\` client with a \`socket_timeout\`. With any other client it doesn't start, and the message has the line to write.
 
 To block a DID in a guard, revoke it. That's the way to do it. The validator service refuses the same way.
 `,
@@ -5965,10 +6005,10 @@ A did:key is accepted when it's one of your own saved identities. For anyone els
 
 A credential that carries a delegation chain also needs to know where the chain may start. Pass \`--trust\`, list the roots in \`trust.roots\` of a policy file, or save the starting point once with \`vouch trust\`. Without one the check is refused, and the message names the chain's root.
 
-- \`<token>\` the credential to verify: a file or JSON (positional)
+- \`<token>\` the credential, the grant or the grant chain to verify: a file or JSON (positional)
 - \`--key <JWK>\` public key as a Multikey or JWK JSON
 - \`--trust <DID or domain>\` a trusted starting point for a delegation chain (repeatable)
-- \`--policy <FILE>\` read \`trust.roots\` from this policy file. Without \`--trust\`, the roots come from \`--policy\`, \`VOUCH_POLICY\`, \`./vouch-policy.json\`, or else \`$VOUCH_DIR/policy.json\` (which \`vouch trust\` writes)
+- \`--policy <FILE>\` read \`trust.roots\` from this policy file. Without \`--trust\`, the roots come from \`--policy\`, \`VOUCH_POLICY\`, \`./vouch-policy.json\`, or else \`$VOUCH_DIR/policy.json\` (\`vouch trust\` writes to the same one)
 - \`--did-log <FILE>\` a did:webvh log file to read instead of fetching it (repeatable)
 - \`--json\` output as JSON
 
@@ -5989,16 +6029,20 @@ With \`--parent <FILE>\` (a grant you hold, or the grant chain you were handed),
 
 - \`vouch trust <DID>\` saves a starting point for delegation chains. A bare domain such as \`example.org\` means \`did:web:example.org\`.
 - \`vouch trust\` alone lists them.
-- \`vouch untrust <DID>\` removes one.
+- \`vouch untrust <DID>\` removes one, everywhere the file names it.
+- \`--policy <FILE>\` names the policy file to change. Without it, they change the one in use: \`VOUCH_POLICY\`, then \`./vouch-policy.json\`, then \`$VOUCH_DIR/policy.json\` (\`~/.vouch/policy.json\` by default)
+- \`--yes\` goes ahead when the change also decides who else may call
 
-They're saved as \`trust.roots\` in \`$VOUCH_DIR/policy.json\` (\`~/.vouch/policy.json\` by default), which only the command-line tools read. A service names its roots in its own policy file, and library verifiers read only what they're given.
+They're saved as \`trust.roots\`, and the rest of the file stays as it was, comments included. Library verifiers read only what they're given.
 
 ### vouch policy
 
 The policy file, \`vouch-policy.json\`, is the one file that every guard, the MCP signer, the validator, the sidecar and the media server read. See "One policy file for every guard".
 
-- \`vouch policy init [FILE]\` writes a starter file (\`vouch-policy.json\` by default). \`--target <T>\` names the service, and \`--force\` replaces a file that is there
-- \`vouch policy check [FILE]\` loads the file, lists every problem with its place in the file, and prints the policy as it will be applied
+- \`vouch policy init --root <DID or domain> [FILE]\` writes a policy for agents that hold a grant from that root (\`vouch-policy.json\` by default)
+- \`vouch policy init --signer --action <A> [FILE]\` writes a policy for the machine that signs: what its own identity may sign, for \`vouch sidecar\` and \`vouch mcp-signer\`
+- \`--action <A>\` and \`--resource <PATH>\` narrow what they may do. \`--target <T>\` names a web service, and \`--force\` replaces a file that is there
+- \`vouch policy check [FILE]\` loads the file and lists every problem with its place in the file. \`--show\` also prints the policy as it was read
 
 ### vouch keys convert
 
@@ -6328,7 +6372,7 @@ The \`gemini-extension/\` folder installs in both Google terminal agents. It con
 \`\`\`bash
 pip install vouch-mcp-signer   # the MCP server
 vouch init -y                  # an identity in ~/.vouch
-vouch policy init              # ./vouch-policy.json: what this agent may sign
+vouch policy init ~/.vouch/policy.json --signer --action send_email   # what it may sign
 gemini extensions install https://github.com/vouch-protocol/vouch --path gemini-extension
 \`\`\`
 

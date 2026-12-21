@@ -7,8 +7,10 @@ website uses, so a flag added to the parser fails here until it has a note.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -26,7 +28,9 @@ from vouch.cli._use_when import USE_WHEN  # noqa: E402
 
 @pytest.fixture(scope="module")
 def data():
-    return gen_cli.build()
+    # The generator drops every VOUCH_ variable, for this process too.
+    with mock.patch.dict(os.environ):
+        return gen_cli.build()
 
 
 def _flags(data):

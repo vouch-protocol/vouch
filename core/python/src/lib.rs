@@ -178,6 +178,7 @@ fn entry(name: &str) -> Option<Entry> {
         // its signing input. A request with a key goes to issue_credential.
         "issue_credential_prepare" => issue_prepare,
         "delegation_links" => vouch_core::issuance::delegation_links_json,
+        "check_parent_grants" => vouch_core::issuance::check_parent_grants_json,
         "grant_chain_rules" => vouch_core::grant_chain::rules_json,
         "attenuation_rules" => vouch_core::attenuation::rules_json,
         "lineage_rules" => vouch_core::lineage::rules_json,

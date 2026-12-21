@@ -89,7 +89,7 @@ DENY   -                   read_file  reports/q3.txt    no credential
 ```
 
 Refusal reasons are stable strings you can grep and alert on: `no credential`,
-`credential did not verify`, `credential revoked`, `untrusted issuer`,
+`credential not readable`, `credential did not verify`, `credential revoked`, `untrusted issuer`,
 `credential does not match request`, `no matching rule`, `resource outside
 scope`, `unknown did`, `invalid resource`, `malformed rules`.
 
@@ -130,15 +130,16 @@ By default a credential authorises exactly one call with exactly one set of
 arguments: `intent.resource` is the JCS canonicalisation of the whole argument
 dict. Change any argument and the credential no longer matches.
 
-The tools here opt into something coarser:
+The tools here say what each call acts on instead:
 
 ```python
-@mcp.tool(resource=lambda args: args["path"])
+@mcp.tool(resource="{path}")
 def read_file(path: str) -> str: ...
 ```
 
-Now `intent.resource` is the path, which is what lets a rule say `reports/**`
-and mean it. That is a deliberate loosening, and a policy decision the tool
+Now `intent.resource` is the path, which is what lets a rule say `reports/**`,
+or a grant say `reports`, and mean it. Clients read the template in the tool's
+description. That is a deliberate loosening, and a policy decision the tool
 author is making. Treat it with the same seriousness as `unprotected=True`.
 
 ## Opting a tool out

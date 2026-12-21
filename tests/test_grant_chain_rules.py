@@ -574,18 +574,59 @@ def test_cli_verify_notes_a_sub_grant(p, chain, _home, capsys):
     assert SUB_GRANT_NOTE not in capsys.readouterr().out
 
 
-def test_cli_verify_on_a_list_says_what_to_pass(p, chain, _home, capsys):
+def _verify_list(value, _home, capsys, *options):
     path = _home / "chain.json"
-    path.write_text(json.dumps(grant_chain(chain["g1"], chain["g2"])))
+    path.write_text(json.dumps(value))
     capsys.readouterr()
-    assert cli.main(["verify", str(path), "--trust", p["root"].did]) == 1
+    code = cli.main(["verify", str(path), *options])
+    return code, capsys.readouterr().out
+
+
+def test_cli_verify_checks_a_grant_chain(p, chain, _home, capsys):
+    grants = grant_chain(chain["g1"], chain["g2"])
+    holder = chain["g2"]["credentialSubject"]["intent"]["delegatee"]
+    code, out = _verify_list(grants, _home, capsys, "--trust", p["root"].did)
+    assert code == 0
+    assert f"Chain:   2 grants, starting at {p['root'].did}" in out
+    assert f"It lets {holder} act" in out
+    code, out = _verify_list(grants, _home, capsys, "--trust", p["root"].did, "--json")
+    answer = json.loads(out)
+    assert code == 0 and answer["valid"] is True
+    assert answer["grant_to"] == holder and answer["delegation_root"] == p["root"].did
+
+
+def test_cli_verify_refuses_a_bad_grant_chain(p, chain, _home, capsys):
+    trust = ("--trust", p["root"].did)
+    g1, g2 = chain["g1"], chain["g2"]
+    code, out = _verify_list([g1, g2], _home, capsys)
+    assert code == 1 and f"run `vouch trust {p['root'].did}`" in out
+    wide = copy.deepcopy(g2)
+    wide["credentialSubject"]["intent"]["action"] = "delete"
+    code, out = _verify_list([g1, wide], _home, capsys, *trust)
+    assert code == 1 and "the signature does not verify" in out and g2["issuer"] in out
+    wider_root = copy.deepcopy(g1)
+    wider_root["credentialSubject"]["intent"]["resource"] = "everything"
+    code, out = _verify_list([wider_root], _home, capsys, *trust)
+    assert code == 1 and "the signature does not verify" in out
+    code, out = _verify_list([wider_root, g2], _home, capsys, *trust)
+    assert code == 1 and "a grant was changed" in out
+    for cut in ([g2], [g2, g1], [], [g1, "x"], [None]):
+        code, out = _verify_list(cut, _home, capsys, *trust, "--json")
+        assert code == 1 and json.loads(out)["valid"] is False
+
+
+def test_cli_verify_on_a_sub_grant_alone_asks_for_its_chain(p, chain, _home, capsys):
+    path = _home / "sub.json"
+    path.write_text(json.dumps(chain["g2"]))
+    capsys.readouterr()
+    assert cli.main(["verify", str(path)]) == 1
     out = capsys.readouterr().out
-    assert "the credential is not a JSON object" in out
-    assert (
-        "This is a JSON list, such as a grant chain. Pass one grant or one credential "
-        "instead: a grant chain is checked when you run `vouch verify` on a credential "
-        "signed under it."
-    ) in out
+    assert "this is a sub-grant, and the grants above it are not in this file" in out
+    assert "Check the whole grant chain" in out
+    # Trusting the agent that made the sub-grant is never the advice.
+    assert "vouch trust" not in out and "--trust" not in out
+    assert cli.main(["verify", str(path), "--trust", p["root"].did, "--json"]) == 1
+    assert "sub-grant" in json.loads(capsys.readouterr().out)["reason"]
 
 
 # ---------------------------------------------------------------------------
@@ -1003,16 +1044,6 @@ def test_cli_sign_names_a_parent_with_no_jcs_form(p, _home, capsys):
         cli.main(["sign", json.dumps(_gi(b.did)), "--json", "--parent", str(path), *_who(a)]) == 1
     )
     assert capsys.readouterr().err == f"Error: {PLAIN_JSON}\n"
-
-
-def test_cli_verify_list_hint_is_the_shared_text():
-    from vouch.delegation.grants import JSON_LIST_HINT
-
-    assert JSON_LIST_HINT == (
-        "This is a JSON list, such as a grant chain. Pass one grant or one credential "
-        "instead: a grant chain is checked when you run `vouch verify` on a credential "
-        "signed under it."
-    )
 
 
 def test_mcp_verify_on_a_list_says_what_to_pass(chain):

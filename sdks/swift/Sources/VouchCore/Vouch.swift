@@ -398,6 +398,12 @@ public enum Vouch {
     public static func issueCredential(_ requestJson: String) throws -> String {
         try VouchCore.issueCredential(requestJson: requestJson)
     }
+    /// Check the signatures of a parent grant or grant chain with the keys at
+    /// hand, as `issueCredential` does before it signs under one:
+    /// {"refusal", "unchecked"}. Nothing is fetched.
+    public static func checkParentGrants(_ requestJson: String) throws -> String {
+        try VouchCore.checkParentGrants(requestJson: requestJson)
+    }
 
     // MARK: Authority state and reasoned actions (JSON in, JSON out)
 

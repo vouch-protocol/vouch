@@ -180,7 +180,7 @@ def test_other_policy_keys_do_not_ask_for_an_amount():
 
 def test_the_signer_refuses_an_action_with_no_amount_under_a_cap():
     world = Capped()
-    with pytest.raises(ValueError, match="policy"):
+    with pytest.raises(ValueError, match="must state what it spends"):
         world.b.sign(intent=dict(PAY), parent_credential=world.grants)
     signed = world.b.sign(intent=dict(PAY, amount=15), parent_credential=world.grants)
     assert world.verdict(signed) is None

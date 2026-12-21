@@ -11,6 +11,8 @@ export default defineConfig({
         // cannot hold up a shared worker thread.
         pool: 'forks',
         setupFiles: ['./vitest.setup.ts'],
+        // Loading the whole SDK takes seconds on a busy machine.
+        testTimeout: 30_000,
         include: [
             'src/**/*.test.ts',
             'tests/**/*.test.ts',

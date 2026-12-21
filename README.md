@@ -79,7 +79,7 @@ Vouch Protocol is not one tool, it is a set of them. Here is the whole map.
 ### On the command line
 - **`vouch init`** makes an agent identity (a DID, an Ed25519 key and a post-quantum key). On its own it makes a did:key, which needs nothing hosted. `--domain` makes a did:web, whose DID document `vouch did-document` prints. `vouch whoami` prints the saved DID.
 - **`vouch sign` / `vouch verify`** sign a payload and verify it.
-- **`vouch policy init` / `vouch policy check`** write a starter `vouch-policy.json` and tell you every problem in one.
+- **`vouch policy init --root yourcompany.com`** writes a `vouch-policy.json` that works as it is: any agent holding a grant from your company may call, within its grant. **`vouch delegate`** writes such a grant, **`vouch trust`** adds another company, and **`vouch policy check`** tells you every problem in the file.
 - **`vouch sidecar`** runs the signing sidecar, which holds your agent's key so the model never has it. See [the sidecar](#the-signing-sidecar).
 - **`vouch validator`** runs a heartbeat validator: agents send a signed heartbeat at every interval and get back a short-lived session voucher.
 - **`vouch git`** signs every git commit cryptographically, set up in one command, with a verified badge for your README.
@@ -372,11 +372,35 @@ A verifier accepts each credential once, so that a copied credential cannot be r
 A service that acts on credentials reads one file, `vouch-policy.json`: who may call, how long a credential may live, and what each caller may do.
 
 ```bash
-vouch policy init       # writes a starter vouch-policy.json
-vouch policy check      # prints every problem in it, one per line, each with its place in the file
+vouch policy init --root yourcompany.com --target payments
+vouch policy check
 ```
 
-A small one, with the DID from `vouch whoami` in place of the placeholder:
+The first line writes a policy that works as it is: any agent holding a grant from your company may call, and may do what its grant allows. `--target` is the name callers sign for (an MCP server uses its own name, so it needs none). The second line prints every problem in a policy, each with its place in the file.
+
+Then your company gives each agent a grant, from the machine that holds the company's identity:
+
+```bash
+vouch delegate --to AGENT_DID --action pay --target payments --resource invoice --valid-for 30d --out grant.json
+```
+
+Add `--max-spend 100` to cap what one call may spend. The agent signs each call under that grant, and states what it spends:
+
+```python
+import json
+import vouch
+
+grant = json.load(open("grant.json"))
+credential = vouch.sign_intent("pay", target="payments", resource="invoice/42", amount=50, parent=grant)
+```
+
+It can hand a helper agent a smaller grant by itself. This writes the file the helper signs under:
+
+```bash
+vouch delegate --to HELPER_DID --action pay --target payments --resource invoice/42 --parent grant.json --out helper.json
+```
+
+You can also write the policy by hand. This one lets a single agent pay invoices, with the DID from `vouch whoami` in place of the placeholder:
 
 ```json
 {
@@ -395,16 +419,15 @@ A small one, with the DID from `vouch whoami` in place of the placeholder:
 Then one guard decides every call, and a thin adapter puts it in front of your framework. Each credential must name exactly this call (its action, this service as the target, and the call's resource), come from a trusted issuer, live no longer than the policy allows, and be unused. It is marked used only after every other check passes.
 
 ```python
-import vouch
 from vouch.guard import Guard, Refused, require
 
-guard = Guard(vouch.load_policy())      # ./vouch-policy.json, or the file VOUCH_POLICY names
+guard = Guard()      # ./vouch-policy.json, or the file VOUCH_POLICY names
 
-@require(guard, resource=lambda args: args["invoice"])
-def pay(invoice: str) -> str:
-  return "paid " + invoice
+@require(guard, resource="{invoice}", amount="amount")   # what a call acts on and spends
+def pay(invoice: str, amount: int) -> str:
+  return f"paid {amount} for {invoice}"
 
-pay("invoice/42", credential=credential_for_this_call)   # runs
+pay("invoice/42", 50, credential=credential_for_this_call)   # runs
 ```
 
 A refusal raises `Refused`, whose `.decision` says why (`credential already used`, `no matching rule`, `untrusted issuer`, and so on), and the function body never runs.
@@ -418,7 +441,7 @@ from fastapi import Depends, FastAPI
 from vouch.guard.fastapi import RouteGuard
 
 app = FastAPI()
-route_guard = RouteGuard(guard)
+route_guard = RouteGuard()           # reads vouch-policy.json, or takes a guard
 
 @app.get("/reports")
 async def reports(passport: Annotated[Any, Depends(route_guard(action="read"))]):
@@ -434,12 +457,15 @@ from vouch.guard.mcp import FastMCP
 
 mcp = FastMCP("payments")            # reads vouch-policy.json, or takes policy= or guard=
 
-@mcp.tool(resource=lambda args: args["invoice"])
-def pay_invoice(invoice: str) -> str:
-  return "paid " + invoice
+@mcp.tool(resource="invoice/{number}")      # a grant for "invoice" covers it
+def pay_invoice(number: str) -> str:
+  return "paid " + number
+# The server shows that template to every client, so an agent knows what to sign.
 # The credential travels in the call's _meta. A client that cannot set _meta passes it in
 # the tool's `credential` argument instead, as the credential's JSON in a string.
-# Already have a server? vouch.guard.mcp.guard_server(server, guard=guard) guards its tool calls.
+# For a tool that spends, amount="amount" holds a grant's spending cap to what it really spends.
+# Already have a server? vouch.guard.mcp.guard_server(server, resource={"pay_invoice":
+# "invoice/{number}"}) guards its tool calls.
 ```
 
 ```python
@@ -543,7 +569,7 @@ The environment names only the things a file should not hold:
 | `VOUCH_VALIDATOR_HOST`, `VOUCH_VALIDATOR_PORT`, `VOUCH_VALIDATOR_REVOKE_TOKEN`, `VOUCH_VALIDATOR_DATA_DIR` | The validator's address, its `/revoke` credential and its data folder |
 | `VOUCH_MEDIA_HOST`, `VOUCH_MEDIA_PORT`, `VOUCH_MEDIA_TOKEN` | The media server's address and token |
 
-The command-line tools also keep a personal policy in `$VOUCH_DIR/policy.json`. `vouch trust <did or domain>` adds a delegation starting point to it, and only the command-line tools read it. A guard or library verifier never reads anything it was not handed.
+`vouch trust <did or domain>` adds a delegation starting point to the policy in use and prints its path: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your personal policy in `$VOUCH_DIR/policy.json`, which only the command-line tools and the MCP signer read. A guard or library verifier never reads anything it was not handed.
 
 ---
 
@@ -608,8 +634,8 @@ Each new session names the one it follows, so a validator holds a chain per agen
 The sidecar is one Go program. It holds the agent's key and signs what the agent is about to do, so a prompt-injected model has no key to leak. The agent asks it over HTTP on localhost, and the sidecar signs only what the policy's `rules` allow for its own DID.
 
 ```bash
-vouch policy init                             # then add rules for the DID from `vouch whoami`
-vouch sidecar --policy vouch-policy.json      # listens on 127.0.0.1:8877
+vouch policy init --signer --action transfer   # this machine's own DID may sign transfer
+vouch sidecar                                  # listens on 127.0.0.1:8877
 ```
 
 `vouch sidecar` finds the Go binary and starts it with the flags you gave. When there is none, it downloads the ready-made binary for your platform from the sidecar's GitHub release, checks it against the SHA-256 this package pins for that release and the release's `SHA256SUMS`, keeps it in `~/.vouch/bin` and runs it (`VOUCH_SIDECAR_NO_DOWNLOAD=1` turns the download off). The TypeScript SDK ships a launcher that does the same (`vouch-sidecar-ts`). Other ways to get the binary:

@@ -394,7 +394,7 @@
       "path": "delegate",
       "summary": "Grant another agent's DID part of what you may do",
       "description": "",
-      "usage": "vouch delegate [-h] --to DID --action ACTION --resource RESOURCE [--target TARGET] [--parent FILE] [--valid-for DURATION] [--out FILE] [--key KEY] [--did DID]",
+      "usage": "vouch delegate [-h] --to DID --action ACTION --resource RESOURCE [--target TARGET] [--parent FILE] [--valid-for DURATION] [--max-spend AMOUNT] [--out FILE] [--key KEY] [--did DID]",
       "group": false,
       "source": "python",
       "options": [
@@ -464,11 +464,23 @@
             "--valid-for"
           ],
           "positional": false,
-          "help": "How long the grant stays valid, for example 30m or 8h (default: 1h)",
+          "help": "How long the grant stays valid, for example 30m, 8h or 30d (default: 1h)",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it to keep a grant short. The default is one hour: ask for 30m for a quick task, or 8h for a work day. When it ends the delegatee has to ask again."
+          "useWhen": "Use it to choose how long the grant works. The default is one hour: ask for 30m for a quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to ask again."
+        },
+        {
+          "name": "--max-spend AMOUNT",
+          "flags": [
+            "--max-spend"
+          ],
+          "positional": false,
+          "help": "The most one action under the grant may spend. The agent then states what each action spends",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when the agent spends something, such as money. 100 means no single action under the grant may spend more than 100. The server has to know which argument holds the amount: amount=\"total\" on the tool."
         },
         {
           "name": "--out FILE",
@@ -519,7 +531,7 @@
       "path": "verify",
       "summary": "Verify a Vouch Protocol credential",
       "description": "",
-      "usage": "vouch verify [-h] [--key KEY] [--trust DID_OR_DOMAIN] [--policy FILE] [--did-log FILE] [--as-grant] [--json] token",
+      "usage": "vouch verify [-h] [--key KEY] [--trust DID_OR_DOMAIN] [--policy FILE] [--did-log FILE] [--json] token",
       "group": false,
       "source": "python",
       "options": [
@@ -527,7 +539,7 @@
           "name": "token",
           "flags": [],
           "positional": true,
-          "help": "The credential: a file such as credential.json, or JSON",
+          "help": "The credential, grant or grant chain: a file such as credential.json, or JSON",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -579,18 +591,6 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it when you check a did:webvh identity that is not hosted yet, or while offline: read the log from a file instead of fetching it. The log is still checked."
-        },
-        {
-          "name": "--as-grant",
-          "flags": [
-            "--as-grant"
-          ],
-          "positional": false,
-          "help": "Check the credential as a delegation grant on its own, which may leave intent.target out (for example a root grant you publish)",
-          "required": false,
-          "repeatable": false,
-          "takesValue": false,
-          "useWhen": "Use it when the file is a grant you want to check on its own, for example a root grant you publish. A grant may leave its target out; without the flag it is checked as a credential presented to act on."
         },
         {
           "name": "--json",
@@ -807,7 +807,7 @@
       "path": "trust",
       "summary": "Trust a starting point for delegation chains, or list the trusted ones",
       "description": "",
-      "usage": "vouch trust [-h] [root]",
+      "usage": "vouch trust [-h] [--policy FILE] [--yes] [root]",
       "group": false,
       "source": "python",
       "options": [
@@ -819,12 +819,36 @@
           "required": false,
           "repeatable": false,
           "takesValue": true
+        },
+        {
+          "name": "--policy FILE",
+          "flags": [
+            "--policy"
+          ],
+          "positional": false,
+          "help": "Change this policy file (default: the one used in this folder, that is VOUCH_POLICY, else ./vouch-policy.json, else your own $VOUCH_DIR/policy.json)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else."
+        },
+        {
+          "name": "--yes",
+          "flags": [
+            "--yes"
+          ],
+          "positional": false,
+          "help": "Go ahead when the change also concerns others the policy names",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when the command stopped to show you that others named in the policy are affected too, and you want that. It prints the exact command to run."
         }
       ],
       "examples": [
         {
           "command": "vouch trust acme.com",
-          "says": "Trust delegation chains that start at did:web:acme.com.",
+          "says": "Trust delegation chains that start at did:web:acme.com. In a folder with a vouch-policy.json, that file is changed; anywhere else, your own policy.",
           "runs": true
         },
         {
@@ -838,7 +862,7 @@
       "path": "untrust",
       "summary": "Stop trusting a delegation starting point",
       "description": "",
-      "usage": "vouch untrust [-h] root",
+      "usage": "vouch untrust [-h] [--policy FILE] [--yes] root",
       "group": false,
       "source": "python",
       "options": [
@@ -850,6 +874,30 @@
           "required": false,
           "repeatable": false,
           "takesValue": true
+        },
+        {
+          "name": "--policy FILE",
+          "flags": [
+            "--policy"
+          ],
+          "positional": false,
+          "help": "Change this policy file (default: the one used in this folder, that is VOUCH_POLICY, else ./vouch-policy.json, else your own $VOUCH_DIR/policy.json)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else."
+        },
+        {
+          "name": "--yes",
+          "flags": [
+            "--yes"
+          ],
+          "positional": false,
+          "help": "Go ahead when the change also concerns others the policy names",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when the command stopped to show you that others named in the policy are affected too, and you want that. It prints the exact command to run."
         }
       ],
       "examples": [
@@ -915,9 +963,9 @@
     },
     {
       "path": "policy init",
-      "summary": "Write a starter vouch-policy.json",
+      "summary": "Write a vouch-policy.json, ready to use when you name a --root",
       "description": "",
-      "usage": "vouch policy init [-h] [--target TARGET] [--force] [file]",
+      "usage": "vouch policy init [-h] [--root DOMAIN] [--action ACTION] [--resource RESOURCE] [--signer] [--did DID] [--target TARGET] [--force] [file]",
       "group": false,
       "source": "python",
       "options": [
@@ -931,17 +979,76 @@
           "takesValue": true
         },
         {
+          "name": "--root DOMAIN",
+          "flags": [
+            "--root"
+          ],
+          "positional": false,
+          "help": "Whose grants count: a DID or a domain (yourcompany.com means did:web:yourcompany.com); repeatable. Enough on its own: callers may then do what their grant allows",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it to say whose agents may call your server. It is all most servers need: an agent with a grant from that company may then do what its grant allows, and no more."
+        },
+        {
+          "name": "--action ACTION",
+          "flags": [
+            "--action"
+          ],
+          "positional": false,
+          "help": "Allow only this action, or a comma-separated list of actions; repeatable",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it when this server should allow less than a grant might, for example only read. Leave it out to let each grant decide."
+        },
+        {
+          "name": "--resource RESOURCE",
+          "flags": [
+            "--resource"
+          ],
+          "positional": false,
+          "help": "Allow only this resource and anything under it at a / (reports covers reports/q3), or a pattern with * and **; repeatable",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it when this server should only open one part of what it has, for example reports. Leave it out to let each grant decide."
+        },
+        {
+          "name": "--signer",
+          "flags": [
+            "--signer"
+          ],
+          "positional": false,
+          "help": "Say what this machine's own identity (vouch whoami) may sign, for vouch sidecar and vouch mcp-signer. Needs --action. Run it again to allow more",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it on the machine that signs, for vouch sidecar or vouch mcp-signer. It writes a rule for the identity saved there, and --action says what that may sign. Run it again with another action to add that one."
+        },
+        {
+          "name": "--did DID",
+          "flags": [
+            "--did"
+          ],
+          "positional": false,
+          "help": "With --signer: the DID the rule is for (default: the one vouch whoami prints)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with --signer when the policy is for an identity other than the one 'vouch whoami' prints here: one on another machine, or one of several saved here."
+        },
+        {
           "name": "--target TARGET",
           "flags": [
             "--target"
           ],
           "positional": false,
-          "help": "The service name (target)",
+          "help": "The service name callers sign for (an MCP server has its own name)",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": "my-service",
-          "useWhen": "Use it when the policy is for one named service, for example api.acme.com. It goes into the starter rules, so you do not edit it in by hand."
+          "useWhen": "Use it for an HTTP API, which has no name of its own: callers sign for this name. An MCP server already has a name, so leave it out there."
         },
         {
           "name": "--force",
@@ -958,9 +1065,24 @@
       ],
       "examples": [
         {
-          "command": "vouch policy init --target billing-api",
-          "says": "Write a starter vouch-policy.json for the service billing-api.",
+          "command": "vouch policy init --root yourcompany.com",
+          "says": "Write a policy that works at once: anyone with a grant from yourcompany.com may call, and may do what the grant allows.",
           "runs": true
+        },
+        {
+          "command": "vouch policy init --root yourcompany.com --action read --resource reports",
+          "says": "The same, and only to read reports and anything under reports/.",
+          "runs": false
+        },
+        {
+          "command": "vouch policy init --root yourcompany.com --target billing-api",
+          "says": "The same for an HTTP API: callers sign for the name billing-api.",
+          "runs": false
+        },
+        {
+          "command": "vouch policy init --signer --action read,send_email",
+          "says": "Write the policy of a signer: this machine's own identity may sign those two actions and nothing else.",
+          "runs": false
         }
       ]
     },
@@ -2897,11 +3019,11 @@
             "-policy"
           ],
           "positional": false,
-          "help": "The policy file (or VOUCH_POLICY, else ./vouch-policy.json; 'vouch policy init' writes one). Required. Its rules say what this sidecar signs; its signing section sets the validity window, the post-quantum proof and consent; its network section the browser origins and host names",
+          "help": "The policy file (or VOUCH_POLICY, else ./vouch-policy.json; 'vouch policy init --signer --action ACTION' writes one). Required. Its rules say what this sidecar signs; its signing section sets the validity window, the post-quantum proof and consent; its network section the browser origins and host names",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it to say which rules this sidecar signs under. It is required: run 'vouch policy init' to make a starter file, then point here. Edit the file to change what the sidecar signs."
+          "useWhen": "Use it when the policy file is not ./vouch-policy.json in this folder. A policy is required: 'vouch policy init --signer --action ACTION' writes one that says what this sidecar signs."
         }
       ],
       "examples": [

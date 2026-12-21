@@ -35,22 +35,22 @@ go build ./cmd/vouch-sidecar
 
 ## Run
 
-The sidecar needs a policy file and won't start without one. `vouch policy init` writes a starter, and `vouch policy check` lists the problems in one.
+The sidecar needs a policy file and won't start without one. `vouch policy init --signer --action transfer` writes one that lets this machine's own DID sign `transfer` and nothing else. `vouch policy check` lists the problems in one. The sidecar reads JSON only.
 
 **macOS / Linux**
 
 ```bash
 vouch init -y                                  # an identity in ~/.vouch/keys
-vouch policy init                              # then add rules for the DID `vouch whoami` prints
-./vouch-sidecar --policy vouch-policy.json     # listens on 127.0.0.1:8877
+vouch policy init --signer --action transfer   # what it may sign
+./vouch-sidecar                                # listens on 127.0.0.1:8877
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
 vouch init -y
-vouch policy init
-.\vouch-sidecar.exe --policy vouch-policy.json
+vouch policy init --signer --action transfer
+.\vouch-sidecar.exe
 ```
 
 For a quick try with no saved identity, `VOUCH_KEY=ephemeral` uses a throwaway key for this run:
@@ -73,6 +73,8 @@ Here's a policy that lets the sidecar sign one action. The rule names the sideca
 ```
 
 The sidecar refuses to start when the rules have nothing for its own DID, unless the policy sets `signing.allowAnyAction`.
+
+A `"*"` rule is for the callers `trust` accepts. The sidecar signs by it only when its own DID is one of those callers, or when the request brings a grant that starts at a root in `trust.roots` (`parentCredential`) and the sidecar can check every signature in it. A did:key grant always checks. For a did:web company, put its key in `trust.keys`. For anything else, add a rule for the sidecar's own DID.
 
 | Policy section | What the sidecar reads from it |
 |---|---|
@@ -140,6 +142,7 @@ Request:
 Only `intent` is required.
 
 - `validSeconds` is a whole number above zero. Leave it out for the default.
+- For an action that spends, put the amount in the intent: `"amount": 50`. A grant with a spending cap needs it on every action, 0 for one that spends nothing.
 - `parentCredential` is a grant, or a grant chain with the root first. The sidecar checks the intent against it with the same rules the SDKs apply when they sign, and builds the delegation links itself. Anything outside the grant is refused with a 403 and the SDK's reason.
 - A `delegationChain` in the request is a 400. So is any field the sidecar doesn't know, with the field named.
 

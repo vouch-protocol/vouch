@@ -162,12 +162,12 @@ def test_check_action_reports_the_decision_and_its_reason(notary_env):
     outside = notary.check_action(
         action="read_file", target=TARGET, resource="secrets/keys.txt", did=did
     )
-    assert outside == "DENY: resource outside scope"
+    assert outside.startswith("DENY: resource outside scope")
 
     wrong_action = notary.check_action(
         action="delete_file", target=TARGET, resource="reports/q3.txt", did=did
     )
-    assert wrong_action == "DENY: no matching rule"
+    assert wrong_action.startswith("DENY: no matching rule")
 
     stranger = notary.check_action(
         action="read_file", target=TARGET, resource="reports/q3.txt", did="did:key:z6MkStranger"

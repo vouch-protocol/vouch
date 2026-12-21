@@ -463,6 +463,139 @@ fn grant_proof_well_formed(grant: &Value, issuer: &str, now: i128, skew: i128) -
     }
 }
 
+/// What a signer holds to check the grants above it with: the keys and DID
+/// documents of their issuers, by DID. A did:key issuer needs none for its
+/// Ed25519 proof. Nothing here is looked up.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KnownGrantKeys {
+    /// Ed25519 keys (32 raw bytes; empty: the caller named something that is
+    /// not a usable key, so nothing that issuer signed is accepted).
+    pub ed25519: BTreeMap<String, Vec<u8>>,
+    /// ML-DSA-44 keys, with the same rule. A key here makes that proof
+    /// required on the issuer's grants, as it does for a verifier.
+    pub mldsa44: BTreeMap<String, Vec<u8>>,
+    /// SLH-DSA-SHA2-128s keys, with the same rules.
+    pub slhdsa128: BTreeMap<String, Vec<u8>>,
+    /// did:web and did:webvh DID documents.
+    pub documents: BTreeMap<String, Value>,
+}
+
+/// What a signer could not check on a grant, because the issuer's key is not
+/// at hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unchecked {
+    /// The issuer's Ed25519 key is not known, so its signature was not read.
+    Signature,
+    /// The Ed25519 proof verifies; a post-quantum proof has no key here.
+    PostQuantumProof,
+}
+
+impl Unchecked {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Unchecked::Signature => "signature",
+            Unchecked::PostQuantumProof => "post-quantum proof",
+        }
+    }
+}
+
+/// The part of the verifier's check of one grant that reads its envelope and
+/// its proofs ([`verify_delegation_chain_with`]), for a signer about to sign
+/// under it. The grant's window and status are left to the verifier: a grant
+/// may start later.
+///
+/// `Ok(None)`: every proof verifies. `Ok(Some(what))`: nothing at hand speaks
+/// against the grant, and `what` could not be checked. `Err(reason)`: the
+/// verifier would refuse it with this reason.
+pub fn check_grant_for_signing(
+    grant: &Value,
+    now: i128,
+    skew: i128,
+    known: &KnownGrantKeys,
+) -> core::result::Result<Option<Unchecked>, &'static str> {
+    crate::nesting::deep_guard!(Err(crate::nesting::TOO_DEEP); grant, known);
+    const INVALID: &str = "delegation_signature_invalid";
+    const UNRESOLVED: &str = "delegation_issuer_key_unresolved";
+    if crate::credentials::check_envelope_as(grant, crate::credentials::SubjectRole::Grant)
+        .and_then(|()| crate::credentials::check_vouch_version(grant))
+        .and_then(|()| crate::credentials::check_intent_resource(grant))
+        .is_err()
+    {
+        return Err(crate::grant_chain::REASON_MALFORMED);
+    }
+    let Some(issuer) = issuer_did(grant) else {
+        return Err(crate::grant_chain::REASON_MALFORMED);
+    };
+    let issuer = issuer.as_str();
+    if !grant_proof_well_formed(grant, issuer, now, skew) {
+        return Err(INVALID);
+    }
+    let carried = hybrid::proof_suites(grant);
+    // A post-quantum key held for the issuer makes its proof required, also
+    // when its Ed25519 key is not at hand.
+    let held = hybrid::Required {
+        post_quantum: false,
+        mldsa44: known.mldsa44.contains_key(issuer),
+        slhdsa128: known.slhdsa128.contains_key(issuer),
+    };
+    if !held.met_by(&carried) {
+        return Err(INVALID);
+    }
+    let opts = ChainOptions {
+        grant_keys: Some(&known.ed25519),
+        mldsa_keys: Some(&known.mldsa44),
+        slhdsa_keys: Some(&known.slhdsa128),
+        grant_documents: Some(&known.documents),
+        ..Default::default()
+    };
+    let has_document = known.documents.contains_key(issuer);
+    let Some(keys) = grant_issuer_keys(issuer, grant, &known.ed25519, &opts) else {
+        // A did:key carries its key, and a key or a document at hand was
+        // read: none of them has the key the proof names.
+        if issuer.starts_with("did:key:") || known.ed25519.contains_key(issuer) || has_document {
+            return Err(UNRESOLVED);
+        }
+        return Ok(Some(Unchecked::Signature));
+    };
+    let unkeyed = |suite, key: &Option<Vec<u8>>| carried.contains(&suite) && key.is_none();
+    // A post-quantum proof with no key: the issuer's document would list it,
+    // and a key held for the issuer that is not usable checks nothing.
+    if unkeyed(hybrid::Suite::Mldsa44, &keys.mldsa44)
+        || unkeyed(hybrid::Suite::Slhdsa128, &keys.slhdsa128)
+    {
+        if has_document
+            || held.mldsa44 && keys.mldsa44.is_none()
+            || held.slhdsa128 && keys.slhdsa128.is_none()
+            || !keys.requires.met_by(&carried)
+        {
+            return Err(INVALID);
+        }
+        return match hybrid::verify_set_known_keys(
+            grant,
+            &keys.ed25519,
+            keys.mldsa44.as_deref(),
+            keys.slhdsa128.as_deref(),
+        ) {
+            Ok(true) => Ok(Some(Unchecked::PostQuantumProof)),
+            _ => Err(INVALID),
+        };
+    }
+    if verify_grant_proof(
+        grant,
+        issuer,
+        &keys.ed25519,
+        keys.mldsa44.as_deref(),
+        keys.slhdsa128.as_deref(),
+        keys.requires,
+        now,
+        skew,
+    ) {
+        Ok(None)
+    } else {
+        Err(INVALID)
+    }
+}
+
 fn first_64(s: &str) -> String {
     s.chars().take(64).collect()
 }
@@ -758,6 +891,20 @@ pub fn verify_delegation_chain_with(
     opts: &ChainOptions,
 ) -> Option<String> {
     crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential, opts);
+    verify_delegation_chain_noting(credential, now_iso, clock_skew_seconds, opts, &mut None)
+}
+
+/// [`verify_delegation_chain_with`], which also says in `cause` when a grant
+/// was refused over which proofs it carries ([`hybrid::CAUSE_KEY_NOT_KNOWN`],
+/// [`hybrid::CAUSE_PROOF_MISSING`]): for the host's log.
+pub fn verify_delegation_chain_noting(
+    credential: &Value,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &ChainOptions,
+    cause: &mut Option<&'static str>,
+) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential, opts);
     let malformed = || Some("malformed_delegation".to_string());
     if let Some(reason) = chain_links_problem(credential, now_iso, clock_skew_seconds, opts) {
         return Some(reason);
@@ -814,14 +961,27 @@ pub fn verify_delegation_chain_with(
         }
         // The verifier's requireSuites setting holds for every grant too:
         // the grants are where the authority comes from.
+        let carried = hybrid::proof_suites(grant);
         if !opts.require_suites.is_empty() {
-            let carried = hybrid::proof_suites(grant);
             if opts.require_suites.iter().any(|s| !carried.contains(s)) {
+                *cause = Some(hybrid::CAUSE_PROOF_MISSING);
                 return Some("delegation_signature_invalid".into());
             }
         }
         let Some(keys) = grant_issuer_keys(link_issuer, grant, grant_keys, opts) else {
+            *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
             return Some("delegation_issuer_key_unresolved".into());
+        };
+        let required = hybrid::Required {
+            post_quantum: opts.require_pq
+                || keys.requires.post_quantum
+                || opts
+                    .require_suites
+                    .iter()
+                    .any(|s| *s != hybrid::Suite::Eddsa),
+            mldsa44: keys.requires.mldsa44 || opts.require_suites.contains(&hybrid::Suite::Mldsa44),
+            slhdsa128: keys.requires.slhdsa128
+                || opts.require_suites.contains(&hybrid::Suite::Slhdsa128),
         };
         // With post-quantum required and a post-quantum member's key not
         // known, the grant's proof cannot meet it: verify_grant_proof refuses
@@ -832,21 +992,18 @@ pub fn verify_delegation_chain_with(
             &keys.ed25519,
             keys.mldsa44.as_deref(),
             keys.slhdsa128.as_deref(),
-            hybrid::Required {
-                post_quantum: opts.require_pq
-                    || keys.requires.post_quantum
-                    || opts
-                        .require_suites
-                        .iter()
-                        .any(|s| *s != hybrid::Suite::Eddsa),
-                mldsa44: keys.requires.mldsa44
-                    || opts.require_suites.contains(&hybrid::Suite::Mldsa44),
-                slhdsa128: keys.requires.slhdsa128
-                    || opts.require_suites.contains(&hybrid::Suite::Slhdsa128),
-            },
+            required,
             now,
             skew,
         ) {
+            let unkeyed = |suite, key: &Option<Vec<u8>>| carried.contains(&suite) && key.is_none();
+            if !required.met_by(&carried) {
+                *cause = Some(hybrid::CAUSE_PROOF_MISSING);
+            } else if unkeyed(hybrid::Suite::Mldsa44, &keys.mldsa44)
+                || unkeyed(hybrid::Suite::Slhdsa128, &keys.slhdsa128)
+            {
+                *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
+            }
             return Some("delegation_signature_invalid".into());
         }
         // parentProofValue is REQUIRED on every link: absent, null or not
@@ -909,6 +1066,7 @@ pub fn verify_delegation_chain_with(
 // What the no_std depth guard checks in the JSON these types carry.
 crate::nesting::nested_fields!(DelegationLinkInput; intent);
 crate::nesting::nested_fields!(ChainOptions<'_>; grant_documents);
+crate::nesting::nested_fields!(KnownGrantKeys; documents);
 
 #[cfg(test)]
 mod tests {

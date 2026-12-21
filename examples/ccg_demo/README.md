@@ -35,7 +35,7 @@ The assistant re-delegates read only, capped at $20, to a sub-agent.
 | e1) sub-agent grants a grandchild update | DENIED, broader than its own grant |
 | e2) sub-agent grants a grandchild a $100 cap | DENIED, broader than its own grant |
 | f) Alice's grant is edited after signing | DENIED, signature check |
-| g) a grant claims to be from Alice but is not signed by her | DENIED, signature check |
+| g) a grant claims to be from Alice but is not signed by her | DENIED, signature check, by Mallory's own signer and by the verifier |
 
 The claim: every signed grant travels inside the delegation chain, so a verifier
 decides from the credential alone that each step stays within the one before it

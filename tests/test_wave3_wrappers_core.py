@@ -416,3 +416,31 @@ class TestAutosignImports:
 
         mod.register_function(charge, name="charge_invoice")
         assert _intent(registry["charge_invoice"]("42"))["action"] == "charge_invoice"
+
+
+# -- templates that cannot be filled -----------------------------------------
+
+
+def test_a_template_no_call_could_fill_is_refused_when_the_function_is_made():
+    for bad in ("{a}{b}", "reports/{nam}"):
+        for setting in ("resource", "target"):
+            with pytest.raises(ValueError, match="template|nothing stands between"):
+                signed(**{setting: bad})(lambda a, b: a)
+    # A function that takes anything may be given that name by its caller.
+    signed(resource="reports/{nam}")(lambda **kw: kw)
+
+
+def test_a_value_that_does_not_fit_never_leaves_a_call_unsigned(caplog):
+    """With no grant the function runs either way, so it runs signed: for what
+    it would be signed for without the template."""
+    seen = []
+
+    @signed(signer=_signer(), resource="reports/{path}", target="files")
+    def read(path: str) -> str:
+        seen.append(current_credential())
+        return path
+
+    with caplog.at_level("WARNING"):
+        assert read("../payroll") == "../payroll"
+    assert seen[0]["credentialSubject"]["intent"]["resource"] == "../payroll"
+    assert "read is signed without its template" in caplog.text

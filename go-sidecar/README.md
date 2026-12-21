@@ -39,12 +39,12 @@ The release binaries are built by `.github/workflows/publish-sidecar-binaries.ym
 
 ### Run it
 
-The sidecar will not start without a policy file. `vouch policy init` writes a starter, and `vouch policy check` lists the problems in one.
+The sidecar will not start without a policy file. `vouch policy init --signer --action transfer` writes one that lets this machine's own DID sign `transfer` and nothing else, and `vouch policy check` lists the problems in one. The sidecar reads JSON only.
 
 ```bash
 vouch init -y                                  # an identity in ~/.vouch/keys
-vouch policy init                              # then add rules for the DID `vouch whoami` prints
-vouch-sidecar --policy vouch-policy.json       # listens on 127.0.0.1:8877
+vouch policy init --signer --action transfer   # what it may sign
+vouch-sidecar                                  # listens on 127.0.0.1:8877
 ```
 
 A policy that lets the sidecar sign one action:
@@ -62,10 +62,12 @@ A policy that lets the sidecar sign one action:
 
 The sidecar refuses to start when the rules have nothing for its own DID, unless the policy sets `signing.allowAnyAction`.
 
+A `"*"` rule is for the callers `trust` accepts. The sidecar signs by it only when its own DID is one of those callers, or when the request brings a grant that starts at a root in `trust.roots` (`parentCredential`) and the sidecar can check every signature in it. A did:key grant always checks. For a did:web company, put its key in `trust.keys`. For anything else, add a rule for the sidecar's own DID.
+
 | Policy section | What the sidecar reads from it |
 |---|---|
 | `rules` | What it may sign for its own DID. `checks.requireResource` refuses a credential with no resource |
-| `signing` | `defaultValidity` (5 minutes if unset), `maxValidity` (1 hour if unset, 12 hours at most), `hybrid` (the post-quantum proof set), `consent` (`never`, `first-use`, `always`), `allowAnyAction`, `allowGrants` (sign an intent that names a delegatee; off by default, and the consent question then reads "Grant authority to") |
+| `signing` | `defaultValidity` (5 minutes if unset), `maxValidity` (1 hour if unset, 12 hours at most), `hybrid` (the post-quantum proof set), `consent` (`never`, `first-use`, `always`), `allowAnyAction`, `allowGrants` (sign an intent that names a delegatee, when a rule allows everything under its resource, such as `reports/**`; off by default, and the consent question then reads "Grant authority to") |
 | `network` | `allowedOrigins` (browser origins that may call it), `allowedHosts` (the Host names it answers) |
 
 ### Flags and settings
@@ -105,7 +107,7 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 
 A request carries `intent`, and may add `validSeconds` (a whole number above zero; leave it out for the default), `reputationScore`, `credentialStatus` and `parentCredential`. A field the sidecar does not know is a 400 that names it.
 
-To sign under a grant, send the grant (or the grant chain, root first) as `parentCredential`. The sidecar checks the intent against it with the same rules the SDKs apply when they sign, builds the delegation links itself, and refuses anything outside the grant with the SDK's reason. It never signs links sent to it.
+To sign under a grant, send the grant (or the grant chain, root first) as `parentCredential`. The sidecar checks the intent against it with the same rules the SDKs apply when they sign, builds the delegation links itself, and refuses anything outside the grant with the SDK's reason. It never signs links sent to it. For an action that spends, put the amount in the intent (`"amount": 50`). A grant with a spending cap needs it on every action, 0 for one that spends nothing.
 
 ### Desktop use
 

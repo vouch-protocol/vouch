@@ -229,8 +229,8 @@ document publishes an SLH-DSA key for assertions, or you hand one over, the
 SLH-DSA proof is required. A set without it is refused ("the credential's
 proofs do not include a required cryptosuite").
 
-SLH-DSA runs on the Rust core in every SDK. Robot credentials, fleet chains
-and status lists carry the Ed25519 and ML-DSA-44 pair.
+SLH-DSA runs on the Rust core in every SDK. Robot credentials and
+fleet chains carry the Ed25519 and ML-DSA-44 pair.
 
 ### Requiring suites in the policy
 
@@ -288,10 +288,21 @@ policy can pin an issuer's post-quantum keys next to its Ed25519 key, in
 `requireSuites` (`credential.requireSuites` in the policy) holds for every
 grant in a delegation chain, as well as for the credential.
 
-A status list (the published list of revoked credentials) decides revocation
-for a verifier that requires post-quantum proofs only when it carries the
-ML-DSA-44 proof too. `sign_status_list` signs one that way when the issuer
-holds an ML-DSA-44 key.
+### One form of proof per issuer
+
+A DID that signs grants or status lists (the published list of cancelled
+credentials) uses one form of proof on all of them:
+
+- **Ed25519 alone.** The default, for `sign` and for `sign_status_list`. Right
+  for a did:key, and for a did:web whose document lists the Ed25519 key only.
+- **Ed25519 and the post-quantum proofs.** For an issuer whose document
+  publishes a post-quantum key, or whose key is pinned in `trust.keys`. Sign
+  grants with `sign_hybrid` and the list with `post_quantum=True`. Do that
+  first, and publish the key after it.
+
+A verifier refuses a grant or a list when a post-quantum proof is missing that
+the issuer's known keys call for, and when there is one whose key it does not
+know. The guard's log line says which of the two it was.
 
 ## What a verifier does
 
@@ -425,8 +436,7 @@ vouch-sidecar --did <your DID> --policy vouch-policy.json
 ```
 
 Your policy also needs the rules that let the sidecar sign, as `vouch onboard`
-writes them. `vouch policy check vouch-policy.json` prints the effective
-policy.
+writes them. `vouch policy check` lists any problem in the file.
 
 All `/sign` requests now produce credentials carrying the proof set.
 

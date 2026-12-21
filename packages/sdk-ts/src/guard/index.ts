@@ -18,8 +18,14 @@ export { GRANT_EPOCH_KEY } from './epochs';
 export type { EpochSource } from './epochs';
 export { Refused, guardHandler as require, guardHandler, requireAll } from './function';
 export type { RequireOptions } from './function';
+export { callSpend, checkAmount } from './amount';
+export type { Amount } from './amount';
+export { checkResource, resourceProblem } from '../template';
+export type { Resource } from '../template';
 export { checkRequest, refusalResponse, statusFor } from './http';
 export type { CheckRequestOptions, PeerCertificateOptions } from './http';
 export const CREDENTIAL_ARG = 'credential';
 export const CREDENTIAL_META_KEY = 'com.vouch-protocol/credential';
 export const SESSION_VOUCHER_META_KEY = 'com.vouch-protocol/session-voucher';
+/** In a tool's `_meta`, in an MCP tool listing: what to sign, `{ resource: 'reports/{path}' }`. */
+export const INTENT_META_KEY = 'com.vouch-protocol/intent';

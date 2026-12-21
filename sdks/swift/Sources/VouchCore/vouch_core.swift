@@ -415,6 +415,22 @@ fileprivate struct FfiConverterUInt16: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
+    typealias FfiType = UInt32
+    typealias SwiftType = UInt32
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt32 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
     typealias FfiType = UInt64
     typealias SwiftType = UInt64
@@ -685,10 +701,11 @@ public struct FleetOptions {
     public var requireResource: String?
     public var checkStatus: Bool
     public var statusListsJson: String?
+    public var maxDepth: UInt32?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(nowIso: String, clockSkewSeconds: Int64, revoked: [String], requireAction: String?, requireTarget: String?, requireResource: String?, checkStatus: Bool, statusListsJson: String?) {
+    public init(nowIso: String, clockSkewSeconds: Int64, revoked: [String], requireAction: String?, requireTarget: String?, requireResource: String?, checkStatus: Bool, statusListsJson: String?, maxDepth: UInt32? = nil) {
         self.nowIso = nowIso
         self.clockSkewSeconds = clockSkewSeconds
         self.revoked = revoked
@@ -697,6 +714,7 @@ public struct FleetOptions {
         self.requireResource = requireResource
         self.checkStatus = checkStatus
         self.statusListsJson = statusListsJson
+        self.maxDepth = maxDepth
     }
 }
 
@@ -728,6 +746,9 @@ extension FleetOptions: Equatable, Hashable {
         if lhs.statusListsJson != rhs.statusListsJson {
             return false
         }
+        if lhs.maxDepth != rhs.maxDepth {
+            return false
+        }
         return true
     }
 
@@ -740,6 +761,7 @@ extension FleetOptions: Equatable, Hashable {
         hasher.combine(requireResource)
         hasher.combine(checkStatus)
         hasher.combine(statusListsJson)
+        hasher.combine(maxDepth)
     }
 }
 
@@ -758,7 +780,8 @@ public struct FfiConverterTypeFleetOptions: FfiConverterRustBuffer {
                 requireTarget: FfiConverterOptionString.read(from: &buf), 
                 requireResource: FfiConverterOptionString.read(from: &buf), 
                 checkStatus: FfiConverterBool.read(from: &buf), 
-                statusListsJson: FfiConverterOptionString.read(from: &buf)
+                statusListsJson: FfiConverterOptionString.read(from: &buf), 
+                maxDepth: FfiConverterOptionUInt32.read(from: &buf)
         )
     }
 
@@ -771,6 +794,7 @@ public struct FfiConverterTypeFleetOptions: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.requireResource, into: &buf)
         FfiConverterBool.write(value.checkStatus, into: &buf)
         FfiConverterOptionString.write(value.statusListsJson, into: &buf)
+        FfiConverterOptionUInt32.write(value.maxDepth, into: &buf)
     }
 }
 
@@ -795,14 +819,16 @@ public struct FleetResult {
     public var reason: String?
     public var leafJson: String?
     public var rootDid: String?
+    public var limit: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(ok: Bool, reason: String?, leafJson: String?, rootDid: String?) {
+    public init(ok: Bool, reason: String?, leafJson: String?, rootDid: String?, limit: String?) {
         self.ok = ok
         self.reason = reason
         self.leafJson = leafJson
         self.rootDid = rootDid
+        self.limit = limit
     }
 }
 
@@ -822,6 +848,9 @@ extension FleetResult: Equatable, Hashable {
         if lhs.rootDid != rhs.rootDid {
             return false
         }
+        if lhs.limit != rhs.limit {
+            return false
+        }
         return true
     }
 
@@ -830,6 +859,7 @@ extension FleetResult: Equatable, Hashable {
         hasher.combine(reason)
         hasher.combine(leafJson)
         hasher.combine(rootDid)
+        hasher.combine(limit)
     }
 }
 
@@ -844,7 +874,8 @@ public struct FfiConverterTypeFleetResult: FfiConverterRustBuffer {
                 ok: FfiConverterBool.read(from: &buf), 
                 reason: FfiConverterOptionString.read(from: &buf), 
                 leafJson: FfiConverterOptionString.read(from: &buf), 
-                rootDid: FfiConverterOptionString.read(from: &buf)
+                rootDid: FfiConverterOptionString.read(from: &buf), 
+                limit: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -853,6 +884,7 @@ public struct FfiConverterTypeFleetResult: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.reason, into: &buf)
         FfiConverterOptionString.write(value.leafJson, into: &buf)
         FfiConverterOptionString.write(value.rootDid, into: &buf)
+        FfiConverterOptionString.write(value.limit, into: &buf)
     }
 }
 
@@ -1159,6 +1191,30 @@ extension CoreError: Foundation.LocalizedError {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = UInt32?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt32.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt32.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
     typealias SwiftType = Int64?
 
@@ -1338,6 +1394,13 @@ public func checkCredentialStatus(credentialJson: String, statusListsJson: Strin
         FfiConverterOptionData.lower(issuerMldsa44PublicKey),
         FfiConverterString.lower(nowIso),
         FfiConverterInt64.lower(clockSkewSeconds),$0
+    )
+})
+}
+public func checkParentGrants(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_check_parent_grants(
+        FfiConverterString.lower(requestJson),$0
     )
 })
 }
@@ -3478,6 +3541,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_check_credential_status() != 44978) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_check_parent_grants() != 59515) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_decode_multikey() != 44008) {

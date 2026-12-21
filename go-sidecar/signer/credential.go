@@ -72,6 +72,16 @@ type SignOptions struct {
 	// is clamped to the last grant's.
 	ParentChain []map[string]any
 
+	// GrantKeys checks the signatures of the parent grants whose issuer is
+	// not a did:key (a did:key grant is always checked). A grant that does not
+	// verify is refused. One whose key is not at hand is signed under, and
+	// OnUncheckedGrant is told.
+	GrantKeys GrantKeys
+
+	// OnUncheckedGrant is told, once the credential is signed, what could not
+	// be checked about a parent grant. nil writes one log line for each grant.
+	OnUncheckedGrant func(UncheckedGrant)
+
 	// CredentialStatus is an optional W3C credentialStatus entry, typically
 	// built via BuildStatusListEntry to reference a BitstringStatusListCredential
 	// (Specification §11.2). When non-nil, it is attached to the credential
@@ -93,12 +103,19 @@ func (s *Signer) Sign(opts SignOptions) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var cred map[string]any
 	if s.signFunc != nil {
-		return s.signWithBackend(request)
+		cred, err = s.signWithBackend(request)
+	} else {
+		seed := s.ed25519Private.Seed()
+		defer clear(seed)
+		cred, err = issue(request, map[string][]byte{"ed25519Seed": seed})
 	}
-	seed := s.ed25519Private.Seed()
-	defer clear(seed)
-	return issue(request, map[string][]byte{"ed25519Seed": seed})
+	if err != nil {
+		return nil, err
+	}
+	sayUnchecked(request, opts.OnUncheckedGrant)
+	return cred, nil
 }
 
 // CheckSignOptions runs every check Sign runs on opts (the intent, the
@@ -370,7 +387,12 @@ func (s *Signer) SignHybrid(opts SignOptions) (map[string]any, error) {
 		secrets["slhdsa128SecretKey"] = s.slhdsa128Secret
 	}
 	request["postQuantum"] = true
-	return issue(request, secrets)
+	cred, err := issue(request, secrets)
+	if err != nil {
+		return nil, err
+	}
+	sayUnchecked(request, opts.OnUncheckedGrant)
+	return cred, nil
 }
 
 // issueRequest is the core's issuance request for opts (no keys).
@@ -403,6 +425,9 @@ func (s *Signer) issueRequest(opts SignOptions) (map[string]any, error) {
 		request["parentCredential"] = opts.ParentChain
 	case opts.ParentCredential != nil:
 		request["parentCredential"] = opts.ParentCredential
+	}
+	if request["parentCredential"] != nil {
+		opts.GrantKeys.addTo(request)
 	}
 	if opts.CredentialID != "" {
 		request["credentialId"] = opts.CredentialID
@@ -475,12 +500,19 @@ func issue(request map[string]any, secrets map[string][]byte) (map[string]any, e
 // It applies the same checks as signing: the last grant must be signed and
 // name agentDID as its delegatee, the grants must follow on from and be bound
 // to each other, and intent must stay inside the chain on every dimension
-// (resource, action, target and the rest of the non-expansion rule). A
-// refusal carries the same reason Sign gives.
+// (resource, action, target and the rest of the non-expansion rule), and the
+// signature of every grant must verify, for each issuer whose key is at hand
+// (see DelegationLinksWith). A refusal carries the same reason Sign gives.
 //
 // For a sub-grant (an intent that names a delegatee) Sign attaches no links;
 // it names the parent grant by digest instead (see GrantChain).
 func DelegationLinks(parent any, intent map[string]any, agentDID string) ([]map[string]any, error) {
+	return DelegationLinksWith(parent, intent, agentDID, GrantKeys{})
+}
+
+// DelegationLinksWith is DelegationLinks, with the keys or DID documents of
+// grant issuers that are not a did:key.
+func DelegationLinksWith(parent any, intent map[string]any, agentDID string, known GrantKeys) ([]map[string]any, error) {
 	if m, isMap := parent.(map[string]any); isMap && m == nil {
 		parent = nil
 	}
@@ -490,7 +522,13 @@ func DelegationLinks(parent any, intent map[string]any, agentDID string) ([]map[
 	if intent == nil {
 		return nil, errors.New("the intent must be an object")
 	}
-	request := map[string]any{"parentCredential": parent, "intent": intent, "signerDid": agentDID}
+	request := map[string]any{
+		"parentCredential": parent,
+		"intent":           intent,
+		"signerDid":        agentDID,
+		"now":              formatISO8601(timeNow().UTC()),
+	}
+	known.addTo(request)
 	if err := requestPlainJSON(request); err != nil {
 		return nil, err
 	}

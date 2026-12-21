@@ -7,17 +7,20 @@ an `eddsa-jcs-2022` Data Integrity proof. The key never reaches the model.
 
 ## The tools you will use most
 
-- `sign(action, target, resource="", post_quantum=False, valid_seconds=None)`:
+- `sign(action, target, resource="", amount=None, parent=None,
+  post_quantum=False, valid_seconds=None)`:
   sign one action before an authenticated call. The server checks the action
   against the rules in its policy file and refuses anything they do not
-  allow. A refusal carries a `fix` with a minimal rules file. With
+  allow. A refusal carries a `fix`: the command the user runs to allow it. Pass
+  the grant the user gave you as `parent`, and `amount` when it spends. With
   `post_quantum=True` the credential carries a proof set: an `eddsa-jcs-2022`
   proof and an `mldsa44-jcs-2024` proof.
 - `verify(credential_json, ...)`: check a credential another agent or service
   presented. An issuer this server does not trust answers `UNTRUSTED ISSUER`.
 - `get_identity()`: the DID this server signs as.
-- `delegate(action, target, resource, to=None, valid_seconds=None, ...)`:
-  hand a narrowed grant to another agent's DID.
+- `delegate(action, target, resource, to=None, valid_seconds=None, max_spend=None, ...)`:
+  hand a narrowed grant to another agent's DID. `max_spend` caps what one
+  action under it may spend.
 - `check_action(action, target, resource, did)`: ask whether the policy lets a
   DID take an action, without signing anything.
 - `create_session(purpose, valid_seconds, decay_lambda, initial_trust)` and
@@ -51,7 +54,8 @@ scanning text for leaked keys). Their descriptions say what each one does.
   different key, set the extension's `VOUCH_KEY` setting to that key file
   path (`gemini extensions config vouch`).
 - No policy: the server does not start without one. Tell the user to run
-  `vouch policy init ~/.vouch/policy.json` (their own policy, read when the
+  `vouch policy init ~/.vouch/policy.json --signer --action ACTION`, where
+  ACTION is what they let you sign for (their own policy, read when the
   `VOUCH_POLICY` setting is empty), or set that setting to a policy file.
   A policy file inside the workspace is never read unless the user names it
   in the setting, so never write one there to get past a refusal.

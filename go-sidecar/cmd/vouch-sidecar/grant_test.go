@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -270,5 +273,195 @@ func TestDelegationLinksHelper(t *testing.T) {
 	}
 	if _, err := signer.DelegationLinks(42, intent, testDID); err == nil {
 		t.Fatal("the helper took a parent that is not a grant")
+	}
+}
+
+// The sidecar refuses a grant that was changed after it was signed. A did:key
+// grant needs nothing for that; for another issuer the policy's pinned key
+// (trust.keys) is used, and without one the sidecar signs and logs it.
+func TestChecksTheSignatureOfAGrant(t *testing.T) {
+	p := newGrantParties(t)
+	body := func(grant map[string]any) string {
+		raw, _ := json.Marshal(map[string]any{"intent": intentFor("read", grantRS+"/1"), "parentCredential": grant})
+		return string(raw)
+	}
+	changed := func(grant map[string]any) map[string]any {
+		raw, _ := json.Marshal(grant)
+		var out map[string]any
+		_ = json.Unmarshal(raw, &out)
+		out["credentialSubject"].(map[string]any)["intent"].(map[string]any)["action"] = []any{"read", "delete"}
+		return out
+	}
+	const refused = "the parent grant's signature does not verify"
+	sign := func(cfg serverConfig, grant map[string]any) (int, string, string) {
+		var logged strings.Builder
+		cfg.logger = slog.New(slog.NewJSONHandler(&logged, nil))
+		rec := do(t, localHandler(t, p.agent, cfg), http.MethodPost, "/sign", body(grant))
+		return rec.Code, rec.Body.String(), logged.String()
+	}
+
+	seed := bytes.Repeat([]byte{7}, ed25519.SeedSize)
+	named, err := signer.New(signer.Config{DID: "did:web:unused.example", Ed25519Seed: seed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := named.PublicKeyMultikey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	didKeyRoot, err := signer.New(signer.Config{DID: "did:key:" + key, Ed25519Seed: seed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := readGrant(t, didKeyRoot, testDID, nil)
+	if code, text, logged := sign(serverConfig{}, grant); code != http.StatusOK || strings.Contains(logged, "without checking") {
+		t.Fatalf("a good did:key grant: %d %s %s", code, text, logged)
+	}
+	if code, text, _ := sign(serverConfig{}, changed(grant)); code != http.StatusForbidden || !strings.Contains(text, refused) {
+		t.Fatalf("a changed did:key grant: %d %s", code, text)
+	}
+
+	web := readGrant(t, p.root, testDID, nil)
+	for _, g := range []map[string]any{web, changed(web)} {
+		if code, text, logged := sign(serverConfig{}, g); code != http.StatusOK || !strings.Contains(logged, "without checking") || !strings.Contains(logged, rootDID) {
+			t.Fatalf("no key at hand: %d %s %s", code, text, logged)
+		}
+	}
+	rootKey, err := p.root.PublicKeyMultikey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := loadSidecarPolicy(writePolicy(t, `{"version": 1, "trust": {"keys": {"`+rootDID+`": "`+rootKey+`"}}, "signing": {"allowAnyAction": true}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := serverConfig{policy: loaded.policy}
+	if code, text, logged := sign(cfg, web); code != http.StatusOK || strings.Contains(logged, "without checking") {
+		t.Fatalf("pinned key, good grant: %d %s %s", code, text, logged)
+	}
+	if code, text, _ := sign(cfg, changed(web)); code != http.StatusForbidden || !strings.Contains(text, refused) {
+		t.Fatalf("pinned key, changed grant: %d %s", code, text)
+	}
+}
+
+// A policy for a server's callers says nothing about what this sidecar may
+// sign: with trust.roots, a "*" rule needs a grant from a root.
+func TestAStarRuleNeedsAGrantFromARoot(t *testing.T) {
+	p := newGrantParties(t)
+	stranger := signerFor(t, "did:web:stranger.example.com")
+	grant, strangers := readGrant(t, p.root, testDID, nil), readGrant(t, stranger, testDID, nil)
+	const star = `{"did": "*", "allow": [{"action": "*", "resource": "**"}]}`
+	own := `{"did": "` + testDID + `", "allow": [{"action": "read", "resource": "**"}]}`
+	sign := func(trust, rules string, body map[string]any) (int, string) {
+		t.Helper()
+		pol, err := policy.Parse([]byte(`{"version": 1, "target": "reports", "trust": `+trust+`, "rules": [`+rules+`]}`), "p.json", func(string) string { return "" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(body)
+		rec := do(t, localHandler(t, p.agent, serverConfig{policy: pol}), http.MethodPost, "/sign", string(raw))
+		return rec.Code, rec.Body.String()
+	}
+	pin := func(named map[string]*signer.Signer) string {
+		var keys []string
+		for did, s := range named {
+			key, err := s.PublicKeyMultikey()
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys = append(keys, `"`+did+`": "`+key+`"`)
+		}
+		return `{"roots": ["` + rootDID + `"], "keys": {` + strings.Join(keys, ", ") + `}}`
+	}
+	roots := `{"roots": ["` + rootDID + `"]}`
+	pinned := pin(map[string]*signer.Signer{rootDID: p.root, "did:web:stranger.example.com": stranger, midDID: p.mid})
+	read := intentFor("read", grantRS)
+	forger, err := signer.New(signer.Config{DID: rootDID, Ed25519Seed: bytes.Repeat([]byte{9}, ed25519.SeedSize)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := map[string]any{"intent": read, "parentCredential": readGrant(t, forger, testDID, nil)}
+	toMid := readGrant(t, p.root, midDID, nil)
+	chain := map[string]any{"intent": read, "parentCredential": []map[string]any{toMid, readGrant(t, p.mid, testDID, []map[string]any{toMid})}}
+	// Some issuers write an empty chain on a grant that starts one.
+	emptyChain := readGrant(t, p.root, testDID, nil)
+	delete(emptyChain, "proof")
+	emptyChain["credentialSubject"].(map[string]any)["delegationChain"] = []any{}
+	emptyChain, err = p.root.AttachProof(emptyChain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alone := map[string]any{"intent": read}
+	under := map[string]any{"intent": read, "parentCredential": grant}
+	foreign := map[string]any{"intent": read, "parentCredential": strangers}
+
+	for _, c := range []struct {
+		name, trust, rules string
+		body               map[string]any
+		code               int
+		says               string
+	}{
+		{"no grant", pinned, star, alone, http.StatusForbidden, "Send the grant as parentCredential"},
+		{"a grant from the root", pinned, star, under, http.StatusOK, ""},
+		{"a grant from the root with an empty chain", pinned, star, map[string]any{"intent": read, "parentCredential": emptyChain}, http.StatusOK, ""},
+		{"a chain from the root", pinned, star, chain, http.StatusOK, ""},
+		{"a grant from someone else", pinned, star, foreign, http.StatusForbidden, "does not start at one of the policy's trust.roots"},
+		{"a made-up grant", pinned, star, forged, http.StatusForbidden, "signature does not verify"},
+		// With no key for the root, nothing tells a real grant from a made-up one.
+		{"a grant, key not pinned", roots, star, under, http.StatusForbidden, "Add that key to trust.keys in the policy"},
+		{"a made-up grant, key not pinned", roots, star, forged, http.StatusForbidden, "cannot be checked here"},
+		{"a rule for the sidecar", roots, star + "," + own, alone, http.StatusOK, ""},
+		{"a rule for the sidecar, any grant", roots, star + "," + own, foreign, http.StatusOK, ""},
+		{"another action than the sidecar's rule", roots, own, map[string]any{"intent": intentFor("write", grantRS)}, http.StatusForbidden, theCommand(t, "write", "reports", grantRS)},
+		{"no roots", `{"issuers": ["` + rootDID + `"]}`, star, alone, http.StatusForbidden, "and this sidecar is not one. " + theCommand(t, "read", "reports", grantRS)},
+		{"no roots, a grant", `{"issuers": ["` + rootDID + `"]}`, star, under, http.StatusForbidden, "does not allow this sidecar"},
+		{"the sidecar is an issuer", `{"issuers": ["` + testDID + `"]}`, star, alone, http.StatusOK, ""},
+		{"any issuer", `{"allowAnyIssuer": true}`, star, alone, http.StatusOK, ""},
+		{"delegates are not accepted", `{"roots": ["` + rootDID + `"], "acceptDelegates": false}`, star, under, http.StatusForbidden, "does not allow this sidecar"},
+	} {
+		if code, out := sign(c.trust, c.rules, c.body); code != c.code || !strings.Contains(out, c.says) {
+			t.Errorf("%s: got %d %s", c.name, code, strings.TrimSpace(out))
+		}
+	}
+}
+
+// The command a refusal gives names what was refused, and the text says how far
+// running it goes. The words are the caller's.
+func TestTheSuggestedCommandAllowsWhatWasRefused(t *testing.T) {
+	p := &policy.Policy{Source: "/srv/a b/p.json"}
+	const command = "vouch policy init '/srv/a b/p.json' --signer --did did:web:a.example "
+	const start = "To allow it, for that resource and everything under it, the owner runs this and starts the sidecar again (leave out --resource to allow every resource): " + command
+	const any = "To allow read on files for any arguments or resource, the owner runs this and starts the sidecar again: " + command + "--action read --target files"
+	rule := func(resource string) string {
+		return `To allow it, for that resource and everything under it, the owner adds this rule to /srv/a b/p.json and starts the sidecar again: {"did":"did:web:a.example","allow":[{"action":"read","target":"files","resource":"` + resource + `/**"}]}`
+	}
+	for _, c := range []struct{ action, target, resource, want string }{
+		{"read", "files", "reports/q3", start + "--action read --target files --resource reports/q3"},
+		{"read", "files", "https://a.example/x?y=1&z", rule(`https://a.example/x?y=1\u0026z`)},
+		{"read", "files", "https://a.example/x?y=1", start + "--action read --target files --resource 'https://a.example/x?y=1'"},
+		{"read it", "files", `{"path":"x"}`, `[{"action":"read it","target":"files","resource":"**"}]`},
+		// A tool with no resource of its own is signed for by its arguments.
+		{"read", "files", `{"path":"a b.txt"}`, any},
+		{"read", "files", `{"path":"*"}`, any},
+		{"read", "*", "{}", "The request holds a *"},
+		{"read", "files", "{", rule("{")},
+		{"read", "files", "https://", "The owner decides what to allow"},
+		{"read", "files", "https:", "The owner decides what to allow"},
+		{"read", "files", "x/./y", "No rule can name that resource"},
+		{"read", "files", strings.Repeat("a", 201), "the owner adds a rule for did:web:a.example"},
+		{"read", "files", "*", "The request holds a *"},
+		{"read", "*", "reports", "The request holds a *"},
+		{"re*", "files", "reports", "The request holds a *"},
+		{"read,write", "files", "reports", `"action":"read,write"`},
+		{"read", "files", "--force", rule("--force")},
+		{"read", "files", "x; rm -rf ~", rule("x; rm -rf ~")},
+		{"read", "files", "x\ny", "No rule can name that resource"},
+		{"read", "files", "reports/Q3 é\u202e😀.pdf", rule(`reports/Q3 \u00e9\u202e\ud83d\ude00.pdf`)},
+		{"read", "files", "", "No rule can name that resource"},
+	} {
+		got := allowIt(p, "did:web:a.example", c.action, c.target, c.resource)
+		if !strings.Contains(got, c.want) || (!strings.Contains(c.want, command) && strings.Contains(got, "vouch policy init")) {
+			t.Errorf("%q %q %q: %s", c.action, c.target, c.resource, got)
+		}
 	}
 }

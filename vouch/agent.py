@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple, Union
 
 from vouch.keys import KeyPair, generate_identity, passphrase_from_env
 from vouch.keys.store import KeyStore, open_keystore
@@ -273,6 +273,7 @@ class Agent:
         action: Optional[str] = None,
         target: Optional[str] = None,
         resource: Optional[str] = None,
+        amount: Optional[Union[int, float]] = None,
         valid_seconds: Optional[int] = None,
         reputation_score: Optional[int] = None,
         parent_credential: Optional[ParentCredential] = None,
@@ -286,6 +287,7 @@ class Agent:
             action=action,
             target=target,
             resource=resource,
+            amount=amount,
             valid_seconds=valid_seconds,
             reputation_score=reputation_score,
             parent_credential=parent_credential,
@@ -298,6 +300,7 @@ class Agent:
         target: str,
         resource: str,
         to: Optional[str] = None,
+        max_spend: Optional[Union[int, float]] = None,
         valid_seconds: Optional[int] = None,
         reputation_score: Optional[int] = None,
         parent_credential: Optional[ParentCredential] = None,
@@ -308,6 +311,9 @@ class Agent:
         ``parent_credential=`` to its :meth:`sign` calls; the resource-narrowing
         rule (Specification §9.3) then constrains what it can sign.
 
+        ``max_spend`` caps what each action under the grant may spend. The
+        delegatee then states it: ``sign(..., amount=50)``.
+
         To pass on part of a grant this agent holds, give that grant (or the
         grant chain it was handed) as ``parent_credential``. The result is a
         sub-grant that names its parent grant by digest; hand the delegatee
@@ -316,6 +322,10 @@ class Agent:
         intent: Dict[str, Any] = {"action": action, "target": target, "resource": resource}
         if to:
             intent["delegatee"] = to
+        if max_spend is not None:
+            from vouch.autosign import check_amount
+
+            intent["policy"] = {"maxSpend": check_amount(max_spend, "max_spend")}
         return self._signer.sign(
             intent,
             valid_seconds=valid_seconds,

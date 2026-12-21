@@ -233,8 +233,7 @@ def test_a_classical_status_list_does_not_decide_for_a_post_quantum_verifier():
         ),
     )
     sl.revoke(idx)
-    revoked = s.sign_status_list(sl)
-    # A signer with a saved ML-DSA-44 key signs its lists with a proof set.
+    revoked = s.sign_status_list(sl, post_quantum=True)
     assert isinstance(revoked["proof"], list)
     clean = StatusList(status_list_id=url)
     clean.allocate_index()
@@ -279,7 +278,7 @@ def test_a_proof_set_list_needs_the_issuers_ml_key_to_be_read():
             status_list_credential=url, status_list_index=idx
         ),
     )
-    listed = s.sign_status_list(sl)
+    listed = s.sign_status_list(sl, post_quantum=True)
     assert isinstance(listed["proof"], list)
     # Every proof on a status list verifies with a key the verifier knows: a
     # did:key cannot carry the ML-DSA-44 key, so without it the list is refused.

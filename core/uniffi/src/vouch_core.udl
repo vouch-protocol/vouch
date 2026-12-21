@@ -172,6 +172,8 @@ namespace vouch_core {
     string replay_identity(string request_json);
     [Throws=CoreError]
     string issue_credential(string request_json);
+    [Throws=CoreError]
+    string check_parent_grants(string request_json);
 
     // Authority state and reasoned actions (JSON in, JSON out).
     [Throws=CoreError]

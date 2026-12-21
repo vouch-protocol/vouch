@@ -18,6 +18,7 @@ import pytest
 import vouch
 from vouch import Signer, generate_identity
 from vouch.crypto import multikey
+from vouch.delegation.grants import chain_links
 from vouch.verifier import REASON_NO_KEY, Verifier
 
 INTENT = {"action": "read", "target": "calendar", "resource": "https://calendar.example.com/team"}
@@ -63,6 +64,10 @@ def _chained(root, leaf, forged):
     if forged:
         grant = copy.deepcopy(grant)
         grant["id"] = "urn:uuid:00000000-0000-4000-8000-0000000000ff"
+        with pytest.raises(ValueError, match="the parent grant's signature does not verify"):
+            leaf.sign(intent=INTENT, parent_credential=grant)
+        # Someone who skips the signer's check puts the links together alone.
+        return leaf.sign(intent=INTENT, delegation_chain=chain_links([grant], INTENT))
     return leaf.sign(intent=INTENT, parent_credential=grant)
 
 

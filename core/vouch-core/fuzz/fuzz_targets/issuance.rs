@@ -14,4 +14,5 @@ fuzz_target!(|data: &[u8]| {
     };
     let _ = vouch_core::issuance::issue_json(&request);
     let _ = vouch_core::issuance::delegation_links_json(&request);
+    let _ = vouch_core::issuance::check_parent_grants_json(&request);
 });

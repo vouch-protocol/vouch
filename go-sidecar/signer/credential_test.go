@@ -396,9 +396,9 @@ func TestDelegationAppendsLinkFromParent(t *testing.T) {
 }
 
 func TestDelegationFromProofSetParentBindsToClassicalMember(t *testing.T) {
-	parent := newTestSigner(t, "did:web:alice.example.com")
+	parent := hybridSigner(t)
 	child := newTestSigner(t, "did:web:assistant.example.com")
-	parentCred, _ := parent.Sign(SignOptions{
+	proofSetParent, err := parent.SignHybrid(SignOptions{
 		Intent: map[string]any{
 			"action":    "plan_trip",
 			"target":    "destination:Paris",
@@ -406,17 +406,14 @@ func TestDelegationFromProofSetParentBindsToClassicalMember(t *testing.T) {
 			"delegatee": child.DID(),
 		},
 	})
-	classical := parentCred["proof"].(map[string]any)
-	classicalPV, _ := classical["proofValue"].(string)
-
-	// Simulate a post-quantum proof-set parent: proof becomes an array.
-	proofSetParent := map[string]any{}
-	for k, v := range parentCred {
-		proofSetParent[k] = v
+	if err != nil {
+		t.Fatal(err)
 	}
-	proofSetParent["proof"] = []any{
-		classical,
-		map[string]any{"type": "DataIntegrityProof", "cryptosuite": "mldsa44-jcs-2024", "proofValue": "uABC"},
+	classicalPV := ""
+	for _, p := range proofSetParent["proof"].([]any) {
+		if proof := p.(map[string]any); proof["cryptosuite"] == "eddsa-jcs-2022" {
+			classicalPV, _ = proof["proofValue"].(string)
+		}
 	}
 
 	if got := parentProofBindingValue(proofSetParent); got != classicalPV {

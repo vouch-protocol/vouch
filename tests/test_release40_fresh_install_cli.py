@@ -127,7 +127,7 @@ def test_sign_with_vouch_key_kms_is_refused_plainly(keystore, capsys, monkeypatc
 
 
 def test_policy_check_prints_one_line(keystore, capsys, tmp_path):
-    assert cli.main(["policy", "init", "p.json"]) == 0
+    assert cli.main(["policy", "init", "p.json", "--root", "a.com", "--target", "t"]) == 0
     capsys.readouterr()
     assert cli.main(["policy", "check", "p.json"]) == 0
     out = capsys.readouterr().out.strip().splitlines()
@@ -137,7 +137,7 @@ def test_policy_check_prints_one_line(keystore, capsys, tmp_path):
 
 
 def test_policy_check_show_prints_the_policy(keystore, capsys):
-    assert cli.main(["policy", "init", "p.json"]) == 0
+    assert cli.main(["policy", "init", "p.json", "--target", "my-service"]) == 0
     capsys.readouterr()
     assert cli.main(["policy", "check", "p.json", "--show"]) == 0
     out = capsys.readouterr().out

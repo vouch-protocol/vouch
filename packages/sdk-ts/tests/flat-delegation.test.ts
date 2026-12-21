@@ -378,7 +378,7 @@ describe('what the signer refuses', () => {
     const chain = grantChain(capped, sub);
     expect(await signAs(b, read({ amount: 40 }), { parentCredential: chain })).toBeTruthy();
     await expect(signAs(b, read({ amount: 80 }), { parentCredential: chain })).rejects.toThrow(
-      /non-expansion.*policy/
+      /and the parent grant allows at most 50 \(maxSpend\)/
     );
     await expect(
       signAs(b, read({ resource: 'https://calendar.example.com' }), { parentCredential: chain })

@@ -42,7 +42,7 @@ def _resolve(path: str) -> Path:
     return candidate
 
 
-@mcp.tool(resource=lambda args: args["path"])
+@mcp.tool(resource="{path}")
 def read_file(path: str) -> str:
     """Read a file inside the server's root.
 
@@ -52,7 +52,7 @@ def read_file(path: str) -> str:
     return _resolve(path).read_text()
 
 
-@mcp.tool(resource=lambda args: args["path"])
+@mcp.tool(resource="{path}")
 def write_file(path: str, content: str) -> str:
     """Write a file inside the server's root.
 
@@ -66,7 +66,7 @@ def write_file(path: str, content: str) -> str:
     return f"wrote {len(content)} bytes to {path}"
 
 
-@mcp.tool(resource=lambda args: args["path"])
+@mcp.tool(resource="{path}")
 def delete_file(path: str) -> str:
     """Delete a file inside the server's root.
 
@@ -77,7 +77,7 @@ def delete_file(path: str) -> str:
     return f"deleted {path}"
 
 
-@mcp.tool(resource=lambda args: args["path"])
+@mcp.tool(resource="{path}")
 def list_dir(path: str = ".") -> list[str]:
     """List a directory inside the server's root.
 

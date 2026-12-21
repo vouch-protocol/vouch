@@ -67,6 +67,25 @@ public class VouchDecisionTests
     }
 
     [Fact]
+    public void AGrantThatWasChangedIsRefused()
+    {
+        var (bossSeed, _, boss) = Key();
+        var (_, _, agent) = Key();
+        var grant = Vouch.IssueCredential(JsonSerializer.Serialize(new
+        {
+            issuer = boss,
+            intent = new { action = "read", target = "t", resource = "files", delegatee = agent },
+            now = Now(),
+            validSeconds = 300,
+            ed25519Seed = bossSeed,
+        }));
+        string Check(string parent) => Vouch.CheckParentGrants("{\"parentCredential\":" + parent + ",\"now\":\"" + Now() + "\"}");
+        Assert.Equal("{\"refusal\":null,\"unchecked\":[]}", Check(grant));
+        Assert.Contains("the parent grant's signature does not verify", Check(grant.Replace("\"files\"", "\"everything\"")));
+        Assert.Throws<VouchException>(() => Vouch.CheckParentGrants("not json"));
+    }
+
+    [Fact]
     public void MalformedRequestsThrow()
     {
         Assert.Throws<VouchException>(() => Vouch.VerifyDecision("{\"now\": 1}"));

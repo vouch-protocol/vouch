@@ -366,7 +366,7 @@ def test_non_expansion_is_against_the_whole_chain(parties):
     g2 = a.sign(intent=_grant_intent(b.did), parent_credential=g1)
     chain = grant_chain(g1, g2)
     assert b.sign(intent=_read(amount=40), parent_credential=chain)
-    with pytest.raises(ValueError, match="non-expansion.*policy"):
+    with pytest.raises(ValueError, match="spends 80, and the parent grant allows at most 50"):
         b.sign(intent=_read(amount=80), parent_credential=chain)
     with pytest.raises(ValueError, match="resource-narrowing"):
         b.sign(intent=_read(resource="https://calendar.example.com"), parent_credential=chain)

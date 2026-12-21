@@ -40,6 +40,23 @@ final class VouchDecisionTests: XCTestCase {
         XCTAssertNotNil(replay["key"] as? String)
     }
 
+    func testAGrantThatWasChangedIsRefused() throws {
+        let boss = try Vouch.generateEd25519()
+        let agent = try Vouch.generateEd25519()
+        let grant = try Vouch.issueCredential("""
+            {"issuer":"\(boss.didKey)","intent":{"action":"read","target":"t","resource":"files",\
+            "delegatee":"\(agent.didKey)"},"now":"\(now())","validSeconds":300,\
+            "ed25519Seed":"\(boss.seed.base64EncodedString())"}
+            """)
+        func check(_ parent: String) throws -> [String: Any] {
+            try object(try Vouch.checkParentGrants("{\"parentCredential\":\(parent),\"now\":\"\(now())\"}"))
+        }
+        XCTAssertTrue(try check(grant)["refusal"] is NSNull)
+        let wide = grant.replacingOccurrences(of: "\"files\"", with: "\"everything\"")
+        let refusal = try XCTUnwrap(try check(wide)["refusal"] as? String)
+        XCTAssertTrue(refusal.contains("the parent grant's signature does not verify"), refusal)
+    }
+
     func testMalformedRequestsThrow() {
         XCTAssertThrowsError(try Vouch.verifyDecision("{\"now\": 1}"))
         XCTAssertThrowsError(try Vouch.issueCredential("not json"))

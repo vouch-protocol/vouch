@@ -134,7 +134,11 @@ func TestVerifyWithLooksUpNothingBelowAGrantThatFails(t *testing.T) {
 		grant0 := mustSign(t, root, SignOptions{Intent: grantTo(middle.DID(), nil), ValidSeconds: 3600})
 		grant0 = jsonRoundTrip(t, grant0)
 		grant0["id"] = "urn:uuid:00000000-0000-4000-8000-0000000000ff"
-		grant1 := mustSign(t, middle, SignOptions{Intent: grantTo(leaf.DID(), nil), ParentCredential: grant0, ValidSeconds: 3600})
+		digest, err := GrantDigest(grant0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		grant1 := withSubject(t, middle, grantTo(leaf.DID(), nil), map[string]any{"parentGrantDigest": digest})
 		cred := forge(t, leaf, chainLinksFor(t, []map[string]any{grant0, grant1}))
 
 		var asked, fetched []string

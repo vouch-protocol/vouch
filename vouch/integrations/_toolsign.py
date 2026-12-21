@@ -21,8 +21,9 @@ every wrapper refuses the same calls with the same words.
 from __future__ import annotations
 
 import functools
-from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Union
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple, Union
 
+from vouch._wrapped import settings_of, signed_outside
 from vouch.autosign import (
     NO_IDENTITY_PROBLEM,
     AmountField,
@@ -32,12 +33,16 @@ from vouch.autosign import (
     _intent_field,
     _parent_intent,
     call_amount,
+    with_own_defaults,
     call_arguments,
     identity_problem,
     is_async_callable,
+    has_options,
     mark_signed,
     resolve_signer,
     sign_intent,
+    to_wrap,
+    with_earlier,
 )
 from vouch.signer import ParentCredential, Signer
 
@@ -129,10 +134,76 @@ class CallSigner:
         self.post_quantum = bool(post_quantum)
         self.on_signed = on_signed
         self.on_refused = on_refused
+        # What a tool that was signed before brings along (see over()).
+        self._skip: Tuple[str, ...] = ()
+        self._default_target: Optional[Callable[[Dict[str, Any]], str]] = None
+        self._default_resource: Optional[Callable[[Dict[str, Any]], str]] = None
+
+    def _given(self) -> Dict[str, Any]:
+        return {
+            "signer": self.signer,
+            "parent": self.parent,
+            "action": self.action,
+            "target": self.target,
+            "resource": self.resource,
+            "amount": self.amount,
+            "valid_seconds": self.valid_seconds,
+            "on_signed": self.on_signed,
+            "post_quantum": self.post_quantum or None,
+        }
 
     @property
-    def default_target(self) -> str:
+    def has_options(self) -> bool:
+        """True when a setting was given that a tool signed earlier lacks."""
+        return has_options(*self._given().values())
+
+    def settings(self, tool_name: str) -> Dict[str, Any]:
+        """These settings for the mark of a wrapper that signs ``tool_name``
+        (see :func:`vouch._wrapped.settings_of`)."""
+        return {
+            **self._given(),
+            "action": tool_name if self.action is None else self.action,
+            "tool_name": tool_name,
+            "skip_arguments": self._skip,
+            "default_target": self._target_by_default,
+            "default_resource": self._resource_by_default,
+            "required": True,
+        }
+
+    def over(self, earlier: Any) -> "CallSigner":
+        """These settings for a tool that may be signed already: every
+        setting that was not given is the one the tool is signed with now, so
+        giving one setting never drops another. ``earlier`` is what signs the
+        tool now: a ``CallSigner``, or the function inside the tool."""
+        if isinstance(earlier, CallSigner):
+            before = {**earlier.settings(""), "action": earlier.action}
+        else:
+            before = settings_of(earlier)
+        if not before:
+            return self
+        now = with_earlier(self._given(), before)
+        out = CallSigner(
+            self.framework,
+            on_refused=self.on_refused,
+            **{name: now.get(name) for name in self._given() if name != "post_quantum"},
+            post_quantum=bool(now.get("post_quantum")),
+        )
+        out._skip = tuple(now.get("skip_arguments") or ())
+        out._default_target = now.get("default_target")
+        out._default_resource = now.get("default_resource")
+        return out
+
+    def _target_by_default(self, arguments: Dict[str, Any]) -> str:
+        if self._default_target is not None:
+            return self._default_target(arguments)
         return f"{self.framework}:tool"
+
+    def _resource_by_default(self, arguments: Dict[str, Any]) -> str:
+        if self._default_resource is not None:
+            return self._default_resource(arguments)
+        from vouch.guard import call_resource
+
+        return call_resource(arguments)
 
     def action_for(self, tool_name: str) -> str:
         """The intent's action for a call to ``tool_name``."""
@@ -145,8 +216,11 @@ class CallSigner:
             raise ValueError("an action function must return a non-empty string")
         return value
 
-    def sign(self, tool_name: str, arguments: Any) -> Dict[str, Any]:
+    def sign(
+        self, tool_name: str, arguments: Any, defaults: Optional[Mapping[str, Any]] = None
+    ) -> Dict[str, Any]:
         """Sign one call to ``tool_name`` with ``arguments`` (a mapping).
+        ``defaults`` are what the tool uses for arguments the call leaves out.
 
         Returns the credential. The credential is also published as
         :func:`vouch.current_credential` for the tool body to read.
@@ -166,8 +240,10 @@ class CallSigner:
                 f"({identity_problem() or NO_IDENTITY_PROBLEM})"
             )
         named: Dict[str, Any] = dict(arguments) if isinstance(arguments, Mapping) else {}
+        for skipped in self._skip:
+            named.pop(skipped, None)
         try:
-            credential = self._sign(name, named, signer)
+            credential = self._sign(name, named, signer, {**(defaults or {}), **named})
         except Exception as e:  # noqa: BLE001 - any signing failure refuses the call
             hint = ""
             if self.parent is not None and self.resource is None:
@@ -189,17 +265,17 @@ class CallSigner:
                 ) from e
         return credential
 
-    def _sign(self, name: str, named: Dict[str, Any], signer: Signer) -> Dict[str, Any]:
-        from vouch.guard import call_resource
-
+    def _sign(
+        self, name: str, named: Dict[str, Any], signer: Signer, filled: Dict[str, Any]
+    ) -> Dict[str, Any]:
         target = (
-            _intent_field(self.target, named)
+            _intent_field(self.target, filled)
             or _parent_intent(self.parent).get("target")
-            or self.default_target
+            or self._target_by_default(named)
         )
-        resource = _intent_field(self.resource, named) or call_resource(named)
+        resource = _intent_field(self.resource, filled) or self._resource_by_default(named)
         extra: Dict[str, Any] = {}
-        spend = call_amount(self.amount, named, self.parent)
+        spend = call_amount(self.amount, filled, self.parent)
         if spend is not None:
             extra["amount"] = spend
         credential = sign_intent(
@@ -240,18 +316,27 @@ def wrap_callable(
     ``async def`` stays async. A refused call returns the refusal text (or
     raises, under ``on_refused="raise"``) and the function does not run.
 
-    A function that is signed already is unwrapped first, so its call is
-    signed once, with these settings.
+    A function that is signed already stays as it is when ``signing`` has no
+    settings. When it does, they change the ones the function is signed with
+    and the others stay, so its call is signed once.
+
+    Raises:
+        ValueError: there are settings, and the signed function is inside
+            another decorator.
     """
-    while already_signed(fn) and getattr(fn, "__vouch_original__", None) is not None:
-        fn = fn.__vouch_original__
+    kept, fn = fn, to_wrap(fn, signing.has_options)
+    if fn is None:
+        return kept
+    signing = signing.over(kept)
 
     def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Optional[str]:
+        if signed_outside(wrapper):  # by the tool made from this function
+            return None
         arguments = call_arguments(fn, args, kwargs, skip=skip)
         if is_context is not None:
             arguments = {k: v for k, v in arguments.items() if not is_context(v)}
         try:
-            signing.sign(tool_name, arguments)
+            signing.sign(tool_name, arguments, with_own_defaults(fn, {}, skip))
         except SigningRefusedError as e:
             return signing.refused(e)
         return None
@@ -277,10 +362,5 @@ def wrap_callable(
 
         wrapper = sync_wrapper
 
-    mark_signed(wrapper, fn)
+    mark_signed(wrapper, fn, gives_way=True, settings=signing.settings(tool_name))
     return wrapper
-
-
-def already_signed(fn: Any) -> bool:
-    """True when ``fn`` is a Vouch Protocol signing wrapper."""
-    return bool(getattr(fn, "__vouch_signed__", False))

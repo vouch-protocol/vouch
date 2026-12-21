@@ -15,6 +15,7 @@ import pytest
 
 pytest.importorskip("mcp", reason="MCP SDK not installed")
 
+import vouch  # noqa: E402
 from vouch import Signer  # noqa: E402
 from vouch.autosign import reset_default_signer  # noqa: E402
 from vouch.keys import generate_identity  # noqa: E402
@@ -136,6 +137,165 @@ def test_delegate_needs_allow_grants(own):
         action="read", target="files", resource="reports", to=other.did, valid_seconds=600
     )
     assert json.loads(out)["credentialSubject"]["intent"]["delegatee"] == other.did
+    out = notary.delegate(
+        action="read", target="files", resource="reports", to=other.did, max_spend=100
+    )
+    assert json.loads(out)["credentialSubject"]["intent"]["policy"] == {"maxSpend": 100}
+    for bad in (-1, float("nan")):
+        out = notary.delegate(action="read", target="files", resource="reports", max_spend=bad)
+        assert "max_spend" in out and "proof" not in out
+
+
+def test_a_refused_grant_comes_with_the_command_that_allows_it(own, tmp_path):
+    """For the server's own rule and for the delegatee's: as many commands as
+    it takes, each copied as it is."""
+    import shlex
+
+    from vouch import cli
+
+    did, _ = own
+    other, _ = _identity()
+    path = tmp_path / "policy.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "signing": {"allowGrants": True},
+                # Enough to sign for these, and not to hand them on.
+                "rules": [
+                    {
+                        "did": did,
+                        "allow": [
+                            {"action": "read", "target": "files", "resource": "reports"},
+                            {"action": "read", "target": "files", "resource": "reports/*"},
+                        ],
+                    }
+                ],
+            }
+        )
+    )
+    ask = {"action": "read", "target": "files", "resource": "reports", "to": other.did}
+    for who in (did, other.did):
+        notary._use_policy(str(path))
+        refusal = json.loads(notary.delegate(**ask))
+        words = shlex.split(refusal["fix"][refusal["fix"].index("vouch policy init") :])
+        assert words[words.index("--did") + 1] == who and words[-1] == "reports"
+        assert cli.main(words[1:]) == 0
+    notary._use_policy(str(path))
+    assert json.loads(notary.delegate(**ask))["credentialSubject"]["intent"]["delegatee"]
+
+
+def test_a_server_policy_does_not_let_this_server_sign_anything(own):
+    """The file `vouch policy init --root` writes is about callers."""
+    from vouch import delegate
+
+    did, signer = own
+    _, root = _identity()
+    worker, _ = _identity()
+    policy = {
+        "version": 1,
+        "target": "bank",
+        "trust": {"roots": [root.get_did()]},
+        "signing": {"allowGrants": True},
+        "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
+    }
+    notary._use_policy(policy)
+    wire = {"action": "wire_money", "target": "bank", "resource": "accounts"}
+    refusal = json.loads(notary.sign(**wire))
+    assert refusal["error"] == "refused"
+    # The grant is the way. A rule of its own would let it sign without one.
+    assert refusal["fix"].endswith("pass the grant as parent")
+    assert did in refusal["fix"]
+    assert notary.check_action(did=did, **wire).startswith("DENY")
+    assert notary.check_action(did=worker.did, **wire).startswith("ALLOW")
+
+    # A grant from a root is what the "*" rule is for: this server signs under
+    # it, and the credential works where the root is trusted.
+    grant = json.dumps(delegate(**wire, to=did, signer=root, valid_seconds=600))
+    signed = json.loads(notary.sign(**wire, parent=grant))
+    assert vouch.verify(signed, trusted_roots=[root.get_did()]).valid
+    signed = json.loads(notary.sign(**wire, parent=grant, post_quantum=True))
+    assert [p["cryptosuite"] for p in signed["proof"]] == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
+    assert signed["credentialSubject"]["delegationChain"][0]["issuer"] == root.get_did()
+    outside = notary.sign(**{**wire, "resource": "payroll"}, parent=grant)
+    assert outside.startswith("Error issuing Vouch Credential") and "resource" in outside
+    for bad in ("", "[]", "{}", "nope", "5"):
+        assert "'parent' must be a grant" in notary.sign(**wire, parent=bad)
+    stranger = delegate(**wire, to=did, signer=_identity()[1], valid_seconds=600)
+    out = json.loads(notary.sign(**wire, parent=json.dumps(stranger)))
+    assert out["error"] == "refused" and "does not start at one of" in out["fix"]
+
+    # It hands the grant on only to a DID the rules name.
+    assert json.loads(notary.delegate(**wire, to=worker.did))["error"] == "refused"
+    out = json.loads(notary.delegate(**wire, to=worker.did, parent=grant))
+    assert out["error"] == "refused" and worker.did in out["fix"]
+    allow = [{"action": "wire_money", "resource": "**"}]
+    policy["rules"].append({"did": worker.did, "allow": allow})
+    notary._use_policy(policy)
+    assert len(json.loads(notary.delegate(**wire, to=worker.did, parent=grant))) == 2
+    out = json.loads(notary.delegate(**wire, to=worker.did, parent=json.dumps(stranger)))
+    assert out["error"] == "refused"
+
+    # A rule for this server's own DID works without a grant.
+    policy["rules"].append({"did": did, "allow": allow})
+    notary._use_policy(policy)
+    assert json.loads(notary.sign(**wire))["credentialSubject"]["intent"]["action"] == "wire_money"
+
+
+def test_the_starter_policy_lets_this_server_sign_nothing(own):
+    """`vouch policy init` with no root: a "*" rule, and nobody trusted yet."""
+    did, _ = own
+    notary._use_policy(
+        {
+            "version": 1,
+            "target": "bank",
+            "trust": {"roots": []},
+            "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
+        }
+    )
+    wire = {"action": "wire_money", "target": "bank", "resource": "accounts"}
+    refusal = json.loads(notary.sign(**wire))
+    assert refusal["error"] == "refused" and "this is not one" in refusal["fix"]
+    assert notary.check_action(did=did, **wire).startswith("DENY")
+    notary._amend_policy(signing={"allowAnyAction": True})
+    assert json.loads(notary.sign(**wire))["issuer"] == did
+    assert notary.check_action(did=did, **wire).startswith("ALLOW")
+
+
+def test_a_grant_this_server_cannot_check_is_not_enough(own):
+    """A did:web root with no pinned key: a real grant and a made-up one look
+    the same here, so a "*" rule counts for neither."""
+    from vouch import delegate
+
+    did, _ = own
+    company = "did:web:company.example"
+    real, _ = _identity()
+    fake, _ = _identity()
+    wire = {"action": "wire_money", "target": "bank", "resource": "accounts"}
+
+    def grant(key):
+        signer = Signer(private_key=key.private_key_jwk, did=company)
+        return json.dumps(delegate(**wire, to=did, signer=signer, valid_seconds=600))
+
+    policy = {
+        "version": 1,
+        "target": "bank",
+        "trust": {"roots": [company]},
+        "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
+    }
+    notary._use_policy(policy)
+    for key in (real, fake):
+        out = json.loads(notary.sign(**wire, parent=grant(key)))
+        assert out["error"] == "refused"
+        assert f"the grant from {company} cannot be checked here" in out["fix"]
+        assert "trust.keys" in out["fix"]
+    policy["trust"]["keys"] = {
+        company: Signer(real.private_key_jwk, company).get_public_key_multikey()
+    }
+    notary._use_policy(policy)
+    assert json.loads(notary.sign(**wire, parent=grant(real)))["issuer"] == did
+    out = json.loads(notary.sign(**wire, parent=grant(fake)))
+    assert out["error"] == "refused" and "signature does not verify" in out["fix"]
 
 
 def test_an_empty_policy_argument_never_reads_the_working_folder(tmp_path, monkeypatch):
@@ -233,3 +393,71 @@ def test_intent_freshness_needs_a_trusted_escrow_that_is_not_the_agent(own):
     # A tier name the tool does not know is the strictest.
     out = notary.check_intent_freshness(cred, pulse, tier="critical ")
     assert not out.startswith("FRESH")
+
+
+@pytest.mark.parametrize("as_text", [True, False])
+def test_arguments_that_hold_json_work_over_a_connection(own, as_text):
+    """The MCP SDK reads JSON text into an object before a tool gets it, and
+    some clients send the object. A grant, a credential, a key and a snapshot
+    are the same either way."""
+    from test_guard_mcp_credential_forms import over_mcp
+
+    did, _ = own
+    _, root = _identity()
+    worker, _ = _identity()
+    allow = [{"action": "read", "target": "files", "resource": "reports/**"}]
+    rules = [{"did": did, "allow": allow}, {"did": worker.did, "allow": allow}]
+    trust = {"roots": [root.did], "issuers": [did]}
+    notary._use_policy(
+        {"version": 1, "trust": trust, "signing": {"allowGrants": True}, "rules": rules}
+    )
+    grant = root.sign(
+        {"action": "read", "target": "files", "resource": "reports", "delegatee": did},
+        valid_seconds=900,
+    )
+    call = {"action": "read", "target": "files", "resource": "reports/q3"}
+
+    def given(value):
+        return json.dumps(value) if as_text else value
+
+    def ask(tool, **arguments):
+        refused, text, _ = over_mcp(notary.mcp, tool, arguments)
+        assert not refused, text
+        return text
+
+    for parent in (grant, [grant]):
+        signed = json.loads(ask("sign", **call, parent=given(parent), amount=5))
+        assert signed["credentialSubject"]["delegationChain"], signed
+        assert signed["credentialSubject"]["intent"]["amount"] == 5
+        chain = json.loads(
+            ask("delegate", **call, parent=given(parent), to=worker.did, valid_seconds=60)
+        )
+        assert [g["credentialSubject"]["intent"]["delegatee"] for g in chain] == [did, worker.did]
+    assert ask("verify", credential_json=given(signed)).startswith("VERIFIED")
+    ask("check_intent_freshness", credential_json=given(signed), last_pulse=signed["validFrom"])
+    answer = ask("evaluate_freshness", snapshot_json=given({"not": "a list"}))
+    assert "not valid JSON" not in answer
+    # Text that is not JSON is still refused as that.
+    assert "not valid JSON" in ask("sign", **call, parent="{nope")
+
+
+def test_sign_takes_an_amount(own):
+    did, _ = own
+    notary._use_policy({"version": 1, "rules": [{"did": did, "allow": [INTENT]}]})
+    signed = json.loads(notary.sign(**INTENT, amount=2.5))
+    assert signed["credentialSubject"]["intent"]["amount"] == 2.5
+    assert "amount" not in json.loads(notary.sign(**INTENT))["credentialSubject"]["intent"]
+    for bad in (-1, float("nan"), float("inf")):
+        assert "amount" in notary.sign(**INTENT, amount=bad)
+
+
+def test_a_capped_grant_needs_an_amount_and_says_so(own):
+    did, _ = own
+    _, root = _identity()
+    notary._use_policy({"version": 1, "rules": [{"did": did, "allow": [INTENT]}]})
+    grant = root.sign({**INTENT, "delegatee": did, "policy": {"maxSpend": 10}}, valid_seconds=900)
+    said = notary.sign(**INTENT, parent=json.dumps(grant))
+    assert "must state what it spends (intent.amount" in said
+    assert "proof" in json.loads(notary.sign(**INTENT, parent=json.dumps(grant), amount=0))
+    said = notary.sign(**INTENT, parent=json.dumps(grant), amount=11)
+    assert "this spends 11" in said and "allows at most 10 (maxSpend)" in said

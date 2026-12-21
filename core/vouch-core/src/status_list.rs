@@ -403,7 +403,23 @@ pub struct StatusCheck {
     pub detail: &'static str,
 }
 
+const DETAIL_NO_KEY: &str = "no key to check the status list signature with";
+const DETAIL_KEY_NOT_KNOWN: &str = "status list carries a proof whose key is not known";
+const DETAIL_PROOF_MISSING: &str =
+    "status list proof does not carry the post-quantum proof the verifier requires";
+
 impl StatusCheck {
+    /// The cause a host logs when the list was refused over which proofs it
+    /// carries ([`crate::hybrid::CAUSE_KEY_NOT_KNOWN`],
+    /// [`crate::hybrid::CAUSE_PROOF_MISSING`]).
+    pub fn proof_cause(&self) -> Option<&'static str> {
+        match self.detail {
+            DETAIL_NO_KEY | DETAIL_KEY_NOT_KNOWN => Some(crate::hybrid::CAUSE_KEY_NOT_KNOWN),
+            DETAIL_PROOF_MISSING => Some(crate::hybrid::CAUSE_PROOF_MISSING),
+            _ => None,
+        }
+    }
+
     fn unavailable(detail: &'static str) -> Self {
         StatusCheck {
             ok: false,
@@ -485,9 +501,7 @@ fn list_proof_ok(
     }
     let Some(Value::Array(items)) = list.get("proof") else {
         if required.any() {
-            return Err(
-                "status list proof does not carry the post-quantum proof the verifier requires",
-            );
+            return Err(DETAIL_PROOF_MISSING);
         }
         if crate::hybrid::Suite::of_proof(proofs[0]) != Some(crate::hybrid::Suite::Eddsa) {
             return Err("status list has no usable proof");
@@ -501,14 +515,17 @@ fn list_proof_ok(
         return Err("status list proof set is not one Ed25519 proof and its post-quantum proofs");
     };
     if !required.met_by(&members.suites()) {
-        return Err(
-            "status list proof does not carry the post-quantum proof the verifier requires",
-        );
+        return Err(DETAIL_PROOF_MISSING);
     }
     // The rule a credential's proof set follows: every proof present names
     // a key of the issuer's (listed under assertionMethod, so the host has
     // its key) and verifies with it. A post-quantum proof whose key is not
     // known fails the list, required or not.
+    if members.mldsa44.is_some() && mldsa44_key.is_none()
+        || members.slhdsa128.is_some() && slhdsa128_key.is_none()
+    {
+        return Err(DETAIL_KEY_NOT_KNOWN);
+    }
     let verdict = crate::hybrid::verify_set(list, ed25519_key, mldsa44_key, slhdsa128_key);
     match verdict {
         Ok(true) => Ok(()),
@@ -667,11 +684,7 @@ pub fn check_credential_status_required(
         }
         (Some(k), _) => k.to_vec(),
         (None, Some(d)) => d,
-        (None, None) => {
-            return Ok(StatusCheck::unavailable(
-                "no key to check the status list signature with",
-            ))
-        }
+        (None, None) => return Ok(StatusCheck::unavailable(DETAIL_NO_KEY)),
     };
 
     let mut checked: Vec<&str> = Vec::new();

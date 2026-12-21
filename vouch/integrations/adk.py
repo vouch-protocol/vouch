@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from vouch._wrapped import SIGNED, mark, own_mark, settings_of
 from vouch.crypto import jcs
 from vouch.autosign import (
     NO_IDENTITY_PROBLEM,
@@ -42,11 +43,15 @@ from vouch.autosign import (
     _intent_field,
     _parent_intent,
     call_amount,
+    with_own_defaults,
     call_arguments,
     identity_problem,
     is_async_callable,
     resolve_signer,
     sign_intent,
+    to_wrap,
+    settings_action,
+    with_earlier,
 )
 from vouch.signer import ParentCredential, Signer
 
@@ -353,6 +358,7 @@ class VouchIntegrator:
                 (``maxSpend``).
             valid_seconds: How long each call's credential stays valid.
         """
+        self._own_signer = signer is not None or private_key is not None
         if private_key is None:
             from vouch.integrations._common import _key_from_env
 
@@ -425,6 +431,23 @@ class VouchIntegrator:
         """Wrap a single tool function with security middleware."""
         if not callable(tool):
             raise TypeError(f"cannot protect a {type(tool).__name__}: it is not callable")
+        own = own_mark(tool, SIGNED)
+        if own is not None and own.facts.get("integrator") is self:
+            return tool
+        # What is given here is put in place; a grant, a signer or a cap the
+        # tool is signed with already stays when this integrator names none.
+        signing = with_earlier(
+            {
+                "signer": self._signer if self._own_signer else None,
+                "parent": self._parent,
+                "target": self._target,
+                "resource": self._resource,
+                "amount": self._amount,
+                "valid_seconds": self._valid_seconds,
+            },
+            settings_of(tool),
+        )
+        tool = to_wrap(tool, True)
         tool_name = getattr(tool, "__name__", None) or getattr(tool, "name", None) or "tool"
         accepts = _accepted_injections(tool)
 
@@ -461,7 +484,13 @@ class VouchIntegrator:
             vouch_signature: Any = "unsigned"
             signing_refused = False
             if execution_allowed:
-                credential, refusal = self._sign_call(tool_name, call_args, canonical, risk_eval)
+                credential, refusal = self._sign_call(
+                    tool_name,
+                    call_args,
+                    risk_eval,
+                    signing,
+                    with_own_defaults(tool, {}, _INJECTED),
+                )
                 if credential is not None:
                     vouch_signature = credential
                 else:
@@ -512,6 +541,7 @@ class VouchIntegrator:
                 extra, _ = before(args, kwargs)
                 return await tool(*args, **{**kwargs, **extra})
 
+            self._mark(async_wrapper)
             return async_wrapper
 
         @functools.wraps(tool)
@@ -519,46 +549,65 @@ class VouchIntegrator:
             extra, _ = before(args, kwargs)
             return tool(*args, **{**kwargs, **extra})
 
+        self._mark(wrapper)
         return wrapper
+
+    def _mark(self, wrapper: Callable) -> None:
+        """No other signing call may take this wrapper off: it also holds the
+        risk policy and the audit log."""
+        mark(wrapper, SIGNED, None, integrator=self)
 
     def _sign_call(
         self,
         tool_name: str,
         call_args: Dict[str, Any],
-        canonical: str,
         risk_eval: RiskEvaluation,
+        signing: Dict[str, Any],
+        defaults: Dict[str, Any],
     ) -> Tuple[Optional[Dict[str, Any]], str]:
-        """Sign one call: ``(credential, "")``, or ``(None, why it was not
+        """Sign one call with ``signing`` (the integrator's settings, and the
+        tool's earlier ones): ``(credential, "")``, or ``(None, why it was not
         signed)``. The reason starts with the tool's name."""
-        if self._signer is None:
+        signer = signing.get("signer") or self._signer
+        parent, resource_field = signing.get("parent"), signing.get("resource")
+        call_args = {
+            k: v for k, v in call_args.items() if k not in signing.get("skip_arguments", ())
+        }
+        filled = {**defaults, **call_args}
+        if signer is None:
             return None, (
                 f"{tool_name} was not run: there is no identity to sign it "
                 f"({identity_problem() or NO_IDENTITY_PROBLEM})"
             )
-        under = " under the grant" if self._parent is not None else ""
+        under = " under the grant" if parent is not None else ""
         try:
+            default_target = signing.get("default_target") or (lambda _: "adk:tool")
             target = (
-                _intent_field(self._target, call_args)
-                or _parent_intent(self._parent).get("target")
-                or "adk:tool"
+                _intent_field(signing.get("target"), filled)
+                or _parent_intent(parent).get("target")
+                or default_target(call_args)
             )
-            resource = _intent_field(self._resource, call_args) or canonical
+            default_resource = signing.get("default_resource") or _canonical_args
+            resource = _intent_field(resource_field, filled) or default_resource(call_args)
             extra: Dict[str, Any] = {"riskLevel": risk_eval.level.value}
-            spend = call_amount(self._amount, call_args, self._parent)
+            spend = call_amount(signing.get("amount"), filled, parent)
             if spend is not None:
                 extra["amount"] = spend
             credential = sign_intent(
-                tool_name,
+                settings_action(signing, tool_name),
                 target=target,
                 resource=resource,
-                signer=self._signer,
-                parent=self._parent,
-                valid_seconds=self._valid_seconds,
+                signer=signer,
+                parent=parent,
+                valid_seconds=signing.get("valid_seconds"),
                 extra=extra,
+                post_quantum=bool(signing.get("post_quantum")),
             )
+            if credential is not None and signing.get("on_signed") is not None:
+                signing["on_signed"](credential)
         except Exception as e:  # noqa: BLE001 - any signing failure refuses the call
             hint = ""
-            if self._parent is not None and self._resource is None:
+            if parent is not None and resource_field is None:
                 hint = (
                     ". Pass resource= (for example 'calendar:{user}/{day}') to say which "
                     "resource this call acts on"

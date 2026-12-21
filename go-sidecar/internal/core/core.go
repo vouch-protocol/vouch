@@ -318,6 +318,12 @@ func DelegationLinks(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_delegation_links), request)
 }
 
+// CheckParentGrants checks the proofs of a parent grant or grant chain with
+// the keys at hand (vouch_check_parent_grants).
+func CheckParentGrants(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_check_parent_grants), request)
+}
+
 // ---------------------------------------------------------------------------
 // Rules
 // ---------------------------------------------------------------------------

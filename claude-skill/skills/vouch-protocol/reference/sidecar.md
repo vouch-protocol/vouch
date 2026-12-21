@@ -90,21 +90,23 @@ A binary that doesn't match is deleted and never run.
 
 ### Start it
 
-The sidecar needs a policy file and won't start without one. `vouch policy init`
-writes a starter, and `vouch policy check` lists the problems in one.
+The sidecar needs a policy file and won't start without one. `vouch policy init
+--signer --action transfer` writes one that lets this machine's own DID sign
+`transfer` and nothing else. `vouch policy check` lists the problems in one. The
+sidecar reads JSON only.
 
 ```bash
 vouch init -y                                  # an identity in ~/.vouch/keys
-vouch policy init                              # then add rules for the DID `vouch whoami` prints
-vouch-sidecar --policy vouch-policy.json       # listens on 127.0.0.1:8877
+vouch policy init --signer --action transfer   # what it may sign
+vouch-sidecar                                  # listens on 127.0.0.1:8877
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
 vouch init -y
-vouch policy init
-.\vouch-sidecar.exe --policy vouch-policy.json
+vouch policy init --signer --action transfer
+.\vouch-sidecar.exe
 ```
 
 The policy file says what the sidecar may sign. It's found from `--policy`, else
@@ -125,6 +127,13 @@ A policy that lets the sidecar sign one action:
 
 The sidecar refuses to start when the rules have nothing for its own DID, unless
 the policy sets `signing.allowAnyAction`.
+
+A `"*"` rule is for the callers `trust` accepts. The sidecar signs by it only
+when its own DID is one of those callers, or when the request brings a grant
+that starts at a root in `trust.roots` (`parentCredential`) and the sidecar can
+check every signature in it. A did:key grant always checks. For a did:web
+company, put its key in `trust.keys`. For anything else, add a rule for the
+sidecar's own DID.
 
 `vouch onboard` writes a `vouch-policy.json` for you and prints the command to
 start the sidecar: `vouch sidecar --did <did> --policy vouch-policy.json`.
@@ -266,6 +275,10 @@ curl -X POST http://localhost:8877/sign \
 
 `validSeconds` is a whole number of seconds above zero. The sidecar refuses
 anything else.
+
+For an action that spends, put the amount in the intent, beside the resource:
+`"amount": 50`. A grant with a spending cap needs it on every action, 0 for one
+that spends nothing.
 
 The policy's `signing` section adds two settings of its own:
 

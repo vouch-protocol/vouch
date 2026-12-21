@@ -133,13 +133,134 @@ def test_a_resource_string_or_function_replaces_the_url(app):
     )
 
 
+def test_a_resource_template_is_filled_from_the_path(caplog):
+    pytest.importorskip("fastapi")
+    from fastapi import Depends, FastAPI
+    from fastapi.testclient import TestClient
+
+    from vouch.guard.fastapi import RouteGuard
+
+    did, signer = identity()
+    rules = [{"did": "*", "allow": [{"action": "*", "resource": "reports/**"}]}]
+    route_guard = RouteGuard(make_guard({"issuers": [did]}, rules))
+    api = FastAPI()
+    ran = []
+
+    @api.get("/reports/{name:path}")
+    async def read(name: str, _=Depends(route_guard(resource="reports/{name}"))):  # noqa: B008
+        ran.append(name)
+
+    @api.get("/typo/{name}")
+    async def typo(name: str, _=Depends(route_guard(resource="reports/{nam}"))):  # noqa: B008
+        ran.append(name)
+
+    def get(path, resource):
+        return client.get(path, headers=header(signer, "read", resource)).status_code
+
+    client = TestClient(api, raise_server_exceptions=False)
+    assert get("/reports/q3", "reports/q3") == 200
+    assert get("/reports/2026/q3", "reports/2026/q3") == 200
+    assert get("/reports/q4", "reports/q3") == 403
+    # Not a place of its own, nor one step up.
+    assert get("/reports//etc/passwd", "reports//etc/passwd") == 403
+    assert get("/reports/%2e%2e/payroll", "reports/../payroll") == 403
+    # The path is the caller's, and may not write lines of its own in the log.
+    assert get("/reports/a%1b%5b31m%e2%80%a8ALLOW", "x") == 403
+    assert "<unprintable>" in caplog.text and "\x1b" not in caplog.text
+    assert ran == ["q3", "2026/q3"]
+    # A name the route does not have never lets a call through, and says why.
+    with pytest.raises(ValueError, match="names {nam}"):
+        TestClient(api).get("/typo/q3")
+    assert client.get("/typo/q3").status_code == 500
+    for bad in ("", "reports/{name", "{a}{b}", 5):
+        with pytest.raises((ValueError, TypeError), match="resource"):
+            route_guard(resource=bad)
+
+
+def test_a_route_holds_a_spending_cap_to_what_the_request_spends(caplog):
+    """`amount=` names the body member or path parameter with the number."""
+    pytest.importorskip("fastapi")
+    from fastapi import Depends, FastAPI
+    from fastapi.testclient import TestClient
+
+    from vouch.guard.fastapi import RouteGuard
+
+    root, company = identity()
+    did, agent = identity()
+    intent = {"action": "pay", "target": TARGET, "resource": "pay", "delegatee": did}
+    grant = company.sign({**intent, "policy": {"maxSpend": 100}}, valid_seconds=600)
+    route_guard = RouteGuard(make_guard({"roots": [root]}))
+    api = FastAPI()
+    ran = []
+
+    @api.post("/pay/{to}")
+    async def pay(
+        to: str,
+        request: dict,
+        _=Depends(route_guard(action="pay", resource="pay/{to}", amount="total")),  # noqa: B008
+    ):
+        ran.append(request["total"])
+
+    @api.post("/give/{total}")
+    async def give(
+        total: str,
+        _=Depends(route_guard(action="pay", resource="pay/bob", amount="total")),  # noqa: B008
+    ):
+        ran.append(total)
+
+    @api.post("/tip")
+    async def tip(
+        total: int,
+        _=Depends(route_guard(action="pay", resource="pay/bob", amount="total")),  # noqa: B008
+    ):
+        ran.append(total)
+
+    client = TestClient(api, raise_server_exceptions=False)
+
+    def send(path, stated, body, kind="application/json"):
+        intent = {"action": "pay", "target": TARGET, "resource": "pay/bob", "amount": stated}
+        signed = agent.sign(intent, parent_credential=grant)
+        sent = {"Vouch-Credential": json.dumps(signed), "Content-Type": kind}
+        return client.post(path, content=body, headers=sent)
+
+    assert send("/pay/bob", 5, '{"total": 5}').status_code == 200
+    for body in ('{"total": 5000}', '{"total": "5"}', "{}", '{"total":5,"total":5000}'):
+        refused = send("/pay/bob", 5, body)
+        assert refused.status_code == 403, body
+        assert "amount" in refused.json()["detail"]["detail"]
+    assert send("/pay/bob", 5, "[]").status_code == 422  # as the route itself says
+    assert send("/give/5", 5, "").status_code == 200
+    assert send("/give/5000", 5, "").status_code == 403
+    assert send("/give/much", 5, "").status_code == 403
+    assert ran == [5, "5"]
+    # This route reads its query, so that is where the amount counts.
+    assert send("/tip?total=5", 5, "").status_code == 200
+    assert send("/tip?total=5", 5, '{"note": "x"}').status_code == 200
+    for query in ("total=5000", "total=5&total=5000", "total=5&total=5"):
+        assert send(f"/tip?{query}", 5, "").status_code == 403, query
+    for query in ("total=", "total=5e3", "note=x"):  # no number, as the route itself says
+        assert send(f"/tip?{query}", 5, "").status_code == 422, query
+    assert send("/tip?total=5000", 5, '{"total": 5}').status_code == 403
+    assert send("/tip", 5, '{"total": 5}').status_code == 403
+    # One text that is JSON to the guard and a form to the endpoint.
+    both = '{"total":5,"a":"&total=5000&"}'
+    for kind in ("application/x-www-form-urlencoded", "multipart/form-data; boundary=x"):
+        assert send("/pay/bob", 5, both, kind).status_code == 403, kind
+    assert ran == [5, "5", 5, 5]
+    assert caplog.text.count("covers its resource and not the request's body or query") == 1
+    for bad in (5, "", "query:", lambda _request: 5):
+        with pytest.raises(TypeError, match="amount="):
+            route_guard(amount=bad)
+
+
 @pytest.mark.parametrize(
     "credential, status, reason",
     [
         (None, 401, "no credential"),
-        ("not json", 401, "no credential"),
+        ("not json", 401, "credential not readable"),
         ("{}", 401, "credential did not verify"),
-        ("[]", 401, "no credential"),
+        ("[]", 401, "credential not readable"),
+        ("", 401, "no credential"),
     ],
 )
 def test_refusals_map_to_401_with_the_refusal_json(app, credential, status, reason):
@@ -188,10 +309,26 @@ def test_an_oversize_header_or_bound_body_is_413(app):
     build, did, signer = app
     small = make_guard({"issuers": [did]}, credential={"maxBytes": 2048})
     client = build(guard=small)
-    assert client.post("/charge", headers={"Vouch-Credential": "a" * 5000}).status_code == 413
-    resource = http_resource("POST", "http://testserver/charge", b"a" * 100_000)
-    r = client.post("/charge", content=b"a" * 100_000, headers=header(signer, "charge", resource))
+    r = client.post("/charge", headers={"Vouch-Credential": "a" * 5000})
     assert r.status_code == 413
+    assert r.json()["detail"]["reason"] == "credential not readable"
+    assert r.json()["detail"]["detail"] == "credential too large"
+    resource = http_resource("POST", "http://testserver/charge", b"a" * 100_000)
+    given = header(signer, "charge", resource)
+
+    def chunks():  # no Content-Length: the size shows only while reading
+        yield from (b"a" * 1000 for _ in range(100))
+
+    for content in (b"a" * 100_000, chunks()):
+        r = client.post("/charge", content=content, headers=given)
+        assert r.status_code == 413
+        # The body is over the limit, whatever the credential says.
+        assert r.json()["detail"] == {
+            "error": "refused",
+            "reason": "request body too large",
+            "tool": "charge",
+        }
+    assert client.post("/charge", content=b"a" * 100_000).status_code == 413
 
 
 def test_a_busy_guard_answers_503(app, monkeypatch):
@@ -299,7 +436,8 @@ def test_hasura_reads_the_header_in_any_case_and_no_other_form(hook):
     "headers, reason",
     [
         ({}, "no credential"),
-        ({"Vouch-Credential": "eyJ.invalid.token"}, "no credential"),
+        ({"Vouch-Credential": ""}, "no credential"),
+        ({"Vouch-Credential": "eyJ.invalid.token"}, "credential not readable"),
     ],
 )
 def test_hasura_refusals_use_the_fixed_reasons(hook, headers, reason):
@@ -499,3 +637,43 @@ def test_hasura_flask_app(hook):
     assert client.get("/auth", headers=hasura_cred(signer)).status_code == 200
     assert client.get("/auth").status_code == 401
     assert client.get("/health").status_code == 200
+
+
+def test_a_form_route_says_that_its_body_cannot_be_signed_for(caplog):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("multipart")
+    from fastapi import Depends, FastAPI, Form
+    from fastapi.testclient import TestClient
+
+    from vouch.guard import http_resource
+    from vouch.guard.fastapi import RouteGuard
+
+    did, agent = identity()
+    route_guard = RouteGuard(make_guard({"issuers": [did]}))
+    api = FastAPI()
+
+    @api.post("/whole")
+    def whole(note: str = Form(""), _=Depends(route_guard(action="post"))):  # noqa: B008
+        return note
+
+    @api.post("/url")
+    def url(note: str = Form(), _=Depends(route_guard(action="post", bind_body=False))):  # noqa: B008
+        return note
+
+    client = TestClient(api)
+
+    def send(path, resource, **sent):
+        call = {"action": "post", "target": TARGET, "resource": resource}
+        signed = {"Vouch-Credential": json.dumps(agent.sign(call))}
+        return client.post(path, headers=signed, **sent)
+
+    whole_url = "http://testserver/whole"
+    assert send("/whole", http_resource("POST", whole_url, b"")).json() == ""
+    assert "is a form" not in caplog.text
+    for _ in range(2):
+        refused = send("/whole", http_resource("POST", whole_url, b"note=x"), data={"note": "x"})
+        assert refused.status_code == 403
+    assert client.post("/whole", data={"note": "x"}).status_code == 401
+    assert caplog.text.count("a request for post is a form") == 1
+    assert "resource=, or write bind_body=False" in caplog.text
+    assert send("/url", "POST http://testserver/url", data={"note": "x"}).json() == "x"

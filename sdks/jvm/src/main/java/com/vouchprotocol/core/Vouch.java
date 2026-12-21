@@ -66,6 +66,7 @@ public final class Vouch {
         Pointer vouch_verify_decision(String requestJson, PointerByReference err);
         Pointer vouch_verify_inputs_needed(String requestJson, PointerByReference err);
         Pointer vouch_issue_credential(String requestJson, PointerByReference err);
+        Pointer vouch_check_parent_grants(String requestJson, PointerByReference err);
         Pointer vouch_replay_identity(String requestJson, PointerByReference err);
         Pointer vouch_authority_state_rules(String requestJson, PointerByReference err);
         Pointer vouch_evaluate_authority_freshness(String requestJson, PointerByReference err);
@@ -452,6 +453,15 @@ public final class Vouch {
     public static String issueCredential(String requestJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_issue_credential(requestJson, err), err);
+    }
+
+    /**
+     * Check the signatures of a parent grant or grant chain with the keys at hand, as issueCredential
+     * does before it signs under one; returns {"refusal", "unchecked"}. Nothing is fetched.
+     */
+    public static String checkParentGrants(String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_check_parent_grants(requestJson, err), err);
     }
 
     /** The replay key and keep-until of a credential that has verified: {"key", "expiresAt", "singleUse"}. */

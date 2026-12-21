@@ -83,7 +83,8 @@ def try_sign(signer: Signer, intent, parent):
         signer.sign(intent=intent, parent_credential=parent, valid_from=NOW)
         return "signer issued it"
     except ValueError as exc:
-        return "signer refused (" + str(exc).split(":")[0].replace("Delegation ", "") + ")"
+        said = str(exc).replace("Delegation refused: ", "").replace("Delegation ", "")
+        return "signer refused (" + said.split(":")[0].split(" (")[0] + ")"
 
 
 def hand_built(signer: Signer, intent, chain, *, mutate=None):
@@ -239,13 +240,20 @@ forged_root["proof"] = data_integrity.build_proof(
     private_key=mallory._raw_priv,
     verification_method=root_grant["proof"]["verificationMethod"],
 )
-forged_leaf = mallory.sign(
-    intent={"action": "delete", "target": "calendar", "resource": CALENDAR, "amount": 0},
-    parent_credential=forged_root,
-    valid_from=NOW,
-)
-actual, why = verdict(forged_leaf, mallory)
-report("g) forged parent (not signed by alice)", "DENIED", actual, why)
+delete = {"action": "delete", "target": "calendar", "resource": CALENDAR, "amount": 0}
+refused = try_sign(mallory, delete, forged_root)
+# The dishonest path: Mallory writes the link to the forged grant by hand.
+forged_link = {
+    "issuer": alice.did,
+    "subject": mallory.did,
+    "intent": forged_root["credentialSubject"]["intent"],
+    "validFrom": forged_root["validFrom"],
+    "validUntil": forged_root["validUntil"],
+    "parentProofValue": forged_root["proof"]["proofValue"][:64],
+    "parentCredential": forged_root,
+}
+actual, why = verdict(hand_built(mallory, delete, [forged_link]), mallory)
+report("g) forged parent (not signed by alice)", "DENIED", actual, f"{refused}; verifier: {why}")
 
 passed = sum(results)
 print(f"\n{passed}/{len(results)} cases matched the expected outcome")

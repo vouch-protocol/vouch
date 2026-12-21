@@ -265,8 +265,24 @@ const credential = await agent.sign({
 console.log(await transfer({ amount: 10, to: 'bob', credential }));
 ```
 
-`loadPolicy()` reads `vouch-policy.json`. It looks at a path you pass, then
-`VOUCH_POLICY`, then `./vouch-policy.json`. It reads `.yaml` and `.yml` too.
+`new Guard()` with nothing in it finds the policy by itself: the file
+`VOUCH_POLICY` names, then `./vouch-policy.json`. `loadPolicy()` reads the same
+file, or one you name. Both read `.yaml` and `.yml` too.
+
+`resource: 'accounts/{to}'` in the options of `requireGuard` says what a call
+acts on, filled in from its arguments. A grant for `accounts` then covers it.
+Name every argument that matters: the signature covers only what the template
+names.
+
+`checkRequest(guard, request, { action: 'read', resource: 'reports/{name}',
+params: c.req.param() })` does the same for a web route. `params` is the route's
+path parameters (`c.req.param()` in Hono, `req.params` in Express).
+
+Add `amount: 'total'` when the request spends something. The guard then holds a
+spending cap in the caller's grant to it. It reads `total` from `params`, else
+from the JSON body (from the query, for a GET). If the handler of a POST reads
+it from the query, write `amount: 'query:total'`. Call `checkRequest` before
+anything else reads the body, such as a validator.
 
 The SDK also has `requireAll`, `checkRequest` for a web-standard `Request`,
 `httpResource`, `Refused`, and the types `Policy` and `Decision`.

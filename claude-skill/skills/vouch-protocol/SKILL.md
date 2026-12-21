@@ -58,10 +58,11 @@ deterministic path, then show lower-level APIs only if they ask:
 - For decorator frameworks (CrewAI, LangChain, AutoGPT, AutoGen),
   `<framework>.autosign()` signs every tool framework-wide.
 - Verify with `vouch.verify(credential)`. To protect a service, write its
-  policy once: `vouch policy init` writes a starter `vouch-policy.json`, and
-  `vouch policy check` validates it. Every guard reads that file: `Guard(load_policy())`
+  policy once: `vouch policy init --root yourcompany.com` writes a
+  `vouch-policy.json` that works as it is (any agent holding a grant from that
+  root may call, within its grant), and `vouch policy check` validates it. Every guard reads that file: `Guard()`
   and `guard.check(credential, Call(action=..., resource=...))` in plain code,
-  `vouch.guard.require(guard, action=..., resource=...)` as a decorator,
+  `vouch.guard.require(guard, action=..., resource=..., amount=...)` as a decorator,
   `RouteGuard` for FastAPI (`Depends(route_guard(action="charge"))`, needs the
   `fastapi` extra), `vouch.guard.mcp.FastMCP` for an MCP server (needs the `mcp`
   extra), and `HasuraWebhook`, `check_tool_call` (OpenAI) and `check_agent_card`
@@ -70,7 +71,7 @@ deterministic path, then show lower-level APIs only if they ask:
   be (`freshness`). A credential that carries a delegation chain also needs its
   trusted starting point: list it under `trust.roots`, pass
   `vouch.verify(credential, trusted_roots=["yourcompany.com"])`, or run
-  `vouch trust yourcompany.com` once for the command line.
+  `vouch trust yourcompany.com` once, which adds it to the policy in use.
 - Every guard behaves the same way. A credential may live at most one hour by
   default (`credential.maxLifetime`, never more than 12 hours). It is bound to
   the exact call: action, target and resource are compared exactly. Each
@@ -731,7 +732,7 @@ like any other Vouch credential. See `reference/verified-contributor.md`.
 - **User verifies a credential from a did:key and gets "the issuer is a did:key that was not pinned or listed"** -> a verifier given no key source accepts a did:key only once it is named: `vouch.verify(credential, trusted_roots=[issuer_did])` (TypeScript `trustedRoots`, Go `WithTrustedRoots`), its key, or a policy that names it. `vouch verify` accepts your own saved identities and takes `--trust` or `--key`. See `reference/troubleshooting.md`.
 - **User wants a hash-based post-quantum proof, or to require particular proofs** -> `slhdsa128-jcs-2024` (SLH-DSA, FIPS 205) joins the proof set (`vouch init --add-post-quantum-key --slh-dsa`), and `credential.requireSuites` in the policy names the suites a credential must carry. See `reference/post-quantum.md`.
 - **User has robot logs too long for one check** -> the policy's `robotics.maxInputBytes` / `robotics.maxItems` (64 MiB and 1,000,000 by default, up to 1 GiB and 50,000,000), and segmented checks (`verify_log_stream`, `verifyLogStream`, `VerifyLogStream`). See `reference/robotics.md`.
-- **User caps what an agent spends** -> `vouch.delegate(..., max_spend=...)` on the grant and `amount=` on the signing wrappers (`signAiSdkTools` and the other TypeScript wrappers take `amount`). See `reference/integrations.md`.
+- **User caps what an agent spends** -> `vouch delegate --max-spend 100` (or `vouch.delegate(..., max_spend=100)`) on the grant, `amount=` on the guarded tool, and `amount=` on the signing wrappers (`signAiSdkTools` and the other TypeScript wrappers take `amount`). See `reference/integrations.md`.
 - **User wants agent identity backed by an authority, not a bare self-asserted DID** -> the Root of Trust for Machine Identity (`vouch.identity.root_of_trust`): pin one root, recognize issuers, and have a recognized issuer bind an agent DID to attributes; `verify_identity_chain` walks the chain back to the pinned root, offline with `did:key`. Additive to the agent's own `vouch init`. See `reference/root-of-trust.md`.
 - **User builds with Microsoft Agent Framework, Pydantic AI, AWS Strands, LlamaIndex, the Claude Agent SDK or Mastra** -> `sign_tools` from `vouch.integrations.<framework>` (extras `agent-framework`, `pydantic-ai`, `strands`, `llama-index`, `claude-agent-sdk`), or the framework-wide `signing_middleware` / `sign_toolset` / `signing_hook`; `signMastraTools` in TypeScript. These never run a tool unsigned: a call that cannot be signed answers the model with the refusal. See `reference/integrations.md`.
 - **User wants the kernel to hold an agent to what a signed grant allows** -> `vouch run --grant FILE --grant-issuer DID` (Linux, with the `vouch-ebpf` helper): the grant's `kernelScope` lists `file`, `connect` and `icmp` entries, and anything not listed is refused for the agent and its whole process tree, including every outgoing packet; it also cannot signal or trace processes outside its tree. `--grant-any-issuer` accepts any issuer; a grant file the agent can write is refused; `--audit FILE` records each decision. See `reference/sidecar.md`.

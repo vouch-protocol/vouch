@@ -7,17 +7,20 @@ an `eddsa-jcs-2022` Data Integrity proof. The key never reaches the model.
 
 ## The tools you will use most
 
-- `sign(action, target, resource="", post_quantum=False, valid_seconds=None)`:
+- `sign(action, target, resource="", amount=None, parent=None,
+  post_quantum=False, valid_seconds=None)`:
   sign one action before an authenticated call. The server checks the action
   against the rules in its policy file and refuses anything they do not
-  allow. A refusal carries a `fix` with a minimal rules file. With
+  allow. A refusal carries a `fix`: the command the user runs to allow it. Pass
+  the grant the user gave you as `parent`, and `amount` when it spends. With
   `post_quantum=True` the credential carries a proof set: an `eddsa-jcs-2022`
   proof and an `mldsa44-jcs-2024` proof.
 - `verify(credential_json, ...)`: check a credential another agent or service
   presented. An issuer this server does not trust answers `UNTRUSTED ISSUER`.
 - `get_identity()`: the DID this server signs as.
-- `delegate(action, target, resource, to=None, valid_seconds=None, ...)`:
-  hand a narrowed grant to another agent's DID.
+- `delegate(action, target, resource, to=None, valid_seconds=None, max_spend=None, ...)`:
+  hand a narrowed grant to another agent's DID. `max_spend` caps what one
+  action under it may spend.
 - `check_action(action, target, resource, did)`: ask whether the policy lets a
   DID take an action, without signing anything.
 - `create_session(purpose, valid_seconds, decay_lambda, initial_trust)` and
@@ -50,7 +53,8 @@ scanning text for leaked keys). Their descriptions say what each one does.
   prints a key file path) and to give that path as the signing key file in
   the plugin's settings.
 - No policy: the server does not start without one. Tell the user to run
-  `vouch policy init` (it writes `vouch-policy.json`) and to give its full
+  `vouch policy init --signer --action ACTION`, where ACTION is what they let
+  you sign for (it writes `vouch-policy.json`), and to give its full
   path as the policy file in the plugin's settings.
 
 ## Links

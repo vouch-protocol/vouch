@@ -16,7 +16,7 @@ func grantPolicy(t *testing.T, allow string) *policy.Policy {
 	if allow != "" {
 		signing = `, "signing": {"allowGrants": ` + allow + `}`
 	}
-	p, err := policy.Parse([]byte(`{"version": 1, "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]`+signing+`}`),
+	p, err := policy.Parse([]byte(`{"version": 1, "rules": [{"did": "`+testDID+`", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]`+signing+`}`),
 		"p.json", func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
@@ -89,6 +89,31 @@ func TestAnAllowedGrantAsksGrantAuthorityTo(t *testing.T) {
 		ask.answer = false
 		if rec := do(t, h, http.MethodPost, path, grantIntent); rec.Code != http.StatusForbidden {
 			t.Fatalf("%s: declined grant: status %d", path, rec.Code)
+		}
+	}
+}
+
+// A grant covers everything under its resource, so a rule for the resource
+// alone, or for one level under it, does not let the sidecar hand it on.
+func TestAGrantNeedsARuleForEverythingUnderIt(t *testing.T) {
+	for resource, want := range map[string]int{
+		"reports/**": http.StatusOK, "**": http.StatusOK, "reports/q3/**": http.StatusOK,
+		"reports/q3": http.StatusForbidden, "reports/*": http.StatusForbidden,
+	} {
+		p, err := policy.Parse([]byte(`{"version": 1, "target": "files", "rules": [{"did": "`+testDID+`", "allow": [{"action": "read", "resource": "`+resource+`"}]}], "signing": {"allowGrants": true}}`),
+			"p.json", func(string) string { return "" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := localHandler(t, newTestSigner(t), serverConfig{policy: p, defaultValidSeconds: 300, maxValidSeconds: 3600})
+		plain := `"action":"read","target":"files","resource":"reports/q3"`
+		grant := plain + `,"delegatee":"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"`
+		if rec := do(t, h, http.MethodPost, "/sign", `{"intent":{`+plain+`}}`); rec.Code != http.StatusOK {
+			t.Errorf("%s: a plain intent: %d %s", resource, rec.Code, rec.Body.String())
+		}
+		rec := do(t, h, http.MethodPost, "/sign", `{"intent":{`+grant+`}}`)
+		if rec.Code != want || (want != http.StatusOK && !strings.Contains(rec.Body.String(), theCommand(t, "read", "files", "reports/q3"))) {
+			t.Errorf("%s: a grant: %d %s", resource, rec.Code, rec.Body.String())
 		}
 	}
 }

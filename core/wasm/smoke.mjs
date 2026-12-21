@@ -567,13 +567,20 @@ for (const c of decisionVec.cases) {
     ? Boolean(got.error) && !got.error.includes('missing_mldsa44_key')
     : e.error
     ? (got.error || '').includes(e.error)
-    : got.valid === e.valid && got.reason === e.reason &&
+    : got.valid === e.valid && got.reason === e.reason && got.cause === e.cause &&
       JSON.stringify(got.passport) === JSON.stringify(e.passport) &&
       JSON.stringify(got.replay) === JSON.stringify(e.replay);
   if (!same) decisionBad.push(c.name);
 }
 ok(`verifyDecision matches the reference on ${decisionVec.cases.length} cases` +
   (decisionBad.length ? ` (differs: ${decisionBad.join('; ')})` : ''), decisionBad.length === 0);
+const compatVec = rd('../../test-vectors/compat-4.3.0/vector.json');
+const compatBad = compatVec.cases.filter((c) => {
+  const got = JSON.parse(core.verifyDecision(JSON.stringify(c.request)));
+  return got.valid !== c.expect.valid || got.reason !== c.expect.reason || got.cause !== c.expect.cause;
+}).map((c) => c.name);
+ok(`what 4.3.0 issued is accepted or refused as documented in ${compatVec.cases.length} cases` +
+  (compatBad.length ? ` (differs: ${compatBad.join('; ')})` : ''), compatVec.cases.length === 48 && compatBad.length === 0);
 const webCase = decisionVec.cases.find((c) => c.name === 'chain from a did:web root, no document');
 const plan = JSON.parse(core.verifyInputsNeeded(JSON.stringify({ ...webCase.request, phase: 'documents' })));
 ok('verifyInputsNeeded names the did:web root to fetch', JSON.stringify(plan.dids) === '["did:web:grantor.example"]');
@@ -603,6 +610,11 @@ for (const c of issueVec.cases) {
 }
 ok(`issueCredential matches the reference on ${issueVec.cases.length} cases` +
   (issueBad.length ? ` (differs: ${issueBad.join('; ')})` : ''), issueBad.length === 0);
+
+const checkBad = issueVec.parentChecks.filter((c) =>
+  JSON.stringify(JSON.parse(core.checkParentGrants(JSON.stringify(c.request)))) !== JSON.stringify(c.expect)).map((c) => c.name);
+ok(`checkParentGrants matches the reference on ${issueVec.parentChecks.length} parents` +
+  (checkBad.length ? ` (differs: ${checkBad.join('; ')})` : ''), checkBad.length === 0);
 
 // Trusted roots come from the request only: there is no default-roots export.
 ok('no defaultTrustedRoots export', core.defaultTrustedRoots === undefined);
