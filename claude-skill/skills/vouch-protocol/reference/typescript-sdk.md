@@ -360,7 +360,8 @@ This keeps signing keys out of the TS / Node process entirely.
 
 - The token comes from `VOUCH_SIDECAR_TOKEN`, or from `~/.vouch/sidecar-token` in
   Node.
-- To act under a grant, pass it as `parentCredential`.
+- To act under a grant, pass it as `parentCredential`. Or set `VOUCH_GRANT` to
+  the grant's file where the sidecar runs, and leave it out here.
 - `npx vouch-sidecar-ts` finds and starts the Go binary for you (see
   `reference/sidecar.md`).
 

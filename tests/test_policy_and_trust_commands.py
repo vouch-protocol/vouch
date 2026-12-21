@@ -3,7 +3,9 @@ trust` / `vouch untrust` change the policy that is used in this folder."""
 
 import json
 import os
+import shlex
 import stat
+import sys
 from datetime import datetime
 
 import pytest
@@ -891,6 +893,77 @@ def test_signer_beside_a_policy_adds_to_it(capsys, me):
     assert code == 0 and "says so already" in out and open("vouch-policy.json").read() == before
 
 
+def client_lines(out):
+    """The command it prints for each client, as the shell would split it."""
+    lines = {}
+    for line in out.splitlines():
+        label, _, command = line.strip().partition(": ")
+        if label.startswith("Add it to "):
+            lines[label[len("Add it to ") :]] = shlex.split(command)
+    return lines
+
+
+def test_signer_prints_the_line_for_each_client(capsys, me, monkeypatch):
+    """One line to copy for Codex and one for Claude Code, on the first run and
+    on every later one."""
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    argv = ["policy", "init", "--signer", "--action", "read"]
+    tail = ["--", "vouch", "mcp-signer", "--policy", os.path.abspath("vouch-policy.json")]
+    for _ in range(2):
+        code, out, err = run(capsys, *argv)
+        assert code == 0, err
+        assert client_lines(out) == {
+            "Codex": ["codex", "mcp", "add", "vouch", *tail],
+            "Claude Code": ["claude", "mcp", "add", "vouch", *tail],
+        }
+
+
+def test_signer_lines_carry_the_grant_and_the_identity(capsys, me, monkeypatch, tmp_path):
+    """A folder with a space, a grant in VOUCH_GRANT and several identities:
+    the client gets the full path of each and the DID, and starts as it is."""
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    folder = tmp_path / "my agent"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    (folder / "grant.json").write_text("{}")
+    monkeypatch.setenv("VOUCH_GRANT", "grant.json")
+    argv = ["policy", "init", "--signer", "--action", "read"]
+    env = ["--env", f"VOUCH_GRANT={folder / 'grant.json'}"]
+    codex = client_lines(run(capsys, *argv)[1])["Codex"]
+    assert codex[4:6] == env and codex[-1] == str(folder / "vouch-policy.json")
+    # A name that is no file is not passed on: the server would refuse everything.
+    monkeypatch.setenv("VOUCH_GRANT", "gone.json")
+    assert "--env" not in client_lines(run(capsys, *argv)[1])["Codex"]
+    monkeypatch.delenv("VOUCH_GRANT")
+    assert run(capsys, "init", "--domain", "second.example.com", "--yes")[0] == 0
+    monkeypatch.delenv("VOUCH_DID", raising=False)
+    codex = client_lines(run(capsys, *argv, "--did", me)[1])["Codex"]
+    assert codex[4:6] == ["--env", f"VOUCH_DID={me}"]
+
+
+def test_signer_lines_name_the_program_of_a_virtual_environment(capsys, me, monkeypatch, tmp_path):
+    """The client starts the program outside the virtual environment, so the
+    line names it in full."""
+    folder = tmp_path / "the venv" / "bin"
+    folder.mkdir(parents=True)
+    (folder / "vouch").write_text("")
+    monkeypatch.setattr(sys, "prefix", str(folder.parent))
+    monkeypatch.setattr(sys, "executable", str(folder / "python"))
+    _, out, _ = run(capsys, "policy", "init", "--signer", "--action", "read")
+    for command in client_lines(out).values():
+        assert command[command.index("--") + 1] == str(folder / "vouch")
+
+
+def test_signer_says_what_to_install_first(capsys, me, monkeypatch):
+    import importlib.util
+
+    argv = ["policy", "init", "--signer", "--action", "read"]
+    for found in (None, object()):
+        monkeypatch.setattr(importlib.util, "find_spec", lambda *_, found=found: found)
+        _, out, _ = run(capsys, *argv)
+        assert ('First: pip install "vouch-protocol[mcp-signer]"' in out) == (found is None)
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -1027,7 +1100,7 @@ def test_signer_for_a_did_says_how_to_start_as_it(capsys, me, monkeypatch):
     assert "VOUCH_DID" not in out
     monkeypatch.setenv("VOUCH_DID", me)
     out = run(capsys, *argv, "did:web:other.example", "o.json")[1]
-    assert "MCP signer: VOUCH_DID=did:web:other.example vouch mcp-signer --policy" in out
+    assert "yourself: VOUCH_DID=did:web:other.example vouch mcp-signer --policy" in out
     assert "sidecar: VOUCH_DID=did:web:other.example vouch sidecar --policy o.json" in out
 
 

@@ -197,6 +197,9 @@ Inside LangChain's `create_agent`, the refusal raises out of `agent.invoke` and
 around the invoke call. `parent=` works on `sign_tools`,
 `@signed`, and `sign_intent` alike. See `examples/05_integrations/04_delegation.py`.
 
+You can also leave the agent's code as it is. Save the grant in a file and start the agent with
+`VOUCH_GRANT=grant.json`. Every call it signs is then signed under that grant, by the same rules.
+
 ## Server side: one guard
 
 The production counterpart to `sign_tools()`. Instead of hand-writing header

@@ -116,6 +116,8 @@ const agent = await Agent.create();
 const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
 ```
 
+The grant does not have to be in the code. Start your program with `VOUCH_GRANT=grant.json`, and `agent.sign`, `signAiSdkTools` and `signMastraTools` sign every call under the grant in that file. A call it does not cover does not run.
+
 A call that cannot be signed answers the model with the reason, or throws with `onRefused: 'throw'`. `company.delegate({ ..., maxSpend: 100 })` caps what one call may spend, and `amount` then names what each call spends. The tool gets its credential as `vouchCredential` in its call options.
 
 ## Signing Mastra tools

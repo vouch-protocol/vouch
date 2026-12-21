@@ -27,6 +27,16 @@ Five more things to know before you upgrade:
 
 ### Added
 
+- An agent can work under a grant with no change to its code. Save the grant in a file and start the agent with `VOUCH_GRANT=grant.json`. Every call it signs is then signed under that grant, and a call the grant does not cover is refused and does not run. It works with the Python signing wrappers, `sign_intent`, `agent.sign`, `vouch sign`, `vouch delegate`, the MCP signer and the sidecar, and with `agent.sign`, `signAiSdkTools` and `signMastraTools` in TypeScript.
+  - The file is read again for each call. While it is missing, damaged or out of date, every call is refused.
+  - A model cannot get round it. While it is set, a request to the MCP signer or the sidecar that brings a grant of its own is refused.
+  - When the agent hands part of its permission on, it gets the whole chain back, ready to give to the helper.
+  - A grant given in code comes first. On the command line, `--parent FILE` uses another grant and `--no-parent` signs without one.
+  - Another agent in the same program does not use it, and the log says so once.
+- An MCP server can check which workspace a call came from. If your agents run in workspaces with certificates of their own (SPIFFE), a call signed for one workspace and sent from another is refused. In Python, give `FastMCP` or `guard_server` a `peer_certificate=`. In TypeScript, give `McpServer` or `guardServer` a `peerCertificate`.
+- `vouch.integrations.uvicorn_tls` lets the uvicorn web server tell your app which certificate a client used. Add `--http vouch.integrations.uvicorn_tls:HTTPProtocol` to the command that starts it. The MCP guard and the FastAPI guard both read it. If the setup leaves something out, calls are refused and the log says once what to add.
+- `vouch policy init --signer` prints one line that adds the MCP signer to Codex and one for Claude Code. Copy it, run it, and the assistant can sign what you allowed.
+- The Vouch Protocol skill works in Codex. Copy `claude-skill/skills/vouch-protocol` to `~/.agents/skills`.
 - `vouch policy init --root yourcompany.com` writes a policy that works as it is: an agent holding a grant from that root may call, and may do what the grant allows. `--action` and `--resource` narrow it, and all three may be given more than once.
 - `vouch policy init --signer --action ACTION` writes the policy of a signer: what this machine's own identity may sign, for the sidecar and the MCP signer. It prints what that covers and the command that starts each. Run it again to allow more: it adds to the file and leaves the rest as it was. `--target` and `--resource` narrow what it adds, and `--did` names another identity.
 - `vouch trust` and `vouch untrust` change the policy in use: the one `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own. They change only the lines they must, in JSON and in YAML, and keep comments, layout, owner and mode. They print the file they changed and tell you a running server needs a restart. `--policy FILE` names a file somewhere else. When the change also decides who else may call, the command says who and waits for `--yes`. `vouch untrust` takes a root out everywhere the file names it: `roots`, `issuers` and `keys`. A pasted web address such as `https://yourcompany.com/` is read as the domain.

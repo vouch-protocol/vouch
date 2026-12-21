@@ -181,6 +181,24 @@ it would not be assignable to the base class. The config object is typed by
 annotation, as the example shows. Everything else passes through to the SDK
 unchanged.
 
+## Which workspace a call came from
+
+If your agents run in workspaces with certificates of their own (SPIFFE), the server can check that each
+call comes from the right one. Give it the authority that signs those certificates:
+
+```ts
+import { Guard, PeerSpiffe, SpiffeBindings } from '@vouch-protocol-official/sdk';
+
+const guard = new Guard(undefined, { spiffe: new SpiffeBindings(bindings, { trustDomains: ['example.org'] }) });
+const peerCertificate = new PeerSpiffe({ bundles: { 'example.org': [caPem] } });
+const server = new McpServer({ name: 'files', version: '1.0.0' }, { guard, peerCertificate });
+```
+
+Serve it with `https.createServer({ key, cert, ca: [caPem], requestCert: true })` and the SDK's
+`StreamableHTTPServerTransport`. There is nothing else to add. A call signed for one workspace and sent from
+another is refused. A call over stdio has no certificate, so it is refused too. If something is missing in the
+setup, the server says so once.
+
 ## Not using `McpServer`?
 
 `guardServer(server, { guard })` applies the same checks to a server this package did not

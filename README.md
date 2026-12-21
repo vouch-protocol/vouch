@@ -384,7 +384,13 @@ Then your company gives each agent a grant, from the machine that holds the comp
 vouch delegate --to AGENT_DID --action pay --target payments --resource invoice --valid-for 30d --out grant.json
 ```
 
-Add `--max-spend 100` to cap what one call may spend. The agent signs each call under that grant, and states what it spends:
+Add `--max-spend 100` to cap what one call may spend. The agent needs no change. Start it with the grant, and every call it signs is signed under it:
+
+```bash
+VOUCH_GRANT=grant.json python3 agent.py
+```
+
+A call the grant does not cover is refused and does not run. You can also give the grant in code, and state what a call spends:
 
 ```python
 import json

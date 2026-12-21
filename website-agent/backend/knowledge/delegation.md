@@ -170,6 +170,21 @@ agent.tools = vouch.sign_tools(
 
 `parent=` also works on `@signed` and `sign_intent`.
 
+**No change to the agent's code.** Save the grant in a file and name the file in the agent's environment:
+
+```bash
+VOUCH_GRANT=grant.json python3 agent.py
+```
+
+Every call this agent signs is now signed under that grant. A call the grant doesn't cover is refused, and the tool doesn't run.
+
+- It works with every signing wrapper, `sign_intent`, `agent.sign`, the `vouch sign` command, the MCP signer and the sidecar. In TypeScript it works with `agent.sign`, `signAiSdkTools` and `signMastraTools`. The low-level `Signer` signs only what you hand it.
+- The file is read again for each call, so you can swap the grant without a restart. While the file is missing, damaged or out of date, every call is refused.
+- When the agent hands part of its permission on, it gets the whole chain back, ready to give to the helper. This goes for `vouch delegate`, `vouch.delegate`, `agent.delegate`, the MCP signer and the sidecar.
+- A grant given in code (`parent=`) comes first. On the command line, `--parent FILE` uses another grant, and `--no-parent` signs without one.
+- While it's set, a request to the MCP signer or the sidecar can't bring a grant of its own. So a model can't swap the grant you chose for a wider one.
+- It counts for the agent this program runs as. If the same program also signs as another agent, that one doesn't use it, and the log says so once.
+
 To pass part of a grant you hold on to another agent:
 
 1. Give the grant (or the grant chain you were handed) as `parent=`.

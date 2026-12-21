@@ -1,6 +1,6 @@
 # Vouch MCP Server - Quick Start
 
-Cryptographically sign your AI agent's actions. Works with Claude Desktop, Cursor, and any MCP client.
+Cryptographically sign your AI agent's actions. Works with Codex, Claude Code, Claude Desktop, Cursor, and any MCP client.
 
 > **What it issues.** The server issues Verifiable Credentials with a Data
 > Integrity proof. A credential travels in the `Vouch-Credential` request header
@@ -39,7 +39,7 @@ The server signs only what its policy's rules allow, and it will not start witho
 vouch policy init --signer --action read,send_email
 ```
 
-It prints the line that starts the server. `vouch policy check` prints every problem in a policy. The file lists, for each DID, the actions it may take. `trust` says whose credentials the server's `verify` tool accepts. A fuller one:
+It prints the line that adds the server to Codex, the line for Claude Code, and the line that starts the server by hand. `vouch policy check` prints every problem in a policy. The file lists, for each DID, the actions it may take. `trust` says whose credentials the server's `verify` tool accepts. A fuller one:
 
 ```json
 {
@@ -56,9 +56,25 @@ It prints the line that starts the server. `vouch policy check` prints every pro
 
 JSON needs nothing extra. A policy written as YAML (`vouch-policy.yaml`) also works once PyYAML is installed (`pip install "vouch-protocol[yaml]"`).
 
-### Step 4: Configure Claude Desktop
+### Step 4: Add it to your assistant
 
-Edit your config file:
+**Codex.** Copy the line that Step 3 printed. It looks like this:
+
+```bash
+codex mcp add vouch -- vouch mcp-signer --policy /full/path/to/vouch-policy.json
+```
+
+`vouch` is the name you give the server. Everything after `--` is the command Codex runs to start it.
+
+**Claude Code.** The same, with its own line:
+
+```bash
+claude mcp add vouch -- vouch mcp-signer --policy /full/path/to/vouch-policy.json
+```
+
+**If somebody gave this agent a grant**, put `VOUCH_GRANT=grant.json` in front of the command in Step 3. The lines it prints then include the grant, and the server signs everything under it. The assistant cannot name a wider one.
+
+**Claude Desktop.** It has no such command, so edit its config file:
 
 | OS | Path |
 |----|------|

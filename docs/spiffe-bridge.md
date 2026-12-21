@@ -122,7 +122,7 @@ The Go package uses go-spiffe for SPIFFE IDs, SVID chains and the Workload API. 
 
 ## Reading the peer from the connection
 
-So far, the server passed the peer's SPIFFE ID to the guard by hand. The HTTP guard adapters can also read it themselves from the TLS connection. This is opt-in. Without it, nothing changes.
+So far, the server passed the peer's SPIFFE ID to the guard by hand. The MCP guard and the HTTP guard adapters can also read it themselves from the TLS connection. This is opt-in. Without it, nothing changes.
 
 The rules are the same in every language, and every one of them is a refusal:
 
@@ -147,7 +147,56 @@ route_guard = RouteGuard(
 )
 ```
 
-One thing to know before you rely on this. The `tls` extension is part of the ASGI specification, but the common servers do not fill in the client certificate today. I read the source of uvicorn, Hypercorn, Daphne and Granian, and none of them sets `client_cert_chain`. So with those servers the adapter sees no peer, and it refuses the call. That is the safe direction, but it means the feature does nothing until something sets the extension. Two ways to do that, neither with a new dependency: terminate TLS in a layer you control that sets `scope["extensions"]["tls"]`, or subclass your server's protocol and set it from the connection with `spiffe.tls_extension_from_ssl_object(transport.get_extra_info("ssl_object"))`. That helper reports a client certificate only when the connection's SSL context requires one and the handshake validated it. On Python 3.13 and later it also passes the verified chain, so a workload certificate issued through an intermediate works. On earlier versions it passes the leaf alone, so only a leaf signed directly by an authority in your bundle is accepted.
+An MCP server takes the same setting. This is a whole `server.py`:
+
+```python
+import json
+
+from mcp.server.transport_security import TransportSecuritySettings
+from vouch.guard import Guard
+from vouch.guard.mcp import FastMCP
+from vouch.identity import spiffe
+
+bindings = spiffe.SpiffeBindings(json.load(open("bindings.json")), trust_domains=["example.org"])
+mcp = FastMCP(
+    "files",
+    guard=Guard(spiffe=bindings),
+    peer_certificate=spiffe.PeerCertificate({"example.org": [open("workspaces-ca.pem").read()]}),
+    transport_security=TransportSecuritySettings(allowed_hosts=["tools.example.org"]),
+)
+
+@mcp.tool(resource="reports/{path}")
+def read(path: str) -> str:
+    return open(f"reports/{path}").read()
+
+app = mcp.streamable_http_app()
+```
+
+`allowed_hosts` is the name your callers use. The MCP library answers only `localhost` until you name another one, and says 421 to the rest. `guard_server(server, guard=..., peer_certificate=...)` does the same for a server you already have.
+
+Uvicorn checks the client's certificate, but it does not pass it on to your app. One class does that. Add it to the command that starts the server:
+
+```bash
+uvicorn server:app --http vouch.integrations.uvicorn_tls:HTTPProtocol --ssl-keyfile server.key --ssl-certfile server.pem --ssl-ca-certs workspaces-ca.pem --ssl-cert-reqs 2
+```
+
+- `--http` names the class. It is the one uvicorn uses anyway, and it also tells your app which certificate the client used. Uvicorn takes a class here from release 0.36. In code, any release takes `uvicorn.run("server:app", http=HTTPProtocol, ...)`.
+- `--ssl-keyfile` and `--ssl-certfile` are your server's own key and certificate.
+- `--ssl-ca-certs` is the authority that signs your workspaces' certificates.
+- `--ssl-cert-reqs 2` means every client must show a certificate. Without it the guard sees no peer, and refuses the call.
+
+The same command serves a FastAPI app.
+
+To run several workers, add `--workers 2` and give `FastMCP` `stateless_http=True`. Each worker is a program of its own. A session would live in one of them, and the next call may reach another.
+
+A few things to know:
+
+- Every call is read from its own connection. So two workspaces can use one server, and one of them cannot use a call that the other one signed.
+- A call over stdio has no certificate, and a guard that checks workspaces refuses it. A WebSocket connection has none either.
+- When the setup leaves something out, every call is refused, and the log says once what to add.
+- If a proxy in front of your server ends the TLS connection, the server never sees the workspace's certificate. End it at uvicorn.
+
+Hypercorn, Daphne and Granian do not pass the client's certificate on either. There, end TLS in a layer you control that sets `scope["extensions"]["tls"]`, or subclass the server's protocol and set it with `spiffe.tls_extension_from_ssl_object(transport.get_extra_info("ssl_object"))`. That helper reports a client certificate only when the connection's SSL context requires one and the handshake validated it. On Python 3.13 and later it also passes the verified chain, so a workload certificate issued through an intermediate works. On earlier versions it passes the leaf alone, so only a leaf signed directly by an authority in your bundle is accepted. The uvicorn class uses the same helper.
 
 In Go, build a `spiffe.PeerReader` with `NewPeerReader`, giving it the trust domains and a bundle source such as a go-spiffe `x509bundle.Set`. `PeerFromRequest` takes the certificates the client presented (`r.TLS.PeerCertificates`) and verifies them itself with go-spiffe against the bundle of the leaf's own trust domain. It therefore works with `tls.RequireAndVerifyClientCert`, with `tls.RequestClientCert`, and with go-spiffe's `tlsconfig.MTLSServerConfig`, which verifies in its own callback and leaves `r.TLS.VerifiedChains` empty. `CallFromRequest` fills `PeerSpiffeID` on a `GuardCall` and replaces any value that was already there.
 
@@ -165,6 +214,14 @@ const decision = await checkRequest(guard, request, {
   action: 'read',
   peerCertificate: { socket: req.socket, peer },
 });
+```
+
+An MCP server built with `@vouch-protocol-official/mcp-guard` takes the same reader. There is nothing else to add: it learns the connection of each call from the transport you connect.
+
+```ts
+const server = new McpServer({ name: 'files', version: '1.0.0' }, { guard, peerCertificate: peer });
+await server.connect(transport);                 // StreamableHTTPServerTransport
+https.createServer({ key, cert, ca, requestCert: true }, (req, res) => transport.handleRequest(req, res));
 ```
 
 ## TypeScript

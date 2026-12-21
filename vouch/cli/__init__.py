@@ -21,6 +21,7 @@ import logging
 import subprocess
 import webbrowser
 import hashlib
+import importlib.util
 import base64
 from datetime import datetime
 from pathlib import Path
@@ -2475,6 +2476,23 @@ def _needs_naming(did: str) -> bool:
         return False
 
 
+def _add_to_client(client: str, policy: str, did: Optional[str]) -> str:
+    """The one command that adds the MCP signer to ``client``: with the grant
+    ``VOUCH_GRANT`` names now, and ``did`` when several identities are saved."""
+    settings = {} if did is None else {"VOUCH_DID": did}
+    grant = os.environ.get("VOUCH_GRANT")
+    if grant and os.path.isfile(grant):
+        settings["VOUCH_GRANT"] = os.path.abspath(grant)
+    given = "".join(f" --env {shlex.quote(f'{n}={value}')}" for n, value in settings.items())
+    # The client starts the program by itself, outside this virtual environment.
+    vouch = "vouch"
+    if sys.prefix != sys.base_prefix:
+        here = os.path.join(os.path.dirname(sys.executable), "vouch")
+        vouch = shlex.quote(here) if os.path.isfile(here) else vouch
+    program = "codex" if client == "Codex" else "claude"
+    return f"{program} mcp add vouch{given} -- {vouch} mcp-signer{policy}"
+
+
 def _policy_init(args: argparse.Namespace) -> int:
     from vouch.policy import Policy
     from vouch.policy._edit import allow_signing, is_personal, one_at_a_time, replace_text
@@ -2557,11 +2575,14 @@ def _policy_init(args: argparse.Namespace) -> int:
         print(f"   On: {targets}, {resources}")
         if added is not None:
             print("   A server that is running reads it when it starts again.")
-            return 0
         mcp = "" if is_personal(path) else f" --policy {shlex.quote(os.path.abspath(path))}"
         # With several saved identities, the server has to be told which.
         pick = f"VOUCH_DID={shlex.quote(own)} " if args.did and _needs_naming(own) else ""
-        print(f"   Start the MCP signer: {pick}vouch mcp-signer{mcp}")
+        if importlib.util.find_spec("mcp") is None:
+            print('   First: pip install "vouch-protocol[mcp-signer]"')
+        for client in ("Codex", "Claude Code"):
+            print(f"   Add it to {client}: {_add_to_client(client, mcp, own if pick else None)}")
+        print(f"   Or start the MCP signer yourself: {pick}vouch mcp-signer{mcp}")
         if not is_personal(path) and not is_yaml:  # the sidecar reads JSON only
             print(f"   Or the sidecar: {pick}vouch sidecar{_policy_option(path)}")
         return 0

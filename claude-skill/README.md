@@ -59,6 +59,17 @@ Copy-Item -Recurse claude-skill\skills\vouch-protocol "$env:USERPROFILE\.claude\
 
 Restart Claude Code and run `/skills`; you should see `vouch-protocol` in the list.
 
+### For Codex
+
+Codex reads the same skill format. Copy the skill folder to the place Codex looks in:
+
+```bash
+mkdir -p ~/.agents/skills
+cp -r claude-skill/skills/vouch-protocol ~/.agents/skills/
+```
+
+In Codex, start your question with `$vouch-protocol` to use it.
+
 ### For Claude Desktop / web app
 
 Skills are a Claude Code feature today. If you're on the desktop or
@@ -82,18 +93,21 @@ better at the protocol.
 
 **macOS / Linux**
 
+From the marketplace, run `/plugin marketplace update vouch` in Claude Code. If you copied
+the folder by hand, pull the repository and copy it again:
+
 ```bash
-cd ~/.claude/skills/vouch-protocol
-git pull   # if you cloned the vouch-protocol repo
-# or re-copy from a fresh clone
+cd vouch
+git pull
+cp -r claude-skill/skills/vouch-protocol ~/.claude/skills/
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-cd $env:USERPROFILE\.claude\skills\vouch-protocol
-git pull   # if you cloned the vouch-protocol repo
-# or re-copy from a fresh clone
+cd vouch
+git pull
+Copy-Item -Recurse -Force claude-skill\skills\vouch-protocol "$env:USERPROFILE\.claude\skills"
 ```
 
 The skill versions itself with the protocol. When Vouch ships a new

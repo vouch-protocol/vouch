@@ -125,6 +125,22 @@ file) are given.
 
 ## Run
 
+**Codex and Claude Code.** `vouch policy init --signer --action read` writes the
+policy and prints one line for each. Copy the one you need. They look like this:
+
+```bash
+codex mcp add vouch -- vouch mcp-signer --policy /full/path/to/vouch-policy.json
+```
+
+```bash
+claude mcp add vouch -- vouch mcp-signer --policy /full/path/to/vouch-policy.json
+```
+
+**Under a grant.** If somebody gave this agent a grant, name its file in
+`VOUCH_GRANT` where the server runs. The server then signs everything under it,
+and `delegate` returns the whole chain, ready to hand on. A `parent` in a tool
+call is refused while it is set, so a model cannot name a wider grant.
+
 **Local (stdio)** for Claude Desktop, Cursor, and desktop agents:
 
 ```bash
@@ -162,7 +178,7 @@ server to sign, delegate or open sessions.
 
 | Tool | What it does |
 |---|---|
-| `sign(action, target, resource="", amount=None, parent=None, post_quantum=False, valid_seconds=None)` | Issue a credential authorizing one action, bound to that exact resource (signed as given, so it can be the JCS text of a call's arguments), when the policy's `rules` allow it (otherwise it returns a structured refusal). Pass `parent` to sign under a grant (the grant, or the chain with the root first), and `amount` for an action that spends. Pass `valid_seconds` to choose how long it stays valid, up to `signing.maxValidity`. Set `post_quantum=True` for the post-quantum profile, which returns a proof set with an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof. |
+| `sign(action, target, resource="", amount=None, parent=None, post_quantum=False, valid_seconds=None)` | Issue a credential authorizing one action, bound to that exact resource (signed as given, so it can be the JCS text of a call's arguments), when the policy's `rules` allow it (otherwise it returns a structured refusal). Pass `parent` to sign under a grant (the grant, or the chain with the root first; leave it out when the server runs with `VOUCH_GRANT`), and `amount` for an action that spends. Pass `valid_seconds` to choose how long it stays valid, up to `signing.maxValidity`. Set `post_quantum=True` for the post-quantum profile, which returns a proof set with an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof. |
 | `verify(credential_json, public_key=None, trusted_issuers="", expected_action="", expected_target="", expected_resource="")` | Verify a credential another agent or service presented. Any MCP client can verify without installing an SDK. An issuer outside the trusted set answers `UNTRUSTED ISSUER` before anything is checked; `trusted_issuers` can only narrow the trusted set, it never adds trust. `public_key` counts only for a `did:key` issuer that encodes exactly that key; otherwise it is ignored and the answer says so. With `expected_action`, `expected_target` or `expected_resource`, a credential for some other intent is rejected without being used up. A sub-grant (a credential that names its parent grant by digest) verifies on its own, and the answer adds "This is a sub-grant: verify it with its grant chain." Each short-lived credential (valid 12 hours or less) verifies once per server: the server remembers what it accepted until it expires, so a second check of the same credential answers "this credential was already used". |
 | `create_session(purpose, valid_seconds, decay_lambda, initial_trust)` | Issue a trust-decaying session voucher (Heartbeat Protocol). `decay_lambda` is above 0 and at most 1 per second, `initial_trust` is from 0 to 1. |
 | `check_revocation(credential_json)` | Check a credential's `BitstringStatusList` entry for an issuer this server trusts: it verifies the credential, then the status list its issuer signed. Answers `ACTIVE`, `REVOKED`, `SUSPENDED`, `UNAVAILABLE`, `UNTRUSTED ISSUER`, `INVALID`, or not individually revocable. |

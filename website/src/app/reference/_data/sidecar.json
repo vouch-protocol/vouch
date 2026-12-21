@@ -66,7 +66,7 @@
             "description": "A credentialStatus entry (a status list position) to put in the credential, so it can be revoked."
           },
           "parentCredential": {
-            "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. parent_credential is the same field.",
+            "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. parent_credential is the same field. Leave it out while the sidecar runs with VOUCH_GRANT: everything is then signed under that grant.",
             "oneOf": [
               {
                 "type": "object"
@@ -100,11 +100,11 @@
       "responses": [
         {
           "status": "200",
-          "description": "The signed credential."
+          "description": "The signed credential, or a whole grant chain when VOUCH_GRANT is set and the intent is a grant."
         },
         {
           "status": "400",
-          "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, a lifetime outside the policy's window, or a grant that does not cover the intent. The body says which."
+          "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, or a lifetime outside the policy's window. The body says which."
         },
         {
           "status": "401",
@@ -112,7 +112,7 @@
         },
         {
           "status": "403",
-          "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one the sidecar answers, the person declined the consent question, or the intent is a grant and the policy does not allow grants."
+          "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one the sidecar answers, the person declined the consent question, the intent is a grant and the policy does not allow grants, the grant does not cover the intent, or VOUCH_GRANT is set and the request brings a grant of its own or the file cannot be used."
         },
         {
           "status": "405",
@@ -217,7 +217,7 @@
             "description": "A credentialStatus entry (a status list position) to put in the credential, so it can be revoked."
           },
           "parentCredential": {
-            "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. parent_credential is the same field.",
+            "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. parent_credential is the same field. Leave it out while the sidecar runs with VOUCH_GRANT: everything is then signed under that grant.",
             "oneOf": [
               {
                 "type": "object"
@@ -251,7 +251,7 @@
       "responses": [
         {
           "status": "200",
-          "description": "The signed credential, with both proofs."
+          "description": "The signed credential, with both proofs, or a whole grant chain when VOUCH_GRANT is set and the intent is a grant."
         },
         {
           "status": "409",
@@ -259,7 +259,7 @@
         },
         {
           "status": "400",
-          "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, a lifetime outside the policy's window, or a grant that does not cover the intent. The body says which."
+          "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, or a lifetime outside the policy's window. The body says which."
         },
         {
           "status": "401",
@@ -267,7 +267,7 @@
         },
         {
           "status": "403",
-          "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one the sidecar answers, the person declined the consent question, or the intent is a grant and the policy does not allow grants."
+          "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one the sidecar answers, the person declined the consent question, the intent is a grant and the policy does not allow grants, the grant does not cover the intent, or VOUCH_GRANT is set and the request brings a grant of its own or the file cannot be used."
         },
         {
           "status": "405",
@@ -326,7 +326,7 @@
         },
         {
           "status": "400",
-          "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, a lifetime outside the policy's window, or a grant that does not cover the intent. The body says which."
+          "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, or a lifetime outside the policy's window. The body says which."
         },
         {
           "status": "401",
@@ -334,7 +334,7 @@
         },
         {
           "status": "403",
-          "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one the sidecar answers, the person declined the consent question, or the intent is a grant and the policy does not allow grants."
+          "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one the sidecar answers, the person declined the consent question, the intent is a grant and the policy does not allow grants, the grant does not cover the intent, or VOUCH_GRANT is set and the request brings a grant of its own or the file cannot be used."
         },
         {
           "status": "405",

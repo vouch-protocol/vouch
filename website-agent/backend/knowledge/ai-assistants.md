@@ -26,22 +26,45 @@ Claude reads the matching file before it answers a Vouch Protocol question.
 
 ### Install
 
-**macOS / Linux**
+In Claude Code, type these two lines:
+
+```
+/plugin marketplace add vouch-protocol/vouch
+/plugin install vouch-protocol@vouch
+```
+
+Then run `/plugin` to check that it's enabled.
+
+### Use the same skill in Codex
+
+Codex reads the same skill format. Copy the skill's folder to the place Codex
+looks in:
 
 ```bash
-mkdir -p ~/.claude/skills
-cp -r ~/vouch-protocol/claude-skill ~/.claude/skills/vouch-protocol
+git clone https://github.com/vouch-protocol/vouch
+mkdir -p ~/.agents/skills
+cp -r vouch/claude-skill/skills/vouch-protocol ~/.agents/skills/
 ```
 
-**Windows (PowerShell)**
+In Codex, start your question with `$vouch-protocol` to use it.
 
-```powershell
-New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills"
-Copy-Item -Recurse "$env:USERPROFILE\vouch-protocol\claude-skill" "$env:USERPROFILE\.claude\skills\vouch-protocol"
+### Let Codex or Claude Code sign
+
+The skill explains Vouch Protocol. To let the assistant sign what it does, add
+the MCP signer. This makes an identity and says what it may sign:
+
+```bash
+pip install "vouch-protocol[mcp-signer]"
+vouch init -y
+vouch policy init --signer --action read
 ```
 
-Then restart Claude Code and run `/skills` to check. You should see
-`vouch-protocol` listed.
+The last command prints one line for Codex and one for Claude Code. Copy the one
+you need. For Codex it looks like this:
+
+```bash
+codex mcp add vouch -- vouch mcp-signer --policy /full/path/to/vouch-policy.json
+```
 
 ### How it triggers
 
@@ -67,18 +90,17 @@ Thirty-five reference files, one per topic. They cover the SDKs (`python-sdk.md`
 
 ### Updating
 
+In Claude Code, run `/plugin marketplace update vouch`. In Codex, pull the
+repository and copy the folder again.
+
+If you copied the skill by hand:
+
 **macOS / Linux**
 
 ```bash
-cd ~/.claude/skills/vouch-protocol
+cd vouch
 git pull
-```
-
-**Windows (PowerShell)**
-
-```powershell
-cd $env:USERPROFILE\.claude\skills\vouch-protocol
-git pull
+cp -r claude-skill/skills/vouch-protocol ~/.agents/skills/
 ```
 
 The skill changes along with the protocol. Pull again whenever Vouch Protocol

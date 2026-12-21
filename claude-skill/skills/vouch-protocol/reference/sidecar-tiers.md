@@ -63,7 +63,7 @@ Checking heartbeat sessions isn't the sidecar's job. That lives in its own servi
 - `GET  /did` - the sidecar's DID
 - `GET  /pubkey` - the public keys as Multikeys
 - `GET  /.well-known/did.json` - the DID document
-- `POST /sign` - sign an intent and return a Verifiable Credential. It takes `intent` and may add `validSeconds` (a whole number above zero), `reputationScore`, `credentialStatus` and `parentCredential` (a grant or grant chain, root first). A field it doesn't know is a 400 that names it
+- `POST /sign` - sign an intent and return a Verifiable Credential. It takes `intent` and may add `validSeconds` (a whole number above zero), `reputationScore`, `credentialStatus` and `parentCredential` (a grant or grant chain, root first). A field it doesn't know is a 400 that names it. With `VOUCH_GRANT=grant.json` set, the sidecar signs everything under that grant, and the request leaves `parentCredential` out
 - `POST /sign/hybrid` - the same, with the post-quantum proof set
 - `POST /sign/content` - sign page content for the browser extension (only with `signing.consent` on)
 

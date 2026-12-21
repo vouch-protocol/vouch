@@ -53,7 +53,7 @@ Lead with the one-line path:
 - Verify: `vouch.verify(credential)`.
 - Delegate: `vouch.delegate(..., to=agent_did)`, then
   `sign_tools([...], parent=grant)`. A sub-agent is handed the full grant chain
-  from `vouch.grant_chain(...)`, root first. There is no fixed depth limit.
+  from `vouch.grant_chain(...)`, root first. Or no code: `VOUCH_GRANT=grant.json`.
 - `VOUCH_KEY` is the one setting that names a signing key (a key file,
   `keyring:<did>`, `kms:aws:<key>`, or `ephemeral`).
 
@@ -93,7 +93,7 @@ passport and more) on the Rust core in every language; the ROS 2 action gate
 a `vouch-core` build for the Pico and ESP32-C3.
 
 One line each:
-- SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go). HTTP guards can read the peer from the verified TLS client certificate.
+- SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go). MCP and HTTP guards can read it from the TLS client certificate.
 - Kernel enforcement: `vouch run --grant FILE --grant-issuer DID` has the Linux kernel hold an agent to the files, connections and pings its signed grant lists.
 - OpenTelemetry: `vouch.telemetry.enable()` / `enableTelemetry(tracer)`.
 - History: `vouch history <did>` shows one agent's checked timeline.
