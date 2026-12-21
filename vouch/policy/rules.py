@@ -47,6 +47,7 @@ __all__ = [
     "normalize_resource",
     "normalize_pattern",
     "resource_matches",
+    "segment_matches",
     "load_rules",
     "load_rules_file",
     "load_policy_rules",
@@ -74,8 +75,7 @@ ANY = "*"
 #: The consequence tiers a rule may name.
 TIERS = ("routine", "sensitive", "critical")
 
-# A pattern deeper than this is far past anything legible, and bounds the
-# backtracking in _match_segments.
+# A pattern deeper than this is far past anything legible.
 _MAX_PATTERN_SEGMENTS = 64
 
 _RULE_KEYS = {"id", "action", "target", "resource", "tier"}
@@ -209,53 +209,41 @@ def normalize_pattern(value: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _segment_regex(segment: str) -> "re.Pattern[str]":
-    # '*' becomes 'any run of non-slash characters'; everything else literal.
-    parts = [".*" if piece == "*" else re.escape(piece) for piece in _split_stars(segment)]
-    return re.compile("^" + "".join(parts) + "$")
-
-
-def _split_stars(segment: str) -> List[str]:
-    out: List[str] = []
-    buf = ""
-    for char in segment:
-        if char == "*":
-            if buf:
-                out.append(buf)
-                buf = ""
-            out.append("*")
-        else:
-            buf += char
-    if buf:
-        out.append(buf)
-    return out
-
-
-def _match_one(pattern_segment: str, segment: str) -> bool:
-    if pattern_segment == "*":
-        return True
-    if "*" not in pattern_segment:
-        return pattern_segment == segment
-    return bool(_segment_regex(pattern_segment).match(segment))
+def segment_matches(pattern: str, text: str) -> bool:
+    """Whether a pattern, where ``*`` stands for any text, covers ``text``. Not
+    a regular expression: some patterns would take one very long."""
+    start, *middle = pattern.split("*")
+    if not middle:
+        return text == pattern
+    end = middle.pop()
+    at, stop = len(start), len(text) - len(end)
+    if at > stop or not (text.startswith(start) and text.endswith(end)):
+        return False
+    for piece in middle:
+        at = text.find(piece, at, stop)
+        if at < 0:
+            return False
+        at += len(piece)
+    return True
 
 
 def _match_segments(pattern: Sequence[str], resource: Sequence[str]) -> bool:
-    if not pattern:
-        return not resource
-    head = pattern[0]
-    if head == "**":
-        # Zero or more segments. Try every split; patterns are tiny and bounded
-        # by _MAX_PATTERN_SEGMENTS, so the branching is not a concern.
-        rest = pattern[1:]
-        for index in range(len(resource) + 1):
-            if _match_segments(rest, resource[index:]):
-                return True
-        return False
-    if not resource:
-        return False
-    if not _match_one(head, resource[0]):
-        return False
-    return _match_segments(pattern[1:], resource[1:])
+    # A "**" takes as few segments as it can. When what follows it does not
+    # fit, only the last "**" takes one more: an earlier one would gain nothing.
+    at = place = 0
+    last = took = -1  # the last "**", and where what follows it was tried
+    while place < len(resource):
+        if at < len(pattern) and pattern[at] == "**":
+            last, took = at, place
+            at += 1
+        elif at < len(pattern) and segment_matches(pattern[at], resource[place]):
+            at, place = at + 1, place + 1
+        elif last >= 0:
+            took += 1
+            at, place = last + 1, took
+        else:
+            return False
+    return all(segment == "**" for segment in pattern[at:])
 
 
 def resource_matches(pattern: str, resource: str) -> bool:

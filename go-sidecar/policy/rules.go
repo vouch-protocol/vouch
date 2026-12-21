@@ -2,7 +2,6 @@ package policy
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 )
 
@@ -133,35 +132,56 @@ func NormalizePattern(value string) (string, error) {
 	return strings.Join(segs, "/"), nil
 }
 
-func segmentMatches(pattern, segment string) bool {
-	var b strings.Builder
-	b.WriteString("^")
-	for i, piece := range strings.Split(pattern, "*") {
-		if i > 0 {
-			b.WriteString("[^/]*")
-		}
-		b.WriteString(regexp.QuoteMeta(piece))
+// segmentMatches reports whether a pattern, where "*" stands for any text,
+// covers the text. Not a regular expression: a pattern would be compiled anew
+// at each call.
+func segmentMatches(pattern, text string) bool {
+	pieces := strings.Split(pattern, "*")
+	if len(pieces) == 1 {
+		return text == pattern
 	}
-	b.WriteString("$")
-	return regexp.MustCompile(b.String()).MatchString(segment)
+	start, middle, end := pieces[0], pieces[1:len(pieces)-1], pieces[len(pieces)-1]
+	if len(start)+len(end) > len(text) || !strings.HasPrefix(text, start) || !strings.HasSuffix(text, end) {
+		return false
+	}
+	text = text[len(start) : len(text)-len(end)]
+	for _, piece := range middle {
+		at := strings.Index(text, piece)
+		if at < 0 {
+			return false
+		}
+		text = text[at+len(piece):]
+	}
+	return true
 }
 
+// matchSegments reports whether the segments of a resource match those of a
+// pattern. A "**" takes as few segments as it can. When what follows it does
+// not fit, only the last "**" takes one more: an earlier one would gain nothing.
 func matchSegments(pattern, resource []string) bool {
-	if len(pattern) == 0 {
-		return len(resource) == 0
-	}
-	if pattern[0] == "**" {
-		for k := 0; k <= len(resource); k++ {
-			if matchSegments(pattern[1:], resource[k:]) {
-				return true
-			}
+	at, place := 0, 0
+	last, took := -1, -1 // the last "**", and where what follows it was tried
+	for place < len(resource) {
+		switch {
+		case at < len(pattern) && pattern[at] == "**":
+			last, took = at, place
+			at++
+		case at < len(pattern) && segmentMatches(pattern[at], resource[place]):
+			at++
+			place++
+		case last >= 0:
+			took++
+			at, place = last+1, took
+		default:
+			return false
 		}
-		return false
 	}
-	if len(resource) == 0 {
-		return false
+	for _, segment := range pattern[at:] {
+		if segment != "**" {
+			return false
+		}
 	}
-	return segmentMatches(pattern[0], resource[0]) && matchSegments(pattern[1:], resource[1:])
+	return true
 }
 
 // ResourceMatches reports whether a normalised resource matches a pattern.
@@ -188,17 +208,8 @@ func (rs *RuleSet) CoversEverythingUnder(did, action, target, resource string) b
 			continue
 		}
 		pattern := strings.Split(rule.Resource, "/")
-		if pattern[len(pattern)-1] != "**" {
-			continue
-		}
-		head := pattern[:len(pattern)-1]
-		if len(head) == 0 {
+		if pattern[len(pattern)-1] == "**" && matchSegments(pattern, segments) {
 			return true
-		}
-		for depth := 1; depth <= len(segments); depth++ {
-			if matchSegments(head, segments[:depth]) {
-				return true
-			}
 		}
 	}
 	return false

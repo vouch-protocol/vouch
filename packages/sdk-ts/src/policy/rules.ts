@@ -39,7 +39,7 @@ export const REASON_RESOURCE_OUTSIDE_SCOPE = 'resource outside scope';
 export const REASON_INVALID_RESOURCE = 'invalid resource';
 export const REASON_MALFORMED_RULES = 'malformed rules';
 
-/** A pattern deeper than this is past legible, and bounds the backtracking. */
+/** A pattern deeper than this is past legible. */
 const MAX_PATTERN_SEGMENTS = 64;
 
 const RULE_KEYS = new Set(['id', 'action', 'target', 'resource', 'tier']);
@@ -178,36 +178,49 @@ export function normalizePattern(value: unknown): string {
 // Glob matching
 // ---------------------------------------------------------------------------
 
-function escapeRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/** Within one segment, '*' is any run of non-slash characters. */
-function matchOne(patternSegment: string, segment: string): boolean {
-  if (patternSegment === '*') return true;
-  if (!patternSegment.includes('*')) return patternSegment === segment;
-  const body = patternSegment
-    .split('*')
-    .map((piece) => escapeRegex(piece))
-    .join('[^/]*');
-  return new RegExp(`^${body}$`).test(segment);
+/**
+ * Whether a pattern, where `*` stands for any text, covers `text`. Not a
+ * regular expression: some patterns would take one very long.
+ */
+function segmentMatches(pattern: string, text: string): boolean {
+  const [start, ...middle] = pattern.split('*');
+  if (middle.length === 0) return text === pattern;
+  const end = middle.pop() as string;
+  const stop = text.length - end.length;
+  let at = start.length;
+  if (at > stop || !text.startsWith(start) || !text.endsWith(end)) return false;
+  for (const piece of middle) {
+    const found = text.indexOf(piece, at);
+    if (found < 0 || found + piece.length > stop) return false;
+    at = found + piece.length;
+  }
+  return true;
 }
 
 function matchSegments(pattern: string[], resource: string[]): boolean {
-  if (pattern.length === 0) return resource.length === 0;
-  const head = pattern[0];
-  if (head === '**') {
-    // Zero or more segments. Try every split; patterns are tiny and bounded by
-    // MAX_PATTERN_SEGMENTS, so the branching is not a concern.
-    const rest = pattern.slice(1);
-    for (let index = 0; index <= resource.length; index += 1) {
-      if (matchSegments(rest, resource.slice(index))) return true;
+  // A `**` takes as few segments as it can. When what follows it does not fit,
+  // only the last `**` takes one more: an earlier one would gain nothing.
+  let at = 0;
+  let place = 0;
+  let last = -1; // the last `**`, and where what follows it was tried
+  let took = -1;
+  while (place < resource.length) {
+    if (pattern[at] === '**') {
+      last = at;
+      took = place;
+      at += 1;
+    } else if (at < pattern.length && segmentMatches(pattern[at], resource[place])) {
+      at += 1;
+      place += 1;
+    } else if (last >= 0) {
+      took += 1;
+      at = last + 1;
+      place = took;
+    } else {
+      return false;
     }
-    return false;
   }
-  if (resource.length === 0) return false;
-  if (!matchOne(head, resource[0])) return false;
-  return matchSegments(pattern.slice(1), resource.slice(1));
+  return pattern.slice(at).every((segment) => segment === '**');
 }
 
 /**

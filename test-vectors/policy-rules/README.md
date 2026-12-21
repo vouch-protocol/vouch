@@ -8,16 +8,17 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 77 calls with their expected decisions. |
+| `cases.json` | 94 calls with their expected decisions. |
 
 ## Running them
 
 | Language | Command |
 |---|---|
 | Python | `pytest tests/test_policy_rules_vectors.py tests/test_policy_rules_load_vectors.py` |
-| TypeScript | `cd packages/sdk-ts && npm test` |
+| TypeScript | `cd packages/sdk-ts && npm test` (the YAML files need a parser of the caller's, so they are not read there) |
+| Go | `cd go-sidecar && go test ./policy/` (the calls; Go has no loader for a rules file of its own) |
 
-Both run in CI wherever the other shared vectors run.
+All run in CI wherever the other shared vectors run.
 
 ## The shape of a case
 
@@ -52,6 +53,8 @@ case.
   than `resource outside scope`.
 - **Unusable resources.** Empty, slashes only, dot segments only, NUL, a C0
   control character, a newline, and a C1 control character.
+- **Long names.** A pattern with many `**` or many `*` against a long name. The
+  answer has to come at once.
 - **Exact matching.** Action, target, and DID are compared exactly and are case
   sensitive. A DID is never matched by prefix.
 - **Load failures.** A missing or wrong `version`, `deny_default: false`, an

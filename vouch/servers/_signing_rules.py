@@ -150,20 +150,12 @@ def _rules_cover_subtree(rules: Any, did: str, action: str, target: str, resourc
     normalised = normalize_resource(resource)
     if normalised is None:
         return False
-    segments = normalised.split("/")
-    for rule in [*rules.by_did.get(did, ()), *rules.by_did.get(ANY, ())]:
-        if not rule.matches_act(action, target):
-            continue
-        pattern = rule.resource.split("/")
-        if pattern[-1] != "**":
-            continue
-        head = pattern[:-1]
-        if not head:
-            return True
-        for depth in range(1, len(segments) + 1):
-            if resource_matches("/".join(head), "/".join(segments[:depth])):
-                return True
-    return False
+    return any(
+        rule.matches_act(action, target)
+        and rule.resource.split("/")[-1] == "**"
+        and resource_matches(rule.resource, normalised)
+        for rule in [*rules.by_did.get(did, ()), *rules.by_did.get(ANY, ())]
+    )
 
 
 def rules_problem(
@@ -263,9 +255,10 @@ def signing_refusal(
 def signing_problem(policy: Any, did: str, intent: Dict[str, Any], parent: Any) -> Optional[str]:
     """Why the policy does not let the signer ``did`` sign the call ``intent``
     describes, in one line that says what the owner can do, or None."""
-    revoked = revoked_words(policy, did, parent)
-    if revoked is not None:
-        return revoked
+    if revoked_words(policy, did, parent) is not None:
+        yours = RevokedList.of(policy)  # the owner's own, and no server's
+        named = f"your own revoked list ({yours.path}) names this agent, or a grant it signs under"
+        return yours.problem or named
     asked = (intent["action"], intent["target"], intent["resource"])
     refused = signing_refusal(policy, did, *asked, parent=parent)
     if refused is None:

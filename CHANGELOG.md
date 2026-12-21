@@ -58,6 +58,7 @@ Eleven more things to know before you upgrade:
   - It tells you when the server does not say that it checks signatures.
   - It works for a server that is a program too: `vouch connect -- python3 server.py`. That program does not get your key settings, your grant or your policy.
   - It works with a server that asks for a certificate: `--cert alice.pem --cert-key alice.key`.
+  - Behind a company proxy, the line it prints carries your proxy settings along. A setting with a password in it is only named.
 - You can stop an agent with one command. In the folder of your server's policy, run `vouch revoke did:key:z6Mk...`. From the next call on, the server refuses that agent, and every call under a grant it gave or was given. No restart is needed.
   - `vouch revoke grant.json` stops one grant, and every grant made from it.
   - `vouch revoke` lists what is stopped, and `--undo` lets it in again.
@@ -126,6 +127,7 @@ Eleven more things to know before you upgrade:
 - `vouch trust`, `vouch untrust`, `vouch policy init --root` and `vouch verify --trust` read a root the way the policy file does: a domain in any letter case, and a key ID as its DID. Text that is neither, and a did:key with part of it missing, is refused.
 - A policy file that cannot be used says more: the line where the JSON or YAML stops making sense, and the `chmod` command for a file other users can change. One that is named and is not there ends with the command that makes it.
 - A path in a rule check may not hide a `.` or `..` part: one written with percent signs or behind a backslash makes the resource invalid, in Python, TypeScript and Go.
+- A rule with many `**` in it is checked at once, also against a very long name, in Python, TypeScript and Go.
 - A caller with no grant from a root is told so: `untrusted issuer` carries the detail `with no grant from a trusted root` when the policy has `trust.roots`.
 - The sidecar and the MCP signer sign by a `"*"` rule only when `trust` accepts their own DID as a caller, or under a grant that starts at a root in `trust.roots` and whose signatures all check out there. A rule for the signer's own DID works as before.
 - `signing.allowAnyAction` covers every tool of the MCP signer that signs, as it covers the sidecar.
