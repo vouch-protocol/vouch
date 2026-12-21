@@ -216,6 +216,7 @@ Eleven more things to know before you upgrade:
 
 ### Fixed
 
+- A route record now lasts at least as long as you ask. Its end time is kept in whole seconds, and it used to be rounded down. So a record for 1 second, made at 12:00:00.98, ended at 12:00:01, only 20 ms later, and a server could turn it away as already over. Now the end time is rounded up.
 - `vouch run --grant` on Linux 6.9 and newer: an agent can use process handles (`pidfd_open`) again. Before, every one was refused, so a program that uses them to stop or watch a program it started could not. An agent still cannot signal a process outside its own tree, or take its files.
 
 ## [4.3.0] - 2026-12-06
