@@ -682,7 +682,7 @@ export class Guard {
     // epoch (the last one always) holds the epoch this guard knows.
     const grantLinks = (passport.delegationChain ?? []) as Array<{ subject?: unknown; intent?: unknown }>;
     if (this.epochs && grantLinks.length > 0) {
-      const source = this.epochs;
+      const source = this.thatCounts(this.epochs);
       const epochNote = await grantEpochRefusal(
         grantLinks.map((link) => [link.subject, link.intent] as const),
         (did) => source.epoch(did),
@@ -940,7 +940,7 @@ export class Guard {
       return [REASON_NO_SESSION, 'voucher_malformed:ValueError'];
     }
     if (session) return session;
-    const source = this.options.authoritySource;
+    const source = this.thatCounts(this.options.authoritySource);
     if (!source) return undefined;
     const one = Array.isArray(voucher) && voucher.length > 0 ? voucher[0] : voucher;
     let facts: AuthorityFacts;
@@ -972,6 +972,17 @@ export class Guard {
     } catch (error) {
       return [REASON_AUTHORITY, coreMessage(error).slice(0, 120)];
     }
+  }
+
+  /**
+   * An authority source without what an authority on this server's own revoked
+   * list said, when the source can tell (`AuthorityEpochs`).
+   */
+  private thatCounts<T>(source: T): T {
+    const { revoked } = this;
+    const { withoutRevoked } = (source ?? {}) as { withoutRevoked?: unknown };
+    if (!revoked || typeof withoutRevoked !== 'function') return source;
+    return withoutRevoked.call(source, (did: string) => revoked.names([did])) as T;
   }
 
   /**

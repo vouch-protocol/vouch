@@ -25,6 +25,8 @@ export const MAX_GRANT_EPOCH = Number.MAX_SAFE_INTEGER;
 export interface EpochSource {
   /** The epoch known for `did`: a whole number, or null/undefined when none is known; throws when it cannot answer. */
   epoch(did: string): unknown;
+  /** This source without what an authority said for which `isRevoked(did)` is true. */
+  withoutRevoked?(isRevoked: (did: string) => boolean): EpochSource;
 }
 
 /** `value` as an epoch, or undefined when it is not one. */

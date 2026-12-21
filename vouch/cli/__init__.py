@@ -1680,8 +1680,8 @@ def _grant_with_a_slot(
 
     held, new = IssuedList.at(args.status_list, signer.get_did())
     if new:
-        there = published(held.url)[0]
-        if there:
+        seen = published(held.url)
+        if seen.there:
             stem, dot, ending = held.url.rpartition(".")
             other = f"{stem}-2.{ending}" if dot and "/" not in ending else f"{held.url}-2"
             raise IssuedListError(
@@ -1689,14 +1689,20 @@ def _grant_with_a_slot(
                 "A new one in its place would let in again whoever it stops. Run this on the "
                 f"computer that keeps it, or use another address: --status-list {other}"
             )
-        if there is None and not args.new_list:
+        if seen.moved and not args.new_list:
+            raise IssuedListError(
+                f"your website sends {held.url} on to another address, and servers do not follow "
+                "that. Use the address it ends at. If your website does that only while the file "
+                "is not there yet, add --new-list"
+            )
+        if seen.there is None and not args.new_list:
             raise IssuedListError(
                 f"your website did not say whether there is a list at {held.url} already. A new "
                 "one in its place would let in again whoever it stops. Try again when the "
                 "website answers. If you never put a list there, add --new-list"
             )
     os.makedirs(os.path.dirname(held.path), mode=0o700, exist_ok=True)
-    seen = published(held.url) if not new and _to_sign_again(held) else (False, None)
+    seen = published(held.url) if not new and _to_sign_again(held) else None
     with one_at_a_time(held.path):
         held, _ = IssuedList.at(held.url, held.issuer)
         slot = held.take_slot()
@@ -1732,33 +1738,41 @@ def _to_sign_again(held: Any) -> bool:
     return held.good_until is None or held.good_until - utc_now() < timedelta(days=15)
 
 
-def _add_what_is_published(held: Any, seen: Tuple[Optional[bool], Any], signer: Signer) -> None:
+def _add_what_is_published(held: Any, seen: Optional[Any], signer: Signer) -> None:
     """Before a list is signed again: what the website's copy (``seen``)
     revokes stays revoked, also when this computer's record of it came from a
-    backup. Says what that changed, or that it is not known."""
-    there, listed = seen
-    if there is False:
+    backup. Says what that changed, or that it is not known. ``seen`` is None
+    when the website was not asked."""
+    if seen is None:
         return
-    new = held.add_published(listed, signer) if there else 0
-    if there is None:
-        print(
-            f"Note: your website did not answer, so the list at {held.url} was signed from this "
-            "computer's record alone. If you put that record back from a backup, run this when "
-            "the website answers: vouch revoke --refresh",
-            file=sys.stderr,
+    new = held.add_published(seen.listed, signer) if seen.there else 0
+    alone = "The new one is made from this computer's record alone"
+    if seen.moved:
+        note = (
+            f"your website sends {held.url} on to another address, and servers do not follow "
+            "that: they refuse each grant that names it. Make your website answer there itself"
         )
+    elif seen.there is None:
+        note = (
+            f"your website did not answer, so it is not known what the list at {held.url} says "
+            f"now. {alone}. If you put that record back from a backup, first run vouch revoke "
+            "--refresh when the website answers, and only then put the file there"
+        )
+    elif not seen.there:
+        note = f"there is no list at {held.url} now. {alone}"
     elif new is None:
-        print(
-            f"Note: the list on your website at {held.url} is not signed with the key you have "
-            "here. What it revokes is not in the new one, unless this computer's record says so",
-            file=sys.stderr,
+        note = (
+            f"the list on your website at {held.url} is not signed with the key you have here. "
+            "What it revokes is not in the new one, unless this computer's record says so"
         )
     elif new:
-        print(
-            f"Note: your website's list revokes {new} {'grant' if new == 1 else 'grants'} that "
-            "this computer's record did not know of. The new list revokes them too",
-            file=sys.stderr,
+        note = (
+            f"your website's list revokes {new} {'grant' if new == 1 else 'grants'} that this "
+            "computer's record did not know of. The new list revokes them too"
         )
+    else:
+        return
+    print(f"Note: {note}", file=sys.stderr)
 
 
 def _publish_lines(held: Any, start: str) -> List[str]:
@@ -3308,7 +3322,7 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
     for found, numbers in slots:
         try:
             news = found.signed_at is None or not all(map(found.is_revoked, numbers))
-            seen = published(found.url) if news else (False, None)
+            seen = published(found.url) if news else None
             with one_at_a_time(found.path):
                 held = IssuedList.at(found.url, found.issuer)[0]
                 fresh = [n for n in numbers if not held.is_revoked(n)]
@@ -3319,7 +3333,8 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
                 if fresh:
                     held.signed_at = None  # the file to publish does not say so yet
                 held.save()
-                if held.signed_at is None and not _sign_list(held, seen):
+                sign = held.signed_at is None
+                if sign and not _sign_list(held, seen):
                     raise IssuedListError("the list could not be signed")
         except (IssuedListError, PolicyError, OSError) as e:
             print(
@@ -3333,6 +3348,9 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
         what = name if grant else f"{count} you gave {name} with --status-list"
         if not here_too:
             print(f"{'Revoked' if fresh else 'Already revoked'}: {what}")
+        if not sign:  # the file here may be older than the one on the website
+            print(f"   It is in your list for {held.url}. For a new copy: vouch revoke --refresh")
+            continue
         start = "For the other servers, put" if here_too else "Put"
         for line in _publish_lines(held, start):
             print(f"   {line}")
@@ -3343,7 +3361,7 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
     return failed
 
 
-def _sign_list(held: Any, seen: Tuple[Optional[bool], Any]) -> bool:
+def _sign_list(held: Any, seen: Optional[Any]) -> bool:
     """Sign the list with its issuer's key and record that. ``seen`` is what
     the website has now. False when there is no such key here (the error is
     printed)."""
@@ -3403,7 +3421,9 @@ def _print_lists(lists: List[Any]) -> None:
             print(f"   Revoked: a grant to {given['to']}, ends {_day(given['until'])}")
         left = len(held.open) - len(stopped)
         print(f"   {left} {'grant' if left == 1 else 'grants'} with a slot in it still in use.")
-        if held.good_until is not None:
+        if held.good_until is None:
+            print("   Not signed yet, so it does not count: vouch revoke --refresh")
+        else:
             print(
                 f"   Good until {held.good_until:%Y-%m-%d}. To sign it again: vouch revoke --refresh"
             )

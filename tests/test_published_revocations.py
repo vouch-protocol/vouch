@@ -42,7 +42,7 @@ def home(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     keys, start = tmp_path / "home" / ".vouch" / "keys", KeyManager.__init__
     monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=None: start(self, str(keys)))
-    monkeypatch.setattr(_issued, "published", lambda url: (False, None))
+    monkeypatch.setattr(_issued, "published", lambda url: _issued.Published(False))
     monkeypatch.chdir(folder)
     return folder
 
@@ -262,7 +262,7 @@ def test_a_command_that_stops_halfway_leaves_no_list_without_its_record(
 def test_a_lost_record_does_not_start_an_empty_list_over_the_real_one(
     run, owner, agent, monkeypatch
 ):
-    monkeypatch.setattr(_issued, "published", lambda url: (True, {}))
+    monkeypatch.setattr(_issued, "published", lambda url: _issued.Published(True, {}))
     code, said, note = run(
         *("delegate", "--to", agent.did, "--action", "read", "--resource", "reports"),
         *("--status-list", URL),
@@ -270,7 +270,7 @@ def test_a_lost_record_does_not_start_an_empty_list_over_the_real_one(
     assert code == 1 and said == "" and "no record of it" in note
     assert "--status-list https://yourcompany.com/lists/agents-2.json" in note
     assert not listed().exists()
-    monkeypatch.setattr(_issued, "published", lambda url: (None, None))
+    monkeypatch.setattr(_issued, "published", lambda url: _issued.Published(None))
     code, said, note = run(
         *("delegate", "--to", agent.did, "--action", "read", "--resource", "reports"),
         *("--status-list", URL),
@@ -367,7 +367,7 @@ def test_a_whole_folder_put_back_brings_nobody_back(run, owner, agent, monkeypat
 
     put_back()
     kept, _ = give(run, agent, out="kept.json")
-    monkeypatch.setattr(_issued, "published", lambda url: (True, website))
+    monkeypatch.setattr(_issued, "published", lambda url: _issued.Published(True, website))
     code, _, note = run("revoke", "--refresh")
     assert code == 0 and "revokes 2 grants that this computer's record did not know of" in note
     assert ask(agent, grant, owner) == ask(agent, later, owner) == "grant revoked"
@@ -399,7 +399,7 @@ def test_what_the_website_does_not_say_is_said(run, owner, agent, monkeypatch):
     listened to."""
     grant, _ = give(run, agent)
     kept, _ = give(run, agent, out="kept.json")
-    monkeypatch.setattr(_issued, "published", lambda url: (None, None))
+    monkeypatch.setattr(_issued, "published", lambda url: _issued.Published(None))
     code, said, note = run("revoke", "grant.json")
     assert code == 0 and "Revoked: the grant from" in said
     assert "your website did not answer" in note and "vouch revoke --refresh" in note
@@ -418,10 +418,65 @@ def test_what_the_website_does_not_say_is_said(run, owner, agent, monkeypatch):
         {**mine, "credentialSubject": me.sign_status_list(all_of_it)["credentialSubject"]},
         {},
     ):
-        monkeypatch.setattr(_issued, "published", lambda url, there=there: (True, there))
+        monkeypatch.setattr(
+            _issued, "published", lambda url, there=there: _issued.Published(True, there)
+        )
         code, _, note = run("revoke", "--refresh")
         assert code == 0 and "is not signed with the key you have here" in note
         assert ask(agent, kept, owner) == "allowed"
+
+
+def test_a_file_that_may_be_old_is_not_offered(run, owner, agent, monkeypatch):
+    """The grant is revoked in the backup too. The list next to it may know
+    less than the one on the website, so it is not the file to publish."""
+    import shutil
+
+    a, _ = give(run, agent)
+    b, _ = give(run, agent, out="b.json")
+    assert run("revoke", "grant.json")[0] == 0
+    folder = Path(os.environ["VOUCH_DIR"])
+    shutil.copytree(folder, folder.parent / "backup")
+    assert run("revoke", "b.json")[0] == 0
+    website = json.loads(listed().read_text())
+    shutil.rmtree(folder)
+    shutil.copytree(folder.parent / "backup", folder)
+    monkeypatch.setattr(_issued, "published", lambda url: _issued.Published(True, website))
+    code, said, _ = run("revoke", "grant.json")
+    assert code == 0 and "Already revoked" in said and "on your web server" not in said
+    assert "For a new copy: vouch revoke --refresh" in said
+    assert run("revoke", "--refresh")[0] == 0
+    assert ask(agent, a, owner) == ask(agent, b, owner) == "grant revoked"
+
+
+def test_each_answer_of_the_website_is_said_in_words(run, owner, agent, monkeypatch):
+    grant, _ = give(run, agent)
+    for seen, says in (
+        (_issued.Published(False), "there is no list at https://yourcompany.com"),
+        (_issued.Published(None), "only then put the file there"),
+        (_issued.Published(None, moved=True), "servers do not follow that"),
+    ):
+        monkeypatch.setattr(_issued, "published", lambda url, seen=seen: seen)
+        code, _, note = run("revoke", "--refresh")
+        assert code == 0 and note.count("Note:") == 1 and says in note
+    # A new list is not started at an address that servers do not read.
+    elsewhere = "https://yourcompany.com/other.json"
+    ask_for = ("delegate", "--to", agent.did, "--action", "pay", "--target", "t")
+    ask_for += ("--resource", "r", "--status-list", elsewhere)
+    code, _, note = run(*ask_for)
+    assert code == 1 and "Use the address it ends at" in note
+    assert run(*ask_for, "--new-list")[0] == 0
+
+
+def test_a_list_that_was_never_signed_says_so(run, owner, agent, monkeypatch):
+    give(run, agent)
+    assert "Not signed yet" not in run("revoke")[1]
+    with monkeypatch.context() as locked:
+        locked.setattr(cli, "_sign_list", lambda held, seen: False)
+        assert run("revoke", "grant.json")[0] == 1
+    said = run("revoke")[1]
+    assert "Not signed yet, so it does not count: vouch revoke --refresh" in said
+    assert run("revoke", "--refresh")[0] == 0
+    assert "Not signed yet" not in run("revoke")[1]
 
 
 def test_only_the_word_of_a_signed_grant_names_a_slot(run, owner, agent):
@@ -714,7 +769,8 @@ def test_the_whole_look_at_the_address(home, monkeypatch):
     }
     for want, body in answers.items():
         monkeypatch.setattr(fetch, "_ssrf_transport", lambda *a, body=body: body().encode())
-        assert _issued.published(URL) == (want, json.loads(body()) if want else None)
+        listed = json.loads(body()) if want else None
+        assert _issued.published(URL) == _issued.Published(want, listed)
 
     def failing(text):
         def send(*a):
@@ -727,9 +783,11 @@ def test_the_whole_look_at_the_address(home, monkeypatch):
         (False, f"HTTP 410 from {URL}"),
         (None, f"HTTP 500 from {URL}"),
         (None, "cannot connect to yourcompany.com: refused"),
+        (None, f"HTTP 301 from {URL}: redirects are not followed"),
     ):
         monkeypatch.setattr(fetch, "_ssrf_transport", failing(text))
-        assert _issued.published(URL) == (want, None), text
+        moved = "HTTP 301" in text
+        assert _issued.published(URL) == _issued.Published(want, moved=moved), text
 
 
 def test_a_slot_s_number_and_a_command_with_quotes(run, owner, agent):

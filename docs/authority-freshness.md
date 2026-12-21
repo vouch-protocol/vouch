@@ -227,6 +227,10 @@ the policy does not write out:
   With `AuthorityEpochs` as the source, that means the authority published the
   caller's state to this guard before the call, and the validator minted the
   voucher under that state.
+- You can stop an authority with `vouch revoke` and its DID. `AuthorityEpochs`
+  then leaves out what it said, also what it said earlier. A source you wrote
+  yourself gets the same with a method `without_revoked(is_revoked)`
+  (`withoutRevoked` in TypeScript) that returns the source without it.
 - To relax a tier, write it out: for example
   `"critical": {"authority": {"enforceEpoch": true, "requireLiveCosign": false}}`.
 

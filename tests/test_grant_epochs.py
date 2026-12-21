@@ -55,6 +55,48 @@ def test_the_shared_grant_epoch_vector(case):
         assert note == case["expected"]
 
 
+def test_a_grant_is_not_let_in_on_a_revoked_authority_s_word(tmp_path):
+    from vouch.policy import load_policy
+
+    w = World()
+    boss = w.owner
+    file, revoked = tmp_path / "vouch-policy.json", tmp_path / "vouch-revoked.json"
+    text = {
+        **{"version": 1, "target": "t", "trust": {"roots": [w.owner.did]}},
+        "checks": {"chain": "required"},
+        "rules": [{"did": "*", "allow": [{"action": "pay", "resource": "tool-call/**"}]}],
+    }
+    file.write_text(json.dumps(text))
+    revoked.write_text('{"version": 1, "revoked": []}')
+    for one in (file, revoked):
+        one.chmod(0o600)
+    authority = _signer()
+    epochs = AuthorityEpochs({authority.did: authority.get_public_key_multikey()})
+    guards = [
+        Guard(load_policy(str(file), env={}), replay_store=MemoryNonceTracker(), **{by: epochs})
+        for by in ("authority_source", "epochs")
+    ]
+    intent = {"action": "pay", "target": "t", "resource": TOOL, "delegatee": w.worker.did}
+    grant = w.gov.sign(
+        {**intent, GRANT_EPOCH_KEY: 5}, valid_seconds=600, parent_credential=w.standing
+    )
+    chain = grant_chain(w.standing, grant)
+
+    def ask(guard):
+        call = {"action": "pay", "target": "t", "resource": f"{TOOL}/x"}
+        signed = w.worker.sign(call, parent_credential=chain)
+        decision = guard.check(signed, Call("pay", f"{TOOL}/x"))
+        return "allowed" if decision.allowed else decision.note
+
+    epochs.publish(sign_authority_state(authority, 5, subject_did=w.worker.did))
+    assert [ask(guard) for guard in guards] == ["allowed"] * 2
+    revoked.write_text(json.dumps({"version": 1, "revoked": [{"did": authority.did}]}))
+    assert [ask(guard) for guard in guards] == ["authority_epoch_unknown"] * 2
+    revoked.write_text(json.dumps({"version": 1, "revoked": [{"did": "did:web:x.example"}]}))
+    assert [ask(guard) for guard in guards] == ["allowed"] * 2
+    assert boss.did != authority.did
+
+
 # -- a world: an owner, a governor holding a standing grant, a worker -----------
 
 

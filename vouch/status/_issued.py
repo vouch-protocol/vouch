@@ -244,9 +244,20 @@ def place(url: str) -> Tuple[str, str]:
     return full, os.path.join(vouch_dir(), "status", site, *names)
 
 
-def published(url: str) -> Tuple[Optional[bool], Any]:
-    """Whether there is a list at ``url`` already, and that list. None in place
-    of yes or no when nobody answered, so it is not known."""
+@dataclass(frozen=True)
+class Published:
+    """What the website has at a list's address."""
+
+    #: Whether there is a list. None when nobody answered, so it is not known.
+    there: Optional[bool]
+    listed: Any = None
+    #: Whether the website sends that address on to another one, which a server
+    #: does not follow.
+    moved: bool = False
+
+
+def published(url: str) -> Published:
+    """What there is at ``url`` now."""
     from vouch.net import fetch
 
     try:
@@ -254,14 +265,14 @@ def published(url: str) -> Tuple[Optional[bool], Any]:
     except fetch.StatusListFetchError as e:
         # 404 and 410 say there is nothing; an answer that is no list is, for
         # this question, nothing as well.
-        nothing = isinstance(e.__cause__, ValueError) or re.match(
-            r"HTTP 4(04|10) ", str(e.__cause__)
-        )
-        return (False if nothing else None), None
+        said = str(e.__cause__)
+        if isinstance(e.__cause__, ValueError) or re.match(r"HTTP 4(04|10) ", said):
+            return Published(False)
+        return Published(None, moved=re.match(r"HTTP 3\d\d ", said) is not None)
     kinds = found.get("type")
     if "BitstringStatusListCredential" in (kinds if isinstance(kinds, list) else [kinds]):
-        return True, found
-    return False, None
+        return Published(True, found)
+    return Published(False)
 
 
 def all_lists(broken: List[str]) -> Iterator[IssuedList]:
@@ -327,6 +338,7 @@ def slot_named_by(grant: Dict[str, Any], digest: str) -> List[Tuple[IssuedList, 
 __all__ = [
     "IssuedList",
     "IssuedListError",
+    "Published",
     "VALID_SECONDS",
     "all_lists",
     "place",

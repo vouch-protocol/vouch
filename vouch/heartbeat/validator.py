@@ -651,7 +651,9 @@ class HeartbeatValidator:
       max_authority_state_seconds: The longest lifetime (validUntil minus
         validFrom) of a state this validator takes.
       is_revoked: Tells whether this server revoked a DID itself. What an
-        authority it names signed is refused (`authority_revoked`).
+        authority it names signed is refused (`authority_revoked`), and what
+        that authority said earlier does not count. It may raise
+        `RevocationUnavailable` when it cannot tell.
       session_lineage: "off", "report" (default) or "enforce": the session
         lineage rules of `vouch.heartbeat.lineage`.
       lapse_requires_reset: Refuse a new session that follows a lapsed one
@@ -918,7 +920,11 @@ class HeartbeatValidator:
         )
 
         assert self.lineage is not None
-        held = self.lineage.authority_records_of(req.subject_did)
+        held = [
+            record
+            for record in self.lineage.authority_records_of(req.subject_did)
+            if self.is_revoked is None or not self.is_revoked(record["issuer"])
+        ]
         state = req.authority_state
         if state is None and req.authority_state_digest is not None:
             # A state pushed earlier (POST /authority-state) with this digest.

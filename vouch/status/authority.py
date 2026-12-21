@@ -60,7 +60,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import threading
-from typing import Any, Dict, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Mapping, Optional, Tuple, Union
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -819,6 +819,9 @@ class AuthorityEpochs:
     and publishes it to every guard before it issues any grant under the new
     epoch.
 
+    What an authority on the guard's revoked list published does not count
+    there (:meth:`without_revoked`).
+
     Args:
       trusted_authorities: ``{authority DID: key}``, the authorities whose
         states count (see :func:`trusted_authority_keys`).
@@ -830,7 +833,8 @@ class AuthorityEpochs:
     def __init__(self, trusted_authorities: Mapping[str, Any]) -> None:
         self._trusted = dict(trusted_authorities)
         trusted_authority_keys(self._trusted)  # refuses an empty or unusable map
-        self._highest: Dict[str, int] = {}
+        #: subject DID -> authority DID -> the highest epoch it said
+        self._highest: Dict[str, Dict[str, int]] = {}
         self._states: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.Lock()
 
@@ -848,31 +852,58 @@ class AuthorityEpochs:
         digest = authority_state_digest(state)
         with self._lock:
             self._states[digest] = state
-            subject = passport.subject_did
-            highest = max(self._highest.get(subject, 0), passport.authority_epoch)
-            self._highest[subject] = highest
-            return highest
+            said = self._highest.setdefault(passport.subject_did, {})
+            by = passport.issuer_did
+            said[by] = max(said.get(by, 0), passport.authority_epoch)
+            return max(said.values())
 
     def epoch(self, did: str) -> Optional[int]:
         """The highest epoch verified for ``did``, or None when none was."""
+        return self._epoch(did, None)
+
+    def _epoch(self, did: str, is_revoked: Optional[Callable[[str], bool]]) -> Optional[int]:
         with self._lock:
-            return self._highest.get(did)
+            said = dict(self._highest.get(did, {}))
+        counts = [e for by, e in said.items() if is_revoked is None or not is_revoked(by)]
+        return max(counts, default=None)
 
     def __call__(self, issuer: str, voucher: Any) -> Any:
         """The guard's authority facts for ``issuer``: its highest epoch, the
         state the voucher records (by ``authorityStateDigest``), and the
         trusted authorities."""
+        return self._facts(issuer, voucher, None)
+
+    def without_revoked(self, is_revoked: Callable[[str], bool]) -> "_EpochsThatCount":
+        """These epochs without what an authority said for which
+        ``is_revoked(DID)`` is true. A guard with a revoked list asks this."""
+        return _EpochsThatCount(self, is_revoked)
+
+    def _facts(self, issuer: str, voucher: Any, is_revoked: Optional[Callable[[str], bool]]) -> Any:
         from vouch.guard._freshness import AuthorityFacts
 
         subject = voucher.get("credentialSubject") if isinstance(voucher, dict) else None
         digest = subject.get("authorityStateDigest") if isinstance(subject, dict) else None
         with self._lock:
             state = self._states.get(digest) if isinstance(digest, str) else None
-            return AuthorityFacts(
-                last_seen_epoch=self._highest.get(issuer),
-                state=state,
-                trusted_authorities=self._trusted,
-            )
+        return AuthorityFacts(
+            last_seen_epoch=self._epoch(issuer, is_revoked),
+            state=state,
+            trusted_authorities=self._trusted,
+        )
+
+
+@dataclass(frozen=True)
+class _EpochsThatCount:
+    """:meth:`AuthorityEpochs.without_revoked`."""
+
+    epochs: AuthorityEpochs
+    is_revoked: Callable[[str], bool]
+
+    def epoch(self, did: str) -> Optional[int]:
+        return self.epochs._epoch(did, self.is_revoked)
+
+    def __call__(self, issuer: str, voucher: Any) -> Any:
+        return self.epochs._facts(issuer, voucher, self.is_revoked)
 
 
 __all__ = [

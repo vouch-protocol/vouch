@@ -8,8 +8,9 @@
  */
 
 import * as crypto from 'crypto';
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, resolve } from 'path';
 
 import {
   Agent,
@@ -20,6 +21,7 @@ import {
   PolicyError,
   encodeEd25519Public,
   grantChain,
+  loadPolicy,
   policyFromObject,
   signAuthorityState,
 } from '../src';
@@ -114,7 +116,7 @@ async function world() {
       { replayStore: new MemoryReplayStore(), ...options },
     );
   const check = (g: Guard, credential: unknown, name = 'x') => g.check(credential, { action: 'pay', resource: `${TOOL}/${name}` });
-  return { owner, gov, worker, epochs, publish, task, call, guard, check };
+  return { owner, gov, worker, authority, epochs, publish, task, call, guard, check };
 }
 
 describe('grant epochs at the guard', () => {
@@ -214,6 +216,46 @@ describe('grant epochs at the guard', () => {
     w.publish(1);
     expect((await w.check(g, credential)).allowed).toBe(true);
     expect((await w.check(g, credential)).reason).toBe('credential already used');
+  });
+
+  test("a grant is not let in on a revoked authority's word", async () => {
+    const w = await world();
+    const folder = mkdtempSync(join(tmpdir(), 'epochs-'));
+    const file = join(folder, 'vouch-policy.json');
+    const text = {
+      version: 1,
+      target: 't',
+      trust: { roots: [w.owner.did] },
+      checks: { chain: 'required', revocation: false },
+      rules: [{ did: '*', allow: [{ action: 'pay', resource: `${TOOL}/**` }] }],
+    };
+    writeFileSync(file, JSON.stringify(text), { mode: 0o600 });
+    const revoke = (...dids: string[]) =>
+      writeFileSync(join(folder, 'vouch-revoked.json'), JSON.stringify({ version: 1, revoked: dids.map((did) => ({ did })) }), {
+        mode: 0o600,
+      });
+    revoke();
+    const guards = [{ epochs: w.epochs }, { authoritySource: w.epochs.authoritySource }].map(
+      (given) => new Guard(loadPolicy(file, { env: {} }), { replayStore: new MemoryReplayStore(), ...given }),
+    );
+    w.publish(5);
+    const chain = await w.task(5);
+    const ask = async () => {
+      const notes: unknown[] = [];
+      for (const g of guards) {
+        const d = await w.check(g, await w.call(chain));
+        notes.push(d.allowed ? 'allowed' : d.note);
+      }
+      return notes;
+    };
+    expect(await ask()).toEqual(['allowed', 'allowed']);
+    revoke(w.authority.did);
+    expect(await ask()).toEqual(['authority_epoch_unknown', 'authority_epoch_unknown']);
+    revoke('did:web:x.example');
+    expect(await ask()).toEqual(['allowed', 'allowed']);
+    // The highest epoch is the highest that counts.
+    expect(w.epochs.withoutRevoked((did) => did === w.authority.did).epoch(w.worker.did)).toBeUndefined();
+    expect(w.epochs.epoch(w.worker.did)).toBe(5);
   });
 
   test('the reference source refuses an untrusted state and answers the guard', async () => {

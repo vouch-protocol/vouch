@@ -560,10 +560,17 @@ def create_validator_app(
         )
 
     def _listed(did: Any) -> bool:
-        """Whether this server's own list names the DID, or cannot be used."""
+        """Whether this server's own list names the DID.
+
+        Raises:
+          RevocationUnavailable: the list cannot be used.
+        """
         if revoked_list is None or not did:
             return False
-        return refused_by(revoked_list.text(), {"issuer": did}) is not None
+        found = refused_by(revoked_list.text(), {"issuer": did})
+        if found is not None and found[0] == "revoked_list_unavailable":
+            raise RevocationUnavailable("this server's revoked list cannot be used")
+        return found is not None
 
     def _authority_revoked(voucher: Dict[str, Any]) -> bool:
         """Whether a voucher says what an authority said that is revoked now."""
@@ -572,7 +579,13 @@ def create_validator_app(
     if revoked_list is not None:
         for each in _validators_of(coordinator):
             if hasattr(each, "is_revoked"):
-                each.is_revoked = _listed
+                own = each.is_revoked  # the caller's own answer goes on counting
+                each.is_revoked = lambda did, own=own: _listed(did) or bool(own and own(did))
+
+    @app.exception_handler(RevocationUnavailable)
+    async def _no_answer(request: Request, exc: RevocationUnavailable) -> JSONResponse:
+        logger.warning("%s; refusing", exc)
+        return _refused("revocation_unavailable", 503)
 
     async def _revoked(did: str) -> Optional[bool]:
         """The DID's revocation state, or None when the registry cannot say.
@@ -720,11 +733,11 @@ def create_validator_app(
         revoked = await _revoked(did)
         latch = _session_latch(coordinator, did, session_id)
         voucher = voucher_store.get(did, session_id, now=_coordinator_now(coordinator))
-        active = voucher is not None and latch is None and not _authority_revoked(voucher)
+        live = revoked is False and voucher is not None and latch is None
         status: Dict[str, Any] = {
             "subject_did": did,
             "session_id": session_id,
-            "has_active_voucher": active and revoked is False,
+            "has_active_voucher": live and not _authority_revoked(voucher),
             "lapsed": latch == LATCH_LAPSED,
             "canary_broken": latch == LATCH_BROKEN,
             "superseded": latch == LATCH_SUPERSEDED,

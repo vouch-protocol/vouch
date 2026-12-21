@@ -67,7 +67,7 @@ from vouch._template import TemplateError
 from vouch.exceptions import PolicyError
 from vouch.net.hosts import did_host, host_listed
 from vouch.policy import MAX_LIFETIME_LIMIT, Policy, replay_store_for
-from vouch.policy._revoked import RevokedList
+from vouch.policy._revoked import RevokedList, refused_by
 
 from vouch.guard._epochs import SourceEpochs, grant_epoch_refusal
 from vouch.guard._freshness import AuthoritySource, freshness_refusal, intent_refusal
@@ -732,7 +732,7 @@ class Guard:
             validator_keys=self._validator_keys,
             quorum=p.heartbeat.quorum,
             revoked_list=self._revoked.text() if self._revoked is not None else None,
-            authority_source=self._authority_source,
+            authority_source=self._that_counts(self._authority_source),
             now=moment,
             clock_skew=p.credential.clock_skew,
         )
@@ -759,7 +759,7 @@ class Guard:
                 (getattr(link, "subject", None), getattr(link, "intent", None))
                 for link in passport.delegation_chain
             ]
-            epoch_note = grant_epoch_refusal(links, self._epochs.epoch)
+            epoch_note = grant_epoch_refusal(links, self._that_counts(self._epochs).epoch)
             if epoch_note is not None:
                 return _deny(
                     REASON_AUTHORITY,
@@ -865,6 +865,15 @@ class Guard:
         if self._policy.chain_required() or (roots and issuer not in roots):
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_CHAIN_REQUIRED)
         return None
+
+    def _that_counts(self, source: Any) -> Any:
+        """An authority source without what an authority on this server's own
+        revoked list said, when the source can tell (``AuthorityEpochs``)."""
+        without = getattr(source, "without_revoked", None)
+        text = self._revoked.text() if self._revoked is not None and callable(without) else None
+        if text is None:
+            return source
+        return without(lambda did: refused_by(text, {"issuer": did}) is not None)
 
     def _lifetime_refusal(
         self, valid_from: Any, valid_until: Any, spend: bool, *, strict: bool

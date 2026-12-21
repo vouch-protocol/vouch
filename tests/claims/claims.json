@@ -7895,7 +7895,9 @@
       "text": "An authority on the list does not count (Section 11.11): the guard refuses a call whose tier asks for an authority state when that state, or the session voucher's `authorityIssuer`, names it, and a validator service takes no state from it and issues no voucher under one, both with `authority_revoked`.",
       "tests": [
         "tests/test_wave2_h1m1.py::test_what_a_revoked_authority_signed_counts_nowhere",
-        "tests/test_wave2_h1m1.py::test_an_authority_revoked_while_a_heartbeat_is_checked"
+        "tests/test_wave2_h1m1.py::test_an_authority_revoked_while_a_heartbeat_is_checked",
+        "tests/test_wave2_h1m1.py::test_what_a_stolen_authority_said_before_it_was_revoked",
+        "tests/test_grant_epochs.py::test_a_grant_is_not_let_in_on_a_revoked_authority_s_word"
       ],
       "languages": [
         "python"

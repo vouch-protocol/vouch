@@ -103,7 +103,7 @@ impl RevokedList {
 
     /// The list a request hands over in its "revokedList" member: None when
     /// there is none. Errors when it is no such list, which refuses.
-    pub fn of_request(value: Option<&Value>) -> Result<Option<Self>, String> {
+    pub(crate) fn of_request(value: Option<&Value>) -> Result<Option<Self>, String> {
         match value.filter(|v| !v.is_null()) {
             None => Ok(None),
             Some(Value::String(text)) => Self::from_text(text).map(Some),

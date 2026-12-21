@@ -10,7 +10,8 @@
  * check compares each grant's `intent.delegateeEpoch` with it (strict
  * equality). To end a delegate's grants, the authority signs the delegate's
  * next state and publishes it to every guard before it issues any grant under
- * the new epoch.
+ * the new epoch. What an authority on the guard's revoked list published does
+ * not count there.
  */
 
 import * as crypto from 'crypto';
@@ -45,7 +46,8 @@ type TrustedAuthorities = Record<string, crypto.KeyObject | Uint8Array | string 
  */
 export class AuthorityEpochs implements EpochSource {
   private readonly trusted: TrustedAuthorities;
-  private readonly highest = new Map<string, number>();
+  /** Subject DID, then authority DID: the highest epoch it said. */
+  private readonly highest = new Map<string, Map<string, number>>();
   private readonly states = new Map<string, unknown>();
   private readonly now: () => Date;
   /** The guard's authority source: it also answers `epoch(did)`, so grant epochs are checked. */
@@ -60,8 +62,22 @@ export class AuthorityEpochs implements EpochSource {
     trustedAuthorityKeys(trustedAuthorities as never); // refuses an empty or unusable map
     this.trusted = trustedAuthorities;
     this.now = options.now ?? (() => new Date());
-    const facts = (issuer: string, voucher: unknown): AuthorityFacts => this.facts(issuer, voucher);
-    this.authoritySource = Object.assign(facts, { epoch: (did: string) => this.epoch(did) });
+    this.authoritySource = Object.assign(this.withoutRevoked(() => false), {
+      withoutRevoked: (isRevoked: (did: string) => boolean) => this.withoutRevoked(isRevoked),
+    });
+  }
+
+  /**
+   * The same source without what an authority said for which
+   * `isRevoked(did)` is true. A guard with a revoked list asks this.
+   */
+  withoutRevoked(isRevoked: (did: string) => boolean): AuthoritySource & EpochSource {
+    const epoch = (did: string): number | undefined => {
+      const counts = [...(this.highest.get(did) ?? [])].filter(([by]) => !isRevoked(by)).map(([, said]) => said);
+      return counts.length ? Math.max(...counts) : undefined;
+    };
+    const facts = (issuer: string, voucher: unknown): AuthorityFacts => this.facts(voucher, epoch(issuer));
+    return Object.assign(facts, { epoch });
   }
 
   /**
@@ -74,23 +90,24 @@ export class AuthorityEpochs implements EpochSource {
     const passport = verifyAuthorityStateBound(state as never, { trustedAuthorities: this.trusted as never }, nowIso);
     if (!passport) throw new Error('the authority state does not verify under a trusted authority');
     this.states.set(authorityStateDigest(state as never), state);
-    const highest = Math.max(this.highest.get(passport.subjectDid) ?? 0, passport.authorityEpoch);
-    this.highest.set(passport.subjectDid, highest);
-    return highest;
+    const said = this.highest.get(passport.subjectDid) ?? new Map<string, number>();
+    said.set(passport.issuerDid, Math.max(said.get(passport.issuerDid) ?? 0, passport.authorityEpoch));
+    this.highest.set(passport.subjectDid, said);
+    return Math.max(...said.values());
   }
 
   /** The highest epoch verified for `did`, or undefined when none was. */
   epoch(did: string): number | undefined {
-    return this.highest.get(did);
+    return this.authoritySource.epoch(did) as number | undefined;
   }
 
-  private facts(issuer: string, voucher: unknown): AuthorityFacts {
+  private facts(voucher: unknown, lastSeenEpoch: number | undefined): AuthorityFacts {
     const subject =
       voucher !== null && typeof voucher === 'object' ? (voucher as Record<string, unknown>).credentialSubject : undefined;
     const digest =
       subject !== null && typeof subject === 'object' ? (subject as Record<string, unknown>).authorityStateDigest : undefined;
     return {
-      lastSeenEpoch: this.highest.get(issuer) ?? null,
+      lastSeenEpoch: lastSeenEpoch ?? null,
       state: typeof digest === 'string' ? this.states.get(digest) : undefined,
       trustedAuthorities: JSON.parse(trustedJson(this.trusted as never)),
     };

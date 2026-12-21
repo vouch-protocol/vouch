@@ -955,7 +955,8 @@ fn attached_authority(
 /// authority source. `voucher` is the call's voucher (the first copy of a
 /// list); `chain` is the verified passport's delegation links (issuer,
 /// subject). What an authority on the server's own `revoked` list signed, or
-/// a voucher took from it, refuses the call.
+/// a voucher took from it, refuses the call on a tier that asks for an
+/// authority, and counts as nothing on another.
 #[allow(clippy::too_many_arguments)]
 pub fn authority_refusal(
     tier: &str,
@@ -978,7 +979,8 @@ pub fn authority_refusal(
         }
     }
     let state = facts.state.as_ref().filter(|s| !s.is_null());
-    if !rule.enforce_epoch && !rule.require_live_cosign && state.is_none() {
+    let asks = rule.enforce_epoch || rule.require_live_cosign;
+    if !asks && state.is_none() {
         return Ok(None);
     }
     if let Some(list) = revoked {
@@ -988,7 +990,12 @@ pub fn authority_refusal(
         let vouched = voucher.and_then(authority_state::voucher_authority);
         let mut said = stated.into_iter().chain(vouched.map(|v| v.issuer));
         if said.any(|did| list.names(&did)) {
-            return Ok(refuse(REASON_AUTHORITY, AUTHORITY_REVOKED));
+            // On a tier that asks nothing of an authority: as if it said nothing.
+            return Ok(if asks {
+                refuse(REASON_AUTHORITY, AUTHORITY_REVOKED)
+            } else {
+                None
+            });
         }
     }
     let mut last_seen: Option<i64> = None;
@@ -1040,7 +1047,7 @@ pub fn authority_refusal(
             }
         }
     }
-    if !rule.enforce_epoch && !rule.require_live_cosign {
+    if !asks {
         return Ok(None);
     }
     let mut policy = BTreeMap::new();
@@ -1646,7 +1653,6 @@ mod tests {
         let (boss, other) = (list("did:web:Boss.example"), list("did:web:other.example"));
         let none = Value::Null;
         for said in [
-            ask(state.clone(), &none, false, boss.clone()),
             ask(json!(state.to_string()), &none, true, boss.clone()),
             ask(
                 json!({"issuer": ["did:web:boss.example"]}),
@@ -1663,8 +1669,10 @@ mod tests {
         let fine = ask(none.clone(), &voucher, true, other.clone()).unwrap();
         assert_eq!(fine["refusal"], Value::Null);
         // A tier that asks nothing of an authority does not look at one.
-        let unasked = ask(none.clone(), &voucher, false, boss).unwrap();
-        assert_eq!(unasked["refusal"], Value::Null);
+        for state in [&none, &state] {
+            let unasked = ask(state.clone(), &voucher, false, boss.clone()).unwrap();
+            assert_eq!(unasked["refusal"], Value::Null);
+        }
         let untrusted = ask(state, &none, true, other).unwrap();
         assert_ne!(untrusted["refusal"]["note"], AUTHORITY_REVOKED);
         for broken in [json!("{"), json!(""), json!({"version": 1, "revoked": []})] {
