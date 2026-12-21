@@ -483,6 +483,11 @@ export class Guard {
     this.named = new Set([...policy.trust.issuers, ...policy.trust.keys.keys(), ...policy.trust.roots]);
   }
 
+  /** True when this guard checks which workspace each call comes from (`spiffe`). */
+  get checksWorkspace(): boolean {
+    return this.options.spiffe !== undefined;
+  }
+
   /** One line for a startup log. */
   describe(): string {
     const p = this.policy;

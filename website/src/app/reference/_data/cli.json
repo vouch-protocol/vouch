@@ -286,7 +286,7 @@
       "path": "sign",
       "summary": "Sign a message or payload",
       "description": "",
-      "usage": "vouch sign [-h] [--json] [--key KEY] [--did DID] [--valid-for DURATION] [--header] [--parent FILE] message",
+      "usage": "vouch sign [-h] [--json] [--key KEY] [--did DID] [--valid-for DURATION] [--header] [--parent FILE | --no-parent] message",
       "group": false,
       "source": "python",
       "options": [
@@ -357,7 +357,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when you are sending the credential in an HTTP request. It prints the line with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be used when signing a grant under --parent, which outputs a list."
+          "useWhen": "Use it when you are sending the credential in an HTTP request. It prints the line with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be used when signing a grant under another grant, which outputs a list."
         },
         {
           "name": "--parent FILE",
@@ -365,11 +365,23 @@
             "--parent"
           ],
           "positional": false,
-          "help": "Sign under a grant: a grant file, or a grant chain file (a JSON list, root first). When the intent names a delegatee, the output is the grant chain to hand them",
+          "help": "Sign under a grant: a grant file, or a grant chain file (a JSON list, root first). When the intent names a delegatee, the output is the grant chain to hand them (default: the file VOUCH_GRANT names, when it is set)",
           "required": false,
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it when your agent acts under a grant someone gave it. Point at that grant file, or at a grant chain file, and the credential carries it. When the intent names a delegatee, the output is the grant chain to hand on."
+        },
+        {
+          "name": "--no-parent",
+          "flags": [
+            "--no-parent"
+          ],
+          "positional": false,
+          "help": "Sign without a grant, even when VOUCH_GRANT is set",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when VOUCH_GRANT is set and this one signature is not under that grant, such as a statement you make for yourself."
         }
       ],
       "examples": [
@@ -394,7 +406,7 @@
       "path": "delegate",
       "summary": "Grant another agent's DID part of what you may do",
       "description": "",
-      "usage": "vouch delegate [-h] --to DID --action ACTION --resource RESOURCE [--target TARGET] [--parent FILE] [--valid-for DURATION] [--max-spend AMOUNT] [--out FILE] [--key KEY] [--did DID]",
+      "usage": "vouch delegate [-h] --to DID --action ACTION --resource RESOURCE [--target TARGET] [--parent FILE | --no-parent] [--valid-for DURATION] [--max-spend AMOUNT] [--out FILE] [--key KEY] [--did DID]",
       "group": false,
       "source": "python",
       "options": [
@@ -452,11 +464,23 @@
             "--parent"
           ],
           "positional": false,
-          "help": "Pass on part of a grant you hold: your grant file, or your grant chain file. The output is then the grant chain to hand the delegatee",
+          "help": "Pass on part of a grant you hold: your grant file, or your grant chain file. The output is then the grant chain to hand the delegatee (default: the file VOUCH_GRANT names, when it is set)",
           "required": false,
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it when you hold a grant yourself and want to pass part of it on. Give your grant file or grant chain file. The output is the whole chain to hand the delegatee, and it can only be narrower than yours."
+        },
+        {
+          "name": "--no-parent",
+          "flags": [
+            "--no-parent"
+          ],
+          "positional": false,
+          "help": "Sign without a grant, even when VOUCH_GRANT is set",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when VOUCH_GRANT is set and you want a grant that starts with you, not one made from the grant you were given."
         },
         {
           "name": "--valid-for DURATION",

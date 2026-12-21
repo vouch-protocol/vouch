@@ -34,14 +34,17 @@ be logged and traced without echoing what the caller sent.
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 
 from vouch import timefmt
 from vouch.crypto import data_integrity
+
+logger = logging.getLogger("vouch.identity.spiffe")
 
 __all__ = [
     "BINDING_TYPE",
@@ -657,8 +660,9 @@ def peer_spiffe_id(
 class PeerCertificate:
     """Opt-in: read the mTLS peer's SPIFFE ID from the TLS connection itself.
 
-    Give it to a guard adapter (``RouteGuard(guard, peer_certificate=...)``)
-    and the adapter reads the caller's verified client certificate from the
+    Give it to a guard adapter (``peer_certificate=`` on
+    ``vouch.guard.mcp.FastMCP``, ``guard_server`` or
+    ``vouch.guard.fastapi.RouteGuard``) and the adapter reads the caller's verified client certificate from the
     ASGI scope, takes its one SPIFFE URI SAN, and puts that ID on the call.
     The rules, all of them refusals:
 
@@ -673,7 +677,8 @@ class PeerCertificate:
       trust domain (a federated partner, say) cannot mint IDs for this one.
 
     Any refusal leaves the call with no peer identity, so a guard given
-    ``spiffe=`` refuses it with ``no SPIFFE ID from the mTLS peer``.
+    ``spiffe=`` refuses it with ``no SPIFFE ID from the mTLS peer``. The log
+    says why, once, and what to change.
 
     No bundle, no reader: an empty ``bundles`` raises ``ValueError``.
 
@@ -699,6 +704,7 @@ class PeerCertificate:
             if named is not None and named != domain:
                 raise ValueError(f"the bundle for {domain} belongs to {named}")
         self._bundles: Dict[str, Any] = dict(bundles)
+        self._told: Set[str] = set()
 
     def read(self, scope: Any, *, now: Optional[datetime] = None) -> str:
         """The peer's SPIFFE ID from an ASGI ``scope``.
@@ -722,8 +728,53 @@ class PeerCertificate:
         """:meth:`read`, but None on any refusal (what an adapter uses)."""
         try:
             return self.read(scope, now=now)
-        except Exception:  # noqa: BLE001 - any failure means no peer identity
+        except Exception as exc:  # noqa: BLE001 - any failure means no peer identity
+            self._tell(_why_no_peer(scope, getattr(exc, "reason", REASON_SVID_MALFORMED)))
             return None
+
+    def _tell(self, line: str) -> None:
+        """Tell the server's owner each thing once."""
+        if line not in self._told:
+            self._told.add(line)
+            logger.warning("Vouch Protocol: %s", line)
+
+
+#: What to add to a uvicorn command so that it says who the client is.
+_UVICORN_HTTP = "--http vouch.integrations.uvicorn_tls:HTTPProtocol"
+_UVICORN_TLS = (
+    "--ssl-keyfile server.key --ssl-certfile server.pem --ssl-ca-certs workspaces-ca.pem "
+    "--ssl-cert-reqs 2"
+)
+
+
+def _why_no_peer(scope: Any, reason: str) -> str:
+    """Why a call has no workspace, for the server's owner, and what to change."""
+    if not isinstance(scope, dict):
+        return (
+            "a call came with no web request behind it (over stdio, for example), so there is no "
+            "workspace certificate to read, and a guard with spiffe= refuses it. Serve it over HTTPS"
+        )
+    extensions = scope.get("extensions")
+    tls = extensions.get("tls") if isinstance(extensions, dict) else None
+    if not isinstance(tls, dict):
+        return (
+            "the web server does not say which certificate a client used, so a guard with spiffe= "
+            f"refuses every call. With uvicorn, add: {_UVICORN_HTTP}"
+        )
+    if tls.get("tls_used") is not True:
+        return (
+            "a call came without HTTPS, so there is no workspace certificate to read. With "
+            f"uvicorn, add: {_UVICORN_TLS}"
+        )
+    if tls.get("client_cert_error") or not tls.get("client_cert_chain"):
+        return (
+            "a call came over a connection with no verified client certificate, so its workspace is "
+            "not known. With uvicorn, ask for one: --ssl-ca-certs workspaces-ca.pem --ssl-cert-reqs 2"
+        )
+    return (
+        "a call came with a client certificate that names no workspace this server accepts "
+        f"({reason})"
+    )
 
 
 def _scope_certificates(scope: Any) -> Any:
@@ -749,9 +800,10 @@ def _scope_certificates(scope: Any) -> Any:
 def tls_extension_from_ssl_object(ssl_object: Any) -> Dict[str, Any]:
     """The ASGI ``tls`` extension for a connection, for server integrators.
 
-    Common ASGI servers (uvicorn, Hypercorn, Daphne, Granian) do not fill the
-    ``tls`` extension with a client certificate today. A server hook or a
-    protocol subclass can, with this: pass it the connection's
+    On uvicorn, ``vouch.integrations.uvicorn_tls.HTTPProtocol`` does this for
+    you. Other ASGI servers (Hypercorn, Daphne, Granian) do not fill the
+    ``tls`` extension with a client certificate today either. A server hook or
+    a protocol subclass can, with this: pass it the connection's
     ``ssl.SSLObject`` (``transport.get_extra_info("ssl_object")``) and set
     ``scope["extensions"]["tls"]`` to the result.
 

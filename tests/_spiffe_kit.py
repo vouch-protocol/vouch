@@ -69,8 +69,10 @@ class Authority:
         uris: Optional[List[str]] = None,
         ca: bool = False,
         trust_domain: Optional[str] = None,
+        dns: Optional[List[str]] = None,
     ) -> Tuple[x509.Certificate, Any]:
-        """(leaf certificate, its private key) for a workload."""
+        """(leaf certificate, its private key) for a workload, or for a web
+        server when ``dns`` gives its host names."""
         key = ec.generate_private_key(ec.SECP256R1())
         td = trust_domain or self.trust_domain
         names = uris if uris is not None else [f"spiffe://{td}{path}"]
@@ -98,9 +100,12 @@ class Authority:
                 critical=True,
             )
         )
-        if names:
+        kinds = [x509.UniformResourceIdentifier(u) for u in names]
+        if dns:
+            kinds = [x509.DNSName(name) for name in dns]
+        if kinds:
             builder = builder.add_extension(
-                x509.SubjectAlternativeName([x509.UniformResourceIdentifier(u) for u in names]),
+                x509.SubjectAlternativeName(kinds),
                 critical=False,
             )
         return builder.sign(self.key, hashes.SHA256()), key

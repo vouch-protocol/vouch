@@ -207,6 +207,50 @@ def _current_request_meta() -> Any:
     return getattr(context, "meta", None)
 
 
+def _http_scope(context: Any = None) -> Any:
+    """The ASGI scope of the web request the current call came in, or None: a
+    call over stdio has none, and a call made in the same process has none.
+
+    Args:
+      context: an SDK ``Context`` the tool was given, if any.
+    """
+    try:
+        if context is not None:
+            inside = getattr(context, "request_context", None)
+        elif _DISPATCH_CONTEXT.get() is not _OUTSIDE:
+            held = _DISPATCH_CONTEXT.get()
+            inside = getattr(held, "request_context", None) or held
+        else:
+            request_ctx = _sdk_request_ctx()
+            inside = None if request_ctx is None else request_ctx.get(None)
+        return getattr(getattr(inside, "request", None), "scope", None)
+    except Exception:  # noqa: BLE001 - a Context outside a request has none
+        return None
+
+
+def _check_peer_reader(guard: Guard, reader: Any) -> Any:
+    """``peer_certificate=`` as it was given. A guard that checks workspaces
+    and is told nothing about them refuses every call, so say so at start."""
+    if reader is not None:
+        if not callable(getattr(reader, "read_or_none", None)):
+            raise TypeError(
+                "peer_certificate= takes a vouch.identity.spiffe.PeerCertificate: "
+                'PeerCertificate({"example.org": [ca_pem]})'
+            )
+    elif guard.checks_workspace:
+        logger.warning(
+            "Vouch Protocol: the guard checks each caller's workspace (spiffe=), and nothing tells it "
+            "which one a call came from, so it refuses every call. Add "
+            'peer_certificate=PeerCertificate({"example.org": [ca_pem]})'
+        )
+    return reader
+
+
+def _peer_of(reader: Any, context: Any = None) -> Optional[str]:
+    """The SPIFFE ID of the workspace the current call came from."""
+    return None if reader is None else reader.read_or_none(_http_scope(context))
+
+
 def _request_meta(context: Any = None) -> Any:
     meta = None
     if context is not None:
@@ -334,6 +378,12 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
     (after your own), that each call needs a credential and what to sign.
     ``credential_hint=False`` leaves that out.
 
+    For a guard built with ``spiffe=``, ``peer_certificate=`` (a
+    :class:`vouch.identity.spiffe.PeerCertificate`) reads each caller's
+    workspace from its client certificate. Serve
+    ``mcp.streamable_http_app()`` over HTTPS with
+    ``vouch.integrations.uvicorn_tls``.
+
     The server refuses to start while a tool reached the SDK without this
     server's guard, and refuses a call to such a tool.
     """
@@ -344,11 +394,13 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         policy: Optional[Policy] = None,
         guard: Optional[Guard] = None,
         credential_hint: bool = True,
+        peer_certificate: Optional[Any] = None,
         **kwargs: Any,
     ) -> None:
         prebuilt = kwargs.pop("tools", None)
         super().__init__(*args, **kwargs)
         self._vouch_guard = _build_guard(guard, policy)
+        self._vouch_peer = _check_peer_reader(self._vouch_guard, peer_certificate)
         # What this server gave the SDK to run, by identity.
         self._vouch_made: "weakref.WeakSet[Any]" = weakref.WeakSet()
         # Of those, the ones on their way through the SDK's tool() to add_tool().
@@ -498,7 +550,13 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
                     "register the tool with unprotected=True."
                 )
             served, held = _wrap(
-                self._vouch_guard, fn, tool_name, self._vouch_target, resource, amount
+                self._vouch_guard,
+                fn,
+                tool_name,
+                self._vouch_target,
+                resource,
+                amount,
+                self._vouch_peer,
             )
         self._vouch_made.add(served)
         return served, held
@@ -808,6 +866,7 @@ def _wrap(
     target: str,
     resource_fn: Optional[Resource],
     amount: Optional[Amount] = None,
+    peer_certificate: Optional[Any] = None,
 ) -> Tuple[Any, Any]:
     """``(what the SDK runs, what the developer's code holds)``, both guarding
     ``fn``: ``fn``'s signature plus an optional ``credential`` parameter,
@@ -836,6 +895,7 @@ def _wrap(
             meta = None  # called from the developer's own code: no request to read
         else:
             meta = _request_meta(context)
+        peer = _peer_of(peer_certificate, context)
         credential = _pick_credential(_meta_value(meta), checked.get(CREDENTIAL_ARG))
         voucher = _meta_value(meta, SESSION_VOUCHER_META_KEY)
         payload = {k: v for k, v in checked.items() if k != CREDENTIAL_ARG}
@@ -858,6 +918,7 @@ def _wrap(
             resource_error=error,
             resource_as_sent=as_sent,
             amount=call_spend(payload, amount),
+            peer_spiffe_id=peer,
         )
         return bound, credential, call
 
@@ -1281,6 +1342,7 @@ def guard_server(
     resource: Optional[Mapping[str, Resource]] = None,
     amount: Optional[Mapping[str, Amount]] = None,
     credential_hint: bool = True,
+    peer_certificate: Optional[Any] = None,
 ) -> Any:
     """Guard an already-built server's tool dispatch.
 
@@ -1303,6 +1365,10 @@ def guard_server(
     An agent that connects is told, in the server's MCP ``instructions``
     (after your own), that each call needs a credential and what to sign.
     ``credential_hint=False`` leaves that out.
+
+    ``peer_certificate`` is what it is on :class:`FastMCP`: it reads each
+    caller's workspace from its client certificate, for a guard built with
+    ``spiffe=``.
 
     Any other object with a ``call_tool`` method is guarded through that
     method, which only protects it when every call goes through it.
@@ -1357,6 +1423,8 @@ def guard_server(
                 # Where it was read from does not matter.
                 given = dataclasses.replace(resolve_policy(policy), source=held.policy.source)
                 same = same and given == held.policy
+            if peer_certificate is not None:
+                same = same and peer_certificate is getattr(there, "_vouch_peer", None)
             if not same or any(v and v != first.get(setting) for setting, v in settings.items()):
                 raise ValueError(
                     "this server is guarded already, so these settings would not count. Give "
@@ -1372,6 +1440,7 @@ def guard_server(
         if not callable(original):
             raise TypeError(f"{type(server).__name__} has no call_tool to guard; use FastMCP")
     guard = _build_guard(guard, policy)
+    peer_certificate = _check_peer_reader(guard, peer_certificate)
     target = guard.policy.target or getattr(server, "name", None) or "mcp"
 
     async def with_defaults(name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -1393,7 +1462,9 @@ def guard_server(
         unread = {n for n in named if listed and n not in listed}
         return {n: value for n, value in {**defaults, **payload}.items() if n not in unread}
 
-    async def call_for(name: str, arguments: Dict[str, Any], meta: Any) -> Tuple[Any, Call]:
+    async def call_for(
+        name: str, arguments: Dict[str, Any], meta: Any, context: Any = None
+    ) -> Tuple[Any, Call]:
         credential = _pick_credential(_meta_value(meta), arguments.get(CREDENTIAL_ARG))
         payload = {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
         given = resources.get(name)
@@ -1411,6 +1482,7 @@ def guard_server(
             log_resource=_log_resource(value if given and not error else None, payload),
             resource_error=error,
             amount=call_spend(counted, amounts.get(name)),
+            peer_spiffe_id=_peer_of(peer_certificate, context),
         )
 
     advised: Set[str] = set()
@@ -1483,15 +1555,17 @@ def guard_server(
             _tell_agents(lowlevel, target, guard.policy)
         lowlevel.vouch_guard = guard
         lowlevel._vouch_settings = settings
+        lowlevel._vouch_peer = peer_certificate
         lowlevel._vouch_dispatch_guarded = True
 
     if lowlevel is not server and callable(original):
 
         async def guarded_call_tool(name: str, arguments: Any = None, *rest: Any, **kw: Any) -> Any:
             args = dict(arguments or {})
-            meta = None
+            meta, context = None, None
             if rest or "context" in kw:
-                meta = _meta_of(_dispatch_context(rest, kw))
+                context = _dispatch_context(rest, kw)
+                meta = _meta_of(context)
                 if meta is None and _sdk_request_ctx() is None:
                     # a 2.x-style call whose context carries no request
                     meta = _meta_of(None)
@@ -1502,7 +1576,7 @@ def guard_server(
             refusal = await own_credential(name, args, meta)
             if refusal is not None:
                 raise _tool_error(refusal, name)
-            credential, call = await call_for(name, args, meta)
+            credential, call = await call_for(name, args, meta, context)
             decision = await guard.acheck(credential, call)
             if not decision.allowed:
                 raise _tool_error(decision, name)
@@ -1516,6 +1590,7 @@ def guard_server(
 
     server.vouch_guard = guard  # type: ignore[attr-defined]
     server._vouch_settings = settings  # type: ignore[attr-defined]
+    server._vouch_peer = peer_certificate  # type: ignore[attr-defined]
     server._vouch_dispatch_guarded = True  # type: ignore[attr-defined]
     return server
 

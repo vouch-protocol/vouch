@@ -477,6 +477,11 @@ class Guard:
         """Where used credentials are remembered (network.replayStore)."""
         return self._store
 
+    @property
+    def checks_workspace(self) -> bool:
+        """True when it checks which workspace each call comes from (``spiffe=``)."""
+        return self._spiffe is not None
+
     def describe(self) -> str:
         """One line for a startup log: target, policy, issuers and chain setting."""
         p = self._policy
