@@ -1122,8 +1122,9 @@ fn refusal_json(r: Refusal) -> Value {
 
 /// [`session_refusal`] as JSON: `{"requireSession", "trustThreshold",
 /// "voucher", "issuer", "issuerKey", "validators" ({DID: key} or a list of
-/// did:keys), "quorum", "now", "clockSkewSeconds"}` to `{"refusal": null
-/// or {"reason", "note"}}`.
+/// did:keys), "revokedList" (the text of the server's own
+/// [`crate::revoked_list`]: a validator it names does not count), "quorum",
+/// "now", "clockSkewSeconds"}` to `{"refusal": null or {"reason", "note"}}`.
 pub fn session_refusal_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
@@ -1151,6 +1152,15 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
         Some(_) => return Err(bad("quorum must be a whole number of at least 1")),
         None if validators.is_empty() => 1,
         None => return Err(required("quorum")),
+    };
+    let validators: Vec<_> = match obj.get("revokedList").filter(|v| !v.is_null()) {
+        None => validators,
+        Some(Value::String(text)) => {
+            let revoked = crate::revoked_list::RevokedList::from_text(text).map_err(bad)?;
+            let counts = |did: &str| !revoked.names(did);
+            validators.into_iter().filter(|(did, _)| counts(did)).collect()
+        }
+        Some(_) => return Err(bad("revokedList must be the text of the list")),
     };
     let require_session = strict_bool(obj, "requireSession")?.unwrap_or(false);
     let issuer = obj.get("issuer").and_then(Value::as_str).unwrap_or("");
@@ -1573,8 +1583,16 @@ mod tests {
             ("quorum", Some(json!("1"))),
             ("requireSession", Some(json!("yes"))),
             ("requireSession", Some(json!(1))),
+            ("revokedList", Some(json!(""))),
+            ("revokedList", Some(json!({"version": 1, "revoked": []}))),
         ] {
             assert!(with(name, value.clone()).is_err(), "{name} {value:?}");
+        }
+        // A validator the server revoked does not count.
+        for (did, counts) in [(&v, false), (&agent, true)] {
+            let list = json!({"version": 1, "revoked": [{"did": did}]}).to_string();
+            let answer = with("revokedList", Some(json!(list))).unwrap();
+            assert_eq!(answer["refusal"].is_null(), counts, "{answer}");
         }
         // With no validators named, the threshold and quorum may be left out.
         let mut none = base.clone();

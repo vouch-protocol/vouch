@@ -565,9 +565,14 @@ def create_validator_app(
         None is treated as a refusal by every caller: no voucher is issued or
         served while revocation cannot be checked.
         """
-        found = refused_by(revoked_list.text(), {"issuer": did}) if revoked_list else None
+        text = revoked_list.text() if revoked_list else None
+        found = refused_by(text, {"issuer": did})
         if found is not None:
             return None if found[0] == "revoked_list_unavailable" else True
+        own = refused_by(text, *({"issuer": known.did} for known in signers))
+        if own is not None:
+            logger.error("this validator is on its own revoked list (%s): it signs nothing", own[1])
+            return None
         try:
             return bool(await revocation.is_revoked(did))
         except RevocationUnavailable:

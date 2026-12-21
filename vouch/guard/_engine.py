@@ -731,6 +731,7 @@ class Guard:
             passport=passport,
             validator_keys=self._validator_keys,
             quorum=p.heartbeat.quorum,
+            revoked_list=self._revoked.text() if self._revoked is not None else None,
             authority_source=self._authority_source,
             now=moment,
             clock_skew=p.credential.clock_skew,

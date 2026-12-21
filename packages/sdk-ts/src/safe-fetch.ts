@@ -34,6 +34,8 @@ export interface SafeFetchOptions {
   timeoutMs?: number;
   /** Largest body accepted, in bytes (default 1 MiB). */
   maxBytes?: number;
+  /** Most values the JSON may hold (default {@link MAX_DOCUMENT_VALUES}). */
+  maxValues?: number;
   /**
    * Parse strictly: nesting at most {@link MAX_JSON_DEPTH} levels, checked on
    * the raw text first, and no member name repeated in an object (readers
@@ -56,19 +58,22 @@ export const DEFAULT_ACCEPT = 'application/did+json, application/json';
 export const MAX_JSON_DEPTH = 512;
 
 /**
- * Most values accepted in a fetched DID document or status list, counted by
- * the commas and brackets in it (Python's vouch.net.ssrf.MAX_JSON_VALUES). A
- * status list is one long text and some twenty short values; millions of tiny
- * ones take far longer to read and check than to send.
+ * Most values accepted in a fetched status list, counted by the commas and
+ * brackets in it (Python's vouch.net.ssrf.MAX_LIST_VALUES). A status list is
+ * one long text and some twenty short values; millions of tiny ones take far
+ * longer to read and check than to send.
  */
-export const MAX_JSON_VALUES = 10_000;
+export const MAX_LIST_VALUES = 10_000;
 
-function tooManyValues(bytes: Uint8Array): boolean {
+/** The same for a DID document, which may list many keys (Python's MAX_DOCUMENT_VALUES). */
+export const MAX_DOCUMENT_VALUES = 100_000;
+
+function tooManyValues(bytes: Uint8Array, most: number): boolean {
   let values = 0;
   for (const b of bytes) {
     if (b === 0x2c /* , */ || b === 0x5b /* [ */ || b === 0x7b /* { */) values++;
   }
-  return values > MAX_JSON_VALUES;
+  return values > most;
 }
 
 /**
@@ -419,17 +424,14 @@ async function platformFetch(u: URL, timeoutMs: number, maxBytes: number, accept
   }
 }
 
-/**
- * Fetch and parse a JSON document (UTF-8, strictly decoded) of at most
- * {@link MAX_JSON_VALUES} values.
- */
+/** Fetch and parse a JSON document (UTF-8, strictly decoded). */
 export async function safeFetchJson(url: string, opts: SafeFetchOptions = {}): Promise<unknown> {
-  return parseFetched(await safeFetchBytes(url, opts), opts.strict ?? true);
+  return parseFetched(await safeFetchBytes(url, opts), opts.strict ?? true, opts.maxValues);
 }
 
 /** The JSON in a fetched document. @internal */
-export function parseFetched(bytes: Uint8Array, strict: boolean): unknown {
-  if (tooManyValues(bytes)) throw new SafeFetchError('the document holds too many values');
+export function parseFetched(bytes: Uint8Array, strict: boolean, maxValues = MAX_DOCUMENT_VALUES): unknown {
+  if (tooManyValues(bytes, maxValues)) throw new SafeFetchError('the document holds too many values');
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);

@@ -835,7 +835,7 @@ def test_evaluate_freshness_uses_only_a_signed_trusted_snapshot(own):
     unsigned = notary.evaluate_freshness(
         tier="critical", snapshot_json=json.dumps(_snapshot(signer, did, signed=False))
     )
-    assert unsigned.startswith("DENY") and "not signed" in unsigned
+    assert unsigned.startswith("DENY") and "signature does not check out" in unsigned
     _, other_did, other = _did_key_identity()
     stranger = notary.evaluate_freshness(
         tier="critical", snapshot_json=json.dumps(_snapshot(other, other_did))
@@ -882,6 +882,115 @@ def from_a_site(own, monkeypatch):
 
     site.snapshot, site.decision = snapshot, decision
     return site
+
+
+def test_no_tool_takes_a_key_the_policy_does_not_pin(own):
+    """Whoever calls the tool may pass a key. The policy says which one it is."""
+    from vouch.credential import build_session_voucher, sign_session_voucher
+    from vouch.profiles.robotics.capability import build_physical_scope_credential
+    from vouch.status.authority import sign_authority_state
+
+    did, robot = "did:web:boss.example", _did_key_identity()[1]
+    boss, thief = (
+        Signer(private_key=generate_identity().private_key_jwk, did=did) for _ in range(2)
+    )
+
+    def answers(by):
+        key = by.get_public_key_multikey()
+        scope = json.dumps(
+            build_physical_scope_credential(by, subject_did=robot, max_force_n=50, max_speed_mps=1)
+        )
+        voucher = sign_session_voucher(
+            build_session_voucher(
+                subject_did=robot,
+                validator_dids=[did],
+                decay_lambda=0.0001,
+                initial_trust=1.0,
+                max_ttl_seconds=600,
+                scope=["agent_actions"],
+                valid_seconds=600,
+            ),
+            by,
+        )
+        state = json.dumps(sign_authority_state(by, 7, subject_did=robot))
+        return [
+            notary.verify(json.dumps(by.sign(INTENT)), public_key=key),
+            notary.robot_check_action(scope, '{"forceN": 20}', key, issuer_did=did),
+            notary.robot_verify_credential(scope, key, issuer_did=did),
+            notary.check_trust(json.dumps(voucher), validator_public_key=key),
+            notary.verify_authority_state(state, key, issuer_did=did),
+        ]
+
+    pins = {"keys": {did: boss.get_public_key_multikey()}}
+    notary._amend_policy(trust=pins, network={"didResolution": False})
+    good, (checked, *bad) = answers(boss), answers(thief)
+    assert checked.startswith("REJECTED")
+    assert [one.split()[0].strip(":") for one in good] == [
+        "VERIFIED",
+        "ALLOW",
+        "VALID",
+        "ALLOW",
+        "VERIFIED",
+    ]
+    for said in bad:
+        assert "the public key given is not the key the policy pins" in said, said
+    for tool in (notary.verify_disconnected_edge, notary.robot_verify_conformance_attestation):
+        kind = ["VerifiableCredential", "FreshnessToken"]
+        odd = json.dumps({"issuer": {"id": did}, "type": kind})
+        assert "not the key the policy pins" in tool(odd, thief.get_public_key_multikey())
+        assert "not the key the policy pins" not in tool(odd, boss.get_public_key_multikey())
+
+
+def test_a_scope_names_one_robot_by_its_did(own):
+    """An id written oddly would not be looked for on the list of the stopped."""
+    from vouch.crypto import data_integrity
+    from vouch.profiles.robotics.capability import build_physical_scope_credential
+
+    _, did, signer = own
+    robot, act = _did_key_identity()[1], '{"forceN": 20, "speedMps": 0.3}'
+
+    def ask(name):
+        scope = build_physical_scope_credential(
+            signer, subject_did=robot, max_force_n=50, max_speed_mps=1.0
+        )
+        del scope["proof"]
+        scope["credentialSubject"]["id"] = name
+        proof = data_integrity.build_proof(scope, signer._raw_priv, did + "#key-1")
+        key = signer.get_public_key_multikey()
+        return notary.robot_check_action(json.dumps({**scope, "proof": proof}), act, key)
+
+    assert ask(robot).startswith("ALLOW")
+    for name in (robot + " ", [robot], {"id": robot}, None, 5, ""):
+        assert ask(name).startswith("REJECTED"), name
+
+
+def test_a_deactivated_issuer_is_a_plain_no(own, monkeypatch):
+    """Its log was read, so asking again later changes nothing."""
+    from test_did_webvh_verifier import _signer, gen
+    from vouch.did import webvh as did_webvh
+    from vouch.net import ssrf
+
+    log = gen.deactivated()
+    url, site = did_webvh.did_webvh_to_url(log.did), {}
+
+    def fetch(asked, **options):
+        if asked not in site:
+            raise ssrf.FetchError("HTTP 404")
+        return site[asked]
+
+    monkeypatch.setattr(ssrf, "_fetch", fetch)
+    given = json.dumps(
+        _signer(log.did).sign(
+            INTENT,
+            credential_status=sl.build_status_list_entry(
+                status_list_credential=URL, status_list_index=3
+            ),
+        )
+    )
+    notary._amend_policy(trust={"issuers": [log.did]})
+    assert notary.check_revocation(given).startswith("UNAVAILABLE")
+    site[url] = log.bytes()
+    assert notary.check_revocation(given).startswith("INVALID")
 
 
 def test_the_freshness_checks_look_where_the_policy_lets_them(from_a_site):

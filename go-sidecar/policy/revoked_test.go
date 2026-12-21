@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -146,6 +147,46 @@ func must(t *testing.T, g *signer.Guard, err error) *signer.Guard {
 		t.Fatal(err)
 	}
 	return g
+}
+
+func TestAValidatorThatWasRevokedVouchesForNobody(t *testing.T) {
+	w := newRevokedWorld(t)
+	first, second := party(t), party(t)
+	var doc map[string]any
+	if err := json.Unmarshal(w.document(nil), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["heartbeat"] = map[string]any{"trustedValidators": []any{first.DID(), second.DID()}}
+	doc["freshness"] = map[string]any{"tiers": map[string]any{"sensitive": map[string]any{"requireSession": true}}}
+	raw, _ := json.Marshal(doc)
+	w.put(w.policyFile, raw)
+	g, err := w.guard()
+	must(t, g, err)
+	expect := func(validator *signer.Signer, want string) {
+		t.Helper()
+		from := time.Now().Add(-time.Second).UTC()
+		voucher, err := validator.AttachProof(map[string]any{
+			"@context":          []any{"https://www.w3.org/ns/credentials/v2"},
+			"type":              []any{"VerifiableCredential", "SessionVoucher"},
+			"issuer":            validator.DID(),
+			"validFrom":         from.Format(time.RFC3339),
+			"validUntil":        from.Add(5 * time.Minute).Format(time.RFC3339),
+			"credentialSubject": map[string]any{"id": w.agent.DID(), "initialTrust": 1.0, "decayLambda": 0.0001},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := g.Check(w.call(w.grant), signer.GuardCall{Action: "read", Resource: "reports/q3", Tier: "sensitive", SessionVoucher: voucher})
+		if d.Allowed != (want == "") || (want != "" && d.Reason != want) {
+			t.Fatalf("got %+v, want %q", d, want)
+		}
+	}
+	expect(first, "")
+	w.revoke(map[string]any{"did": first.DID()})
+	expect(first, signer.GuardReasonNoSession)
+	expect(second, "")
+	w.revoke()
+	expect(first, "")
 }
 
 func TestARevokedAgentOrGrantIsRefusedFromTheNextCallOn(t *testing.T) {

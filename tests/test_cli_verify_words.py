@@ -30,6 +30,13 @@ def verify(capsys, value, *argv):
     return code, out.out + out.err
 
 
+def resigned(credential, signer):
+    from vouch.crypto import data_integrity
+
+    proof = data_integrity.build_proof(credential, signer._raw_priv, signer.did + "#key-1")
+    return {**credential, "proof": proof}
+
+
 def grant(signer, to, parent=None, seconds=600, **intent):
     intent = {"action": "read", "target": "files", "resource": "reports", "delegatee": to, **intent}
     return signer.sign(intent, valid_seconds=seconds, parent_credential=parent)
@@ -211,7 +218,7 @@ CALL = {"action": "read", "target": "files", "resource": "reports"}
 def test_a_pinned_key_is_the_only_one_vouch_verify_takes(capsys, boss):
     import vouch
 
-    trust = {"keys": {boss.did: boss.pin.get_public_key_multikey()}}
+    trust = {"keys": {boss.did: boss.pin.get_public_key_multikey()}, "roots": [boss.did]}
     rules = policy(trust=trust, network={"didResolution": False})
     for by, good in ((boss.pin, True), (boss.site, False)):
         signed = by.sign(CALL)
@@ -294,3 +301,186 @@ def test_a_proof_of_an_odd_kind_is_refused_in_words(capsys, people, suite):
     signed["proof"]["cryptosuite"] = suite
     code, said = verify(capsys, signed)
     assert code == 1 and "INVALID" in said and "Error" not in said, said
+
+
+def server_says(value, rules):
+    import vouch
+
+    return vouch.verify(json.loads(json.dumps(value)), policy=rules, replay_store=False)
+
+
+def test_vouch_verify_answers_as_a_server_does(capsys, people, monkeypatch):
+    """Whatever the policy says, and whoever signed under whose grant."""
+    from vouch.net import fetch
+    from vouch.did import web as did_web
+    from vouch.did.web import DIDWebFetchError
+    from vouch.status import list as status_list
+
+    def nothing(name, *args, **options):
+        raise DIDWebFetchError("the tests ask nobody")
+
+    monkeypatch.setattr(did_web, "resolve_did_web_sync", nothing)
+    monkeypatch.setattr(fetch, "default_fetcher", lambda: types.SimpleNamespace(get=nothing))
+    dids = {name: did for name, (did, _) in people.items()}
+    signer = {name: one for name, (_, one) in people.items()}
+    company, a, b = dids["company"], dids["a"], dids["b"]
+    to_a = grant(signer["company"], a, seconds=1800)
+    to_b = grant(signer["a"], b, to_a, 900)
+    entry = status_list.build_status_list_entry(
+        status_list_credential="https://nobody.example/s", status_list_index=1
+    )
+
+    def by(name, parent=None, resource="reports", seconds=600, **more):
+        call = {**CALL, "resource": resource}
+        return signer[name].sign(call, valid_seconds=seconds, parent_credential=parent, **more)
+
+    calls = {
+        "company": by("company"),
+        "a": by("a"),
+        "a, granted": by("a", to_a),
+        "b, granted by a": by("b", grant_chain(to_a, to_b)),
+        "b, granted by a alone": by("b", grant(signer["a"], b, seconds=900)),
+        "no resource": by("company", resource="unspecified"),
+        "for long": by("company", seconds=7200),
+        "with a status": by("company", credential_status=entry),
+    }
+    keys = {company: people["company"][1].get_public_key_multikey()}
+    trusts = [
+        {"issuers": [company]},
+        {"keys": keys},
+        {"roots": [company]},
+        {"roots": [company], "acceptDelegates": False},
+        {"roots": [company], "acceptDelegates": False, "issuers": [a]},
+        {"roots": [a], "issuers": [company]},
+        {"issuers": [company, a, b]},
+        {"allowAnyIssuer": True},
+        {"allowAnyIssuer": True, "issuers": [company]},
+        {"allowAnyIssuer": True, "roots": [company]},
+    ]
+    sections = [
+        {},
+        {"checks": {"revocation": False}},
+        {"checks": {"chain": "required"}},
+        {"checks": {"requireResource": False}},
+        {"credential": {"maxLifetime": "10h"}},
+        {"credential": {"requirePostQuantum": True}},
+        {"credential": {"maxBytes": 1024}},
+    ]
+    answers = set()
+    for trust in trusts:
+        for more in sections:
+            if "chain" in more.get("checks", {}) and "roots" not in trust:
+                continue  # no such policy: nothing says where a chain starts
+            rules = policy(trust=trust, **more)
+            for name, call in calls.items():
+                outcome = server_says(call, rules)
+                code, said = verify(capsys, call, "--policy", rules)
+                assert (code == 0) is outcome.valid, (trust, more, name, outcome.reason, said)
+                answers.add((name, outcome.valid))
+    # Each call is accepted somewhere, but one, and refused somewhere.
+    assert {name for name, valid in answers if not valid} == set(calls)
+    assert {name for name, valid in answers if valid} == set(calls)
+
+
+@pytest.mark.parametrize("trust", ["issuers", "keys", "acceptDelegates"])
+def test_a_policy_that_takes_no_grants_says_so(capsys, people, chain, trust):
+    root, grants = chain
+    key = people["company"][1].get_public_key_multikey()
+    rules = policy(
+        trust={
+            "issuers": {"issuers": [root]},
+            "keys": {"keys": {root: key}},
+            "acceptDelegates": {"roots": [root], "acceptDelegates": False},
+        }[trust]
+    )
+    call = people["b"][1].sign(CALL, parent_credential=grants)
+    assert not server_says(call, rules).valid
+    for value in (call, grants, grants[:1], grants[0]):
+        code, said = verify(capsys, value, "--policy", rules)
+        assert code == 1 and "INVALID" in said, said
+        if trust == "acceptDelegates":
+            assert "trust.acceptDelegates is false" in said and "vouch trust" not in said
+        else:
+            assert "nobody who holds a grant from them" in said
+            assert f"run `vouch trust {root} --policy p.json`" in said
+        reason = json.loads(verify(capsys, value, "--policy", rules, "--json")[1])["reason"]
+        assert reason.startswith("your policy ")
+        assert verify(capsys, value, "--policy", rules, "--trust", root)[0] == 0
+    # Who the policy names may still call.
+    assert verify(capsys, people["company"][1].sign(CALL), "--policy", rules)[0] == 0
+
+
+def test_the_trust_command_it_prints_changes_the_file_that_was_checked(capsys, people):
+    import shlex
+
+    root, signer = people["company"]
+    given = grant(signer, people["a"][0])
+    os.mkdir("my server")
+    os.rename(policy(trust={"issuers": [people["b"][0]]}), "my server/p.json")
+    code, said = verify(capsys, given, "--policy", "my server/p.json")
+    assert code == 1
+    command = said.split("run `", 1)[1].split("`", 1)[0]
+    assert cli.main([*shlex.split(command)[1:], "--yes"]) == 0
+    assert verify(capsys, given, "--policy", "my server/p.json")[0] == 0
+
+
+def test_the_policy_in_the_home_folder_sets_no_limits_on_a_call(capsys, people):
+    """It says whom you trust. A server's own policy is another file."""
+    root, signer = people["company"]
+    assert cli.main(["trust", root]) == 0
+    loose = signer.sign({**CALL, "resource": "unspecified"}, valid_seconds=7200)
+    assert verify(capsys, loose)[0] == 0
+    os.rename(policy(trust={"roots": [root]}), "vouch-policy.json")
+    code, said = verify(capsys, loose)
+    assert code == 1 and "longer than the policy's credential.maxLifetime" in said
+
+
+def test_a_key_the_document_does_not_list_is_not_called_unread(capsys, boss):
+    signed = boss.pin.sign(CALL)
+    signed["proof"]["verificationMethod"] = boss.did + "#key-9"
+    code, said = verify(capsys, signed)
+    assert code == 1 and "was read, and it does not list the key" in said
+    assert "none could be read" not in said
+
+
+def test_no_control_character_reaches_the_screen(capsys, people):
+    from vouch.status import list as status_list
+
+    root, signer = people["company"]
+    entry = status_list.build_status_list_entry(
+        status_list_credential="https://a.example/s", status_list_index=1
+    )
+    given = signer.sign(CALL, credential_status=entry)
+    given["credentialStatus"]["statusListCredential"] = "https://a\x1bc.example/s"
+    del given["proof"]
+    given = resigned(given, signer)
+    rules = policy(trust={"issuers": [root]}, network={"fetchHosts": ["b.example"]})
+    code, said = verify(capsys, given, "--policy", rules)
+    assert code == 1 and "network.fetchHosts" in said and "\x1b" not in said
+
+
+def test_a_key_is_for_one_credential(capsys, people, chain):
+    root, grants = chain
+    key = people["company"][1].get_public_key_multikey()
+    code, said = verify(capsys, grants, "--trust", root, "--key", key)
+    assert code == 1 and "--key is for one credential" in said
+
+
+def test_it_says_when_revocation_was_not_looked_up(capsys, people):
+    from vouch.status import list as status_list
+
+    root, signer = people["company"]
+    entry = status_list.build_status_list_entry(
+        status_list_credential="https://nobody.example/s", status_list_index=1
+    )
+    intent = {**CALL, "resource": "reports", "delegatee": people["a"][0]}
+    listed = signer.sign(intent, valid_seconds=600, credential_status=entry)
+    rules = policy(trust={"roots": [root]}, checks={"revocation": False})
+    for value, said in (
+        (listed, True),
+        ([listed], True),
+        (grant(signer, "did:web:a.example"), False),
+    ):
+        code, out = verify(capsys, value, "--policy", rules)
+        assert code == 0, out
+        assert ("Not checked: whether it was revoked" in out) is said

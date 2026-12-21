@@ -1048,6 +1048,8 @@ def test_an_odd_name_in_a_file_is_not_printed(world, run, name):
     call = {**world.by_agent(), "issuer": name}
     given = json.loads(json.dumps(world.grant))
     given["credentialSubject"]["intent"]["delegatee"] = name
+    undone = run("revoke", world.file("changed.json", given), "--undo")
+    assert not {"\x1b", "\r"} & set(undone[1] + undone[2]), undone
     for file, value in (("call.json", call), ("changed.json", given)):
         code, out, said = run("revoke", world.file(file, value))
         assert code == 1 and said and "Traceback" not in said
@@ -1060,6 +1062,39 @@ def test_a_grant_with_an_odd_proof_is_refused_in_words(world, run):
     given["proof"]["cryptosuite"] = ["eddsa-jcs-2022"]
     code, _, said = run("revoke", world.file("changed.json", given))
     assert code == 1 and "nothing was revoked" in said and world.agent in said
+
+
+def test_a_validator_that_was_revoked_vouches_for_nobody(world, run):
+    from vouch.credential import build_session_voucher, sign_session_voucher
+
+    names = [identity() for _ in range(2)]
+    document = json.loads(world.policy.read_text())
+    document["heartbeat"] = {"trustedValidators": [did for did, _ in names]}
+    document["freshness"] = {"tiers": {"critical": {"requireSession": True}}}
+    document["rules"][0]["allow"][0]["tier"] = "critical"
+    world.policy.write_text(json.dumps(document))
+    guard = world.guard()
+
+    def says(which):
+        did, signer = names[which]
+        voucher = build_session_voucher(
+            subject_did=world.agent,
+            validator_dids=[did],
+            decay_lambda=0.0001,
+            initial_trust=1.0,
+            max_ttl_seconds=600,
+            scope=["agent_actions"],
+            valid_seconds=600,
+        )
+        voucher = sign_session_voucher(voucher, signer)
+        call = Call("read", "reports/q3", session_voucher=voucher)
+        return guard.check(world.by_agent(), call)
+
+    assert says(0).allowed and says(1).allowed
+    assert run("revoke", names[0][0])[0] == 0
+    assert says(0).reason == "no live session" and says(1).allowed
+    assert run("revoke", names[0][0], "--undo")[0] == 0
+    assert says(0).allowed
 
 
 def test_a_call_a_word_or_a_missing_file_is_not_a_grant(world, run):

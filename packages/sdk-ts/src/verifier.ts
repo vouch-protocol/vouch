@@ -42,7 +42,14 @@ import {
 import { nestingTooDeep, parsePyJson } from './pycompat';
 import { MemoryReplayStore, type ReplayStore } from './replay';
 import type { JsonFetcher } from './safe-fetch';
-import { MAX_JSON_DEPTH, safeFetchBytes, safeFetchJson, DEFAULT_FETCH_MAX_BYTES } from './safe-fetch';
+import {
+  MAX_DOCUMENT_VALUES,
+  MAX_JSON_DEPTH,
+  MAX_LIST_VALUES,
+  safeFetchBytes,
+  safeFetchJson,
+  DEFAULT_FETCH_MAX_BYTES,
+} from './safe-fetch';
 import { MAX_STATUS_LIST_BYTES } from './status-list';
 import { checkClockSkew, resolveNowNs } from './timefmt';
 import { normalizeRoot } from './trusted-roots';
@@ -413,11 +420,11 @@ class FetchBudget {
   }
 
   /** Wrap a fetcher so it never runs past the budget. */
-  wrap(fetcher: JsonFetcher | undefined, maxBytes: number): JsonFetcher {
+  wrap(fetcher: JsonFetcher | undefined, maxBytes: number, maxValues: number): JsonFetcher {
     return async (url: string) => {
       const left = this.remaining();
       if (left <= 0) throw new Error('the fetch time for this verification is used up');
-      if (!fetcher) return safeFetchJson(url, { timeoutMs: left, maxBytes });
+      if (!fetcher) return safeFetchJson(url, { timeoutMs: left, maxBytes, maxValues });
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         return await Promise.race([
@@ -566,7 +573,7 @@ class KeySource {
     private readonly slhResolver?: VerifyOptions['slhdsa128KeyResolver']
   ) {
     this.trusted = new Map(trusted ?? []);
-    this.fetchDoc = budget.wrap(fetchDidDocument, DEFAULT_FETCH_MAX_BYTES);
+    this.fetchDoc = budget.wrap(fetchDidDocument, DEFAULT_FETCH_MAX_BYTES, MAX_DOCUMENT_VALUES);
     this.fetchLog = budget.wrapBytes(webvh.fetchLog, DEFAULT_FETCH_MAX_BYTES);
   }
 
@@ -1284,7 +1291,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     if (typeof lists === 'string') return refuse(lists);
     if (lists.refusal !== null) return refuse(lists.refusal, lists);
     if (lists.statusLists.length > 0) {
-      const fetchStatusList = ctx.budget.wrap(options.fetchStatusList, MAX_STATUS_LIST_BYTES);
+      const fetchStatusList = ctx.budget.wrap(options.fetchStatusList, MAX_STATUS_LIST_BYTES, MAX_LIST_VALUES);
       const statusLists: Record<string, unknown> = {};
       for (const url of lists.statusLists) {
         try {

@@ -1093,7 +1093,7 @@ def test_the_one_line_verify_passes_every_option_through():
     import inspect
 
     import vouch.verifier as V
-    from vouch.net.hosts import host_listed, in_both
+    from vouch.net.hosts import as_hosts, host_listed, in_both
 
     full = set(inspect.signature(V.Verifier.verify).parameters) - {
         "credential",
@@ -1107,6 +1107,11 @@ def test_the_one_line_verify_passes_every_option_through():
     assert in_both((), ()) == () and in_both(("a.example",), ()) == ("a.example",)
     assert in_both((), ("a.example",)) == ("a.example",)
     assert in_both(("a.example", "b.example"), ("b.example:443",)) == ("b.example",)
+    # One name given as text is that host, and no part of it is another one.
+    assert as_hosts("My-Agent.example") == ("my-agent.example",)
+    assert not host_listed(
+        "agent.example", V._KeySource(fetch_hosts="my-agent.example").fetch_hosts
+    )
     none = in_both(("a.example",), ("b.example",))
     assert none and not any(host_listed(host, none) for host in ("a.example", "b.example"))
     signer = _did_key_signer()

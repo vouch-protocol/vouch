@@ -91,6 +91,7 @@ def freshness_refusal(
     passport: Any = None,
     validator_keys: Dict[str, Any],
     quorum: int,
+    revoked_list: Optional[str] = None,
     authority_source: Optional[AuthoritySource],
     now: datetime,
     clock_skew: int,
@@ -103,6 +104,7 @@ def freshness_refusal(
         issuer_key=issuer_key,
         validator_keys=validator_keys,
         quorum=quorum,
+        revoked_list=revoked_list,
         now=now,
         clock_skew=clock_skew,
     )
@@ -191,12 +193,14 @@ def _session_refusal(
     issuer_key: Any,
     validator_keys: Dict[str, Any],
     quorum: int,
+    revoked_list: Optional[str],
     now: datetime,
     clock_skew: int,
 ) -> Refusal:
     """The session check, in the core: no voucher where the tier requires one
     is "no live session"; a voucher counts only when enough trusted
-    validators signed it (one, or ``quorum`` of them), it is inside its
+    validators that this server did not revoke itself signed it (one, or
+    ``quorum`` of them), it is inside its
     window, it is not self-issued, and it names the verified issuer as its
     subject; its decayed trust must reach the tier's threshold ("trust below
     threshold")."""
@@ -211,6 +215,7 @@ def _session_refusal(
         "issuerKey": _key_text(issuer_key),
         "validators": {did: _key_text(key) for did, key in validator_keys.items()},
         "quorum": quorum,
+        "revokedList": revoked_list,
         "now": _micro(now),
         "clockSkewSeconds": clock_skew,
     }

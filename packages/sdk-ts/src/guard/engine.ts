@@ -47,7 +47,7 @@ import {
 import { RevokedList } from '../policy/revoked';
 import { type ReplayStore } from '../replay';
 import { type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
-import { safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
+import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
 import { type SpiffeBindings } from '../spiffe';
 import { fillTemplate, type Resource } from '../template';
@@ -890,7 +890,9 @@ export class Guard {
         const host = parsed.hostname.toLowerCase() + (parsed.port ? `:${parsed.port}` : '');
         if (!hostListed(host, hosts)) throw new Error('the status list host is not in network.fetchHosts');
       }
-      const document = (base ? await base(url) : await safeFetchJson(url, { maxBytes: 5 * 1024 * 1024 })) as Record<string, unknown>;
+      const document = (
+        base ? await base(url) : await safeFetchJson(url, { maxBytes: 5 * 1024 * 1024, maxValues: MAX_LIST_VALUES })
+      ) as Record<string, unknown>;
       const issued = typeof document?.validFrom === 'string' ? Date.parse(document.validFrom) : NaN;
       // A list with no readable validFrom could be any age, so the tier's
       // statusMaxAge cannot be met.
@@ -929,6 +931,7 @@ export class Guard {
       issuerKey: issuerKey ?? null,
       validators: this.validators,
       quorum: p.heartbeat.quorum,
+      revokedList: this.revoked?.text(),
       now,
       clockSkewSeconds: p.credential.clockSkew,
       });

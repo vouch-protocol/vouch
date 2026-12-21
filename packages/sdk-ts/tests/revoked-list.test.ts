@@ -5,13 +5,14 @@
  * and never leaves it out.
  */
 
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, PolicyError, Verifier, loadPolicy, policyFromObject } from '../src/index';
+import { Agent, Guard, MemoryReplayStore, PolicyError, Verifier, buildProof, loadPolicy, policyFromObject } from '../src/index';
 import { core } from '../src/core';
 import { RevokedList } from '../src/policy/revoked';
 
@@ -110,6 +111,41 @@ describe('a guard', () => {
     expect((await ask(guard))[0]).toBe(true);
     write();
     expect((await ask(guard))[0]).toBe(true);
+  });
+
+  test('takes no session voucher from a validator that was revoked', async () => {
+    const validators = await Promise.all([0, 1].map(() => Agent.create(undefined, { persist: false, allowKeyExport: true })));
+    const file = path.join(folder, 'vouch-policy.json');
+    const policy = {
+      ...document(),
+      heartbeat: { trustedValidators: validators.map((v) => v.did) },
+      freshness: { tiers: { sensitive: { requireSession: true } } },
+    };
+    fs.writeFileSync(file, JSON.stringify(policy), { mode: 0o600 });
+    const guard = guardOf(file);
+    const by = async (validator: Agent) => {
+      const from = new Date(Date.now() - 1000);
+      const at = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+      const voucher: Obj = {
+        '@context': ['https://www.w3.org/ns/credentials/v2'],
+        type: ['VerifiableCredential', 'SessionVoucher'],
+        issuer: validator.did,
+        validFrom: at(from.getTime()),
+        validUntil: at(from.getTime() + 300_000),
+        credentialSubject: { id: agent.did, initialTrust: 1.0, decayLambda: 0.0001 },
+      };
+      const jwk = JSON.parse(validator.privateKeyJwk()) as crypto.JsonWebKey;
+      const privateKey = crypto.createPrivateKey({ key: jwk, format: 'jwk' });
+      voucher.proof = buildProof(voucher, { privateKey, verificationMethod: `${validator.did}#key-1`, created: from });
+      const signed = await agent.sign({ intent, parentCredential: grant } as never);
+      return guard.check(signed, { ...call, tier: 'sensitive', sessionVoucher: voucher });
+    };
+    expect((await by(validators[0])).allowed).toBe(true);
+    write({ did: validators[0].did });
+    expect((await by(validators[0])).reason).toBe('no live session');
+    expect((await by(validators[1])).allowed).toBe(true);
+    write();
+    expect((await by(validators[0])).allowed).toBe(true);
   });
 
   test('a refused call is not used up', async () => {

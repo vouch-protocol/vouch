@@ -15,7 +15,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   connectAndRead,
   isPublicAddress,
-  MAX_JSON_VALUES,
+  MAX_DOCUMENT_VALUES,
+  MAX_LIST_VALUES,
   parseFetched,
   safeFetchJson,
   SafeFetchError,
@@ -85,8 +86,11 @@ describe('a document of a great many small values', () => {
 
   it('holds so many and no more', () => {
     for (const strict of [true, false]) {
-      expect(parseFetched(document(MAX_JSON_VALUES / 2 - 10), strict)).toHaveProperty('id');
-      expect(() => parseFetched(document(MAX_JSON_VALUES / 2 + 10), strict)).toThrow(/too many values/);
+      for (const most of [MAX_LIST_VALUES, MAX_DOCUMENT_VALUES]) {
+        expect(parseFetched(document(most / 2 - 10), strict, most)).toHaveProperty('id');
+        expect(() => parseFetched(document(most / 2 + 10), strict, most)).toThrow(/too many values/);
+      }
+      expect(() => parseFetched(document(MAX_DOCUMENT_VALUES), strict)).toThrow(/too many values/);
       const long = new TextEncoder().encode(`{"encodedList":"${'a'.repeat(1_000_000)}"}`);
       expect(parseFetched(long, strict)).toHaveProperty('encodedList');
     }

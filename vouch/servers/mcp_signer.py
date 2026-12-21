@@ -1198,6 +1198,21 @@ KEY_NOT_BOUND_LINE = (
 )
 
 
+def _against_the_pin(credential: Any, key: Any) -> Optional[str]:
+    """Why ``key`` cannot be the key of who signed ``credential``: the policy
+    pins another one for an issuer it names. None when no pin says so."""
+    from vouch.verifier import REASON_POLICY_KEY_NOT_PINNED, _same_ed25519
+
+    issuer = credential.get("issuer") if isinstance(credential, dict) else None
+    pins = _policy().trust.keys
+    for one in issuer if isinstance(issuer, list) else [issuer]:
+        did = one.get("id") if isinstance(one, dict) else one
+        pin = pins.get(did) if isinstance(did, str) else None
+        if pin is not None and not _same_ed25519(key, pin.ed25519):
+            return REASON_POLICY_KEY_NOT_PINNED
+    return None
+
+
 def _own_key_resolver():
     """A ``did -> key`` resolver that knows only this server's own DID.
 
@@ -1761,7 +1776,10 @@ def evaluate_freshness(
         if issuer is None or issuer not in _tool_trusted_issuers():
             snapshot, note = None, "the snapshot's issuer is not trusted, so it was not used"
         elif not _signed_by(issuer, snapshot, now):
-            snapshot, note = None, "the snapshot is not signed by its issuer, so it was not used"
+            snapshot, note = (
+                None,
+                "the snapshot's signature does not check out the way the policy asks, so it was not used",
+            )
         else:
             stopped = _stopped_here(snapshot)
             if stopped is not None:
@@ -2046,6 +2064,9 @@ def verify_disconnected_edge(
             "general Vouch credentials."
         )
 
+    unpinned = _against_the_pin(credential, public_key)
+    if unpinned is not None:
+        return f"REJECTED: {unpinned}"
     keys: Any = {issuer_did: public_key} if issuer_did else public_key
     res = verify_robotics_credential(credential, keys, edge_type, window=WINDOW_IF_PRESENT)
     if not res.ok:
@@ -2510,6 +2531,9 @@ def check_trust(
     # against someone else's key must come from a separate validator: its
     # issuer is not its subject, and the key it verifies under is not the
     # subject's own key (for a did:key subject, the key its DID carries).
+    unpinned = None if own_vouchers else _against_the_pin(voucher, key)
+    if unpinned is not None:
+        return f"DENY\n  reason:    {unpinned}{clock}"
     voucher_ok, voucher_reason = verify_session_voucher(
         voucher,
         key,
@@ -3037,6 +3061,9 @@ def verify_authority_state(
     except json.JSONDecodeError as e:
         return f"REJECTED: not valid JSON ({e})"
 
+    unpinned = _against_the_pin(credential, public_key)
+    if unpinned is not None:
+        return f"REJECTED: {unpinned}"
     try:
         is_valid, passport = _verify_authority_state(credential, public_key, issuer_did=issuer_did)
     except Exception as e:
@@ -3272,6 +3299,9 @@ def robot_check_action(
         return f"Error: scope_json is not valid JSON ({e})"
     if not isinstance(credential, dict):
         return "REJECTED: the scope must be a signed PhysicalCapabilityScope credential."
+    unpinned = _against_the_pin(credential, issuer_public_key)
+    if unpinned is not None:
+        return f"REJECTED: {unpinned}"
     keys: Any = {issuer_did: issuer_public_key} if issuer_did else issuer_public_key
     ok, scope = verify_physical_scope_credential(credential, keys, subject_did=robot_did)
     if not ok or scope is None:
@@ -3279,7 +3309,10 @@ def robot_check_action(
             "REJECTED: the scope credential does not verify (signature, issuer, date, "
             "robot, or a malformed or unknown scope field)."
         )
-    stopped = _stopped_here(_statement(credential).get("id"), credential)
+    robot = _statement(credential).get("id")
+    if not _is_did(robot):
+        return "REJECTED: the scope does not name one robot by its DID."
+    stopped = _stopped_here(robot, credential)
     if stopped is not None:
         return f"DENY: {stopped[1]}"
 
@@ -3405,6 +3438,9 @@ def robot_verify_conformance_attestation(
     if not isinstance(attestation, dict):
         return "INVALID: the attestation must be a JSON object."
 
+    unpinned = _against_the_pin(attestation, issuer_public_key_jwk)
+    if unpinned is not None:
+        return f"INVALID: {unpinned}."
     keys: Any = {issuer_did: issuer_public_key_jwk} if issuer_did else issuer_public_key_jwk
     try:
         ok, subject = verify_conformance_attestation(attestation, keys)
@@ -3481,6 +3517,9 @@ def robot_verify_credential(
     if not isinstance(credential, dict):
         return "INVALID: the credential must be a JSON object."
 
+    unpinned = _against_the_pin(credential, ed25519_public_key_jwk)
+    if unpinned is not None:
+        return f"INVALID: {unpinned}."
     keys: Any = {issuer_did: ed25519_public_key_jwk} if issuer_did else ed25519_public_key_jwk
     try:
         ok = verify_robot_credential(credential, keys, mldsa44_public_key=mldsa44_public_key)

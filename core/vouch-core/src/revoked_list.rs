@@ -101,6 +101,11 @@ impl RevokedList {
         Ok(list)
     }
 
+    /// Whether the list names this DID.
+    pub fn names(&self, did: &str) -> bool {
+        self.dids.contains(&principal_id(did))
+    }
+
     /// Why `credential` is refused, or None when nothing about it is on the
     /// list. Looks at the issuer, at everyone its delegation chain names, at
     /// the credential itself and at every grant in the chain.

@@ -62,7 +62,7 @@ from vouch import _corecall, _forksafe
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
 from vouch.did import web as did_web, webvh as did_webvh
 from vouch import timefmt
-from vouch.net.hosts import check_did, check_list_url, in_both
+from vouch.net.hosts import as_hosts, check_did, check_list_url, in_both
 
 # REASON_PARENT_MISMATCH ("delegation_parent_mismatch") is re-exported here
 # with the other refusal reasons.
@@ -539,7 +539,8 @@ class _KeySource:
     when one is given.
 
     With ``fetch_hosts`` (a policy's ``network.fetchHosts``), DID documents and
-    status lists come from those hosts only.
+    status lists come from those hosts only. A log the ``did_log_fetcher`` says
+    it ``holds`` for a DID, as a file here, is read whatever they allow.
     """
 
     def __init__(
@@ -557,7 +558,7 @@ class _KeySource:
         slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
         fetch_hosts: Collection[str] = (),
     ) -> None:
-        self.fetch_hosts = fetch_hosts
+        self.fetch_hosts = as_hosts(fetch_hosts)
         self._trusted = dict(trusted_keys or {})
         self._resolver = key_resolver
         self._ml_resolver = mldsa44_key_resolver
@@ -585,6 +586,14 @@ class _KeySource:
             if isinstance(did, str) and did.startswith(did_webvh.PREFIX):
                 pin(did)
 
+    def _held(self, did: str) -> bool:
+        holds = getattr(self._did_log_fetcher, "holds", None)
+        return callable(holds) and did.startswith(did_webvh.PREFIX) and bool(holds(did))
+
+    def reads(self, did: str) -> bool:
+        """Whether this DID's keys come from a DID document that may be read."""
+        return _has_did_document(did) and (self._allow_resolution or self._held(did))
+
     def _document(self, did: str) -> Optional[did_web.DIDDocument]:
         if did not in self._documents:
             remaining = self.remaining()
@@ -594,7 +603,7 @@ class _KeySource:
                 return None
             timeout = min(self._fetch_timeout, remaining)
             try:
-                if self.fetch_hosts:
+                if self.fetch_hosts and not self._held(did):
                     check_did(did, self.fetch_hosts)
                 if self._loader is not None:
                     self._documents[did] = self._loader(did, timeout)
@@ -605,7 +614,9 @@ class _KeySource:
             except Exception as e:  # noqa: BLE001 - an unresolvable DID has no key
                 logger.debug("DID resolution failed: %s", type(e).__name__)
                 self._documents[did] = None
-                self._unread = True
+                # A deactivated DID was read: it lists no key any more.
+                if getattr(e, "code", None) != did_webvh.DEACTIVATED:
+                    self._unread = True
         return self._documents[did]
 
     def read_them_all(self) -> bool:
@@ -658,7 +669,7 @@ class _KeySource:
         if did_key_key is not None:
             found.ed25519 = did_key_key
             return found
-        if _has_did_document(did) and self._allow_resolution:
+        if self.reads(did):
             doc = self._document(did)
             if doc is None or doc.id != did:
                 return found
@@ -790,7 +801,7 @@ def _supply_document(
     source: "_KeySource", did: str, into: _Supplied, wanted: Iterable[str]
 ) -> None:
     """Fetch ``did``'s DID document when the core's fetch plan names it."""
-    if did in into.documents or not source._allow_resolution or did not in wanted:
+    if did in into.documents or not source.reads(did) or did not in wanted:
         return
     doc = source._document(did)
     if doc is not None:
@@ -803,7 +814,7 @@ def _needs_lookup(source: "_KeySource", did: str, into: _Supplied, wanted: Itera
         return False
     if source._ml_resolver is not None or source._slh_resolver is not None:
         return True
-    if source._allow_resolution and did in wanted:
+    if source.reads(did) and did in wanted:
         return True  # its DID document is fetched, pinned or not
     if did in source._trusted:
         return False
@@ -1924,7 +1935,7 @@ def _status_list_passes(
         pq = require_post_quantum or found.publishes_mldsa44
         if found.publishes_slhdsa128 and data_integrity_hybrid.CRYPTOSUITE_SLHDSA128 not in suites:
             suites.append(data_integrity_hybrid.CRYPTOSUITE_SLHDSA128)
-        if source._allow_resolution and _has_did_document(issuer):
+        if source.reads(issuer):
             # Read even when the Ed25519 key was pinned: the post-quantum keys
             # the document publishes are required on the issuer's lists.
             doc = source._document(issuer)
@@ -2239,14 +2250,13 @@ def _verify_core(
             # one the credential used: its DID document is needed too. The
             # document is fetched even when the Ed25519 key was pinned, so a
             # post-quantum key it publishes is required on its lists.
-            if source._allow_resolution:
-                for did in [issuer] + signers:
-                    if _has_did_document(did) and did not in supplied.documents:
-                        doc = source._document(did)
-                        if doc is not None:
-                            supplied.documents[did] = (
-                                doc.raw if isinstance(doc, did_web.DIDDocument) else doc
-                            )
+            for did in [issuer] + signers:
+                if source.reads(did) and did not in supplied.documents:
+                    doc = source._document(did)
+                    if doc is not None:
+                        supplied.documents[did] = (
+                            doc.raw if isinstance(doc, did_web.DIDDocument) else doc
+                        )
             decision = _ask("verify_decision", dict(supplied.into(request), statusLists=fetched))
             if isinstance(decision, str):
                 return _refuse(decision)
@@ -2488,7 +2498,7 @@ def verify(
             options["slhdsa128_key_resolver"], slhdsa128_key_resolver
         )
 
-        fetch_hosts = in_both(options["fetch_hosts"], fetch_hosts)
+        fetch_hosts = in_both(options["fetch_hosts"], as_hosts(fetch_hosts))
 
     return Verifier.verify(
         credential,
@@ -2563,6 +2573,44 @@ def _first_answer(
     return resolve
 
 
+def _within_policy(policy: Any, credential: Any) -> Union[str, Dict[str, Any]]:
+    """The parsed credential, or (a string) the refusal when it breaks a rule
+    of the policy's ``credential`` or ``checks`` section. No signature is
+    checked here."""
+    if isinstance(credential, (bytes, bytearray)) and len(credential) > policy.credential.max_bytes:
+        return REASON_POLICY_TOO_LARGE
+    text = credential if isinstance(credential, str) else None
+    if text is None and isinstance(credential, dict):
+        try:
+            text = json.dumps(credential, separators=(",", ":"))
+        except (TypeError, ValueError):
+            text = None
+    if (
+        text is not None
+        and len(text.encode("utf-8", "surrogatepass")) > policy.credential.max_bytes
+    ):
+        return REASON_POLICY_TOO_LARGE
+    cred = _parse_credential(credential)
+    if cred is None:
+        return "the credential is malformed"
+    try:
+        lifetime = _window_seconds(cred)
+    except (KeyError, TypeError, ValueError):
+        return "the credential is malformed"
+    if lifetime > policy.credential.max_lifetime:
+        return REASON_POLICY_LIFETIME
+    subject = cred.get("credentialSubject")
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    resource = intent.get("resource") if isinstance(intent, dict) else None
+    if policy.checks.require_resource and (
+        not isinstance(resource, str) or resource.strip() in ("", "unspecified")
+    ):
+        return REASON_POLICY_NO_RESOURCE
+    if policy.checks.chain == "required" and _chain_of(cred) is None:
+        return REASON_POLICY_CHAIN_REQUIRED
+    return cred
+
+
 def _policy_options(
     policy: Any,
     credential: Any,
@@ -2601,39 +2649,10 @@ def _policy_options(
 
     policy = resolve_policy(policy)
     revoked = RevokedList.of(policy)
-    if isinstance(credential, (bytes, bytearray)) and len(credential) > policy.credential.max_bytes:
-        return REASON_POLICY_TOO_LARGE
-    text = credential if isinstance(credential, str) else None
-    if text is None and isinstance(credential, dict):
-        try:
-            text = json.dumps(credential, separators=(",", ":"))
-        except (TypeError, ValueError):
-            text = None
-    if (
-        text is not None
-        and len(text.encode("utf-8", "surrogatepass")) > policy.credential.max_bytes
-    ):
-        return REASON_POLICY_TOO_LARGE
-    cred = _parse_credential(credential)
-    if cred is None:
-        return "the credential is malformed"
-    try:
-        lifetime = _window_seconds(cred)
-    except (KeyError, TypeError, ValueError):
-        return "the credential is malformed"
-    if lifetime > policy.credential.max_lifetime:
-        return REASON_POLICY_LIFETIME
-    subject = cred.get("credentialSubject")
-    intent = subject.get("intent") if isinstance(subject, dict) else None
-    resource = intent.get("resource") if isinstance(intent, dict) else None
-    if policy.checks.require_resource and (
-        not isinstance(resource, str) or resource.strip() in ("", "unspecified")
-    ):
-        return REASON_POLICY_NO_RESOURCE
+    cred = _within_policy(policy, credential)
+    if isinstance(cred, str):
+        return cred
     chain = _chain_of(cred)
-    if policy.checks.chain == "required" and chain is None:
-        return REASON_POLICY_CHAIN_REQUIRED
-
     trust = policy.trust
     issuer = _issuer_did(cred) or ""
     listed = issuer in trust.issuers or issuer in trust.keys or issuer in trust.roots

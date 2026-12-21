@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Collection, Container, Optional
+from typing import Any, Collection, Container, Optional, Tuple
 from urllib.parse import urlsplit
 
 
@@ -40,6 +40,12 @@ def host_listed(host: str, hosts: Container[str]) -> bool:
     if host.endswith(":443"):
         return host[: -len(":443")] in hosts
     return f"{host}:443" in hosts
+
+
+def as_hosts(hosts: Any) -> Tuple[str, ...]:
+    """Hosts a caller names, as a policy keeps them: lower case, and one name
+    given as text is one host."""
+    return tuple(host.lower() for host in ((hosts,) if isinstance(hosts, str) else hosts or ()))
 
 
 def in_both(hosts: Collection[str], others: Collection[str]) -> Collection[str]:

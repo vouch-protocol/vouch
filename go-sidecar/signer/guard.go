@@ -1154,6 +1154,14 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string) (stri
 		"now":              formatProtocolTime(g.now()),
 		"clockSkewSeconds": g.skew,
 	}
+	if p.Revoked != nil {
+		// A validator this server revoked does not count.
+		if text, listed, err := p.Revoked.Read(); err != nil {
+			request["revokedList"] = "" // no list, which refuses
+		} else if listed {
+			request["revokedList"] = text
+		}
+	}
 	answer, err := core.GuardSessionRefusal(request)
 	if err != nil {
 		return GuardReasonNoSession, "voucher_malformed:ValueError"
