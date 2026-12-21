@@ -14,6 +14,8 @@
  * cannot answer are refused too, before anything is marked used.
  */
 
+import { AsyncLocalStorage } from 'async_hooks';
+
 import type { AuthoritySource } from './engine';
 
 /** Where a grant records its delegate's authority epoch: `intent.delegateeEpoch`. */
@@ -21,11 +23,25 @@ export const GRANT_EPOCH_KEY = 'delegateeEpoch';
 /** The largest epoch, held exactly by every JSON reader and binding. */
 export const MAX_GRANT_EPOCH = Number.MAX_SAFE_INTEGER;
 
+const LEFT_OUT = Symbol.for('vouch-protocol.epochs-left-out');
+/**
+ * Set by a guard while it asks for an epoch: true for the DID of an authority
+ * on its revoked list. `AuthorityEpochs` then leaves out what it said. One for
+ * the whole program, also when it holds two copies of this package.
+ */
+export const epochsLeftOut: AsyncLocalStorage<(did: string) => boolean> = ((globalThis as Record<symbol, unknown>)[
+  LEFT_OUT
+] ??= new AsyncLocalStorage()) as AsyncLocalStorage<(did: string) => boolean>;
+
 /** What a guard asks for a delegate's current epoch. */
 export interface EpochSource {
   /** The epoch known for `did`: a whole number, or null/undefined when none is known; throws when it cannot answer. */
   epoch(did: string): unknown;
-  /** This source without what an authority said for which `isRevoked(did)` is true. */
+  /**
+   * This source without what an authority said for which `isRevoked(did)` is
+   * true. For one that keeps its epochs elsewhere: `AuthorityEpochs` needs no
+   * such method.
+   */
   withoutRevoked?(isRevoked: (did: string) => boolean): EpochSource;
 }
 

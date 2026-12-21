@@ -57,6 +57,7 @@ What is enforced locally vs. what needs a live check:
 from __future__ import annotations
 
 import uuid
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import threading
@@ -806,6 +807,13 @@ def _b58encode(data: bytes) -> str:
     return _enc(data)
 
 
+#: Set by a guard while it asks for an epoch: true for the DID of an authority
+#: on its revoked list. What that authority said is then left out.
+epochs_left_out: "ContextVar[Optional[Callable[[str], bool]]]" = ContextVar(
+    "vouch_epochs_left_out", default=None
+)
+
+
 class AuthorityEpochs:
     """A reference epoch source, kept in memory: the highest epoch verified
     for each DID, from the AuthorityStates its trusted authorities publish.
@@ -820,7 +828,8 @@ class AuthorityEpochs:
     epoch.
 
     What an authority on the guard's revoked list published does not count
-    there (:meth:`without_revoked`).
+    there. That holds inside a source of your own too: a subclass, or a
+    function that asks these epochs and adds to the answer.
 
     Args:
       trusted_authorities: ``{authority DID: key}``, the authorities whose
@@ -859,30 +868,16 @@ class AuthorityEpochs:
 
     def epoch(self, did: str) -> Optional[int]:
         """The highest epoch verified for ``did``, or None when none was."""
-        return self._epoch(did, None)
-
-    def _epoch(self, did: str, is_revoked: Optional[Callable[[str], bool]]) -> Optional[int]:
+        left_out = epochs_left_out.get()
         with self._lock:
             said = dict(self._highest.get(did, {}))
-        counts = [e for by, e in said.items() if is_revoked is None or not is_revoked(by)]
+        counts = [e for by, e in said.items() if left_out is None or not left_out(by)]
         return max(counts, default=None)
 
     def __call__(self, issuer: str, voucher: Any) -> Any:
         """The guard's authority facts for ``issuer``: its highest epoch, the
         state the voucher records (by ``authorityStateDigest``), and the
         trusted authorities."""
-        return self._facts(voucher, self.epoch(issuer))
-
-    def without_revoked(self, is_revoked: Callable[[str], bool]) -> Any:
-        """These epochs without what an authority said for which
-        ``is_revoked(DID)`` is true. A guard with a revoked list asks this. A
-        subclass that answers in a way of its own is asked as it is."""
-        own = type(self)
-        if own.epoch is not AuthorityEpochs.epoch or own.__call__ is not AuthorityEpochs.__call__:
-            return self
-        return _EpochsThatCount(self, is_revoked)
-
-    def _facts(self, voucher: Any, epoch: Optional[int]) -> Any:
         from vouch.guard._freshness import AuthorityFacts
 
         subject = voucher.get("credentialSubject") if isinstance(voucher, dict) else None
@@ -890,24 +885,10 @@ class AuthorityEpochs:
         with self._lock:
             state = self._states.get(digest) if isinstance(digest, str) else None
         return AuthorityFacts(
-            last_seen_epoch=epoch,
+            last_seen_epoch=self.epoch(issuer),
             state=state,
             trusted_authorities=self._trusted,
         )
-
-
-@dataclass(frozen=True)
-class _EpochsThatCount:
-    """:meth:`AuthorityEpochs.without_revoked`."""
-
-    epochs: AuthorityEpochs
-    is_revoked: Callable[[str], bool]
-
-    def epoch(self, did: str) -> Optional[int]:
-        return self.epochs._epoch(did, self.is_revoked)
-
-    def __call__(self, issuer: str, voucher: Any) -> Any:
-        return self.epochs._facts(voucher, self.epoch(issuer))
 
 
 __all__ = [

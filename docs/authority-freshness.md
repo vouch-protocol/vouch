@@ -229,12 +229,15 @@ the policy does not write out:
   voucher under that state.
 - You can stop an authority with `vouch revoke` and its DID. `AuthorityEpochs`
   then leaves out what it said, also what it said earlier, in Python,
-  TypeScript and Go. If only that authority had suspended an agent, stop that
-  agent yourself.
-- A source you wrote yourself, in Python or TypeScript, gets the same with a
-  method `without_revoked(is_revoked)` (`withoutRevoked` in TypeScript) that
-  returns the source without it. A subclass of `AuthorityEpochs` with an
-  `epoch` of its own answers for itself, so it needs that method too.
+  TypeScript and Go. If only that authority had suspended an agent, or ended
+  its grants, stop that agent yourself.
+- In Python and TypeScript that also holds inside a source of your own: a
+  subclass of `AuthorityEpochs`, or a function that asks one and adds to the
+  answer. A source that keeps its epochs somewhere else needs a method
+  `without_revoked(is_revoked)` (`withoutRevoked` in TypeScript). It returns
+  the source without what an authority said for which `is_revoked(did)` is
+  true.
+- In Go, a source you wrote yourself answers for itself.
 - To relax a tier, write it out: for example
   `"critical": {"authority": {"enforceEpoch": true, "requireLiveCosign": false}}`.
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -128,6 +129,44 @@ def test_a_call_is_decided_on_one_reading_of_the_revoked_list(tmp_path, monkeypa
 
     monkeypatch.setattr(RevokedList, "text", text)
     assert s.ask(guard, chain) == "allowed" and len(reads) == 1
+
+
+def test_a_stopped_authority_does_not_count_inside_a_source_of_your_own(tmp_path):
+    s = Stopping(tmp_path)
+    epochs = AuthorityEpochs(s.trusted)
+
+    def asks_it(issuer, voucher):
+        return replace(epochs(issuer, voucher), live_cosign_ok=True)
+
+    class WithCosign(AuthorityEpochs):
+        def __call__(self, issuer, voucher):
+            return replace(super().__call__(issuer, voucher), live_cosign_ok=True)
+
+    class WithEpoch(AuthorityEpochs):
+        def epoch(self, did):
+            return max(super().epoch(did) or 0, 1)
+
+    cosign, own = WithCosign(s.trusted), WithEpoch(s.trusted)
+    sources = [
+        ("epochs", epochs),
+        ("authority_source", epochs),
+        ("epochs", SourceEpochs(asks_it)),
+        ("epochs", cosign),
+        ("authority_source", cosign),
+        ("epochs", own),
+        ("authority_source", own),
+    ]
+    for source in (epochs, cosign, own):
+        source.publish(s.state(s.authority, 9))
+        source.publish(s.state(s.other, 3))
+    guards = [s.guard(**{by: source}) for by, source in sources]
+    assert {s.ask(guard, s.chain(9)) for guard in guards} == {"allowed"}
+    s.stop(s.authority.did)
+    ahead = "grant_epoch_ahead:grant=9,current=3"
+    assert {s.ask(guard, s.chain(9)) for guard in guards} == {ahead}
+    assert {s.ask(guard, s.chain(3)) for guard in guards} == {"allowed"}
+    # Only while that guard asks.
+    assert epochs.epoch(s.w.worker.did) == 9 and asks_it(s.w.worker.did, None).live_cosign_ok
 
 
 def test_a_source_that_learns_of_epochs_elsewhere_too_is_asked_as_it_is(tmp_path):
@@ -394,12 +433,12 @@ def test_a_refused_ahead_call_uses_nothing_and_runs_once_the_guard_catches_up(w)
     guard = w.guard(epochs=w.epochs)
     counted = []
     credential = w.call(w.task(epoch=1))  # issued under an epoch this guard has not seen
-    first = guard._checked(credential, Call("pay", f"{TOOL}/x"), then=lambda d: counted.append(1))
+    first = guard._checked(credential, Call("pay", f"{TOOL}/x"), then=lambda *_: counted.append(1))
     assert first.note == "grant_epoch_ahead:grant=1,current=0" and counted == []
     w.publish(1)
-    again = guard._checked(credential, Call("pay", f"{TOOL}/x"), then=lambda d: counted.append(1))
+    again = guard._checked(credential, Call("pay", f"{TOOL}/x"), then=lambda *_: counted.append(1))
     assert again.allowed and counted == [1]  # the same call, accepted, counted once
-    replay = guard._checked(credential, Call("pay", f"{TOOL}/x"), then=lambda d: counted.append(1))
+    replay = guard._checked(credential, Call("pay", f"{TOOL}/x"), then=lambda *_: counted.append(1))
     assert not replay.allowed and replay.reason == "credential already used"
 
 

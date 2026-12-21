@@ -1533,7 +1533,7 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
   count. Use the `did:key` of its key: that works under any name it takes.
 - An authority can be stopped too. What it says about an agent then no longer
   counts, and neither does what it said before. If only that authority had
-  suspended an agent, stop that agent yourself.
+  suspended an agent, or ended its grants, stop that agent yourself.
 - The list is a small file next to the policy, `vouch-revoked.json`. The guards
   in Python, TypeScript and Go read it at each call, and so do the sidecar and
   the MCP signer.

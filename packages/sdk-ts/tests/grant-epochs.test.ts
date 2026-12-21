@@ -28,7 +28,7 @@ import {
 } from '../src';
 import { ed25519RawPublicKey } from '../src/data-integrity';
 import { DETAIL_GRANT_EPOCH } from '../src/guard/engine';
-import { grantEpochRefusal, sourceEpochs } from '../src/guard/epochs';
+import { epochsLeftOut, grantEpochRefusal, sourceEpochs } from '../src/guard/epochs';
 import { RevokedList } from '../src/policy/revoked';
 
 type Obj = Record<string, unknown>;
@@ -79,11 +79,11 @@ async function world() {
   } as never);
   const epochs = new AuthorityEpochs([authority.did]);
   const iso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-  const publish = (epoch: number, subject = worker.did) =>
-    epochs.publish(
+  const publish = (epoch: number, subject = worker.did, by = authority, into = epochs) =>
+    into.publish(
       signAuthorityState(
         {
-          issuerDid: authority.did,
+          issuerDid: by.did,
           credentialId: `urn:uuid:${crypto.randomUUID()}`,
           authorityEpoch: epoch,
           status: 'active',
@@ -91,7 +91,7 @@ async function world() {
           validUntil: iso(new Date(Date.now() + 300_000)),
           subjectDid: subject,
         },
-        { privateKey: authority.priv, verificationMethod: `${authority.did}#key-1` },
+        { privateKey: by.priv, verificationMethod: `${by.did}#key-1` },
       ),
     );
   const task = async (epoch?: unknown) => {
@@ -256,7 +256,7 @@ describe('grant epochs at the guard', () => {
     revoke('did:web:x.example');
     expect(await ask()).toEqual(['allowed', 'allowed']);
     // The highest epoch is the highest that counts.
-    expect(w.epochs.withoutRevoked((did) => did === w.authority.did).epoch(w.worker.did)).toBeUndefined();
+    expect(epochsLeftOut.run((did) => did === w.authority.did, () => w.epochs.epoch(w.worker.did))).toBeUndefined();
     expect(w.epochs.epoch(w.worker.did)).toBe(5);
 
     // The list is read once for a call: never half of one reading and half of
@@ -282,6 +282,46 @@ describe('grant epochs at the guard', () => {
       const guard = new Guard(loadPolicy(file, { env: {} }), { replayStore: new MemoryReplayStore(), ...given });
       expect((await w.check(guard, await w.call(chain))).note).toBe('grant_epoch_stale:grant=5,current=7');
     }
+
+    // A stopped authority does not count inside a source of your own either:
+    // one that asks the epochs and adds to the answer, or a subclass.
+    class Own extends AuthorityEpochs {
+      override epoch(did: string): number {
+        return Math.max(super.epoch(did) ?? 0, 1);
+      }
+    }
+    const other = authorityKey();
+    const both = [w.authority.did, other.did];
+    const [plain, own] = [new AuthorityEpochs(both), new Own(both)];
+    for (const one of [plain, own]) {
+      w.publish(5, w.worker.did, w.authority, one);
+      w.publish(3, w.worker.did, other, one);
+    }
+    const asksIt: AuthoritySource = async (issuer, voucher) => {
+      await new Promise((done) => setTimeout(done, 1));
+      return { ...(await plain.authoritySource(issuer, voucher)), liveCosignOk: true };
+    };
+    const sources = [
+      { epochs: plain },
+      { authoritySource: plain.authoritySource },
+      { epochs: sourceEpochs(asksIt) },
+      { epochs: own },
+      { authoritySource: own.authoritySource },
+    ];
+    const third = await w.task(3);
+    for (const given of sources) {
+      const guard = new Guard(loadPolicy(file, { env: {} }), { replayStore: new MemoryReplayStore(), ...given });
+      const note = async (grant: unknown) => {
+        const d = await w.check(guard, await w.call(grant));
+        return d.allowed ? 'allowed' : d.note;
+      };
+      revoke();
+      expect([await note(chain), await note(third)]).toEqual(['allowed', 'grant_epoch_stale:grant=3,current=5']);
+      revoke(w.authority.did);
+      expect([await note(chain), await note(third)]).toEqual(['grant_epoch_ahead:grant=5,current=3', 'allowed']);
+    }
+    expect(plain.epoch(w.worker.did)).toBe(5); // only while that guard asks
+    revoke('did:web:x.example');
 
     // And one that is only a function can leave an authority out.
     const said = { [w.authority.did]: 5, 'did:web:other.example': 3 };

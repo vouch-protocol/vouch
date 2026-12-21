@@ -46,7 +46,7 @@ import {
 } from '../policy';
 import { RevokedList, listNames } from '../policy/revoked';
 import { type ReplayStore } from '../replay';
-import { type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
+import { epochsLeftOut, type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
 import { type SpiffeBindings } from '../spiffe';
@@ -1355,13 +1355,20 @@ function didWebHost(did: unknown, pinned: { has(did: string): boolean }): string
 }
 
 /**
- * An authority source without what an authority on this server's own revoked
- * list (`listed`) said, when the source can tell (`AuthorityEpochs`).
+ * An authority or epoch source without what an authority on this server's own
+ * revoked list (`listed`) said. Every `AuthorityEpochs` it asks leaves that
+ * out. A source that keeps its epochs elsewhere can have a method
+ * `withoutRevoked(isRevoked)` that returns it without them.
  */
-function thatCounts<T>(source: T, listed: string | undefined): T {
-  const { withoutRevoked } = (source ?? {}) as { withoutRevoked?: unknown };
-  if (listed === undefined || typeof withoutRevoked !== 'function') return source;
-  return withoutRevoked.call(source, (did: string) => listNames(listed, [did])) as T;
+function thatCounts<T extends AuthoritySource | EpochSource | undefined>(source: T, listed: string | undefined): T {
+  if (!source || listed === undefined) return source;
+  const isRevoked = (did: string) => listNames(listed, [did]);
+  const without = (source as Partial<EpochSource>).withoutRevoked;
+  const asked = typeof without === 'function' ? without.call(source, isRevoked) : source;
+  return Object.assign(
+    (issuer: string, voucher: unknown) => epochsLeftOut.run(isRevoked, () => (asked as AuthoritySource)(issuer, voucher)),
+    { epoch: (did: string) => epochsLeftOut.run(isRevoked, () => (asked as EpochSource).epoch(did)) },
+  ) as unknown as T;
 }
 
 function hostGroup(host: string): string {

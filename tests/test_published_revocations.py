@@ -403,7 +403,7 @@ def test_what_the_website_does_not_say_is_said(run, owner, agent, monkeypatch):
     monkeypatch.setattr(_issued, "published", lambda url: _issued.Published(None))
     code, said, note = run("revoke", "grant.json")
     assert code == 0 and "Revoked: the grant from" in said
-    assert "your website did not answer" in note and "vouch revoke --refresh" in note
+    assert "your website did not show the list" in note and "vouch revoke --refresh" in note
     assert ask(agent, grant, owner) == "grant revoked"
     mine = json.loads(listed().read_text())
     all_of_it = StatusList(URL)
@@ -471,13 +471,13 @@ def test_a_grant_whose_list_was_never_put_on_the_website(run, owner, agent, monk
     code, said, _ = run("revoke", "grant.json")
     assert code == 0 and "says so too" in said and "Put this file" not in said
     for seen, says in (
-        (_issued.Published(None), "did not answer. When it does, run this command again"),
+        (_issued.Published(None), "did not show it. If you never put the file there"),
         (_issued.Published(None, moved=True), "sends that address on to another one"),
     ):
         monkeypatch.setattr(_issued, "published", lambda url, seen=seen: seen)
         code, said, _ = run("revoke", agent.did)
         assert code == 0 and says in said and "Put this file" not in said
-        assert "Any other grant" in said
+        assert "vouch revoke --refresh: it says which file" in said and "Any other grant" in said
 
 
 def test_each_answer_of_the_website_is_said_in_words(run, owner, agent, monkeypatch):

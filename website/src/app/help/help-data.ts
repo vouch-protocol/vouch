@@ -4167,7 +4167,7 @@ Then put the file it names on your web server again. Every server that checks th
 - **A call your server already let through** runs to its end. The next one is refused.
 - **A heartbeat validator** can be stopped in the same way. Your server then takes no session voucher from it.
 - **An escrow** can be stopped too. The intent seals it witnessed then no longer count. Use the \`did:key\` of its key: that works under any name it takes.
-- **An authority** can be stopped too. What it says about an agent then no longer counts, and neither does what it said before. If only that authority had suspended an agent, stop that agent yourself.
+- **An authority** can be stopped too. What it says about an agent then no longer counts, and neither does what it said before. If only that authority had suspended an agent, or ended its grants, stop that agent yourself.
 - **Upgrade your servers to 4.4 first.** An older server doesn't read \`vouch-revoked.json\`, and doesn't start when its policy has \`checks.revokedList\`.
 - **The list on your website** is good for 30 days. \`vouch revoke --refresh\` signs it again. After 30 days, servers refuse the grants in it until they find a fresh one. A rule with the tier \`sensitive\` wants a list signed in the last day, and \`critical\` in the last hour.
 - **What you take back on your website stays taken back.** For a new start, give the agent a new grant.

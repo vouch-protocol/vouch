@@ -1758,8 +1758,8 @@ def _add_what_is_published(held: Any, seen: Optional[Any], signer: Signer) -> No
         )
     elif seen.there is None:
         note = (
-            f"your website did not answer, so it is not known what the list at {held.url} says "
-            "now. " + alone.format("wait until it answers")
+            f"your website did not show the list at {held.url}, so it is not known what it says "
+            "now. " + alone.format("wait until it does")
         )
     elif not seen.there:
         note = f"there is no list at {held.url} now. " + alone.format(
@@ -3364,11 +3364,11 @@ def _turn_on(slots: List[Any], name: str, grant: bool, here_too: bool) -> int:
         elif done:
             print(f"   The list on your website says so too: {held.url}")
         else:  # the file here may be older than the one on the website
-            why = "did not answer. When it does"
-            if seen.moved:
-                why = "sends that address on to another one. When it answers there itself"
+            why = "sends that address on to another one" if seen.moved else "did not show it"
             print(f"   It is not known whether the list at {held.url} says so:")
-            print(f"   your website {why}, run this command again.")
+            print(f"   your website {why}. If you never put the file there, run")
+            print("   vouch revoke --refresh: it says which file. If you did, run this command")
+            print("   again when your website shows the list.")
         if not grant:
             print(f"   There it takes back {count} you gave with --status-list. Any other grant")
             print("   the agent holds still works, until you revoke it at each server.")

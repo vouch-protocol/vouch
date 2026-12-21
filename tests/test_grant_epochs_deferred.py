@@ -157,7 +157,7 @@ class Tool:
 
         ran = []
 
-        def use(decision):
+        def use(_decision, _listed):
             ran.append(1)
             self.uses += 1
 

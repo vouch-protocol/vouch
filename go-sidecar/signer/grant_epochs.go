@@ -136,7 +136,8 @@ func grantEpochRefusal(links []DelegationLink, source GuardEpochSource) string {
 }
 
 // epochsThatCount is source without what an authority on this server's own
-// revoked list said. A source the host wrote answers for itself.
+// revoked list said. A source the host wrote answers for itself, also one
+// that has an AuthorityEpochs in it.
 func epochsThatCount(source GuardEpochSource, listed revokedReading) GuardEpochSource {
 	epochs, ours := source.(*AuthorityEpochs)
 	if !ours || !listed.there {

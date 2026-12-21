@@ -367,7 +367,7 @@ class InputLevels:
             return _refuse(WRONG_SCOPE)
         found: List[_Verdict] = []
 
-        def then(decision: Decision) -> Optional[Decision]:
+        def then(decision: Decision, _listed: Optional[str]) -> Optional[Decision]:
             found.append(self._level(role, decision.passport, clean))
             if found[-1].level > LEVEL_UNTRUSTED:
                 return None

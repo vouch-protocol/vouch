@@ -11,14 +11,15 @@
  * equality). To end a delegate's grants, the authority signs the delegate's
  * next state and publishes it to every guard before it issues any grant under
  * the new epoch. What an authority on the guard's revoked list published does
- * not count there.
+ * not count there, also inside a source of your own that asks these epochs and
+ * adds to the answer.
  */
 
 import * as crypto from 'crypto';
 
 import { authorityStateDigest, trustedAuthorityKeys, trustedJson, verifyAuthorityStateBound } from './authority-state';
 import type { AuthorityFacts, AuthoritySource } from './guard/engine';
-import type { EpochSource } from './guard/epochs';
+import { epochsLeftOut, type EpochSource } from './guard/epochs';
 
 type TrustedAuthorities = Record<string, crypto.KeyObject | Uint8Array | string | Record<string, unknown> | null> | readonly string[];
 
@@ -62,21 +63,10 @@ export class AuthorityEpochs implements EpochSource {
     trustedAuthorityKeys(trustedAuthorities as never); // refuses an empty or unusable map
     this.trusted = trustedAuthorities;
     this.now = options.now ?? (() => new Date());
-    this.authoritySource = Object.assign(this.withoutRevoked(() => false), {
-      withoutRevoked: (isRevoked: (did: string) => boolean) => this.withoutRevoked(isRevoked),
-    });
-  }
-
-  /**
-   * The same source without what an authority said for which
-   * `isRevoked(did)` is true. A guard with a revoked list asks this. A
-   * subclass with an `epoch` of its own is asked as it is.
-   */
-  withoutRevoked(isRevoked: (did: string) => boolean): AuthoritySource & EpochSource {
-    const epoch = (did: string): number | undefined =>
-      this.epoch === AuthorityEpochs.prototype.epoch ? this.highestOf(did, isRevoked) : this.epoch(did);
-    const facts = (issuer: string, voucher: unknown): AuthorityFacts => this.facts(voucher, epoch(issuer));
-    return Object.assign(facts, { epoch });
+    this.authoritySource = Object.assign(
+      (issuer: string, voucher: unknown): AuthorityFacts => this.facts(voucher, this.epoch(issuer)),
+      { epoch: (did: string) => this.epoch(did) },
+    );
   }
 
   /**
@@ -97,11 +87,8 @@ export class AuthorityEpochs implements EpochSource {
 
   /** The highest epoch verified for `did`, or undefined when none was. */
   epoch(did: string): number | undefined {
-    return this.highestOf(did, () => false);
-  }
-
-  private highestOf(did: string, isRevoked: (did: string) => boolean): number | undefined {
-    const counts = [...(this.highest.get(did) ?? [])].filter(([by]) => !isRevoked(by)).map(([, said]) => said);
+    const leftOut = epochsLeftOut.getStore();
+    const counts = [...(this.highest.get(did) ?? [])].filter(([by]) => !leftOut?.(by)).map(([, said]) => said);
     return counts.length ? Math.max(...counts) : undefined;
   }
 

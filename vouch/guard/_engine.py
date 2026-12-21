@@ -71,6 +71,7 @@ from vouch.policy._revoked import RevokedList, refused_by
 
 from vouch.guard._epochs import SourceEpochs, grant_epoch_refusal
 from vouch.guard._freshness import AuthoritySource, freshness_refusal, intent_refusal
+from vouch.status.authority import epochs_left_out
 
 logger = logging.getLogger("vouch.guard")
 
@@ -528,7 +529,7 @@ class Guard:
         call: Call,
         *,
         single_use: bool = False,
-        then: Optional[Callable[[Decision], Optional[Decision]]] = None,
+        then: Optional[Callable[[Decision, Optional[str]], Optional[Decision]]] = None,
     ) -> Decision:
         """:meth:`check`, for an adapter that has more to check.
 
@@ -553,7 +554,7 @@ class Guard:
         call: Call,
         *,
         single_use: bool = False,
-        then: Optional[Callable[[Decision], Optional[Decision]]] = None,
+        then: Optional[Callable[[Decision, Optional[str]], Optional[Decision]]] = None,
     ) -> Decision:
         try:
             decision = self._decide(credential, call, single_use=single_use, then=then)
@@ -613,7 +614,7 @@ class Guard:
         call: Call,
         *,
         single_use: bool = False,
-        then: Optional[Callable[[Decision], Optional[Decision]]] = None,
+        then: Optional[Callable[[Decision, Optional[str]], Optional[Decision]]] = None,
     ) -> Decision:
         p = self._policy
         target = call.target if call.target is not None else p.target
@@ -736,7 +737,7 @@ class Guard:
             validator_keys=self._validator_keys,
             quorum=p.heartbeat.quorum,
             revoked_list=listed,
-            authority_source=_that_counts(self._authority_source, listed),
+            authority_source=that_counts(self._authority_source, listed),
             now=moment,
             clock_skew=p.credential.clock_skew,
         )
@@ -763,7 +764,7 @@ class Guard:
                 (getattr(link, "subject", None), getattr(link, "intent", None))
                 for link in passport.delegation_chain
             ]
-            epoch_note = grant_epoch_refusal(links, _that_counts(self._epochs, listed).epoch)
+            epoch_note = grant_epoch_refusal(links, that_counts(self._epochs, listed).epoch)
             if epoch_note is not None:
                 return _deny(
                     REASON_AUTHORITY,
@@ -821,7 +822,7 @@ class Guard:
                 return _with(refusal, issuer=printable, passport=passport)
         allowed = Decision(True, passport=passport, rule_id=rules.rule_id, issuer=printable)
         if then is not None:
-            refusal = then(allowed)
+            refusal = then(allowed, listed)
             if refusal is not None:
                 return refusal
 
@@ -1148,14 +1149,34 @@ def _registry_refusal(registry: Any, passport: Any, budget: float) -> Optional[T
 # -- configuration -------------------------------------------------------------
 
 
-def _that_counts(source: Any, listed: Optional[str]) -> Any:
-    """An authority source without what an authority on this server's own
-    revoked list (``listed``) said, when the source can tell
-    (``AuthorityEpochs``)."""
-    without = getattr(source, "without_revoked", None)
-    if listed is None or not callable(without):
-        return source
-    return without(lambda did: refused_by(listed, {"issuer": did}) is not None)
+class _ThatCounts:
+    """An authority or epoch source without what an authority on this server's
+    own revoked list (``listed``) said. Every ``AuthorityEpochs`` it asks
+    leaves that out. A source that keeps its epochs elsewhere can have a
+    method ``without_revoked(is_revoked)`` that returns it without them."""
+
+    def __init__(self, source: Any, listed: str) -> None:
+        self._is_revoked = lambda did: refused_by(listed, {"issuer": did}) is not None
+        without = getattr(source, "without_revoked", None)
+        self._source = without(self._is_revoked) if callable(without) else source
+
+    def __call__(self, issuer: str, voucher: Any) -> Any:
+        return self._ask(self._source, issuer, voucher)
+
+    def epoch(self, did: str) -> Any:
+        return self._ask(self._source.epoch, did)
+
+    def _ask(self, question: Callable[..., Any], *about: Any) -> Any:
+        before = epochs_left_out.set(self._is_revoked)
+        try:
+            return question(*about)
+        finally:
+            epochs_left_out.reset(before)
+
+
+def that_counts(source: Any, listed: Optional[str]) -> Any:
+    """``source``, for one call that is decided on the revoked list ``listed``."""
+    return source if source is None or listed is None else _ThatCounts(source, listed)
 
 
 def _check_policy(policy: Policy, authority_source: Optional[AuthoritySource]) -> None:
