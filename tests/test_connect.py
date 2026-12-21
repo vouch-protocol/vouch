@@ -1332,7 +1332,11 @@ class Asking(Numbered):
         self.server.cookies.append((asked.get("method"), session, self.headers.get("cookie")))
         if "method" not in asked:
             self.server.heard.append(("answer", session, asked["id"]))
-            return self.answer(202)
+            return self.answer(self.server.takes.pop(0) if self.server.takes else 202)
+        if asked["method"] == "tools/call" and self.server.held:
+            self.stream(self.server.held.pop(0))
+            self.server.stop.wait(30)
+            return
         if asked["method"] == "initialize" and self.server.started:
             if self.server.slow == "pings":
                 self.stream(b"")
@@ -1352,6 +1356,8 @@ class Asking(Numbered):
 def asking(numbered):
     numbered.RequestHandlerClass = Asking
     numbered.own, numbered.cookies, numbered.slow = [], [], 0
+    numbered.takes = []  # what the user's answers get
+    numbered.held = []  # what the stream of a call brings that is never ended
     return numbered
 
 
@@ -1396,20 +1402,220 @@ def test_a_yes_to_one_question_never_counts_for_another(asking):
 
     async def work(post, _client, _group):
         asking.how = [question(0, "Delete the draft?")]
-        first, end = await post(id=2, method="tools/call")
+        first, gone, end = await post(id=2, method="tools/call")
         asking.session, asking.how = "s2", [question(0, "Delete it all?") + answer_of(1)]
         news = await post(id=2, method="tools/call")
-        for number in (first["id"], str(news[2]["id"]), news[2]["id"], 77):
+        for number in (first["id"], str(news[1]["id"]), news[1]["id"], 77):
             await post(id=number, result={"action": "accept"})
-        return first, end, news
+        await anyio.sleep(0.2)
+        return first, gone, end, news
 
-    first, end, (gone, tools, second, last) = directly(asking, work)
+    first, gone, end, (tools, second, last) = directly(asking, work)
     assert first["params"]["message"] == "Delete the draft?" and "may have run" in str(end)
     # The client is told that nobody waits for its answer to the first one.
     assert gone["method"] == "notifications/cancelled"
     assert gone["params"] == {"requestId": first["id"]} and "list_changed" in tools["method"]
     assert second["id"] != first["id"] and "result" in last
     assert [one for one in asking.heard if one[0] == "answer"] == [("answer", "s2", 0)]
+
+
+def test_a_server_without_sessions_that_was_started_again(asking):
+    """Nothing says that it is another one, and its ids start anew too."""
+
+    async def work(post, client, _group):
+        client._session = None
+        asking.session = None
+        asking.own = [question(0, "Delete the draft?"), question(0, "Delete it all?")]
+        async with client.stream("GET", asking.address) as answer:
+            seen = []
+            async for line in answer.aiter_lines():
+                seen += [json.loads(line[6:])] if line.startswith("data: ") else []
+                if len(seen) == 3:
+                    break
+            first, gone, second = seen
+            for asks in (first, second):
+                await post(id=asks["id"], result={"action": "accept", "content": {}})
+            await anyio.sleep(0.2)
+            return first, gone, second
+
+    first, gone, second = directly(asking, work)
+    assert gone["params"] == {"requestId": first["id"]} and second["id"] != first["id"]
+    assert [one for one in asking.heard if one[0] == "answer"] == [("answer", None, 0)]
+
+
+@pytest.mark.parametrize("takes, sent", [([503, 409, 429], 4), ([400], 1)])
+def test_the_users_answer_is_sent_until_the_server_has_it(asking, takes, sent, monkeypatch):
+    real = anyio.sleep
+    monkeypatch.setattr(_connect_http.anyio, "sleep", lambda s: real(min(s, 0.05)))
+
+    async def work(post, client, _group):
+        asking.takes, asking.how = list(takes), [question(3, "Which one?") + answer_of(1)]
+        asks, _ = await post(id=2, method="tools/call")
+        await post(id=asks["id"], result={"action": "accept"})
+        await real(0.8)
+
+    directly(asking, work)
+    assert asking.heard.count(("answer", "s1", 3)) == sent
+
+
+def test_the_users_answer_goes_to_no_other_server(asking):
+    """One without sessions may be another one by the time it is sent again."""
+
+    async def work(post, client, _group):
+        client._session = asking.session = None
+        asking.takes, asking.how = [503], [question(3, "Which one?") + answer_of(1)]
+        asks, _ = await post(id=2, method="tools/call")
+        await post(id=asks["id"], result={"action": "accept"})
+        await anyio.sleep(1.5)
+
+    directly(asking, work)
+    assert asking.heard.count(("answer", None, 3)) == 1
+
+
+def test_a_late_word_on_a_closed_question_closes_no_other(asking):
+    taken = b'data: {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}'
+
+    async def work(post, _client, _group):
+        asking.how = [taken + b"\n\n" + answer_of(1)]
+        return await post(id=2, method="tools/call")
+
+    assert ["result" in one for one in directly(asking, work)] == [True]
+
+
+def test_an_answer_to_another_request_is_not_the_end(asking):
+    async def work(post, _client, _group):
+        asking.how = [answer_of(1).replace(b'"id": 2', b'"id": 77') + answer_of(2)]
+        return await post(id=2, method="tools/call")
+
+    (end,) = directly(asking, work)
+    assert end["id"] == 2
+
+
+def test_an_answer_whose_rest_is_empty_each_time(asking, monkeypatch):
+    """The server no longer has the event, and does not say so."""
+    monkeypatch.setattr(_connect_http, "TRIES", 3)
+
+    async def work(post, _client, _group):
+        asking.how, asking.own = [b"id: 5\nretry: 500\ndata:\n\n"], [b""] * 9
+        return await post(id=2, method="tools/call")
+
+    assert "may have run" in str(directly(asking, work))
+    assert [one[2] for one in asking.heard if one[0] == "GET"] == ["5"] * 3
+
+
+def test_the_rest_of_an_answer_when_the_old_connection_still_counts(asking):
+    async def work(post, _client, _group):
+        asking.how = [b"id: 5\nretry: 500\ndata:\n\n"]
+        asking.own = [409, answer_of(6)]
+        return await post(id=2, method="tools/call")
+
+    assert "result" in directly(asking, work)[-1]
+
+
+@pytest.mark.parametrize(
+    "broken_off",
+    [
+        [409, 409],  # the server holds the old connection for a good one
+        [400],  # it no longer knows the last event
+        [b"", b"", b""],  # nor does this one, which does not say so
+    ],
+)
+def test_the_servers_own_stream_comes_back(asking, broken_off):
+    # A call has it opened at once, however long it would have waited.
+    asking.own = [question(5, "one", "id: 5\nretry: 9000\n"), *broken_off, question(6, "two")]
+
+    async def work(post, client, group):
+        words = []
+
+        async def call_on():
+            for number in range(2, 9):
+                await anyio.sleep(0.1)
+                await post(id=number, method="tools/call")
+
+        async with client.stream("GET", asking.address) as answer:
+            async for line in answer.aiter_lines():
+                if line.startswith("data: "):
+                    words.append(json.loads(line[6:])["params"]["message"])
+                    if words == ["one", "two"]:
+                        return
+                    group.start_soon(call_on)
+
+    directly(asking, work)
+    last = [one[2] for one in asking.heard if one[0] == "GET"][-1]
+    assert last == ("5" if 409 in broken_off else None)
+
+
+def test_a_call_waits_for_the_servers_own_stream(asking):
+    """What its tool asks on it would be lost."""
+
+    async def work(post, client, _group):
+        asking.own = [question(5, "one", "retry: 9000\n"), question(6, "two")]
+        async with client.stream("GET", asking.address) as answer:
+            async for line in answer.aiter_lines():
+                if line.startswith("data: "):
+                    break
+            await anyio.sleep(0.3)  # it is closed by now, and not opened again
+            await post(id=2, method="tools/call")
+
+    directly(asking, work)
+    names = [one[0] for one in asking.heard]
+    assert names[-3:] == ["GET", "GET", "tools/call"]
+
+
+def test_a_call_waits_until_the_servers_own_stream_stays_open(asking):
+    """A server that no longer has the last event may open it and end it at once."""
+
+    async def work(post, client, _group):
+        asking.own = [question(5, "one", "id: 5\n"), b"", b"", b"", question(6, "two")]
+        async with client.stream("GET", asking.address) as answer:
+            async for line in answer.aiter_lines():
+                if line.startswith("data: "):
+                    break
+            await anyio.sleep(0.05)
+            await post(id=2, method="tools/call")
+
+    directly(asking, work)
+    names = [one[0] for one in asking.heard]
+    assert names[-6:] == ["GET"] * 5 + ["tools/call"]
+
+
+def test_a_call_that_is_cancelled_lets_its_connection_go(asking):
+    """Some servers never end the answer to it."""
+
+    async def work(post, client, group):
+        ends = []
+
+        async def call(number):
+            ends.append(await post(id=number, method="tools/call"))
+
+        for number in range(2, 5):
+            asking.held = [question(number, "Which one?")]
+            group.start_soon(call, number)
+            while len(client._questions) == 0:
+                await anyio.sleep(0.01)
+            await post(method="notifications/cancelled", params={"requestId": number})
+        await anyio.sleep(0.1)
+        return ends, client._waiting, client._questions
+
+    ends, waiting, questions = directly(asking, work)
+    assert [str(end[-1]["error"]["message"]) for end in ends] == ["cancelled"] * 3
+    assert not waiting and not questions
+
+
+@pytest.mark.parametrize("hello", [b"[" * 100_000, b"no JSON"])
+def test_a_start_that_cannot_be_read_is_none(hello):
+    whole = httpx.Response(200, content=hello, headers={"content-type": "application/json"})
+    assert anyio.run(_connect_http._agreed, whole) is False
+
+
+def test_a_refusal_without_an_end_ends_the_call_alone(asking, monkeypatch):
+    monkeypatch.setattr(_connect_http, "MOST_MB", 1)
+
+    async def work(post, _client, _group):
+        asking.unknown, asking.session = (400, b"x" * 2_000_000), "s2"
+        return await post(id=2, method="tools/call")
+
+    assert "HTTP 400" in str(directly(asking, work))
 
 
 def test_a_question_that_the_server_takes_back(asking):
@@ -1526,7 +1732,8 @@ def test_whatever_breaks_an_answer_it_ends_in_one():
     async def go():
         call = {"jsonrpc": "2.0", "id": 5, "method": "tools/call"}
         asked = httpx.Request("POST", "http://localhost", json=call)
-        return b"".join([part async for part in _connect_http._Answer(None, asked, Torn(), b"")])
+        client = _connect_http.http_client({"url": "http://localhost"})
+        return b"".join([part async for part in _connect_http._Answer(client, asked, Torn(), b"")])
 
     (end,) = messages_in(anyio.run(go).decode())
     assert end["id"] == 5 and "The call may have run" in end["error"]["message"]

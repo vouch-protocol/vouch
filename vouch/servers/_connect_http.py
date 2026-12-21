@@ -7,11 +7,24 @@ these ends in an answer: the real one where it can still be had, else an error.
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import json
 import logging
 import os
 import re
-from typing import Any, AsyncIterator, Callable, Dict, List, Mapping, Optional, Tuple
+import time
+from typing import (
+    Any,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Dict,
+    List,
+    Mapping,
+    Optional,
+    Tuple,
+)
 from urllib.parse import urlsplit
 
 import anyio
@@ -32,8 +45,13 @@ GOODBYE_SECONDS = 5
 STARTING_SECONDS = 30
 STREAM_SECONDS = 5
 
-#: How often a stream that broke is asked for again while the server is away.
+#: How often a stream that broke is asked for again while the server is away,
+#: or gives nothing, and how often the user's answer is sent again.
 TRIES = 10
+
+#: What a server says that will take the request later: the connection it had
+#: is not gone for it yet, or it has too much to do.
+_LATER = (409, 429)
 
 #: The largest answer, or event, that is read.
 MOST_MB = 64
@@ -43,10 +61,11 @@ MAY_HAVE_RUN = ". The call may have run: check that before you send it again"
 _BROKEN = "the connection broke before the answer came"
 _CANNOT_BE_READ = "the server's answer cannot be read"
 _TOO_LARGE = f"the server's answer is larger than {MOST_MB} MB"
+_CANCELLED_CALL = "cancelled"
 
 _INITIALIZED = b'{"jsonrpc":"2.0","method":"notifications/initialized"}'
 _OTHER_TOOLS = b'{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}'
-_CANCELLED = {"jsonrpc": "2.0", "method": "notifications/cancelled"}
+_TAKEN_BACK = {"jsonrpc": "2.0", "method": "notifications/cancelled"}
 
 
 # -- messages ----------------------------------------------------------------------
@@ -160,6 +179,10 @@ class _TooLarge(ValueError):
     pass
 
 
+class _Cancelled(Exception):
+    """The client cancelled the request."""
+
+
 async def _events(parts: AsyncIterator[bytes]) -> AsyncIterator[Dict[bytes, bytes]]:
     """The whole events in ``parts``, as their fields. One that was cut off is
     left out: the server sends it again to whoever asks for it."""
@@ -200,11 +223,12 @@ class _Stream:
     """The messages of one event stream of the server, over one connection or
     more: ``last`` is the last event it gave a number, and ``wait`` how many
     seconds it wants us to wait before we ask for more, 0 when it does not say.
+    ``empty`` counts the connections in a row that ended at once with nothing.
     ``ends`` says whether it is there to give one answer."""
 
     def __init__(self, client: "Client", ends: bool) -> None:
         self._client, self._ends = client, ends
-        self.last, self.wait = b"", 0.0
+        self.last, self.wait, self.empty = b"", 0.0, 0
 
     async def messages(self, answer: Any) -> AsyncIterator[Tuple[bytes, Any]]:
         """Each message as :func:`_readable` gives it.
@@ -212,22 +236,39 @@ class _Stream:
         Raises:
           ValueError: an answer to a request cannot be read.
         """
-        session = answer.request.headers.get(SESSION)
-        async for event in _events(answer.aiter_bytes()):
-            self.last = event.get(b"id", self.last)
-            if re.fullmatch(rb"[0-9]{1,9}", event.get(b"retry", b"")):
-                self.wait = min(max(int(event[b"retry"]) / 1000, 0.5), 30)
-            if not event.get(b"data") or event.get(b"event", b"message") != b"message":
-                continue
-            try:
-                text, answers = _readable(event[b"data"])
-            except ValueError:
-                words = event[b"data"].decode("utf-8", "replace")
-                if self._ends and ('"method"' not in words or id_in(words) is not None):
-                    raise
-                logger.warning("Left out a message the server sent that is not MCP")
-                continue
-            yield text if answers is not None else self._client.numbered(text, session), answers
+        session, since = answer.request.headers.get(SESSION), time.monotonic()
+        self.empty += 1
+        try:
+            async for event in _events(answer.aiter_bytes()):
+                self.empty = 0
+                self.last = event.get(b"id", self.last)
+                if re.fullmatch(rb"[0-9]{1,9}", event.get(b"retry", b"")):
+                    self.wait = min(max(int(event[b"retry"]) / 1000, 0.5), 30)
+                if not event.get(b"data") or event.get(b"event", b"message") != b"message":
+                    continue
+                try:
+                    text, answers = _readable(event[b"data"])
+                except ValueError:
+                    words = event[b"data"].decode("utf-8", "replace")
+                    if self._ends and ('"method"' not in words or id_in(words) is not None):
+                        raise
+                    logger.warning("Left out a message the server sent that is not MCP")
+                    continue
+                if answers is not None:
+                    yield text, answers
+                    continue
+                for one in self._client.numbered(text, session, self):
+                    yield one, None
+        finally:
+            if time.monotonic() - since > STREAM_SECONDS:
+                self.empty = 0  # the server held it open
+
+
+async def _next(messages: AsyncIterator[Any]) -> Any:
+    """The next one, or None at the end."""
+    async for one in messages:
+        return one
+    return None
 
 
 class _Answer(httpx.AsyncByteStream):
@@ -241,24 +282,45 @@ class _Answer(httpx.AsyncByteStream):
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
         asked, stream, problem = _asked(self._request), _Stream(self._client, True), _BROKEN
+        until = self._client.until_cancelled
         if self._first:
             yield self._first
         while self._answer is not None and problem == _BROKEN:
+            messages = stream.messages(self._answer)
             try:
-                async for text, answers in stream.messages(self._answer):
+                while True:
+                    found = await until(asked, functools.partial(_next, messages))
+                    if found is None:
+                        break
+                    text, answers = found
+                    if answers is not None and str(answers) != str(asked):
+                        # The MCP library would take it for the end.
+                        logger.warning("Left out an answer to another request")
+                        continue
                     yield _as_event(text)
-                    if answers is not None and str(answers) == str(asked):
+                    if answers is not None:
                         return
+            except _Cancelled:
+                problem = _CANCELLED_CALL
             except ValueError as e:
                 problem = str(e) if isinstance(e, _TooLarge) else _CANNOT_BE_READ
             except Exception as e:  # noqa: BLE001 - however it broke, it ends in an answer
                 logger.info("The server's answer was cut off (%s)", str(e) or type(e).__name__)
             await self._answer.aclose()
             self._answer = None
-            if problem == _BROKEN and stream.last:
-                self._answer = await self._client.rest_of(self._request, stream)
-        logger.warning("%s", problem)
-        yield _as_event(json.dumps(lost(asked, problem + _may_have_run(self._request))).encode())
+            if problem == _BROKEN and stream.last and stream.empty < TRIES:
+                try:
+                    rest = await until(asked, lambda: self._client.rest_of(self._request, stream))
+                    self._answer = rest
+                except _Cancelled:
+                    problem = _CANCELLED_CALL
+        # A yes to what this call asked would come too late, and might even
+        # count for a question of the next one.
+        yield self._client.closed(stream)
+        if problem != _CANCELLED_CALL:
+            logger.warning("%s", problem)
+            problem += _may_have_run(self._request)
+        yield _as_event(json.dumps(lost(asked, problem)).encode())
 
     async def aclose(self) -> None:
         if self._answer is not None:
@@ -313,8 +375,8 @@ def _copy(request: Any, content: bytes, session: Optional[str], **more: Any) -> 
     return httpx.Request(method, request.url, headers=headers, content=content or None)
 
 
-def _limit(request: Any, seconds: Optional[float]) -> Any:
-    request.extensions["timeout"] = httpx.Timeout(30, read=seconds).as_dict()
+def _limit(request: Any, seconds: Optional[float], connect: float = 30) -> Any:
+    request.extensions["timeout"] = httpx.Timeout(connect, read=seconds).as_dict()
     return request
 
 
@@ -343,6 +405,7 @@ class Client(httpx.AsyncClient):
             trust_env=not is_loopback_host(urlsplit(connection["url"]).hostname or ""),
             # A tool may think for as long as the client is willing to wait.
             timeout=httpx.Timeout(30, read=None),
+            limits=httpx.Limits(max_connections=None, max_keepalive_connections=20),
         )
         self._refresh = refresh
         self._shows_itself = connection["url"][:5] == "http:" or "cert" in connection
@@ -350,51 +413,79 @@ class Client(httpx.AsyncClient):
         self._session: Optional[str] = None  # the one there is now
         self._starting = anyio.Lock()
         self._cancelled: set = set()  # requests that nobody waits for any more
+        self._waiting: Dict[str, Any] = {}  # the scope in which each request waits
         # The server's own requests that are not answered yet: our number for
-        # each -> (its session, its id).
-        self._questions: Dict[str, Tuple[Optional[str], Any]] = {}
+        # each -> (its session, its id, the stream it came on).
+        self._questions: Dict[str, Tuple[Optional[str], Any, _Stream]] = {}
         self._numbers = 0
         self._news = b""  # what the client has to learn of a new session
         self._listening: Any = None  # the scope in which the server's own stream is read
-        self._heard = anyio.Event()  # it is open, or there is none
+        self._heard = anyio.Event()  # it is open, or it cannot be had
+        self._hurry = anyio.Event()  # a call is about to go out: open it now
+        self._was_open = False  # and is worth waiting for
+        self._away = False  # the last try to open it reached no server
+        self._held_up = 0  # calls that wait for it
+
+    async def _send(self, request: Any, **options: Any) -> Any:
+        try:
+            self._refresh()
+        except OSError as e:
+            raise httpx.ConnectError(f"this agent's certificate: {e}") from None
+        return await super().send(request, **options)
+
+    async def until_cancelled(self, asked: Any, wait: Callable[[], Awaitable[Any]]) -> Any:
+        """What ``wait()`` gives, for the request with the id ``asked``.
+
+        Raises:
+          _Cancelled: the client cancelled that request before it came.
+        """
+        key = key_of(asked)
+        if key not in self._cancelled:
+            try:
+                with anyio.CancelScope() as self._waiting[key]:
+                    return await wait()
+            finally:
+                self._waiting.pop(key, None)
+        raise _Cancelled
 
     async def send(self, request: Any, **options: Any) -> Any:
         message = _message(request)
         method, asked = message.get("method"), _asked(request)
         if request.method == "GET":
             return self._listen(request)
+        if method is None and "id" in message:
+            question = self._questions.pop(str(message["id"]), None)
+            if question is None:
+                logger.warning("Left out an answer to nothing the server still asks")
+            else:
+                session, theirs, _ = question
+                answers = json.dumps({**message, "id": theirs}).encode("ascii")
+                self.start(self._deliver, _copy(request, answers, session), session)
+            return httpx.Response(202, request=request)
         if method == "notifications/cancelled":
             self._cancelled.add(key_of((message.get("params") or {}).get("requestId")))
-        if method is None and "id" in message:
-            session, theirs = self._questions.pop(str(message["id"]), (None, None))
-            if theirs is None:
-                logger.warning("Left out an answer to nothing the server still asks")
-                return httpx.Response(202, request=request)
-            answers = json.dumps({**message, "id": theirs}).encode("ascii")
-            request = _copy(request, answers, session)
-        elif SESSION in request.headers:
+        if asked is not None:
+            await self._own_stream()
+        if SESSION in request.headers:
             request.headers.pop(SESSION)
             if self._session is not None:
                 request.headers[SESSION] = self._session
         if request.method == "DELETE":  # goodbye, which need not be heard
-            _limit(request, GOODBYE_SECONDS)
+            _limit(request, GOODBYE_SECONDS, GOODBYE_SECONDS)
         elif asked is None:
             _limit(request, SENDING_SECONDS)
         answer = None
         try:
-            try:
-                self._refresh()
-            except OSError as e:
-                raise httpx.ConnectError(f"this agent's certificate: {e}") from None
-            answer = await super().send(request, **options)
+            if asked is None:
+                answer = await self._send(request, **options)
+            else:
+                answer = await self.until_cancelled(asked, lambda: self._send(request, **options))
             if asked is not None and await self._unknown(request, answer):
                 again = await self._start_again(request)
                 if again is not None:
                     await answer.aclose()
-                    if key_of(asked) in self._cancelled:
-                        return httpx.Response(200, json=lost(asked, "cancelled"), request=request)
                     request, answer = again, None
-                    answer = await super().send(again, **options)
+                    answer = await self.until_cancelled(asked, lambda: self._send(again, **options))
             if method == "initialize" and answer.status_code < 300:
                 self._hello, self._session = request, answer.headers.get(SESSION)
             if answer.status_code < 300:
@@ -402,18 +493,51 @@ class Client(httpx.AsyncClient):
             problem = _status_problem(answer, SESSION in request.headers)
             if answer.status_code >= 500:
                 problem += _may_have_run(request)
+        except _Cancelled:
+            return httpx.Response(200, json=lost(asked, _CANCELLED_CALL), request=request)
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as e:
             problem = f"the server cannot be reached ({str(e) or type(e).__name__})"
-        except (httpx.HTTPError, OSError) as e:
+        except (httpx.HTTPError, OSError, ValueError, RuntimeError) as e:
             problem = f"{_BROKEN} ({str(e) or type(e).__name__}){_may_have_run(request)}"
             if method == "initialize" and not self._shows_itself:
                 problem += ". It may want this agent's certificate: --cert FILE --cert-key FILE"
+        finally:
+            if method == "notifications/cancelled":
+                # Now that the server knows. Some never end the answer to a
+                # request that was cancelled, and too many would stay open.
+                key = key_of((message.get("params") or {}).get("requestId"))
+                if key in self._waiting:
+                    self._waiting[key].cancel()
         if answer is not None:
             await answer.aclose()
         logger.warning("%s", problem)
         if asked is None:
             return httpx.Response(202, request=request)
         return httpx.Response(200, json=lost(asked, problem), request=request)
+
+    async def _deliver(self, request: Any, session: Optional[str]) -> None:
+        """Send the user's answer until the server has it: its tool waits for
+        it. The server takes one, so a second copy does no harm. Without a
+        session it is sent once: the server may have started again, and its
+        questions have the same numbers then."""
+        problem = ""
+        for attempt in range(1 if session is None else TRIES):
+            await anyio.sleep(min(attempt, 5))
+            if session != self._session:
+                return  # nobody waits for it any more
+            try:
+                asks = _limit(self._with_cookies(request), SENDING_SECONDS)
+                answer = await self._send(asks, stream=True)
+                await answer.aclose()
+            except Exception as e:  # noqa: BLE001 - it is sent again
+                problem = str(e) or type(e).__name__
+                continue
+            if answer.status_code < 300:
+                return
+            problem = _status_problem(answer, session is not None)
+            if answer.status_code < 500 and answer.status_code not in _LATER:
+                break
+        logger.warning("The server did not get the user's answer: %s", problem)
 
     # -- the session -------------------------------------------------------------------
 
@@ -425,7 +549,7 @@ class Client(httpx.AsyncClient):
         if answer.status_code == 404:
             return True
         said = b""
-        with anyio.move_on_after(SENDING_SECONDS):
+        with anyio.move_on_after(SENDING_SECONDS), contextlib.suppress(_TooLarge):
             said = await _all_of(answer)
         return bool(re.search(rb"(?i)session|not initialized", said))
 
@@ -450,7 +574,7 @@ class Client(httpx.AsyncClient):
         if self._hello is None:
             return False
         hello = _limit(self._with_cookies(_copy(self._hello, self._hello.content, None)), None)
-        answer = await super().send(hello, stream=True)
+        answer = await self._send(hello, stream=True)
         try:
             if answer.status_code >= 300 or not await _agreed(answer):
                 return False
@@ -458,15 +582,10 @@ class Client(httpx.AsyncClient):
             await answer.aclose()
         session = answer.headers.get(SESSION)
         ready = _limit(self._with_cookies(_copy(request, _INITIALIZED, session)), SENDING_SECONDS)
-        await (await super().send(ready, stream=True)).aclose()
+        await (await self._send(ready, stream=True)).aclose()
         logger.warning("The server was started again, and so was the connection to it")
         # It no longer waits for an answer to what it asked before.
-        for ours in self._questions:
-            self._news += _as_event(
-                json.dumps({**_CANCELLED, "params": {"requestId": int(ours)}}).encode()
-            )
-        self._questions.clear()
-        self._news += _as_event(_OTHER_TOOLS)
+        self._news += self.closed() + _as_event(_OTHER_TOOLS)
         self._session = session
         if self._listening is not None:  # or a question of the next call may go unheard
             self._heard = anyio.Event()
@@ -482,23 +601,39 @@ class Client(httpx.AsyncClient):
         self.cookies.set_cookie_header(request)
         return request
 
-    def numbered(self, text: bytes, session: Optional[str]) -> bytes:
-        """A message the server sends of its own accord, with a number of ours
-        in place of its id. The ids of a server start anew when it does, and
-        a yes to one question must never count for another."""
+    def numbered(self, text: bytes, session: Optional[str], stream: _Stream) -> List[bytes]:
+        """What to pass on for a message the server sends of its own accord: a
+        question gets a number of ours in place of its id. The ids of a server
+        start anew when it does, and a yes to one question must never count
+        for another."""
         message = json.loads(text)
-        if message.get("id") is not None:
+        asks = message.get("id") is not None
+        if not asks and message["method"] != "notifications/cancelled":
+            return [text]
+        theirs = message["id"] if asks else (message.get("params") or {}).get("requestId")
+        # One with the same id is over: it is taken back, or asked anew.
+        over = [
+            ours
+            for ours, (its_session, its_id, _) in self._questions.items()
+            if its_session == session and key_of(its_id) == key_of(theirs)
+        ]
+        out = [self._close(ours) for ours in over]
+        if asks:
             self._numbers += 1
-            self._questions[str(self._numbers)] = (session, message["id"])
-            message["id"] = self._numbers
-        elif message["method"] == "notifications/cancelled":
-            meant = (session, (message.get("params") or {}).get("requestId"))
-            for ours, theirs in self._questions.items():
-                if theirs == meant:
-                    message["params"] = {**message["params"], "requestId": int(ours)}
-        else:
-            return text
-        return json.dumps(message).encode("ascii")
+            self._questions[str(self._numbers)] = (session, theirs, stream)
+            out.append(json.dumps({**message, "id": self._numbers}).encode("ascii"))
+        return out
+
+    def _close(self, ours: str) -> bytes:
+        """Tell the client that nobody waits for its answer to a question."""
+        del self._questions[ours]
+        return json.dumps({**_TAKEN_BACK, "params": {"requestId": int(ours)}}).encode("ascii")
+
+    def closed(self, stream: Optional[_Stream] = None) -> bytes:
+        """Close the open questions that came on ``stream``, or all of them.
+        The events that say so to the client."""
+        over = [n for n, (_, _, on) in self._questions.items() if stream in (None, on)]
+        return b"".join(_as_event(self._close(ours)) for ours in over)
 
     # -- the server's streams ----------------------------------------------------------
 
@@ -529,19 +664,57 @@ class Client(httpx.AsyncClient):
                         logger.info(
                             "The server's own stream broke (%s)", str(e) or type(e).__name__
                         )
+                        if isinstance(e, _TooLarge):
+                            stream.last = b""  # or it would come again
+                        self._away = True
+                        self._heard.set()  # no call waits for a server that is away
+                    if stream.empty > 2:  # as some do for an event they have forgotten
+                        stream.last = b""
                     # What the server asks before it is open again is lost.
                     lasted = anyio.current_time() - since > 1
                     wait = 0.1 if lasted else min(max(wait * 2, 1), 30)
-                    await anyio.sleep(max(wait, stream.wait))
+                    if self._heard.is_set():
+                        self._heard = anyio.Event()
+                    self._hurry = anyio.Event()
+                    with anyio.move_on_after(wait if self._held_up else max(wait, stream.wait)):
+                        await self._hurry.wait()
+                        wait = 0.0
+
+    async def _own_stream(self) -> None:
+        """Before a call goes out: have the server's own stream open. What a
+        tool asks while it is not is lost, and the call would wait for ever.
+        When it does not open in time, the calls after this one do not wait."""
+        if self._listening is None or self._heard.is_set() or not self._was_open:
+            return
+        self._held_up += 1
+        try:
+            with anyio.move_on_after(STREAM_SECONDS):
+                while True:
+                    heard = self._heard
+                    self._hurry.set()
+                    await heard.wait()
+                    if self._away:
+                        return
+                    await anyio.sleep(0.1)  # some servers end it at once
+                    if self._heard is heard:
+                        return
+        finally:
+            self._held_up -= 1
+        self._was_open = False
 
     async def _hear_once(self, request: Any, session: Any, stream: _Stream, put: Any) -> bool:
         """Read the stream until it ends. False when the server has none."""
         more = {"last-event-id": stream.last} if stream.last else {}
         asks = _copy(request, b"", session, **more)
-        answer = await super().send(_limit(self._with_cookies(asks), None), stream=True)
+        answer = await self._send(_limit(self._with_cookies(asks), None), stream=True)
         try:
             if answer.status_code != 200 or not _is_event_stream(answer):
-                return answer.status_code >= 500 or answer.status_code == 429
+                if answer.status_code >= 500 or answer.status_code in _LATER:
+                    return True
+                # It may only have forgotten that event.
+                stream.last = b""
+                return bool(more)
+            self._was_open, self._away = True, False
             self._heard.set()
             async for text, _ in stream.messages(answer):
                 await put.send(text)
@@ -555,12 +728,12 @@ class Client(httpx.AsyncClient):
         ``request``, or None when that cannot be had. It is asked for in the
         session of the request: in another one the number means another event."""
         for _ in range(TRIES):
-            await anyio.sleep(stream.wait or 1)
-            if key_of(_asked(request)) in self._cancelled:
-                return None
+            # A server may give nothing for as long as it holds the old
+            # connection for a good one.
+            await anyio.sleep(stream.wait or min(1 + stream.empty, 5))
             session, last = request.headers.get(SESSION), {"last-event-id": stream.last}
             try:
-                answer = await super().send(
+                answer = await self._send(
                     _limit(_copy(request, b"", session, **last), None), stream=True
                 )
             except (httpx.HTTPError, OSError):
@@ -568,7 +741,7 @@ class Client(httpx.AsyncClient):
             if answer.status_code == 200 and _is_event_stream(answer):
                 return answer
             await answer.aclose()
-            if answer.status_code < 500:
+            if answer.status_code < 500 and answer.status_code not in _LATER:
                 return None
         return None
 
@@ -624,7 +797,7 @@ async def _agreed(answer: Any) -> bool:
                 break
     try:
         return bool(texts) and "result" in json.loads(texts[-1])
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return False
 
 
