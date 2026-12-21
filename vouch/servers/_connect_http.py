@@ -16,6 +16,7 @@ import re
 import shlex
 import socket
 import time
+from http.cookiejar import DefaultCookiePolicy
 from typing import (
     Any,
     AsyncIterator,
@@ -457,6 +458,14 @@ def _is_event_stream(answer: Any) -> bool:
     return answer.headers.get("content-type", "").lower().startswith("text/event-stream")
 
 
+class _Cookies(DefaultCookiePolicy):
+    """Takes no cookie that no header can hold: the next request, which may go
+    out at any moment, would end the connection."""
+
+    def set_ok(self, cookie: Any, request: Any) -> bool:
+        return f"{cookie.name}{cookie.value}".isascii() and super().set_ok(cookie, request)
+
+
 class Client(httpx.AsyncClient):
     """An HTTP client for the MCP library. It follows no redirect. A request
     that failed gets an answer that says so, so one failure does not end the
@@ -480,6 +489,7 @@ class Client(httpx.AsyncClient):
             timeout=httpx.Timeout(30, read=None),
             limits=httpx.Limits(max_connections=None, max_keepalive_connections=20),
         )
+        self.cookies.jar.set_policy(_Cookies())
         self._refresh = refresh
         self._shows_itself = connection["url"][:5] == "http:" or "cert" in connection
         self._hello: Any = None  # the request that started the session
@@ -514,10 +524,6 @@ class Client(httpx.AsyncClient):
             return await super().send(request, **options)
         except httpx.InvalidURL as e:  # it reads the address a server sends us to all the same
             raise httpx.RemoteProtocolError(str(e)) from e
-        finally:
-            for one in list(self.cookies.jar):  # one no header can hold would end the next call
-                if not f"{one.name}{one.value}".isascii():
-                    self.cookies.jar.clear(one.domain, one.path, one.name)
 
     async def until_cancelled(self, asked: Any, wait: Callable[[], Awaitable[Any]]) -> Any:
         """What ``wait()`` gives, for the request with the id ``asked``.

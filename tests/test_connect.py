@@ -2580,6 +2580,34 @@ def test_a_letter_that_no_header_should_hold(place, broken):
     assert talk(work, broken.address, "--target", "files") == [(False, "report")] * 2
 
 
+def test_a_cookie_no_header_can_hold_is_never_kept(place, broken):
+    """Not for a moment: another request may go out before the answer is read."""
+
+    class Named(Broken):
+        def do_GET(self):
+            self.send_response(200)
+            for cookie in ("name=José", "né=1", "lb=server-2; Path=/", "plain=1"):
+                self.send_header("set-cookie", cookie.encode().decode("latin-1"))
+            self.send_header("content-length", "0")
+            self.end_headers()
+
+    broken.RequestHandlerClass = Named
+    kept = []
+
+    async def go():
+        async with _connect_http.http_client({"url": broken.address}) as client:
+
+            async def look(_answer):
+                kept.append(sorted((one.name, one.value) for one in client.cookies.jar))
+
+            client.event_hooks = {"response": [look]}
+            for _ in range(2):
+                await client._send(client.build_request("GET", broken.address))
+
+    asyncio.run(go())
+    assert kept == [[("lb", "server-2"), ("plain", "1")]] * 2
+
+
 def test_a_cookie_no_header_can_hold_beside_an_address_that_is_none(place, broken):
     class Both(Broken):
         def answer(self, *_args):  # to a call, in place of a page
