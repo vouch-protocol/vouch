@@ -10,6 +10,7 @@ import os
 from typing import Any, Dict
 
 from vouch import Signer
+from vouch._operator_grant import signer_grant
 from vouch.crypto import jcs
 
 
@@ -36,7 +37,7 @@ class N8NHelper:
 # Prerequisite: Set EXTERNAL_PYTHON_PACKAGES=vouch-protocol in n8n env
 # Also set VOUCH_KEY (the private JWK) and VOUCH_DID environment variables
 
-from vouch import Signer, jcs
+from vouch import Signer, jcs, sign_intent
 import hashlib
 import json
 import os
@@ -54,11 +55,12 @@ signer = Signer(private_key=private_key, did=did)
 for item in _input.all():
     # The intent names the item by the hash of its data
     digest = hashlib.sha256(jcs.canonicalize(item.json)).hexdigest()
-    credential = signer.sign(intent={
-        "action": "n8n_workflow",
-        "target": "n8n",
-        "resource": f"n8n:item:sha256:{digest}",
-    })
+    credential = sign_intent(
+        "n8n_workflow",
+        target="n8n",
+        resource=f"n8n:item:sha256:{digest}",
+        signer=signer,
+    )
 
     # The signed credential, as the JSON string a Vouch-Credential header carries
     item.json['vouch_token'] = json.dumps(credential)
@@ -96,7 +98,7 @@ return _input.all()
 
         try:
             signer = Signer(private_key=private_key, did=did)
-            credential = signer.sign(intent=_item_intent(item_data))
+            credential = signer_grant(signer).sign(signer, _item_intent(item_data))
         except Exception as e:
             raise ValueError(f"could not sign the workflow item: {type(e).__name__}: {e}") from e
         return json.dumps(credential)

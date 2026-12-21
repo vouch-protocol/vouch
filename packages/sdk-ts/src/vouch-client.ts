@@ -156,11 +156,22 @@ export class SidecarClient {
     this.timeout = config.timeout ?? 10000;
   }
 
-  /** Ask the sidecar to sign `intent`; resolves to the credential. */
+  /**
+   * Ask the sidecar to sign `intent`; resolves to the credential.
+   *
+   * A sidecar whose operator set `VOUCH_GRANT` signs under that grant, so leave
+   * `parentCredential` out. When `intent` names a `delegatee` it then resolves
+   * to the whole grant chain (a list), ready to hand on.
+   */
+  async sign(
+    intent: Record<string, unknown> & { delegatee: string },
+    options?: SidecarSignOptions
+  ): Promise<Record<string, unknown> | Record<string, unknown>[]>;
+  async sign(intent: Record<string, unknown>, options?: SidecarSignOptions): Promise<Record<string, unknown>>;
   async sign(
     intent: Record<string, unknown>,
     options: SidecarSignOptions = {}
-  ): Promise<Record<string, unknown>> {
+  ): Promise<Record<string, unknown> | Record<string, unknown>[]> {
     const body: Record<string, unknown> = { intent };
     if (options.validSeconds !== undefined) body.validSeconds = options.validSeconds;
     if (options.parentCredential !== undefined) body.parentCredential = options.parentCredential;

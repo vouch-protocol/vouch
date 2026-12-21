@@ -124,12 +124,16 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--header": (
             "Use it when you are sending the credential in an HTTP request. It prints the line "
             "with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be "
-            "used when signing a grant under --parent, which outputs a list."
+            "used when signing a grant under another grant, which outputs a list."
         ),
         "--parent FILE": (
             "Use it when your agent acts under a grant someone gave it. Point at that grant file,"
             " or at a grant chain file, and the credential carries it. When the intent names a "
             "delegatee, the output is the grant chain to hand on."
+        ),
+        "--no-parent": (
+            "Use it when VOUCH_GRANT is set and this one signature is not under that grant, such "
+            "as a statement you make for yourself."
         ),
     },
     "delegate": {
@@ -155,6 +159,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "grant file or grant chain file. The output is the whole chain to hand the delegatee,"
             " and it can only be narrower than yours."
         ),
+        "--no-parent": (
+            "Use it when VOUCH_GRANT is set and you want a grant that starts with you, not one "
+            "made from the grant you were given."
+        ),
         "--valid-for DURATION": (
             "Use it to choose how long the grant works. The default is one hour: ask for 30m for a "
             "quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to "
@@ -173,6 +181,23 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--did DID": (
             "Use it when you have saved several identities and want the grant to come from one of"
             " them."
+        ),
+    },
+    "bind": {
+        "--out FILE": (
+            "Use it when the server reads its bindings from another file. Several agents can be "
+            "in one file: each run adds yours, or renews it."
+        ),
+        "--valid-for DURATION": (
+            "Use it when the default of one day is too short. The most is 30d. Run the command "
+            "again before it ends: a running server reads the new file by itself."
+        ),
+        "--key KEY": (
+            "Use it when the agent's key is not the saved identity: point at a key file, or a "
+            "system keyring entry."
+        ),
+        "--did DID": (
+            "Use it when several identities are saved, to say which agent runs in the workspace."
         ),
     },
     "verify": {
@@ -688,8 +713,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "folder. Give only the folder it needs."
         ),
         "--protect PATH": (
-            "Use it to keep one spot outside the fence even when the workspace would include it, "
-            "for example ~/.ssh or a .env file inside the project."
+            "Use it to name a file or folder the agent must never reach, for example ~/.ssh or a "
+            ".env file. The command does not start when the fence would contain it."
         ),
         "--drop-env NAME": (
             "Use it to hide a secret the agent should not see, such as AWS_SECRET_ACCESS_KEY. The"

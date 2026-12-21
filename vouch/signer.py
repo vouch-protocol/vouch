@@ -1129,11 +1129,12 @@ def sign(
       valid_seconds: optional validity window override.
       reputation_score: optional self-reported score in [0, 100].
       parent_credential: optional grant, or grant chain (a list of grants,
-        root first), to chain this credential under.
+        root first), to chain this credential under. Left out, it is the
+        grant the environment variable ``VOUCH_GRANT`` names, when there is
+        one.
 
     Returns:
-      A signed Vouch Credential dict, identical to what
-      ``Signer.from_keypair(keypair).sign(...)`` returns.
+      A signed Vouch Credential dict, as ``Signer.sign`` returns it.
 
     Example:
       ```python
@@ -1145,14 +1146,12 @@ def sign(
       print(ok)  # True
       ```
     """
+    from vouch._operator_grant import signer_grant
+
     signer = Signer.from_keypair(keypair)
-    return signer.sign(
-        intent,
-        action=action,
-        target=target,
-        resource=resource,
-        amount=amount,
+    return signer_grant(signer, parent_credential).sign(
+        signer,
+        _merge_intent(intent, action=action, target=target, resource=resource, amount=amount),
         valid_seconds=valid_seconds,
         reputation_score=reputation_score,
-        parent_credential=parent_credential,
     )

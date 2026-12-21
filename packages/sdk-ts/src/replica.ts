@@ -63,7 +63,9 @@ export async function issueReplicaIdentity(
   }
   const replicaDid = replica.getDid();
   if (replicaDid === parentDid) throw new Error('a replica needs a DID of its own');
-  const grant = await parent.sign({
+  // The parent's own word, so an Agent signs it as its Signer does.
+  const own = ((parent as { signer?: ReplicaParent }).signer ?? parent) as ReplicaParent;
+  const grant = await own.sign({
     intent: {
       action: options.action,
       target: options.target,

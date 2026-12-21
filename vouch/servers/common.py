@@ -207,7 +207,8 @@ def _identity_from_keystore(
     stored = sorted({entry["did"] for entry in km.list_identities()})
     if not did:
         if not stored:
-            raise _no_key_error(None)
+            problem = km.file_problem()
+            raise _no_key_error(None) if problem is None else SetupError(problem)
         if len(stored) > 1:
             raise SetupError(
                 f"several identities found ({', '.join(stored)}): choose one with --did"

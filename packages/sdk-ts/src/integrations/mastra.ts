@@ -31,29 +31,20 @@
  * dependency.
  */
 
-import { signAiSdkTools } from './ai-sdk';
-import type { AiSdkIntentField, AiSdkSignOptions } from './ai-sdk';
+import { signToolRecord } from './ai-sdk';
+import type { AiSdkSignOptions } from './ai-sdk';
 
 /** Options for `signMastraTools`: those of `signAiSdkTools`. */
 export type MastraSignOptions = AiSdkSignOptions;
 
-const DEFAULT_TARGET = 'mastra:tool';
 const MASTRA_TOOL = Symbol.for('mastra.core.tool.Tool');
-
-function grantedTarget(parent: unknown): string | undefined {
-  const grant = Array.isArray(parent) ? parent[parent.length - 1] : parent;
-  const subject = (grant as { credentialSubject?: { intent?: { target?: unknown } } } | undefined)
-    ?.credentialSubject;
-  const target = subject?.intent?.target;
-  return typeof target === 'string' ? target : undefined;
-}
 
 /**
  * Sign every tool in a Mastra tool record. Returns a new record; the tools
  * you passed are left as they are. A tool with no `execute` (one the client
  * runs) is passed through, since nothing runs here.
  *
- * The target defaults to the granted target under `parent`, else
+ * The target defaults to the granted target under a grant, else
  * `'mastra:tool'`. The resource defaults to the JCS of the call's input,
  * which a Vouch Protocol guard compares by default.
  *
@@ -79,9 +70,7 @@ export function signMastraTools<T extends Record<string, unknown>>(tools: T, opt
   if (!tools || typeof tools !== 'object' || Array.isArray(tools)) {
     throw new TypeError('signMastraTools takes the record of tools you pass to a Mastra Agent');
   }
-  const target: AiSdkIntentField =
-    options?.target ?? ((): string => grantedTarget(options.parent) ?? DEFAULT_TARGET);
-  const signed = signAiSdkTools(tools, { ...options, target });
+  const signed = signToolRecord(tools, options, 'mastra:tool');
   const out: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(signed)) {
     const original = tools[name] as object;

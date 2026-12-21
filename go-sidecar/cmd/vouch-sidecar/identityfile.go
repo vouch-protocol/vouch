@@ -29,6 +29,8 @@ const maxJSONDepth = 64
 const (
 	tooDeepFileText   = "it is nested too deeply (more than 64 levels)"
 	numberTooLongText = "it holds a number that is too long"
+	notJSONFileText   = "it is not valid JSON"
+	notUTF8FileText   = "it is not UTF-8 text"
 )
 
 // identityFileRules are the JSON rules for identity and key files: no NaN or
@@ -154,7 +156,7 @@ func parseIdentityJSON(raw []byte) (map[string]json.RawMessage, error) {
 	case pyjson.TooDeep:
 		return nil, damaged(tooDeepFileText)
 	case pyjson.NotUTF8:
-		return nil, damaged("it is not UTF-8 text")
+		return nil, damaged(notUTF8FileText)
 	case pyjson.NumberTooLong:
 		return nil, damaged(numberTooLongText)
 	case pyjson.Repeat:
@@ -164,11 +166,11 @@ func parseIdentityJSON(raw []byte) (map[string]json.RawMessage, error) {
 	case pyjson.NotUnicode:
 		return nil, damaged("it holds text that is not valid Unicode")
 	default:
-		return nil, damaged("it is not valid JSON")
+		return nil, damaged(notJSONFileText)
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
-		return nil, damaged("it is not valid JSON")
+		return nil, damaged(notJSONFileText)
 	}
 	return top, nil
 }

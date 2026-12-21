@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -154,6 +155,11 @@ type serverConfig struct {
 	// DID the action, target and resource (policyfile.go). The sidecar does
 	// not start without one; nil here (tests only) signs any action.
 	policy *policy.Policy
+
+	// grant is what VOUCH_GRANT holds, when grantSet: the file with the grant
+	// every credential is signed under (operatorgrant.go).
+	grant    string
+	grantSet bool
 
 	// defaultValidSeconds is the validity a caller gets when it names none.
 	// maxValidSeconds is the longest validity a caller may ask for.
@@ -670,6 +676,18 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	}
 	info.action = clip(intent["action"].(string))
 	parent, hasParent, parentProblem := parentOf(top)
+	if h.cfg.grantSet {
+		if hasParent || parentProblem != "" {
+			h.refuse(w, r, http.StatusForbidden, grantNotTaken)
+			return
+		}
+		var err error
+		if parent, err = operatorGrant(h.cfg.grant, h.cfg.did); err != nil {
+			h.refuse(w, r, http.StatusForbidden, err.Error())
+			return
+		}
+		hasParent = true
+	}
 	action, target, resource := intent["action"].(string), intent["target"].(string), intent["resource"].(string)
 	if why := policyRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent); why != "" {
 		h.refuse(w, r, http.StatusForbidden, why)
@@ -740,14 +758,14 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		opts.GrantKeys = signer.GrantKeys{Keys: h.grantKeys}
 		opts.OnUncheckedGrant = func(unchecked signer.UncheckedGrant) {
 			h.log.Warn("a grant was signed under without checking it: the key of its issuer is not in the policy (trust.keys)",
-				"issuer", clip(unchecked.DID), "not_checked", unchecked.What, "grant", unchecked.GrantDigest)
+				"issuer", shown.DID(unchecked.DID), "not_checked", unchecked.What, "grant", unchecked.GrantDigest)
 		}
 		if _, err := signer.DelegationLinksWith(parent, intent, h.cfg.did, opts.GrantKeys); err != nil {
-			h.refuse(w, r, http.StatusForbidden, err.Error())
+			h.refuse(w, r, http.StatusForbidden, err.Error()+h.whichGrant())
 			return
 		}
 		if why := grantRefusal(h.cfg.policy, h.cfg.did, parent, opts.GrantKeys, action, target, resource, isGrant); why != "" {
-			h.refuse(w, r, http.StatusForbidden, why)
+			h.refuse(w, r, http.StatusForbidden, why+h.whichGrant())
 			return
 		}
 		switch p := parent.(type) {
@@ -799,7 +817,7 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	if err != nil && hasParent && h.signer.HoldsPrivateKey() {
 		// Signing under the grant can still refuse it (an expired grant, or
 		// one with no validity window).
-		h.refuse(w, r, http.StatusForbidden, err.Error())
+		h.refuse(w, r, http.StatusForbidden, err.Error()+h.whichGrant())
 		return
 	}
 	if err != nil {
@@ -812,11 +830,27 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		h.refuse(w, r, http.StatusInternalServerError, fmt.Sprintf("signing failed: %v", err))
 		return
 	}
+	var answer any = cred
+	if isGrant && h.cfg.grantSet {
+		if answer, err = chainFor(parent, cred); err != nil {
+			h.refuse(w, r, http.StatusForbidden, err.Error())
+			return
+		}
+	}
 	signed()
 	info.credentialID, _ = cred["id"].(string)
 	info.validUntil, _ = cred["validUntil"].(string)
 	h.lastSigned.Store(time.Now().UnixNano())
-	writeJSON(w, cred)
+	writeJSON(w, answer)
+}
+
+// whichGrant says, in a refusal, that the grant is the operator's: the caller
+// did not send one.
+func (h *handler) whichGrant() string {
+	if !h.cfg.grantSet {
+		return ""
+	}
+	return " (the grant " + grantEnv + " names)"
 }
 
 // validity settles how long the credential lasts. The caller chooses; zero

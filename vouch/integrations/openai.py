@@ -42,6 +42,7 @@ import json
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from vouch import Signer
+from vouch._operator_grant import OperatorGrantError, signer_grant
 from vouch._wrapped import function_is_signed, handing_over, settings_of, signed_outside
 from vouch.autosign import (
     NO_IDENTITY_PROBLEM,
@@ -49,8 +50,10 @@ from vouch.autosign import (
     IntentField,
     OnSigned,
     SigningRefusedError,
+    _current_credential,
     _intent_field,
     _parent_intent,
+    _resource_hint,
     call_amount,
     with_own_defaults,
     call_arguments,
@@ -194,10 +197,15 @@ def _sign(
     The target and the resource are filled from the call's arguments (a
     template or a function), else the granted target (else ``openai:tool``)
     and ``openai:tool:<action>``."""
-    action, parent = settings["action"], settings.get("parent")
+    action = settings["action"]
     resource, on_signed = settings.get("resource"), settings.get("on_signed")
+    # Nothing signed yet for this call: no earlier credential may stand in for it.
+    _current_credential.set(None)
+    try:
+        parent, under, _ = signer_grant(settings.get("signer"), settings.get("parent"))
+    except OperatorGrantError as e:
+        raise SigningRefusedError(f"{action} was not run: {e}") from e
     required = parent is not None or bool(settings.get("required"))
-    under = " under the grant" if parent is not None else ""
     if isinstance(arguments, dict):
         skipped = settings.get("skip_arguments") or ()
         arguments = {k: v for k, v in arguments.items() if k not in skipped}
@@ -227,12 +235,7 @@ def _sign(
     except ValueError as e:
         if not required:
             raise
-        hint = (
-            ""
-            if resource is not None or parent is None
-            else ". Pass resource= (for example 'calendar:{user}/{day}') to say which "
-            "resource this call acts on"
-        )
+        hint = "" if resource is not None else _resource_hint(parent, named)
         raise SigningRefusedError(
             f"{action} was not run: it cannot be signed{under} ({e}){hint}"
         ) from e
@@ -360,7 +363,8 @@ def sign_tool_call(
 
     Args:
       target: the receiving service's target (its policy's ``target``);
-        default ``openai:tool``.
+        default the target of the grant ``VOUCH_GRANT`` names, else
+        ``openai:tool``.
       resource: a resource string to sign instead of the arguments' JCS (the
         receiver must compute the same string).
 
@@ -377,11 +381,13 @@ def sign_tool_call(
         if not isinstance(arguments, dict):
             raise ValueError("the tool call's arguments are not a JSON object")
         resource = call_resource(arguments)
+    parent = signer_grant(signer).parent
     return sign_intent(
         name,
-        target=target or _TARGET,
+        target=target or _parent_intent(parent).get("target") or _TARGET,
         resource=resource,
         signer=signer,
+        parent=parent,
         publish=publish,
     )
 

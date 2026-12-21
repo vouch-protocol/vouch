@@ -65,6 +65,7 @@ from vouch.guard._engine import (
     Decision,
     Guard,
 )
+from vouch.guard._peer import check_peer_reader
 from vouch.guard._resource import BODY_BOUND_METHODS, http_resource, resource_problem
 
 try:
@@ -147,11 +148,7 @@ class RouteGuard:
         if not isinstance(guard, Guard):
             raise TypeError("RouteGuard takes a vouch.guard.Guard")
         guard._needs_target()
-        if peer_certificate is not None and not callable(
-            getattr(peer_certificate, "read_or_none", None)
-        ):
-            raise TypeError("peer_certificate must be a vouch.identity.spiffe.PeerCertificate")
-        self.peer_certificate = peer_certificate
+        self.peer_certificate = check_peer_reader(guard, peer_certificate)
         self.guard = guard
         self.header = header
         self.voucher_header = voucher_header

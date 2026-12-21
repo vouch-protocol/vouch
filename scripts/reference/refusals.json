@@ -727,6 +727,10 @@
     "meaning": "The guard has SPIFFE bindings to check, but the call came without the SPIFFE ID of its mTLS peer.",
     "fix": "Serve the call over mutual TLS and pass the peer's SPIFFE ID with the call (Call(peer_spiffe_id=...), GuardCall.PeerSpiffeID)."
   },
+  "this server does not check which workspace a call comes from": {
+    "meaning": "The call names the workspace it came from, but the guard was given no SPIFFE bindings to check it against.",
+    "fix": "Give the guard its bindings: Guard(spiffe=SpiffeBindings(\"bindings.json\")), in TypeScript new Guard(undefined, { spiffe: new SpiffeBindings('bindings.json') }), in Go signer.WithGuardPeerCheck(bindings). vouch bind writes that file."
+  },
   "the mTLS peer SPIFFE ID is malformed": {
     "meaning": "The SPIFFE ID read from the peer's certificate is not a valid workload SPIFFE ID.",
     "fix": "Read the ID with peer_spiffe_id (Go PeerID) from the verified peer certificate, and check what SPIRE issued."

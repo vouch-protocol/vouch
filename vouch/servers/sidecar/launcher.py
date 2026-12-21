@@ -50,12 +50,14 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import ipaddress
 import json
 import os
 import platform
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -63,7 +65,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Callable, Dict, List, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 BINARY_ENV = "VOUCH_SIDECAR_BIN"
 BINARY_NAME = "vouch-sidecar"
@@ -94,6 +96,9 @@ PLATFORMS = (
 _MAX_BINARY_BYTES = 256 * 1024 * 1024
 _MAX_CHECKSUMS_BYTES = 64 * 1024
 _TIMEOUT_SECONDS = 60
+# A download host has several addresses. One that does not answer is given up
+# after this long, and the next one is tried.
+_CONNECT_SECONDS = 5
 _MAX_REDIRECTS = 5
 # Each pattern must match the whole text (fullmatch): "$" would also let a
 # trailing newline through.
@@ -378,7 +383,27 @@ class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_OPENER = urllib.request.build_opener(_CheckedRedirects)
+def _reach(address, timeout, source_address=None):  # type: ignore[no-untyped-def]
+    found = socket.create_connection(address, _CONNECT_SECONDS, source_address)
+    found.settimeout(timeout)
+    return found
+
+
+class _Connection(http.client.HTTPSConnection):
+    """Waits less long for an address to answer than for the download, or for
+    a proxy that has to find the way first."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _reach
+
+
+class _HTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):  # type: ignore[no-untyped-def]
+        return self.do_open(_Connection, req)
+
+
+_OPENER = urllib.request.build_opener(_CheckedRedirects, _HTTPS)
 
 
 def _fetch(url: str, limit: int, sink: Callable[[bytes], None]) -> None:

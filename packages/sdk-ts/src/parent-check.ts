@@ -7,7 +7,7 @@
 
 import { core, coreMessage, toJsonText } from './core';
 import { PARENT_NOT_PLAIN_JSON, parentGrants } from './grant-chain';
-import { keyText, mldsaText, slhdsaText } from './verifier';
+import { keyText, mldsaText, shownDid, slhdsaText } from './verifier';
 import type { PublicKeyInput } from './verifier';
 
 /**
@@ -168,7 +168,7 @@ export function sayUnchecked(request: Obj): void {
     if (told.size >= 1024) told.clear();
     told.add(key);
     console.warn(
-      `Vouch Protocol: the ${what} of the grant from ${did} was not checked here, because that issuer's key is not ` +
+      `Vouch Protocol: the ${what} of the grant from ${shownDid(did)} was not checked here, because that issuer's key is not ` +
         'at hand. Whoever receives the call checks it.'
     );
   }

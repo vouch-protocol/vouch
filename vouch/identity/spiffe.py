@@ -34,14 +34,31 @@ be logged and traced without echoing what the caller sent.
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
+import os
 import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Union,
+)
 
 from vouch import timefmt
+from vouch._readfile import read_regular_file
 from vouch.crypto import data_integrity
+
+logger = logging.getLogger("vouch.identity.spiffe")
 
 __all__ = [
     "BINDING_TYPE",
@@ -110,10 +127,11 @@ DETAILS = (
 
 
 class SpiffeError(ValueError):
-    """A SPIFFE ID, SVID or binding was refused. ``reason`` is a fixed code."""
+    """A SPIFFE ID, SVID or binding was refused. ``reason`` is a fixed code;
+    the message also says which one it was about, when there are several."""
 
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
+    def __init__(self, reason: str, about: Optional[str] = None) -> None:
+        super().__init__(reason if about is None else f"{reason} ({about})")
         self.reason = reason
 
 
@@ -149,7 +167,8 @@ def parse_spiffe_id(value: Any) -> SpiffeId:
     Raises:
       SpiffeError: ``spiffe_id_malformed``.
     """
-    if not isinstance(value, str) or len(value.encode("utf-8")) > _MAX_ID_BYTES:
+    # What is not ASCII is refused below, so characters are bytes here.
+    if not isinstance(value, str) or len(value) > _MAX_ID_BYTES:
         raise SpiffeError(REASON_SPIFFE_ID_MALFORMED)
     prefix = "spiffe://"
     if not value.startswith(prefix):
@@ -328,16 +347,31 @@ def _bundle(bundle: Any) -> Tuple[List[Any], Optional[str]]:
     return _certificates(bundle), None
 
 
+def _bundle_file(bundle: Any) -> Any:
+    """What the PEM file ``bundle`` names holds, or ``bundle`` itself."""
+    if isinstance(bundle, os.PathLike) or (
+        isinstance(bundle, str) and "-----BEGIN" not in bundle and len(bundle) < 4096
+    ):
+        with open(os.path.expanduser(bundle), "rb") as handle:
+            return handle.read()
+    return bundle
+
+
 _MAX_CHAIN_DEPTH = 8
 """The most intermediates one path may hold."""
+
+_MAX_BETWEEN = 32
+"""The most certificates between a leaf and a bundle remembered for one trust
+domain."""
 
 _MAX_SIGNATURE_CHECKS = 64
 """The most signature checks one chain may cost."""
 
 
-def _chains_to(chain: Sequence[Any], roots: Sequence[Any], moment: datetime) -> Any:
-    """The anchor in ``roots`` that ``chain`` (leaf first) is signed up to, or
-    None when there is no such anchor.
+def _path_to(chain: Sequence[Any], roots: Sequence[Any], moment: datetime) -> Optional[List[Any]]:
+    """The certificates that sign ``chain`` (leaf first) up to an anchor in
+    ``roots``, nearest first and the anchor last, or None when there is no
+    such path.
 
     The path runs from the leaf through some of the intermediates the peer
     sent, in any order, to an anchor. Every certificate on the path is inside
@@ -374,11 +408,11 @@ def _chains_to(chain: Sequence[Any], roots: Sequence[Any], moment: datetime) -> 
 
     on_path = {id(leaf)}
 
-    def search(current: Any, signers: List[Any]) -> Any:
+    def search(current: Any, signers: List[Any]) -> Optional[List[Any]]:
         for root in roots:
             if _inside(root, moment) and issued_by(current, root):
                 if _may_sign_for(signers + [root], leaf, anchor=root):
-                    return root
+                    return signers + [root]
         if len(signers) >= _MAX_CHAIN_DEPTH:
             return None
         for candidate in sent:
@@ -616,9 +650,10 @@ def x509_svid_facts(
     if expected is not None and spiffe_id.trust_domain != expected:
         raise SpiffeError(REASON_TRUST_DOMAIN)
     if bundle is not None:
-        anchor = _chains_to(chain, roots, moment)
-        if anchor is None:
+        path = _path_to(chain, roots, moment)
+        if path is None:
             raise SpiffeError(REASON_SVID_UNTRUSTED)
+        anchor = path[-1]
         # A bundle belongs to one trust domain. Given as bare certificates,
         # with no trust domain named, the anchor must name it in its SPIFFE
         # URI SAN; otherwise one domain's CA could vouch for another's IDs.
@@ -657,8 +692,9 @@ def peer_spiffe_id(
 class PeerCertificate:
     """Opt-in: read the mTLS peer's SPIFFE ID from the TLS connection itself.
 
-    Give it to a guard adapter (``RouteGuard(guard, peer_certificate=...)``)
-    and the adapter reads the caller's verified client certificate from the
+    Give it to a guard adapter (``peer_certificate=`` on
+    ``vouch.guard.mcp.FastMCP``, ``guard_server`` or
+    ``vouch.guard.fastapi.RouteGuard``) and the adapter reads the caller's verified client certificate from the
     ASGI scope, takes its one SPIFFE URI SAN, and puts that ID on the call.
     The rules, all of them refusals:
 
@@ -673,15 +709,17 @@ class PeerCertificate:
       trust domain (a federated partner, say) cannot mint IDs for this one.
 
     Any refusal leaves the call with no peer identity, so a guard given
-    ``spiffe=`` refuses it with ``no SPIFFE ID from the mTLS peer``.
+    ``spiffe=`` refuses it with ``no SPIFFE ID from the mTLS peer``. The log
+    says why, once, and what to change.
 
     No bundle, no reader: an empty ``bundles`` raises ``ValueError``.
 
     Args:
       bundles: ``{trust domain: trust bundle}`` for each trust domain you
-        accept, such as ``{"example.org": [ca_cert]}``. A bundle is what
-        :func:`x509_svid_facts` takes: a py-spiffe ``X509Bundle``,
-        ``cryptography`` certificates or PEM.
+        accept, such as ``{"example.org": "workspaces-ca.pem"}``. A bundle is
+        the path of a PEM file, read once, or what :func:`x509_svid_facts`
+        takes: a py-spiffe ``X509Bundle``, ``cryptography`` certificates or
+        PEM.
     """
 
     def __init__(self, bundles: Any) -> None:
@@ -689,16 +727,23 @@ class PeerCertificate:
             raise ValueError("bundles must map each accepted trust domain to its trust bundle")
         accepted = _accepted(list(bundles))
         assert accepted is not None
+        self._bundles: Dict[str, List[Any]] = {}
         for domain, bundle in bundles.items():
             try:
-                roots, named = _bundle(bundle)
-            except SpiffeError as exc:
-                raise ValueError(f"the bundle for {domain} cannot be read") from exc
+                roots, named = _bundle(_bundle_file(bundle))
+            except (OSError, SpiffeError) as exc:
+                why = f": {exc.strerror}" if isinstance(exc, OSError) and exc.strerror else ""
+                raise ValueError(f"the bundle for {domain} cannot be read{why}") from exc
             if not roots:
                 raise ValueError(f"the bundle for {domain} holds no authority")
             if named is not None and named != domain:
                 raise ValueError(f"the bundle for {domain} belongs to {named}")
-        self._bundles: Dict[str, Any] = dict(bundles)
+            self._bundles[domain] = roots
+        # trust domain -> the certificates between a leaf and the bundle that
+        # were on a checked path, by their bytes. A connection that resumes an
+        # earlier TLS session shows the leaf alone, so these are tried for it.
+        self._between: Dict[str, Dict[bytes, Any]] = {domain: {} for domain in self._bundles}
+        self._told: Set[str] = set()
 
     def read(self, scope: Any, *, now: Optional[datetime] = None) -> str:
         """The peer's SPIFFE ID from an ASGI ``scope``.
@@ -709,21 +754,91 @@ class PeerCertificate:
             chain to its trust domain's bundle), ``trust_domain_not_accepted``,
             or as :func:`x509_svid_facts`.
         """
-        chain = _scope_certificates(scope)
+        chain = _certificates(_scope_certificates(scope))
         named = x509_svid_facts(chain, now=now)
-        bundle = self._bundles.get(named.trust_domain)
-        if bundle is None:
+        domain = named.trust_domain
+        roots = self._bundles.get(domain)
+        if roots is None:
             raise SpiffeError(REASON_TRUST_DOMAIN)
-        return x509_svid_facts(
-            chain, bundle=bundle, trust_domain=named.trust_domain, now=now
-        ).spiffe_id
+        moment = timefmt.resolve_now(now)
+        path = _path_to(chain, roots, moment)
+        if path is None and len(chain) == 1:
+            path = _path_to([*chain, *list(self._between[domain].values())], roots, moment)
+        if path is None:
+            raise SpiffeError(REASON_SVID_UNTRUSTED)
+        self._keep(domain, path[:-1])
+        return named.spiffe_id
+
+    def _keep(self, domain: str, between: Sequence[Any]) -> None:
+        """Remember the certificates that signed a leaf. Each is checked again
+        whenever it is used, so what is kept only saves asking for it."""
+        from cryptography.hazmat.primitives.serialization import Encoding
+
+        kept = self._between[domain]
+        for cert in between:
+            raw = cert.public_bytes(Encoding.DER)
+            if raw in kept:
+                continue
+            fresh = list(kept.items())[-(_MAX_BETWEEN - 1) :] + [(raw, cert)]
+            kept = self._between[domain] = dict(fresh)
 
     def read_or_none(self, scope: Any, *, now: Optional[datetime] = None) -> Optional[str]:
         """:meth:`read`, but None on any refusal (what an adapter uses)."""
         try:
             return self.read(scope, now=now)
-        except Exception:  # noqa: BLE001 - any failure means no peer identity
+        except Exception as exc:  # noqa: BLE001 - any failure means no peer identity
+            self._tell(_why_no_peer(scope, getattr(exc, "reason", REASON_SVID_MALFORMED)))
             return None
+
+    def _tell(self, line: str) -> None:
+        """Tell the server's owner each thing once."""
+        if line not in self._told:
+            self._told.add(line)
+            logger.warning("Vouch Protocol: %s", line)
+
+
+#: What to add to a uvicorn command so that it says who the client is.
+_UVICORN_HTTP = "--http vouch.integrations.uvicorn_tls:HTTPProtocol"
+_UVICORN_TLS = (
+    "--ssl-keyfile server.key --ssl-certfile server.pem --ssl-ca-certs workspaces-ca.pem "
+    "--ssl-cert-reqs 2"
+)
+
+
+def _why_no_peer(scope: Any, reason: str) -> str:
+    """Why a call has no workspace, for the server's owner, and what to change."""
+    if not isinstance(scope, dict):
+        return (
+            "a call came with no web request behind it (over stdio, for example), so there is no "
+            "workspace certificate to read, and a guard with spiffe= refuses it. Serve it over HTTPS"
+        )
+    extensions = scope.get("extensions")
+    tls = extensions.get("tls") if isinstance(extensions, dict) else None
+    if not isinstance(tls, dict):
+        # Without HTTPS both parts are missing: say so in one go.
+        add = _UVICORN_HTTP if scope.get("scheme") == "https" else f"{_UVICORN_HTTP} {_UVICORN_TLS}"
+        return (
+            "the web server does not say which certificate a client used, so a guard with spiffe= "
+            f"refuses every call. With uvicorn, add: {add}"
+        )
+    if tls.get("tls_used") is not True:
+        return (
+            "a call came without HTTPS, so there is no workspace certificate to read. With "
+            f"uvicorn, add: {_UVICORN_TLS}"
+        )
+    if tls.get("client_cert_error") or not tls.get("client_cert_chain"):
+        return (
+            "a call came over a connection with no verified client certificate, so its workspace is "
+            "not known. With uvicorn, ask for one: --ssl-ca-certs workspaces-ca.pem --ssl-cert-reqs 2"
+        )
+    why = {
+        REASON_SVID_UNTRUSTED: "no authority in peer_certificate= signed it. If it was signed "
+        "through another certificate, add that one to the same file",
+        REASON_TRUST_DOMAIN: "peer_certificate= has no entry for its trust domain",
+    }.get(reason, reason)
+    return (
+        f"a call came with a client certificate that names no workspace this server accepts ({why})"
+    )
 
 
 def _scope_certificates(scope: Any) -> Any:
@@ -749,9 +864,10 @@ def _scope_certificates(scope: Any) -> Any:
 def tls_extension_from_ssl_object(ssl_object: Any) -> Dict[str, Any]:
     """The ASGI ``tls`` extension for a connection, for server integrators.
 
-    Common ASGI servers (uvicorn, Hypercorn, Daphne, Granian) do not fill the
-    ``tls`` extension with a client certificate today. A server hook or a
-    protocol subclass can, with this: pass it the connection's
+    On uvicorn, ``vouch.integrations.uvicorn_tls.HTTPProtocol`` does this for
+    you. Other ASGI servers (Hypercorn, Daphne, Granian) do not fill the
+    ``tls`` extension with a client certificate today either. A server hook or
+    a protocol subclass can, with this: pass it the connection's
     ``ssl.SSLObject`` (``transport.get_extra_info("ssl_object")``) and set
     ``scope["extensions"]["tls"]`` to the result.
 
@@ -927,8 +1043,9 @@ def issue_binding(
     """Sign a binding between the signer's DID and a SPIFFE ID.
 
     Args:
-      signer: the agent's :class:`vouch.Signer` (it must hold its Ed25519
-        key, or sign through a backend).
+      signer: the agent, as a :class:`vouch.Signer` or a
+        :class:`vouch.Agent` (it must hold its Ed25519 key, or sign through a
+        backend).
       svid: the workload's checked SVID (:func:`fetch_svid`,
         :func:`x509_svid_facts`, :func:`jwt_svid_facts`), or a SPIFFE ID
         string when the caller has checked it some other way.
@@ -961,6 +1078,7 @@ def issue_binding(
         spiffe_id = _workload_id(svid.spiffe_id)
     else:
         spiffe_id = _workload_id(svid)
+    signer = getattr(signer, "signer", signer)
     did = signer.get_did() if hasattr(signer, "get_did") else signer.did
     issued = moment.replace(microsecond=0)
     credential: Dict[str, Any] = {
@@ -1005,6 +1123,12 @@ class BindingCheck:
 
     def __bool__(self) -> bool:
         return self.valid
+
+
+def is_binding(value: Any) -> bool:
+    """Whether ``value`` says it is a binding. It checks nothing else."""
+    types = value.get("type") if isinstance(value, dict) else None
+    return isinstance(types, list) and BINDING_TYPE in types
 
 
 def _binding_fields(binding: Any) -> Tuple[str, str, str, str, Dict[str, Any]]:
@@ -1117,11 +1241,7 @@ def verify_binding(
             ok = False
         if not ok:
             raise SpiffeError(REASON_BINDING_SIGNATURE)
-        lifetime = timefmt.parse_protocol_time(valid_until) - timefmt.parse_protocol_time(
-            valid_from
-        )
-        if lifetime.total_seconds() <= 0 or lifetime.total_seconds() > max_lifetime_seconds:
-            raise SpiffeError(REASON_BINDING_TOO_LONG)
+        _check_lifetime(valid_from, valid_until, max_lifetime_seconds)
         if check_window:
             state = timefmt.window_state(
                 timefmt.resolve_now(now), valid_from, valid_until, clock_skew_seconds
@@ -1130,17 +1250,96 @@ def verify_binding(
                 raise SpiffeError(REASON_BINDING_EXPIRED)
             if state != "ok":
                 raise SpiffeError(REASON_BINDING_NOT_YET_VALID)
-        accepted = _accepted(trust_domains)
-        if accepted is not None and parse_spiffe_id(spiffe_id).trust_domain not in accepted:
-            raise SpiffeError(REASON_TRUST_DOMAIN)
+        _check_domain(spiffe_id, _accepted(trust_domains))
     except SpiffeError as exc:
         return BindingCheck(False, exc.reason, did, spiffe_id, valid_until)
     return BindingCheck(True, None, shown.did, shown.spiffe_id, shown.valid_until)
 
 
+def _check_lifetime(valid_from: str, valid_until: str, longest: int) -> None:
+    lifetime = timefmt.parse_protocol_time(valid_until) - timefmt.parse_protocol_time(valid_from)
+    if not 0 < lifetime.total_seconds() <= longest:
+        raise SpiffeError(REASON_BINDING_TOO_LONG)
+
+
+def _check_domain(spiffe_id: str, accepted: Optional[frozenset]) -> None:
+    if accepted is not None and parse_spiffe_id(spiffe_id).trust_domain not in accepted:
+        raise SpiffeError(REASON_TRUST_DOMAIN)
+
+
 # ---------------------------------------------------------------------------
 # The guard option
 # ---------------------------------------------------------------------------
+
+
+_MAX_BINDINGS_BYTES = 8 * 1024 * 1024
+
+
+#: How long a key that a ``key_resolver`` gave counts before it is asked again.
+_KEY_COUNTS_FOR = timedelta(minutes=5)
+
+
+def _asked_once(
+    resolver: Optional[Callable[[str], Any]], only: Optional[str] = None
+) -> Optional[Callable[[str], Any]]:
+    """``resolver`` for the length of one call: each key is looked up once,
+    however many bindings the agent has. ``only``: the one agent to look up."""
+    if resolver is None:
+        return None
+    answers: Dict[str, Any] = {}
+
+    def ask(did: str) -> Any:
+        if only is not None and did != only:
+            return None
+        if did not in answers:
+            try:
+                answers[did] = resolver(did)
+            except Exception as exc:  # noqa: BLE001 - raised again below
+                answers[did] = exc
+        if isinstance(answers[did], Exception):
+            raise answers[did]
+        return answers[did]
+
+    return ask
+
+
+@dataclass
+class _Held:
+    """A binding a guard keeps. ``checked``: the did:key it names signed it,
+    which stays so. ``asked``: when it was last checked with an answer of the
+    ``key_resolver``. One with neither is checked at the agent's call.
+    ``told``: the reasons the log has given for it not counting."""
+
+    binding: Any
+    valid_from: str
+    valid_until: str
+    spiffe_id: str
+    checked: bool
+    asked: Optional[datetime] = None
+    told: Tuple[str, ...] = ()
+
+
+_Kept = Dict[str, List[_Held]]
+
+
+def _read_bindings(path: str) -> bytes:
+    text = read_regular_file(path, _MAX_BINDINGS_BYTES)
+    if len(text) > _MAX_BINDINGS_BYTES:
+        raise ValueError("it is too large")
+    return text
+
+
+def _bindings_in(text: bytes) -> List[Any]:
+    """The bindings in a file: a list of them, or one."""
+    try:
+        held = json.loads(text.decode("utf-8-sig", "replace"))
+    except (ValueError, RecursionError):
+        raise ValueError("it is not JSON") from None
+    if isinstance(held, dict):
+        return [held]
+    if not isinstance(held, list):
+        raise ValueError("it holds no list of bindings")
+    return held
 
 
 class SpiffeBindings:
@@ -1154,24 +1353,38 @@ class SpiffeBindings:
     ``untrusted issuer`` and one of the fixed ``DETAIL_`` texts.
 
     Args:
-      bindings: binding credentials to accept. Each is verified when added
-        (its signature and shape now, its window at every check).
+      bindings: the file that holds them, such as ``"bindings.json"`` (what
+        ``vouch bind`` writes), or the binding credentials themselves. A file
+        is read again at every check, so a new binding counts at once and one
+        that is taken out stops at once. Each binding is verified when it is
+        read or added (its signature and shape then, its window at every
+        check). For an agent that is not a did:key the signature is checked
+        when it calls, with the key its call was checked with; the log says so
+        once when that one does not verify.
       trust_domains: when given, the only trust domains accepted, for the
         peer and for the bindings.
-      key_resolver: ``did -> public key`` for bindings by agents that are not
-        did:key (for example the guard policy's pinned keys).
+      key_resolver: ``did -> public key``: a look-up of your own, to check
+        bindings with its keys instead. A key it gives counts for five
+        minutes, and then it is asked again. While it gives no key, that
+        agent's bindings do not count; it is asked again at the agent's next
+        call. (A did:key holds its own key. For one, an answer may only agree
+        with that key, and an error still refuses.)
       accept_presented: also accept a binding that arrives with the call
         (``Call.spiffe_binding``), verified at that moment. Off by default:
         the server's own list is the safer source.
       clock_skew_seconds: allowed clock drift for the binding's window.
 
     Raises:
-      SpiffeError: a binding given here does not verify.
+      SpiffeError: a binding given here does not verify. (While the program
+        runs, one that does not verify is left out, the others go on
+        counting, and the log names it.)
+      OSError: the file cannot be read.
+      ValueError: the file holds no list of bindings.
     """
 
     def __init__(
         self,
-        bindings: Iterable[Any] = (),
+        bindings: Union[str, "os.PathLike[str]", Iterable[Any]] = (),
         *,
         trust_domains: Optional[Iterable[str]] = None,
         key_resolver: Optional[Callable[[str], Any]] = None,
@@ -1186,34 +1399,153 @@ class SpiffeBindings:
         self._max = max_lifetime_seconds
         # did -> [(binding, validFrom, validUntil, spiffe id)], each verified
         # when added.
-        self._by_did: Dict[str, List[Tuple[Dict[str, Any], str, str, str]]] = {}
-        for binding in bindings:
+        self._by_did: _Kept = {}
+        self._file: Optional[str] = None
+        # What the file held when it was last read, and the bytes it was read
+        # from: one value, so that calls side by side never mix two readings.
+        self._read: Tuple[Optional[bytes], _Kept] = (None, {})
+        self._told: Optional[str] = None
+        if isinstance(bindings, (str, os.PathLike)):
+            self._file = os.path.abspath(os.path.expanduser(bindings))
+            text = _read_bindings(self._file)
+            held, wrong = self._verified(_bindings_in(text), _asked_once(self._resolver))
+            if wrong:
+                raise wrong[0]
+            self._read = (text, held)
+            return
+        for binding in [bindings] if isinstance(bindings, dict) else bindings:
             self.add(binding)
 
     def add(self, binding: Any) -> BindingCheck:
-        """Verify a binding's shape and signature and keep it.
+        """Verify a binding's shape and signature and keep it. The answer for
+        one whose agent is not a did:key says ``binding_key_unresolved``: its
+        signature is checked when that agent calls.
 
         Raises:
           SpiffeError: it does not verify (its window is checked at each call).
         """
+        return self._add_to(self._by_did, binding, self._resolver)
+
+    def _add_to(self, kept: _Kept, binding: Any, resolver: Any) -> BindingCheck:
         check = verify_binding(
             binding,
-            key_resolver=self._resolver,
+            key_resolver=resolver,
             trust_domains=self._trust,
             max_lifetime_seconds=self._max,
             check_window=False,
         )
-        if not check.valid:
+        # A did:key holds its key. Any other key may be found later: a lookup
+        # that fails now is made again when the agent calls.
+        waits = check.reason == REASON_BINDING_KEY_UNRESOLVED and (
+            self._resolver is not None or not str(check.did).startswith("did:key:")
+        )
+        if not check.valid and not waits:
             raise SpiffeError(check.reason or REASON_BINDING_MALFORMED)
         assert check.did is not None and check.spiffe_id is not None
-        self._by_did.setdefault(check.did, []).append(
-            (binding, binding["validFrom"], binding["validUntil"], check.spiffe_id)
+        if waits:
+            # What takes no key is checked now.
+            _check_lifetime(binding["validFrom"], binding["validUntil"], self._max)
+            _check_domain(check.spiffe_id, self._trust)
+        kept.setdefault(check.did, []).append(
+            _Held(
+                binding,
+                binding["validFrom"],
+                binding["validUntil"],
+                check.spiffe_id,
+                checked=check.valid and self._resolver is None,
+                asked=timefmt.resolve_now(None) if check.valid and resolver is not None else None,
+            )
         )
         return check
 
+    def _verified(
+        self, bindings: Iterable[Any], resolver: Any = None
+    ) -> Tuple[_Kept, List[SpiffeError]]:
+        """The bindings that count, and why each other one does not. Without
+        ``resolver``, the key of an agent that is not a did:key is looked up
+        when that agent calls."""
+        kept: _Kept = {}
+        wrong: List[SpiffeError] = []
+        for number, binding in enumerate(bindings, 1):
+            try:
+                self._add_to(kept, binding, resolver)
+            except SpiffeError as exc:
+                from vouch.verifier import showable_did
+
+                issuer = binding.get("issuer") if isinstance(binding, dict) else None
+                by = f", by {issuer}" if showable_did(issuer) else ""
+                wrong.append(SpiffeError(exc.reason, f"number {number} in {self._file}{by}"))
+        return kept, wrong
+
+    def _in_the_file(self) -> _Kept:
+        """What the file holds now. While it cannot be used, nothing in it
+        counts, and the log says why once."""
+        if self._file is None:
+            return {}
+        try:
+            text = _read_bindings(self._file)
+            before, held = self._read
+            if text != before:
+                held, wrong = self._verified(_bindings_in(text))
+                self._read = (text, held)
+                for one in wrong:
+                    logger.warning("Vouch Protocol: a SPIFFE binding does not count: %s", one)
+            self._told = None
+            return held
+        except (OSError, ValueError) as exc:
+            why = getattr(exc, "strerror", None) or getattr(exc, "reason", None) or str(exc)
+        if why != self._told:
+            self._told = why
+            logger.warning(
+                "Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it "
+                "counts: %s (%s)",
+                why,
+                self._file,
+            )
+        return {}
+
+    def _kept(self, did: str) -> List[_Held]:
+        return self._by_did.get(did, []) + self._in_the_file().get(did, [])
+
+    def _signed(self, held: _Held, did: str, key: Any, resolver: Any, moment: datetime) -> bool:
+        """Whether ``held`` is signed by ``did``, whose call was checked with
+        ``key``. The log says why not, once for each reason."""
+        if held.checked:
+            return True
+        asked = held.asked
+        if asked is not None and abs(moment - asked) <= _KEY_COUNTS_FOR:
+            return True
+        check = verify_binding(
+            held.binding,
+            public_key=key,
+            key_resolver=resolver,
+            trust_domains=self._trust,
+            max_lifetime_seconds=self._max,
+            check_window=False,
+        )
+        # The agent's own key may change from call to call. The answer of your
+        # key_resolver is kept for a while.
+        held.asked = moment if check.valid and resolver is not None else None
+        if check.valid:
+            held.told = ()
+        elif check.reason not in held.told:
+            from vouch.verifier import showable_did
+
+            held.told += (check.reason,)
+            logger.warning(
+                "Vouch Protocol: a SPIFFE binding does not count: %s (%s%s)%s",
+                check.reason,
+                held.spiffe_id,
+                f", by {did}" if showable_did(did) else "",
+                ". If the agent has a new key, run vouch bind again"
+                if check.reason == REASON_BINDING_SIGNATURE
+                else "",
+            )
+        return check.valid
+
     def spiffe_ids(self, did: str) -> List[str]:
         """The SPIFFE IDs kept for ``did`` (valid now or not)."""
-        return [entry[3] for entry in self._by_did.get(did, [])]
+        return [held.spiffe_id for held in self._kept(did)]
 
     def refusal(
         self,
@@ -1223,14 +1555,19 @@ class SpiffeBindings:
         now: Optional[datetime] = None,
         presented: Any = None,
         post_quantum: bool = False,
+        issuer_key: Any = None,
     ) -> Optional[str]:
         """None when ``peer_spiffe_id`` is bound to ``did``, else the fixed
         detail of the refusal.
 
-        ``post_quantum``: the issuer's credentials must carry a post-quantum
-        proof (its post-quantum key is pinned, or the policy requires one). A
-        binding carries the Ed25519 proof alone, so for such an issuer only a
-        binding configured here counts; one that came with the call does not."""
+        ``issuer_key``: the key ``did``'s call was checked with. The binding of
+        an agent that is not a did:key must be signed with it.
+
+        ``post_quantum``: the issuer signs with a post-quantum key too (its
+        call carried such a proof, that key is pinned, or the policy requires
+        one). A binding carries the Ed25519 proof alone, so for such an issuer
+        only a binding configured here counts; one that came with the call
+        does not."""
         if not peer_spiffe_id:
             return DETAIL_NO_PEER
         try:
@@ -1240,16 +1577,30 @@ class SpiffeBindings:
         if self._trust is not None and parse_spiffe_id(peer).trust_domain not in self._trust:
             return DETAIL_TRUST_DOMAIN
         moment = timefmt.resolve_now(now)
-        bound: List[str] = [
-            spiffe_id
-            for _b, valid_from, valid_until, spiffe_id in self._by_did.get(did, [])
-            if timefmt.window_state(moment, valid_from, valid_until, self._skew) == "ok"
+        key = issuer_key if self._resolver is None else None
+
+        resolver = _asked_once(self._resolver, did)
+
+        kept = self._kept(did)
+        current = [
+            held
+            for held in kept
+            if timefmt.window_state(moment, held.valid_from, held.valid_until, self._skew) == "ok"
         ]
-        stale = bool(self._by_did.get(did)) and not bound
+        # The bindings that name this workspace come first: one of them is enough.
+        current.sort(key=lambda held: held.spiffe_id != peer)
+        bound: List[str] = []
+        for held in current:
+            if self._signed(held, did, key, resolver, moment):
+                if held.spiffe_id == peer:
+                    return None
+                bound.append(held.spiffe_id)
+        stale = bool(kept) and not bound
         if presented is not None and self._accept_presented and not post_quantum:
             check = verify_binding(
                 presented,
-                key_resolver=self._resolver,
+                public_key=key,
+                key_resolver=resolver,
                 trust_domains=self._trust,
                 now=moment,
                 clock_skew_seconds=self._skew,

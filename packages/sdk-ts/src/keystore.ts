@@ -27,10 +27,10 @@
 
 import * as crypto from 'crypto';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 
 import { linkOwnerProblem, privateFileProblem } from './file-mode';
+import { shellQuote, vouchDir } from './readfile';
 import { slhdsa128PublicKey } from './data-integrity-hybrid';
 import { mldsa44KeysMatch } from './mldsa44-check';
 import { b58decode, decode as decodeMultikey, encodeMLDSA44Public, multicodecVarint } from './multikey';
@@ -768,7 +768,8 @@ export interface SavedIdentityEntry {
 }
 
 /**
- * The identity files under ~/.vouch/keys, in the layout `vouch init` writes.
+ * The identity files under ~/.vouch/keys (or `keys` in `$VOUCH_DIR`), in the
+ * layout `vouch init` writes.
  *
  * With a `password`, the private keys are sealed with scrypt +
  * ChaCha20-Poly1305. With no password they are written in plaintext and a
@@ -778,9 +779,12 @@ export class EncryptedFileKeyStore implements KeyStore {
   readonly name = 'encrypted-file';
   private readonly keyDir: string;
   private readonly password?: string;
+  /** Where this store looked before release 5.4, if that is another folder. */
+  private readonly formerDir?: string;
 
   constructor(opts?: { keyDir?: string; password?: string }) {
-    this.keyDir = opts?.keyDir ?? path.join(os.homedir(), '.vouch', 'keys');
+    this.keyDir = opts?.keyDir ?? path.join(vouchDir(), 'keys');
+    if (opts?.keyDir === undefined) this.formerDir = path.join(vouchDir({}), 'keys');
     this.password = opts?.password;
   }
 
@@ -844,7 +848,8 @@ export class EncryptedFileKeyStore implements KeyStore {
    * Saving an identity that is already saved (the same DID and the same
    * keys) changes nothing and resolves to where it is. A different identity
    * is never written over a saved file: the save fails with
-   * IdentityExistsError instead.
+   * IdentityExistsError instead. It also fails while the DID's identity is
+   * still where an earlier release put it.
    */
   async save(identity: StoredIdentity): Promise<string> {
     if (!identity.did) throw new Error('Cannot store an identity without a DID');
@@ -858,6 +863,8 @@ export class EncryptedFileKeyStore implements KeyStore {
     }
     for (const row of rows) checkStoredKey(row);
 
+    const elsewhere = pathExists(this.locate(identity.did)) ? null : this.missing(identity.did);
+    if (elsewhere instanceof IdentityError) throw elsewhere;
     fs.mkdirSync(this.keyDir, { recursive: true, mode: 0o700 });
     const file = this.filename(identity.did);
     const held = this.locate(identity.did);
@@ -1089,15 +1096,31 @@ export class EncryptedFileKeyStore implements KeyStore {
 
   private readFile(did: string): { data: Record<string, unknown>; raw: Buffer } {
     const file = this.locate(did);
-    if (!pathExists(file)) throw new IdentityNotFoundError(`Identity ${did} not found`);
+    if (!pathExists(file)) throw this.missing(did);
     try {
       return readIdentityFile(file, { ownerOnly: true });
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
-        throw new IdentityNotFoundError(`Identity ${did} not found`);
-      }
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw this.missing(did);
       throw e;
     }
+  }
+
+  /**
+   * No identity is saved for this DID. One that is still where an earlier
+   * release put it is another error, so nobody makes a new key in its place.
+   */
+  private missing(did: string): Error {
+    if (this.formerDir !== undefined) {
+      const former = new EncryptedFileKeyStore({ keyDir: this.formerDir }).locate(did);
+      if (pathExists(former)) {
+        return new IdentityError(
+          `${did} is saved in ${this.formerDir}, and VOUCH_DIR now makes this SDK look in ` +
+            `${this.keyDir}. Move it: mkdir -p ${shellQuote(this.keyDir)} && ` +
+            `mv ${shellQuote(former)} ${shellQuote(this.keyDir)}`
+        );
+      }
+    }
+    return new IdentityNotFoundError(`Identity ${did} not found in ${this.keyDir}`);
   }
 
   /**

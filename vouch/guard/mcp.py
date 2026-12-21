@@ -64,6 +64,7 @@ from vouch.guard._engine import (
     Decision,
     Guard,
 )
+from vouch.guard._peer import check_peer_reader
 from vouch.guard.function import ALREADY_GUARDED
 from vouch.guard._resource import (
     CREDENTIAL_ARG,
@@ -207,6 +208,33 @@ def _current_request_meta() -> Any:
     return getattr(context, "meta", None)
 
 
+def _http_scope(context: Any = None) -> Any:
+    """The ASGI scope of the web request the current call came in, or None: a
+    call over stdio has none. A tool that calls another server in the same
+    process does so for whoever called it, so that call has the same scope.
+
+    Args:
+      context: an SDK ``Context`` the tool was given, if any.
+    """
+    try:
+        if context is not None:
+            inside = getattr(context, "request_context", None)
+        elif _DISPATCH_CONTEXT.get() is not _OUTSIDE:
+            held = _DISPATCH_CONTEXT.get()
+            inside = getattr(held, "request_context", None) or held
+        else:
+            request_ctx = _sdk_request_ctx()
+            inside = None if request_ctx is None else request_ctx.get(None)
+        return getattr(getattr(inside, "request", None), "scope", None)
+    except Exception:  # noqa: BLE001 - a Context outside a request has none
+        return None
+
+
+def _peer_of(reader: Any, context: Any = None) -> Optional[str]:
+    """The SPIFFE ID of the workspace the current call came from."""
+    return None if reader is None else reader.read_or_none(_http_scope(context))
+
+
 def _request_meta(context: Any = None) -> Any:
     meta = None
     if context is not None:
@@ -321,6 +349,112 @@ def _build_guard(guard: Optional[Guard], policy: Optional[Policy]) -> Guard:
     return Guard(resolve_policy(policy))
 
 
+#: The names of this machine itself. A server goes on answering to them, for
+#: a health check or a try from here: no other site can use them.
+_LOCAL_NAMES = ("localhost", "127.0.0.1", "[::1]")
+
+
+def _names(given: Sequence[str]) -> List[str]:
+    """The Host headers of a server called by ``given``: each name on its
+    default port and on any other, or on the one port it gives."""
+    hosts: List[str] = []
+    for name in given:
+        if not isinstance(name, str) or not name or set(name) & set("/@* \t\r\n"):
+            raise ValueError(
+                "hostname= is one name, such as tools.example.org, with no https:// and no *"
+            )
+        name = name.lower()  # as clients send it
+        port = name.rpartition(":")[2] if not name.endswith("]") else name
+        hosts += [name] if port != name else [name, f"{name}:*"]
+    return hosts
+
+
+def _let_pages_call(server: Any, origins: Sequence[str]) -> None:
+    """Have the web apps ``server`` makes answer a browser that asks whether a
+    page from one of ``origins`` may call. Without that answer the browser
+    does not send the call."""
+
+    def answering(make: Any) -> Any:
+        @functools.wraps(make)
+        def made(*args: Any, **kwargs: Any) -> Any:
+            from starlette.middleware.cors import CORSMiddleware
+
+            app = make(*args, **kwargs)
+            answers: Dict[str, Any] = {
+                "allow_origins": list(origins),
+                "allow_methods": ["GET", "POST", "DELETE"],
+                "allow_headers": ["*"],
+                "expose_headers": ["Mcp-Session-Id"],
+            }
+            if not hasattr(app, "add_middleware"):  # one that is wrapped already
+                return CORSMiddleware(app, **answers)
+            app.add_middleware(CORSMiddleware, **answers)
+            return app
+
+        return made
+
+    for name in ("streamable_http_app", "sse_app"):
+        if callable(getattr(server, name, None)):
+            setattr(server, name, answering(getattr(server, name)))
+
+
+def _name_server(server: Any, hostname: Optional[str], network: Any) -> None:
+    """Have a server answer to ``hostname`` and to the names its policy lists
+    (``network``), and take calls from the web pages the policy lists. What
+    its own setting allows stays, and so do this machine's own names.
+
+    Raises:
+      ValueError: ``hostname`` is no name, or would not count.
+    """
+    given = ([] if hostname is None else [hostname]) + list(network.allowed_hosts)
+    hosts = _names((*given, *_LOCAL_NAMES)) if given else []
+    pages = network.allowed_origins
+    if not given and not pages:
+        return
+
+    def do_not_count(why: str) -> None:
+        if hostname is not None:
+            raise ValueError(f"hostname= {why}")
+        if given and not any_name:
+            logger.warning("Vouch Protocol: the policy's network.allowedHosts %s", why)
+        if pages:
+            logger.warning("Vouch Protocol: the policy's network.allowedOrigins %s", why)
+
+    settings = getattr(server, "settings", None)
+    had = getattr(settings, "transport_security", None)
+    looks = getattr(had, "enable_dns_rebinding_protection", False)
+    # Its owner turned the check of names off, or it takes calls from everywhere.
+    any_name = hostname is None and (had is not None or not given) and not looks
+    if any_name and not pages:
+        return
+    if getattr(server, "_session_manager", None) is not None:
+        return do_not_count(
+            "comes too late: the server's web app is made already. Call guard_server() before "
+            "streamable_http_app() and sse_app()"
+        )
+    if pages:
+        _let_pages_call(server, pages)
+    try:
+        from mcp.server.transport_security import TransportSecuritySettings
+    except ImportError:  # before mcp 1.10, which answers to every name
+        return
+    if not hasattr(settings, "transport_security"):
+        return do_not_count(
+            "does not reach this kind of server. Give the names where you make its web app "
+            "(transport_security=)"
+        )
+    if any_name:
+        return
+    origins = [f"{scheme}://{host}" for host in hosts for scheme in ("https", "http")]
+    settings.transport_security = TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=list(dict.fromkeys([*getattr(had, "allowed_hosts", ()), *hosts])),
+        allowed_origins=list(
+            dict.fromkeys([*getattr(had, "allowed_origins", ()), *origins, *pages])
+        ),
+    )
+
+
 class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
     """An MCP server whose tools are guarded by default.
 
@@ -334,6 +468,20 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
     (after your own), that each call needs a credential and what to sign.
     ``credential_hint=False`` leaves that out.
 
+    For a guard built with ``spiffe=``, ``peer_certificate=`` (a
+    :class:`vouch.identity.spiffe.PeerCertificate`) reads each caller's
+    workspace from its client certificate. Serve
+    ``mcp.streamable_http_app()`` over HTTPS with
+    ``vouch.integrations.uvicorn_tls``.
+
+    ``hostname=`` is the name callers reach the server by, such as
+    ``"tools.example.org"``, on any port. The SDK answers to no name but
+    ``localhost`` until it is told one, here or in the policy's
+    ``network.allowedHosts``. (With another ``host=`` than this machine's own,
+    it answers to every name until then.) ``localhost`` goes on working. The
+    web pages the policy lists in ``network.allowedOrigins`` may call it from a
+    browser.
+
     The server refuses to start while a tool reached the SDK without this
     server's guard, and refuses a call to such a tool.
     """
@@ -344,11 +492,19 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         policy: Optional[Policy] = None,
         guard: Optional[Guard] = None,
         credential_hint: bool = True,
+        peer_certificate: Optional[Any] = None,
+        hostname: Optional[str] = None,
         **kwargs: Any,
     ) -> None:
         prebuilt = kwargs.pop("tools", None)
+        built = _build_guard(guard, policy)
+        if hostname is not None and kwargs.get("transport_security") is not None:
+            raise ValueError("pass hostname= or transport_security=, not both")
         super().__init__(*args, **kwargs)
-        self._vouch_guard = _build_guard(guard, policy)
+        _name_server(self, hostname, built.policy.network)
+        self._vouch_guard = built
+        self._vouch_settings = {"hostname": hostname}
+        self._vouch_peer = check_peer_reader(self._vouch_guard, peer_certificate)
         # What this server gave the SDK to run, by identity.
         self._vouch_made: "weakref.WeakSet[Any]" = weakref.WeakSet()
         # Of those, the ones on their way through the SDK's tool() to add_tool().
@@ -498,7 +654,13 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
                     "register the tool with unprotected=True."
                 )
             served, held = _wrap(
-                self._vouch_guard, fn, tool_name, self._vouch_target, resource, amount
+                self._vouch_guard,
+                fn,
+                tool_name,
+                self._vouch_target,
+                resource,
+                amount,
+                self._vouch_peer,
             )
         self._vouch_made.add(served)
         return served, held
@@ -808,6 +970,7 @@ def _wrap(
     target: str,
     resource_fn: Optional[Resource],
     amount: Optional[Amount] = None,
+    peer_certificate: Optional[Any] = None,
 ) -> Tuple[Any, Any]:
     """``(what the SDK runs, what the developer's code holds)``, both guarding
     ``fn``: ``fn``'s signature plus an optional ``credential`` parameter,
@@ -836,6 +999,7 @@ def _wrap(
             meta = None  # called from the developer's own code: no request to read
         else:
             meta = _request_meta(context)
+        peer = _peer_of(peer_certificate, context)
         credential = _pick_credential(_meta_value(meta), checked.get(CREDENTIAL_ARG))
         voucher = _meta_value(meta, SESSION_VOUCHER_META_KEY)
         payload = {k: v for k, v in checked.items() if k != CREDENTIAL_ARG}
@@ -858,6 +1022,7 @@ def _wrap(
             resource_error=error,
             resource_as_sent=as_sent,
             amount=call_spend(payload, amount),
+            peer_spiffe_id=peer,
         )
         return bound, credential, call
 
@@ -1281,6 +1446,8 @@ def guard_server(
     resource: Optional[Mapping[str, Resource]] = None,
     amount: Optional[Mapping[str, Amount]] = None,
     credential_hint: bool = True,
+    peer_certificate: Optional[Any] = None,
+    hostname: Optional[str] = None,
 ) -> Any:
     """Guard an already-built server's tool dispatch.
 
@@ -1304,6 +1471,13 @@ def guard_server(
     (after your own), that each call needs a credential and what to sign.
     ``credential_hint=False`` leaves that out.
 
+    ``peer_certificate`` is what it is on :class:`FastMCP`: it reads each
+    caller's workspace from its client certificate, for a guard built with
+    ``spiffe=``. ``hostname`` is the name callers reach the server by, as there.
+    Guard the server before you make its web app (``streamable_http_app()``,
+    ``sse_app()``): a web app keeps the names it was made with. (An app that
+    ``sse_app()`` made earlier cannot be noticed here.)
+
     Any other object with a ``call_tool`` method is guarded through that
     method, which only protects it when every call goes through it.
 
@@ -1315,8 +1489,8 @@ def guard_server(
       TypeError: an SDK server whose dispatch cannot be reached, or an object
         with no ``call_tool``. Or ``resource`` or ``amount`` is not a map of
         tool names to what :meth:`FastMCP.tool` takes.
-      ValueError: a template that could not work, or new settings for a server
-        that is guarded already.
+      ValueError: a template that could not work, a ``hostname`` that would
+        not count, or new settings for a server that is guarded already.
       PolicyError: the policy cannot protect anything.
     """
     if resource is not None and not isinstance(resource, Mapping):
@@ -1345,7 +1519,7 @@ def guard_server(
             '@mcp.tool(resource="reports/{path}")'
         )
     lowlevel = _lowlevel_server_of(server)
-    settings = {"resource": resources, "amount": amounts}
+    settings = {"resource": resources, "amount": amounts, "hostname": hostname}
     for there in (server, lowlevel):
         if isinstance(there, FastMCP) or getattr(there, "_vouch_dispatch_guarded", False):
             held = getattr(there, "vouch_guard", None)
@@ -1357,6 +1531,8 @@ def guard_server(
                 # Where it was read from does not matter.
                 given = dataclasses.replace(resolve_policy(policy), source=held.policy.source)
                 same = same and given == held.policy
+            if peer_certificate is not None:
+                same = same and peer_certificate is getattr(there, "_vouch_peer", None)
             if not same or any(v and v != first.get(setting) for setting, v in settings.items()):
                 raise ValueError(
                     "this server is guarded already, so these settings would not count. Give "
@@ -1372,6 +1548,8 @@ def guard_server(
         if not callable(original):
             raise TypeError(f"{type(server).__name__} has no call_tool to guard; use FastMCP")
     guard = _build_guard(guard, policy)
+    peer_certificate = check_peer_reader(guard, peer_certificate)
+    _name_server(server, hostname, guard.policy.network)
     target = guard.policy.target or getattr(server, "name", None) or "mcp"
 
     async def with_defaults(name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -1393,7 +1571,9 @@ def guard_server(
         unread = {n for n in named if listed and n not in listed}
         return {n: value for n, value in {**defaults, **payload}.items() if n not in unread}
 
-    async def call_for(name: str, arguments: Dict[str, Any], meta: Any) -> Tuple[Any, Call]:
+    async def call_for(
+        name: str, arguments: Dict[str, Any], meta: Any, context: Any = None
+    ) -> Tuple[Any, Call]:
         credential = _pick_credential(_meta_value(meta), arguments.get(CREDENTIAL_ARG))
         payload = {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
         given = resources.get(name)
@@ -1411,6 +1591,7 @@ def guard_server(
             log_resource=_log_resource(value if given and not error else None, payload),
             resource_error=error,
             amount=call_spend(counted, amounts.get(name)),
+            peer_spiffe_id=_peer_of(peer_certificate, context),
         )
 
     advised: Set[str] = set()
@@ -1483,15 +1664,17 @@ def guard_server(
             _tell_agents(lowlevel, target, guard.policy)
         lowlevel.vouch_guard = guard
         lowlevel._vouch_settings = settings
+        lowlevel._vouch_peer = peer_certificate
         lowlevel._vouch_dispatch_guarded = True
 
     if lowlevel is not server and callable(original):
 
         async def guarded_call_tool(name: str, arguments: Any = None, *rest: Any, **kw: Any) -> Any:
             args = dict(arguments or {})
-            meta = None
+            meta, context = None, None
             if rest or "context" in kw:
-                meta = _meta_of(_dispatch_context(rest, kw))
+                context = _dispatch_context(rest, kw)
+                meta = _meta_of(context)
                 if meta is None and _sdk_request_ctx() is None:
                     # a 2.x-style call whose context carries no request
                     meta = _meta_of(None)
@@ -1502,7 +1685,7 @@ def guard_server(
             refusal = await own_credential(name, args, meta)
             if refusal is not None:
                 raise _tool_error(refusal, name)
-            credential, call = await call_for(name, args, meta)
+            credential, call = await call_for(name, args, meta, context)
             decision = await guard.acheck(credential, call)
             if not decision.allowed:
                 raise _tool_error(decision, name)
@@ -1516,6 +1699,7 @@ def guard_server(
 
     server.vouch_guard = guard  # type: ignore[attr-defined]
     server._vouch_settings = settings  # type: ignore[attr-defined]
+    server._vouch_peer = peer_certificate  # type: ignore[attr-defined]
     server._vouch_dispatch_guarded = True  # type: ignore[attr-defined]
     return server
 

@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 )
 
 // GrantKeys is what the signatures of parent grants are checked with before
@@ -33,7 +34,7 @@ type UncheckedGrant struct {
 
 // String says it in words.
 func (u UncheckedGrant) String() string {
-	return "the " + u.What + " of the grant from " + u.DID + " was not checked here"
+	return "the " + u.What + " of the grant from " + shown.DID(u.DID) + " was not checked here"
 }
 
 // GrantCheck is the answer of CheckParentGrants.

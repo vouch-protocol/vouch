@@ -395,7 +395,8 @@ def sign_model(
         path: Path to the model file or directory.
         name: Human label for the model. Defaults to the basename of ``path``.
         parent_credential: Optional grant, or grant chain (a list of grants,
-            root first), to sign under (delegation).
+            root first), to sign under (delegation). Left out, it is signed
+            under no grant: the one ``VOUCH_GRANT`` names is for tool calls.
         hybrid: Issue under the post-quantum hybrid profile when True.
         valid_seconds: Optional validity window override.
 
@@ -408,6 +409,8 @@ def sign_model(
     digest = compute_model_digest(path)
     target = name or os.path.basename(os.path.normpath(path)) or "model"
     intent = {"action": "register", "target": target, "resource": f"{_RESOURCE_PREFIX}{digest}"}
+    # An Agent signs with the signer it holds.
+    signer = getattr(signer, "signer", signer)
     issue = signer.sign_hybrid if hybrid else signer.sign
     return issue(
         intent=intent,

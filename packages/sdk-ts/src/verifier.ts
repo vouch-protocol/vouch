@@ -89,6 +89,19 @@ const ROOT_PLACEHOLDER = '<root DID>';
 const SHOWABLE_DID = /^did:[a-z0-9]+:[A-Za-z0-9._:%-]{1,200}$/;
 
 /**
+ * A DID read from a file or a call, for a message or the log. One with characters no DID needs is not repeated: it
+ * could change the screen, the log, or a command someone pastes.
+ */
+export function shownDid(did: unknown): string {
+  return showableDid(did) ? did : 'a DID with unusual characters (not shown)';
+}
+
+/** Whether `did` can stand in a log line as it is. */
+export function showableDid(did: unknown): did is string {
+  return typeof did === 'string' && SHOWABLE_DID.test(did);
+}
+
+/**
  * The refusal for a delegation chain whose starting point is not trusted. It
  * names the chain's starting point (the first grant's issuer) in the
  * `vouch trust` command that trusts it, when that is a DID made of plain
@@ -99,7 +112,7 @@ const SHOWABLE_DID = /^did:[a-z0-9]+:[A-Za-z0-9._:%-]{1,200}$/;
  */
 export function untrustedRootReason(root: unknown, rootsGiven: boolean): string {
   const template = rootsGiven ? REASON_START_NOT_LISTED : REASON_UNTRUSTED_START;
-  return typeof root === 'string' && SHOWABLE_DID.test(root)
+  return showableDid(root)
     ? template.replace(ROOT_PLACEHOLDER, root)
     : template;
 }

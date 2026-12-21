@@ -392,7 +392,7 @@
           },
           "uniqueItems": true,
           "maxItems": 1000,
-          "description": "The Host header names a server answers to (the validator, the sidecar, the MCP signer over HTTP). Empty means: on a loopback address only loopback names, elsewhere any name.",
+          "description": "The Host header names a server answers to (the validator, the sidecar, the MCP signer over HTTP, a guarded Python MCP server). Empty means: on a loopback address only loopback names, elsewhere any name.",
           "examples": [
             [
               "signer.internal.acme.com"
@@ -407,7 +407,7 @@
           },
           "uniqueItems": true,
           "maxItems": 1000,
-          "description": "The browser origins allowed to call the sidecar, such as a web app or a browser extension.",
+          "description": "The browser origins allowed to call the sidecar or a guarded Python MCP server, such as a web app or a browser extension.",
           "examples": [
             [
               "https://app.acme.com"

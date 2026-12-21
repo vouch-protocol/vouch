@@ -135,6 +135,9 @@ DETAIL_AMOUNT = "intent.amount does not match the amount this call spends"
 DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare"
 # Detail under "authority not fresh".
 DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current authority epoch"
+#: The server reads which workspace a call comes from, and its guard was built
+#: without ``spiffe=``.
+DETAIL_NO_WORKSPACE_CHECK = "this server does not check which workspace a call comes from"
 
 #: Every reason a guard can give (the rules' reasons included).
 REASONS = (
@@ -200,8 +203,8 @@ class Call:
       resource_error: set by an adapter that could not compute the resource
         (the error's type name, for the log only).
       peer_spiffe_id: the caller's SPIFFE ID, read from its verified mTLS
-        certificate (``vouch.identity.spiffe.peer_spiffe_id``). Used only by
-        a guard given ``spiffe=``.
+        certificate (``vouch.identity.spiffe.peer_spiffe_id``). A guard
+        built without ``spiffe=`` does not check it, so it refuses the call.
       spiffe_binding: a ``VouchSpiffeBinding`` that came with the call. Used
         only by a guard whose bindings accept presented ones.
       amount: what this call really spends, read by the tool from its own
@@ -477,6 +480,11 @@ class Guard:
         """Where used credentials are remembered (network.replayStore)."""
         return self._store
 
+    @property
+    def checks_workspace(self) -> bool:
+        """True when it checks which workspace each call comes from (``spiffe=``)."""
+        return self._spiffe is not None
+
     def describe(self) -> str:
         """One line for a startup log: target, policy, issuers and chain setting."""
         p = self._policy
@@ -742,14 +750,17 @@ class Guard:
             if problem3 is not None:
                 return _deny(problem3[0], passport=passport, issuer=printable, note=problem3[1])
         if self._spiffe is not None:
+            from vouch.crypto.data_integrity_hybrid import CRYPTOSUITE_EDDSA, proof_suites
+
             # The caller's mTLS workload must be the one the verified issuer
             # bound itself to (vouch.identity.spiffe).
             pinned = p.trust.keys.get(passport.iss)
-            # Any required suite other than Ed25519 is a post-quantum one, so
-            # an Ed25519-only binding is refused then too.
+            # Any suite other than Ed25519, required here or on the call, is a
+            # post-quantum one: an Ed25519-only binding is refused then too.
+            suites = [*p.credential.require_suites, *proof_suites(credential)]
             post_quantum = bool(
                 p.credential.require_post_quantum
-                or any(suite != "eddsa-jcs-2022" for suite in p.credential.require_suites)
+                or any(suite != CRYPTOSUITE_EDDSA for suite in suites)
                 or (pinned is not None and (pinned.mldsa44 or pinned.slhdsa128))
             )
             problem4 = self._spiffe.refusal(
@@ -758,9 +769,19 @@ class Guard:
                 now=moment,
                 presented=call.spiffe_binding,
                 post_quantum=post_quantum,
+                issuer_key=verified_key,
             )
             if problem4 is not None:
                 return _deny(REASON_UNTRUSTED_ISSUER, problem4, passport=passport, issuer=printable)
+        elif call.peer_spiffe_id is not None:
+            # The server read the caller's workspace, and nothing here checks it.
+            return _deny(
+                REASON_UNTRUSTED_ISSUER,
+                DETAIL_NO_WORKSPACE_CHECK,
+                passport=passport,
+                issuer=printable,
+                note="build the guard with spiffe=SpiffeBindings(...)",
+            )
 
         if call.amount is None:
             self._say_uncounted(call, credential)

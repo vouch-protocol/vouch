@@ -473,7 +473,10 @@ def check_parent_grants(
 
 def unchecked_grant_note(unchecked: Mapping[str, Any]) -> str:
     """One entry of :func:`check_parent_grants`'s ``unchecked``, in words."""
-    return f"the {unchecked['what']} of the grant from {unchecked['did']} was not checked here"
+    from vouch.verifier import shown_did
+
+    did = shown_did(unchecked["did"])
+    return f"the {unchecked['what']} of the grant from {did} was not checked here"
 
 
 def _objects(grants: Sequence[Any]) -> List[Any]:

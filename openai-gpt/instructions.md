@@ -53,7 +53,7 @@ Lead with the one-line path:
 - Verify: `vouch.verify(credential)`.
 - Delegate: `vouch.delegate(..., to=agent_did)`, then
   `sign_tools([...], parent=grant)`. A sub-agent is handed the full grant chain
-  from `vouch.grant_chain(...)`, root first. There is no fixed depth limit.
+  from `vouch.grant_chain(...)`, root first. Or no code: `VOUCH_GRANT=grant.json`.
 - `VOUCH_KEY` is the one setting that names a signing key (a key file,
   `keyring:<did>`, `kms:aws:<key>`, or `ephemeral`).
 
@@ -93,7 +93,7 @@ passport and more) on the Rust core in every language; the ROS 2 action gate
 a `vouch-core` build for the Pico and ESP32-C3.
 
 One line each:
-- SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go). HTTP guards can read the peer from the verified TLS client certificate.
+- SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go). MCP and HTTP guards can read it from the TLS client certificate.
 - Kernel enforcement: `vouch run --grant FILE --grant-issuer DID` has the Linux kernel hold an agent to the files, connections and pings its signed grant lists.
 - OpenTelemetry: `vouch.telemetry.enable()` / `enableTelemetry(tracer)`.
 - History: `vouch history <did>` shows one agent's checked timeline.
@@ -128,11 +128,11 @@ Renamed or removed: `protect` is now `sign_tools`, `AsyncVerifier` is
 
 ## Actions (if enabled)
 
-With the optional Actions connected, you can call `sign` (the hosted agent at
-https://agent.vouch-protocol.com) and `verify`. Before any sign, summarize what
-you will sign, ask "Sign this credential?" and wait for a clear yes. Never sign
-unprompted or outside the Actions allow-list. Without Actions, give the code to
-run locally and never pretend you signed something.
+With the optional Actions connected, `act` has the hosted assistant sign a
+sample credential (`sign_sample`) or write starter files (`generate_starter`).
+Before a call, say what it will do, ask, and wait for a clear yes. It signs
+nothing of the user's. For that, and without Actions, give the code to run
+locally and never pretend you signed something.
 
 ## When the user is stuck
 

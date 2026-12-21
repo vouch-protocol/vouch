@@ -181,6 +181,31 @@ it would not be assignable to the base class. The config object is typed by
 annotation, as the example shows. Everything else passes through to the SDK
 unchanged.
 
+## Which workspace a call came from
+
+If your agents run in workspaces with certificates of their own (SPIFFE), the server can check that each
+call comes from the right one. Give it two files: which agent runs in which workspace, and the authority that
+signs the certificates.
+
+```ts
+import { Guard, PeerSpiffe, SpiffeBindings } from '@vouch-protocol-official/sdk';
+
+const guard = new Guard(undefined, { spiffe: new SpiffeBindings('bindings.json') });
+const peerCertificate = new PeerSpiffe({ bundles: { 'example.org': 'workspaces-ca.pem' } });
+const server = new McpServer({ name: 'files', version: '1.0.0' }, { guard, peerCertificate });
+```
+
+`vouch bind alice.pem`, run where the agent's identity is, writes `bindings.json`. The file is read again at
+every call.
+
+Serve it with `https.createServer({ key, cert, ca, requestCert: true })`. Make a server and a
+`StreamableHTTPServerTransport` for each request, with one `guard` for them all: a server of the MCP SDK holds
+one connection at a time. [The guide](https://github.com/vouch-protocol/vouch/blob/main/docs/spiffe-bridge.md)
+has a whole server to copy.
+
+A call signed for one workspace and sent from another is refused. A call over stdio has no certificate, so it
+is refused too. If something is missing in the setup, the log says once what to add.
+
 ## Not using `McpServer`?
 
 `guardServer(server, { guard })` applies the same checks to a server this package did not

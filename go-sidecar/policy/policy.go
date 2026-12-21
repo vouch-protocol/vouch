@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -793,9 +794,27 @@ func (r *reader) origins(s obj, key, p string) []string {
 			r.err(fmt.Sprintf("%s/%s/%d", p, key, i), `is not an origin like "https://app.example.com"`)
 			continue
 		}
-		out = append(out, o)
+		if o = asABrowserSends(o); !slices.Contains(out, o) {
+			out = append(out, o)
+		}
 	}
 	return out
+}
+
+// asABrowserSends is origin in small letters, without the port that goes
+// without saying.
+func asABrowserSends(origin string) string {
+	origin = strings.ToLower(origin)
+	scheme, rest, _ := strings.Cut(origin, "://")
+	host, port, _ := strings.Cut(rest, ":")
+	n, err := strconv.Atoi(port)
+	if err != nil {
+		return origin
+	}
+	if scheme == "http" && n == 80 || scheme == "https" && n == 443 {
+		return scheme + "://" + host
+	}
+	return scheme + "://" + host + ":" + strconv.Itoa(n)
 }
 
 func (r *reader) multikey(v interface{}, pointer, want string) bool {
@@ -1247,14 +1266,23 @@ func utf8Valid(b []byte) bool {
 	return utf8.Valid(b)
 }
 
-// CLIPolicyPath is $VOUCH_DIR/policy.json (default ~/.vouch/policy.json). The
-// sidecar is a service and never reads it; it is here for tools that do.
-func CLIPolicyPath(getenv func(string) string) string {
+// VouchDir is Vouch Protocol's own folder: $VOUCH_DIR, default ~/.vouch.
+func VouchDir(getenv func(string) string) (string, error) {
 	dir := strings.TrimSpace(getenv("VOUCH_DIR"))
 	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".vouch")
+		dir = "~/.vouch"
 	}
+	if dir != "~" && !strings.HasPrefix(dir, "~/") {
+		return dir, nil
+	}
+	home, err := os.UserHomeDir()
+	return filepath.Join(home, dir[1:]), err
+}
+
+// CLIPolicyPath is policy.json in VouchDir. The sidecar is a service and never
+// reads it; it is here for tools that do.
+func CLIPolicyPath(getenv func(string) string) string {
+	dir, _ := VouchDir(getenv)
 	return filepath.Join(dir, "policy.json")
 }
 

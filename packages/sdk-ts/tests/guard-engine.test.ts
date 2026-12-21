@@ -536,3 +536,17 @@ describe('network.fetchHosts on every fetch', () => {
     expect(asked).toEqual([]);
   });
 });
+
+test('an origin in the policy counts as a browser writes it', () => {
+  const extension = `chrome-extension://${'a'.repeat(32)}`;
+  const allowedOrigins = ['https://App.Example.com', 'https://app.example.com:443', 'http://a.example:80'];
+  allowedOrigins.push('http://a.example:443', 'https://b.example:08443', extension);
+  const policy = policyFromObject({ version: 1, network: { allowedOrigins } });
+  expect(policy.network.allowedOrigins).toEqual([
+    'https://app.example.com',
+    'http://a.example',
+    'http://a.example:443',
+    'https://b.example:8443',
+    extension,
+  ]);
+});

@@ -1900,6 +1900,14 @@ The shortest path takes two calls:
 1. The principal issues the grant with \`vouch.delegate(..., to=agent_did)\`.
 2. The agent's tools are wrapped with \`vouch.sign_tools([...], parent=grant, action=..., target=..., resource="invoices/{invoice_id}")\`. The resource names what each call acts on, and it sits under the grant's resource.
 
+Or keep the grant out of the code. Wrap the tools without \`parent=\`, save the grant in a file, and name the file when you start the agent:
+
+\`\`\`bash
+VOUCH_GRANT=grant.json python3 agent.py
+\`\`\`
+
+Every call the agent signs is now signed under that grant, and a call the grant doesn't cover doesn't run. You can swap the file at any time: it's read again for each call. The \`vouch\` command, the MCP signer and the sidecar read it too. When the agent hands part of its permission on, it gets the whole chain back, ready to give to the helper.
+
 Only the agent a grant names can sign under it, and only within the grant.
 
 ## What narrowing means
@@ -2765,7 +2773,9 @@ Call \`autosign()\` before any module runs \`from langchain_core.tools import to
 
 With the OpenAI Agents SDK, sign the function and then make the tool: \`function_tool(signed_tool(fn))\`, where \`signed_tool\` comes from \`vouch.integrations.openai\`. \`sign_tools([...])\` also takes a \`FunctionTool\` you already made.
 
-To act under a grant, pass \`parent=grant\` and name what each call acts on with a template:
+To act under a grant, start the agent with \`VOUCH_GRANT=grant.json\`. If its tools say what they act on (\`resource=\`, as below), the code stays the same. A call the grant doesn't cover doesn't run.
+
+To do it in code, pass \`parent=grant\` and name what each call acts on with a template:
 
 \`\`\`python
 tools = sign_tools([charge, refund], signer=agent, parent=grant,
@@ -2966,6 +2976,8 @@ def pay(to: str, amount: int) -> str:
 The client then states the same amount: \`sign_intent("pay", ..., amount=50)\`. So when a grant says an agent may spend at most 100, it can't state 5 and pay 5,000.
 
 If an argument may hold a \`/\`, put it last in the template: \`files/{limit}/{path}\`. When the server starts, it names each argument a template leaves out, because the signature doesn't cover it.
+
+If your agents run in workspaces with certificates of their own (SPIFFE), the server can also check that each call comes from the right workspace. See [the SPIFFE bridge](/help/#spiffe-bridge).
 
 ## Write the policy file
 
@@ -3423,6 +3435,7 @@ Its flags are \`--policy\`, \`--host\`, \`--port\`, \`--did\`, \`--key\`, \`--ot
 - \`GET /did\` and \`GET /.well-known/did.json\`: the sidecar's DID and its DID Document
 - \`GET /pubkey\`: the public keys in Multikey form
 - \`POST /sign\`: sign an intent and return a Vouch Protocol credential. It takes \`intent\` and, if you like, \`validSeconds\` (a whole number above zero), \`reputationScore\`, \`credentialStatus\` and \`parentCredential\`. Send \`parentCredential\` to sign under a grant: one grant, or a grant chain with the root first. The sidecar checks the intent against the grant the way the SDK does, and an intent outside the grant gets a 403. Any other field gets a 400 that names it
+- To sign every credential under one grant, start the sidecar with \`VOUCH_GRANT=grant.json\` and leave \`parentCredential\` out. A request that brings a grant of its own is then refused. When the intent names a \`delegatee\`, the answer is the whole grant chain, ready to hand on
 - \`POST /sign/hybrid\`: the same with the post-quantum proof set
 - \`POST /sign/content\`: sign content for the browser extension. It exists only with \`signing.consent\` on
 
@@ -3597,24 +3610,27 @@ peer = spiffe.peer_spiffe_id(ssl_socket.getpeercert(binary_form=True))
 decision = guard.check(credential, Call("read", resource, peer_spiffe_id=peer))
 \`\`\`
 
+\`SpiffeBindings\` also takes a file name, \`"bindings.json"\`. The command \`vouch bind\` writes that file for you.
+
 After the credential checks out, the guard looks for a valid binding, signed by the credential's issuer, that names exactly that peer. If there's none, the call is refused with \`untrusted issuer\` and one fixed detail:
 
 | Detail | Meaning |
 |---|---|
 | \`no SPIFFE ID from the mTLS peer\` | the call came without a peer identity |
+| \`this server does not check which workspace a call comes from\` | the server reads the peer, but its guard was given no bindings |
 | \`the mTLS peer SPIFFE ID is malformed\` | the peer's ID is not a valid workload SPIFFE ID |
 | \`the mTLS peer trust domain is not accepted\` | the peer is outside the trust domains you listed |
 | \`no SPIFFE binding for this issuer\` | no binding names this agent |
-| \`the SPIFFE binding did not verify\` | this agent's bindings have expired, or a presented one is forged |
+| \`the SPIFFE binding did not verify\` | this agent's bindings have expired or are not signed with its key, or a presented one is forged |
 | \`the mTLS peer SPIFFE ID does not match the binding\` | the agent is bound, but to another workload |
 
 Things to know:
 
 - The option is off unless you give it.
 - A refused call doesn't use the credential up.
-- \`SpiffeBindings\` checks every binding when you load it, and refuses a forged one straight away.
+- \`SpiffeBindings\` checks every binding when you load it, and doesn't start with a forged one. For an agent at a domain (a did:web), the signature is checked when that agent calls, and a forged one is refused then. The log names it.
 - To let callers send their binding with the call, set \`accept_presented=True\` and pass \`Call(spiffe_binding=...)\`. Each binding sent this way is fully checked on that call.
-- A binding carries only the Ed25519 proof. So for an issuer whose post-quantum key is pinned, or under \`requirePostQuantum\`, only a binding you loaded counts.
+- A binding carries only the Ed25519 proof. For an agent that signs with a post-quantum key too (its call carried that proof, you pinned that key, or the policy sets \`requirePostQuantum\`), only a binding you loaded counts.
 
 TLS still does its job: it checks the peer's certificate against the SPIFFE trust bundle. The bridge reads the SPIFFE ID from that certificate and adds the agent check on top.
 
@@ -3634,7 +3650,7 @@ decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: r
 
 ## Let the adapter read the peer
 
-In place of passing the peer by hand, you can ask the HTTP guard adapter to read it from the TLS connection. It's off unless you turn it on, and the rules are the same in every language:
+In place of passing the peer by hand, you can ask the MCP guard or the HTTP guard to read it from the TLS connection. It's off unless you turn it on, and the rules are the same in every language:
 
 - The certificate comes from the TLS connection, never from a header such as \`X-Forwarded-Client-Cert\`.
 - The certificate itself (the leaf) has exactly one URI SAN, which is a workload SPIFFE ID. It isn't a CA, and its key usage allows digitalSignature.
@@ -3646,8 +3662,12 @@ When a rule fails, the call has no peer identity, and the guard refuses it with 
 from vouch.guard.fastapi import RouteGuard
 from vouch.identity import spiffe
 
-route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate({"example.org": [ca]}))
+route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate({"example.org": "workspaces-ca.pem"}))
 \`\`\`
+
+The guard needs \`spiffe=\` as well, as above. Without it there is nothing to check, so the server doesn't start, and the error shows the line to add.
+
+In Go and in TypeScript:
 
 \`\`\`go
 reader, err := spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains: []string{"example.org"}, Bundles: bundles})
@@ -3655,15 +3675,74 @@ call := reader.CallFromRequest(r, signer.GuardCall{Action: "read", Resource: res
 \`\`\`
 
 \`\`\`ts
-const peer = new PeerSpiffe({ bundles: { 'example.org': [ca] } });
+const peer = new PeerSpiffe({ bundles: { 'example.org': 'workspaces-ca.pem' } });
 await checkRequest(guard, request, { action: 'read', peerCertificate: { socket: req.socket, peer } });
 \`\`\`
+
+## An MCP server, from start to end
+
+**1. Say where each agent runs.** Run this where the agent's identity is, with the certificate of its workspace:
+
+\`\`\`bash
+vouch bind alice.pem --valid-for 30d
+\`\`\`
+
+It writes \`bindings.json\`. Put that file next to the server.
+
+One file holds all your agents. For the next agent, a new key, or a binding that is about to end, copy the server's \`bindings.json\` to the folder where that agent's identity is, run \`vouch bind\` there, and put the file back. The command adds to the file and keeps the others.
+
+**2. Say whose agents may call.** \`yourcompany.com\` is who gives your agents their grants:
+
+\`\`\`bash
+vouch policy init --root yourcompany.com
+\`\`\`
+
+**3. Write the server.** This is a whole \`server.py\`:
+
+\`\`\`python
+from vouch.guard import Guard
+from vouch.guard.mcp import FastMCP
+from vouch.identity import spiffe
+
+mcp = FastMCP(
+    "files",
+    guard=Guard(spiffe=spiffe.SpiffeBindings("bindings.json")),
+    peer_certificate=spiffe.PeerCertificate({"example.org": "workspaces-ca.pem"}),
+    hostname="tools.example.org",
+)
+
+@mcp.tool(resource="reports/{path}")
+def read(path: str) -> str:
+    return open(f"reports/{path}").read()
+
+app = mcp.streamable_http_app()
+\`\`\`
+
+- \`bindings.json\` is read again at every call. A new binding counts at once, and one you take out stops at once.
+- \`workspaces-ca.pem\` holds the authority that signs your workspaces' certificates.
+- \`hostname\` is the name your callers use. The MCP library answers only to \`localhost\` until it's told a name. For a server you already have, \`guard_server\` takes \`hostname=\` too.
+
+**4. Start it.** Uvicorn checks the client's certificate but doesn't pass it on to your app, so add one class that does:
+
+\`\`\`bash
+uvicorn server:app --http vouch.integrations.uvicorn_tls:HTTPProtocol --ssl-keyfile server.key --ssl-certfile server.pem --ssl-ca-certs workspaces-ca.pem --ssl-cert-reqs 2
+\`\`\`
+
+- \`--ssl-keyfile\` and \`--ssl-certfile\` are your server's own key and certificate.
+- \`--ssl-ca-certs\` is the authority that signs your workspaces' certificates.
+- \`--ssl-cert-reqs 2\` means every client must show a certificate.
+
+To run several workers, add \`--workers 2\` and give \`FastMCP\` \`stateless_http=True\`. Each worker is a program of its own, and a session would live in one of them only. Each one also remembers by itself which signed calls it has seen. Give them one memory in the policy, so that a signed call runs once in all of them together: \`"network": {"replayStore": "redis://localhost:6379"}\` (needs the \`redis\` extra).
+
+Now a call signed by Alice's agent works from Alice's workspace, and is refused from any other. The [full guide](https://github.com/vouch-protocol/vouch/blob/main/docs/spiffe-bridge.md) has the agent's side too, and the same server in TypeScript.
 
 How each language reads the certificate:
 
 - **Go** checks the certificates the client presented against your bundle, so it works with go-spiffe's own mutual TLS server config.
-- **Node.js** reads the certificate only when \`socket.authorized\` is true.
-- **Python** reads the ASGI \`tls\` extension. Today uvicorn, Hypercorn, Daphne and Granian don't fill in the client certificate there, so with them the adapter sees no peer and refuses the call. Set the extension from your own TLS layer or a small server hook. \`spiffe.tls_extension_from_ssl_object\` builds it from the connection: with the checked chain on Python 3.13 and later, and the leaf alone before that.
+- **Node.js** reads the certificate only when \`socket.authorized\` is true. Make the server with \`https.createServer({ key, cert, ca, requestCert: true })\`.
+- **Python** reads the ASGI \`tls\` extension, which the class above fills in on uvicorn. Hypercorn, Daphne and Granian don't fill it in, so with them the guard sees no peer and refuses the call, until you set it from your own TLS layer or a small server hook. \`spiffe.tls_extension_from_ssl_object\` builds it from the connection: with the checked chain on Python 3.13 and later, and the leaf alone before that.
+
+Every call is read from its own connection, so two workspaces can share one server. A call over stdio has no certificate, so a guard that checks workspaces refuses it. When something in the setup is missing, the log says once what to add.
 
 ## In TypeScript
 
@@ -5983,7 +6062,8 @@ To sign an action, pass \`--json\` with an \`action\`, a \`target\` and a \`reso
 - \`--did <DID>\` agent DID
 - \`--header\` prefix the output with \`Vouch-Credential: \`
 - \`--valid-for <DURATION>\` how long the credential stays valid, such as 30s, 10m or 2h (default 5m)
-- \`--parent <FILE>\` sign under a grant, or a grant chain file (a JSON list, root first). See \`vouch delegate\`
+- \`--parent <FILE>\` sign under a grant, or a grant chain file (a JSON list, root first). See \`vouch delegate\`. With \`VOUCH_GRANT=grant.json\` set, that grant is used on its own
+- \`--no-parent\` sign without the grant that \`VOUCH_GRANT\` names
 
 A message that isn't an action name, such as \`vouch sign "approve order 42"\`, is signed as the action \`sign_message\`, with the text as its resource. A note says so.
 
@@ -6020,7 +6100,8 @@ With \`--parent <FILE>\` (a grant you hold, or the grant chain you were handed),
 
 - \`--to <DID>\` the delegate's DID (\`vouch whoami\` on their machine prints it)
 - \`--action <A>\`, \`--target <T>\`, \`--resource <R>\` what the grant covers. The resource is a plain prefix, not a pattern: \`--resource reports\` covers \`reports\` and anything under it, such as \`reports/q3\`, but not \`reportsX\`
-- \`--parent <FILE>\` pass on part of a grant you hold
+- \`--parent <FILE>\` pass on part of a grant you hold. With \`VOUCH_GRANT=grant.json\` set, that grant is used on its own
+- \`--no-parent\` make a grant of your own, even when \`VOUCH_GRANT\` is set
 - \`--valid-for <DURATION>\` how long the grant stays valid, such as 30m or 8h (default 1h)
 - \`--out <FILE>\` write to a file instead of printing
 - \`--did <DID>\` your DID, when you have more than one saved identity
@@ -6040,7 +6121,7 @@ They're saved as \`trust.roots\`, and the rest of the file stays as it was, comm
 The policy file, \`vouch-policy.json\`, is the one file that every guard, the MCP signer, the validator, the sidecar and the media server read. See "One policy file for every guard".
 
 - \`vouch policy init --root <DID or domain> [FILE]\` writes a policy for agents that hold a grant from that root (\`vouch-policy.json\` by default)
-- \`vouch policy init --signer --action <A> [FILE]\` writes a policy for the machine that signs: what its own identity may sign, for \`vouch sidecar\` and \`vouch mcp-signer\`
+- \`vouch policy init --signer --action <A> [FILE]\` writes a policy for the machine that signs: what its own identity may sign, for \`vouch sidecar\` and \`vouch mcp-signer\`. It then prints the line that adds the MCP signer to Codex, and the one for Claude Code
 - \`--action <A>\` and \`--resource <PATH>\` narrow what they may do. \`--target <T>\` names a web service, and \`--force\` replaces a file that is there
 - \`vouch policy check [FILE]\` loads the file and lists every problem with its place in the file. \`--show\` also prints the policy as it was read
 
@@ -6124,9 +6205,9 @@ Every request except the health checks sends the bearer token in \`VOUCH_MEDIA_T
 
 ### vouch mcp-signer
 
-Run the MCP signer server (needs \`pip install "vouch-protocol[mcp-signer]"\`, or \`pip install vouch-mcp-signer\`, which also installs the \`vouch-mcp-signer\` command). It signs only what the policy file's rules allow for its own DID.
+Run the MCP signer server (needs \`pip install "vouch-protocol[mcp-signer]"\`, or \`pip install vouch-mcp-signer\`, which also installs the \`vouch-mcp-signer\` command). It signs only what the policy file's rules allow for its own DID. With \`VOUCH_GRANT=grant.json\` in its environment, it signs nothing that grant doesn't cover.
 
-- \`--policy <PATH>\` the policy file (or \`VOUCH_POLICY\`, or \`./vouch-policy.json\`)
+- \`--policy <PATH>\` the policy file (or \`VOUCH_POLICY\`, or \`~/.vouch/policy.json\`, your own one). It never reads a policy only because it is in the folder it was started in
 - \`--aat-chain <PATH>\`, \`--aat-holder-key <PATH>\`, \`--aat-root-key <PATH>\` take the rules from an AAT delegation chain's leaf, with the holder's key and the root key the chain must start at
 - \`--allow-caller-time\` let a tool caller's \`now_iso\` stand even when it is far from this server's clock
 - \`--traceback\` show the full traceback when the server cannot start
@@ -6270,15 +6351,29 @@ Prefer to drop it in by hand? Copy the skill folder into your skills directory.
 
 \`\`\`bash
 git clone https://github.com/vouch-protocol/vouch
-cp -r vouch/claude-skill/skills/vouch-protocol ~/.claude/skills/vouch-protocol
+mkdir -p ~/.claude/skills
+cp -r vouch/claude-skill/skills/vouch-protocol ~/.claude/skills/
 \`\`\`
 
 \`\`\`powershell
 git clone https://github.com/vouch-protocol/vouch
-Copy-Item -Recurse vouch\\claude-skill\\skills\\vouch-protocol "$env:USERPROFILE\\.claude\\skills\\vouch-protocol"
+New-Item -ItemType Directory -Force "$env:USERPROFILE\\.claude\\skills"
+Copy-Item -Recurse -Force vouch\\claude-skill\\skills\\vouch-protocol "$env:USERPROFILE\\.claude\\skills"
 \`\`\`
 
 Restart Claude Code and run \`/skills\`. You should see \`vouch-protocol\` listed.
+
+### Use the same skill in Codex
+
+Codex reads the same skill format. Copy the skill's folder to the place Codex looks in:
+
+\`\`\`bash
+git clone https://github.com/vouch-protocol/vouch
+mkdir -p ~/.agents/skills
+cp -r vouch/claude-skill/skills/vouch-protocol ~/.agents/skills/
+\`\`\`
+
+In Codex, start your question with \`$vouch-protocol\` to use it.
 
 ### What triggers it
 
@@ -6309,6 +6404,28 @@ Fork the \`claude-skill/\` folder and edit the references to add your DID prefix
 ### What if I use Claude Desktop or the web app
 
 Skills are a Claude Code (CLI) feature. On Desktop or the web app, paste the contents of \`SKILL.md\` and the \`reference/*.md\` files you need into your project's Custom Instructions.
+
+## Let Codex or Claude Code sign what it does {#mcp-signer-install}
+
+The skill explains Vouch Protocol. The MCP signer lets the assistant sign: it holds a key on your machine, and signs only what you allow.
+
+\`\`\`bash
+pip install "vouch-protocol[mcp-signer]"
+vouch init -y
+vouch policy init --signer --action read
+\`\`\`
+
+1. The first line installs it.
+2. The second makes an identity for this machine.
+3. The third says what it may sign, here \`read\` and nothing else. It then prints one line for Codex and one for Claude Code. Copy the one you need.
+
+For Codex the line looks like this:
+
+\`\`\`bash
+codex mcp add vouch -- /full/path/to/vouch mcp-signer --policy /full/path/to/vouch-policy.json
+\`\`\`
+
+Codex now has a \`sign\` tool. If somebody gave this agent a grant, put \`VOUCH_GRANT=grant.json\` in front of the third command, and the line it prints includes the grant. Every signature is then made under that grant, and the assistant can't step outside it.
 
 ## Building the OpenAI custom GPT {#openai-gpt-build}
 

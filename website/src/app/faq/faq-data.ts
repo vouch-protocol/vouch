@@ -335,7 +335,7 @@ Key files use one format: JSON with an \`id\` and a \`verificationMethod\` list 
         q: 'What is the policy file?',
         a: `\`vouch-policy.json\` is the one file that tells every Vouch Protocol service what to allow.
 
-The guards, the MCP signer, the validator, the sidecar and the media server all read it. Each one looks for it in this order: the path you pass, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`.
+The guards, the MCP signer, the validator, the sidecar and the media server all read it. Each one looks for it in this order: the path you pass, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`. Only the MCP signer reads \`~/.vouch/policy.json\` in place of the last one, because an assistant can start it in any folder.
 
 \`\`\`bash
 vouch policy init --root yourcompany.com     # for a server: whose agents may call
@@ -393,6 +393,21 @@ This is on by default once roots are set (the setting is \`trust.acceptDelegates
 
 To start, run \`vouch policy init --root yourcompany.com\`. To add another company later, run \`vouch trust partner.com\`.`,
         helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
+      },
+      {
+        q: 'How do I give an agent its grant without changing its code?',
+        a: `Save the grant in a file, and name the file when you start the agent:
+
+\`\`\`bash
+VOUCH_GRANT=grant.json python3 agent.py
+\`\`\`
+
+Every call the agent signs is now signed under that grant. If the grant covers reading reports, the agent can read reports, and a call to delete one doesn't run.
+
+The agent's tools have to say what they act on, for example \`resource="reports/{name}"\`. If one doesn't, its call is refused, and the refusal shows the line to write.
+
+You can swap the file at any time, because it's read again for each call. If the file is missing or out of date, nothing runs. And while it's set, a model can't bring a wider grant of its own.`,
+        helpLinks: [{ label: 'Permission chains', href: '/help/#delegation-chains' }],
       },
       {
         q: 'Why put the check in the tool server and not in the model?',
@@ -1081,21 +1096,21 @@ Want to see refusals from partners you know? Name their DIDs with \`record_refus
         q: 'Does Vouch Protocol work with SPIFFE and SPIRE?',
         a: `Yes. If SPIFFE already gives each of your workloads an identity, the SPIFFE bridge ties an agent to the workload it runs as. A credential copied off the agent's machine is then no use anywhere else.
 
-1. The agent signs a small binding: "I am this agent, and I run as this SPIFFE ID". The SDK checks the agent's current SVID (its SPIFFE identity document) before it signs.
+1. The agent signs a small binding: "I am this agent, and I run as this SPIFFE ID". \`vouch bind alice.pem\` does it from the command line. In code, the SDK checks the agent's current SVID (its SPIFFE identity document) before it signs.
 2. A server hands its guard the bindings it accepts, and passes the SPIFFE ID of each mutual TLS caller.
 3. A credential that arrives from any other workload is refused.
 
 It's in Python (the \`spiffe\` extra), in TypeScript and in the Go sidecar, and it's off unless you turn it on.
 
-The HTTP guard adapters can also read the caller's SPIFFE ID from the client certificate of the TLS connection, so you don't pass it by hand. They check that it chains to the trust bundle of the domain it names, and they never read it from a header.`,
+The MCP guard and the HTTP guards can also read the caller's SPIFFE ID from the client certificate of the TLS connection, so you don't pass it by hand. They check that it chains to the trust bundle of the domain it names, and they never read it from a header.`,
         helpLinks: [{ label: 'The SPIFFE bridge', href: '/help/#spiffe-bridge' }],
       },
       {
         q: 'How does a guard learn who the mTLS caller is?',
         a: `It can read it straight from the TLS connection, so you don't pass the caller's SPIFFE ID by hand. Turn it on, and give it the trust bundle of each trust domain you accept.
 
-- In Python, that's a \`PeerCertificate\` on the route guard.
-- In TypeScript, it's the \`peerCertificate\` option on \`checkRequest\`.
+- In Python, that's a \`PeerCertificate\`, given as \`peer_certificate=\` to your MCP server or your route guard. An MCP server also needs the name your callers use, \`hostname="tools.example.org"\`. On uvicorn, add \`--http vouch.integrations.uvicorn_tls:HTTPProtocol\` to the command that starts it.
+- In TypeScript, it's the \`peerCertificate\` option on \`McpServer\`, \`guardServer\` and \`checkRequest\`.
 - In Go, it's \`spiffe.NewPeerReader\`.
 
 Each one feeds the SPIFFE bridge.
@@ -1255,13 +1270,28 @@ Run it with \`--verbose\` to see the startup details.`,
         q: 'Which AI assistants already know Vouch Protocol?',
         a: `Four. They're built from one knowledge base, so their answers agree:
 
-- **Claude skill** for Claude Code: \`/plugin marketplace add vouch-protocol/vouch\`, then \`/plugin install vouch-protocol@vouch\`.
+- **Claude skill** for Claude Code: \`/plugin marketplace add vouch-protocol/vouch\`, then \`/plugin install vouch-protocol@vouch\`. Codex reads the same skill: copy its folder to \`~/.agents/skills\`.
 - **OpenAI custom GPT**: paste the files from \`openai-gpt/\` into ChatGPT's GPT builder.
 - **Gemini Gem**: paste the files from \`gemini-gem/\` into a new Gem.
 - **The Vouch Assistant** on this site. It signs real credentials as it works. Its DID is \`did:web:agent.vouch-protocol.com\`, so you can check what it signs with \`vouch.verify(credential)\`.
 
 For other coding assistants, [llms.txt](https://vouch-protocol.org/llms.txt) is a plain-text map of the protocol.`,
         helpLinks: [{ label: 'AI assistants', href: '/help/#assistants' }],
+      },
+      {
+        q: 'Can I use Vouch Protocol in Codex?',
+        a: `Yes. Set it up once:
+
+\`\`\`bash
+pip install "vouch-protocol[mcp-signer]"
+vouch init -y
+vouch policy init --signer --action read
+\`\`\`
+
+The last command prints one line that starts with \`codex mcp add\`. Copy it and run it. Codex can now sign its actions, and it can sign only what you allowed, here \`read\`.
+
+It prints the line for Claude Code too.`,
+        helpLinks: [{ label: 'Let Codex or Claude Code sign', href: '/help/#mcp-signer-install' }],
       },
       {
         q: 'Can prompt injection make the Vouch Assistant sign something bad?',

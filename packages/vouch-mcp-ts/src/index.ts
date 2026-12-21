@@ -32,6 +32,7 @@
  * route runs only behind the check (or, on `McpServer`, is refused).
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { isDeepStrictEqual } from 'node:util';
 
 import { McpServer as BaseMcpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -49,6 +50,8 @@ import {
   checkAmount,
   checkResource,
   INTENT_META_KEY,
+  PeerSpiffe,
+  SpiffeError,
   refusalPayload,
   resolvePolicy,
   resourceProblem,
@@ -56,6 +59,7 @@ import {
   type Decision,
   type Policy,
   type Resource,
+  type TlsSocketLike,
 } from '@vouch-protocol-official/sdk';
 
 export { CREDENTIAL_ARG, CREDENTIAL_META_KEY, SESSION_VOUCHER_META_KEY, Guard, PolicyError };
@@ -95,6 +99,136 @@ export interface VouchServerOptions {
    * own), that each call needs a credential and what to sign. Default true.
    */
   credentialHint?: boolean;
+  /**
+   * For a guard built with `spiffe`: read each caller's workspace (its SPIFFE
+   * ID) from the client certificate of the HTTPS connection the call came
+   * over. It takes the trust bundle of each trust domain you accept:
+   * `new PeerSpiffe({ bundles: { 'example.org': 'workspaces-ca.pem' } })`.
+   *
+   * Serve with `https.createServer({ key, cert, ca, requestCert: true })` and
+   * the SDK's `StreamableHTTPServerTransport`, a server and a transport for
+   * each request, with one guard for them all. A
+   * header is never read, and a call with no such connection behind it (stdio,
+   * for example) has no workspace, so the guard refuses it.
+   */
+  peerCertificate?: PeerSpiffe;
+}
+
+// -- the connection a call came over -------------------------------------------
+
+/**
+ * The connection of the web request being handled, and the server it is for: a
+ * server that a tool calls in the same process is not the caller's to use.
+ */
+const CONNECTION = new AsyncLocalStorage<{ low: object; socket: TlsSocketLike | undefined }>();
+
+/** The transport methods that take a web request, from any SDK release. */
+const TAKES_A_REQUEST = ['handleRequest', 'handlePostMessage'];
+
+const WHY_NOT: Record<string, string> = {
+  svid_untrusted:
+    'no authority in peerCertificate signed it. If it was signed through another certificate, add that one to the same file',
+  trust_domain_not_accepted: 'peerCertificate has no bundle for its trust domain',
+};
+
+/** What the owner was told about each certificate reader, or about each guard that has none. */
+const TOLD = new WeakMap<object, Set<string>>();
+
+/** How one server learns which workspace a call came from. */
+class Peers {
+  readonly #low: Obj;
+  readonly #peer: PeerSpiffe | undefined;
+  readonly #guard: Guard;
+
+  constructor(low: Obj, guard: Guard, peer: PeerSpiffe | undefined) {
+    if (peer !== undefined && !(peer instanceof PeerSpiffe)) {
+      throw new TypeError("peerCertificate takes a PeerSpiffe: new PeerSpiffe({ bundles: { 'example.org': 'workspaces-ca.pem' } })");
+    }
+    // Read, but never checked: a call would run whatever workspace it came from.
+    if (peer !== undefined && !guard.checksWorkspace) {
+      throw new TypeError(
+        "peerCertificate says which workspace a call comes from, and the guard does not check it. Say which workspace " +
+          "each agent may call from: new Guard(policy, { spiffe: new SpiffeBindings('bindings.json') })",
+      );
+    }
+    this.#low = low;
+    this.#peer = peer;
+    this.#guard = guard;
+    if (!peer) {
+      if (guard.checksWorkspace) {
+        this.#tell(
+          "the guard checks each caller's workspace (spiffe), and nothing tells it which one a call came from, so it " +
+            "refuses every call. Add peerCertificate: new PeerSpiffe({ bundles: { 'example.org': 'workspaces-ca.pem' } })",
+        );
+      }
+      return;
+    }
+    // Every transport this server is connected to, now or later, says which
+    // connection the request it handles came over.
+    const connect = low.connect;
+    if (typeof connect !== 'function') return;
+    this.#watch(low.transport);
+    Object.defineProperty(low, 'connect', {
+      value: (transport: unknown, ...rest: unknown[]): unknown => {
+        this.#watch(transport);
+        return connect.call(low, transport, ...rest);
+      },
+      writable: false,
+      configurable: false,
+    });
+  }
+
+  #watch(transport: unknown): void {
+    if (transport === null || typeof transport !== 'object') return;
+    const t = transport as Record<string, unknown>;
+    const low = this.#low;
+    for (const method of TAKES_A_REQUEST) {
+      const original = t[method];
+      if (typeof original !== 'function') continue;
+      t[method] = function (this: unknown, request: unknown, ...rest: unknown[]): unknown {
+        const socket = (request as { socket?: TlsSocketLike } | null | undefined)?.socket;
+        return CONNECTION.run({ low, socket }, () => original.call(this, request, ...rest));
+      };
+    }
+  }
+
+  /** The SPIFFE ID of the workspace the call being served came from. */
+  current(): string | undefined {
+    if (!this.#peer) return undefined;
+    const from = CONNECTION.getStore();
+    const socket = from?.low === this.#low ? from.socket : undefined;
+    try {
+      return this.#peer.fromSocket(socket);
+    } catch (error) {
+      if (!socket) {
+        this.#tell(
+          'a call came with no HTTPS request behind it (over stdio, for example), so there is no workspace certificate ' +
+            "to read. Serve over https, and pass Node's own request to StreamableHTTPServerTransport.handleRequest()",
+        );
+      } else if (socket.authorized !== true) {
+        this.#tell(
+          'a call came over a connection with no verified client certificate, so its workspace is not known. Ask for ' +
+            'one: https.createServer({ key, cert, ca: [caPem], requestCert: true })',
+        );
+      } else {
+        const reason = error instanceof SpiffeError ? error.reason : 'svid_malformed';
+        const why = WHY_NOT[reason] ?? reason;
+        this.#tell(`a call came with a client certificate that names no workspace this server accepts (${why})`);
+      }
+      return undefined;
+    }
+  }
+
+  /** Tell the server's owner each thing once, also when each request gets a server of its own. */
+  #tell(line: string): void {
+    const about = this.#peer ?? this.#guard;
+    const told = TOLD.get(about) ?? new Set<string>();
+    TOLD.set(about, told);
+    if (told.has(line)) return;
+    told.add(line);
+    // eslint-disable-next-line no-console
+    console.error(`Vouch Protocol: ${line}`);
+  }
 }
 
 function buildGuard(options: VouchServerOptions): Guard {
@@ -401,6 +535,7 @@ async function decide(
   args: Obj,
   meta: unknown,
   target: string,
+  peerSpiffeId: string | undefined,
   settings: Settings = {},
   asSent?: Obj,
 ): Promise<Decision> {
@@ -431,6 +566,7 @@ async function decide(
     logResource: shown,
     resourceError,
     amount: callSpend(counted, settings.amount),
+    peerSpiffeId,
   });
 }
 
@@ -556,6 +692,8 @@ export class McpServer extends BaseMcpServer {
 
   readonly #hint: boolean;
 
+  readonly #peers: Peers;
+
   constructor(serverInfo: ConstructorParameters<typeof BaseMcpServer>[0], options: VouchServerOptions = {}, ...rest: unknown[]) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     super(serverInfo as any, ...(rest as []));
@@ -573,6 +711,9 @@ export class McpServer extends BaseMcpServer {
     const self = this as any;
     self.setToolRequestHandlers();
     const low = self.server as Obj;
+    this.#peers = new Peers(low, this.vouchGuard, options.peerCertificate);
+    // What guardServer() on this server compares its own settings with.
+    self.vouchSettings = { peerCertificate: options.peerCertificate };
     this.#hint = options.credentialHint !== false;
     if (this.#hint) tellAgents(low, this.#target, this.vouchGuard.policy);
     const original = (low._requestHandlers as Map<string, Handler>).get('tools/call');
@@ -801,13 +942,14 @@ export class McpServer extends BaseMcpServer {
 
     const guard = this.vouchGuard;
     const target = this.#target;
+    const peers = this.#peers;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const guarded = this.#adopt(async (args: any, extra: any) => {
       const supplied = (args ?? {}) as Obj;
       const sent = asObj(extra) ? this.#sent.get(extra) : undefined;
       if (sent) this.#sent.delete(extra); // for one check, of the tool that was called
       const asSent = sent?.tool === name ? sent.args : undefined;
-      const decision = await decide(guard, name, supplied, extra?._meta, target, { resource, amount }, asSent);
+      const decision = await decide(guard, name, supplied, extra?._meta, target, peers.current(), { resource, amount }, asSent);
       if (!decision.allowed) throw new VouchRefusedError(decision, name);
       return cb(withoutCredential(supplied), extra);
     }, name);
@@ -992,12 +1134,13 @@ export function guardServer<T extends object>(server: T, options: GuardServerOpt
   if (server instanceof McpServer || s.vouchGuarded || s.server?.vouchGuarded) {
     const held = (s.vouchGuard ?? s.server?.vouchGuard) as Guard;
     const first = (s.vouchSettings ?? s.server?.vouchSettings ?? {}) as GuardServerOptions;
-    const { guard: other = held, policy = held.policy, resource, amount } = options;
+    const { guard: other = held, policy = held.policy, resource, amount, peerCertificate } = options;
     if (
       other !== held ||
       (policy !== held.policy && !isDeepStrictEqual({ ...resolvePolicy(policy), source: '' }, { ...held.policy, source: '' })) ||
       (resource !== undefined && !isDeepStrictEqual(resource, first.resource)) ||
-      (amount !== undefined && !isDeepStrictEqual(amount, first.amount))
+      (amount !== undefined && !isDeepStrictEqual(amount, first.amount)) ||
+      (peerCertificate !== undefined && peerCertificate !== first.peerCertificate)
     ) {
       throw new Error(
         'this server is guarded already, so these settings would not count. Give them where it is guarded the first ' +
@@ -1028,6 +1171,8 @@ export function guardServer<T extends object>(server: T, options: GuardServerOpt
   const settingsFor = (tool: string): Settings => ({ resource: resources.get(tool), amount: amounts.get(tool) });
   const low: Obj | undefined = s._requestHandlers instanceof Map ? s : s.server?._requestHandlers instanceof Map ? s.server : undefined;
 
+  const peers = new Peers(low ?? {}, guard, options.peerCertificate);
+
   if (low) {
     // An SDK McpServer registers its tools/call handler lazily: register it now.
     if (low !== s && typeof s.setToolRequestHandlers === 'function') s.setToolRequestHandlers();
@@ -1051,7 +1196,7 @@ export function guardServer<T extends object>(server: T, options: GuardServerOpt
         settings.defaults = Object.fromEntries(defaults.filter(([, value]) => value !== undefined));
         if (listed.length > 0) settings.unread = readByName(settings).filter((name) => !listed.includes(name));
       }
-      const decision = own ? ownCredential(tool) : await decide(guard, tool, args, params._meta, target, settings);
+      const decision = own ? ownCredential(tool) : await decide(guard, tool, args, params._meta, target, peers.current(), settings);
       if (!decision.allowed) {
         return { content: [{ type: 'text', text: JSON.stringify(refusalPayload(decision, tool)) }], isError: true };
       }
@@ -1080,7 +1225,7 @@ export function guardServer<T extends object>(server: T, options: GuardServerOpt
         const candidate = asObj(extra)?._meta;
         if (asObj(candidate)) meta = candidate;
       }
-      const decision = await decide(guard, tool, supplied, meta, target, settingsFor(tool));
+      const decision = await decide(guard, tool, supplied, meta, target, peers.current(), settingsFor(tool));
       if (!decision.allowed) throw new VouchRefusedError(decision, tool);
       return original.call(server, tool, withoutCredential(supplied), ...more);
     };

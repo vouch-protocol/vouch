@@ -527,6 +527,35 @@ def _read_whole(fd: int, limit: int) -> bytes:
     return b"".join(chunks)
 
 
+def _file_problem(path: str) -> Optional[str]:
+    """Why an identity file does not count: it cannot be opened, or its text
+    was cut short, say. None for one that is fine, or that is none."""
+    if not os.path.lexists(path) or os.path.islink(path):
+        return None
+    try:
+        if not os.path.isfile(path):
+            return None
+        with open(path, "rb") as f:
+            json.loads(f.read().decode("utf-8"))
+    except OSError as e:
+        return f"the identity file {path} cannot be opened: {e.strerror or e}"
+    except (ValueError, RecursionError):
+        return f"the identity file {path} cannot be read. Restore it from a backup"
+    return None
+
+
+def keystore_problem(did: Optional[str] = None) -> Optional[str]:
+    """Why the saved identities, or the one for ``did``, cannot be told: the
+    folder cannot be used, or a file in it cannot be read. None when nothing
+    is wrong, also when no identity was ever saved."""
+    try:
+        return KeyManager().file_problem(did)
+    except OSError as e:
+        above = os.path.dirname(KEYS_DIR)
+        shut = os.path.isdir(above) and not os.access(above, os.X_OK)
+        return (e.strerror or str(e)) if shut or os.path.lexists(KEYS_DIR) else None
+
+
 def _read_json_file(
     path: str, follow_links: bool = False, owner_only: bool = False
 ) -> Dict[str, Any]:
@@ -1303,15 +1332,36 @@ class KeyManager:
         public_key = data.get("public_key")
         return public_key if isinstance(public_key, str) and public_key else None
 
+    def file_problem(self, did: Optional[str] = None) -> Optional[str]:
+        """What is wrong with the identity file for ``did``, in words, or None.
+        Without ``did``: with the first of all the files here that has a
+        problem, a damaged one before one that cannot be opened."""
+        if not os.access(self.key_dir, os.R_OK | os.X_OK):
+            return f"the folder {self.key_dir} cannot be opened: Permission denied"
+        try:
+            paths = [self._get_filename(did)] if did else self._files()
+        except ValueError:
+            return None
+        found = [problem for problem in map(_file_problem, paths) if problem is not None]
+        return min(found, key=lambda one: "cannot be opened" in one, default=None)
+
+    def damaged(self) -> Optional[str]:
+        """The first damaged identity file, in words, or None. While there is
+        one, no signer starts with a saved identity."""
+        found = self.file_problem()
+        return None if found is None or "cannot be opened" in found else found
+
+    def _files(self) -> List[str]:
+        # The folder's own name is not a pattern: a HOME such as "/home/a[1]"
+        # must still list its identities.
+        return sorted(glob.glob(os.path.join(glob.escape(self.key_dir), "*.json")))
+
     def list_identities(self) -> List[Dict[str, Any]]:
         """List all stored identities."""
         import stat
 
         identities = []
-        # The folder's own name is not a pattern: a HOME such as "/home/a[1]"
-        # must still list its identities.
-        pattern = os.path.join(glob.escape(self.key_dir), "*.json")
-        for filepath in glob.glob(pattern):
+        for filepath in self._files():
             try:
                 # Anything that is not a regular file (a directory, a link, a
                 # FIFO) is not an identity; it is passed over like a hidden file.

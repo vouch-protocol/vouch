@@ -17,15 +17,21 @@
 package spiffe
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/spiffe/go-spiffe/v2/bundle/jwtbundle"
@@ -35,6 +41,8 @@ import (
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/readfile"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -100,10 +108,14 @@ func ReasonOf(err error) string {
 // SPIFFE IDs and SVIDs
 // ---------------------------------------------------------------------------
 
+// maxIDBytes is the longest SPIFFE ID the SPIFFE standard asks a reader to
+// take.
+const maxIDBytes = 2048
+
 // ParseWorkloadID parses a SPIFFE ID that names a workload (it has a path).
 func ParseWorkloadID(text string) (spiffeid.ID, error) {
 	id, err := spiffeid.FromString(text)
-	if err != nil || id.Path() == "" {
+	if err != nil || id.Path() == "" || len(text) > maxIDBytes {
 		return spiffeid.ID{}, refuse(ReasonSpiffeIDMalformed)
 	}
 	return id, nil
@@ -134,7 +146,7 @@ func X509SVIDFacts(chain []*x509.Certificate, bundles x509bundle.Source, trustDo
 		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
 	}
 	id, err := x509svid.IDFromCert(leaf)
-	if err != nil || id.Path() == "" {
+	if err != nil || id.Path() == "" || len(id.String()) > maxIDBytes {
 		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
 	}
 	// The leaf's own window. A certificate above it counts only when it is
@@ -253,7 +265,7 @@ func JWTSVIDFacts(token string, bundles jwtbundle.Source, audience []string, now
 	if now.After(svid.Expiry) {
 		return SVIDFacts{}, refuse(ReasonSVIDExpired)
 	}
-	if svid.ID.Path() == "" {
+	if svid.ID.Path() == "" || len(svid.ID.String()) > maxIDBytes {
 		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
 	}
 	return SVIDFacts{ID: svid.ID, Kind: "jwt", NotAfter: svid.Expiry}, nil
@@ -460,11 +472,7 @@ func VerifyBinding(binding any, opts VerifyOptions) BindingCheck {
 	if ok, err := signer.VerifyDataIntegrityProof(b, key); err != nil || !ok {
 		return fail(ReasonBindingSignature)
 	}
-	maxLifetime := opts.MaxLifetime
-	if maxLifetime == 0 {
-		maxLifetime = MaxBindingLifetime
-	}
-	if life := until.Sub(from); life <= 0 || life > maxLifetime {
+	if tooLong(from, until, opts.MaxLifetime) {
 		return fail(ReasonBindingTooLong)
 	}
 	if !opts.SkipWindow {
@@ -483,14 +491,30 @@ func VerifyBinding(binding any, opts VerifyOptions) BindingCheck {
 			return fail(ReasonBindingExpired)
 		}
 	}
-	if len(opts.TrustDomains) > 0 {
-		id, _ := spiffeid.FromString(spiffeID)
-		if !containsString(opts.TrustDomains, id.TrustDomain().Name()) {
-			return fail(ReasonTrustDomain)
-		}
+	if !inDomains(spiffeID, opts.TrustDomains) {
+		return fail(ReasonTrustDomain)
 	}
 	out.Valid = true
 	return out
+}
+
+// tooLong reports whether a binding's lifetime is past longest (default 30
+// days), or none at all.
+func tooLong(from, until time.Time, longest time.Duration) bool {
+	if longest == 0 {
+		longest = MaxBindingLifetime
+	}
+	life := until.Sub(from)
+	return life <= 0 || life > longest
+}
+
+// inDomains reports whether spiffeID is in one of domains; none is any.
+func inDomains(spiffeID string, domains []string) bool {
+	if len(domains) == 0 {
+		return true
+	}
+	id, _ := spiffeid.FromString(spiffeID)
+	return containsString(domains, id.TrustDomain().Name())
 }
 
 func bindingFields(b map[string]any) (did, spiffeID string, from, until time.Time, reason string) {
@@ -585,18 +609,64 @@ func containsString(list []string, want string) bool {
 // The guard option
 // ---------------------------------------------------------------------------
 
+// kept is a binding a guard keeps. checked: the did:key it names signed it,
+// which stays so. asked: when it was last checked with an answer of the
+// KeyResolver (Unix nanoseconds, 0 for never). One with neither is checked at
+// the agent's call. told: the reasons the log has given for it not counting.
 type kept struct {
+	binding     map[string]any
 	spiffeID    string
 	from, until time.Time
+	checked     bool
+	asked       atomic.Int64
+	told        sync.Map
+}
+
+// keyCountsFor is how long a key that a KeyResolver gave counts before it is
+// asked again.
+const keyCountsFor = 5 * time.Minute
+
+// askedOnce is resolver for the length of one call: each key is looked up
+// once, however many bindings the agent has. only, when not empty, is the one
+// agent to look up.
+func askedOnce(resolver signer.KeyResolver, only string) signer.KeyResolver {
+	if resolver == nil {
+		return nil
+	}
+	type answer struct {
+		key ed25519.PublicKey
+		err error
+	}
+	answers := map[string]answer{}
+	return func(did string) (ed25519.PublicKey, error) {
+		if only != "" && did != only {
+			return nil, nil
+		}
+		known, asked := answers[did]
+		if !asked {
+			known.key, known.err = resolver(did)
+			answers[did] = known
+		}
+		return known.key, known.err
+	}
 }
 
 // Bindings are the bindings a guard accepts (signer.WithGuardPeerCheck).
-// Each is verified when added; its window is checked at every call.
+// Each is verified when added; its window is checked at every call. For an
+// agent that is not a did:key the signature is checked when it calls, with the
+// key its call was checked with.
 type Bindings struct {
 	mu              sync.RWMutex
-	byDID           map[string][]kept
+	byDID           map[string][]*kept
 	opts            VerifyOptions
 	acceptPresented bool
+
+	// The file LoadBindings was given, the bytes it held when it was last
+	// read, what they hold, and what the log last said about it.
+	file string
+	text []byte
+	held map[string][]*kept
+	told string
 }
 
 // BindingsOptions configures NewBindings.
@@ -604,7 +674,12 @@ type BindingsOptions struct {
 	// TrustDomains, when not empty, are the only trust domains accepted, for
 	// the peer and for the bindings.
 	TrustDomains []string
-	// KeyResolver finds the key of an agent that is not a did:key.
+	// KeyResolver is a look-up of your own, to check bindings with its keys
+	// instead. A key it gives counts for five minutes, and then it is asked
+	// again. While it gives no key, that agent's bindings do not count; it is
+	// asked again at the agent's next call. (A did:key holds its own key. For
+	// one, an answer may only agree with that key, and an error still
+	// refuses.)
 	KeyResolver signer.KeyResolver
 	// AcceptPresented also accepts a binding that came with the call
 	// (GuardCall.SpiffeBinding), verified then. Off by default.
@@ -619,7 +694,7 @@ type BindingsOptions struct {
 // does not verify is refused with its reason (see ReasonOf).
 func NewBindings(bindings []map[string]any, o BindingsOptions) (*Bindings, error) {
 	b := &Bindings{
-		byDID: map[string][]kept{},
+		byDID: map[string][]*kept{},
 		opts: VerifyOptions{
 			KeyResolver:  o.KeyResolver,
 			TrustDomains: o.TrustDomains,
@@ -636,23 +711,197 @@ func NewBindings(bindings []map[string]any, o BindingsOptions) (*Bindings, error
 	return b, nil
 }
 
-// Add verifies a binding (all but its window) and keeps it.
-func (b *Bindings) Add(binding map[string]any) error {
-	opts := b.opts
-	opts.SkipWindow = true
-	check := VerifyBinding(binding, opts)
-	if !check.Valid {
-		return refuse(check.Reason)
+// maxBindingsBytes is the largest file of bindings that is read.
+const maxBindingsBytes = 8 << 20
+
+// LoadBindings is NewBindings with the bindings in a file, such as the
+// bindings.json that `vouch bind` writes. The file is read again at every
+// check, so a new binding counts at once and one that is taken out stops at
+// once. A binding that does not verify is an error here. While the program
+// runs it is left out, the others go on counting, and the log names it. While
+// the file cannot be used, nothing in it counts, and the log says why once.
+func LoadBindings(path string, o BindingsOptions) (*Bindings, error) {
+	b, err := NewBindings(nil, o)
+	if err != nil {
+		return nil, err
+	}
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		path = home + path[1:]
+	}
+	if b.file, err = filepath.Abs(path); err != nil {
+		return nil, err
+	}
+	_, wrong, err := b.readFile(askedOnce(o.KeyResolver, ""))
+	if err == nil && len(wrong) > 0 {
+		err = wrong[0]
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the SPIFFE bindings in %s cannot be used: %w", b.file, err)
+	}
+	return b, nil
+}
+
+// readFile is what the file holds now, and why each other binding in it does
+// not count, when it has not said so before. Without resolver, the key of an
+// agent that is not a did:key is looked up when that agent calls.
+func (b *Bindings) readFile(resolver signer.KeyResolver) (map[string][]*kept, []error, error) {
+	text, err := readfile.Regular(b.file, maxBindingsBytes)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(text) > maxBindingsBytes {
+		return nil, nil, errors.New("it is too large")
+	}
+	text = bytes.TrimPrefix(text, []byte("\ufeff"))
+	b.mu.RLock()
+	held, same := b.held, b.held != nil && bytes.Equal(text, b.text)
+	b.mu.RUnlock()
+	if same {
+		return held, nil, nil
+	}
+	var list []any
+	if json.Unmarshal(text, &list) != nil || list == nil {
+		var one map[string]any
+		if json.Unmarshal(text, &one) != nil || one == nil {
+			return nil, nil, errors.New("it holds no list of bindings")
+		}
+		list = []any{one}
+	}
+	held = map[string][]*kept{}
+	var wrong []error
+	for i, entry := range list {
+		binding, _ := entry.(map[string]any)
+		did, one, err := b.verified(binding, resolver)
+		if err != nil {
+			by := ""
+			if issuer, _ := binding["issuer"].(string); shown.Plain(issuer) {
+				by = ", by " + issuer
+			}
+			wrong = append(wrong, fmt.Errorf("%w (number %d%s)", err, i+1, by))
+			continue
+		}
+		held[did] = append(held[did], one)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.byDID[check.DID] = append(b.byDID[check.DID], kept{check.SpiffeID, check.ValidFrom, check.ValidUntil})
+	b.held, b.text = held, text
+	return held, wrong, nil
+}
+
+// Add verifies a binding (all but its window) and keeps it. For an agent that
+// is not a did:key the signature is checked when it calls.
+func (b *Bindings) Add(binding map[string]any) error {
+	did, one, err := b.verified(binding, b.opts.KeyResolver)
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.byDID[did] = append(b.byDID[did], one)
 	return nil
 }
 
+// verified checks a binding (all but its window) and says whose it is.
+func (b *Bindings) verified(binding map[string]any, resolver signer.KeyResolver) (string, *kept, error) {
+	opts := b.opts
+	opts.SkipWindow = true
+	opts.KeyResolver = resolver
+	check := VerifyBinding(binding, opts)
+	reason := check.Reason
+	// A did:key holds its key. Any other key may be found later: a lookup that
+	// fails now is made again when the agent calls. What takes no key is
+	// checked now.
+	if reason == ReasonBindingKey && (b.opts.KeyResolver != nil || !signer.IsDIDKey(check.DID)) {
+		reason = ""
+		if tooLong(check.ValidFrom, check.ValidUntil, b.opts.MaxLifetime) {
+			reason = ReasonBindingTooLong
+		} else if !inDomains(check.SpiffeID, b.opts.TrustDomains) {
+			reason = ReasonTrustDomain
+		}
+	}
+	if reason != "" {
+		return "", nil, refuse(reason)
+	}
+	one := &kept{binding: binding, spiffeID: check.SpiffeID, from: check.ValidFrom, until: check.ValidUntil}
+	one.checked = check.Valid && b.opts.KeyResolver == nil
+	if check.Valid && resolver != nil {
+		one.asked.Store(time.Now().UnixNano())
+	}
+	return check.DID, one, nil
+}
+
+// signed reports whether k is signed by did, whose call was checked with key.
+// The log says why not, once for each reason.
+func (b *Bindings) signed(k *kept, did string, key ed25519.PublicKey, resolver signer.KeyResolver, now time.Time) bool {
+	if k.checked {
+		return true
+	}
+	if asked := k.asked.Load(); asked != 0 && now.Sub(time.Unix(0, asked)).Abs() <= keyCountsFor {
+		return true
+	}
+	opts := b.opts
+	opts.SkipWindow = true
+	opts.KeyResolver = resolver
+	if resolver == nil {
+		opts.PublicKey = key
+	}
+	check := VerifyBinding(k.binding, opts)
+	// The agent's own key may change from call to call. The answer of the
+	// KeyResolver is kept for a while.
+	if check.Valid && resolver != nil {
+		k.asked.Store(now.UnixNano())
+	} else {
+		k.asked.Store(0)
+	}
+	if check.Valid {
+		k.told.Clear()
+		return true
+	}
+	if _, told := k.told.LoadOrStore(check.Reason, true); !told {
+		by, next := "", ""
+		if shown.Plain(did) {
+			by = ", by " + did
+		}
+		if check.Reason == ReasonBindingSignature {
+			next = ". If the agent has a new key, run vouch bind again"
+		}
+		log.Printf("Vouch Protocol: a SPIFFE binding does not count: %s (%s%s)%s", check.Reason, k.spiffeID, by, next)
+	}
+	return false
+}
+
+// heldFor is what is kept for did now.
+func (b *Bindings) heldFor(did string) []*kept {
+	var inFile map[string][]*kept
+	var why string
+	if b.file != "" {
+		held, wrong, err := b.readFile(nil)
+		if err != nil {
+			why = err.Error()
+		}
+		for _, one := range wrong {
+			log.Printf("Vouch Protocol: a SPIFFE binding does not count: %s, in %s", one, b.file)
+		}
+		inFile = held
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if why != "" && why != b.told {
+		log.Printf("Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: %s (%s)", why, b.file)
+	}
+	b.told = why
+	return append(append([]*kept(nil), b.byDID[did]...), inFile[did]...)
+}
+
 // Refusal implements signer.PeerCheck: "" when peerSpiffeID is bound to
-// issuer at now, else a fixed detail.
-func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, now time.Time) string {
+// issuer at now, else a fixed detail. issuerKey is the key issuer's call was
+// checked with: the binding of an agent that is not a did:key must be signed
+// with it.
+func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, issuerKey ed25519.PublicKey, now time.Time) string {
 	if peerSpiffeID == "" {
 		return DetailNoPeer
 	}
@@ -667,12 +916,21 @@ func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, now time.
 	if skew == 0 {
 		skew = 30 * time.Second
 	}
-	b.mu.RLock()
-	held := b.byDID[issuer]
-	b.mu.RUnlock()
+	resolver := askedOnce(b.opts.KeyResolver, issuer)
+	held := b.heldFor(issuer)
 	var bound []string
-	for _, k := range held {
-		if !now.Add(skew).Before(k.from) && !now.Add(-skew).After(k.until) {
+	// The bindings that name this workspace come first: one of them is enough.
+	for _, naming := range []bool{true, false} {
+		for _, k := range held {
+			if (k.spiffeID == peer.String()) != naming || now.Add(skew).Before(k.from) || now.Add(-skew).After(k.until) {
+				continue
+			}
+			if !b.signed(k, issuer, issuerKey, resolver, now) {
+				continue
+			}
+			if naming {
+				return ""
+			}
 			bound = append(bound, k.spiffeID)
 		}
 	}
@@ -680,6 +938,10 @@ func (b *Bindings) Refusal(issuer, peerSpiffeID string, presented any, now time.
 	if presented != nil && b.acceptPresented {
 		opts := b.opts
 		opts.Now = now
+		opts.KeyResolver = resolver
+		if resolver == nil {
+			opts.PublicKey = issuerKey
+		}
 		check := VerifyBinding(presented, opts)
 		if check.Valid && check.DID == issuer {
 			bound = append(bound, check.SpiffeID)

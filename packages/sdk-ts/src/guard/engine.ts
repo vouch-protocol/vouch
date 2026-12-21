@@ -28,6 +28,7 @@
 import { createHash } from 'node:crypto';
 
 import { core, coreJson, coreMessage, ruleCall } from '../core';
+import { proofSuites } from '../data-integrity-hybrid';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
 import { rawEd25519 } from '../intent-freshness';
 import { canonicalizeToString } from '../jcs';
@@ -119,6 +120,8 @@ export const DETAIL_AMOUNT = 'intent.amount does not match the amount this call 
 export const DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare";
 // Detail under "authority not fresh".
 export const DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current authority epoch";
+/** The server reads which workspace a call comes from, and its guard was built without `spiffe`. */
+export const DETAIL_NO_WORKSPACE_CHECK = 'this server does not check which workspace a call comes from';
 
 /** A detail for a trace: a fixed one, or the fixed start of the one for a template. */
 function fixedDetail(detail: string | undefined): string | undefined {
@@ -148,6 +151,7 @@ const FIXED_DETAILS = new Set([
   DETAIL_AMOUNT,
   DETAIL_CALL_AMOUNT,
   DETAIL_GRANT_EPOCH,
+  DETAIL_NO_WORKSPACE_CHECK,
 ]);
 
 /** Every reason a guard can give (the rules' reasons included). */
@@ -215,7 +219,7 @@ export interface Call {
   sessionVoucher?: unknown;
   /**
    * The caller's SPIFFE ID, read from its verified mTLS certificate
-   * (`peerSpiffeIdFromSocket`). Used only by a guard given `spiffe`.
+   * (`peerSpiffeIdFromSocket`). A guard built without `spiffe` does not check it, so it refuses the call.
    */
   peerSpiffeId?: string;
   /** A `VouchSpiffeBinding` that came with the call. Used only by bindings that accept presented ones. */
@@ -483,6 +487,11 @@ export class Guard {
     this.named = new Set([...policy.trust.issuers, ...policy.trust.keys.keys(), ...policy.trust.roots]);
   }
 
+  /** True when this guard checks which workspace each call comes from (`spiffe`). */
+  get checksWorkspace(): boolean {
+    return this.options.spiffe !== undefined;
+  }
+
   /** One line for a startup log. */
   describe(): string {
     const p = this.policy;
@@ -663,11 +672,12 @@ export class Guard {
     // bound itself to.
     if (this.options.spiffe) {
       const pinnedKeys = p.trust.keys.get(passport.issuer as string);
-      // Any required suite other than Ed25519 is a post-quantum one, so an
-      // Ed25519-only binding is refused then too.
+      // Any suite other than Ed25519, required here or on the call, is a
+      // post-quantum one: an Ed25519-only binding is refused then too.
+      const suites = [...p.credential.requireSuites, ...proofSuites(credential)];
       const postQuantum = Boolean(
         p.credential.requirePostQuantum ||
-          p.credential.requireSuites.some((suite) => suite !== 'eddsa-jcs-2022') ||
+          suites.some((suite) => suite !== 'eddsa-jcs-2022') ||
           pinnedKeys?.mldsa44 ||
           pinnedKeys?.slhdsa128,
       );
@@ -675,8 +685,16 @@ export class Guard {
         now: this.now(),
         presented: call.spiffeBinding,
         postQuantum,
+        issuerKey,
       });
       if (detail !== undefined) return deny(REASON_UNTRUSTED_ISSUER, detail, { issuer: shown, passport });
+    } else if (call.peerSpiffeId !== undefined && call.peerSpiffeId !== null) {
+      // The server read the caller's workspace, and nothing here checks it.
+      return deny(REASON_UNTRUSTED_ISSUER, DETAIL_NO_WORKSPACE_CHECK, {
+        issuer: shown,
+        passport,
+        note: 'build the guard with spiffe: new SpiffeBindings(...)',
+      });
     }
 
     // 9. Mark it used, last.

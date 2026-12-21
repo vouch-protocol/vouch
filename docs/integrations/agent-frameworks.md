@@ -84,6 +84,8 @@ tools = sign_tools([pay], parent=grant, resource="invoices/{invoice}", amount="t
 
 A helper agent can work under part of the agent's grant. The agent passes it on with `vouch.delegate(..., parent=grant, to=helper_did)` and hands the helper `vouch.grant_chain(grant, sub_grant)` as its `parent`. A guard that trusts the person (`trust.roots`) accepts the helper's calls.
 
+The grant does not have to be in the code. Start the agent with `VOUCH_GRANT=grant.json`, and every wrapper on this page signs under the grant in that file. `parent=` in code comes first.
+
 ## Microsoft Agent Framework
 
 ```python

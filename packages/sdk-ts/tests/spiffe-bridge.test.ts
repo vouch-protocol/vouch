@@ -16,7 +16,7 @@ import * as https from 'https';
 import * as os from 'os';
 import * as path from 'path';
 
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import {
   Agent,
@@ -48,6 +48,7 @@ import {
   DETAIL_PEER_MALFORMED,
   DETAIL_TRUST_DOMAIN,
 } from '../src/spiffe';
+import { DETAIL_NO_WORKSPACE_CHECK } from '../src/guard/engine';
 
 const PEER = 'spiffe://example.org/ns/prod/sa/agent';
 const OTHER = 'spiffe://example.org/ns/prod/sa/intruder';
@@ -266,7 +267,7 @@ describe('the guard option', () => {
     expect(d.reason).toBe('untrusted issuer');
   });
 
-  test('a guard without the option ignores the peer, and the option must be a SpiffeBindings', async () => {
+  test('a guard without the option takes a call that names no workspace, and the option must be a SpiffeBindings', async () => {
     const one = await agent();
     const g = guardWith(one.did, undefined);
     expect((await g.check(await one.a.sign(intent()), { action: 'read', resource: 'reports/q3' })).allowed).toBe(true);
@@ -495,6 +496,326 @@ describe.skipIf(!openssl)('reading the peer from a real TLS connection', () => {
     };
     const d = await decide(undefined, spoof);
     expect([d.allowed, d.detail]).toEqual([false, DETAIL_NO_PEER]);
+  });
+});
+
+describe('a reader that nothing uses', () => {
+  test('a guard that checks no workspace refuses a call that names one, and its adapter does not start', async () => {
+    const one = await agent();
+    const g = guardWith(one.did, undefined);
+    const resource = 'GET https://svc.example/charge';
+    const credential = JSON.stringify(await one.a.sign(intent(resource)));
+    for (const peerSpiffeId of [PEER, '']) {
+      const d = await g.check(credential, { action: 'read', resource, peerSpiffeId });
+      expect([d.allowed, d.reason, d.detail]).toEqual([false, 'untrusted issuer', DETAIL_NO_WORKSPACE_CHECK]);
+    }
+    const request = new Request('https://svc.example/charge', { headers: { 'Vouch-Credential': credential } });
+    const peer = files.good ? new PeerSpiffe(trust) : new PeerSpiffe({ bundles: { 'example.org': chainsBundle() } });
+    await expect(checkRequest(g, request, { action: 'read', resource, peerCertificate: { socket: undefined, peer } })).rejects.toThrow(
+      /spiffe: new SpiffeBindings/,
+    );
+    expect((await g.check(credential, { action: 'read', resource })).allowed).toBe(true);
+  });
+});
+
+function chainsBundle(): string[] {
+  const file = path.join(__dirname, '..', '..', '..', 'test-vectors', 'spiffe', 'svid-chains.json');
+  return JSON.parse(fs.readFileSync(file, 'utf8')).cases[0].bundle;
+}
+
+describe('files in place of values', () => {
+  test('a file of bindings is read again at every check, and one that cannot be used counts for nothing', async () => {
+    const [one, two] = [await agent(), await agent()];
+    const made = [issueBinding(one.signer, PEER), issueBinding(two.signer, OTHER)];
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bindings-'));
+    const file = path.join(home, 'bindings.json');
+    const said: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: string) => void said.push(line));
+    try {
+      expect(() => new SpiffeBindings(file)).toThrow(/ENOENT/);
+      fs.writeFileSync(file, '{');
+      expect(() => new SpiffeBindings(file)).toThrow('it is not JSON');
+      fs.writeFileSync(file, JSON.stringify(made.slice(0, 1)));
+      const held = new SpiffeBindings(file);
+      expect(held.refusal(one.did, PEER)).toBeUndefined();
+      expect(held.refusal(two.did, OTHER)).toBe(DETAIL_NO_BINDING);
+      fs.writeFileSync(file, JSON.stringify(made));
+      expect(held.refusal(two.did, OTHER)).toBeUndefined();
+      const forged = JSON.parse(JSON.stringify(made));
+      forged[1].credentialSubject.spiffeId = PEER;
+      for (const text of ['{', '"text"', '3', 'null', '['.repeat(100_000)]) {
+        fs.writeFileSync(file, JSON.stringify(made[0])); // one alone is a file of bindings too
+        expect(held.refusal(one.did, PEER)).toBeUndefined();
+        fs.writeFileSync(file, text);
+        said.length = 0;
+        for (let i = 0; i < 3; i += 1) expect(held.refusal(one.did, PEER)).toBe(DETAIL_NO_BINDING);
+        expect(said).toHaveLength(1);
+      }
+      // One that does not verify stops only itself, and the log names it, once.
+      fs.writeFileSync(file, `\uFEFF${JSON.stringify([forged[1], 'junk', ...made])}`);
+      said.length = 0;
+      for (let i = 0; i < 3; i += 1) {
+        expect(held.refusal(one.did, PEER)).toBeUndefined();
+        expect(held.refusal(two.did, OTHER)).toBeUndefined();
+        expect(held.refusal(two.did, PEER)).toBe(DETAIL_MISMATCH);
+      }
+      expect(said).toHaveLength(2);
+      expect(said[0]).toContain(`binding_signature_invalid (number 1 in ${file}, by ${two.did})`);
+      expect(said[1]).toContain('number 2');
+      expect(() => new SpiffeBindings(file)).toThrow(/number 1 in/);
+      // A pipe or a device in its place never keeps a call waiting.
+      for (const swap of [() => execFileSync('mkfifo', [file]), () => fs.symlinkSync('/dev/zero', file), () => fs.mkdirSync(file)]) {
+        fs.rmSync(file);
+        swap();
+        expect(held.refusal(one.did, PEER)).toBe(DETAIL_NO_BINDING);
+        expect(() => new SpiffeBindings(file)).toThrow('it is not a file');
+        fs.rmSync(file, { recursive: true });
+        fs.writeFileSync(file, JSON.stringify(made[0]));
+        expect(held.refusal(one.did, PEER)).toBeUndefined();
+      }
+      fs.rmSync(file);
+      expect(held.refusal(one.did, PEER)).toBe(DETAIL_NO_BINDING);
+      held.add(made[1]);
+      expect(held.refusal(two.did, OTHER)).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('an agent at a domain is bound with the key its calls are checked with', async () => {
+    const site = async () => {
+      const a = await Agent.create('agent.example', { persist: false, allowKeyExport: true });
+      const privateKey = crypto.createPrivateKey({ key: JSON.parse(a.privateKeyJwk()), format: 'jwk' });
+      const multikey = await a.signer.getPublicKeyMultikey();
+      return { a, multikey, signer: { did: a.did, verificationMethod: `${a.did}#key-1`, privateKey } };
+    };
+    const [own, thief] = [await site(), await site()];
+    const { did } = own.a;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bindings-'));
+    const file = path.join(home, 'bindings.json');
+    const write = (...bindings: unknown[]) => fs.writeFileSync(file, JSON.stringify(bindings));
+    const [binding, forged] = [issueBinding(own.signer, PEER), issueBinding(thief.signer, OTHER)];
+    write(binding);
+    const guardOn = (key: string, options = {}) => {
+      const policy = policyFromObject(
+        {
+          version: 1,
+          target: TARGET,
+          trust: { issuers: [did] },
+          checks: { revocation: false },
+          rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
+        },
+        { env: {} },
+      );
+      const method = { id: `${did}#key-1`, type: 'Multikey', controller: did, publicKeyMultibase: key };
+      return new Guard(policy, {
+        replayStore: new MemoryReplayStore(),
+        spiffe: new SpiffeBindings(file, options),
+        didFetch: async () => ({ id: did, verificationMethod: [method], assertionMethod: [method.id] }),
+        log: false,
+      });
+    };
+    const ask = async (guard: Guard, from: typeof own, peerSpiffeId: string, more = {}) =>
+      guard.check(await from.a.sign(intent()), { action: 'read', resource: 'reports/q3', peerSpiffeId, ...more });
+    try {
+      const guard = guardOn(own.multikey);
+      expect(await ask(guard, own, PEER)).toMatchObject({ allowed: true });
+      expect(await ask(guard, own, OTHER)).toMatchObject({ allowed: false, detail: DETAIL_MISMATCH });
+      // Somebody else's signature under its name gives nobody a way in.
+      write(forged, binding);
+      expect(await ask(guard, own, PEER)).toMatchObject({ allowed: true });
+      expect(await ask(guard, own, OTHER)).toMatchObject({ allowed: false, detail: DETAIL_MISMATCH });
+      write(forged);
+      expect(await ask(guard, own, OTHER)).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
+      // With a new key it is bound again.
+      write(binding);
+      expect(await ask(guardOn(thief.multikey), thief, PEER)).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
+      // Sent with the call.
+      write();
+      const open = guardOn(own.multikey, { acceptPresented: true });
+      expect(await ask(open, own, PEER, { spiffeBinding: binding })).toMatchObject({ allowed: true });
+      expect(await ask(open, own, OTHER, { spiffeBinding: forged })).toMatchObject({ allowed: false });
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('a binding sent by an agent that signs post-quantum does not count', async () => {
+    // Nothing is pinned and the policy asks for nothing: the key is in the agent's DID document.
+    const did = 'did:web:agent.example';
+    const keys = await generateIdentity('agent.example');
+    const signer = new Signer({ privateKey: keys.privateKeyJwk, did });
+    const [ed25519, mldsa44] = [await signer.getPublicKeyMultikey(), signer.publicKeyMLDSA44Multikey()];
+    const methods = [ed25519, mldsa44].map((publicKeyMultibase, i) => ({
+      id: `${did}#key-${i + 1}`, type: 'Multikey', controller: did, publicKeyMultibase,
+    }));
+    const document = { id: did, verificationMethod: methods, assertionMethod: methods.map((m) => m.id) };
+    const privateKey = crypto.createPrivateKey({ key: JSON.parse(keys.privateKeyJwk), format: 'jwk' });
+    const binding = issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey }, PEER);
+    const policy = policyFromObject(
+      {
+        version: 1,
+        target: TARGET,
+        trust: { issuers: [did] },
+        checks: { revocation: false },
+        rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
+      },
+      { env: {} },
+    );
+    const ask = async (bindings: unknown[], spiffeBinding?: unknown) =>
+      new Guard(policy, {
+        replayStore: new MemoryReplayStore(),
+        didFetch: async () => JSON.parse(JSON.stringify(document)),
+        spiffe: new SpiffeBindings(bindings, { acceptPresented: true }),
+        log: false,
+      }).check(await signer.signHybrid(intent()), { action: 'read', resource: 'reports/q3', peerSpiffeId: PEER, spiffeBinding });
+    expect(await ask([], binding)).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
+    // One the server's owner loaded does.
+    expect(await ask([binding])).toMatchObject({ allowed: true });
+  });
+
+  test('a changed file asks for no key until the agent calls, and a new key may arrive a little later', () => {
+    const did = 'did:web:agent.example';
+    const other = 'did:web:other.example';
+    const pair = () => crypto.generateKeyPairSync('ed25519');
+    const [first, second] = [pair(), pair()];
+    const bind = (keys: typeof first, id: string, who = did) =>
+      issueBinding({ did: who, verificationMethod: `${who}#key-1`, privateKey: keys.privateKey }, id);
+    const said: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: string) => void said.push(line));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bindings-'));
+    const file = path.join(home, 'bindings.json');
+    try {
+      const asked: string[] = [];
+      let answer = first.publicKey;
+      const keyResolver = (who: string) => {
+        asked.push(who);
+        return answer;
+      };
+      fs.writeFileSync(file, JSON.stringify([bind(first, PEER)]));
+      const held = new SpiffeBindings(file, { keyResolver });
+      expect(held.refusal(did, PEER)).toBeUndefined();
+      asked.length = 0;
+      const more = Array.from({ length: 5 }, (_, i) => bind(second, `spiffe://example.org/${i}`));
+      const all = [bind(second, PEER), ...more, bind(second, 'spiffe://example.org/other', other)];
+      fs.writeFileSync(file, JSON.stringify(all));
+      expect(held.refusal(did, PEER)).toBe(DETAIL_BINDING_INVALID);
+      expect(asked).toEqual([did]);
+      expect(said.join()).toContain('binding_signature_invalid');
+      answer = second.publicKey;
+      expect(held.refusal(did, PEER)).toBeUndefined();
+      // A binding that comes with a call and names another agent looks up nobody.
+      asked.length = 0;
+      const sent = new SpiffeBindings([], { keyResolver, acceptPresented: true });
+      expect(sent.refusal(did, PEER, { presented: bind(second, PEER, other) })).toBe(DETAIL_BINDING_INVALID);
+      expect(asked).toEqual([]);
+    } finally {
+      spy.mockRestore();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('a did:key agent and a lookup that fails: the same answer whenever it failed', async () => {
+    const { did, signer } = await agent();
+    const binding = issueBinding(signer, PEER);
+    for (const atStart of [false, true]) {
+      let down = atStart;
+      const keyResolver = () => {
+        if (down) throw new Error('timeout');
+        return null;
+      };
+      const held = new SpiffeBindings([], { keyResolver });
+      held.add(binding);
+      down = false;
+      expect(held.refusal(did, PEER)).toBeUndefined();
+      down = true;
+      expect(held.refusal(did, PEER)).toBeUndefined();
+      const now = new Date(Date.now() + 6 * 60_000);
+      expect(held.refusal(did, PEER, { now })).toBe(DETAIL_BINDING_INVALID);
+    }
+  });
+
+  test('a waiting binding: what takes no key is checked first, a failed lookup is made again, the log says it once', async () => {
+    const did = 'did:web:agent.example';
+    const pair = () => crypto.generateKeyPairSync('ed25519');
+    const [own, thief] = [pair(), pair()];
+    const bind = (keys: typeof own, id: string, options = {}) =>
+      issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey: keys.privateKey }, id, options);
+    const [binding, forged] = [bind(own, PEER), bind(thief, OTHER)];
+    const long = JSON.parse(JSON.stringify(binding));
+    long.validUntil = '2099-01-01T00:00:00Z';
+    const elsewhere = bind(own, 'spiffe://example.com/billing');
+    const trustDomains = ['example.org'];
+    expect(() => new SpiffeBindings([long], { trustDomains })).toThrow('binding_lifetime_too_long');
+    expect(() => new SpiffeBindings([elsewhere], { trustDomains })).toThrow('trust_domain_not_accepted');
+    const said: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: string) => void said.push(line));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bindings-'));
+    const file = path.join(home, 'bindings.json');
+    try {
+      let down = true;
+      let asked = 0;
+      const keyResolver = () => {
+        asked += 1;
+        if (down) throw new Error('timeout');
+        return own.publicKey;
+      };
+      fs.writeFileSync(file, '[]');
+      const held = new SpiffeBindings(file, { keyResolver });
+      fs.writeFileSync(file, JSON.stringify([binding, forged]));
+      for (let i = 0; i < 3; i += 1) expect(held.refusal(did, PEER)).toBe(DETAIL_BINDING_INVALID);
+      expect(said.filter((line) => line.includes('binding_key_unresolved'))).toHaveLength(2);
+      down = false;
+      expect(held.refusal(did, PEER)).toBeUndefined();
+      const before = asked;
+      expect(held.refusal(did, OTHER)).toBe(DETAIL_MISMATCH);
+      expect(asked).toBe(before + 1); // the forged one alone: the other's answer is kept
+      // For five minutes. Then it is asked again, and with no key the binding does not count.
+      down = true;
+      const minutes = (n: number) => new Date(Date.now() + n * 60_000);
+      expect(held.refusal(did, PEER, { now: minutes(4) })).toBeUndefined();
+      expect(held.refusal(did, PEER, { now: minutes(6) })).toBe(DETAIL_BINDING_INVALID);
+      expect(held.refusal(did, PEER, { now: minutes(4) })).toBe(DETAIL_BINDING_INVALID);
+      // One look-up for a call, however many bindings the agent has, and one line in the log for each reason.
+      asked = 0;
+      expect(held.refusal(did, PEER, { now: minutes(6) })).toBe(DETAIL_BINDING_INVALID);
+      expect(asked).toBe(1);
+      const reasons = said.filter((line) => line.includes(OTHER)).map((line) => /count: (\w+)/.exec(line)?.[1]);
+      expect(reasons).toEqual(['binding_key_unresolved', 'binding_signature_invalid']);
+      down = false;
+      // Your own resolver is asked in place of the call's key.
+      expect(() => new SpiffeBindings([bind(thief, PEER)], { keyResolver })).toThrow('binding_signature_invalid');
+      const issuerKey = (await Agent.create(undefined, { persist: false })).did.slice('did:key:'.length);
+      expect(new SpiffeBindings([binding], { keyResolver }).refusal(did, PEER, { issuerKey })).toBeUndefined();
+      said.length = 0;
+      const waits = new SpiffeBindings([forged]);
+      for (let i = 0; i < 3; i += 1) expect(waits.refusal(did, OTHER, { issuerKey })).toBe(DETAIL_BINDING_INVALID);
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain(`binding_signature_invalid (${OTHER}, by ${did}). If the agent has a new key`);
+    } finally {
+      spy.mockRestore();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('a bundle may be the path of a PEM file, with several authorities in it', () => {
+    if (!files.good) return;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-'));
+    try {
+      const file = path.join(home, 'workspaces-ca.pem');
+      expect(() => new PeerSpiffe({ bundles: { 'example.org': file } })).toThrow(/cannot be read/);
+      fs.writeFileSync(file, 'nothing');
+      expect(() => new PeerSpiffe({ bundles: { 'example.org': file } })).toThrow(/no authority/);
+      fs.writeFileSync(file, `${chainsBundle()[0]}
+${ca}`);
+      const leaf = new crypto.X509Certificate(files.good.cert).raw;
+      for (const bundle of [file, String(ca)]) {
+        expect(new PeerSpiffe({ bundles: { 'example.org': bundle } }).fromChain([leaf])).toBe(PEER);
+      }
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 

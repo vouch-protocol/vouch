@@ -57,6 +57,9 @@ class Authority:
                 ),
                 critical=False,
             )
+            .add_extension(
+                x509.SubjectKeyIdentifier.from_public_key(self.key.public_key()), critical=False
+            )
             .sign(self.key, hashes.SHA256())
         )
 
@@ -69,20 +72,30 @@ class Authority:
         uris: Optional[List[str]] = None,
         ca: bool = False,
         trust_domain: Optional[str] = None,
+        dns: Optional[List[str]] = None,
+        subject: str = "SPIRE",
     ) -> Tuple[x509.Certificate, Any]:
-        """(leaf certificate, its private key) for a workload."""
+        """(leaf certificate, its private key) for a workload, or for a web
+        server when ``dns`` gives its host names."""
         key = ec.generate_private_key(ec.SECP256R1())
         td = trust_domain or self.trust_domain
         names = uris if uris is not None else [f"spiffe://{td}{path}"]
         builder = (
             x509.CertificateBuilder()
-            .subject_name(x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "SPIRE")]))
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, subject)]))
             .issuer_name(self.cert.subject)
             .public_key(key.public_key())
             .serial_number(x509.random_serial_number())
             .not_valid_before(not_before or NOW - timedelta(minutes=5))
             .not_valid_after(not_after or NOW + timedelta(hours=1))
             .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+            .add_extension(
+                x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False
+            )
+            .add_extension(
+                x509.AuthorityKeyIdentifier.from_issuer_public_key(self.key.public_key()),
+                critical=False,
+            )
             .add_extension(
                 x509.KeyUsage(
                     digital_signature=True,
@@ -98,9 +111,12 @@ class Authority:
                 critical=True,
             )
         )
-        if names:
+        kinds = [x509.UniformResourceIdentifier(u) for u in names]
+        if dns:
+            kinds = [x509.DNSName(name) for name in dns]
+        if kinds:
             builder = builder.add_extension(
-                x509.SubjectAlternativeName([x509.UniformResourceIdentifier(u) for u in names]),
+                x509.SubjectAlternativeName(kinds),
                 critical=False,
             )
         return builder.sign(self.key, hashes.SHA256()), key

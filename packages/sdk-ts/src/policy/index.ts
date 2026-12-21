@@ -10,11 +10,11 @@
  */
 
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 
 import { othersCanWrite, ownedByAnother } from '../file-mode';
 import { b58decode, decode as decodeMultikey } from '../multikey';
+import { shellQuote, vouchDir } from '../readfile';
 import { normalizeRoot } from '../trusted-roots';
 import { ANY, RuleError, RuleSet, TIERS, loadPolicyRules, normalizePattern } from './rules';
 import {
@@ -208,6 +208,15 @@ const UNIT: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
 const DID_RE = /^did:[a-z0-9]+:\S+$/;
 const HOST_RE = /^[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;
 const ORIGIN_RE = /^(https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?|chrome-extension:\/\/[a-p]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+/** `origin` in small letters, without the port that goes without saying. */
+function asABrowserSends(origin: string): string {
+  const small = origin.toLowerCase();
+  const [found, scheme, host, port] = /^(https?):\/\/([^:]+):(\d+)$/.exec(small) ?? [];
+  if (found === undefined) return small;
+  return Number(port) === (scheme === 'http' ? 80 : 443) ? `${scheme}://${host}` : `${scheme}://${host}:${Number(port)}`;
+}
+
 const MULTIKEY_RE = /^z[1-9A-HJ-NP-Za-km-z]+$/;
 const SLHDSA128_MULTIKEY_RE = /^u[A-Za-z0-9_-]{46}$/;
 const REPLAY_RE = /^(memory|(redis|rediss|unix):\/\/[\s\S]+)$/;
@@ -510,9 +519,9 @@ class Reader {
         this.err(`${p}/${key}/${i}`, 'is not an origin like "https://app.example.com"');
         return;
       }
-      out.push(item);
+      out.push(asABrowserSends(item));
     });
-    return out;
+    return [...new Set(out)];
   }
 
   multikey(
@@ -937,13 +946,7 @@ export function checkSigner(policy: Policy, did: string): void {
 
 // -- finding and reading the file ---------------------------------------------
 
-/** Vouch Protocol's own folder: `$VOUCH_DIR`, default `~/.vouch`. */
-export function vouchDir(env: Record<string, string | undefined> = process.env): string {
-  const value = (env.VOUCH_DIR ?? '').trim();
-  const home = env.HOME || env.USERPROFILE || os.homedir();
-  if (!value) return path.join(home, '.vouch');
-  return value.startsWith('~') ? path.join(home, value.slice(1)) : value;
-}
+export { vouchDir };
 
 /** The command-line tools' personal policy: `$VOUCH_DIR/policy.json`. */
 export function cliPolicyPath(env: Record<string, string | undefined> = process.env): string {
@@ -960,10 +963,6 @@ export function findPolicyFile(file: string | undefined, env: Record<string, str
   if (cli && fs.existsSync(cliPolicyPath(env))) return cliPolicyPath(env);
   return undefined;
 }
-
-/** A file name as a POSIX shell reads it. */
-const shellQuote = (text: string): string =>
-  /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'"'"'`)}'`;
 
 /** The command is in the Python package; npm users may not have it. */
 const WRITE_ONE =

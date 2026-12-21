@@ -38,7 +38,7 @@
 // (allowedOrigins) and the Host names it answers to (allowedHosts).
 //
 // The sidecar signs as the identity `vouch init` saved in the keystore
-// (~/.vouch/keys): the one for --did (or VOUCH_DID), or the only one there.
+// (~/.vouch/keys, or keys in $VOUCH_DIR): the one for --did (or VOUCH_DID), or the only one there.
 // VOUCH_KEY (or --key, which wins) names another key: a Multikey key file,
 // keyring:<did> for the key file saved for <did> in the operating system's
 // keyring (`vouch keys convert <file> --to-keyring` saves one), kms:aws:<key>
@@ -168,6 +168,7 @@ func main() {
 	if err := checkExposure(*host, token); err != nil {
 		fatal(err)
 	}
+	grant, grantSet := os.LookupEnv(grantEnv)
 	defaultSeconds, maxSeconds := settings.defaultSeconds, settings.maxSeconds
 
 	var id identity
@@ -251,6 +252,8 @@ func main() {
 		allowedOrigins:      settings.origins.set(),
 		consent:             &consentPolicy{mode: settings.consent, ask: osAsker{}},
 		policy:              settings.policy,
+		grant:               grant,
+		grantSet:            grantSet,
 	})
 
 	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
@@ -266,6 +269,15 @@ func main() {
 	)
 	if tokenFile != "" {
 		logger.Info("browser callers use the token saved in " + tokenFile)
+	}
+	if grantSet {
+		// It is read again for each request; this tells the operator now what
+		// every request would be told.
+		if err := grantAtStart(grant, id.did, time.Now()); err != nil {
+			logger.Warn("every request is refused until this is fixed: "+err.Error(), "grant", grant)
+		} else {
+			logger.Info("signing under the grant "+grantEnv+" names", "grant", grant)
+		}
 	}
 	if id.source == keyEphemeral {
 		logger.Warn("dev mode: using a random key for this run only")

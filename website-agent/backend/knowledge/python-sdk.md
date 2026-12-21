@@ -328,6 +328,7 @@ vouch did-document [--out did.json]     Print the DID document a did:web identit
 vouch sign MESSAGE                      Sign a message or payload
 vouch verify credential.json            Verify a credential, a grant or a grant chain (--key, --trust, --policy)
 vouch delegate --to DID ...             Grant a narrow part of what you may do (--parent passes on a grant you hold)
+vouch bind alice.pem                    Say which workspace (SPIFFE) your agent runs in, in bindings.json
 vouch trust DID                         Trust a starting point for delegation chains, in the policy in use
 vouch untrust DID                       Stop trusting it (vouch trust alone lists them)
 vouch policy init --root DOMAIN         Write a vouch-policy.json for agents that hold a grant from DOMAIN
@@ -360,6 +361,10 @@ Otherwise the answer is not valid, with the reason "the issuer is a did:key that
 - The same holds for `Verifier.verify` and `Verifier.check_vouch_credential`.
 - Code that decides which issuers to trust after the call (a guard does) passes `require_pinned_did_key=False`.
 - `vouch verify` on the command line accepts your own saved identities, and takes `--trust <DID>` or `--key` for others.
+
+## The agent's grant, with no change to its code
+
+`VOUCH_GRANT=grant.json python3 agent.py` signs every call of the agent under the grant in that file. A call it doesn't cover is refused and doesn't run. `delegation.md` has the details.
 
 ## What a call spends
 
@@ -407,7 +412,7 @@ Use this if your team already gives workloads a SPIFFE identity (SPIRE, a servic
 
 `pip install "vouch-protocol[spiffe]"` (Python 3.10 or later).
 
-The agent signs a small `VouchSpiffeBinding` credential: "I am this DID and I run as this SPIFFE ID". The SDK checks the agent's current SVID (its SPIFFE certificate) first:
+The agent signs a small `VouchSpiffeBinding` credential: "I am this DID and I run as this SPIFFE ID". Made from an SVID (the agent's SPIFFE certificate), it is signed only after the SDK has checked that SVID:
 
 ```python
 from vouch.identity import spiffe
@@ -427,22 +432,26 @@ peer = spiffe.peer_spiffe_id(ssl_socket.getpeercert(binary_form=True))
 decision = guard.check(credential, Call("read", resource, peer_spiffe_id=peer))
 ```
 
+In place of a list, `SpiffeBindings` takes a file name: `spiffe.SpiffeBindings("bindings.json")`. The command `vouch bind alice.pem --valid-for 30d` writes that file: it signs a binding with this machine's identity, for the SPIFFE ID in the certificate (or for a `spiffe://` ID you type). The guard reads the file again at every call, so a new binding counts at once and a removed one stops at once. While the file is missing or damaged, nothing in it counts. One binding that doesn't verify stops only itself, and the log names it. For an agent at a domain (a did:web), the binding is checked with the key its call was checked with, so run `vouch bind` again when the agent gets a new key.
+
 After the credential verifies, the guard looks for a valid binding signed by the verified issuer that names exactly that peer.
 
 - With none, it refuses with `untrusted issuer` and a fixed detail (`no SPIFFE ID from the mTLS peer`, `no SPIFFE binding for this issuer`, `the mTLS peer SPIFFE ID does not match the binding`, and a few more).
 - A refused call doesn't use the credential up.
 - The option is off unless given.
-- `accept_presented=True` lets a caller send its binding with `Call(spiffe_binding=...)`. For an issuer whose post-quantum key is pinned, or under `requirePostQuantum`, only a loaded binding counts.
+- `accept_presented=True` lets a caller send its binding with `Call(spiffe_binding=...)`. For an agent that signs with a post-quantum key too (its call carried that proof, you pinned that key, or the policy sets `requirePostQuantum`), only a binding you loaded counts.
 
 The Go sidecar has the same bridge (`go-sidecar/spiffe`), and a binding made in Python is byte for byte the one Go makes. The full guide is `docs/spiffe-bridge.md`.
 
-To have the FastAPI or Starlette adapter read the peer for you, give `RouteGuard` a `PeerCertificate` built from the trust bundle of each trust domain you accept. It's off unless given; no bundle, no reader.
+To have the FastAPI or Starlette adapter read the peer for you, give `RouteGuard` a `PeerCertificate` built from the trust bundle of each trust domain you accept. It's off unless given; no bundle, no reader. The bundle is the path of a PEM file, or a list of certificates.
 
 ```python
 from vouch.guard.fastapi import RouteGuard
 
-route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate({"example.org": [ca]}))
+route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate({"example.org": "workspaces-ca.pem"}))
 ```
+
+The guard needs `spiffe=` as well. A reader whose guard has no bindings would check nothing, so the server doesn't start, and the error shows the line to add.
 
 How it reads the peer:
 
@@ -450,9 +459,35 @@ How it reads the peer:
 - The leaf must have exactly one SPIFFE URI SAN, not be a CA, and chain to the bundle of the trust domain its own ID names. So another domain's CA can't mint its IDs.
 - Anything else gives no peer, and the guard refuses with `no SPIFFE ID from the mTLS peer`.
 
-Today uvicorn, Hypercorn, Daphne and Granian don't fill in the `tls` extension's client certificate. So with them the adapter sees no peer and refuses.
+An MCP server takes the same `peer_certificate=`, on `vouch.guard.mcp.FastMCP` and `guard_server`:
 
-Set the extension from your own TLS layer or a server hook. `spiffe.tls_extension_from_ssl_object(ssl_object)` builds it from a connection whose context required and validated a client certificate. On Python 3.13 and later it uses the verified chain. Before that it uses the leaf alone, so only a leaf signed directly by a bundle authority works.
+```python
+from vouch.guard import Guard
+from vouch.guard.mcp import FastMCP
+from vouch.identity import spiffe
+
+mcp = FastMCP(
+    "files",
+    guard=Guard(spiffe=spiffe.SpiffeBindings("bindings.json")),
+    peer_certificate=spiffe.PeerCertificate({"example.org": "workspaces-ca.pem"}),
+    hostname="tools.example.org",
+)
+app = mcp.streamable_http_app()
+```
+
+`hostname` is the name your callers use, on any port. The MCP library answers only to `localhost` until it's told a name, and `localhost` goes on working. `guard_server` takes `hostname=` too. The policy can list names too, in `network.allowedHosts`. If web pages call a server that asks for no client certificate, list where they are served in `network.allowedOrigins`.
+
+Uvicorn checks the client's certificate but doesn't pass it on to your app. Add one class to its command, and it does:
+
+```bash
+uvicorn server:app --http vouch.integrations.uvicorn_tls:HTTPProtocol --ssl-keyfile server.key --ssl-certfile server.pem --ssl-ca-certs workspaces-ca.pem --ssl-cert-reqs 2
+```
+
+- `--ssl-ca-certs` is the authority that signs your workspaces' certificates. `--ssl-cert-reqs 2` means every client must show one.
+- Uvicorn takes a class on the command line from release 0.36. In code, any release takes `uvicorn.run("server:app", http=HTTPProtocol, ...)`.
+- If something is missing, every call is refused, and the log says once what to add.
+
+Hypercorn, Daphne and Granian don't pass the certificate on either. There, set the extension from your own TLS layer or a server hook. `spiffe.tls_extension_from_ssl_object(ssl_object)` builds it from a connection whose context required and validated a client certificate. On Python 3.13 and later it uses the verified chain. Before that it uses the leaf alone, so only a leaf signed directly by a bundle authority works.
 
 ## One agent's history
 

@@ -25,7 +25,7 @@ import json
 import os
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from vouch.delegation.grants import ParentCredential
 from vouch.delegation.grants import delegation_links as delegation_links
@@ -106,8 +106,12 @@ class SidecarClient:
         reputation_score: Optional[int] = None,
         credential_status: Optional[Dict[str, Any]] = None,
         hybrid: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> Union[Dict[str, Any], List[Dict[str, Any]]]:
         """Ask the sidecar to sign ``intent``; returns the credential.
+
+        A sidecar whose operator set ``VOUCH_GRANT`` signs under that grant, so
+        leave ``parent_credential`` out. When ``intent`` names a ``delegatee``
+        it then returns the whole grant chain (a list), ready to hand on.
 
         ``hybrid`` asks for the post-quantum proof set (``/sign/hybrid``).
 

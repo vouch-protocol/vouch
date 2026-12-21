@@ -72,7 +72,8 @@ SIGN_REQUEST: Dict[str, Any] = {
         "parentCredential": {
             "description": "The grant this agent signs under: a grant object, or a grant chain (a list of "
             "grants, root first). The sidecar checks the intent against it and builds the chain links. "
-            "parent_credential is the same field.",
+            "parent_credential is the same field. Leave it out while the sidecar runs with VOUCH_GRANT: "
+            "every credential is then signed under that grant.",
             "oneOf": [
                 {"type": "object"},
                 {"type": "array", "items": {"type": "object"}, "minItems": 1},
@@ -103,12 +104,27 @@ CREDENTIAL = {
     ],
 }
 
+#: What a signing route answers: a credential, or a chain for a sub-grant made
+#: under the grant the operator set.
+SIGNED = {
+    "oneOf": [
+        CREDENTIAL,
+        {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "object"},
+            "description": "A grant chain, root first. This is the answer to an intent that names a "
+            "delegatee while VOUCH_GRANT is set. The delegatee signs under it as it is.",
+        },
+    ]
+}
+
 TEXT_ERROR = {"text/plain": {"schema": {"type": "string"}}}
 
 SIGN_ERRORS: Dict[str, Dict[str, Any]] = {
     "400": {
-        "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, a "
-        "lifetime outside the policy's window, or a grant that does not cover the intent. The body says which.",
+        "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, or a "
+        "lifetime outside the policy's window. The body says which.",
         "content": TEXT_ERROR,
     },
     "401": {
@@ -118,8 +134,9 @@ SIGN_ERRORS: Dict[str, Dict[str, Any]] = {
     },
     "403": {
         "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one "
-        "the sidecar answers, the person declined the consent question, or the intent is a grant and the "
-        "policy does not allow grants.",
+        "the sidecar answers, the person declined the consent question, the intent is a grant and the "
+        "policy does not allow grants, the grant does not cover the intent, or VOUCH_GRANT is set and the "
+        "request brings a grant of its own or the file cannot be used.",
         "content": TEXT_ERROR,
     },
     "405": {"description": "Signing routes take POST only.", "content": TEXT_ERROR},
@@ -141,8 +158,9 @@ ROUTES: Dict[str, Dict[str, Any]] = {
         "request": SIGN_REQUEST,
         "responses": {
             "200": {
-                "description": "The signed credential.",
-                "content": {"application/json": {"schema": CREDENTIAL}},
+                "description": "The signed credential, or a whole grant chain when VOUCH_GRANT is set and the "
+                "intent is a grant.",
+                "content": {"application/json": {"schema": SIGNED}},
             },
             **SIGN_ERRORS,
         },
@@ -166,8 +184,9 @@ ROUTES: Dict[str, Dict[str, Any]] = {
         "request": SIGN_REQUEST,
         "responses": {
             "200": {
-                "description": "The signed credential, with both proofs.",
-                "content": {"application/json": {"schema": CREDENTIAL}},
+                "description": "The signed credential, with both proofs, or a whole grant chain when "
+                "VOUCH_GRANT is set and the intent is a grant.",
+                "content": {"application/json": {"schema": SIGNED}},
             },
             "409": {
                 "description": "This identity has no post-quantum key. The body says how to add one.",

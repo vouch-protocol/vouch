@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from vouch._operator_grant import OperatorGrantError, signer_grant
 from vouch._wrapped import SIGNED, mark, own_mark, settings_of
 from vouch.crypto import jcs
 from vouch.autosign import (
@@ -42,6 +43,7 @@ from vouch.autosign import (
     SigningRefusedError,
     _intent_field,
     _parent_intent,
+    _resource_hint,
     call_amount,
     with_own_defaults,
     call_arguments,
@@ -342,7 +344,7 @@ class VouchIntegrator:
                 a template such as ``"calendar:{user}"`` filled from the
                 call's arguments, or a function of the arguments. Default:
                 the granted target under ``parent``, else ``"adk:tool"``.
-            signer: A Signer to use. Without one (and without a key), the
+            signer: A Signer or an Agent to use. Without one (and without a key), the
                 identity ``vouch init`` saved is used.
             parent: A delegation grant (or the grant chain this agent was
                 handed). Every call is signed under it, and a call outside it
@@ -377,7 +379,7 @@ class VouchIntegrator:
         self._valid_seconds = valid_seconds
 
         # Initialize signer
-        self._signer: Optional[Signer] = signer
+        self._signer: Optional[Signer] = None if signer is None else resolve_signer(signer)
         if self._signer is None and self._private_key and did:
             try:
                 self._signer = Signer(private_key=self._private_key, did=did)
@@ -569,7 +571,7 @@ class VouchIntegrator:
         tool's earlier ones): ``(credential, "")``, or ``(None, why it was not
         signed)``. The reason starts with the tool's name."""
         signer = signing.get("signer") or self._signer
-        parent, resource_field = signing.get("parent"), signing.get("resource")
+        resource_field = signing.get("resource")
         call_args = {
             k: v for k, v in call_args.items() if k not in signing.get("skip_arguments", ())
         }
@@ -579,7 +581,10 @@ class VouchIntegrator:
                 f"{tool_name} was not run: there is no identity to sign it "
                 f"({identity_problem() or NO_IDENTITY_PROBLEM})"
             )
-        under = " under the grant" if parent is not None else ""
+        try:
+            parent, under, _ = signer_grant(signer, signing.get("parent"))
+        except OperatorGrantError as e:
+            return None, f"{tool_name} was not run: {e}"
         try:
             default_target = signing.get("default_target") or (lambda _: "adk:tool")
             target = (
@@ -606,12 +611,7 @@ class VouchIntegrator:
             if credential is not None and signing.get("on_signed") is not None:
                 signing["on_signed"](credential)
         except Exception as e:  # noqa: BLE001 - any signing failure refuses the call
-            hint = ""
-            if parent is not None and resource_field is None:
-                hint = (
-                    ". Pass resource= (for example 'calendar:{user}/{day}') to say which "
-                    "resource this call acts on"
-                )
+            hint = "" if resource_field is not None else _resource_hint(parent, call_args)
             return None, f"{tool_name} was not run: it cannot be signed{under} ({e}){hint}"
         if credential is None:
             return None, (
