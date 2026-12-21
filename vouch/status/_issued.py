@@ -1,0 +1,266 @@
+"""The published lists of revoked grants an issuer keeps on this computer.
+
+``vouch delegate --status-list URL`` gives a grant a slot in the list at
+``URL``, and ``vouch revoke`` turns the slot on. Every server that checks a
+grant reads the list there, so one command reaches them all.
+
+What is published is small and says nothing about the grants (a signed row of
+bits). What this module keeps, next to it, is which slots are taken: a slot is
+never given to two grants, not even after the first one ended. Both files are
+under ``$VOUCH_DIR/status``, in folders named like the address.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Iterator, List, Optional, Tuple
+from urllib.parse import urlsplit
+
+from vouch import timefmt
+from vouch.status.list import StatusList, StatusListError, build_status_list_entry
+
+#: How long a signed list counts. A server's policy takes one for 30 days by
+#: default (``statusMaxAge``), so a longer time here would promise too much.
+VALID_SECONDS = 30 * 24 * 60 * 60
+
+#: What the record of a list is called: the list's own name and this.
+RECORD = ".slots"
+
+_HOST = re.compile(r"[a-z0-9]([a-z0-9.-]{0,252}[a-z0-9])?")
+_PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._~-]{0,127}")
+_VERSION = 1
+
+
+class IssuedListError(ValueError):
+    """The list cannot be used, in words for the person at the command line."""
+
+
+@dataclass
+class IssuedList:
+    """One list: its address, who signs it, and its slots."""
+
+    url: str
+    issuer: str
+    path: str
+    revoked: StatusList
+    used: StatusList
+    #: The grants that have not ended: slot, then who got it, until when, and
+    #: the digest of the grant.
+    open: Dict[int, Dict[str, str]] = field(default_factory=dict)
+    signed_at: Optional[datetime] = None
+
+    # -- finding and keeping it ---------------------------------------------------
+
+    @classmethod
+    def at(cls, url: str, issuer: str) -> Tuple["IssuedList", bool]:
+        """The list for ``url``, and whether it is a new one.
+
+        Raises:
+          IssuedListError: the address cannot be used, or its list belongs to
+            another signer.
+          OSError: the record cannot be read.
+        """
+        url, path = place(url)
+        if not os.path.lexists(path + RECORD):
+            if os.path.lexists(path):
+                raise IssuedListError(f"the file {path} is in the way. Use another address")
+            return cls(url, issuer, path, StatusList(url), StatusList(url)), True
+        held = cls._load(path)
+        if held.url != url:
+            raise IssuedListError(f"{path} already belongs to {held.url}. Use another address")
+        if held.issuer != issuer:
+            raise IssuedListError(
+                f"the list at {url} is signed by {held.issuer}, and a list has one signer. Use "
+                "another address"
+            )
+        return held, False
+
+    @classmethod
+    def _load(cls, path: str) -> "IssuedList":
+        record = path + RECORD
+        try:
+            with open(record, encoding="utf-8") as f:
+                state = json.load(f)
+            if state["version"] != _VERSION:
+                raise ValueError
+            url, issuer, signed = state["url"], state["issuer"], state["signedAt"]
+            return cls(
+                url,
+                issuer,
+                path,
+                StatusList.decode(state["revoked"], url),
+                StatusList.decode(state["used"], url),
+                {
+                    int(slot): {name: str(given[name]) for name in ("to", "until", "grant")}
+                    for slot, given in state["open"].items()
+                },
+                None if signed is None else timefmt.parse_protocol_time(signed),
+            )
+        except (KeyError, TypeError, ValueError, AttributeError, StatusListError) as e:
+            raise IssuedListError(
+                f"{record} is damaged, so it is not known which slots are taken. Put it back "
+                "from a backup, or use another address"
+            ) from e
+
+    def save(self) -> None:
+        """Write the record. Call it inside ``one_at_a_time(self.path)``."""
+        from vouch.policy._edit import replace_text
+
+        now = datetime.now(timezone.utc) - timedelta(days=1)
+        self.open = {
+            slot: given
+            for slot, given in self.open.items()
+            if timefmt.parse_protocol_time(given["until"]) > now
+        }
+        state = {
+            "version": _VERSION,
+            "url": self.url,
+            "issuer": self.issuer,
+            "signedAt": None
+            if self.signed_at is None
+            else timefmt.format_protocol_time(self.signed_at),
+            "used": self.used.encode(),
+            "revoked": self.revoked.encode(),
+            "open": {str(slot): self.open[slot] for slot in sorted(self.open)},
+        }
+        replace_text(self.path + RECORD, json.dumps(state, indent=2) + "\n")
+
+    # -- its slots ----------------------------------------------------------------
+
+    def take_slot(self) -> int:
+        """A free slot, chosen at random so that its number says nothing about
+        how many grants there are."""
+        for _ in range(1000):
+            slot = secrets.randbelow(self.used.length)
+            if not self.used.get_status(slot):
+                self.used.set_status(slot)
+                return slot
+        raise IssuedListError(f"the list at {self.url} is full. Use another address")
+
+    def entry(self, slot: int) -> Dict[str, Any]:
+        return build_status_list_entry(status_list_credential=self.url, status_list_index=slot)
+
+    def is_revoked(self, slot: int) -> bool:
+        return self.revoked.get_status(slot)
+
+    # -- signing it ---------------------------------------------------------------
+
+    @property
+    def good_until(self) -> Optional[datetime]:
+        if self.signed_at is None:
+            return None
+        return self.signed_at + timedelta(seconds=VALID_SECONDS)
+
+    def sign(self, signer: Any) -> None:
+        """Sign the list as it is now, with the one proof `vouch delegate` puts
+        on a grant, and write the file to publish."""
+        from vouch.policy._edit import replace_text
+
+        now = timefmt.utc_now()
+        signed = signer.sign_status_list(self.revoked, valid_seconds=VALID_SECONDS, valid_from=now)
+        replace_text(self.path, json.dumps(signed, indent=2) + "\n")
+        if os.name == "posix":
+            os.chmod(self.path, 0o644)  # what a web server gives to everyone
+        self.signed_at = now
+
+
+def place(url: str) -> Tuple[str, str]:
+    """The address as it is signed, and the file its list is kept in.
+
+    Raises:
+      IssuedListError: servers would not fetch it, or it has no plain name.
+    """
+    from vouch.policy._file import vouch_dir
+
+    example = "for example https://yourcompany.com/vouch-status.json"
+    url = url.strip()
+    if any(ord(c) <= 32 for c in url):
+        raise IssuedListError(f"--status-list takes the https address of a file, {example}")
+    parts = urlsplit(url)
+    try:
+        host, port = (parts.hostname or "").lower(), parts.port
+    except ValueError:
+        host, port = "", None
+    if parts.scheme.lower() != "https" or not _HOST.fullmatch(host):
+        raise IssuedListError(f"--status-list takes the https address of a file, {example}")
+    names = parts.path.split("/")[1:]
+    plain = all(_PART.fullmatch(name) for name in names) and not names[-1:] == []
+    if not plain or parts.query or parts.fragment or "@" in parts.netloc or url[-1:] in "?#":
+        raise IssuedListError(
+            f"--status-list takes the plain address of a file, {example} (letters, digits, and "
+            ". _ ~ - in its name)"
+        )
+    if names[-1].endswith(RECORD):
+        raise IssuedListError(f"a list's name cannot end in {RECORD}")
+    site = host if port in (None, 443) else f"{host}_{port}"
+    full = f"https://{host}{'' if port in (None, 443) else f':{port}'}/{'/'.join(names)}"
+    return full, os.path.join(vouch_dir(), "status", site, *names)
+
+
+def published(url: str) -> Optional[bool]:
+    """Whether there is a list at ``url`` already. None when nobody answered,
+    so it is not known."""
+    from vouch.net import fetch
+
+    try:
+        found = fetch.StatusListFetcher().get(url, timeout=5)
+    except fetch.StatusListFetchError as e:
+        # 404 and 410 say there is nothing; an answer that is no list is, for
+        # this question, nothing as well.
+        nothing = isinstance(e.__cause__, ValueError) or re.match(
+            r"HTTP 4(04|10) ", str(e.__cause__)
+        )
+        return False if nothing else None
+    kinds = found.get("type")
+    return "BitstringStatusListCredential" in (kinds if isinstance(kinds, list) else [kinds])
+
+
+def all_lists() -> Iterator[IssuedList]:
+    """Every list this computer keeps.
+
+    Raises:
+      IssuedListError: a record is damaged.
+    """
+    from vouch.policy._file import vouch_dir
+
+    for folder, folders, names in os.walk(os.path.join(vouch_dir(), "status")):
+        folders.sort()
+        for name in sorted(names):
+            if name.endswith(RECORD):
+                yield IssuedList._load(os.path.join(folder, name)[: -len(RECORD)])
+
+
+def slots_for(
+    *, grant: Optional[str] = None, did: Optional[str] = None
+) -> List[Tuple[IssuedList, List[int]]]:
+    """The lists with a slot for the grant with that digest, or for every open
+    grant to that agent."""
+    from vouch.policy._revoked import refused_by
+
+    def meant(given: Dict[str, str]) -> bool:
+        if grant is not None:
+            return given["grant"] == grant
+        asked = json.dumps({"version": 1, "revoked": [{"did": did}]})
+        found = refused_by(asked, {"issuer": given["to"]})
+        return found is not None and found[0] == "revoked_here:agent"
+
+    found = (
+        (held, [slot for slot, given in held.open.items() if meant(given)]) for held in all_lists()
+    )
+    return [(held, slots) for held, slots in found if slots]
+
+
+__all__ = [
+    "IssuedList",
+    "IssuedListError",
+    "VALID_SECONDS",
+    "all_lists",
+    "place",
+    "published",
+    "slots_for",
+]

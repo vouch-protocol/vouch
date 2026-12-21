@@ -252,7 +252,7 @@ def _same(old: Dict[str, str], new: Dict[str, str]) -> bool:
     if "did" not in old:
         return False
     found = refused_by(json.dumps({"version": 1, "revoked": [old]}), {"issuer": new["did"]})
-    return found is not None
+    return found is not None and found[0] == "revoked_here:agent"
 
 
 def _list_text(entries: List[Dict[str, str]]) -> str:

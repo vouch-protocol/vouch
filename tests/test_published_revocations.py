@@ -1,0 +1,430 @@
+"""``vouch delegate --status-list URL`` and ``vouch revoke``: one published
+list of revoked grants that every server reads.
+
+A slot is never given twice, a list never loses what it revokes, and what the
+command prints is what a server then does.
+"""
+
+import json
+import os
+import re
+import shlex
+import stat
+import threading
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from vouch import Call, Guard, KeyPair, Policy, Signer, generate_identity
+from vouch import cli
+from vouch.keys import KeyManager
+from vouch.replay import MemoryNonceTracker
+from vouch.status import _issued
+from vouch.status.list import StatusList
+
+URL = "https://yourcompany.com/lists/agents.json"
+INTENT = {"action": "read", "target": "files", "resource": "reports/q3"}
+CALL = Call("read", "reports/q3")
+posix = pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    """The computer of the one who gives the grants, with nothing at URL yet."""
+    folder = tmp_path / "work"
+    folder.mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("VOUCH_DIR", str(tmp_path / "home" / ".vouch"))
+    for name in ("VOUCH_POLICY", "VOUCH_GRANT", "VOUCH_KEY", "VOUCH_DID"):
+        monkeypatch.delenv(name, raising=False)
+    keys, start = tmp_path / "home" / ".vouch" / "keys", KeyManager.__init__
+    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=None: start(self, str(keys)))
+    monkeypatch.setattr(_issued, "published", lambda url: False)
+    monkeypatch.chdir(folder)
+    return folder
+
+
+@pytest.fixture
+def run(capsys):
+    def go(*argv):
+        capsys.readouterr()
+        code = cli.main(list(argv))
+        said = capsys.readouterr()
+        return code, said.out, said.err
+
+    return go
+
+
+def save(keys):
+    KeyManager().save_identity(keys)
+    return keys
+
+
+@pytest.fixture
+def owner():
+    return save(generate_identity())
+
+
+@pytest.fixture
+def agent():
+    return Signer.from_keypair(generate_identity())
+
+
+def give(run, agent, *more, out="grant.json", url=URL):
+    code, said, note = run(
+        *("delegate", "--to", agent.did, "--action", "read", "--resource", "reports"),
+        *("--target", "files", "--status-list", url, "--out", out, *more),
+    )
+    assert code == 0, note
+    return json.loads(Path(out).read_text()), note
+
+
+def listed(url=URL):
+    return Path(_issued.place(url)[1])
+
+
+def ask(agent, grant, owner, document=None):
+    """One server, anywhere: it trusts the owner and reads the list at URL."""
+    policy = {
+        "version": 1,
+        "target": "files",
+        "trust": {"roots": [owner.did]},
+        "network": {"didResolution": document is not None},
+        "rules": [{"did": "*", "allow": [{"action": "read", "resource": "reports/**"}]}],
+    }
+    guard = Guard(
+        Policy.from_dict(policy),
+        replay_store=MemoryNonceTracker(),
+        status_fetch=lambda url: json.loads(listed(url).read_text()),
+        did_fetch=lambda did: document,
+    )
+    decision = guard.check(agent.sign(INTENT, parent_credential=grant), CALL)
+    return "allowed" if decision.allowed else decision.reason
+
+
+def test_one_command_stops_a_grant_on_every_server(run, owner, agent):
+    grant, note = give(run, agent)
+    assert URL in note and str(listed()) in note and "vouch revoke grant.json" in note
+    other, _ = give(run, agent, out="other.json")
+    assert ask(agent, grant, owner) == ask(agent, other, owner) == "allowed"
+    code, said, _ = run("revoke", "grant.json")
+    assert code == 0 and f"Revoked: the grant to {agent.did}" in said
+    assert URL in said and str(listed()) in said
+    assert ask(agent, grant, owner) == "grant revoked"
+    assert ask(agent, other, owner) == "allowed"
+    # Said again, it changes nothing.
+    before = listed().read_text()
+    code, said, _ = run("revoke", "grant.json")
+    assert code == 0 and "Already revoked" in said and listed().read_text() == before
+
+
+def test_a_grant_made_from_a_stopped_one_stops_too(run, owner, agent):
+    grant, _ = give(run, agent)
+    helper = Signer.from_keypair(generate_identity())
+    part = {**INTENT, "resource": "reports", "delegatee": helper.did}
+    from vouch.delegation.grants import grant_chain
+
+    chain = grant_chain(grant, agent.sign(part, parent_credential=grant, valid_seconds=600))
+    assert ask(helper, chain, owner) == "allowed"
+    assert run("revoke", "grant.json")[0] == 0
+    assert ask(helper, chain, owner) == "grant revoked"
+
+
+def test_an_agent_s_did_stops_every_grant_with_a_slot(run, owner, agent):
+    grants = [give(run, agent, out=f"{n}.json")[0] for n in range(3)]
+    stranger = Signer.from_keypair(generate_identity())
+    kept, _ = give(run, stranger, out="kept.json")
+    code, said, _ = run("revoke", agent.did)
+    assert code == 0 and "3 grants you gave" in said and "until you revoke it at each" in said
+    assert {ask(agent, grant, owner) for grant in grants} == {"grant revoked"}
+    assert ask(stranger, kept, owner) == "allowed"
+    code, said, _ = run("revoke")
+    assert code == 0 and said.count("Revoked: a grant to") == 3 and "1 grant with a slot" in said
+
+
+def test_with_a_server_policy_at_hand_both_are_done(run, owner, agent, home):
+    grant, _ = give(run, agent)
+    (home / "vouch-policy.json").write_text(
+        json.dumps({"version": 1, "trust": {"roots": [owner.did]}, "rules": []})
+    )
+    os.chmod("vouch-policy.json", 0o600)
+    code, said, _ = run("revoke", "grant.json")
+    assert code == 0 and "this server refuses" in said and "For the other servers, put" in said
+    assert len(json.loads(Path("vouch-revoked.json").read_text())["revoked"]) == 1
+    assert ask(agent, grant, owner) == "grant revoked"
+    # This server takes it back. The published list does not.
+    code, said, note = run("revoke", "--undo", "grant.json")
+    assert code == 0 and "No longer revoked" in said and "for good" in note
+    assert json.loads(Path("vouch-revoked.json").read_text())["revoked"] == []
+    assert ask(agent, grant, owner) == "grant revoked"
+
+
+def test_undo_alone_says_it_took_nothing_back(run, owner, agent):
+    grant, _ = give(run, agent)
+    assert run("revoke", "grant.json")[0] == 0
+    code, said, note = run("revoke", "--undo", "grant.json")
+    assert code == 1 and said == "" and "for good" in note
+    assert ask(agent, grant, owner) == "grant revoked"
+
+
+# -- slots -------------------------------------------------------------------------
+
+
+def _slot(grant):
+    return int(grant["credentialStatus"]["statusListIndex"])
+
+
+def test_no_two_grants_share_a_slot(run, owner, agent, monkeypatch):
+    drawn = iter([7, 7, 7, 9, 9, 7, 11])
+    monkeypatch.setattr(_issued.secrets, "randbelow", lambda n: next(drawn))
+    assert [_slot(give(run, agent, out=f"{n}.json")[0]) for n in range(3)] == [7, 9, 11]
+
+
+def test_a_slot_is_not_given_again_after_its_grant_ended(owner):
+    held, _ = _issued.IssuedList.at(URL, owner.did)
+    slot = held.take_slot()
+    held.open[slot] = {"to": "did:web:a.example", "until": "2026-01-01T00:00:00Z", "grant": "x"}
+    held.revoked.revoke(slot)
+    held.save()
+    held, new = _issued.IssuedList.at(URL, owner.did)
+    assert not new and held.open == {} and held.used.get_status(slot) and held.is_revoked(slot)
+
+
+def test_a_full_list_says_so(owner, monkeypatch):
+    held, _ = _issued.IssuedList.at(URL, owner.did)
+    monkeypatch.setattr(held.used, "get_status", lambda slot: True)
+    with pytest.raises(_issued.IssuedListError, match="is full"):
+        held.take_slot()
+
+
+@posix
+def test_grants_given_at_the_same_moment_have_their_own_slots(owner, agent):
+    """Eight at once: the record is read and written by one at a time."""
+    signer = Signer.from_keypair(owner)
+    grants, failed = [], []
+    args = type("Args", (), {"status_list": URL, "to": agent.did, "out": None})()
+    terms = {"intent": {**INTENT, "delegatee": agent.did}, "valid_seconds": 600}
+
+    def one():
+        try:
+            grants.append(cli._grant_with_a_slot(signer, args, terms)[0])
+        except Exception as e:  # noqa: BLE001 - reported below
+            failed.append(e)
+
+    threads = [threading.Thread(target=one) for _ in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    held, _ = _issued.IssuedList.at(URL, owner.did)
+    assert not failed and set(held.open) == {_slot(g) for g in grants} and len(held.open) == 8
+
+
+# -- a list never loses what it revokes ----------------------------------------------
+
+
+def test_a_lost_record_does_not_start_an_empty_list_over_the_real_one(
+    run, owner, agent, monkeypatch
+):
+    monkeypatch.setattr(_issued, "published", lambda url: True)
+    code, said, note = run(
+        *("delegate", "--to", agent.did, "--action", "read", "--resource", "reports"),
+        *("--status-list", URL),
+    )
+    assert code == 1 and said == "" and "no record of it" in note
+    assert "--status-list https://yourcompany.com/lists/agents-2.json" in note
+    assert not listed().exists()
+    monkeypatch.setattr(_issued, "published", lambda url: None)
+    _, note = give(run, agent)
+    assert "could not be read" in note
+
+
+def test_a_damaged_record_is_never_started_afresh(run, owner, agent):
+    grant, _ = give(run, agent)
+    record = Path(str(listed()) + _issued.RECORD)
+    whole = record.read_text()
+    for broken in ("", whole[:-20], "[]", "{}", json.dumps({**json.loads(whole), "version": 2})):
+        record.write_text(broken)
+        for command in (
+            ("delegate", "--to", agent.did, "--action", "read", "--resource", "r")
+            + ("--status-list", URL),
+            ("revoke", "grant.json"),
+            ("revoke", "--refresh"),
+        ):
+            code, _, note = run(*command)
+            assert code == 1 and "damaged" in note, command
+        assert record.read_text() == broken
+    record.write_text(whole)
+    assert run("revoke", "grant.json")[0] == 0
+    assert ask(agent, grant, owner) == "grant revoked"
+
+
+def test_a_list_that_could_not_be_signed_is_signed_the_next_time(run, owner, agent, monkeypatch):
+    grant, _ = give(run, agent)
+
+    def fail(self, *args, **kwargs):
+        raise OSError(28, "No space left on device", str(listed()))
+
+    with monkeypatch.context() as full:
+        full.setattr(_issued.IssuedList, "sign", fail)
+        code, said, note = run("revoke", "grant.json")
+        assert code == 1 and "does not revoke" in note and "Run this command again" in note
+    assert ask(agent, grant, owner) == "allowed"
+    code, said, _ = run("revoke", "grant.json")
+    assert code == 0 and ask(agent, grant, owner) == "grant revoked"
+
+
+def test_without_the_key_the_list_is_not_said_to_be_changed(run, owner, agent, monkeypatch):
+    give(run, agent)
+    monkeypatch.setenv("VOUCH_KEY", generate_identity().private_key_jwk)
+    code, said, note = run("revoke", "grant.json")
+    assert code == 1 and "Revoked" not in said and "does not revoke" in note
+
+
+def test_a_list_has_one_signer(run, owner, agent):
+    give(run, agent)
+    second = save(generate_identity())
+    code, _, note = run(
+        *("delegate", "--to", agent.did, "--action", "read", "--resource", "r"),
+        *("--status-list", URL, "--did", second.did),
+    )
+    assert code == 1 and "a list has one signer" in note
+
+
+# -- a changed or foreign grant ------------------------------------------------------
+
+
+def test_a_changed_copy_cannot_stop_another_grant(run, owner, agent):
+    """Its slot number points at somebody else's grant."""
+    mine, _ = give(run, agent)
+    theirs, _ = give(run, Signer.from_keypair(generate_identity()), out="theirs.json")
+    mine["credentialStatus"] = theirs["credentialStatus"]
+    Path("grant.json").write_text(json.dumps(mine))
+    before = listed().read_text()
+    code, _, note = run("revoke", "grant.json")
+    assert code == 1 and "nothing was revoked" in note and listed().read_text() == before
+
+
+def test_on_another_computer_the_command_says_where_to_run_it(run, owner, agent, monkeypatch, home):
+    give(run, agent)
+    monkeypatch.setenv("VOUCH_DIR", str(home / "elsewhere"))
+    code, _, note = run("revoke", "grant.json")
+    assert code == 1 and "computer that gave the grant" in note and URL in note
+
+
+# -- the signature and the dates -----------------------------------------------------
+
+
+@pytest.mark.parametrize("domain", [None, "yourcompany.com"])
+def test_an_owner_with_a_post_quantum_key_signs_a_list_servers_can_check(run, agent, domain):
+    """The key is saved and not published, so a server would not know its proof."""
+    keys = save(generate_identity(domain, post_quantum=True))
+    document = None
+    if domain is not None:
+        assert run("did-document", "--out", "did.json")[0] == 0
+        document = json.loads(Path("did.json").read_text())
+    grant, _ = give(run, agent)
+    assert ask(agent, grant, keys, document) == "allowed"
+    assert run("revoke", "grant.json")[0] == 0
+    assert ask(agent, grant, keys, document) == "grant revoked"
+
+
+def test_the_file_is_signed_again_in_good_time(run, owner, agent, monkeypatch):
+    from vouch import timefmt
+
+    _, note = give(run, agent, "--valid-for", "60d")
+    assert "vouch revoke --refresh" in note  # it ends after the list does
+    first = listed().read_text()
+    _, note = give(run, agent)
+    assert listed().read_text() == first and str(listed()) not in note
+    real = timefmt.utc_now
+    monkeypatch.setattr(timefmt, "utc_now", lambda: real() + timedelta(days=16))
+    _, note = give(run, agent)
+    assert listed().read_text() != first and str(listed()) in note
+
+
+def test_refresh_keeps_what_is_revoked(run, owner, agent):
+    assert "keeps no published list" in run("revoke", "--refresh")[1]
+    grant, _ = give(run, agent)
+    kept, _ = give(run, agent, out="kept.json", url="https://yourcompany.com:8443/b.json")
+    run("revoke", "grant.json")
+    code, said, _ = run("revoke", "--refresh")
+    assert code == 0 and said.count("Signed again, good for 30 days") == 2
+    assert ask(agent, grant, owner) == "grant revoked" and ask(agent, kept, owner) == "allowed"
+    assert run("revoke", "--refresh", "grant.json")[0] == 1
+
+
+# -- the address and the files -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        *("http://a.example/x.json", "ftp://a.example/x", "a.example/x.json", "", "https://"),
+        *("https://a.example", "https://a.example/", "https://a.example/x/", "https://a/../x"),
+        *("https://a.example/..", "https://a.example/.hidden", "https://a.example/x?y=1"),
+        *("https://a.example/x#1", "https://a.example/x?", "https://u:p@a.example/x"),
+        *("https://a.example/%2e%2e/x", "https://a.example/a b", "https://a.example//x"),
+        *("https://a.example:99999/x", "https://a_b.example/x", "https://a.example/x\\y"),
+        *("https://a.example/x.slots", "https://[::1]/x", "https://a.example/x\n"[:-1] + "\r\ny"),
+    ],
+)
+def test_only_the_plain_https_address_of_a_file_is_taken(url, tmp_path):
+    with pytest.raises(_issued.IssuedListError):
+        _issued.place(url)
+        # Nothing may ever leave the folder for lists.
+
+
+def test_two_spellings_of_one_address_are_one_list():
+    want = ("https://yourcompany.com/a.json", listed("https://yourcompany.com/a.json"))
+    for url in (
+        "HTTPS://YourCompany.com/a.json",
+        "https://yourcompany.com:443/a.json",
+        " https://yourcompany.com/a.json ",
+    ):
+        assert (_issued.place(url)[0], Path(_issued.place(url)[1])) == want
+
+
+@posix
+def test_the_record_is_private_and_the_list_is_for_everyone(run, owner, agent):
+    give(run, agent)
+    assert stat.S_IMODE(os.stat(listed()).st_mode) == 0o644
+    assert stat.S_IMODE(os.stat(str(listed()) + _issued.RECORD).st_mode) == 0o600
+    published = listed().read_text()
+    assert agent.did not in published
+
+
+def test_the_whole_look_at_the_address(home, monkeypatch):
+    monkeypatch.undo()
+    from vouch.net import fetch, ssrf
+
+    answers = {
+        True: lambda: json.dumps(
+            {"type": ["VerifiableCredential", "BitstringStatusListCredential"]}
+        ),
+        False: lambda: "<html>not found</html>",
+    }
+    for want, body in answers.items():
+        monkeypatch.setattr(fetch, "_ssrf_transport", lambda *a, body=body: body().encode())
+        assert _issued.published(URL) is want
+
+    def failing(text):
+        def send(*a):
+            raise ssrf.FetchError(text)
+
+        return send
+
+    for want, text in (
+        (False, f"HTTP 404 from {URL}"),
+        (False, f"HTTP 410 from {URL}"),
+        (None, f"HTTP 500 from {URL}"),
+        (None, "cannot connect to yourcompany.com: refused"),
+    ):
+        monkeypatch.setattr(fetch, "_ssrf_transport", failing(text))
+        assert _issued.published(URL) is want, text
+
+
+def test_a_slot_s_number_and_a_command_with_quotes(run, owner, agent):
+    _, note = give(run, agent, out="my grant.json")
+    command = re.search(r"later: (vouch revoke .*)", note).group(1)
+    assert run(*shlex.split(command)[1:])[0] == 0
+    assert StatusList(URL).length == 131072 and isinstance(owner, KeyPair)
