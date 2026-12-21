@@ -9,9 +9,10 @@ name: Kernel enforcement (eBPF)
 #           again without it to check the fallback to connection rules, and
 #           again with preempt=full, where the kernel can preempt the checks.
 #           The btrfs and ext4 tests mount small images made on the runner.
-# - runner: the kernel tests with sudo on the runner itself, whose kernel does
-#           not run BPF security programs, and the Python end-to-end test as
-#           the ordinary runner user with only the helper behind sudo.
+# - runner: the kernel tests with sudo on the runner itself, and the Python
+#           end-to-end test as the ordinary runner user with only the helper
+#           behind sudo. File rules run here too when the runner's kernel
+#           lists "bpf" in /sys/kernel/security/lsm, as the AWS kernels do.
 # - source: the C program still compiles with the runner's clang.
 
 on:
@@ -136,6 +137,11 @@ jobs:
           python-version: "3.12"
       - name: Build the helper and the tests
         working-directory: ebpf
+        env:
+          # As ./vmtest builds them. The tests start their own binary as the
+          # agent, with rules that list that one file, so it must not need
+          # the C library: the enforcer would refuse to open it.
+          CGO_ENABLED: "0"
         run: |
           go build -o "$RUNNER_TEMP/bin/vouch-ebpf" ./cmd/vouch-ebpf
           # The tests start the fenced agent from their own binary, some as

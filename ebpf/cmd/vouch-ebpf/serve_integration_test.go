@@ -2,7 +2,8 @@
 
 // Tests for the launcher protocol of `vouch-ebpf serve`. They load kernel
 // programs, so they run as administrator in the throwaway virtual machine or
-// on a disposable CI runner.
+// on a disposable CI runner. Build them with CGO_ENABLED=0 (see
+// internal/statictest).
 package main
 
 import (
@@ -20,6 +21,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/vouch-protocol/vouch/ebpf/internal/statictest"
 	"github.com/vouch-protocol/vouch/ebpf/rules"
 )
 
@@ -42,6 +44,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	statictest.Require()
 	os.Exit(m.Run())
 }
 
