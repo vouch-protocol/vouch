@@ -148,7 +148,7 @@ def _policy(args: argparse.Namespace) -> Any:
     policy = load_policy(path)
     revoked = RevokedList.of(policy)
     if revoked is not None:
-        revoked.entries()  # one that cannot be used stops the start
+        revoked.at_start()  # one that cannot be used stops the start
     return policy
 
 
