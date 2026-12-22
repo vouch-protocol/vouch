@@ -1245,6 +1245,15 @@ def test_signer_of_a_domain_with_a_new_key_in_a_bare_file(capsys, two, monkeypat
         assert _signs_as(command, {}) == [x.did, key]
 
 
+def test_signer_with_a_key_file_beside_a_linked_identity(capsys, two, monkeypatch, tmp_path):
+    """VOUCH_KEY is the key; what the saved file's name leads to is not used."""
+    did = "did:web:z.example.com"
+    (tmp_path / "vouch" / "keys" / "did-web-z.example.com.json").symlink_to(tmp_path / "y.json")
+    monkeypatch.setenv("VOUCH_DID", did)
+    code, out, err = run(capsys, *SIGN, "--did", did)
+    assert code == 0 and did in out, err
+
+
 def test_a_signers_policy_for_another_computer(capsys, two, monkeypatch, tmp_path):
     """--did with no key for it here: the policy is written, and no line that
     would sign with some other key."""

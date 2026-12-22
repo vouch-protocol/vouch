@@ -499,7 +499,7 @@ def test_a_damaged_file_next_to_a_good_identity_is_refused(keystore):
         validator_server.build_validator(parse())
 
 
-def _not_regular_files(keystore, tmp_path):
+def _not_regular_files(keystore, tmp_path, link=True):
     """A directory, a FIFO and a symlink, each named *.json, in the keystore.
     The symlink points at a real identity file outside the keystore."""
     (keystore / "x.json").mkdir()
@@ -507,6 +507,8 @@ def _not_regular_files(keystore, tmp_path):
     if hasattr(os, "mkfifo"):
         os.mkfifo(str(keystore / "y.json"))
         made.append("y.json")
+    if not link:
+        return made
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     # The fixture keeps every KeyManager in the keystore: save there, then move out.
@@ -523,7 +525,7 @@ def _not_regular_files(keystore, tmp_path):
 
 
 def test_entries_that_are_not_regular_files_are_passed_over(keystore, tmp_path):
-    made = _not_regular_files(keystore, tmp_path)
+    made = _not_regular_files(keystore, tmp_path, link=False)
     # They neither make the keystore count as not empty, nor count as damage.
     app, did = validator_server.build_validator(parse("--create-identity"))
     assert did.startswith("did:key:") and app.state.created_identity == did
@@ -542,9 +544,19 @@ def test_entries_that_are_not_regular_files_sit_beside_a_good_identity(keystore,
 
 
 def test_entries_that_are_not_regular_files_are_not_a_key(keystore, tmp_path):
-    _not_regular_files(keystore, tmp_path)
+    _not_regular_files(keystore, tmp_path, link=False)
     with pytest.raises(validator_server.ValidatorSetupError, match="no signing key"):
         validator_server.build_validator(parse())
+
+
+def test_a_link_to_an_identity_is_named_and_no_second_identity_is_made(keystore, tmp_path):
+    made = _not_regular_files(keystore, tmp_path)
+    if "z.json" not in made:
+        pytest.skip("this user cannot make links")
+    for flags in ((), ("--create-identity",)):
+        with pytest.raises(validator_server.ValidatorSetupError, match="z.json is a link"):
+            validator_server.build_validator(parse(*flags))
+    assert sorted(p.name for p in keystore.glob("*.json")) == made
 
 
 def test_two_starts_on_one_empty_keystore_make_one_identity(keystore, monkeypatch):

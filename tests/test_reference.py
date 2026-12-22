@@ -26,6 +26,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -43,6 +44,14 @@ import api_coverage  # noqa: E402
 import gen_cli  # noqa: E402
 import gen_refusals  # noqa: E402
 import gen_sidecar  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _put_the_environment_back():
+    """Building the command line's parsers takes every VOUCH_ setting away;
+    the tests after these need theirs."""
+    with mock.patch.dict(os.environ):
+        yield
 
 
 def _data(name):

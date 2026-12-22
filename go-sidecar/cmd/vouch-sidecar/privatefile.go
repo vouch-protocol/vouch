@@ -3,7 +3,9 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
+	"unicode"
 )
 
 // privateFileProblem is why a private file (a key file, a keystore identity
@@ -14,6 +16,7 @@ const (
 	privateFileReadable privateFileProblem = iota + 1
 	privateFileWritable
 	privateFileNotOwned
+	privateFileFromRoot
 	privateFileLinkNotOwned
 	privateFileNotRegular
 )
@@ -23,9 +26,30 @@ const (
 type privateFileError struct{ problem privateFileProblem }
 
 const (
-	keyFileNotOwned     = "the key file is owned by another user, so it is not used"
-	keyFileLinkNotOwned = "the link to the key file is owned by another user, so it is not used"
+	keyFileNotOwned = "the key file belongs to another user, so it is not used; it must belong to you"
+	keyFileFromRoot = "the key file belongs to root and its permissions are too open, so it is not used; give it to " +
+		"the user that runs this program (chown) and run chmod 600 on it, or in Kubernetes set " +
+		"defaultMode: 0440 on the Secret and fsGroup on the pod"
+	keyFileLinkNotOwned = "the key file is reached through a link that belongs to another user, so it is not used"
 )
+
+// aboutIdentity is the refusal said of the saved identity at path. Its path
+// may be shown: nobody typed it, so it cannot be a key.
+func (e *privateFileError) aboutIdentity(path string) string {
+	said := strings.Replace(e.Error(), "the key file", "the identity file "+path, 1)
+	return strings.Replace(said, "make it private with chmod 600", "run chmod 600 "+shellQuote(path), 1)
+}
+
+// shellQuote is a file name as a POSIX shell reads it.
+func shellQuote(text string) string {
+	plain := func(r rune) bool {
+		return r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("_@%+=:,./-", r))
+	}
+	if text != "" && strings.IndexFunc(text, func(r rune) bool { return !plain(r) }) < 0 {
+		return text
+	}
+	return "'" + strings.ReplaceAll(text, "'", `'"'"'`) + "'"
+}
 
 func (e *privateFileError) Error() string {
 	switch e.problem {
@@ -35,6 +59,8 @@ func (e *privateFileError) Error() string {
 		return keyFileWritable
 	case privateFileNotOwned:
 		return keyFileNotOwned
+	case privateFileFromRoot:
+		return keyFileFromRoot
 	case privateFileLinkNotOwned:
 		return keyFileLinkNotOwned
 	}
@@ -67,7 +93,10 @@ func resolvePrivateLinks(path string) (string, error) {
 			return "", err
 		}
 		if !filepath.IsAbs(dest) {
-			dest = filepath.Join(filepath.Dir(current), dest)
+			// Joined as text: filepath.Join would take "a/.." out before a
+			// link is followed, and lead to another file.
+			folder, _ := filepath.Split(current)
+			dest = folder + dest
 		}
 		current = dest
 	}

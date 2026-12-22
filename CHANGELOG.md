@@ -7,33 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-22
+
 ### Upgrading to 4.4
 
-Do this before you upgrade the servers that check calls. It matters only for a DID that signs grants or status lists: each such DID now uses one form of proof on all of them. Every step works on 4.3.0.
+Look through these before you upgrade the servers that check calls. Some words first: a grant is a signed permission. A status list is the file on your website that says which grants you took back. A DID is an agent's name. A proof is a signature.
 
-- **Ed25519 alone (the default, and right for almost everyone).** Sign the status list again and publish it: `signer.sign_status_list(lst, post_quantum=False)` on 4.3.0, `signer.sign_status_list(lst)` on 4.4. A grant that was signed with both proofs (`sign_hybrid`, `signHybrid`, `SignHybrid`) is issued again with `sign`, together with the sub-grants under it. Leave the issuer's ML-DSA-44 key out of `trust.keys`. This is the form for a did:key, and for a did:web whose document lists the Ed25519 key only.
-- **Ed25519 and ML-DSA-44 together.** Keep this order. First sign every grant with both proofs and the list with `post_quantum=True`. Then publish the ML-DSA-44 key in the DID document, or pin it in `trust.keys`. Publishing the key first refuses every grant that carries Ed25519 alone, on 4.3.0 too.
-- **An issuer that also holds an SLH-DSA key.** Keep this order. Publish a document with the Ed25519 key only, issue the grants again with `suites=["mldsa44-jcs-2024"]` and the list with `post_quantum=True` (on 4.4, with the same `suites=` too), publish the document with the Ed25519 and ML-DSA-44 keys, then upgrade the servers. To use the third key afterwards, publish it and issue every grant and list again with all three proofs. Calls are refused while that change is under way, as they are whenever an issuer adds a post-quantum key after the upgrade.
+- **Your policy has `network.allowedHosts`.** It now counts for a Python MCP server too. Make sure it lists every name your callers use, because any other name gets the answer 421. An IP address counts as a name too, such as the one a health check uses. `localhost` always works. If web pages call the server, list where they are served in `network.allowedOrigins`, such as `https://app.example.com`. The server then tells the browser that those pages may call it. If a web server in front of yours tells the browser that already, take it out there.
+- **You use `vouch trust` or `vouch untrust`.** In a folder with a `vouch-policy.json` they now change that file. On 4.3.0 they always changed your own policy in `~/.vouch`.
+- **You run the sidecar or the MCP signer.** On 4.3.0 a rule for `"*"` let your own signer sign too. Now it does that only when `trust` in your policy accepts the signer's own DID, or when it signs under a grant that starts at a root. Otherwise it refuses with `unknown did`. To fix it, run `vouch policy init --signer --action ACTION`, which writes a rule for your signer. Or send the grant it signs under: `parentCredential` to the sidecar, `parent` to the `sign` and `delegate` tools of the MCP signer.
+- **You use the `delegate` tool of the MCP signer.** It gives a grant only to a DID that a rule names.
+- **Your sidecar gives grants.** It does so only when a rule allows everything under the grant's resource, because the grant covers all of that. To let it hand on `reports`, write the rule for `reports/**`.
+- **You set `VOUCH_DIR` for the sidecar or the TypeScript SDK.** Your identity may still be in `~/.vouch/keys`. Move it to `keys` in the folder you named. The TypeScript SDK stops and prints the command for it; it does not make a new key.
+- **You use `vouch run`.** It does not start when the folder that `VOUCH_DIR` names, or the key file that `VOUCH_KEY` names, is inside the workspace. Move it out first.
+- **Your grants have a spending limit (`maxSpend`).** Every action under such a grant must now say what it spends, in `intent.amount`. Write 0 when it spends nothing. On 4.3.0 an action that left it out was accepted.
+- **You tell a guard which workspace a call came from** (`peer_spiffe_id`, `peerSpiffeId`, or Go's `CallFromRequest`). It now refuses the call when it has no bindings to compare that with. It used to let it through. Give the guard its bindings: `spiffe=SpiffeBindings("bindings.json")` in Python, `spiffe: new SpiffeBindings('bindings.json')` in TypeScript, `signer.WithGuardPeerCheck(...)` in Go.
+- **You give `SpiffeBindings` a `key_resolver=`** (`keyResolver` in TypeScript, `KeyResolver` in Go). It is now asked again while your server runs, once its last answer is five minutes old. If it has no answer then, the call is refused. On 4.3.0 it was asked only when the server started. For an agent at a domain (did:web) you no longer need one.
+- **You wrote a `signer.PeerCheck` of your own in Go.** It has to take one more value: the agent's key.
+- **Your key is in a file.** Only you may be able to read it. Run `chmod 600` on it. On 4.3.0 you got a warning; now the file is refused. In Kubernetes, add `defaultMode: 0440` to the Secret and `fsGroup` to the pod's `securityContext`. If the same pod keeps other key files on a disk of its own, add `fsGroupChangePolicy: OnRootMismatch` too, so that Kubernetes leaves them private. The first start still opens them once: after it, run `chmod 600` on those files. Leave the top folder of that disk as it is, or Kubernetes opens them again at the next start.
+- **Your tests use a status list at an `http://` address.** Give the list an `https://` address in the test, and let the fetch function you pass to the guard answer for it.
+- **You keep stopped agents in Redis.** Give `RedisRevocationStore` a normal client with a time limit: `redis.Redis.from_url(url, socket_timeout=2)`. With an async client the guard does not start.
+- **You put somebody's did:web key in `trust.keys`, and their DID document also lists a post-quantum key.** They must now sign everything with both keys, their calls too. Or they take the second key out of the document.
+- **You publish a status list, or you signed a grant with `sign_hybrid`.** Read the next part first, also if you never chose a post-quantum key. On 4.3.0 `vouch init` made one for you, and `sign_status_list` used it by itself.
 
-If a grant or a list is refused over its proofs, the guard's log line says which: `a proof whose key is not known` (it carries a proof for a key the issuer does not publish: publish that key, or sign again without it) or `a post-quantum proof is missing` (the issuer publishes a key it did not sign with: sign again with every key it publishes). The caller is told only that the credential did not verify.
+**If you publish a status list, or use a post-quantum key**
 
-Eleven more things to know before you upgrade:
+All grants and lists from one signer must now carry the same signatures: one for each key that signer publishes. Pick one of these before you upgrade your servers. Every step works on 4.3.0.
 
-- `vouch trust` and `vouch untrust` in a folder with a `vouch-policy.json` now change that file. On 4.3.0 they always changed your own policy in `~/.vouch`.
-- A `"*"` rule is for the callers `trust` accepts. The sidecar or the MCP signer that reads the file signs by such a rule only when its own DID is one of those callers, or when it signs under a grant that starts at a root. Otherwise give the signer a rule for its own DID (`vouch policy init --signer --action ACTION` writes one), or send the grant it signs under (`parentCredential` to the sidecar, `parent` to the MCP signer's `sign` and `delegate`).
-- The MCP signer's `delegate` hands authority only to a DID that a rule names.
-- Under a grant that caps spending (`maxSpend`), an action must state what it spends in `intent.amount`, 0 when it spends nothing. On 4.3.0 an action that left it out was accepted.
-- `network.allowedHosts` in the policy now counts for a Python MCP server too. If yours has it, make sure it lists every name your callers use. Any other name gets the answer 421. `localhost` always works. If web pages call the server, list where they are served in `network.allowedOrigins`, such as `https://app.example.com`. The server then tells the browser that those pages may call it. If a web server in front of yours tells the browser that already, take it out there.
-- A guard that is told a caller's workspace (`peer_spiffe_id`, `peerSpiffeId`, or Go's `CallFromRequest`) and was given no bindings to compare it with now refuses the call. It used to let it through. Give the guard its bindings: `spiffe=SpiffeBindings("bindings.json")` in Python, `spiffe: new SpiffeBindings('bindings.json')` in TypeScript, `signer.WithGuardPeerCheck(...)` in Go.
-- A `key_resolver=` you give to `SpiffeBindings` (`keyResolver` in TypeScript, `KeyResolver` in Go) is asked again while your server runs, once its last answer is five minutes old. If it has no answer then, the call is refused. On 4.3.0 it was asked only when the server started. For an agent at a domain (did:web) you no longer need one.
-- In Go, a `signer.PeerCheck` that you wrote yourself has to take one more value: the agent's key.
-- The sidecar issues a grant only when a rule allows everything under its resource, because the grant covers all of that. A rule for `reports` alone no longer lets it hand on `reports`: write `reports/**`.
-- If you set `VOUCH_DIR` for the sidecar or the TypeScript SDK, your identity may still be in `~/.vouch/keys`. Move it to `keys` in the folder you named. The TypeScript SDK stops and prints the command for it; it does not make a new key.
-- `vouch run` does not start when the folder that `VOUCH_DIR` names, or the key file that `VOUCH_KEY` names, is inside the workspace. Move it out first.
+- **The normal key alone.** This is the default, and right for almost everyone. It is also the way for a did:key, and for a did:web whose document lists only the Ed25519 key.
+  1. Sign your status list again and publish it: `signer.sign_status_list(lst, post_quantum=False)` on 4.3.0, `signer.sign_status_list(lst)` on 4.4.
+  2. If you signed a grant with both proofs (`sign_hybrid`, `signHybrid`, `SignHybrid`), issue it again with `sign`, and the grants under it too.
+  3. Leave your ML-DSA-44 key out of `trust.keys`.
+- **The normal key and ML-DSA-44 together.** Keep this order. If you publish the key first, every grant that has only the normal signature is refused, on 4.3.0 too.
+  1. Sign every grant with both proofs, and the list with `post_quantum=True`. On 4.4 you must write that every time you sign the list: on 4.3.0 a plain `sign_status_list(lst)` used both keys, and now it uses the normal one.
+  2. Then publish the ML-DSA-44 key in your DID document, or pin it in `trust.keys`.
+- **You also have an SLH-DSA key.** Keep this order.
+  1. Publish a DID document with the Ed25519 key only.
+  2. Issue the grants again with `suites=["mldsa44-jcs-2024"]`, and the list with `post_quantum=True`. On 4.4, give the list the same `suites=`.
+  3. Publish the document with the Ed25519 and ML-DSA-44 keys. `vouch did-document --post-quantum` writes all three, so take the `#key-3` entry out.
+  4. Upgrade the servers.
+  5. To use the third key after that, publish it, and issue every grant and list again with all three proofs. Calls are refused while you do this. That is so whenever you add a post-quantum key after the upgrade.
+
+If a grant or a list is refused over its signatures, the guard's log says which of the two it is. The caller is told less: `credential did not verify` for a grant, `grant status unavailable` or `revocation status unavailable` for a list.
+
+- `a proof whose key is not known`: it was signed with a key you do not publish. Publish that key, or sign again without it.
+- `a post-quantum proof is missing`: you publish a key you did not sign with. Sign again with every key you publish.
 
 ### Added
 
-- You can give an agent its grant from outside its code. Save the grant in a file and start the agent with `VOUCH_GRANT=grant.json`. Every call it signs is then signed under that grant, and a call the grant does not cover is refused and does not run. It works with the Python wrappers that sign a tool's calls, `sign_intent`, `agent.sign`, `vouch.sign`, `vouch sign`, `vouch delegate`, the MCP signer and the sidecar, and with `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools` in TypeScript.
+**Give an agent its permission without touching its code**
+
+- Save the grant in a file and start the agent with `VOUCH_GRANT=grant.json`. Every call it signs is then signed under that grant. A call the grant does not cover is refused and does not run.
+  - It works with the Python wrappers that sign a tool's calls, `sign_intent`, `agent.sign`, `vouch.sign`, `vouch sign`, `vouch delegate`, the MCP signer and the sidecar. In TypeScript it works with `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools`.
   - A tool says what it acts on with `resource=`. If it does not, the refusal shows you the line to write.
   - The file is read again for each call. While it is missing, damaged or out of date, every call is refused.
   - A model cannot get round it. While it is set, a request to the MCP signer or the sidecar that brings a grant of its own is refused.
@@ -41,14 +66,10 @@ Eleven more things to know before you upgrade:
   - A grant given in code comes first. On the command line, `--parent FILE` uses another grant and `--no-parent` signs without one.
   - Another agent in the same program does not use it, and the log says so once.
   - The sidecar and the MCP signer tell you when they start if the grant has ended or is for another agent.
-- An MCP server can check which workspace a call came from. If your agents run in workspaces with certificates of their own (SPIFFE), a call signed for one workspace and sent from another is refused. In Python, give `FastMCP` or `guard_server` a `peer_certificate=`. In TypeScript, give `McpServer` or `guardServer` a `peerCertificate`. The guide `docs/spiffe-bridge.md` shows the whole setup, for the server and for the agent.
-  - `vouch bind alice.pem` says that this machine's agent runs in the workspace of that certificate. It writes `bindings.json`, the file the server reads.
-  - `SpiffeBindings("bindings.json")` takes that file, and reads it again at every call. You can add an agent or take one out without a restart. A forged one that is added counts for nothing, the log names it, and the others go on working. Go has `spiffe.LoadBindings` for it.
-  - It works for agents at a domain (did:web) with no more to set up.
-  - The authority that signs your workspaces' certificates can be a file too: `PeerCertificate({"example.org": "workspaces-ca.pem"})`.
-  - `FastMCP(hostname="tools.example.org")` is the name your callers use. The MCP library answers only to `localhost` until it is told one. `guard_server` takes `hostname=` too. In its place, your policy can list the names in `network.allowedHosts`.
-  - A server that reads the workspace but was given no bindings does not start, and the error shows the line to add.
-- Codex, Claude Code and other assistants can use a protected MCP server. Run `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp` once, and add the line it prints to your assistant. Every tool call is then signed on its way to the server. The assistant sees ordinary tools and never touches a credential.
+
+**Use a protected server from Codex, Claude Code and other assistants**
+
+- Run `VOUCH_GRANT=grant.json vouch connect https://tools.example.org/mcp` once, and add the line it prints to your assistant. Every tool call is then signed on its way to the server. The assistant sees ordinary tools and never touches a credential.
   - It shows you what each tool's calls will be signed for, marks what your grant does not cover, and says when your grant ends.
   - A call that cannot be signed is not sent, and the assistant is told why.
   - What you saw is what is signed. If the server asks for something else later, nothing changes until you run the command again.
@@ -59,6 +80,11 @@ Eleven more things to know before you upgrade:
   - It works for a server that is a program too: `vouch connect -- python3 server.py`. That program does not get your key settings, your grant or your policy.
   - It works with a server that asks for a certificate: `--cert alice.pem --cert-key alice.key`.
   - Behind a company proxy, the line it prints carries your proxy settings along. A setting with a password in it is only named.
+- `vouch policy init --signer` prints one line that adds the MCP signer to Codex and one for Claude Code. Copy it and run it. The assistant can then sign what you allowed, in every folder you open. The line carries your own settings with it, such as the grant or the key file. It never prints a key or a passphrase.
+- The Vouch Protocol skill works in Codex. Copy `claude-skill/skills/vouch-protocol` to `~/.agents/skills`.
+
+**Stop an agent, or take a grant back**
+
 - You can stop an agent with one command. In the folder of your server's policy, run `vouch revoke did:key:z6Mk...`. From the next call on, the server refuses that agent, and every call under a grant it gave or was given. No restart is needed.
   - `vouch revoke grant.json` stops one grant, and every grant made from it.
   - `vouch revoke` lists what is stopped, and `--undo` lets it in again.
@@ -76,77 +102,127 @@ Eleven more things to know before you upgrade:
   - `vouch revoke --refresh` signs your lists again. Do that at least once every 30 days.
   - If you ever put your `~/.vouch` folder back from a backup, run `vouch revoke --refresh`. It reads the list on your website first, and what that list takes back stays taken back. A grant the backup does not know is stopped with its file: `vouch revoke grant.json`.
   - If your website does not answer when you make the first list, the command stops, so that a new list never replaces one you already have. If there is none, add `--new-list`.
-- `vouch.integrations.uvicorn_tls` lets the uvicorn web server tell your app which certificate a client used. Add `--http vouch.integrations.uvicorn_tls:HTTPProtocol` to the command that starts it. The MCP guard and the FastAPI guard both read it. If the setup leaves something out, calls are refused and the log says once what to add.
-- `vouch policy init --signer` prints one line that adds the MCP signer to Codex and one for Claude Code. Copy it, run it, and the assistant can sign what you allowed, in every folder you open. The line carries your own settings with it, such as the grant or the key file. It never prints a key or a passphrase.
-- The Vouch Protocol skill works in Codex. Copy `claude-skill/skills/vouch-protocol` to `~/.agents/skills`.
-- `vouch policy init --root yourcompany.com` writes a policy that works as it is: an agent holding a grant from that root may call, and may do what the grant allows. `--action` and `--resource` narrow it, and all three may be given more than once.
-- `vouch policy init --signer --action ACTION` writes the policy of a signer: what this machine's own identity may sign, for the sidecar and the MCP signer. It prints what that covers and the command that starts each. Run it again to allow more: it adds to the file and leaves the rest as it was. `--target` and `--resource` narrow what it adds, and `--did` names another identity.
-- `vouch trust` and `vouch untrust` change the policy in use: the one `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own. They change only the lines they must, in JSON and in YAML, and keep comments, layout, owner and mode. They print the file they changed and tell you a running server needs a restart. `--policy FILE` names a file somewhere else. When the change also decides who else may call, the command says who and waits for `--yes`. `vouch untrust` takes a root out everywhere the file names it: `roots`, `issuers` and `keys`. A pasted web address such as `https://yourcompany.com/` is read as the domain.
-- A guarded tool can say what each call acts on: `resource="reports/{path}"`, filled in from the call's arguments. A grant for `reports` then covers the tool, and a rule can match the path. It works on Python `FastMCP` and `guard_server` tools and `require()`, and on TypeScript `registerTool`, `tool` and `requireGuard`. A function of the arguments works too. A template is checked when the tool is made, and a call whose argument is missing or null is refused. Without `resource` a credential is for exactly the arguments of one call, as before.
-- A filled-in template stays under what you wrote: a value that is a place of its own, has a `.` or `..` part, is a list or an object, or holds the character that ends its field is refused, and so are values that make such a part with the text around them. The refusal says `an argument does not fit the resource template`, which argument, and why.
-- `amount="amount"` on a guarded tool names the argument that holds what a call spends, so a spending cap in the caller's grant holds for what the call really does. It works on `FastMCP`, `guard_server`, `require()`, `route_guard()` and `check_tool_call` in Python, and on `registerTool`, `tool`, `guardServer`, `requireGuard` and `checkRequest` in TypeScript. The tool listing tells agents which argument it is. A web route takes the amount from the place the route itself reads: its path, its query or its JSON body. FastAPI routes are read through their own models, so a default, an alias or a choice between two models counts as the route sees it. A route that also takes the `Request` itself may read it in another way, so there the request has to say the amount. Those models run only after the caller's signature and permission are checked. A request that names the amount somewhere else as well is refused. `amount="query:total"` says it is in the query, for a route that does not declare it. A FastAPI route that is sent a form or an upload says in its log that it needs `resource=` or `bind_body=False`, where it refused the call without a reason before. A guard that sees a capped grant and is not told the amount says so in its log, once for each tool.
-- `vouch delegate --max-spend 100` writes a spending cap into a grant, and so do `agent.delegate(max_spend=100)` in Python, `agent.delegate({ ..., maxSpend: 100 })` in TypeScript and the MCP signer's `delegate` tool.
-- `vouch delegate` prints when the grant ends. `--valid-for` takes days too, such as `30d`.
-- A signer that is asked to spend more than its grant allows says both numbers: `this spends 500, and the parent grant allows at most 100 (maxSpend)`.
-- Every signing call takes the amount by name: `agent.sign(action="pay", target="api", resource="pay/bob", amount=50)` in Python (`Signer.sign`, `sign_hybrid`, `vouch.sign` and `sign_intent` too), and `agent.sign({ ..., amount: 50 })` in TypeScript.
-- `guard_server(server, resource={"read_report": "reports/{path}"})` and `guardServer(server, { resource: { read_report: 'reports/{path}' } })` say what the tools of an existing server act on, by tool name. An argument a call leaves out counts with the tool's default. A setting that names an argument the tool does not have is said in the log and refuses the tool's calls, and new settings for a server that is guarded already are an error. Guarding it again with the same settings does nothing.
-- A web route takes a template too: `route_guard(action="read", resource="reports/{name}")` in Python fills it from the route's path parameters, and TypeScript `checkRequest` from its new `params` option.
-- The MCP signer's `sign` tool takes `parent`, a grant or a grant chain, and signs under it. It takes `amount` too, for an action that spends.
-- When its policy does not allow a request, the MCP signer and the sidecar name the `vouch policy init --signer` command that allows it, and say how far that goes: the action and the target of the request, for its resource and everything under it. When the resource is a call's arguments, the command allows that action on that target for any arguments or resource. Where no command fits, they show the rule to add. A request that holds a `*` gets neither, because a rule reads that as "any", and nor does a resource that no rule can name or a bare `https://`.
-- A guarded MCP server publishes the template in its tool listing: in the tool's description, and in `_meta` under `com.vouch-protocol/intent` for programs. When the policy trusts named roots, the text for agents says whose grant to sign under, and the server names at start every guarded tool that no grant for a path can cover. It also names each argument a template leaves out, because the signature does not cover it, and each one it names that a call may leave out, because such a call is refused.
+
+**Write the rules for a server with one command**
+
+- `vouch policy init --root yourcompany.com` writes a policy that works as it is. An agent with a grant from that root may call, and may do what the grant allows. `--action` and `--resource` narrow it. You may give all three more than once.
+- `vouch policy init --signer --action ACTION` writes what this machine's own identity may sign, for the sidecar and the MCP signer. It prints what that covers and the command that starts each. Run it again to allow more: it adds to the file and leaves the rest as it was. `--target` and `--resource` narrow what it adds, and `--did` names another identity.
+- `vouch trust` and `vouch untrust` change the policy in use: the one `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own. `--policy FILE` names one somewhere else.
+  - They change only the lines they must, in JSON and in YAML. Your comments, the layout, the owner and the mode stay.
+  - They print the file they changed, and tell you that a running server needs a restart.
+  - When the change also decides who else may call, the command says who, and waits for `--yes`.
+  - `vouch untrust` takes a name out everywhere the file has it: `roots`, `issuers` and `keys`.
+  - A web address that you paste, such as `https://yourcompany.com/`, is read as the domain.
+- When its policy does not allow a request, the MCP signer and the sidecar show the `vouch policy init --signer` command that allows it, and say how far that goes: this action on this target, for the resource and everything under it. When the resource is a call's arguments, the command allows the action for any arguments. Where no command fits, they show the rule to add. A request with a `*` in it gets neither, because a rule reads that as "any". A bare `https://` and a resource that no rule can name get neither too.
 - `Guard()`, `RouteGuard()`, `HasuraWebhook(resource=...)` and `new Guard()` find the policy by themselves: the file `VOUCH_POLICY` names, else `./vouch-policy.json`. `new Guard` also takes a file name or an object, as `Guard` does in Python.
-- A signer checks the parent grant before it signs under it, in Python, TypeScript, Go and the sidecar. A grant that was changed after it was signed is refused with `Delegation refused: the parent grant's signature does not verify`. Signing opens no connection: a did:key grant is always checked, a did:web or did:webvh grant when its issuer's key is pinned in the policy or given to the signer (`key_resolver=` or `documents=` in Python, `keyResolver` or `documents` in TypeScript, `GrantKeys` in Go). A signature that could not be checked is named in a note, and whoever receives the call checks it.
-- `check_parent_grants` in the Rust core and every SDK checks a grant or a grant chain the same way without signing.
-- `vouch verify` reads a grant, and a grant chain as `vouch delegate --parent` writes it. It says in words what each one lets whom do and until when, whether you trust who gave it, and the command to run when you do not.
-- `vouch verify` uses the policy the way a server does. It takes the keys the policy pins, asks for the proofs it requires, holds a call to the policy's limits, and looks only where `network` lets it. When the policy trusts names but nobody who holds a grant from them, such a grant is refused, with the command that lets it in. The policy in your home folder says whom you trust, and sets no limits on a call. `vouch.verify` takes the hosts to look at as `fetch_hosts=`.
-- `vouch verify --did-log FILE` reads that file for a grant chain too, and also when the policy turns look-ups off.
-- When `vouch verify` cannot find out whether something was revoked, it says which address it tried and what to do.
+
+**Say what a tool acts on**
+
+- A guarded tool can say what each call acts on: `resource="reports/{path}"`. The part in braces is filled in from the call's arguments. A grant for `reports` then covers the tool, and a rule can match the path. Without `resource`, a credential is good for exactly the arguments of one call, as before.
+  - It works on Python `FastMCP` and `guard_server` tools and `require()`, and on TypeScript `registerTool`, `tool` and `requireGuard`. A function of the arguments works too.
+  - The template is checked when the tool is made. A call whose argument is missing or null is refused.
+- A filled-in template stays under what you wrote. A value cannot lead out of it: one with a `.` or `..` part, a whole path or address of its own, a list, an object, or the character that ends its field is refused. So is a value that makes such a part together with the text around it. The refusal says `an argument does not fit the resource template`, which argument, and why.
+- For a server you already have, name the tools: `guard_server(server, resource={"read_report": "reports/{path}"})` in Python, `guardServer(server, { resource: { read_report: 'reports/{path}' } })` in TypeScript.
+  - An argument that a call leaves out counts with the tool's default.
+  - If you name an argument the tool does not have, the log says so and the tool's calls are refused.
+  - New settings for a server that is guarded already are an error. Guarding it again with the same settings does nothing.
+- A web route takes a template too. `route_guard(action="read", resource="reports/{name}")` in Python fills it from the route's path. In TypeScript, `checkRequest` has a new `params` option for it.
+- A guarded MCP server tells agents about the template in its list of tools: in the tool's description, and for programs in `_meta` under `com.vouch-protocol/intent`. When your policy trusts named roots, the text also says whose grant to sign under.
+  - When it starts, the server names every guarded tool that no grant for a path can cover.
+  - It names each argument that a template leaves out, because the signature does not cover it.
+  - It names each argument in a template that a call may leave out, because such a call is refused.
 - An MCP server tells an agent that connects what each guarded call needs, in at most 512 characters after the server's own instructions (Python `FastMCP` and `guard_server`, TypeScript `McpServer` and `guardServer`). `credential_hint=False` or `credentialHint: false` turns it off.
 - An MCP client may send the `credential` argument as text or as the JSON object itself.
-- A grant can record the authority epoch of the agent it is given to, as `intent.delegateeEpoch`. A guard that knows its callers' epochs (`Guard(policy, epochs=...)`, TypeScript `epochs`, Go `WithGuardEpochs`, or an authority source that serves epochs) accepts a call only when the grant records the caller's current epoch. So raising an agent's epoch ends every grant it holds, at each guard that has learned the new epoch.
-- `sign_status_list` takes `suites=` with `post_quantum=True`, as `sign_hybrid` does.
-- The guard's log line names the cause when a grant or a status list is refused over its proofs, and the verifiers report it (`VerifyOutcome.cause` in Python, `cause` in TypeScript, `Cause` in Go).
+
+**A spending limit that holds**
+
+- `vouch delegate --max-spend 100` writes a spending limit into a grant. So do `agent.delegate(max_spend=100)` in Python, `agent.delegate({ ..., maxSpend: 100 })` in TypeScript and the MCP signer's `delegate` tool.
+- `amount="amount"` on a guarded tool names the argument that holds what a call spends. The limit in the caller's grant then holds for what the call really does.
+  - It works on `FastMCP`, `guard_server`, `require()`, `route_guard()` and `check_tool_call` in Python, and on `registerTool`, `tool`, `guardServer`, `requireGuard` and `checkRequest` in TypeScript. The list of tools tells agents which argument it is.
+  - A web route takes the amount from where the route itself reads it: its path, its query or its JSON body. In FastAPI the route's own models read it, so a default or another name for the field counts as the route sees it. They run only after the caller's signature and permission were checked.
+  - A request that names the amount in a second place too is refused.
+  - `amount="query:total"` says that it is in the query, for a route that does not declare it.
+  - A route that also takes the `Request` itself may read the amount in some other way, so there the request has to say it.
+  - A FastAPI route that is sent a form or an upload says in its log that it needs `resource=` or `bind_body=False`. Before, it refused the call without a reason.
+  - If a grant has a limit and the guard is not told the amount, the log says so, once for each tool.
+- Every signing call takes the amount by name: `agent.sign(action="pay", target="api", resource="pay/bob", amount=50)` in Python (`Signer.sign`, `sign_hybrid`, `vouch.sign` and `sign_intent` too), and `agent.sign({ ..., amount: 50 })` in TypeScript.
+- If a call would spend more than its grant allows, the signer says both numbers: `this spends 500, and the parent grant allows at most 100 (maxSpend)`.
+
+**Check which workspace a call came from**
+
+- An MCP server can check which workspace a call came from. If your agents run in workspaces with certificates of their own (SPIFFE), a call signed for one workspace and sent from another is refused. In Python, give `FastMCP` or `guard_server` a `peer_certificate=`. In TypeScript, give `McpServer` or `guardServer` a `peerCertificate`. The guide `docs/spiffe-bridge.md` shows the whole setup, for the server and for the agent.
+  - `vouch bind alice.pem` says that this machine's agent runs in the workspace of that certificate. It writes `bindings.json`, the file the server reads.
+  - `SpiffeBindings("bindings.json")` takes that file, and reads it again at every call. You can add an agent or take one out without a restart. A forged one that is added counts for nothing, the log names it, and the others go on working. Go has `spiffe.LoadBindings` for it.
+  - It works for agents at a domain (did:web) with no more to set up.
+  - The authority that signs your workspaces' certificates can be a file too: `PeerCertificate({"example.org": "workspaces-ca.pem"})`.
+  - `FastMCP(hostname="tools.example.org")` is the name your callers use. The MCP library answers only to `localhost` until it is told one. `guard_server` takes `hostname=` too. In its place, your policy can list the names in `network.allowedHosts`.
+  - A server that reads the workspace but was given no bindings does not start, and the error shows the line to add.
+- `vouch.integrations.uvicorn_tls` lets the uvicorn web server tell your app which certificate a client used. Add `--http vouch.integrations.uvicorn_tls:HTTPProtocol` to the command that starts it. The MCP guard and the FastAPI guard both read it. If something in the setup is missing, calls are refused and the log says once what to add.
+
+**Work with grants**
+
+- `vouch delegate` prints when the grant ends. `--valid-for` takes days too, such as `30d`.
+- `vouch verify` reads a grant, and a chain of grants as `vouch delegate --parent` writes it. It says in words who lets whom do what, until when, and whether you trust who gave it. When you do not, it shows the command to run.
+- `vouch verify --policy` now gives the same answer as a server with that policy. It takes the keys the policy pins, asks for the proofs the policy requires, keeps the policy's limits for a call, and looks things up only where `network` lets it. If the policy trusts a company but not the agents it gave a permission to, it says so and shows the command that lets them in. The policy in your home folder sets no limits on a call. `vouch.verify` takes the hosts to look at as `fetch_hosts=`.
+- `vouch verify --did-log FILE` reads that file for a chain of grants too, and also when the policy turns look-ups off.
+- When `vouch verify` can't find out whether something was revoked, it says which address it tried and what to do.
+- A signer checks the grant before it signs under it, in Python, TypeScript, Go and the sidecar. A grant that was changed after it was signed is refused with `Delegation refused: the parent grant's signature does not verify`.
+  - Signing opens no connection. A did:key grant is always checked. A did:web or did:webvh grant is checked when you pinned its issuer's key in the policy or gave it to the signer (`key_resolver=` or `documents=` in Python, `keyResolver` or `documents` in TypeScript, `GrantKeys` in Go).
+  - If a signature could not be checked, a note says so, and whoever receives the call checks it.
+- `check_parent_grants` in the Rust core and every SDK checks a grant or a chain of grants the same way, without signing.
+- The MCP signer's `sign` tool takes `parent`, a grant or a chain of grants, and signs under it. It takes `amount` too, for an action that spends.
+- A grant can record the authority epoch of the agent it is given to, as `intent.delegateeEpoch`. Think of the epoch as a number you raise to end every grant the agent holds. A guard that knows its callers' epochs (`Guard(policy, epochs=...)`, TypeScript `epochs`, Go `WithGuardEpochs`, or an authority source that serves them) accepts a call only when the grant has the caller's current number.
+- `sign_status_list` takes `suites=` together with `post_quantum=True`, as `sign_hybrid` does.
+- When a grant or a status list is refused over its proofs, the guard's log line names the cause, and the verifiers report it (`VerifyOutcome.cause` in Python, `cause` in TypeScript, `Cause` in Go).
 
 ### Changed
 
-- `sign_status_list` signs with Ed25519 alone unless `post_quantum=True` is given, the same default as `sign`. With it, the list gets one proof for each post-quantum key the signer holds, and a signer with no saved key refuses and names the command that adds one.
-- A credential that was sent and cannot be read is refused as `credential not readable`, and a request body over the limit as `request body too large`. `no credential` now means that none was sent.
-- The Python guard asks the cancelled-agent list in plain blocking calls, so it works the same inside and outside an event loop. `RedisRevocationStore` in a guard takes a `redis.Redis` client with a `socket_timeout`; given an async client, or one with no timeout, the guard does not start and prints the line to write. A store that answers with anything but `True` or `False` is a refusal.
-- A plain MCP tool no longer holds up the server's event loop while its credential is checked.
-- With `VOUCH_DIR` set, the sidecar and the TypeScript SDK find your identity in that folder, where `vouch init` saved it. They used to look in `~/.vouch` only.
+**Signing**
+
+- A status list is signed with your normal key alone, the same as everything else you sign. Add `post_quantum=True` to sign it with your post-quantum keys too. If you have none saved, the error shows the command that makes one.
+- Signing a tool a second time changes only the settings you give. A grant, a signer or a spending limit that is already on the tool stays on it.
+- A function whose template or `amount` none of its calls could fill is refused when you make it, so you see the mistake before the first call. An argument that a call leaves out counts with the function's own default. A call whose argument does not fit is signed without the template when there is no grant. Under a grant, it does not run.
+- If a grant is for a path and the call was signed only for its arguments, the refusal now says what to write: a template such as `resource="{path}"`.
+- A copy of a signed LangChain or CrewAI tool signs with its own settings and runs with its own fields.
+- Guards and signing never take away what you put on a tool. Put your own decorator on the function first, and the guard or the signature last. In the other order, a guarded function is refused when you register it, and a signed one is refused new settings. A tool made from a signed function takes new settings by itself.
+- A guarded MCP tool cannot have an argument of its own called `credential`, because that is where the signature goes. `SignEachCall` leaves such an argument out of what it signs, as every guard does.
+
+**What you are told when a call is refused**
+
+- The reasons are clearer. `no credential` now means that none was sent. One that was sent and cannot be read is refused as `credential not readable`. A request that is too large is refused as `request body too large`.
+- The log line of a guard always holds the reason a call was refused for. Only a long detail is cut short.
+- When your policy has `trust.roots`, a caller without a grant from one of them is told so. The reason is `untrusted issuer`, with the detail `with no grant from a trusted root`.
+- If the file with your own identity is damaged, or you may not open it, every command and signer now says which file it is. `vouch init` makes no new identity beside it until you move that file away.
+- If your policy file cannot be used, the error says where to look. It names the line where the JSON or YAML goes wrong. If other users can change the file, it shows the `chmod` command that fixes that. If you named a file that is not there, it shows the command that makes it.
+- If there is no policy file at all, the message ends with the command that writes one. In TypeScript and Go it also says how to install that command.
+
+**Rules and grants**
+
+- `vouch delegate` refuses `*` as an action or a resource, because a grant names what it covers. It refuses `reports/**`, `reports/q*` and `./reports` too, and prints what to type instead.
+- `vouch trust`, `vouch untrust`, `vouch policy init --root` and `vouch verify --trust` read a name the way the policy file does. A domain may be in capital letters. A key ID counts as the DID it belongs to. Text that is no domain and no DID is refused, and so is a did:key with a part missing.
+- A rule with many `**` in it is checked at once, also against a very long name. This holds in Python, TypeScript and Go.
+- A path cannot hide `.` or `..` in percent signs or behind a backslash. Such a path is refused, in Python, TypeScript and Go.
+- A `"*"` rule is for the callers you trust. The sidecar and the MCP signer sign by such a rule only when `trust` accepts their own DID, or under a grant that starts at a root in `trust.roots` and whose signatures all check out. A rule for the signer's own DID works as before.
+- `signing.allowAnyAction` counts for every tool of the MCP signer that signs, as it does for the sidecar.
+- A policy without a `target`, the name callers sign for, is refused when you make a web guard (`RouteGuard`, `HasuraWebhook`, `require()`, TypeScript `requireGuard`), so you see it at the start. A call that is checked without one is refused with `the policy has no target, the name callers sign for`.
+- A credential counts when it was signed for the arguments just as the client sent them. It also counts when it was signed for them with the tool's default values filled in. Either way it is good for that one call only.
+- A credential may nest at most 64 levels deep in Python, TypeScript and Go. Its size is counted as JSON text, also when it comes as an object.
+
+**Servers**
+
+- If you keep stopped agents in Redis, the Python guard now works the same inside and outside an event loop. Give `RedisRevocationStore` a normal `redis.Redis` client with a `socket_timeout`. With an async client, or one without a timeout, the guard does not start, and the error shows the line to write. A redis 8 client needs nothing more, because it sets a timeout itself.
+  - A lookup takes at most the time `network.fetchBudget` allows, however often the client tries again.
+  - A store that answers with anything but `True` or `False` is a refusal.
+- While the credential for a plain MCP tool is being checked, the server goes on answering others.
+- A server that forks goes on working. The guard, the verifier and the revocation stores make new threads and locks in the child.
+- The TypeScript verifier refuses an issuer whose DID document names another DID or none, also when you gave it the issuer's key. The other languages did so already.
+- If you keep an identity in a folder of its own (`VOUCH_DIR`), the sidecar and the TypeScript SDK now find it there. They used to look in `~/.vouch` only.
 - `vouch run` keeps the folder that `VOUCH_DIR` names, and the key file that `VOUCH_KEY` names, out of the agent's reach.
 - With `trust.allowAnyIssuer`, the Go guard lets a caller in without a grant also when the policy lists `issuers`, as Python and TypeScript do.
-- Guards and signing wrappers never remove what a developer put on a tool. A decorator goes on the function first, then the guard or the signature: a function that is already guarded inside another wrapper is refused when it is registered, and one that is already signed inside a decorator is refused new settings. A tool made from a signed function takes new settings by itself.
-- Signing a signed tool again changes the settings you give and keeps every other one, so a grant, a signer or a spending cap that is on a tool stays on it.
-- A credential may nest at most 64 levels in Python, TypeScript and Go. The limit on its size counts the JSON text, also when it comes as an object.
-- A credential counts when it was signed for the arguments as the client sent them, and when it was signed for them with the tool's default values filled in. It still authorises only that one call.
-- A guard's log line always holds the reason a call was refused for. A long detail is cut short.
-- A function signed automatically with a template or an `amount` that none of its calls could fill is refused when it is made. An argument a call leaves out counts with the function's own default. A call whose argument does not fit is signed without the template when there is no grant, and is not run when there is one.
-- When an agent signs for a call's arguments under a grant for a path, the refusal says to use a template such as `resource="{path}"`.
-- `vouch delegate` refuses `*` as an action or a resource, because a grant names what it covers. It refuses a resource such as `reports/**`, `reports/q*` or `./reports` too, and prints what to type instead.
-- `vouch trust`, `vouch untrust`, `vouch policy init --root` and `vouch verify --trust` read a root the way the policy file does: a domain in any letter case, and a key ID as its DID. Text that is neither, and a did:key with part of it missing, is refused.
-- A policy file that cannot be used says more: the line where the JSON or YAML stops making sense, and the `chmod` command for a file other users can change. One that is named and is not there ends with the command that makes it.
-- A path in a rule check may not hide a `.` or `..` part: one written with percent signs or behind a backslash makes the resource invalid, in Python, TypeScript and Go.
-- A rule with many `**` in it is checked at once, also against a very long name, in Python, TypeScript and Go.
-- A caller with no grant from a root is told so: `untrusted issuer` carries the detail `with no grant from a trusted root` when the policy has `trust.roots`.
-- The sidecar and the MCP signer sign by a `"*"` rule only when `trust` accepts their own DID as a caller, or under a grant that starts at a root in `trust.roots` and whose signatures all check out there. A rule for the signer's own DID works as before.
-- `signing.allowAnyAction` covers every tool of the MCP signer that signs, as it covers the sidecar.
-- The guard gives a Redis lookup of the cancelled-agent list the time `network.fetchBudget` sets and no more, however often the client tries again.
-- `RedisRevocationStore` in a guard accepts a redis 8 client made without a `socket_timeout`, because redis 8 sets one itself.
-- A copy of a signed LangChain or CrewAI tool signs under its own settings and runs on its own fields.
-- A guarded MCP tool cannot have an argument of its own called `credential`.
-- `SignEachCall` leaves a `credential` argument out of what it signs, as every guard does.
-- A policy with no `target` is refused when a web guard is built (`RouteGuard`, `HasuraWebhook`, `require()`, TypeScript `requireGuard`). A call checked without one is refused with `the policy has no target, the name callers sign for`.
-- The "no policy file" message ends with the command that writes one, and in TypeScript and Go with how to install it.
-- After a fork, the guard, the verifier and the revocation stores remake their threads, locks and pending requests in the child.
-- The TypeScript verifier refuses when the issuer's DID document names another DID or no DID, also when the issuer's key was supplied, as the other languages do.
-- `@vouch-protocol-official/mcp-guard` works with `@modelcontextprotocol/sdk` 1.24 or later and with zod 3.25 and 4.
-- Rust: `links_from_parent` takes the keys at hand and the time, `IssueRequest` has `known_keys`, and a `delegation_links` request needs `now`.
-- Key material passed through the C ABI, UniFFI and the Python extension (key generation, SLH-DSA public keys, authority-state signing and threshold signing shares) is wiped after use.
-- An identity file that is damaged, or that you may not open, is named by every command that needs it, and by the signers and the sidecar. `vouch init` makes no new identity beside it until you move that file away.
-- The first start of the Python sidecar no longer hangs for a minute when one of the download server's addresses is down. After five seconds it goes on to the next one.
-- Sign a status list again, put it on your web server, and a Python guard uses it at the next call when the copy it kept is too old for that call. On 4.3.0 it could go on saying no for up to five minutes. The TypeScript and Go guards did this already.
-- The MCP signer's `check_revocation` takes a grant, or a whole grant chain, and looks at every grant in it. It used to call a grant invalid when it lasts longer than an hour or names no target. When the website that holds an agent's key does not answer, it says `UNAVAILABLE`. When the website answers and does not list the key, it says `INVALID`.
+- The first start of the Python sidecar no longer hangs for a minute when one address of the download server is down. After five seconds it tries the next one.
+- `@vouch-protocol-official/mcp-guard` works with `@modelcontextprotocol/sdk` 1.24 or later, and with zod 3.25 and 4.
+- Rust: `links_from_parent` takes the keys you know and the time. `IssueRequest` has `known_keys`, and a `delegation_links` request needs `now`.
+- Keys that pass through the C, UniFFI and Python layers of the core are wiped from memory after use.
 
 ### Removed
 
@@ -154,65 +230,78 @@ Eleven more things to know before you upgrade:
 
 ### Security-relevant behaviour
 
+**Stopped agents and grants you took back**
+
+- When you sign a status list again and put it on your web server, a Python guard uses it at the next call that needs a newer one. On 4.3.0 it could go on saying no for up to five minutes.
+- An assistant can now ask whether a grant, or any grant above it, was taken back, with the `check_revocation` tool. On 4.3.0 it was told that most grants are invalid, because they last longer than an hour or name no target. When a website it needs does not answer, it says so.
 - Once a server has a list of stopped agents, a list that is missing, damaged or not understood refuses every call. A server does not start with a list it cannot use.
 - A grant that was stopped stays stopped when its issuer signs the same grant again.
 - `vouch delegate --status-list` never gives two grants the same place in a list, not even after the first one ended.
-- The Python and TypeScript guards read `network.fetchHosts` exactly. A subdomain of a listed host, or the same host on another port, is outside the list, and a status list is fetched only from a listed host and port.
-- `network.fetchHosts` counts in `vouch.verify(policy=...)` and in the MCP signer's checks too: a DID document or a status list on any other host is not fetched. `Verifier.verify` takes the hosts as `fetch_hosts=`.
-- The MCP signer's `evaluate_freshness` and `check_intent_freshness` take an issuer's key only from where the policy lets them: the key it pins, else the issuer's website when `network` allows that.
-- A status list that holds more than 10,000 values, or a DID document that holds more than 100,000, is refused before it is read, in Python and TypeScript.
-- The MCP signer's `robot_check_action` refuses a scope that does not name one robot by its DID.
-- When your policy pins an ML-DSA-44 key for an issuer, or asks for a post-quantum proof, the MCP signer's tools for robots, authority states and disconnected machines refuse a credential without that proof.
-- A credential whose status names no status list the verifier can read, such as a status of an older type, is refused.
-- The Python status list fetcher keeps at most 64 MiB of lists (`max_cache_bytes`).
-- A SPIFFE binding that comes with a call does not count when `credential.requireSuites` names a post-quantum suite, in the Python, TypeScript and Go guards, the same as when the policy sets `requirePostQuantum` or pins a post-quantum key.
-- On a tier whose policy sets `intentSealMaxAge`, the Python and TypeScript guards refuse a call unless its credential carries an escrow receipt for its intent that verifies under the guard's escrow key (`escrow_key` in Python, `escrowKey` in TypeScript) and was made no longer ago than the tier allows, and after the last heartbeat when the guard is told it (`last_pulse`, `lastPulse`). The reason is `intent not fresh`. A guard with no escrow key refuses every call on such a tier.
-- No tier asks for an intent seal unless the policy file sets `intentSealMaxAge` for it. The Python and TypeScript policy loaders no longer fill in 300 seconds for `sensitive` and 60 seconds for `critical`.
-- `check_agent_card(..., single_use=True)` marks the card's credential used only after every card check passed, so a refused card leaves its credential unused.
-- The sidecar launchers (`vouch sidecar` and `vouch-sidecar-ts`) never follow an https download to plain http, not even to this machine, and refuse a version or a pinned hash with anything after it.
-- The sidecar launchers never use a download cache (`~/.vouch` or `~/.vouch/bin`) or a cached binary that is a symbolic link or that other users can change. A cached binary of a version with no pinned hash is hashed again before every run, against the hash recorded when it was downloaded, and one with no record is never run.
-- The TypeScript SDK refuses `undefined` inside a list when it signs or verifies, where it wrote `null` before.
-- A credential must carry everything the specification marks as required: the Vouch Protocol context in `@context`, a DID in `credentialSubject.id`, `intent.action`, `intent.target` (a grant may leave the target out) and `proof.created`. Every signer Vouch Protocol ships already writes them.
-- A delegation link must carry `parentProofValue`; a link without it is refused as `malformed_delegation`. A chain that comes back to a signer it already passed through is refused as `delegation_cycle`.
-- A presented fleet chain that continues past a replica grant is refused as `replica_chain_too_long`.
-- Policy limits and spend caps compare numbers exactly, whole numbers past 2^53 included, and a negative spend amount is refused.
-- `requireSuites` applies to the credential itself as well as to every grant, and a status list must carry exactly the suites the verifier requires, SLH-DSA included. A grant issuer's status list must carry the post-quantum proofs that issuer's known keys call for, keys published in its DID document included.
-- An explicitly empty list of trusted roots (`trusted_roots=[]`, `trustedRoots: []`, `WithTrustedRoots()` in Go) trusts no starting point, so an unchained credential is refused.
-- A session-voucher quorum larger than the number of named validators is refused, and a voucher proof whose `expires` has passed, or whose times do not read, is refused.
-- An agent identity credential whose subject is its own issuer is refused, and the builders will not make one.
-- Credential text with a repeated JSON key is refused when it is verified. The authority freshness check refuses a policy flag that is not true or false.
-- The Go guard and verifier: a key resolver that fails refuses the DID, a pinned Ed25519 key that does not decode stops the guard from starting, the issuer's key is looked up only after its chain verified, the default trust thresholds are 0.5, 0.75 and 0.9 for the three tiers, and a `clockSkew` or `statusMaxAge` of zero stays zero. The Go guard enforces `intentSealMaxAge` the same way as the Python and TypeScript guards.
-- The Go sidecar remembers a first-use approval separately for credentials and for grants, and always asks before it signs content.
-- `intent.action` and `intent.target` must be a non-empty string or a non-empty list of non-empty strings, and `intent.delegatee`, when present, must be a DID. Signers refuse anything else, and verifiers refuse it too.
-- A grant may leave `intent.target` out only where it is checked as a grant: inside a delegation chain, as a grant of a grant chain or a fleet chain, or when a host checks a grant on its own and says so (`credentialRole: "grant"` in a decision request, `as_grant=True` in Python, `asGrant: true` in TypeScript, `WithGrantRole()` in Go; `vouch verify` recognises a grant by itself). A credential presented to act on must carry its target, even when it names a delegatee, and the refusal says why.
-- The signed grant inside a delegation link must be a complete Vouch Credential (contexts, types, `vouchVersion`, a DID subject, an intent with its action and resource), and every link must carry `intent` with its `resource`, `validFrom` and `validUntil`. Anything less is refused as `malformed_delegation`.
-- A delegation chain checked on its own (`validate_chain`, `validateDelegationChain`) is refused as `delegation_cycle` when it comes back to a principal already in it. A fleet chain is refused the same way when it ends on a grant back to an issuer already in it, its own issuer included.
-- Signers refuse, with `delegation_cycle`, to issue a grant that hands authority back to someone already in its chain (the root, an earlier delegate, or the signer itself), and a grant that names its own issuer as the delegatee.
-- Every verifier entry point of the Rust core (in every binding) refuses JSON that names a member twice, delegation chain checks, credential requests, did:webvh checks and decisions included.
-- A refusal for exceeding a verifier budget names the limit reached: decisions carry `limit` (`size` or `depth`) next to `verifier_budget_exceeded`, and credential requests carry `chainLimit`.
-- The standalone status list check (`status_list_rules` `validate`) takes the SLH-DSA key and `requireSuites`. A post-quantum key handed over makes that proof required on the list, and it must verify.
-- The standalone status checks take the verifier's post-quantum settings: Python `check_credential_status` and TypeScript `checkCredentialStatus` accept `require_post_quantum` / `requirePostQuantum` and `require_suites` / `requireSuites`, and Go `StatusCheckOptions` has `RequirePostQuantum`, `RequireSuites` and `IssuerSLHDSA128Key`.
-- A pinned Ed25519 key no longer hides the post-quantum keys a DID document publishes: the verifier still reads them and still requires those proofs.
-- An intent seal has no maximum age unless the deployment sets one. The core's default intent-freshness policy no longer applies 300 seconds to the high tier and 60 seconds to the critical tier; those are reference values a deployment can choose (`reference_requirement` in Python, `referenceIntentMaxAge` and the `maxAgeSeconds` option of `checkIntentFreshness` in TypeScript, `ReferenceRequirement` in Go).
-- A private key file that other users can read or change is refused on POSIX systems in Python, TypeScript and Go, with a message that says to make it private with `chmod 600`. This replaces the earlier rule that used a readable file with a warning.
-- A single-use agent card in the Python A2A guard is held to `max_lifetime`, and its check is logged once.
-- A credential that names its own issuer as `intent.delegatee` is refused as `delegation_cycle` by every verifier, in either role, and no builder or signer makes one. The credential's own delegatee counts as a principal of its chain, so a grant that hands authority back to its root or to an earlier delegate is refused too, and nothing is signed under a parent chain, or with a `delegationChain`, that already names one principal twice.
-- `intent.delegatee` and `credentialSubject.id` must follow the W3C DID syntax: a lowercase method, and an id of letters, digits, `.`, `-`, `_`, percent-encoded octets and `:`. A DID URL (a path, `?query` or `#fragment`) or text with whitespace is refused.
-- Principals in a chain are compared as DIDs: a DID URL names its DID, and the host of a `did:web` or `did:webvh` DID is compared without regard to case. A verifier also refuses a chain as `delegation_cycle` when two different principals in it have the same Ed25519 key.
-- A fleet chain is held to the verifier budget: one whose credentials together pass 1 MiB is refused as `verifier_budget_exceeded` with `limit` `size`, and one with more grants than a depth budget the caller sets (`maxDepth`) with `limit` `depth`.
-- A status list follows the proof-set rule of a credential: every proof on it must name a key listed under the issuer's `assertionMethod` and verify. A post-quantum proof whose key is not known refuses the list, and the standalone status list signature check makes a post-quantum key handed over required.
-- A delegation grant follows the same rule: every proof on it must verify with a key of its issuer, so a post-quantum proof whose key is not known refuses the grant as `delegation_signature_invalid`, in embedded chains, fleet chains and decisions alike.
-- A pinned Ed25519 key no longer hides the post-quantum keys a DID document publishes on delegation grants and on the credential itself, as well as on status lists, and the fetch plan names a pinned did:web or did:webvh DID so its document is read.
-- Every core entry point that reads JSON text refuses a member named twice, including authority-state checks, credential issuance, recovery, robotics signing for an outside key, threshold signing and SLH-DSA signing.
-- The Python and TypeScript verifiers fetch the DID document of a pinned `did:web` or `did:webvh` issuer when DID resolution is on, so the post-quantum keys it publishes are known; the Go verifier reads the log of a pinned `did:webvh` issuer.
-- `vouch verify` and the structure-only checks (`check_structure_only`, `checkStructureOnly`) refuse credential text that names a member twice.
-- The Python and TypeScript fleet chain checks confirm that each credential was delegated to its issuer before they verify or fetch anything for it, and check every credential above the last one as a grant.
-- A trusted-root map with an entry that does not read is an error: Python `Verifier(trusted_roots=...)` raises `ValueError`, and a decision request whose `trustedKeys` names something that is neither a DID nor a domain is refused. A trusted root's key may be given as an Ed25519 Multikey.
-- The Python and TypeScript guards apply `network.fetchHosts` to every DID document and log they fetch. Every guard, and the Python fetcher, refuses a status list URL that is not https or that carries a user name or password.
-- Private key files, keystore identities and the saved sidecar token are opened first and then checked, in Python, TypeScript and Go: a regular file, owned by the current user, that nobody else can read or change. A symbolic link to one must be owned by the current user or root, and a pipe in place of the file is refused without waiting.
-- The sidecar launchers refuse a home folder that other users can change, and hash the cached binary from the file they opened; the Python launcher runs that same file.
-- The Go sidecar checks a grant request before it asks for approval, and remembers a first-use approval for grants only after a grant was signed.
-- Go `VerifyWithOutcome` reports the budget limit reached (`size` or `depth`), and `WithMaxDepth` sets a depth budget.
+
+**What a credential must hold**
+
+- A credential must hold everything the specification asks for: the Vouch Protocol context in `@context`, a DID in `credentialSubject.id`, `intent.action`, `intent.target` and `proof.created`. Everything that Vouch Protocol signs has these already.
+- `intent.action` and `intent.target` must be text, or a list of texts, and never empty. If there is an `intent.delegatee`, it must be a DID. Signers refuse anything else, and verifiers refuse it too.
+- A DID must be written the way the W3C rules say: the method in small letters, and an id of letters, digits, `.`, `-`, `_`, `:` and percent codes. A longer address with a path, a `?query` or a `#fragment` is refused, and so is text with a space in it.
+- Only a grant may leave `intent.target` out, and only where it is checked as a grant. A credential that is used to act must name its target, even when it names a delegatee, and the refusal says why. If your own program checks a grant by itself, tell it so: `as_grant=True` in Python, `asGrant: true` in TypeScript, `WithGrantRole()` in Go, or `credentialRole: "grant"` in a decision request. `vouch verify` sees it by itself.
+- JSON that names the same thing twice is refused everywhere: by the verifiers, by `vouch verify`, by the checks that look at the structure alone, and by every function of the Rust core that reads JSON, in every language. The authority freshness check refuses a policy flag that is not true or false.
+- The TypeScript SDK refuses `undefined` inside a list when it signs or verifies. Before, it wrote `null` there.
+
+**Grants made from other grants**
+
+- Every link in a chain of grants must be complete. It holds `parentProofValue`, `validFrom`, `validUntil`, an `intent` with its `resource`, and the whole signed grant. Anything less is refused as `malformed_delegation`.
+- Nobody can be in one chain of grants twice. A grant that goes back to somebody who is already in its chain is refused as `delegation_cycle`, and so is a grant to its own issuer. Signers do not make one. The same holds for a chain that is checked on its own, and for a fleet chain.
+  - The same DID in another spelling counts as the same, such as a `did:web` with capital letters in its host. A verifier also refuses two different names in one chain that have the same Ed25519 key.
+- A fleet chain ends at a replica. One that goes on after it is refused as `replica_chain_too_long`.
+- The fleet checks in Python and TypeScript first make sure that each credential was given to the one who signed the next. Only then do they verify it or look anything up. Every credential above the last one is checked as a grant.
+- A fleet chain has limits: 1 MiB for all its credentials together, and as many grants as you allow with `maxDepth`. One that is over a limit is refused as `verifier_budget_exceeded`. That refusal now says which limit it was, `size` or `depth`: in `limit` for a decision, in `chainLimit` for a credential request, and in Go's `VerifyWithOutcome` too. In Go, `WithMaxDepth` sets the number of grants.
+- Spending limits compare numbers exactly, however large they are. A negative amount is refused.
+- An empty list of trusted roots (`trusted_roots=[]`, `trustedRoots: []`, `WithTrustedRoots()` in Go) trusts nobody, so a credential without a chain is refused. An entry that cannot be read is an error: Python raises `ValueError`, and a decision request with such an entry in `trustedKeys` is refused. A root's key may be given as an Ed25519 Multikey.
+- An agent cannot give itself an identity credential. One whose subject is its own issuer is refused, and the builders will not make one.
+
+**Signatures and post-quantum keys**
+
+- Every signature on a grant or a status list must check out against a key of its issuer. If one was made with a key the verifier does not know, the whole grant or list is refused. For a grant the reason is `delegation_signature_invalid`.
+- `credential.requireSuites` counts for the credential itself, for every grant and for status lists. A status list must carry exactly the proofs you ask for, SLH-DSA included. The list of a grant's issuer must also carry a proof for each post-quantum key that issuer is known to have, the keys in its DID document included.
+- If you pin somebody's Ed25519 key, the post-quantum keys they publish still count. The verifier reads them and asks for those proofs, on credentials, grants and status lists. For this, Python and TypeScript fetch the DID document of a pinned `did:web` or `did:webvh` issuer when DID resolution is on, and Go reads the log of a pinned `did:webvh` issuer.
+- You can ask for post-quantum proofs when you check a status list by itself, too. Python takes `require_post_quantum` and `require_suites`, TypeScript takes `requirePostQuantum` and `requireSuites`, and Go has `RequirePostQuantum`, `RequireSuites` and `IssuerSLHDSA128Key`. A post-quantum key that you hand over makes its proof required on the list, and it must verify.
+- A SPIFFE binding that comes with a call does not count when your policy asks for post-quantum proofs, also when it asks with `credential.requireSuites`. This holds for the guards in Python, TypeScript and Go.
+
+**Lookups over the network**
+
+- The Python and TypeScript guards read `network.fetchHosts` exactly. A subdomain of a host on the list, or the same host on another port, is not on the list. They use it for every DID document, log and status list they fetch.
+- A status list address that is not https, or that has a user name or password in it, is refused by every guard. The guard's log says so.
+- `vouch.verify` with a policy, and the checks of the MCP signer, look things up on those hosts only too.
+- The MCP signer's `evaluate_freshness` and `check_intent_freshness` take a key only from where the policy lets them. A key you pinned always wins over the one on the website.
+- The MCP signer's `robot_check_action` says no to a robot permission that does not name one robot by its DID.
+- Your policy can ask for a second, post-quantum signature. The MCP signer's tools for robots, authority states and disconnected machines then say no to anything without it.
+- A status list with more than 10,000 values in it, or a DID document with more than 100,000, is refused, in Python and TypeScript. Reading a much larger one could fill the memory of a server.
+- A credential can say where to look up whether it was taken back. If that can't be looked up, the credential is refused.
+- The lists that Python keeps in memory take 64 MiB at most.
+
+**A fresh yes for the most sensitive calls**
+
+- `intentSealMaxAge` in the policy says how fresh the sealed intent of a call must be. A guard then refuses a call with `intent not fresh` unless its credential carries a receipt for it from your escrow, signed with the key you gave the guard (`escrow_key` in Python, `escrowKey` in TypeScript). The receipt must be recent enough, and newer than the last heartbeat when the guard is told of one (`last_pulse`, `lastPulse`). A guard with no escrow key refuses every call on such a tier.
+- No tier asks for this unless your policy sets it. On 4.3.0 the policy said 300 seconds for `sensitive` and 60 for `critical`, but no Python or TypeScript guard checked it. The core has no such default any more either. The two values are still there to choose (`reference_requirement` in Python, `referenceIntentMaxAge` in TypeScript, `ReferenceRequirement` in Go).
+
+**Files and downloads**
+
+- A private key file that other users can read or change is refused in Python, TypeScript and Go, on every system but Windows. The message shows the `chmod 600` that fixes it. Before, you got a warning and the file was used.
+  - A file that belongs to root is used when only root and the file's group can open it. That is how Kubernetes hands over a key. A more open one is refused, and the message names the two settings to change.
+  - The same holds for a saved identity, for the sidecar's saved token and for the media server's token. Each must be an ordinary file that belongs to you, or to root as above.
+  - You can name a key file through a link. The link must belong to you or to root, and so must a link that it leads to. A link in `~/.vouch/keys` that may lead to a key is not followed, and the message says so. Put the file itself there. To sign with it where it is, convert it with `vouch keys convert` and set `VOUCH_KEY` to the new file. The new file has no passphrase.
+- `vouch sidecar` and `vouch-sidecar-ts` are stricter about the program they download and run:
+  - They never follow a download from https to plain http, not even to this machine.
+  - They refuse a version or a pinned hash with anything after it.
+  - They refuse a home folder that other users can change. They never use a download folder or a saved program that is a link or that other users can change.
+  - A saved program with no pinned hash is checked before every run against the hash from its download. One with no such record is never run.
+
+**The sidecar, agent cards and vouchers**
+
+- The Go sidecar remembers your first approval for credentials and for grants separately, and always asks before it signs content. It checks a request for a grant before it asks you, and remembers your approval only after the grant was signed.
+- A single-use agent card is used up only when every check passed, so a refused card can be used again after you fix the cause. It may live no longer than `max_lifetime`, and its check is logged once.
+- A quorum that asks for more validators than you named is refused. A voucher signature that has ended, or whose times cannot be read, is refused too.
+- The Go guard and verifier now do what the others do. If a key lookup fails, the DID is refused. A pinned Ed25519 key that cannot be read stops the guard from starting. The issuer's key is looked up only after its chain checked out. The trust levels are 0.5, 0.75 and 0.9 for the three tiers. A `clockSkew` or `statusMaxAge` of zero stays zero. `intentSealMaxAge` counts as in Python and TypeScript.
 
 ### Fixed
 

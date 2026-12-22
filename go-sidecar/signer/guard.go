@@ -906,10 +906,20 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	if len(p.RequireSuites) > 0 {
 		opts = append(opts, WithRequireSuites(p.RequireSuites...))
 	}
+	// Why a status list was not used, for the log only.
+	unusable, handedOn := "", false
+	refuse := func(why string) (map[string]any, error) {
+		if unusable == "" {
+			unusable = why
+		}
+		return nil, errors.New(why)
+	}
 	if p.Revocation {
 		fetch := g.status
 		if fetch == nil {
-			fetch = func(string) (map[string]any, error) { return nil, errors.New("no status list fetcher") }
+			fetch = func(string) (map[string]any, error) {
+				return refuse("nothing fetches status lists here: give the guard WithGuardStatusFetcher")
+			}
 		}
 		// A status list older than the tier's statusMaxAge (by its
 		// validFrom) is not used, as in every SDK.
@@ -918,31 +928,33 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		base := fetch
 		fetch = func(url string) (map[string]any, error) {
 			if !plainHTTPSURL(url) {
-				return nil, errors.New("the status list URL must be https with no user name or password")
+				return refuse("a status list URL is https with no user name or password")
 			}
 			if len(p.FetchHosts) > 0 {
 				host, ok := urlHost(url)
 				if !ok || !hostListed(host, p.FetchHosts) {
-					return nil, errors.New("the status list host is not in network.fetchHosts")
+					return refuse("the status list host is not in network.fetchHosts")
 				}
 			}
 			list, err := base(url)
 			if err != nil || list == nil {
+				_, _ = refuse("the status list could not be fetched")
 				return list, err
 			}
 			// A list with no readable validFrom could be any age, so the
 			// tier's statusMaxAge cannot be met.
 			from, ok := list["validFrom"].(string)
 			if !ok {
-				return nil, errors.New("the status list has no validFrom, so its age is not known")
+				return refuse("the status list has no validFrom, so its age is not known")
 			}
 			issued, perr := parseISO8601(from)
 			if perr != nil {
-				return nil, errors.New("the status list has no validFrom, so its age is not known")
+				return refuse("the status list has no validFrom, so its age is not known")
 			}
 			if g.now().Sub(issued) > maxAge {
-				return nil, errors.New("the status list is older than this tier accepts")
+				return refuse("the status list is older than this tier accepts")
 			}
+			handedOn = true
 			return list, nil
 		}
 		opts = append(opts, WithStatusFetcher(fetch))
@@ -966,6 +978,11 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 			d.Note = "revoked_list:" + listed.problem
 		} else if outcome.RevokedEntry != "" {
 			d.Note = "revoked_list:" + outcome.RevokedEntry
+		} else if d.Note == "" && (d.Reason == GuardReasonStatusUnavailable || d.Reason == GuardReasonGrantStatusUnavailable) {
+			d.Note = unusable
+			if unusable == "" && handedOn {
+				d.Note = "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list"
+			}
 		}
 		return &d, nil, nil
 	}

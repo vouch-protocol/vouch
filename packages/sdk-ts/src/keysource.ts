@@ -414,6 +414,7 @@ function fromKeyFileText(text: string, where: string): LoadedKey {
     keys = readKeyFile(stripped);
   } catch (error) {
     // Fixed text: never echo what the file holds.
+    if ((error as Error).message === OLDER_FORMAT) throw new KeySourceError(`VOUCH_KEY: ${where}: ${OLDER_FORMAT}`);
     throw new KeySourceError(`VOUCH_KEY: ${where} is not a key file (${(error as Error).name})`);
   }
   const out: LoadedKey = { privateKeyJwk: ed25519SeedToJwk(keys.ed25519Seed), did: keys.did };
@@ -427,9 +428,9 @@ export { KEY_FILE_READABLE, KEY_FILE_WRITABLE } from './file-mode';
  * Check who else can reach a private key file (POSIX only). A key file holds
  * its keys unencrypted, so it must be private to its owner (mode 0600 or
  * 0400) and belong to the current user: any permission for the group or
- * other users refuses it. The file is opened and checked on the open
- * descriptor; a link at `file` must belong to the current user or root (a
- * Kubernetes Secret volume: give the volume `defaultMode: 0400`). The
+ * other users refuses it. A file of root's may also be readable by its group,
+ * as a Kubernetes Secret with `defaultMode: 0440` is. The file is opened and checked on the open
+ * descriptor; a link at `file` must belong to the current user or root. The
  * messages never name the path, since a mistyped VOUCH_KEY may be the key.
  * Windows is not checked.
  *

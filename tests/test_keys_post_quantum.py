@@ -521,6 +521,7 @@ def test_auto_signing_saves_the_key_on_first_post_quantum_use(temp_keystore, mon
 from vouch.keys import (  # noqa: E402
     IdentityBusyError,
     IdentityDamagedError,
+    IdentityError,
     IdentityExistsError,
     IdentityLockedError,
     WrongPasswordError,
@@ -1260,7 +1261,7 @@ def test_only_regular_small_utf8_files_are_read(tmp_path):
     original = open(path, "rb").read()
     os.replace(path, path + ".real")
     os.symlink(path + ".real", path)
-    with pytest.raises(IdentityDamagedError, match="regular file"):
+    with pytest.raises(IdentityError, match="is a link, and links are not followed there"):
         km.load_identity(did)
     assert km.get_public_key(did) is None
     os.remove(path)

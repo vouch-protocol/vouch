@@ -631,21 +631,21 @@ def test_a_version_or_hash_with_a_trailing_newline_is_refused(tmp_path):
 def test_a_cached_binary_that_is_a_symbolic_link_is_never_run(tmp_path, capsys):
     payload = _fake(tmp_path / "elsewhere", name="payload")
     _cache(tmp_path).mkdir(parents=True)
-    link = _cache(tmp_path) / "vouch-sidecar-0.8.0"
+    link = _cache(tmp_path) / "vouch-sidecar-9.9.9"
     link.symlink_to(payload)
     _record(str(link))
-    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "0.8.0"}
+    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "9.9.9"}
     with pytest.raises(BinaryNotFound):
         find_binary(env)
     assert "is a symbolic link" in capsys.readouterr().err
 
 
 def test_a_cached_binary_of_an_unpinned_version_needs_its_recorded_hash(tmp_path, capsys):
-    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "0.8.0"}
-    cached = _fake(_cache(tmp_path), name="vouch-sidecar-0.8.0")
+    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "9.9.9"}
+    cached = _fake(_cache(tmp_path), name="vouch-sidecar-9.9.9")
     with pytest.raises(BinaryNotFound):
         find_binary(env)  # no record: never run
-    cached = _record(_fake(_cache(tmp_path), name="vouch-sidecar-0.8.0"))
+    cached = _record(_fake(_cache(tmp_path), name="vouch-sidecar-9.9.9"))
     assert find_binary(env) == cached
     with open(cached, "a") as f:
         f.write("# changed after download\n")
@@ -657,8 +657,8 @@ def test_a_cached_binary_of_an_unpinned_version_needs_its_recorded_hash(tmp_path
 
 @pytest.mark.parametrize("which", ["top", "bin", "binary"])
 def test_a_cache_other_users_can_change_is_never_used(tmp_path, capsys, which):
-    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "0.8.0"}
-    cached = _record(_fake(_cache(tmp_path), name="vouch-sidecar-0.8.0"))
+    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "9.9.9"}
+    cached = _record(_fake(_cache(tmp_path), name="vouch-sidecar-9.9.9"))
     target = {"top": _cache(tmp_path).parent, "bin": _cache(tmp_path), "binary": cached}[which]
     os.chmod(target, os.stat(target).st_mode | stat.S_IWOTH)
     with pytest.raises(BinaryNotFound):
@@ -899,10 +899,10 @@ def test_launcher_help_never_touches_the_network(monkeypatch, tmp_path):
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 def test_a_home_other_users_can_change_holds_no_cache(tmp_path, capsys):
-    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "0.8.0"}
-    _record(_fake(_cache(tmp_path), name="vouch-sidecar-0.8.0"))
+    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "9.9.9"}
+    _record(_fake(_cache(tmp_path), name="vouch-sidecar-9.9.9"))
     home = tmp_path / "home"
-    assert find_binary(env).endswith("vouch-sidecar-0.8.0")
+    assert find_binary(env).endswith("vouch-sidecar-9.9.9")
     os.chmod(home, os.stat(home).st_mode | stat.S_IWOTH)
     with pytest.raises(BinaryNotFound):
         find_binary(env)
@@ -914,8 +914,8 @@ def test_a_home_other_users_can_change_holds_no_cache(tmp_path, capsys):
 
 @pytest.mark.skipif(os.name != "posix", reason="exec through a descriptor")
 def test_the_cached_binary_run_is_the_file_that_was_hashed(tmp_path, monkeypatch):
-    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "0.8.0"}
-    cached = _record(_fake(_cache(tmp_path), name="vouch-sidecar-0.8.0"))
+    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "9.9.9"}
+    cached = _record(_fake(_cache(tmp_path), name="vouch-sidecar-9.9.9"))
     monkeypatch.setattr(os, "environ", dict(env))
     original = open(cached, "rb").read()
     real_find = launcher.find_binary

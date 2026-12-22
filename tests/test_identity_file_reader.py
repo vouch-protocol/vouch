@@ -18,6 +18,7 @@ import pytest
 from vouch.servers import common as server_common
 from vouch.keys import (
     IdentityDamagedError,
+    IdentityError,
     KeyManager,
     StoredKey,
     _check_stored_key,
@@ -241,8 +242,8 @@ def test_keystore_files_are_never_read_through_a_link(tmp_path):
     # A link to a file beside it, so the name still resolves inside the keystore.
     beside = tmp_path / "keys" / "identity.data"
     beside.write_text(_identity_text(keys))
-    os.symlink(beside.name, km._get_filename(DID))
-    with pytest.raises(IdentityDamagedError, match="not a regular file"):
+    os.symlink(beside.name, km._path_named_for(DID))
+    with pytest.raises(IdentityError, match="is a link, and links are not followed there"):
         km.load_identity(DID)
     assert km.get_public_key(DID) is None
     assert km.list_identities() == []

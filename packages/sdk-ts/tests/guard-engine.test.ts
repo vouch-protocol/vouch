@@ -11,8 +11,14 @@ import {
   PolicyError,
   REASONS,
   Refused,
+  Signer,
+  StatusList,
+  buildStatusListCredential,
+  buildStatusListEntry,
+  buildVouchCredential,
   callResource,
   checkRequest,
+  encodeEd25519Public,
   httpResource,
   loadPolicy,
   policyFromObject,
@@ -21,6 +27,7 @@ import {
   statusFor,
 } from '../src';
 
+import { generateKeyPairSync } from 'crypto';
 import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -539,32 +546,152 @@ describe('network.fetchHosts on every fetch', () => {
     'http://status.acme.com/list',
     'https://user@status.acme.com/list',
     'https://user:secret@status.acme.com/list',
+    'https://@status.acme.com/list',
+    'https://status.acme.com\\@evil.example/list',
   ])('a status list URL %s is refused', async (url) => {
-    const asked: string[] = [];
-    const policy = policyFromObject(
-      {
-        version: 1,
-        target: TARGET,
-        trust: { allowAnyIssuer: true },
-        checks: { revocation: false },
-        network: { fetchHosts: ['status.acme.com'] },
-        rules: ALL,
-      },
+    // With hosts listed, and with none.
+    for (const network of [{ fetchHosts: ['status.acme.com'] }, {}]) {
+      const asked: string[] = [];
+      const policy = policyFromObject(
+        {
+          version: 1,
+          target: TARGET,
+          trust: { allowAnyIssuer: true },
+          checks: { revocation: false },
+          network,
+          rules: ALL,
+        },
+        { env: {} },
+      );
+      const g = new Guard(policy, {
+        replayStore: new MemoryReplayStore(),
+        statusFetch: async (u: string) => {
+          asked.push(u);
+          return {};
+        },
+      });
+      const unusable: string[] = [];
+      const fetcher = (g as unknown as { statusFetcher(tier: string, unusable: string[]): (u: string) => Promise<unknown> }).statusFetcher(
+        'routine',
+        unusable,
+      );
+      await expect(fetcher(url)).rejects.toThrow(/https/);
+      expect(unusable).toEqual(['a status list URL is https with no user name or password']);
+      expect(asked).toEqual([]);
+    }
+  });
+});
+
+test('the log says why a status list was not used', async () => {
+  const jwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
+  const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
+  const signer = new Signer({ privateKey: jwk as never, did });
+  const policy = policyFromObject(
+    { version: 1, target: TARGET, trust: { issuers: [did] }, checks: { revocation: true }, rules: ALL },
+    { env: {} },
+  );
+  const g = new Guard(policy, { replayStore: new MemoryReplayStore(), statusFetch: async () => ({}) });
+  const entry = buildStatusListEntry({ statusListCredential: 'http://status.acme.com/list', statusListIndex: 1 });
+  const unsigned = buildVouchCredential({ issuerDid: did, intent: intent(), validSeconds: 300, credentialStatus: entry as never });
+  const signed = await signer.attachProof(unsigned as unknown as Record<string, unknown>);
+  const refused = await g.check(JSON.stringify(signed), { action: 'read', resource: 'reports/q3' });
+  expect(refused.reason).toBe('revocation status unavailable');
+  expect(refused.note).toBe('a status list URL is https with no user name or password');
+  expect(refused.detail).toBeUndefined();
+});
+
+test('the log blames a status list only for a refusal over a list', async () => {
+  const jwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
+  const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
+  const signer = new Signer({ privateKey: jwk as never, did });
+  const policy = policyFromObject(
+    { version: 1, target: TARGET, trust: { issuers: [did] }, checks: { revocation: true }, rules: ALL },
+    { env: {} },
+  );
+  const [fresh, old] = ['https://status.acme.com/new', 'https://status.acme.com/old'];
+  const entries = [fresh, old].map((url) => buildStatusListEntry({ statusListCredential: url, statusListIndex: 3 }));
+  const published = new Map<string, unknown>();
+  const statusFetch = async (url: string) => {
+    if (!published.has(url)) throw new Error('no answer');
+    return published.get(url) as Record<string, unknown>;
+  };
+  const publish = async (url: string, revoked: boolean, validFrom = new Date()) => {
+    const list = new StatusList({ statusListId: url, statusPurpose: 'revocation' });
+    if (revoked) list.revoke(3);
+    const unsigned = buildStatusListCredential({ issuerDid: did, statusList: list, validFrom });
+    published.set(url, await signer.attachProof(unsigned as unknown as Record<string, unknown>));
+  };
+  const decide = async (...credentialStatus: unknown[]) => {
+    const g = new Guard(policy, { replayStore: new MemoryReplayStore(), statusFetch });
+    const unsigned = buildVouchCredential({
+      issuerDid: did,
+      intent: intent(),
+      validSeconds: 300,
+      credentialStatus: credentialStatus as never,
+    });
+    const signed = await signer.attachProof(unsigned as unknown as Record<string, unknown>);
+    const d = await g.check(JSON.stringify(signed), { action: 'read', resource: 'reports/q3' });
+    expect(d.allowed).toBe(false);
+    expect(d.detail).toBeUndefined();
+    return [d.reason, d.note];
+  };
+  const unavailable = 'revocation status unavailable';
+  expect(await decide(entries[0])).toEqual([unavailable, 'the status list could not be fetched']);
+  await publish(old, false, new Date(Date.now() - 365 * 86400_000));
+  expect(await decide(entries[1])).toEqual([unavailable, 'the status list is older than this tier accepts']);
+  await publish(fresh, true);
+  expect(await decide(...entries)).toEqual(['credential revoked', undefined]);
+  // A list that is about another address.
+  published.set(fresh, { ...(published.get(old) as object), validFrom: new Date().toISOString() });
+  const unfit =
+    'the status list does not fit this credential: it has expired, its signature is wrong, or it is another list';
+  expect(await decide(entries[0])).toEqual([unavailable, unfit]);
+
+  // Out of time: during the second fetch, and before it.
+  await publish(fresh, false);
+  await publish(old, false);
+  const away = 'the status list could not be fetched';
+  const silent = () => new Promise<never>(() => undefined);
+  const late = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const refused = async (network: object, options: object) => {
+    const quick = policyFromObject(
+      { version: 1, target: TARGET, trust: { issuers: [did] }, checks: { revocation: true }, rules: ALL, network },
       { env: {} },
     );
-    const g = new Guard(policy, {
-      replayStore: new MemoryReplayStore(),
-      statusFetch: async (u: string) => {
-        asked.push(u);
-        return {};
-      },
+    const unsigned = buildVouchCredential({
+      issuerDid: did,
+      intent: intent(),
+      validSeconds: 300,
+      credentialStatus: entries as never,
     });
-    const fetcher = (g as unknown as { statusFetcher(tier: string): (u: string) => Promise<unknown> }).statusFetcher(
-      'routine',
-    );
-    await expect(fetcher(url)).rejects.toThrow(/https/);
-    expect(asked).toEqual([]);
-  });
+    const signed = await signer.attachProof(unsigned as unknown as Record<string, unknown>);
+    const g = new Guard(quick, { replayStore: new MemoryReplayStore(), ...options });
+    const d = await g.check(JSON.stringify(signed), { action: 'read', resource: 'reports/q3' });
+    return [d.reason, d.note];
+  };
+  const second = async (url: string) => (url === fresh ? statusFetch(url) : silent());
+  expect(await refused({ fetchBudget: '1s' }, { statusFetch: second })).toEqual([unavailable, away]);
+  const lazy = async (url: string) => late(url === fresh ? 300 : 900).then(() => statusFetch(url));
+  expect(await refused({ fetchBudget: '1s' }, { statusFetch: lazy })).toEqual([unavailable, away]);
+  // Both lists came in time; the second is another one. The clock is no reason.
+  const oneLate = async (url: string) => late(url === fresh ? 950 : 0).then(() => statusFetch(url));
+  published.set(old, { ...(published.get(fresh) as object) });
+  expect(await refused({ fetchBudget: '1s' }, { statusFetch: oneLate })).toEqual([unavailable, unfit]);
+  // The first list takes all the time there is: the second is never asked for.
+  const firstSlow = async (url: string) => late(url === fresh ? 1010 : 0).then(() => statusFetch(url));
+  const busy = async (url: string) => {
+    if (url === fresh) {
+      const until = Date.now() + 1005;
+      while (Date.now() < until);
+    }
+    return statusFetch(url);
+  };
+  expect(await refused({ fetchBudget: '1s' }, { statusFetch: firstSlow })).toEqual([unavailable, away]);
+  expect(await refused({ fetchBudget: '1s' }, { statusFetch: busy })).toEqual([unavailable, away]);
+  expect(await refused({ didResolution: false }, {})).toEqual([
+    unavailable,
+    'nothing fetches status lists here: give the guard a statusFetch function',
+  ]);
 });
 
 test('an origin in the policy counts as a browser writes it', () => {

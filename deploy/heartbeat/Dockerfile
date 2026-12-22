@@ -16,7 +16,7 @@
 #
 #   mkdir -p validator && docker run --rm -p 8088:8088 --user "$(id -u):$(id -g)" \
 #     -v "$PWD/validator:/data" -v "$PWD:/etc/vouch:ro" \
-#     ghcr.io/vouch-protocol/heartbeat:4.0.0
+#     ghcr.io/vouch-protocol/heartbeat:4.4.0
 #
 # It runs as you there, because it uses only a policy that its own user or root
 # owns. Without --user it runs as the user 10001.

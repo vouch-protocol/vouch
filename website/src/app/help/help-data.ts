@@ -539,7 +539,7 @@ Then add it to your project from the local repository:
 \`\`\`kotlin
 // build.gradle.kts
 repositories { mavenLocal(); mavenCentral() }
-dependencies { implementation("io.github.vouch-protocol:vouch-core:4.2.0") }
+dependencies { implementation("io.github.vouch-protocol:vouch-core:4.4.0") }
 \`\`\`
 
 The native library for your machine is inside the jar, so it loads with no extra setup.
@@ -3444,7 +3444,7 @@ The sidecar is published as a ready-made image for Intel and Arm machines:
 docker pull ghcr.io/vouch-protocol/sidecar:latest
 \`\`\`
 
-Each release also has its own version tag, such as \`ghcr.io/vouch-protocol/sidecar:0.6.0\`. Pin a version in production. The image holds one binary and runs as a non-root user.
+Each release also has its own version tag, such as \`ghcr.io/vouch-protocol/sidecar:0.8.0\`. Pin a version in production. The image holds one binary and runs as a non-root user.
 
 This is the one sidecar. The Python \`vouch sidecar\` and the TypeScript \`vouch-sidecar-ts\` commands find this binary and start it. You can also point \`VOUCH_SIDECAR_BIN\` at one you already have, or download the binary for your platform from a \`sidecar-v*\` release on GitHub.
 
@@ -3463,7 +3463,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \\
   -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/policy/vouch-policy.json \\
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \\
   -v "$PWD:/policy:ro" \\
-  ghcr.io/vouch-protocol/sidecar:0.6.0 --host 0.0.0.0
+  ghcr.io/vouch-protocol/sidecar:0.8.0 --host 0.0.0.0
 \`\`\`
 
 \`vouch init\` saves identity files so only you can read them. That's why the container runs as your own user. It finds the identity in the mounted folder the same way the sidecar does on your machine.
@@ -3477,7 +3477,7 @@ Inside a container, the sidecar listens on all addresses so the port mapping can
 Every published image is signed with cosign and carries a record of how it was built. To check an image came from this repository's release workflow:
 
 \`\`\`bash
-gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.6.0 --repo vouch-protocol/vouch
+gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.8.0 --repo vouch-protocol/vouch
 \`\`\`
 
 To build the image yourself, run \`docker build -t vouch-sidecar .\` inside the \`go-sidecar\` folder.
@@ -4153,47 +4153,54 @@ This guide helps you read a version number and decide how careful to be with an 
 
 ## Three numbers, read from the right
 
-Every Vouch Protocol package has a version like \`4.3.0\`.
+Every Vouch Protocol package has a version like \`4.4.0\`.
 
 | Change | Example | What it means for you |
 | --- | --- | --- |
-| Last number | 4.3.0 to 4.3.1 | Bug fixes only. Same features, same output. Take it at once. |
-| Middle number | 4.2 to 4.3 | Something new: a flag, a check, or a change in what signatures look like. It can also tighten a security check on purpose. Read the release notes first. |
+| Last number | 4.4.0 to 4.4.1 | Bug fixes only. Same features, same output. Take it at once. |
+| Middle number | 4.3 to 4.4 | Something new: a flag, a check, or a change in what signatures look like. It can also tighten a security check on purpose. Read the release notes first. |
 | First number | 4 to 5 | The everyday parts changed shape: how you sign, verify or name keys. Plan the upgrade and test it. |
 
 ## What to read before a middle-number upgrade
 
-The release notes have two lists to check:
+The [CHANGELOG](https://github.com/vouch-protocol/vouch/blob/main/CHANGELOG.md) has three parts to check:
 
-- **Changed**: calls that take a new setting. In 4.3, \`build_geoscoped_grant\` needs \`valid_seconds\`, and \`verify_custody_chain\` needs the robot's custody head (or \`history_only=True\`).
-- **Security-relevant behaviour**: records that are now refused because they were made the weaker way. In 4.3: a geofenced grant with no end time, a wear history whose newest reading is stale, a chain of custody the robot has not confirmed, and a safety summary without its ledger from an issuer you did not name.
+- **Upgrading**: what to look through first. In 4.4, for example, a policy with \`network.allowedHosts\` must list every name your callers use, because a Python MCP server now answers only to those and to \`localhost\`.
+- **Changed**: what works in another way. In 4.4, for example, \`vouch trust\` changes the \`vouch-policy.json\` in your folder when there is one.
+- **Security-relevant behaviour**: what is now refused because it was made the weaker way. In 4.4, for example, an action under a grant with a spending limit must say what it spends.
 
-Ordinary credentials, delegation grants and the rest of the protocol work as before.
+Credentials and grants signed on 4.3 still verify on 4.4. Look at three things first:
 
-## Why 4.3 and not 5.0 or 4.2.4
+- **A status list** may need a new signature.
+- **A grant you signed with two keys** may need one too. The CHANGELOG shows how for both.
+- **Under a spending limit**, each action must now say what it spends.
 
-In 4.3 a did:key signer names its key the way the did:key method does, and every proof carries a copy of the document's \`@context\`. That lets other projects' verifiers check Vouch Protocol credentials.
+## Why 4.4 and not 5.0 or 4.3.1
 
-Signed output changed, so it isn't a bug-fix release (4.2.4). Signing, verifying and naming keys work the same way, so it isn't a 5.0 either.
+4.4 adds new commands, such as \`vouch revoke\` and \`vouch connect\`, and makes some checks stricter. So it isn't a bug-fix release (4.3.1).
+
+Signing, verifying and naming keys work the same way, so it isn't a 5.0 either.
 
 ## Each package has its own number
 
-The Python package, the Rust core, the .NET, JVM and Swift wrappers, the TypeScript SDK, the WebAssembly build and the Go sidecar each carry their own version. A release moves all of them together on the middle number. For example, 4.3 shipped as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar 0.7.0.
+The Python package, the Rust core, the .NET, JVM and Swift wrappers, the TypeScript SDK, the WebAssembly build and the Go sidecar each carry their own version. A release moves all of them together on the middle number. For example, 4.4 shipped as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
 
 ## How to pin
 
 Pin to the middle number and let bug fixes in:
 
 \`\`\`bash
-pip install "vouch-protocol~=4.3.0"
-npm install @vouch-protocol-official/sdk@~5.3.0
+pip install "vouch-protocol~=4.4.0"
+npm install @vouch-protocol-official/sdk@~5.4.0
 \`\`\`
 
-\`~=4.3.0\` (pip) accepts 4.3.1, 4.3.2 and later 4.3 releases. \`~5.3.0\` (npm) accepts 5.3.1, 5.3.2 and later 5.3 releases. Both wait for you to choose the next middle number.
+\`~=4.4.0\` (pip) accepts 4.4.1, 4.4.2 and later 4.4 releases. \`~5.4.0\` (npm) accepts 5.4.1, 5.4.2 and later 5.4 releases. Both wait for you to choose the next middle number.
 
 ## Upgrade verifiers first
 
-Upgrade the services that check credentials before the ones that sign. In 4.3, an ordinary credential from a new signer still verifies on a 4.2 verifier, but pacing records and escrow receipts from a 4.3 signer need a 4.3 verifier.
+Upgrade the services that check credentials before the ones that sign. A 4.3 server accepts calls and grants signed on 4.4. If that server asks for a post-quantum signature, sign your status list with \`post_quantum=True\`.
+
+A 4.3 server doesn't read the list that \`vouch revoke\` writes, so upgrade your servers before you count on it.
 `,
       },
     ],
@@ -4274,7 +4281,7 @@ Then put the file it names on your web server again. Every server that checks th
 - **A heartbeat validator** can be stopped in the same way. Your server then takes no session voucher from it.
 - **An escrow** can be stopped too. The intent seals it witnessed then no longer count. Use the \`did:key\` of its key: that works under any name it takes.
 - **An authority** can be stopped too. What it says about an agent then no longer counts, and neither does what it said before. If only that authority had suspended an agent, or ended its grants, stop that agent yourself.
-- **Upgrade your servers to 4.4 first.** An older server doesn't read \`vouch-revoked.json\`, and doesn't start when its policy has \`checks.revokedList\`.
+- **Upgrade your servers to 4.4 first,** and a sidecar to 0.8.0. An older one doesn't read \`vouch-revoked.json\`, and doesn't start when its policy has \`checks.revokedList\`.
 - **The list on your website** is good for 30 days. \`vouch revoke --refresh\` signs it again. After 30 days, servers refuse the grants in it until they find a fresh one. A rule with the tier \`sensitive\` wants a list signed in the last day, and \`critical\` in the last hour.
 - **What you take back on your website stays taken back.** For a new start, give the agent a new grant.
 - **If you put your \`~/.vouch\` folder back from a backup,** run \`vouch revoke --refresh\`. It reads the list on your website first, so whoever that list stops stays stopped. A policy in that folder has a list of its own next to it: stop again whoever you stopped there after the backup.

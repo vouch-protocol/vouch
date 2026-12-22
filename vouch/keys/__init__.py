@@ -5,7 +5,6 @@ Handles secure storage, encryption, and retrieval of agent identities.
 Uses Scrypt for key derivation and ChaCha20Poly1305 for authenticated encryption.
 """
 
-import errno
 import os
 import re
 import json
@@ -14,6 +13,7 @@ import hmac
 import hashlib
 import contextlib
 import base64
+import errno
 import glob
 import logging
 import secrets
@@ -527,12 +527,17 @@ def _read_whole(fd: int, limit: int) -> bytes:
     return b"".join(chunks)
 
 
-def _file_problem(path: str) -> Optional[str]:
+def _file_problem(path: str, named: bool = False) -> Optional[str]:
     """Why an identity file does not count: it cannot be opened, or its text
-    was cut short, say. None for one that is fine, or that is none."""
-    if not os.path.lexists(path) or os.path.islink(path):
-        return None
+    was cut short, say. None for one that is fine, or that is none. Any link
+    counts under the name of the identity that is looked for (``named``)."""
     try:
+        if os.path.islink(path):
+            if not named and _link_is_harmless(path):
+                return None
+            if not os.access(path, os.R_OK):  # it leads nowhere, or to what cannot be opened
+                return f"the identity file {path} {_LEADS_NOWHERE}"
+            return f"the identity file {path} {_IS_A_LINK}"
         if not os.path.isfile(path):
             return None
         with open(path, "rb") as f:
@@ -544,12 +549,103 @@ def _file_problem(path: str) -> Optional[str]:
     return None
 
 
-def keystore_problem(did: Optional[str] = None) -> Optional[str]:
+def _link_is_harmless(path: str) -> bool:
+    """Whether a link among the saved identities hides none: it leads to
+    another file here, which counts itself, or to something that holds no
+    private key, such as a note or a DID document. One that leads nowhere, to
+    what cannot be opened, or to JSON text that cannot be read may hide one.
+    The Go sidecar uses the same rule (linkIsHarmless)."""
+    import stat
+
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return True
+    except OSError:
+        return False
+    target = os.path.realpath(path)
+    folder, name = os.path.split(target)
+    if folder == os.path.realpath(os.path.dirname(path)):
+        if name.endswith(".json") and not name.startswith("."):
+            return True
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        try:
+            raw = _read_whole(fd, _MAX_IDENTITY_FILE_BYTES)
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+    text = raw[3:] if raw.startswith(b"\xef\xbb\xbf") else raw
+    text = text.lstrip(b" \t\r\n")
+    if not text or text.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return False  # emptied, or UTF-16: it may be a saved identity that was damaged
+    if not text.startswith(b"{"):
+        return True
+    if len(raw) > _MAX_IDENTITY_FILE_BYTES:
+        return False
+    try:
+        data = _load_json_text(raw.decode("utf-8"))
+    except (_JSONProblem, UnicodeDecodeError):
+        return False  # a saved identity cut short, say
+    return not _holds_a_private_key(data)
+
+
+#: Members that only a file holding a private key has: an identity file
+#: (open or locked), a key file, or a JWK.
+_PRIVATE_MEMBERS = ("private_key", "cipher", "secretKeyMultibase", "privateKeyJwk")
+
+
+def _holds_a_private_key(data: Any) -> bool:
+    """Whether JSON data holds a private key, at any depth."""
+    waiting, seen = [data], 0
+    while waiting:
+        if seen == 100_000:
+            return True  # too much to look through: it may hold one
+        item = waiting.pop()
+        seen += 1
+        if isinstance(item, dict):
+            if any(name in item for name in _PRIVATE_MEMBERS) or ("kty" in item and "d" in item):
+                return True
+            waiting.extend(item.values())
+        elif isinstance(item, list):
+            waiting.extend(item)
+    return False
+
+
+#: What is said of a link among the saved identities.
+_IS_A_LINK = "is a link, and links are not followed there. Put the file itself in its place"
+
+#: What is said of one that leads to no file that can be opened.
+_LEADS_NOWHERE = "is a link that leads to no file that can be opened. Put the file itself in its place, or remove the link"
+
+#: What a program that also reads VOUCH_KEY adds to the first.
+_OR_CONVERT_IT = (
+    ", or convert it with `vouch keys convert <file> --out <key file>` and set VOUCH_KEY to "
+    "the new file, which has no passphrase"
+)
+
+
+def with_key_advice(problem: str) -> str:
+    """``problem``, with how to sign with a linked identity as it is, for a
+    program that reads VOUCH_KEY."""
+    return problem + _OR_CONVERT_IT if problem.endswith(_IS_A_LINK) else problem
+
+
+def _how_bad(problem: str) -> int:
+    """0 for a damaged file, 1 for one that cannot be opened, 2 for a link."""
+    if problem.endswith((_IS_A_LINK, _LEADS_NOWHERE)):
+        return 2
+    return int("cannot be opened" in problem)
+
+
+def keystore_problem(did: Optional[str] = None, links: bool = True) -> Optional[str]:
     """Why the saved identities, or the one for ``did``, cannot be told: the
     folder cannot be used, or a file in it cannot be read. None when nothing
-    is wrong, also when no identity was ever saved."""
+    is wrong, also when no identity was ever saved. Without ``links``, a link
+    in place of a file is no reason."""
     try:
-        return KeyManager().file_problem(did)
+        found = KeyManager().file_problem(did)
+        return None if found is not None and not links and _how_bad(found) == 2 else found
     except OSError as e:
         above = os.path.dirname(KEYS_DIR)
         shut = os.path.isdir(above) and not os.access(above, os.X_OK)
@@ -579,7 +675,12 @@ def _read_json_file(
     """
     import stat
 
-    from vouch.keys.keyfile import KeyFileError, check_link_owner, check_private_stat
+    from vouch.keys.keyfile import (
+        KeyFileError,
+        check_link_owner,
+        check_private_stat,
+        said_of,
+    )
 
     expected: Optional[os.stat_result] = None
     target = path
@@ -589,6 +690,12 @@ def _read_json_file(
         except KeyFileError as e:
             raise IdentityExposedError(str(e)) from None
     if follow_links:
+        try:  # what the system cannot open is not opened here, such as "file/."
+            os.stat(path.rstrip("/") or path)
+        except OSError as e:
+            if e.errno == errno.ELOOP:
+                raise _damaged("it is not a regular file") from None
+            raise
         target = os.path.realpath(path)
         expected = os.lstat(target)  # FileNotFoundError when the link leads nowhere
         if not stat.S_ISREG(expected.st_mode):
@@ -618,7 +725,8 @@ def _read_json_file(
             try:
                 check_private_stat(info)
             except KeyFileError as e:
-                raise IdentityExposedError(str(e)) from None
+                said = str(e) if follow_links else said_of("the identity file", path, str(e))
+                raise IdentityExposedError(said) from None
         if info.st_size > _MAX_IDENTITY_FILE_BYTES:
             raise _damaged("it is too large")
         raw = _read_whole(fd, _MAX_IDENTITY_FILE_BYTES)
@@ -942,14 +1050,21 @@ class KeyManager:
         directory via path traversal. For normal DIDs this matches the historic
         scheme (':' becomes '-'), so existing files keep their names.
         """
-        safe_name = re.sub(r"[^A-Za-z0-9._-]", "-", did).strip(".")
-        if not safe_name:
-            raise ValueError(f"DID does not yield a safe filename: {did!r}")
-        path = os.path.join(self.key_dir, f"{safe_name}.json")
+        path = self._path_named_for(did)
+        if os.path.islink(path):
+            said = _IS_A_LINK if os.access(path, os.R_OK) else _LEADS_NOWHERE
+            raise IdentityError(f"the identity file {path} {said}")
         # Defense in depth: the resolved path must stay inside key_dir.
         if os.path.dirname(os.path.realpath(path)) != os.path.realpath(self.key_dir):
             raise ValueError(f"unsafe key path for DID {did!r}")
         return path
+
+    def _path_named_for(self, did: str) -> str:
+        """The path before links are looked at, for telling what is there."""
+        safe_name = re.sub(r"[^A-Za-z0-9._-]", "-", did).strip(".")
+        if not safe_name:
+            raise ValueError(f"DID does not yield a safe filename: {did!r}")
+        return os.path.join(self.key_dir, f"{safe_name}.json")
 
     def save_identity(self, identity: KeyPair, password: Optional[str] = None):
         """
@@ -1335,21 +1450,21 @@ class KeyManager:
     def file_problem(self, did: Optional[str] = None) -> Optional[str]:
         """What is wrong with the identity file for ``did``, in words, or None.
         Without ``did``: with the first of all the files here that has a
-        problem, a damaged one before one that cannot be opened."""
+        problem: a damaged one, else one that cannot be opened, else a link."""
         if not os.access(self.key_dir, os.R_OK | os.X_OK):
             return f"the folder {self.key_dir} cannot be opened: Permission denied"
         try:
-            paths = [self._get_filename(did)] if did else self._files()
+            paths = [self._path_named_for(did)] if did else self._files()
         except ValueError:
             return None
-        found = [problem for problem in map(_file_problem, paths) if problem is not None]
-        return min(found, key=lambda one: "cannot be opened" in one, default=None)
+        found = [_file_problem(path, named=bool(did)) for path in paths]
+        return min(filter(None, found), key=_how_bad, default=None)
 
     def damaged(self) -> Optional[str]:
         """The first damaged identity file, in words, or None. While there is
         one, no signer starts with a saved identity."""
         found = self.file_problem()
-        return None if found is None or "cannot be opened" in found else found
+        return None if found is None or _how_bad(found) else found
 
     def _files(self) -> List[str]:
         # The folder's own name is not a pattern: a HOME such as "/home/a[1]"

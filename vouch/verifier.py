@@ -571,6 +571,7 @@ class _KeySource:
         self._webvh_record = webvh_record
         self._did_log_fetcher = did_log_fetcher
         self._unread = False  # some DID document was not read
+        self.list_not_asked_for = False  # there was no time left for a status list
 
     def remaining(self) -> float:
         """Seconds of fetch time left for this verification."""
@@ -1983,14 +1984,15 @@ def _fetch_status_list(
     again next time instead of being served from the cache. So is a kept one
     that passes no longer, as when its issuer changed keys. A ``status_fetch``
     that ends in the shared fetcher says so with ``shares_cache``, and is told
-    the same."""
+    the same. One that holds ``fetch_hosts`` itself says ``checks_hosts``."""
     if status_fetch is None and not source._allow_resolution:
         return None
     if source.remaining() <= 0:
+        source.list_not_asked_for = True
         return None
     checks: Dict[str, Any] = {"validate": validate, "usable": validate}
     try:
-        if source.fetch_hosts:
+        if source.fetch_hosts and getattr(status_fetch, "checks_hosts", False) is not True:
             check_list_url(url, source.fetch_hosts)
         if getattr(status_fetch, "shares_cache", False) is True:
             fetched = status_fetch(url, timeout=source.remaining(), **checks)

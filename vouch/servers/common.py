@@ -22,11 +22,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from vouch.keys import (
     MLDSA44,
     IdentityDamagedError,
+    IdentityExposedError,
     IdentityLockedError,
     KeyManager,
     WrongPasswordError,
     generate_identity,
     passphrase_from_env,
+    with_key_advice,
 )
 from vouch.keys import IdentityError, _JSONProblem, _load_json_text
 
@@ -208,7 +210,7 @@ def _identity_from_keystore(
     if not did:
         if not stored:
             problem = km.file_problem()
-            raise _no_key_error(None) if problem is None else SetupError(problem)
+            raise _no_key_error(None) if problem is None else SetupError(with_key_advice(problem))
         if len(stored) > 1:
             raise SetupError(
                 f"several identities found ({', '.join(stored)}): choose one with --did"
@@ -218,10 +220,13 @@ def _identity_from_keystore(
         stored = km._read_file(did)
     except FileNotFoundError:
         raise _no_key_error(did) from None
+    except IdentityExposedError as e:
+        raise SetupError(str(e)) from None
     except IdentityDamagedError as e:
         raise SetupError(f"the identity for {did} is damaged: {e}") from None
-    except ValueError:  # a DID that makes no usable file name
-        raise _no_key_error(did) from None
+    except ValueError:  # its file is a link, or the DID makes no usable file name
+        problem = km.file_problem(did)
+        raise (SetupError(with_key_advice(problem)) if problem else _no_key_error(did)) from None
     except OSError as e:
         raise SetupError(f"cannot read the identity for {did}: {e.strerror or e}") from None
     if stored.get("id") != did:

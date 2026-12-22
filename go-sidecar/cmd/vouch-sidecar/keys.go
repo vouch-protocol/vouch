@@ -20,6 +20,7 @@ import (
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -280,6 +281,11 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	}
 
 	path, err := keystorePath(dir, did)
+	if path != "" {
+		if err := linkProblem(path); err != nil {
+			return identity{}, err
+		}
+	}
 	if err != nil {
 		// A DID that makes no usable file name has no saved identity.
 		return identity{}, noKeyError(did, dir)
@@ -297,7 +303,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	}
 	var private *privateFileError
 	if errors.As(err, &private) {
-		return identity{}, fmt.Errorf("the keystore file for %s: %w", did, private)
+		return identity{}, errors.New(private.aboutIdentity(path))
 	}
 	if err != nil {
 		return identity{}, identityError(did, err)
@@ -399,7 +405,8 @@ func noKeyError(did, dir string) error {
 
 // keystorePath is the file `vouch init` uses for a DID: every character outside
 // letters, digits, dot, underscore and hyphen becomes a hyphen. The name can
-// therefore never contain a path separator.
+// therefore never contain a path separator. A path that leads elsewhere comes
+// with the error, for telling what is there.
 func keystorePath(dir, did string) (string, error) {
 	var b strings.Builder
 	for _, r := range did {
@@ -419,7 +426,7 @@ func keystorePath(dir, did string) (string, error) {
 	// As in the reference reader, the file must resolve inside the keystore:
 	// a link that leads elsewhere is not an identity saved there.
 	if filepath.Dir(realpathLoose(path)) != realpathLoose(dir) {
-		return "", fmt.Errorf("the keystore file for %q leads outside the keystore", did)
+		return path, fmt.Errorf("the keystore file for %q leads outside the keystore", did)
 	}
 	return path, nil
 }
@@ -545,10 +552,118 @@ func listKeystore(dir string) []string {
 	return dids
 }
 
+// linkProblem says that a saved identity is a link, or nil.
+func linkProblem(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return nil
+	}
+	// What it leads to is opened only when it is a regular file: opening a
+	// device or a FIFO can have effects.
+	target, err := os.Stat(path)
+	if err == nil && target.Mode().IsRegular() {
+		var file *os.File
+		if file, err = os.Open(path); err == nil {
+			file.Close()
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("the identity file %s is a link that leads to no file that can be opened. "+
+			"Put the file itself in its place, or remove the link", path)
+	}
+	return fmt.Errorf("the identity file %s is a link, and links are not followed there. "+
+		"Put the file itself in its place, or convert it with `vouch keys convert <file> --out <key file>` "+
+		"and set VOUCH_KEY to the new file, which has no passphrase", path)
+}
+
+// linkIsHarmless tells whether a link among the saved identities hides none:
+// it leads to another file there, which counts itself, or to something that
+// holds no private key, such as a note or a DID document. One that leads
+// nowhere, to what cannot be opened, or to JSON text that cannot be read may
+// hide one. The rule of the reference (_link_is_harmless).
+func linkIsHarmless(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	if !info.Mode().IsRegular() {
+		return true
+	}
+	target := realpathLoose(path)
+	name := filepath.Base(target)
+	if filepath.Dir(target) == realpathLoose(filepath.Dir(path)) &&
+		strings.HasSuffix(name, ".json") && !strings.HasPrefix(name, ".") {
+		return true
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	text, err := io.ReadAll(io.LimitReader(file, maxIdentityFileBytes+1))
+	if err != nil {
+		return false
+	}
+	start := bytes.TrimLeft(bytes.TrimPrefix(text, []byte("\xef\xbb\xbf")), " \t\r\n")
+	if len(start) == 0 || bytes.HasPrefix(start, []byte("\xff\xfe")) || bytes.HasPrefix(start, []byte("\xfe\xff")) {
+		return false // emptied, or UTF-16: it may be a saved identity that was damaged
+	}
+	if start[0] != '{' {
+		return true
+	}
+	if len(text) > maxIdentityFileBytes {
+		return false
+	}
+	// Read as the reference reads it (_load_json_text), numbers kept as text.
+	if p := pyjson.Check(text, jwkTextRules); p != pyjson.None && p != pyjson.NotUnicode {
+		return false // a saved identity cut short, say
+	}
+	decoder := json.NewDecoder(bytes.NewReader(text))
+	decoder.UseNumber()
+	var data any
+	if decoder.Decode(&data) != nil {
+		return false
+	}
+	return !holdsAPrivateKey(data)
+}
+
+// holdsAPrivateKey tells whether JSON data holds a private key at any depth:
+// an identity file (open or locked), a key file, or a JWK.
+func holdsAPrivateKey(data any) bool {
+	waiting, seen := []any{data}, 0
+	for len(waiting) > 0 {
+		if seen == 100_000 {
+			return true // too much to look through: it may hold one
+		}
+		item := waiting[len(waiting)-1]
+		waiting = waiting[:len(waiting)-1]
+		seen++
+		switch v := item.(type) {
+		case map[string]any:
+			for _, name := range []string{"private_key", "cipher", "secretKeyMultibase", "privateKeyJwk"} {
+				if _, ok := v[name]; ok {
+					return true
+				}
+			}
+			_, kty := v["kty"]
+			_, d := v["d"]
+			if kty && d {
+				return true
+			}
+			for _, each := range v {
+				waiting = append(waiting, each)
+			}
+		case []any:
+			waiting = append(waiting, v...)
+		}
+	}
+	return false
+}
+
 // keystoreProblem says why a keystore that seems empty may hold an identity
 // all the same: the folder or a file in it cannot be opened, or a file is
-// damaged. nil when there is none. As in the reference
-// (KeyManager.file_problem), a damaged file is named first.
+// damaged, or a link. nil when there is none. As in the reference
+// (KeyManager.file_problem), a damaged file is named first and a link last.
 func keystoreProblem(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err == nil {
@@ -558,13 +673,22 @@ func keystoreProblem(dir string) error {
 	if errors.Is(err, fs.ErrPermission) {
 		return fmt.Errorf("the folder %s cannot be opened: %w", dir, plainError(err))
 	}
-	var shut error
+	var shut, link error
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.Type().IsRegular() || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
+		if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
 			continue
 		}
 		path := filepath.Join(dir, name)
+		if entry.Type()&os.ModeSymlink != 0 {
+			if link == nil && !linkIsHarmless(path) {
+				link = linkProblem(path)
+			}
+			continue
+		}
+		if !entry.Type().IsRegular() {
+			continue
+		}
 		_, _, err := readIdentityFile(path, false)
 		var damage *damageError
 		switch {
@@ -576,7 +700,10 @@ func keystoreProblem(dir string) error {
 			shut = fmt.Errorf("the identity file %s cannot be opened: %w", path, plainError(err))
 		}
 	}
-	return shut
+	if shut != nil {
+		return shut
+	}
+	return link
 }
 
 // ---------------------------------------------------------------------------

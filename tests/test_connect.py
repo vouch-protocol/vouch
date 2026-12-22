@@ -1296,9 +1296,15 @@ class Numbered(Broken):
         self.answer(status, body, "text/event-stream", len(body) + 9999)
         self.close_connection = True
 
+    def send_header(self, name, value):
+        super().send_header(name, value)
+        if (name, value) == ("content-type", "text/event-stream") and self.server.balancer:
+            super().send_header("set-cookie", f"lb={self.server.balancer}")
+
     def do_GET(self):
         last = self.headers.get("last-event-id")
         self.server.heard.append(("GET", last))
+        self.server.cookies.append(self.headers.get("cookie"))
         if last is None:
             self.answer(405)
             self.close_connection = True
@@ -1344,6 +1350,7 @@ def numbered(broken):
     broken.RequestHandlerClass = Numbered
     broken.how, broken.session, broken.started = [], "s1", []
     broken.unknown, broken.closed, broken.odd = (404,), False, None
+    broken.balancer, broken.cookies = None, []
     return broken
 
 
@@ -1375,6 +1382,13 @@ def test_an_answer_that_breaks_off_is_had_from_where_it_broke_off(numbered):
     out = calls_with(numbered, note, *cuts, answer_of(3))
     assert out == "the report"
     assert [last for what, last in numbered.heard if what == "GET" and last] == list("1111222")
+
+
+def test_the_rest_of_an_answer_goes_to_the_server_its_cookie_names(numbered):
+    """A load balancer says it with the answer that broke off."""
+    numbered.balancer = "server-2"
+    assert calls_with(numbered, b"id: 1\nretry: 5\ndata:\n\n", answer_of(2)) == "the report"
+    assert numbered.cookies[-1] == "lb=server-2"
 
 
 def test_an_answer_that_cannot_be_had_any_more_ends_in_an_error(numbered):
@@ -2043,13 +2057,14 @@ def listening(site, seconds, *calls):
 def test_a_server_that_does_not_hold_its_own_stream_open_holds_up_one_call(
     asking, monkeypatch, held_before, then
 ):
-    """At most: only when it once did."""
-    monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 0.5)
+    """At most: only when it once did. A call that is not held up may still
+    wait for one try of a stream that is on its way."""
+    monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 1.0)
     monkeypatch.setattr(_connect_http, "ONE_TRY_SECONDS", 0.4)
     monkeypatch.setattr(_connect_http, "A_MOMENT", 0.1)
     asking.own = [*[(0.3, b"")] * held_before, *[then] * 99]
-    first, *others = listening(asking, 4, 0.5, 2, 3.3)
-    assert (first >= 0.5) is held_before and len(others) == 2 and max(others) < 0.3
+    first, *others = listening(asking, 4.5, 0.5, 2, 3.5)
+    assert (first >= 1.0) is held_before and len(others) == 2 and max(others) < 0.7
 
 
 def test_a_server_that_does_not_say_whether_it_has_a_stream_holds_up_two_calls(asking, monkeypatch):
@@ -2096,11 +2111,12 @@ def test_a_call_asks_again_for_a_stream_that_never_opened_yet(asking):
 
 
 def test_a_stream_that_says_something_and_ends_holds_up_one_call(asking, monkeypatch):
-    for name, seconds in (("STREAM_SECONDS", 0.5), ("ONE_TRY_SECONDS", 0.4), ("A_MOMENT", 0.1)):
+    for name, seconds in (("STREAM_SECONDS", 1.0), ("ONE_TRY_SECONDS", 0.4), ("A_MOMENT", 0.1)):
         monkeypatch.setattr(_connect_http, name, seconds)
     asking.own = [question(5, "one")] * 200
-    _, *others = listening(asking, 4, 0.5, 1.5, 2.5, 3.3)
-    assert len(others) == 3 and max(others) < 0.3
+    first, *others = listening(asking, 4.5, 0.5, 2, 3, 3.8)
+    # Only the first waits the whole time; the others at most one try.
+    assert first >= 1.0 and len(others) == 3 and max(others) < 0.7
 
 
 def test_an_old_event_is_not_asked_for_once_a_new_stream_opened(asking, monkeypatch):

@@ -444,7 +444,7 @@ services:
             - vouch-sidecar
 
     vouch-sidecar:
-        image: ghcr.io/vouch-protocol/sidecar:0.6.0
+        image: ghcr.io/vouch-protocol/sidecar:0.8.0
         user: "1000:1000" # your own user and group ids, from `id -u` and `id -g`
         command: --did did:web:agent.example.com --key /keys/agent.json --policy /policy/vouch-policy.json --host 0.0.0.0
         environment:
@@ -463,7 +463,7 @@ runs as your own user.
 each release (such as `0.3.0`) and `latest`. It works on Intel and Arm machines
 and runs one binary. It's signed with cosign and a build provenance record. Check
 an image with
-`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.6.0 --repo vouch-protocol/vouch`.
+`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.8.0 --repo vouch-protocol/vouch`.
 
 The sidecar listens on `127.0.0.1` by default. Here the app reaches it from
 another container, so it listens on all addresses, and `/sign` requires the
@@ -478,13 +478,18 @@ The key is mounted as a Secret into the sidecar container only. Kubernetes mount
 each Secret file as a link. `--key` follows it, then checks that the file it
 points to is a regular file of at most 1 MiB.
 
+The file belongs to root there. `defaultMode` and `fsGroup` let the sidecar read
+it, and nobody else. Without them the sidecar does not start, and says so.
+
 ```yaml
 spec:
+    securityContext:
+        fsGroup: 65532
     containers:
         - name: llm-app
           image: your-llm-app
         - name: vouch-sidecar
-          image: ghcr.io/vouch-protocol/sidecar:0.6.0
+          image: ghcr.io/vouch-protocol/sidecar:0.8.0
           args: ["--did", "did:web:agent.example.com", "--key", "/keys/agent.json", "--policy", "/etc/vouch/vouch-policy.json"]
           volumeMounts:
               - name: vouch-key
@@ -497,6 +502,7 @@ spec:
         - name: vouch-key
           secret:
               secretName: vouch-agent-key
+              defaultMode: 0440
         - name: vouch-policy
           configMap:
               name: vouch-policy

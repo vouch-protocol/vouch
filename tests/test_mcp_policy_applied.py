@@ -255,7 +255,8 @@ def test_the_starter_policy_lets_this_server_sign_nothing(own):
     )
     wire = {"action": "wire_money", "target": "bank", "resource": "accounts"}
     refusal = json.loads(notary.sign(**wire))
-    assert refusal["error"] == "refused" and "this is not one" in refusal["fix"]
+    assert (refusal["error"], refusal["reason"]) == ("refused", "unknown did")
+    assert "this is not one" in refusal["fix"]
     assert notary.check_action(did=did, **wire).startswith("DENY")
     notary._amend_policy(signing={"allowAnyAction": True})
     assert json.loads(notary.sign(**wire))["issuer"] == did

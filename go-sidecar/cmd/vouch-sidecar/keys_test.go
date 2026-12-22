@@ -303,7 +303,7 @@ func TestAnIdentityThatCannotBeReadIsNamed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "list.json"), []byte("[]"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("nowhere", filepath.Join(dir, "link.json")); err != nil {
+	if err := os.Symlink("list.json", filepath.Join(dir, "link.json")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := resolveIdentity(keyOptions{keystoreDir: dir}); err == nil || !strings.Contains(err.Error(), "vouch init") {

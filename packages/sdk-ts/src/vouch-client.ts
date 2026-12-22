@@ -19,6 +19,8 @@
  * ```
  */
 
+import { throughForeignLink } from './link-owner';
+
 /** Where a sidecar listens unless told otherwise. */
 export const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:8877';
 
@@ -97,27 +99,49 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
   const os = nodeModule('os');
   const path = nodeModule('path');
   if (!fs || !os || !path) return undefined;
-  const file = path.join(os.homedir(), '.vouch', 'sidecar-token');
+  let file: string;
+  try {
+    const home = os.homedir();
+    // An empty HOME is no folder: the current one is never taken for it.
+    if (!home || !path.isAbsolute(home)) return undefined;
+    file = path.join(home, '.vouch', 'sidecar-token');
+  } catch {
+    return undefined; // no home folder, so no saved token
+  }
   const posix = globalThis.process.platform !== 'win32';
   const uid = typeof globalThis.process.geteuid === 'function' ? globalThis.process.geteuid() : undefined;
   let fd: number;
   try {
-    if (posix) {
-      // The token is a secret: a link to it must be the user's own (or root's).
-      const link = fs.lstatSync(file);
-      if (link.isSymbolicLink() && uid !== undefined && link.uid !== uid && link.uid !== 0) {
-        throw new SidecarError(0, `${TOKEN_FILE} is reached through another user's link, so it is not used`);
-      }
+    // The token is a secret: a link to it must be the user's own (or root's).
+    if (posix && throughForeignLink(fs, file, uid)) {
+      throw new SidecarError(0, `${TOKEN_FILE} is reached through another user's link, so it is not used`);
     }
     fd = fs.openSync(file, posix ? fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0) : 'r');
   } catch (e) {
     if (e instanceof SidecarError) throw e;
+    // One that is there and cannot be opened is said, not passed over. When
+    // even that cannot be told, the folder is somebody else's.
+    // A sidecar that needs a token says so when it is asked.
+    if ((e as NodeJS.ErrnoException).code === 'EACCES' && canBeSeen(fs, file)) {
+      console.warn(
+        `${TOKEN_FILE} cannot be opened, so no token is sent: give it to your user (chown), or set VOUCH_SIDECAR_TOKEN`
+      );
+    }
     return undefined; // no saved token
   }
   try {
     // Checked on the opened file: a regular file, the user's own, private.
     const st = fs.fstatSync(fd);
-    if (posix && (!st.isFile() || (uid !== undefined && st.uid !== uid) || st.mode & 0o077)) {
+    // Or root's, handed over to one group, as a key file may be.
+    const rootGave = st.uid === 0 && !(st.mode & 0o037);
+    if (posix && st.isFile() && st.uid === 0 && !rootGave) {
+      throw new SidecarError(
+        0,
+        `${TOKEN_FILE} belongs to root and its permissions are too open, so it is not used; give it to your user (chown) and run chmod 600 on it`
+      );
+    }
+    const mine = uid === undefined || st.uid === uid;
+    if (posix && (!st.isFile() || !(rootGave || (mine && !(st.mode & 0o077))))) {
       throw new SidecarError(0, `${TOKEN_FILE} must be a private file of yours (chmod 600), so it is not used`);
     }
     const buffer = Buffer.alloc(4097);
@@ -130,6 +154,15 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
 }
 
 const TOKEN_FILE = '~/.vouch/sidecar-token';
+
+function canBeSeen(fs: { lstatSync(file: string): unknown }, file: string): boolean {
+  try {
+    fs.lstatSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * A client for the signing sidecar: it asks the sidecar to sign, so the key never enters this process.

@@ -19,6 +19,7 @@ import argparse
 import copy
 import json
 import logging
+import os
 import re
 import types
 
@@ -113,6 +114,16 @@ def test_a_server_opens_a_locked_identity_with_the_passphrase(keystore, name):
     keys = _save(password=PASSPHRASE)
     identity = server_common.resolve_identity(environ={name: PASSPHRASE})
     assert identity.did == keys.did and identity.source == server_common.KEY_FROM_KEYSTORE
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+def test_a_server_says_that_others_can_open_the_saved_identity(keystore):
+    keys = _save()
+    os.chmod(KeyManager()._get_filename(keys.did), 0o660)
+    for environ in ({}, {server_common.DID_ENV: keys.did}):
+        with pytest.raises(server_common.SetupError, match="chmod 600") as refused:
+            server_common.resolve_identity(environ=environ)
+        assert "vouch init" not in str(refused.value)
 
 
 def test_a_server_takes_the_saved_identity_vouch_did_names(keystore):
@@ -339,6 +350,21 @@ def test_verify_agent_call_reads_a_did_key_issuer_from_the_did():
     # A did:web issuer still needs its key given.
     web = Signer.from_keypair(generate_identity("agent.example.org")).sign(intent=INTENT)
     assert verify_agent_call(web, replay_store=False).reasons == ["no_public_key"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a program made of a shell script")
+def test_another_program_called_gh_uploads_nothing(tmp_path, monkeypatch, capsys):
+    ran = tmp_path / "ran"
+    gh = tmp_path / "gh"
+    gh.write_text(f'#!/bin/sh\necho "$@" >> {ran}\necho gh 3.0.0\n')
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(cli.webbrowser, "open", lambda url: None)
+    monkeypatch.setattr("builtins.input", lambda *a: "")
+    assert cli._upload_ssh_key("ssh-ed25519 AAAA") is False
+    assert ran.read_text() == "--version\n"
+    gh.write_text(f'#!/bin/sh\necho "$@" >> {ran}\necho "gh version 2.60.0 (2025-01-01)"\n')
+    assert cli._upload_ssh_key("ssh-ed25519 AAAA") is True
 
 
 @pytest.mark.parametrize("uploaded", [True, False])

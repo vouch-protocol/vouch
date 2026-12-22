@@ -958,6 +958,8 @@ class Client(httpx.AsyncClient):
             last_one = attempt == TRIES - 1 or time.monotonic() > until
             session, last = request.headers.get(SESSION), {"last-event-id": stream.last}
             asks = _limit(_copy(request, b"", session, **last), None)
+            if session == self._session:  # another session is on another server
+                self._with_cookies(asks)
             try:
                 # What stands in front of a server that is gone may hold this.
                 # A server may do so too, until it has something to say.

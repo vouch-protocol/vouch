@@ -46,6 +46,7 @@ from vouch._operator_grant import OperatorGrantError, Under, signer_grant
 from vouch._template import TemplateError, field_names, fill_template, plain_number
 from vouch.keys import (
     IdentityDamagedError,
+    IdentityExposedError,
     IdentityError,
     KeyManager,
     WrongPasswordError,
@@ -126,6 +127,9 @@ def identity_problem() -> Optional[str]:
 
 def _refuse_identity(problem: str) -> None:
     """Record and log why no saved identity is used."""
+    from vouch.keys import with_key_advice
+
+    problem = with_key_advice(problem)
     global _IDENTITY_PROBLEM
     _IDENTITY_PROBLEM = problem
     logger.error("Vouch autosign: %s. Tool calls are not signed until then.", problem)
@@ -249,6 +253,9 @@ def _signer_from_keystore(
         return None, True
     except WrongPasswordError:
         _refuse_identity(f"VOUCH_KEY_PASSPHRASE is not the passphrase of {did}")
+        return None, True
+    except IdentityExposedError as e:
+        _refuse_identity(str(e))
         return None, True
     except (IdentityError, OSError) as e:
         _refuse_identity(f"the identity {did} cannot be read ({e})")

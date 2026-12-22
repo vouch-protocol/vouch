@@ -29,7 +29,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { linkOwnerProblem, privateFileProblem } from './file-mode';
+import { aboutIdentity, linkOwnerProblem, privateFileProblem } from './file-mode';
 import { shellQuote, vouchDir } from './readfile';
 import { slhdsa128PublicKey } from './data-integrity-hybrid';
 import { mldsa44KeysMatch } from './mldsa44-check';
@@ -455,7 +455,7 @@ export function readIdentityFile(
     if (opts.ownerOnly) {
       // The file holds a private key: only its owner may read or change it.
       const problem = privateFileProblem(info);
-      if (problem) throw new IdentityExposedError(problem);
+      if (problem) throw new IdentityExposedError(opts.followLinks ? problem : aboutIdentity(problem, file));
     }
     if (info.size > MAX_IDENTITY_FILE_BYTES) throw damaged('it is too large');
     const buffer = Buffer.alloc(MAX_IDENTITY_FILE_BYTES + 1);
@@ -802,6 +802,21 @@ export class EncryptedFileKeyStore implements KeyStore {
     const safe = did.replace(/[^A-Za-z0-9._-]/gu, '-').replace(/^\.+|\.+$/g, '');
     if (!safe) throw new Error(`DID does not yield a safe filename: ${JSON.stringify(did)}`);
     const file = inFolder(this.keyDir, `${safe}.json`);
+    if (isLink(file)) {
+      const opens = (() => {
+        try {
+          fs.accessSync(file, fs.constants.R_OK);
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      throw new IdentityError(
+        opens
+          ? `the identity file ${file} is a link, and links are not followed there. Put the file itself in its place`
+          : `the identity file ${file} is a link that leads to no file that can be opened. Put the file itself in its place, or remove the link`
+      );
+    }
     if (path.dirname(realpathLoose(file)) !== realpathLoose(this.keyDir)) {
       throw new Error(`unsafe key path for DID ${JSON.stringify(did)}`);
     }
@@ -1262,6 +1277,11 @@ export class EncryptedFileKeyStore implements KeyStore {
    *   system error that stopped the file from being read.
    */
   async delete(did: string): Promise<void> {
+    const safe = did.replace(/[^A-Za-z0-9._-]/gu, '-').replace(/^\.+|\.+$/g, '');
+    if (safe && isLink(inFolder(this.keyDir, `${safe}.json`))) {
+      fs.rmSync(inFolder(this.keyDir, `${safe}.json`)); // only the link goes
+      return;
+    }
     const file = this.locate(did);
     let info: fs.Stats;
     try {
@@ -1289,6 +1309,15 @@ export class EncryptedFileKeyStore implements KeyStore {
       }
     }
     fs.rmSync(file);
+  }
+}
+
+/** True when `file` is itself a link, wherever it leads. */
+function isLink(file: string): boolean {
+  try {
+    return fs.lstatSync(file).isSymbolicLink();
+  } catch {
+    return false;
   }
 }
 

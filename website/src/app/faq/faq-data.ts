@@ -1014,24 +1014,23 @@ Choosing the lawful ground, the notice, encrypting the data itself, erasure, chi
       },
       {
         q: 'What do the version numbers mean, and is an upgrade safe?',
-        a: `Every Vouch Protocol package uses three numbers, like 4.3.0. Read them from the right:
+        a: `Every Vouch Protocol package uses three numbers, like 4.4.0. Read them from the right:
 
-- **The last number** (4.3.**0** to 4.3.**1**) means bug fixes only. Same features, same output. Upgrade without thinking about it.
-- **The middle number** (4.**2** to 4.**3**) means something new arrived: a new flag, a new check, or a change in what signatures look like. It can also tighten a security check on purpose, so a record made the old, weaker way is refused. The release notes list every such change under "Security-relevant behaviour", and every call that needs a new setting under "Changed". Read them before you upgrade.
+- **The last number** (4.4.**0** to 4.4.**1**) means bug fixes only. Same features, same output. Upgrade without thinking about it.
+- **The middle number** (4.**3** to 4.**4**) means something new arrived: a new flag, a new check, or a change in what signatures look like. It can also tighten a security check on purpose, so a record made the old, weaker way is refused. The release notes list every such change under "Security-relevant behaviour", and every call that needs a new setting under "Changed". Read them before you upgrade.
 - **The first number** (**4** to **5**) means the everyday parts changed shape: how you sign, verify or name keys. Plan the upgrade.
 
-Each package has its own number. The Python package, the TypeScript SDK and the Go sidecar move together on the middle number. So a 4.3 release can ship as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar 0.7.0.
+Each package has its own number. The Python package, the TypeScript SDK and the Go sidecar move together on the middle number. So a 4.4 release can ship as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
 
-An example: 4.3 changed the name a did:key signer gives its key, and every proof now carries a copy of the document's \`@context\`. Ordinary credentials signed before 4.3 still verify.
+An example: 4.4 adds new commands, such as \`vouch revoke\` and \`vouch connect\`. So it's not a 4.3.1. Signing and verifying work the same way, so it's not a 5.0.
 
-4.3 also made four robotics checks stricter:
+It also makes some checks stricter:
 
-- a geofenced grant needs an end time
-- a wear history needs a fresh newest reading
-- a current owner needs the robot's own confirmation
-- a safety summary without its ledger needs a trusted issuer
+- a private key file that other users can read is refused
+- an action under a grant with a spending limit must say what it spends
+- a Python MCP server answers only to the names in \`network.allowedHosts\`, when your policy has that list
 
-Signing and verifying work the same way, so it's a 4.3. Signed output changed, so it's not a 4.2.4.`,
+The CHANGELOG starts with what to look through before you upgrade. Upgrade the servers that check calls before the agents that sign them. Ordinary credentials signed before 4.4 still verify.`,
         helpLinks: [{ label: 'Versions and upgrades', href: '/help/#versions-and-upgrades' }],
       },
       {
@@ -1200,7 +1199,22 @@ Fix it with one command:
 chmod 600 path/to/key.json
 \`\`\`
 
-On Kubernetes, set \`defaultMode: 0400\` on the Secret that holds the key. Windows is not affected.`,
+On Kubernetes, a key from a Secret belongs to root. That is fine, as long as only your pod's group can read it. Two lines do that:
+
+\`\`\`yaml
+spec:
+    securityContext:
+        fsGroup: 65532        # your pod's group
+    volumes:
+        - name: vouch-key
+          secret:
+              secretName: vouch-agent-key
+              defaultMode: 0440   # root and that group, nobody else
+\`\`\`
+
+Does the same pod keep other key files on a disk of its own? Then add \`fsGroupChangePolicy: OnRootMismatch\` under \`fsGroup\`, so that Kubernetes leaves those files private. The first start still opens them once. After it, run \`chmod 600\` on those files. Leave the top folder of that disk as it is, or Kubernetes opens them again at the next start.
+
+Windows is not affected.`,
       },
       {
         q: 'My call is refused with "credential not readable". What is wrong?',

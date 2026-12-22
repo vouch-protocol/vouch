@@ -491,22 +491,22 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
     const home = tmp('vsl-link-');
     const payload = fakeBinary(path.join(home, 'elsewhere'), 'exit 0', 'payload');
     fs.mkdirSync(cache(home), { recursive: true });
-    const link = path.join(cache(home), 'vouch-sidecar-0.8.0');
+    const link = path.join(cache(home), 'vouch-sidecar-9.9.9');
     fs.symlinkSync(payload, link);
     record(link);
     const lines: string[] = [];
     expect(() =>
-      findSidecarBinary({ PATH: '', HOME: home, [VERSION_ENV]: '0.8.0' }, { ...linux(NO_PINS), log: (l) => lines.push(l) })
+      findSidecarBinary({ PATH: '', HOME: home, [VERSION_ENV]: '9.9.9' }, { ...linux(NO_PINS), log: (l) => lines.push(l) })
     ).toThrow(BinaryNotFoundError);
     expect(lines.join('\n')).toContain('is a symbolic link');
   });
 
   it('runs a cached binary of an unpinned version only while it matches its recorded hash', () => {
     const home = tmp('vsl-record-');
-    const env = { PATH: '', HOME: home, [VERSION_ENV]: '0.8.0' };
-    const file = fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-0.8.0');
+    const env = { PATH: '', HOME: home, [VERSION_ENV]: '9.9.9' };
+    const file = fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-9.9.9');
     expect(() => findSidecarBinary(env, linux(NO_PINS))).toThrow(BinaryNotFoundError);
-    record(fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-0.8.0'));
+    record(fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-9.9.9'));
     expect(findSidecarBinary(env, linux(NO_PINS))).toBe(file);
     fs.appendFileSync(file, '# changed after download\n');
     expect(() => findSidecarBinary(env, linux(NO_PINS))).toThrow(BinaryNotFoundError);
@@ -515,12 +515,12 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
 
   it.each(['home', 'top', 'bin', 'binary'])('never uses a cache other users can change (%s)', (which) => {
     const home = tmp('vsl-perm-');
-    const file = record(fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-0.8.0'));
+    const file = record(fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-9.9.9'));
     const target = { home, top: path.dirname(cache(home)), bin: cache(home), binary: file }[which]!;
     fs.chmodSync(target, fs.statSync(target).mode | 0o002);
     const lines: string[] = [];
     expect(() =>
-      findSidecarBinary({ PATH: '', HOME: home, [VERSION_ENV]: '0.8.0' }, { ...linux(NO_PINS), log: (l) => lines.push(l) })
+      findSidecarBinary({ PATH: '', HOME: home, [VERSION_ENV]: '9.9.9' }, { ...linux(NO_PINS), log: (l) => lines.push(l) })
     ).toThrow(BinaryNotFoundError);
     expect(lines.join('\n')).toContain('can be changed by other users');
   });

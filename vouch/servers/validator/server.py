@@ -1763,9 +1763,9 @@ def _new_did_key_identity() -> Any:
 
 def _keystore_files(key_dir: str) -> List[str]:
     """The keystore's *.json entries that are regular files. Anything else (a
-    directory, a link, a FIFO) is not an identity, so it is passed over
-    without a word, like a hidden file, by the same rule as
-    KeyManager.list_identities."""
+    directory, a link, a FIFO) is not an identity, so it is passed over, by
+    the same rule as KeyManager.list_identities. A link to a file is named
+    when no identity is found beside it (KeyManager.file_problem)."""
     import stat
 
     files = []
@@ -1842,7 +1842,10 @@ def _validator_identity(args: Any) -> Tuple[str, str, Optional[str]]:
             _check_keystore_files(km.key_dir)
             stored = sorted({entry["did"] for entry in km.list_identities()})
             if not stored:
-                raise ValidatorSetupError(km.file_problem() or _NO_KEY_MESSAGE)
+                from vouch.keys import with_key_advice
+
+                problem = km.file_problem()
+                raise ValidatorSetupError(with_key_advice(problem) if problem else _NO_KEY_MESSAGE)
             chosen = stored[0] if len(stored) == 1 else None
         if chosen and not passphrase and km.is_locked(chosen):
             raise ValidatorSetupError(

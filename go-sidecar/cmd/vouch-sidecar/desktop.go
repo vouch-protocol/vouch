@@ -380,6 +380,8 @@ func tokenFileProblem(path string, private *privateFileError) error {
 		return fmt.Errorf("%s can be changed by other users; make it private with chmod 600", path)
 	case privateFileNotOwned:
 		return fmt.Errorf("%s is owned by another user, so it is not used", path)
+	case privateFileFromRoot:
+		return fmt.Errorf("%s belongs to root and its permissions are too open, so it is not used; give it to your user (chown) and run chmod 600 on it", path)
 	case privateFileLinkNotOwned:
 		return fmt.Errorf("the link %s is owned by another user, so it is not used", path)
 	}

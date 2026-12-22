@@ -323,10 +323,11 @@ spec:
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: validator
-          image: ghcr.io/vouch-protocol/heartbeat:4.2.0
+          image: ghcr.io/vouch-protocol/heartbeat:4.4.0
           args: ["--host", "0.0.0.0", "--create-identity", "--policy", "/etc/vouch/vouch-policy.json"]
           ports:
             - containerPort: 8088

@@ -27,7 +27,7 @@ func within(t *testing.T, name string, f func() error) error {
 }
 
 // A keystore entry, or the keystore folder itself, that is a link to a path
-// under itself is answered at once with "no signing key", as in Python.
+// under itself is answered at once, as in Python.
 func TestKeystoreLinkLoopsAnswerAtOnce(t *testing.T) {
 	const did = "did:web:x.example"
 	entry := t.TempDir()
@@ -38,7 +38,7 @@ func TestKeystoreLinkLoopsAnswerAtOnce(t *testing.T) {
 	folder := filepath.Join(home, "keys")
 
 	for name, c := range map[string]struct{ dir, want string }{
-		"entry":  {entry, "no signing key"},
+		"entry":  {entry, "did-web-x.example.json is a link that leads to no file that can be opened"},
 		"folder": {folder, "cannot use the keystore " + folder + ": it is not a folder, or it is a link that loops or leads nowhere"},
 	} {
 		for _, flag := range []string{did, ""} {

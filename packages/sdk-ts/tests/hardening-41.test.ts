@@ -11,6 +11,8 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { KeySourceError, Signer, buildVouchCredential, encodeEd25519Public, verify } from '../src';
+import { aboutIdentity, linkOwnerProblem, privateFileProblem } from '../src/file-mode';
+import { throughForeignLink } from '../src/link-owner';
 import { KEY_FILE_READABLE, KEY_FILE_WRITABLE, checkKeyFileMode, loadPrivateKey } from '../src/keysource';
 import { EncryptedFileKeyStore, IdentityExposedError } from '../src/keystore';
 import { generateIdentity } from '../src/signer';
@@ -133,6 +135,109 @@ describe('private key files are checked on the opened file', () => {
     }
   });
 
+  (posix ? it : it.skip)("uses root's key file when only its group can read it", () => {
+    const spy = vi.spyOn(process, 'geteuid').mockReturnValue(65532);
+    const file = (uid: number, mode: number) => ({ uid, gid: 65532, mode, isFile: () => true }) as fs.Stats;
+    try {
+      for (const mode of [0o440, 0o400, 0o640]) expect(privateFileProblem(file(0, mode))).toBeNull();
+      for (const mode of [0o644, 0o444, 0o660, 0o441]) expect(privateFileProblem(file(0, mode))).toMatch(/fsGroup on the pod/);
+      expect(privateFileProblem(file(1234, 0o440))).toMatch(/belongs to another user/);
+      expect(privateFileProblem(file(65532, 0o440))).toMatch(/chmod 600/);
+      // Many containers run as root and get the same Secret.
+      spy.mockReturnValue(0);
+      expect(privateFileProblem(file(0, 0o440))).toBeNull();
+      expect(privateFileProblem(file(0, 0o444))).toMatch(/belongs to root/);
+      expect(privateFileProblem(file(1234, 0o600))).toMatch(/belongs to another user/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  (posix ? it : it.skip)("refuses a link to a link that is somebody else's", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-keymode-'));
+    const [key, second, first] = ['key.json', 'second', 'first'].map((n) => path.join(dir, n));
+    fs.writeFileSync(key, '{}', { mode: 0o600 });
+    fs.symlinkSync('key.json', second);
+    fs.symlinkSync('second', first);
+    expect(linkOwnerProblem(first)).toBeNull();
+    const real = fs.lstatSync(second).uid;
+    // Stands in for another owner of the second link only.
+    let asked = 0;
+    const spy = vi.spyOn(fs.Stats.prototype, 'isSymbolicLink').mockImplementation(function (this: fs.Stats) {
+      const link = (this.mode & fs.constants.S_IFMT) === fs.constants.S_IFLNK;
+      if (link && ++asked === 2) this.uid = real + 1;
+      return link;
+    });
+    try {
+      expect(linkOwnerProblem(first)).toMatch(/through a link that belongs to another user/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('names a saved identity with the command that fixes it, and a slash hides no link', async () => {
+    const problem = 'the key file can be read by other users, so it is not used; make it private with chmod 600';
+    expect(aboutIdentity(problem, "/home/me/it's $&/a.json")).toBe(
+      "the identity file /home/me/it's $&/a.json can be read by other users, so it is not used; " +
+        `run chmod 600 '/home/me/it'"'"'s $&/a.json'`
+    );
+    const link = { isSymbolicLink: () => true, uid: 7 };
+    const seen: string[] = [];
+    const files = {
+      lstatSync: (at: string) => {
+        seen.push(at);
+        return link;
+      },
+      readlinkSync: () => 'x',
+    };
+    expect(throughForeignLink(files as never, '/a/link//', 8)).toBe(true);
+    expect(throughForeignLink(files as never, '/', 8)).toBe(true);
+    expect(seen).toEqual(['/a/link', '/']);
+    seen.length = 0;
+    // A relative link is joined as text, and a loop ends.
+    link.uid = 0;
+    files.readlinkSync = () => '../b/k';
+    expect(throughForeignLink(files as never, 'k', 8)).toBe(false);
+    expect(seen.slice(0, 3)).toEqual(['k', '../b/k', '../b/../b/k']);
+    expect(seen.length).toBe(255);
+  });
+
+  it('never takes the current folder for an empty home folder', () => {
+    const [home, token] = [process.env.HOME, process.env.VOUCH_SIDECAR_TOKEN];
+    const here = process.cwd();
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-here-'));
+    fs.mkdirSync(path.join(folder, '.vouch'));
+    fs.writeFileSync(path.join(folder, '.vouch', 'sidecar-token'), 'here\n', { mode: 0o600 });
+    process.chdir(folder);
+    process.env.HOME = '';
+    delete process.env.VOUCH_SIDECAR_TOKEN;
+    try {
+      expect(resolveSidecarToken()).toBeUndefined();
+    } finally {
+      process.chdir(here);
+      process.env.HOME = home;
+      if (token !== undefined) process.env.VOUCH_SIDECAR_TOKEN = token;
+    }
+  });
+
+  (posix ? it : it.skip)('names a linked identity, says how to sign with it, and takes away only the link', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-linked-'));
+    const identity = await generateIdentity('a.example');
+    await new EncryptedFileKeyStore({ keyDir: path.join(dir, 'real') }).save(identity);
+    const real = path.join(dir, 'real', 'did-web-a.example.json');
+    fs.mkdirSync(path.join(dir, 'keys'));
+    const link = path.join(dir, 'keys', 'did-web-a.example.json');
+    fs.symlinkSync(real, link);
+    const store = new EncryptedFileKeyStore({ keyDir: path.join(dir, 'keys') });
+    await expect(store.load(identity.did)).rejects.toThrow(
+      `the identity file ${link} is a link, and links are not followed there. Put the file itself in its place`
+    );
+    expect(() => loadPrivateKey({ kind: 'file', value: real } as never)).toThrow(/convert it once with `vouch keys convert/);
+    await store.delete(identity.did);
+    expect(fs.existsSync(link) || fs.existsSync(real)).toBe(true);
+    expect(() => fs.lstatSync(link)).toThrow();
+  });
+
   (posix ? it : it.skip)('refuses a FIFO in place of a key file without waiting', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-keymode-'));
     const fifo = path.join(dir, 'agent.key.json');
@@ -153,6 +258,39 @@ describe('private key files are checked on the opened file', () => {
       expect(resolveSidecarToken()).toBe('secret-token');
       fs.chmodSync(token, 0o644);
       expect(() => resolveSidecarToken()).toThrow(/private file/);
+      if (process.geteuid?.() !== 0) {
+        fs.chmodSync(token, 0);
+        const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+          expect(resolveSidecarToken()).toBeUndefined(); // a sidecar that needs one says so
+          expect(String(warned.mock.calls[0]?.[0])).toMatch(/cannot be opened, so no token is sent/);
+        } finally {
+          warned.mockRestore();
+        }
+        // In a home folder that is somebody else's there is none of ours.
+        fs.chmodSync(path.dirname(token), 0);
+        expect(resolveSidecarToken()).toBeUndefined();
+        fs.chmodSync(path.dirname(token), 0o700);
+      }
+      fs.chmodSync(token, 0o600);
+
+      // A link of one's own to somebody else's link: refused like a direct one.
+      const [second, real] = [path.join(home, 'second'), path.join(home, 'real')];
+      fs.renameSync(token, real);
+      fs.symlinkSync('real', second);
+      fs.symlinkSync('../second', token);
+      expect(resolveSidecarToken()).toBe('secret-token');
+      let asked = 0;
+      const spy = vi.spyOn(fs.Stats.prototype, 'isSymbolicLink').mockImplementation(function (this: fs.Stats) {
+        const link = (this.mode & fs.constants.S_IFMT) === fs.constants.S_IFLNK;
+        if (link && ++asked === 2) this.uid += 1;
+        return link;
+      });
+      try {
+        expect(() => resolveSidecarToken()).toThrow(/another user's link/);
+      } finally {
+        spy.mockRestore();
+      }
     } finally {
       process.env.HOME = savedHome;
       if (saved !== undefined) process.env.VOUCH_SIDECAR_TOKEN = saved;

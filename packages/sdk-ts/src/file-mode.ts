@@ -3,6 +3,9 @@
  */
 import * as fs from 'fs';
 
+import { throughForeignLink } from './link-owner';
+import { shellQuote } from './readfile';
+
 /** True when the file belongs to a user other than this one and root. */
 export function ownedByAnother(st: fs.Stats): boolean {
   if (process.platform === 'win32') return false;
@@ -40,6 +43,11 @@ export function othersCanWrite(st: fs.Stats): boolean {
 
 /** Why a key file owned by another user is refused. */
 export const KEY_FILE_NOT_OWNED = 'the key file belongs to another user, so it is not used; it must belong to you';
+/** Why a key file that root handed over is refused. */
+export const KEY_FILE_FROM_ROOT =
+  'the key file belongs to root and its permissions are too open, so it is not used; give it to ' +
+  'the user that runs this program (chown) and run chmod 600 on it, or in Kubernetes set ' +
+  'defaultMode: 0440 on the Secret and fsGroup on the pod';
 /** Why a key file reached through another user's link is refused. */
 export const KEY_FILE_LINK_NOT_OWNED =
   'the key file is reached through a link that belongs to another user, so it is not used';
@@ -53,12 +61,16 @@ export const KEY_FILE_WRITABLE =
 /**
  * The owner-only rule on an opened key file's `fstat`, or null when it holds:
  * a regular file, owned by the current user, with no permission at all for
- * the group or other users (mode 0600 or 0400). Always null on Windows.
+ * the group or other users (mode 0600 or 0400). Root may hand a program its
+ * key too, as Kubernetes does: a file of root's that its group may read, and
+ * nobody else (mode 0640 or less). That holds for a program that runs as
+ * root as well, since many containers do. Always null on Windows.
  */
 export function privateFileProblem(st: fs.Stats): string | null {
   if (process.platform === 'win32') return null;
   if (!st.isFile()) return 'the key file is not a regular file';
   const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
+  if (st.uid === 0) return st.mode & 0o037 ? KEY_FILE_FROM_ROOT : null;
   if (uid !== undefined && st.uid !== uid) return KEY_FILE_NOT_OWNED;
   if (st.mode & 0o022 || othersCanWrite(st)) return KEY_FILE_WRITABLE;
   if (st.mode & 0o077) return KEY_FILE_READABLE;
@@ -66,21 +78,24 @@ export function privateFileProblem(st: fs.Stats): string | null {
 }
 
 /**
- * A key file named through a link: the link itself must belong to the
- * current user or root, so nobody else can point it at another file. Null
- * when it does, when `file` is not a link, and on Windows.
+ * `problem` with a key file, said of the saved identity at `file`. Its path
+ * may be shown: nobody typed it, so it cannot be a key.
+ */
+export function aboutIdentity(problem: string, file: string): string {
+  return problem
+    .replace('the key file', () => `the identity file ${file}`)
+    .replace('make it private with chmod 600', () => `run chmod 600 ${shellQuote(file)}`);
+}
+
+/**
+ * A key file named through a link, or through a link to a link: each one must
+ * belong to the current user or root, so nobody else can point it at another
+ * file. Null when they do, when `file` is not a link, and on Windows.
  */
 export function linkOwnerProblem(file: string): string | null {
   if (process.platform === 'win32') return null;
-  let st: fs.Stats;
-  try {
-    st = fs.lstatSync(file);
-  } catch {
-    return null; // the open that follows reports it
-  }
   const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
-  if (st.isSymbolicLink() && uid !== undefined && st.uid !== uid && st.uid !== 0) return KEY_FILE_LINK_NOT_OWNED;
-  return null;
+  return throughForeignLink(fs, file, uid) ? KEY_FILE_LINK_NOT_OWNED : null;
 }
 
 /** Thrown by {@link readPrivateFile} when a file breaks the owner-only rule. */

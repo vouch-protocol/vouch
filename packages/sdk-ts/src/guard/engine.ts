@@ -93,6 +93,16 @@ export const REASON_LOW_TRUST = 'trust below threshold';
 export const REASON_AUTHORITY = 'authority not fresh';
 export const REASON_INTENT = 'intent not fresh';
 
+// The refusals over a status list that was not used, and what the log says
+// when one was fetched and nothing was wrong with the list itself.
+const LIST_NOT_USED = [REASON_STATUS_UNAVAILABLE, REASON_GRANT_STATUS_UNAVAILABLE];
+const LIST_NOT_FETCHED = 'the status list could not be fetched';
+/** In `unusable`: a list the verifier had no time left to ask for. */
+const NOT_ASKED_FOR = '\u0000not asked for';
+const NOTHING_FETCHES = 'nothing fetches status lists here: give the guard a statusFetch function';
+const LIST_DOES_NOT_FIT =
+  'the status list does not fit this credential: it has expired, its signature is wrong, or it is another list';
+
 /** The consequence tier number a freshness tier's seal check reports (Section 11.9: high is 3, critical is 4). */
 const SEAL_TIER: Record<string, number> = { routine: 0, sensitive: 3, critical: 4 };
 /** "No pulse boundary known": every seal is after it, so only the receipt and intentSealMaxAge decide. */
@@ -812,6 +822,9 @@ export class Guard {
   ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined]> {
     const p = this.policy;
     const pinned = p.trust.keys;
+    // Why a status list was not used, for the log only.
+    const unusable: string[] = [];
+    const fetchStatusList = this.statusFetcher(tier, unusable);
     let result;
     try {
       result = await Verifier.verify(text ?? credential, undefined, p.credential.clockSkew, {
@@ -827,7 +840,7 @@ export class Guard {
         allowDidResolution: p.network.didResolution,
         ...this.didFetchers(),
         checkStatus: p.checks.revocation,
-        fetchStatusList: this.statusFetcher(tier),
+        fetchStatusList,
         replayStore: false,
         maxFetchMs: p.network.fetchBudget * 1000,
         // This engine applies its own chain rule (step 4).
@@ -844,7 +857,14 @@ export class Guard {
       if (result.error === REASON_REPLICA_CHAIN_TOO_LONG) refusal = withExtra(refusal, { note: REASON_REPLICA_CHAIN_TOO_LONG });
       // Which proof a grant or a status list was refused over, for the log only.
       const entry = (listed === '' ? this.revoked?.problem : undefined) ?? result.revokedEntry;
-      const note = entry ? `revoked_list:${entry}` : result.cause;
+      let note = entry ? `revoked_list:${entry}` : result.cause;
+      if (note === undefined && LIST_NOT_USED.includes(refusal.reason ?? '')) {
+        note = unusable.find((why) => why !== '' && why !== NOT_ASKED_FOR);
+        if (note === undefined && !fetchStatusList) note = NOTHING_FETCHES;
+        // The time for the fetches of one check ran out before a list was asked for.
+        else if (note === undefined && unusable.includes(NOT_ASKED_FOR)) note = LIST_NOT_FETCHED;
+        else if (note === undefined && unusable.length > 0) note = LIST_DOES_NOT_FIT;
+      }
       return [withExtra(refusal, { note }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
@@ -880,34 +900,44 @@ export class Guard {
     };
   }
 
-  private statusFetcher(tier: string): JsonFetcher | undefined {
+  /**
+   * The status list fetch for one check. What is wrong with a list goes into
+   * `unusable`, and '' for one that came.
+   */
+  private statusFetcher(tier: string, unusable: string[]): JsonFetcher | undefined {
     const p = this.policy;
     const base = this.options.statusFetch;
     const maxAge = tierOf(p, tier).statusMaxAge;
     const hosts = p.network.fetchHosts;
     if (!base && !p.network.didResolution) return undefined; // offline: the verifier refuses
-    return async (url: string) => {
+    const refuse = (why: string): never => {
+      unusable.push(why);
+      throw new Error(why);
+    };
+    const fetch = async (url: string) => {
+      // Only https, and a host that every URL reader takes for the same one.
+      if (!/^https:\/\/[^/?#@\\\s]+([/?#]|$)/i.test(url)) refuse('a status list URL is https with no user name or password');
+      const parsed = new URL(url);
       if (hosts.length > 0) {
-        const parsed = new URL(url);
-        // Only an https URL with no user name or password is fetched.
-        if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '') {
-          throw new Error('a status list URL is https with no user name or password');
-        }
         const host = parsed.hostname.toLowerCase() + (parsed.port ? `:${parsed.port}` : '');
-        if (!hostListed(host, hosts)) throw new Error('the status list host is not in network.fetchHosts');
+        if (!hostListed(host, hosts)) refuse('the status list host is not in network.fetchHosts');
       }
+      // Said from the start: a fetch that takes too long is given up on.
+      const at = unusable.push(LIST_NOT_FETCHED) - 1;
       const document = (
         base ? await base(url) : await safeFetchJson(url, { maxBytes: 5 * 1024 * 1024, maxValues: MAX_LIST_VALUES })
       ) as Record<string, unknown>;
+      unusable[at] = '';
       const issued = typeof document?.validFrom === 'string' ? Date.parse(document.validFrom) : NaN;
       // A list with no readable validFrom could be any age, so the tier's
       // statusMaxAge cannot be met.
-      if (Number.isNaN(issued)) throw new Error('the status list has no validFrom, so its age is not known');
+      if (Number.isNaN(issued)) refuse('the status list has no validFrom, so its age is not known');
       if ((this.now().getTime() - issued) / 1000 > maxAge) {
-        throw new Error('the status list is older than this tier accepts');
+        refuse('the status list is older than this tier accepts');
       }
       return document;
     };
+    return Object.assign(fetch, { notAskedFor: () => unusable.push(NOT_ASKED_FOR) });
   }
 
   /**

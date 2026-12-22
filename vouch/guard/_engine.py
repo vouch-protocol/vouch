@@ -65,7 +65,7 @@ from typing import (
 from vouch import _forksafe
 from vouch._template import TemplateError
 from vouch.exceptions import PolicyError
-from vouch.net.hosts import did_host, host_listed
+from vouch.net.hosts import check_list_url, check_plain_https, did_host, host_listed
 from vouch.policy import MAX_LIFETIME_LIMIT, Policy, replay_store_for
 from vouch.policy._revoked import RevokedList, refused_by
 
@@ -926,6 +926,8 @@ class Guard:
                 return v._fetch_document(did, timeout, v._webvh_record(None), None)
             return documents.load(did, timeout)
 
+        # Why a status list was not used, for the log only.
+        unusable: List[str] = []
         try:
             source = v._KeySource(
                 trusted_keys={did: key.ed25519 for did, key in pinned.items()},
@@ -937,6 +939,7 @@ class Guard:
                 webvh_record=v._webvh_record(None),
                 fetch_hosts=p.network.fetch_hosts,
             )
+            status_fetch = self._status_fetcher(tier, unusable)
             outcome = v._verify(
                 text if text is not None else credential,
                 explicit_key=None,
@@ -950,7 +953,7 @@ class Guard:
                 require_suites=p.credential.require_suites,
                 expected_resource=None,
                 check_status=p.checks.revocation,
-                status_fetch=self._status_fetcher(tier),
+                status_fetch=status_fetch,
                 replay_store=None,
                 max_depth=None,
                 chain_outside_roots=False,
@@ -972,15 +975,27 @@ class Guard:
             if listed == "" and self._revoked is not None:
                 entry = self._revoked.problem or entry
             note = f"revoked_list:{entry}" if entry else getattr(outcome, "cause", None)
+            if note is None and refusal.reason in _LIST_NOT_USED:
+                note = next(filter(None, unusable), None)
+                if note is None and status_fetch is None:
+                    note = _NOTHING_FETCHES
+                elif note is None and source.list_not_asked_for:
+                    note = _LIST_NOT_FETCHED
+                elif note is None and unusable:
+                    note = _LIST_DOES_NOT_FIT
             return _with(refusal, note=note), None, None
         if passport.iss != claimed:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), None, None
         # The key the signature was checked with, for equivocation proofs.
         return None, passport, outcome.issuer_key
 
-    def _status_fetcher(self, tier: str) -> Optional[Callable[[str], Dict[str, Any]]]:
+    def _status_fetcher(
+        self, tier: str, unusable: List[str]
+    ) -> Optional[Callable[[str], Dict[str, Any]]]:
         """The status list fetch for one check: the host's fetch or the
-        default one, refusing a list older than the tier's ``statusMaxAge``."""
+        default one, refusing a list older than the tier's ``statusMaxAge``.
+        What is wrong with a list goes into ``unusable``, and ``""`` for one
+        that is handed on."""
         p = self._policy
         base = self._status_fetch
         max_age = p.freshness.tier(tier).status_max_age
@@ -989,24 +1004,42 @@ class Guard:
         if base is None and not p.network.did_resolution:
             return None  # offline: the verifier refuses a status it cannot read
 
+        def holds(rule: Callable[..., None], *arguments: Any) -> None:
+            try:
+                rule(*arguments)
+            except ValueError as problem:
+                unusable.append(str(problem))
+                raise
+
         def fetch(url: str, usable: Any = None, **options: Any) -> Dict[str, Any]:
-            if base is not None:
-                document = base(url)
-            else:
-                from vouch.status.list import _default_fetch
-
-                def young(document: Any) -> bool:
-                    try:
-                        _check_age(document, clock(), max_age)
-                    except ValueError:
-                        return False
-                    return usable is None or usable(document)
-
-                document = _default_fetch(url, usable=young, **options)
-            _check_age(document, clock(), max_age)
+            if p.network.fetch_hosts:
+                holds(check_list_url, url, p.network.fetch_hosts)
+            holds(check_plain_https, url)
+            try:
+                document = get(url, usable, options)
+            except Exception:
+                unusable.append(_LIST_NOT_FETCHED)
+                raise
+            holds(_check_age, document, clock(), max_age)
+            unusable.append("")
             return document
 
+        def get(url: str, usable: Any, options: Dict[str, Any]) -> Any:
+            if base is not None:
+                return base(url)
+            from vouch.status.list import _default_fetch
+
+            def young(document: Any) -> bool:
+                try:
+                    _check_age(document, clock(), max_age)
+                except ValueError:
+                    return False
+                return usable is None or usable(document)
+
+            return _default_fetch(url, usable=young, **options)
+
         fetch.shares_cache = base is None  # type: ignore[attr-defined]
+        fetch.checks_hosts = True  # type: ignore[attr-defined]
         return fetch
 
     def _mark(self, credential: Dict[str, Any], moment: datetime) -> Optional[Decision]:
@@ -1277,6 +1310,17 @@ def _with(decision: Decision, **extra: Any) -> Decision:
         if value is not None and values.get(key) is None:
             values[key] = value
     return Decision(**values)
+
+
+#: The refusals over a status list that was not used, and what the log says
+#: when one was fetched and nothing was wrong with the list itself.
+_LIST_NOT_USED = (REASON_STATUS_UNAVAILABLE, REASON_GRANT_STATUS_UNAVAILABLE)
+_LIST_NOT_FETCHED = "the status list could not be fetched"
+_NOTHING_FETCHES = "nothing fetches status lists here: give the guard a status_fetch function"
+_LIST_DOES_NOT_FIT = (
+    "the status list does not fit this credential: it has expired, its signature is wrong, "
+    "or it is another list"
+)
 
 
 def _verify_refusal(reason: Optional[str]) -> Decision:
