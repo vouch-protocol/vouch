@@ -488,7 +488,7 @@ Pick your platform. Each section installs a package, puts some JSON in canonical
 
 ### Install
 
-VouchCore comes through Swift Package Manager, from its own repository, \`vouch-protocol/vouch-swift\`. The native code comes ready-built (an XCFramework on the \`swift-v4.3.0\` release), so you don't build the Rust core yourself.
+VouchCore comes through Swift Package Manager, from its own repository, \`vouch-protocol/vouch-swift\`. The native code comes ready-built (an XCFramework on the \`swift-v4.4.0\` release), so you don't build the Rust core yourself.
 
 In Xcode, choose File, then Add Package Dependencies, and paste \`https://github.com/vouch-protocol/vouch-swift.git\`. Or add it to your \`Package.swift\`:
 
