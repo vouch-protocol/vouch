@@ -107,6 +107,19 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _end_after(seconds: int) -> datetime:
+    """Now plus ``seconds``, rounded up to a whole second.
+
+    Protocol times keep whole seconds. Rounding down would let a record end
+    sooner than asked: one for 1 second, made at 12:00:00.98, would end 20 ms
+    later.
+    """
+    end = _now() + timedelta(seconds=seconds)
+    if end.microsecond:
+        end = end.replace(microsecond=0) + timedelta(seconds=1)
+    return end
+
+
 def route_record_size_problem(record: "RouteRecord") -> Optional[str]:
     """Why ``record`` is too large to store, or None.
 
@@ -290,7 +303,7 @@ def build_route_record(
         did=did,
         endpoint=endpoint,
         facet=facet,
-        expires=_format_iso8601(_now() + timedelta(seconds=ttl_seconds)),
+        expires=_format_iso8601(_end_after(ttl_seconds)),
         nonce=os.urandom(12).hex(),
         seq=_next_seq(),
     )

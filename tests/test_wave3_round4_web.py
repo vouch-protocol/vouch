@@ -49,7 +49,7 @@ def test_a_did_that_holds_a_floor_can_replace_it_when_the_floor_store_is_full():
     registry.announce(_record(ttl=1, agent=victim))
     registry.announce(_record(ttl=1))
     registry.announce(_record(ttl=1))
-    time.sleep(1.2)
+    time.sleep(2.1)  # a record for 1 second lasts until the second after that
     registry.purge_expired()
     key = (route_fingerprint(victim[1]), "vouch.message")
     assert key in registry._floors and len(registry._floors) == 2
