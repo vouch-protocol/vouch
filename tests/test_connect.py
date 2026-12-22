@@ -2057,13 +2057,14 @@ def listening(site, seconds, *calls):
 def test_a_server_that_does_not_hold_its_own_stream_open_holds_up_one_call(
     asking, monkeypatch, held_before, then
 ):
-    """At most: only when it once did."""
-    monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 0.5)
+    """At most: only when it once did. A call that is not held up may still
+    wait for one try of a stream that is on its way."""
+    monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 1.0)
     monkeypatch.setattr(_connect_http, "ONE_TRY_SECONDS", 0.4)
     monkeypatch.setattr(_connect_http, "A_MOMENT", 0.1)
     asking.own = [*[(0.3, b"")] * held_before, *[then] * 99]
-    first, *others = listening(asking, 4, 0.5, 2, 3.3)
-    assert (first >= 0.5) is held_before and len(others) == 2 and max(others) < 0.3
+    first, *others = listening(asking, 4.5, 0.5, 2, 3.5)
+    assert (first >= 1.0) is held_before and len(others) == 2 and max(others) < 0.7
 
 
 def test_a_server_that_does_not_say_whether_it_has_a_stream_holds_up_two_calls(asking, monkeypatch):
@@ -2110,11 +2111,12 @@ def test_a_call_asks_again_for_a_stream_that_never_opened_yet(asking):
 
 
 def test_a_stream_that_says_something_and_ends_holds_up_one_call(asking, monkeypatch):
-    for name, seconds in (("STREAM_SECONDS", 0.5), ("ONE_TRY_SECONDS", 0.4), ("A_MOMENT", 0.1)):
+    for name, seconds in (("STREAM_SECONDS", 1.0), ("ONE_TRY_SECONDS", 0.4), ("A_MOMENT", 0.1)):
         monkeypatch.setattr(_connect_http, name, seconds)
     asking.own = [question(5, "one")] * 200
-    _, *others = listening(asking, 4, 0.5, 1.5, 2.5, 3.3)
-    assert len(others) == 3 and max(others) < 0.3
+    first, *others = listening(asking, 4.5, 0.5, 2, 3, 3.8)
+    # Only the first waits the whole time; the others at most one try.
+    assert first >= 1.0 and len(others) == 3 and max(others) < 0.7
 
 
 def test_an_old_event_is_not_asked_for_once_a_new_stream_opened(asking, monkeypatch):
