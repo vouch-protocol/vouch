@@ -2052,6 +2052,20 @@ def listening(site, seconds, *calls):
     return directly(site, work)
 
 
+def stream_lives(monkeypatch):
+    """How long each opening of the server's own stream lasted, as the client
+    saw it when it judged whether the server holds it open."""
+    lives, lasted = [], _connect_http._Stream.lasted
+
+    def measured(stream, seconds):
+        if seconds == _connect_http.OPEN_SECONDS and stream.opened is not None:
+            lives.append(time.monotonic() - stream.opened)
+        return lasted(stream, seconds)
+
+    monkeypatch.setattr(_connect_http._Stream, "lasted", measured)
+    return lives
+
+
 @pytest.mark.parametrize("held_before", [False, True])
 @pytest.mark.parametrize("then", [b"", b"id: 5\nretry: 500\ndata:\n\n", 409, 500])
 def test_a_server_that_does_not_hold_its_own_stream_open_holds_up_one_call(
@@ -2062,8 +2076,17 @@ def test_a_server_that_does_not_hold_its_own_stream_open_holds_up_one_call(
     monkeypatch.setattr(_connect_http, "STREAM_SECONDS", 1.0)
     monkeypatch.setattr(_connect_http, "ONE_TRY_SECONDS", 0.4)
     monkeypatch.setattr(_connect_http, "A_MOMENT", 0.1)
-    asking.own = [*[(0.3, b"")] * held_before, *[then] * 99]
-    first, *others = listening(asking, 4.5, 0.5, 2, 3.5)
+    lives = stream_lives(monkeypatch)
+    for _ in range(3):
+        # A busy machine may keep open a stream this server ends at once, and
+        # the client then rightly holds a call for it. Such a run says nothing.
+        lives.clear()
+        asking.own = [*[(0.3, b"")] * held_before, *[then] * 99]
+        first, *others = listening(asking, 4.5, 0.5, 2, 3.5)
+        if all(life < _connect_http.OPEN_SECONDS for life in lives[held_before:]):
+            break
+    else:
+        pytest.fail(f"streams that end at once lasted {lives} on this machine")
     assert (first >= 1.0) is held_before and len(others) == 2 and max(others) < 0.7
 
 
