@@ -5,7 +5,7 @@ description: Add identity, signed actions and permission checks to AI agents and
 
 # Vouch Protocol
 
-This skill describes Vouch Protocol 4.2.
+This skill describes Vouch Protocol 4.4.
 
 Vouch Protocol is an open standard that gives autonomous AI agents
 cryptographic identity, intent attestation, and continuous trust
