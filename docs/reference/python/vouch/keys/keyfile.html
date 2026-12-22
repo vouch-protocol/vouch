@@ -104,10 +104,16 @@
                     <a class="variable" href="#KEY_FILE_NOT_OWNED">KEY_FILE_NOT_OWNED</a>
             </li>
             <li>
+                    <a class="variable" href="#KEY_FILE_FROM_ROOT">KEY_FILE_FROM_ROOT</a>
+            </li>
+            <li>
                     <a class="variable" href="#KEY_FILE_LINK_NOT_OWNED">KEY_FILE_LINK_NOT_OWNED</a>
             </li>
             <li>
                     <a class="function" href="#check_private_stat">check_private_stat</a>
+            </li>
+            <li>
+                    <a class="function" href="#said_of">said_of</a>
             </li>
             <li>
                     <a class="function" href="#check_link_owner">check_link_owner</a>
@@ -479,6 +485,19 @@ wrong slot, a second key of one type).</li>
     
 
                 </section>
+                <section id="KEY_FILE_FROM_ROOT">
+                    <div class="attr variable">
+            <span class="name">KEY_FILE_FROM_ROOT</span>        =
+<input id="KEY_FILE_FROM_ROOT-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="KEY_FILE_FROM_ROOT-view-value"></label><span class="default_value">&#39;the key file belongs to root and its permissions are too open, so it is not used; give it to the user that runs this program (chown) and run chmod 600 on it, or in Kubernetes set defaultMode: 0440 on the Secret and fsGroup on the pod&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#KEY_FILE_FROM_ROOT"></a>
+    
+    
+
+                </section>
                 <section id="KEY_FILE_LINK_NOT_OWNED">
                     <div class="attr variable">
             <span class="name">KEY_FILE_LINK_NOT_OWNED</span>        =
@@ -503,13 +522,33 @@ wrong slot, a second key of one type).</li>
     
             <div class="docstring"><p>The owner-only rule on an opened key file's <code>fstat</code>: a regular file,
 owned by the current user, with no permission at all for the group or
-other users (mode 0600 or 0400). POSIX only.</p>
+other users (mode 0600 or 0400). Root may hand a program its key too, as
+Kubernetes does: a file of root's that its group may read, and nobody else
+(mode 0640 or less). That holds for a program that runs as root as well,
+since many containers do. An access list on root's file shows up in the
+group's bits, and only root can set one. POSIX only.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>KeyFileError:</strong>  the file breaks the rule.</li>
 </ul>
+</div>
+
+
+                </section>
+                <section id="said_of">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">said_of</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">what</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">path</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">problem</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#said_of"></a>
+    
+            <div class="docstring"><p><code>problem</code> with a key file, said of another private file: <code>what</code> it
+is, at <code>path</code>. Only for a path that cannot be a key somebody mistyped.</p>
 </div>
 
 
@@ -524,14 +563,14 @@ other users (mode 0600 or 0400). POSIX only.</p>
     </div>
     <a class="headerlink" href="#check_link_owner"></a>
     
-            <div class="docstring"><p>A key file named through a link: the link itself must belong to the
-current user or to root, so nobody else can point it at another file.
-POSIX only; nothing to check when <code>path</code> is not a link.</p>
+            <div class="docstring"><p>A key file named through a link, or through a link to a link: each one
+must belong to the current user or to root, so nobody else can point it at
+another file. POSIX only; nothing to check when <code>path</code> is not a link.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>KeyFileError:</strong>  another user owns the link.</li>
+<li><strong>KeyFileError:</strong>  another user owns a link on the way.</li>
 </ul>
 </div>
 
@@ -552,7 +591,7 @@ POSIX only; nothing to check when <code>path</code> is not a link.</p>
 <p>The file is opened first (without blocking on a FIFO), and the rule is
 checked on that open descriptor, so it cannot be swapped in between. A
 link is followed, as in a Kubernetes Secret volume (give the volume
-<code>defaultMode: 0400</code>), when the link itself belongs to the current user
+<code>defaultMode: 0440</code>), when the link itself belongs to the current user
 or root. At most <code>limit + 1</code> bytes are read. The messages never name
 the path, since a mistyped <code>VOUCH_KEY</code> may hold the key itself. On
 Windows the file is read with no check.</p>

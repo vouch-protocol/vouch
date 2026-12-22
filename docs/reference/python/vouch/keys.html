@@ -180,6 +180,9 @@
 
             </li>
             <li>
+                    <a class="function" href="#with_key_advice">with_key_advice</a>
+            </li>
+            <li>
                     <a class="function" href="#keystore_problem">keystore_problem</a>
             </li>
             <li>
@@ -790,11 +793,27 @@ change, or it belongs to another user. It is not used.</p>
 
 
                 </section>
+                <section id="with_key_advice">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">with_key_advice</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">problem</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#with_key_advice"></a>
+    
+            <div class="docstring"><p><code>problem</code>, with how to sign with a linked identity as it is, for a
+program that reads VOUCH_KEY.</p>
+</div>
+
+
+                </section>
                 <section id="keystore_problem">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">keystore_problem</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">keystore_problem</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>, </span><span class="param"><span class="n">links</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -802,7 +821,8 @@ change, or it belongs to another user. It is not used.</p>
     
             <div class="docstring"><p>Why the saved identities, or the one for <code>did</code>, cannot be told: the
 folder cannot be used, or a file in it cannot be read. None when nothing
-is wrong, also when no identity was ever saved.</p>
+is wrong, also when no identity was ever saved. Without <code>links</code>, a link
+in place of a file is no reason.</p>
 </div>
 
 
@@ -1142,7 +1162,7 @@ encrypted, so no password is needed.</p>
     
             <div class="docstring"><p>What is wrong with the identity file for <code>did</code>, in words, or None.
 Without <code>did</code>: with the first of all the files here that has a
-problem, a damaged one before one that cannot be opened.</p>
+problem: a damaged one, else one that cannot be opened, else a link.</p>
 </div>
 
 
