@@ -19,7 +19,7 @@ applies).
 
 - **JCS canonicalization** (RFC 8785)
 - **Ed25519** keygen, sign, verify
-- **did:key** and **multikey** (Ed25519 `0xed01`, ML-DSA-44 `0x8724`) encode/decode
+- **did:key** and **multikey** (Ed25519 `0xed01`, ML-DSA-44 `0x1210`) encode/decode
 - **Data Integrity proofs**, cryptosuite `eddsa-jcs-2022` (build/verify)
 - **Vouch credentials** build + verify (with validity-window checks)
 - **Delegation** time-bound chain validation (Specification 9.3 step 6)
