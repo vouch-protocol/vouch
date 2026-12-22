@@ -54,6 +54,8 @@ pub mod delegation;
 pub mod did_document;
 pub mod did_web;
 pub mod did_webvh;
+#[cfg(feature = "engagement")]
+pub mod engagement;
 pub mod error;
 pub mod fleet;
 mod float;

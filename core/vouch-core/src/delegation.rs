@@ -400,7 +400,7 @@ pub(crate) fn parent_proof_binding_value(grant: &Value) -> String {
 /// anything post-quantum, a single classical proof fails and every suite it
 /// names must be in the set.
 #[allow(clippy::too_many_arguments)]
-fn verify_grant_proof(
+pub(crate) fn verify_grant_proof(
     grant: &Value,
     issuer: &str,
     key: &[u8],

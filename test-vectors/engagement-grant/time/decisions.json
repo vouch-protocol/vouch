@@ -1,0 +1,1735 @@
+{
+  "description": "The time step of a decision for one grant (design 3.8 step 3, section 6, round 5 Y4, Y5, Z10), E7. Each group is one grant's validity and canonical window; each check is a target's time members and the expected reason (null is allow). The skew used is the larger of the target's clockSkewSeconds and the window's minClockSkewSeconds. local is the target time read in the zone, for people. validAtTime is time in [validFrom, validUntil) with no skew.",
+  "groups": [
+    {
+      "name": "e7_new_york_weekdays",
+      "note": "Section 6 table: Mon to Fri 09:00 to 17:00 across the 2026-03-08 change. A fixed -05:00 reading gets the Monday answers wrong.",
+      "validFrom": "2026-03-01T00:00:00Z",
+      "validUntil": "2026-03-31T00:00:00Z",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2026-03-02T05:00:00Z",
+        "end": "2026-03-14T05:00:00Z",
+        "offsets": [
+          {
+            "from": "2026-03-02T05:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2026-03-08T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "fri_0930_est",
+          "target": {
+            "time": "2026-03-06T14:30:00Z"
+          },
+          "local": "Fri 2026-03-06 09:30:00 -05:00 (EST, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "mon_0930_edt",
+          "target": {
+            "time": "2026-03-09T13:30:00Z"
+          },
+          "local": "Mon 2026-03-09 09:30:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "mon_1730_edt",
+          "target": {
+            "time": "2026-03-09T21:30:00Z"
+          },
+          "local": "Mon 2026-03-09 17:30:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "mon_0859_edt",
+          "target": {
+            "time": "2026-03-09T12:59:00Z"
+          },
+          "local": "Mon 2026-03-09 08:59:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "mon_1659_59_edt",
+          "target": {
+            "time": "2026-03-09T20:59:59Z"
+          },
+          "local": "Mon 2026-03-09 16:59:59 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "mon_1700_edt",
+          "target": {
+            "time": "2026-03-09T21:00:00Z"
+          },
+          "local": "Mon 2026-03-09 17:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "sat_1000",
+          "target": {
+            "time": "2026-03-07T15:00:00Z"
+          },
+          "local": "Sat 2026-03-07 10:00:00 -05:00 (EST, America/New_York)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "fraction_inside",
+          "target": {
+            "time": "2026-03-09T20:59:59.999999999Z"
+          },
+          "local": "Mon 2026-03-09 16:59:59 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "offset_written_target",
+          "target": {
+            "time": "2026-03-09T09:30:00-04:00"
+          },
+          "local": "Mon 2026-03-09 09:30:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "skew_reaches_1700",
+          "target": {
+            "time": "2026-03-09T20:59:00Z",
+            "clockSkewSeconds": 60
+          },
+          "local": "Mon 2026-03-09 16:59:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "skew_just_inside",
+          "target": {
+            "time": "2026-03-09T20:58:59Z",
+            "clockSkewSeconds": 60
+          },
+          "local": "Mon 2026-03-09 16:58:59 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "skew_reaches_0900_from_before",
+          "target": {
+            "time": "2026-03-09T12:59:30Z",
+            "clockSkewSeconds": 30
+          },
+          "local": "Mon 2026-03-09 08:59:30 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "skew_at_0900_edge",
+          "target": {
+            "time": "2026-03-09T13:00:30Z",
+            "clockSkewSeconds": 30
+          },
+          "local": "Mon 2026-03-09 09:00:30 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "before_window",
+          "target": {
+            "time": "2026-03-02T04:59:59Z"
+          },
+          "local": "Sun 2026-03-01 23:59:59 -05:00 (EST, America/New_York)",
+          "expected": {
+            "reason": "outside_window",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "window_end_excluded",
+          "target": {
+            "time": "2026-03-14T05:00:00Z"
+          },
+          "local": "Sat 2026-03-14 01:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "outside_window",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "before_validity",
+          "target": {
+            "time": "2026-02-28T23:59:59Z"
+          },
+          "local": "Sat 2026-02-28 18:59:59 -05:00 (EST, America/New_York)",
+          "expected": {
+            "reason": "outside_validity",
+            "needsRunStart": true
+          },
+          "validAtTime": false
+        },
+        {
+          "name": "valid_until_excluded",
+          "target": {
+            "time": "2026-03-31T00:00:00Z"
+          },
+          "local": "Mon 2026-03-30 20:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "outside_validity",
+            "needsRunStart": true
+          },
+          "validAtTime": false
+        },
+        {
+          "name": "needs_run_start_for_weekly",
+          "target": {
+            "time": "2026-03-09T13:30:00Z"
+          },
+          "local": "Mon 2026-03-09 09:30:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "e7_london_sunday_0100",
+      "note": "Section 6 table: Sun 01:00 to 02:00. On 2026-03-29 that hour is skipped; on 2026-10-25 it happens twice, and both are inside.",
+      "validFrom": "2026-03-01T00:00:00Z",
+      "validUntil": "2026-12-01T00:00:00Z",
+      "window": {
+        "timeZone": "Europe/London",
+        "start": "2026-03-22T00:00:00Z",
+        "end": "2026-11-01T00:00:00Z",
+        "offsets": [
+          {
+            "from": "2026-03-22T00:00:00Z",
+            "offset": "+00:00"
+          },
+          {
+            "from": "2026-03-29T01:00:00Z",
+            "offset": "+01:00"
+          },
+          {
+            "from": "2026-10-25T01:00:00Z",
+            "offset": "+00:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "sun 01:00",
+            "until": "sun 02:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "before_skip",
+          "target": {
+            "time": "2026-03-29T00:59:59Z"
+          },
+          "local": "Sun 2026-03-29 00:59:59 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "skipped_hour",
+          "target": {
+            "time": "2026-03-29T01:00:00Z"
+          },
+          "local": "Sun 2026-03-29 02:00:00 +01:00 (BST, Europe/London)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "first_0130_bst",
+          "target": {
+            "time": "2026-10-25T00:30:00Z"
+          },
+          "local": "Sun 2026-10-25 01:30:00 +01:00 (BST, Europe/London)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "second_0130_gmt",
+          "target": {
+            "time": "2026-10-25T01:30:00Z"
+          },
+          "local": "Sun 2026-10-25 01:30:00 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "0200_gmt",
+          "target": {
+            "time": "2026-10-25T02:00:00Z"
+          },
+          "local": "Sun 2026-10-25 02:00:00 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "skew_across_skip",
+          "target": {
+            "time": "2026-03-29T00:59:30Z",
+            "clockSkewSeconds": 60
+          },
+          "local": "Sun 2026-03-29 00:59:30 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "e7_london_sunday_0000_0130",
+      "note": "Section 6 table: Sun 00:00 to 01:30 on the day the 01:00 hour repeats.",
+      "validFrom": "2026-10-01T00:00:00Z",
+      "validUntil": "2026-11-01T00:00:00Z",
+      "window": {
+        "timeZone": "Europe/London",
+        "start": "2026-10-01T00:00:00Z",
+        "end": "2026-11-01T00:00:00Z",
+        "offsets": [
+          {
+            "from": "2026-10-01T00:00:00Z",
+            "offset": "+01:00"
+          },
+          {
+            "from": "2026-10-25T01:00:00Z",
+            "offset": "+00:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "sun 00:00",
+            "until": "sun 01:30"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "first_0145_bst",
+          "target": {
+            "time": "2026-10-25T00:45:00Z"
+          },
+          "local": "Sun 2026-10-25 01:45:00 +01:00 (BST, Europe/London)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "second_0115_gmt",
+          "target": {
+            "time": "2026-10-25T01:15:00Z"
+          },
+          "local": "Sun 2026-10-25 01:15:00 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "first_0100_bst",
+          "target": {
+            "time": "2026-10-25T00:00:00Z"
+          },
+          "local": "Sun 2026-10-25 01:00:00 +01:00 (BST, Europe/London)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "e7_australia_lord_howe",
+      "note": "A 30-minute daylight saving change (+10:30 to +11:00).",
+      "validFrom": "2026-09-01T00:00:00Z",
+      "validUntil": "2026-11-01T00:00:00Z",
+      "window": {
+        "timeZone": "Australia/Lord_Howe",
+        "start": "2026-09-01T00:00:00Z",
+        "end": "2026-11-01T00:00:00Z",
+        "offsets": [
+          {
+            "from": "2026-09-01T00:00:00Z",
+            "offset": "+10:30"
+          },
+          {
+            "from": "2026-10-03T15:30:00Z",
+            "offset": "+11:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:30",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:30",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:30",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:30",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:30",
+            "until": "fri 17:00"
+          },
+          {
+            "from": "sat 09:30",
+            "until": "sat 17:00"
+          },
+          {
+            "from": "sun 09:30",
+            "until": "sun 17:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "before_change_0930",
+          "target": {
+            "time": "2026-10-02T23:00:00Z"
+          },
+          "local": "Sat 2026-10-03 09:30:00 +10:30 (+1030, Australia/Lord_Howe)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "before_change_0915",
+          "target": {
+            "time": "2026-10-02T22:45:00Z"
+          },
+          "local": "Sat 2026-10-03 09:15:00 +10:30 (+1030, Australia/Lord_Howe)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "change_day_1000",
+          "target": {
+            "time": "2026-10-03T23:00:00Z"
+          },
+          "local": "Sun 2026-10-04 10:00:00 +11:00 (+11, Australia/Lord_Howe)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "after_change_0930",
+          "target": {
+            "time": "2026-10-04T22:30:00Z"
+          },
+          "local": "Mon 2026-10-05 09:30:00 +11:00 (+11, Australia/Lord_Howe)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "after_change_0900_fixed_reading",
+          "target": {
+            "time": "2026-10-04T22:00:00Z"
+          },
+          "local": "Mon 2026-10-05 09:00:00 +11:00 (+11, Australia/Lord_Howe)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "e7_pacific_chatham",
+      "note": "A 45-minute offset (+12:45, then +13:45).",
+      "validFrom": "2026-09-01T00:00:00Z",
+      "validUntil": "2026-11-01T00:00:00Z",
+      "window": {
+        "timeZone": "Pacific/Chatham",
+        "start": "2026-09-01T00:00:00Z",
+        "end": "2026-11-01T00:00:00Z",
+        "offsets": [
+          {
+            "from": "2026-09-01T00:00:00Z",
+            "offset": "+12:45"
+          },
+          {
+            "from": "2026-09-26T14:00:00Z",
+            "offset": "+13:45"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 10:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 10:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 10:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 10:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 10:00",
+            "until": "fri 17:00"
+          },
+          {
+            "from": "sat 10:00",
+            "until": "sat 17:00"
+          },
+          {
+            "from": "sun 10:00",
+            "until": "sun 17:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "standard_1000",
+          "target": {
+            "time": "2026-09-14T21:15:00Z"
+          },
+          "local": "Tue 2026-09-15 10:00:00 +12:45 (+1245, Pacific/Chatham)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "daylight_1000",
+          "target": {
+            "time": "2026-09-28T20:15:00Z"
+          },
+          "local": "Tue 2026-09-29 10:00:00 +13:45 (+1345, Pacific/Chatham)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "daylight_0900_by_old_offset",
+          "target": {
+            "time": "2026-09-28T19:15:00Z"
+          },
+          "local": "Tue 2026-09-29 09:00:00 +13:45 (+1345, Pacific/Chatham)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "e7_pacific_kiritimati",
+      "note": "UTC+14:00: a Sunday in UTC is Monday locally.",
+      "validFrom": "2026-09-01T00:00:00Z",
+      "validUntil": "2026-11-01T00:00:00Z",
+      "window": {
+        "timeZone": "Pacific/Kiritimati",
+        "start": "2026-09-01T00:00:00Z",
+        "end": "2026-11-01T00:00:00Z",
+        "offsets": [
+          {
+            "from": "2026-09-01T00:00:00Z",
+            "offset": "+14:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "mon_0930",
+          "target": {
+            "time": "2026-09-06T19:30:00Z"
+          },
+          "local": "Mon 2026-09-07 09:30:00 +14:00 (+14, Pacific/Kiritimati)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "sun_1930_utc_is_mon_local",
+          "target": {
+            "time": "2026-09-06T19:30:00Z",
+            "clockSkewSeconds": 5
+          },
+          "local": "Mon 2026-09-07 09:30:00 +14:00 (+14, Pacific/Kiritimati)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "mon_0830",
+          "target": {
+            "time": "2026-09-06T18:30:00Z"
+          },
+          "local": "Mon 2026-09-07 08:30:00 +14:00 (+14, Pacific/Kiritimati)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "e7_asia_kathmandu",
+      "note": "A 45-minute offset (+05:45) with no changes.",
+      "validFrom": "2026-09-01T00:00:00Z",
+      "validUntil": "2026-11-01T00:00:00Z",
+      "window": {
+        "timeZone": "Asia/Kathmandu",
+        "start": "2026-09-01T00:00:00Z",
+        "end": "2026-11-01T00:00:00Z",
+        "offsets": [
+          {
+            "from": "2026-09-01T00:00:00Z",
+            "offset": "+05:45"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "mon_0900",
+          "target": {
+            "time": "2026-09-07T03:15:00Z"
+          },
+          "local": "Mon 2026-09-07 09:00:00 +05:45 (+0545, Asia/Kathmandu)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "mon_0859",
+          "target": {
+            "time": "2026-09-07T03:14:00Z"
+          },
+          "local": "Mon 2026-09-07 08:59:00 +05:45 (+0545, Asia/Kathmandu)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "e7_asia_kolkata",
+      "note": "A 30-minute offset (+05:30) with no changes.",
+      "validFrom": "2026-09-01T00:00:00Z",
+      "validUntil": "2026-11-01T00:00:00Z",
+      "window": {
+        "timeZone": "Asia/Kolkata",
+        "start": "2026-09-01T00:00:00Z",
+        "end": "2026-11-01T00:00:00Z",
+        "offsets": [
+          {
+            "from": "2026-09-01T00:00:00Z",
+            "offset": "+05:30"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "mon_0900",
+          "target": {
+            "time": "2026-09-07T03:30:00Z"
+          },
+          "local": "Mon 2026-09-07 09:00:00 +05:30 (IST, Asia/Kolkata)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "mon_1700",
+          "target": {
+            "time": "2026-09-07T11:30:00Z"
+          },
+          "local": "Mon 2026-09-07 17:00:00 +05:30 (IST, Asia/Kolkata)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "e7_america_vancouver",
+      "note": "A zone with a recent rule change: release 2026f keeps -07:00 after 2026-11-01.",
+      "validFrom": "2026-10-01T00:00:00Z",
+      "validUntil": "2026-12-01T00:00:00Z",
+      "window": {
+        "timeZone": "America/Vancouver",
+        "start": "2026-10-01T00:00:00Z",
+        "end": "2026-12-01T00:00:00Z",
+        "offsets": [
+          {
+            "from": "2026-10-01T00:00:00Z",
+            "offset": "-07:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "mon_0900_before",
+          "target": {
+            "time": "2026-10-26T16:00:00Z"
+          },
+          "local": "Mon 2026-10-26 09:00:00 -07:00 (PDT, America/Vancouver)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "mon_0900_after_no_fallback",
+          "target": {
+            "time": "2026-11-02T16:00:00Z"
+          },
+          "local": "Mon 2026-11-02 09:00:00 -07:00 (MST, America/Vancouver)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "mon_1000_after",
+          "target": {
+            "time": "2026-11-02T17:00:00Z"
+          },
+          "local": "Mon 2026-11-02 10:00:00 -07:00 (MST, America/Vancouver)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "mon_0800_after",
+          "target": {
+            "time": "2026-11-02T15:00:00Z"
+          },
+          "local": "Mon 2026-11-02 08:00:00 -07:00 (MST, America/Vancouver)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "e7_america_havana",
+      "note": "A zone with a recent rule change: release 2026f keeps Cuba on -04:00 through 2027-11-07.",
+      "validFrom": "2026-10-01T00:00:00Z",
+      "validUntil": "2026-12-01T00:00:00Z",
+      "window": {
+        "timeZone": "America/Havana",
+        "start": "2026-10-01T00:00:00Z",
+        "end": "2026-12-01T00:00:00Z",
+        "offsets": [
+          {
+            "from": "2026-10-01T00:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "mon_0900_after_no_fallback",
+          "target": {
+            "time": "2026-11-02T13:00:00Z"
+          },
+          "local": "Mon 2026-11-02 09:00:00 -04:00 (CDT, America/Havana)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "mon_0800_after",
+          "target": {
+            "time": "2026-11-02T12:00:00Z"
+          },
+          "local": "Mon 2026-11-02 08:00:00 -04:00 (CDT, America/Havana)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "skew_across_change_with_grant_minimum",
+      "note": "Sun 00:00 to 03:00 local on 2026-03-08, when 02:00 EST jumps to 03:00 EDT; the grant asks for at least 30 seconds of skew.",
+      "validFrom": "2026-03-01T00:00:00Z",
+      "validUntil": "2026-03-31T04:00:00Z",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2026-03-01T05:00:00Z",
+        "end": "2026-03-31T04:00:00Z",
+        "offsets": [
+          {
+            "from": "2026-03-01T05:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2026-03-08T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "sun 00:00",
+            "until": "sun 03:00"
+          }
+        ],
+        "minClockSkewSeconds": 30
+      },
+      "checks": [
+        {
+          "name": "just_before_jump_grant_skew",
+          "target": {
+            "time": "2026-03-08T06:59:40Z"
+          },
+          "local": "Sun 2026-03-08 01:59:40 -05:00 (EST, America/New_York)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "well_before_jump",
+          "target": {
+            "time": "2026-03-08T06:59:00Z"
+          },
+          "local": "Sun 2026-03-08 01:59:00 -05:00 (EST, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "after_jump",
+          "target": {
+            "time": "2026-03-08T07:00:30Z"
+          },
+          "local": "Sun 2026-03-08 03:00:30 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "target_skew_larger",
+          "target": {
+            "time": "2026-03-08T06:58:30Z",
+            "clockSkewSeconds": 120
+          },
+          "local": "Sun 2026-03-08 01:58:30 -05:00 (EST, America/New_York)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "window_start_edge_with_skew",
+          "target": {
+            "time": "2026-03-01T05:00:10Z"
+          },
+          "local": "Sun 2026-03-01 00:00:10 -05:00 (EST, America/New_York)",
+          "expected": {
+            "reason": "outside_window",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "window_start_plus_skew",
+          "target": {
+            "time": "2026-03-01T05:00:30Z"
+          },
+          "local": "Sun 2026-03-01 00:00:30 -05:00 (EST, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "runs_pause_and_limit",
+      "note": "A pause ends every run that began before it; a run is shorter than maxRunMinutes (half-open).",
+      "validFrom": "2026-04-18T00:00:00Z",
+      "validUntil": "2026-04-20T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2026-04-18T00:00:00Z",
+        "end": "2026-04-20T00:00:00Z",
+        "pauses": [
+          {
+            "start": "2026-04-18T12:00:00Z",
+            "end": "2026-04-18T13:00:00Z"
+          }
+        ],
+        "maxRunMinutes": 120
+      },
+      "checks": [
+        {
+          "name": "no_run_start",
+          "target": {
+            "time": "2026-04-18T11:00:00Z"
+          },
+          "local": "Sat 2026-04-18 11:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "in_pause",
+          "target": {
+            "time": "2026-04-18T12:30:00Z",
+            "runStartedAt": "2026-04-18T11:00:00Z"
+          },
+          "local": "Sat 2026-04-18 12:30:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "in_pause",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "run_across_pause",
+          "target": {
+            "time": "2026-04-18T13:30:00Z",
+            "runStartedAt": "2026-04-18T11:30:00Z"
+          },
+          "local": "Sat 2026-04-18 13:30:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_spans_pause",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "new_run_after_pause",
+          "target": {
+            "time": "2026-04-18T13:30:00Z",
+            "runStartedAt": "2026-04-18T13:00:00Z"
+          },
+          "local": "Sat 2026-04-18 13:30:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "pause_end_reached_by_skew",
+          "target": {
+            "time": "2026-04-18T11:59:30Z",
+            "runStartedAt": "2026-04-18T11:00:00Z",
+            "clockSkewSeconds": 30
+          },
+          "local": "Sat 2026-04-18 11:59:30 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "in_pause",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "run_starts_inside_pause",
+          "target": {
+            "time": "2026-04-18T13:10:00Z",
+            "runStartedAt": "2026-04-18T12:30:00Z"
+          },
+          "local": "Sat 2026-04-18 13:10:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_spans_pause",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "exactly_max_run",
+          "target": {
+            "time": "2026-04-18T16:00:00Z",
+            "runStartedAt": "2026-04-18T14:00:00Z"
+          },
+          "local": "Sat 2026-04-18 16:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_too_long",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "just_under_max_run",
+          "target": {
+            "time": "2026-04-18T15:59:59.999999999Z",
+            "runStartedAt": "2026-04-18T14:00:00Z"
+          },
+          "local": "Sat 2026-04-18 15:59:59 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "max_run_reached_by_skew",
+          "target": {
+            "time": "2026-04-18T15:59:30Z",
+            "runStartedAt": "2026-04-18T14:00:00Z",
+            "clockSkewSeconds": 30
+          },
+          "local": "Sat 2026-04-18 15:59:30 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_too_long",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "run_starts_after_time",
+          "target": {
+            "time": "2026-04-18T14:00:00Z",
+            "runStartedAt": "2026-04-18T14:00:00.000000001Z"
+          },
+          "local": "Sat 2026-04-18 14:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_start_invalid",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "run_starts_before_window",
+          "target": {
+            "time": "2026-04-18T01:00:00Z",
+            "runStartedAt": "2026-04-17T23:59:59Z"
+          },
+          "local": "Sat 2026-04-18 01:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_start_invalid",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "run_starts_at_window_start",
+          "target": {
+            "time": "2026-04-18T01:00:00Z",
+            "runStartedAt": "2026-04-18T00:00:00Z"
+          },
+          "local": "Sat 2026-04-18 01:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "e5_run_before_child_window_parent",
+      "note": "Round 5 Y4 (E5): the parent alone ends the run at its pause.",
+      "validFrom": "2026-04-18T00:00:00Z",
+      "validUntil": "2026-04-20T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2026-04-18T00:00:00Z",
+        "end": "2026-04-20T00:00:00Z",
+        "pauses": [
+          {
+            "start": "2026-04-18T12:00:00Z",
+            "end": "2026-04-18T13:00:00Z"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "run_under_parent",
+          "target": {
+            "time": "2026-04-18T15:00:00Z",
+            "runStartedAt": "2026-04-18T11:00:00Z"
+          },
+          "local": "Sat 2026-04-18 15:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_spans_pause",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "e5_run_before_child_window_child",
+      "note": "Round 5 Y4 (E5): the child's window starts after that pause, so the child carries no copy of it; the run began before the child's window, so the child refuses it on its own.",
+      "validFrom": "2026-04-18T00:00:00Z",
+      "validUntil": "2026-04-20T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2026-04-18T14:00:00Z",
+        "end": "2026-04-20T00:00:00Z"
+      },
+      "checks": [
+        {
+          "name": "run_under_parent",
+          "target": {
+            "time": "2026-04-18T15:00:00Z",
+            "runStartedAt": "2026-04-18T11:00:00Z"
+          },
+          "local": "Sat 2026-04-18 15:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_start_invalid",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "new_run_in_child",
+          "target": {
+            "time": "2026-04-18T15:00:00Z",
+            "runStartedAt": "2026-04-18T14:30:00Z"
+          },
+          "local": "Sat 2026-04-18 15:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "u1_weekly_closure_ends_run",
+      "note": "Round 5 Y5 on U1's window: a run from Monday into Tuesday crosses the night's closure; a new run on Tuesday is in time.",
+      "validFrom": "2027-03-08T14:00:00Z",
+      "validUntil": "2027-03-19T21:00:00Z",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00Z",
+        "end": "2027-03-19T21:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "tue_1000_edt",
+          "target": {
+            "time": "2027-03-16T14:00:00Z",
+            "runStartedAt": "2027-03-16T13:30:00Z"
+          },
+          "local": "Tue 2027-03-16 10:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "run_mon_into_tue",
+          "target": {
+            "time": "2027-03-16T13:30:00Z",
+            "runStartedAt": "2027-03-15T13:00:00Z"
+          },
+          "local": "Tue 2027-03-16 09:30:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "run_spans_pause",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "new_run_tue",
+          "target": {
+            "time": "2027-03-16T13:30:00Z",
+            "runStartedAt": "2027-03-16T13:00:00Z"
+          },
+          "local": "Tue 2027-03-16 09:30:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "run_across_dst_change_weekend",
+          "target": {
+            "time": "2027-03-15T13:30:00Z",
+            "runStartedAt": "2027-03-12T14:00:00Z"
+          },
+          "local": "Mon 2027-03-15 09:30:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "run_spans_pause",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "fri_1730_est",
+          "target": {
+            "time": "2027-03-12T22:30:00Z"
+          },
+          "local": "Fri 2027-03-12 17:30:00 -05:00 (EST, America/New_York)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "y5_monday_split_is_no_closure",
+      "note": "Round 5 Y5: Sun 22:00 to Mon 06:00 is stored as two arcs split at Monday 00:00; a run across midnight continues.",
+      "validFrom": "2026-04-01T00:00:00Z",
+      "validUntil": "2026-05-01T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2026-04-01T00:00:00Z",
+        "end": "2026-05-01T00:00:00Z",
+        "weekly": [
+          {
+            "from": "mon 00:00",
+            "until": "mon 06:00"
+          },
+          {
+            "from": "sun 22:00",
+            "until": "sun 24:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "run_across_monday_split",
+          "target": {
+            "time": "2026-04-06T01:00:00Z",
+            "runStartedAt": "2026-04-05T22:30:00Z"
+          },
+          "local": "Mon 2026-04-06 01:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "run_from_last_week",
+          "target": {
+            "time": "2026-04-06T01:00:00Z",
+            "runStartedAt": "2026-03-30T05:00:00Z"
+          },
+          "local": "Mon 2026-04-06 01:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_start_invalid",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "run_across_closure",
+          "target": {
+            "time": "2026-04-12T23:00:00Z",
+            "runStartedAt": "2026-04-06T05:00:00Z"
+          },
+          "local": "Sun 2026-04-12 23:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_spans_pause",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "z10_first_reason_in_list_order",
+      "note": "Round 5 Z10: when the scan fails at several instants, the reason is the first in step 3's list.",
+      "validFrom": "2026-04-18T00:00:00Z",
+      "validUntil": "2026-04-19T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2026-04-18T00:00:00Z",
+        "end": "2026-04-19T00:00:00Z",
+        "pauses": [
+          {
+            "start": "2026-04-18T12:00:00Z",
+            "end": "2026-04-18T12:00:30Z"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "pause_and_window_end",
+          "target": {
+            "time": "2026-04-18T23:59:00Z",
+            "clockSkewSeconds": 120
+          },
+          "local": "Sat 2026-04-18 23:59:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "outside_validity",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "pause_inside_scan",
+          "target": {
+            "time": "2026-04-18T12:01:00Z",
+            "clockSkewSeconds": 60
+          },
+          "local": "Sat 2026-04-18 12:01:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "in_pause",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "pause_just_ended",
+          "target": {
+            "time": "2026-04-18T12:01:31Z",
+            "clockSkewSeconds": 60
+          },
+          "local": "Sat 2026-04-18 12:01:31 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "z10_weekly_at_low_end_window_at_high_end",
+      "note": "Round 5 Z10: the skew scan fails the weekly hours at t - skew and the window at t + skew; the reason is outside_window, the earlier one in step 3's list.",
+      "validFrom": "2026-04-01T00:00:00Z",
+      "validUntil": "2026-05-01T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2026-04-13T00:00:00Z",
+        "end": "2026-04-20T09:01:00Z",
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "both_fail",
+          "target": {
+            "time": "2026-04-20T09:00:30Z",
+            "clockSkewSeconds": 60
+          },
+          "local": "Mon 2026-04-20 09:00:30 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "outside_window",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "both_fail_by_one_second",
+          "target": {
+            "time": "2026-04-20T09:00:30Z",
+            "clockSkewSeconds": 31
+          },
+          "local": "Mon 2026-04-20 09:00:30 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "outside_window",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "only_weekly_fails",
+          "target": {
+            "time": "2026-04-20T09:00:10Z",
+            "clockSkewSeconds": 30
+          },
+          "local": "Mon 2026-04-20 09:00:10 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "outside_weekly_hours",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "neither_fails",
+          "target": {
+            "time": "2026-04-20T09:00:30Z",
+            "clockSkewSeconds": 20
+          },
+          "local": "Mon 2026-04-20 09:00:30 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "range_edges",
+      "note": "An instant whose skew scan leaves the representable range is time_invalid.",
+      "validFrom": "0001-01-01T00:00:00Z",
+      "validUntil": "9999-12-31T23:59:59Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "0001-01-01T00:00:00Z",
+        "end": "9999-12-31T23:59:59Z"
+      },
+      "checks": [
+        {
+          "name": "first_instant",
+          "target": {
+            "time": "0001-01-01T00:00:00Z"
+          },
+          "local": "Mon 0001-01-01 00:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "first_instant_with_skew",
+          "target": {
+            "time": "0001-01-01T00:00:00Z",
+            "clockSkewSeconds": 1
+          },
+          "local": "Mon 0001-01-01 00:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "time_invalid",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "last_second_with_skew",
+          "target": {
+            "time": "9999-12-31T23:59:58Z",
+            "clockSkewSeconds": 2
+          },
+          "local": "Fri 9999-12-31 23:59:58 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "time_invalid",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "at_valid_until",
+          "target": {
+            "time": "9999-12-31T23:59:59Z"
+          },
+          "local": "Fri 9999-12-31 23:59:59 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "outside_validity",
+            "needsRunStart": false
+          },
+          "validAtTime": false
+        }
+      ]
+    }
+  ]
+}

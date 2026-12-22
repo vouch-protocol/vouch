@@ -1,0 +1,16 @@
+{
+  "description": "The IANA time zone database release behind the engagement grant's time rules, and the files its accepted zone names come from. Written by scripts/gen_engagement_zone_names.py.",
+  "timeZone": "2026f",
+  "jiffTzdb": "1.0.0",
+  "concatenatedZoneinfoSha256": "f18ce0898d6f44ff21e354da0a100ff3bb4eadd2376727be57fc495879fd30be",
+  "sourceSha256": {
+    "zone1970.tab": "5f23781702bf51408ff1581daa109ab3b9257fb433b1554e579d92172892c0cf",
+    "zone.tab": "e2e8e31c4e10f44576c79345e76060591dbb3eef6ce14e006afc8a373caa9593",
+    "backward": "b8296b9ef1ece72d813878132c0f17e2c52b26af6004eeb9c37d049b64cd9401",
+    "etcetera": "7281f095b42c13c4ae36b8bcba884e81dbb38127221fc1d9805c4dbf852487db"
+  },
+  "acceptedNames": 419,
+  "acceptedNamesSha256": "619822fe8255ee6f0449996f1f5a4f5a604b7a21df5785dac28f976b848bbd36",
+  "fixedOffsetNames": 26,
+  "legacyNames": 151
+}

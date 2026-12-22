@@ -1,0 +1,6336 @@
+{
+  "description": "Weekly hours (design 3.3.14, round 5 Z7: each item of the list is an arc or a shorthand object, and the builder takes their union; the value is always a list; round 8 X13: at most 1024 arcs after merging, list_too_long at the weekly path, and no cap on the raw list or a shorthand's days; round 9 R9-7: a shorthand end of 24:00 is the end of that day; round 9 R9-4: an absent member of an arc or a shorthand is missing_member). builder: parse_weekly_input at /window/weekly, giving the canonical arcs (null for the whole week, which a grant leaves out) and whether the written value differs from them, or the code and path. validator: parse_weekly, which accepts only the canonical arcs.",
+  "builder": [
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          }
+        ],
+        "changed": false
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "fri 22:00",
+          "until": "sat 06:00"
+        },
+        {
+          "from": "mon 09:00",
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "fri 22:00",
+            "until": "sat 06:00"
+          }
+        ],
+        "changed": false
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 12:00"
+        },
+        {
+          "from": "mon 12:00",
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 13:00"
+        },
+        {
+          "from": "mon 12:00",
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 17:00"
+        },
+        {
+          "from": "mon 09:00",
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "sun 22:00",
+          "until": "mon 06:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 00:00",
+            "until": "mon 06:00"
+          },
+          {
+            "from": "sun 22:00",
+            "until": "sun 24:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "sat 22:00",
+          "until": "tue 06:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 00:00",
+            "until": "tue 06:00"
+          },
+          {
+            "from": "sat 22:00",
+            "until": "sun 24:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "sun 20:00",
+          "until": "sun 24:00"
+        },
+        {
+          "from": "mon 00:00",
+          "until": "mon 02:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 00:00",
+            "until": "mon 02:00"
+          },
+          {
+            "from": "sun 20:00",
+            "until": "sun 24:00"
+          }
+        ],
+        "changed": false
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 00:00",
+          "until": "sun 24:00"
+        }
+      ],
+      "expected": {
+        "weekly": null,
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "wed 00:00",
+          "until": "wed 00:01"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "wed 00:00",
+            "until": "wed 00:01"
+          }
+        ],
+        "changed": false
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "tue 08:00",
+          "until": "mon 08:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 00:00",
+            "until": "mon 08:00"
+          },
+          {
+            "from": "tue 08:00",
+            "until": "sun 24:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "tue 08:00",
+          "until": "tue 08:01"
+        },
+        {
+          "from": "tue 08:01",
+          "until": "tue 07:59"
+        }
+      ],
+      "expected": {
+        "code": "weekly_ambiguous_arc",
+        "path": "/window/weekly/1/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "start": "09:00",
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "fri",
+            "sat"
+          ],
+          "start": "22:00",
+          "end": "06:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "fri 22:00",
+            "until": "sat 06:00"
+          },
+          {
+            "from": "sat 22:00",
+            "until": "sun 06:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "sun"
+          ],
+          "start": "22:00",
+          "end": "06:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 00:00",
+            "until": "mon 06:00"
+          },
+          {
+            "from": "sun 22:00",
+            "until": "sun 24:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon",
+            "mon",
+            "tue"
+          ],
+          "start": "09:00",
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:00",
+          "end": "23:59"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 00:00",
+            "until": "mon 23:59"
+          },
+          {
+            "from": "tue 00:00",
+            "until": "tue 23:59"
+          },
+          {
+            "from": "wed 00:00",
+            "until": "wed 23:59"
+          },
+          {
+            "from": "thu 00:00",
+            "until": "thu 23:59"
+          },
+          {
+            "from": "fri 00:00",
+            "until": "fri 23:59"
+          },
+          {
+            "from": "sat 00:00",
+            "until": "sat 23:59"
+          },
+          {
+            "from": "sun 00:00",
+            "until": "sun 23:59"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "start": "09:00",
+          "end": "17:00"
+        },
+        {
+          "from": "sat 10:00",
+          "until": "sat 14:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          },
+          {
+            "from": "sat 10:00",
+            "until": "sat 14:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 08:00",
+          "until": "mon 10:00"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "start": "09:00",
+          "end": "17:00"
+        },
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "16:00",
+          "end": "18:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 08:00",
+            "until": "mon 18:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "fri"
+          ],
+          "start": "22:00",
+          "end": "06:00"
+        },
+        {
+          "from": "sat 05:00",
+          "until": "sat 07:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "fri 22:00",
+            "until": "sat 07:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "12:00",
+          "end": "12:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_empty_arc",
+        "path": "/window/weekly/0/end"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 10:00"
+        },
+        {
+          "days": [],
+          "start": "09:00",
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_empty",
+        "path": "/window/weekly/1/days"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "Mon"
+          ],
+          "start": "09:00",
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/days/0"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "9:00",
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/start"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "09:00",
+          "end": "24:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "tue 00:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "sun"
+          ],
+          "start": "00:00",
+          "end": "24:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "sun 00:00",
+            "until": "sun 24:00"
+          }
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:00",
+          "end": "24:00"
+        }
+      ],
+      "expected": {
+        "weekly": null,
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "24:00",
+          "end": "09:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/start"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "09:00",
+          "end": "24:01"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/end"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "09:00"
+        }
+      ],
+      "expected": {
+        "code": "missing_member",
+        "path": "/window/weekly/0/end"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "code": "missing_member",
+        "path": "/window/weekly/0/start"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": "mon",
+          "start": "09:00",
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "code": "wrong_type",
+        "path": "/window/weekly/0/days"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "09:00",
+          "end": "17:00",
+          "zone": "UTC"
+        }
+      ],
+      "expected": {
+        "code": "unknown_member",
+        "path": "/window/weekly/0/zone"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "09:00",
+          "end": "17:00",
+          "from": "mon 09:00"
+        }
+      ],
+      "expected": {
+        "code": "unknown_member",
+        "path": "/window/weekly/0/from"
+      }
+    },
+    {
+      "input": {
+        "days": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri"
+        ],
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [],
+      "expected": {
+        "code": "weekly_empty",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 17:00"
+        },
+        {
+          "start": "09:00"
+        }
+      ],
+      "expected": {
+        "code": "missing_member",
+        "path": "/window/weekly/1/days"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "fri 22:00",
+          "until": "fri 06:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_ambiguous_arc",
+        "path": "/window/weekly/0/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 09:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_empty_arc",
+        "path": "/window/weekly/0/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 24:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "sun 24:00",
+          "until": "mon 01:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/from"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "Mon 09:00",
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/from"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon  09:00",
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/from"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 17:60"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00"
+        }
+      ],
+      "expected": {
+        "code": "missing_member",
+        "path": "/window/weekly/0/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "code": "missing_member",
+        "path": "/window/weekly/0/from"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": 1700
+        }
+      ],
+      "expected": {
+        "code": "wrong_type",
+        "path": "/window/weekly/0/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 17:00",
+          "note": "x"
+        }
+      ],
+      "expected": {
+        "code": "unknown_member",
+        "path": "/window/weekly/0/note"
+      }
+    },
+    {
+      "input": [
+        "mon 09:00"
+      ],
+      "expected": {
+        "code": "wrong_type",
+        "path": "/window/weekly/0"
+      }
+    },
+    {
+      "input": "mon-fri",
+      "expected": {
+        "code": "wrong_type",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": null,
+      "expected": {
+        "code": "wrong_type",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:00",
+          "end": "00:01"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:02",
+          "end": "00:03"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:04",
+          "end": "00:05"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:06",
+          "end": "00:07"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:08",
+          "end": "00:09"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:10",
+          "end": "00:11"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:12",
+          "end": "00:13"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:14",
+          "end": "00:15"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:16",
+          "end": "00:17"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:18",
+          "end": "00:19"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:20",
+          "end": "00:21"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:22",
+          "end": "00:23"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:24",
+          "end": "00:25"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:26",
+          "end": "00:27"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:28",
+          "end": "00:29"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:30",
+          "end": "00:31"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:32",
+          "end": "00:33"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:34",
+          "end": "00:35"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:36",
+          "end": "00:37"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:38",
+          "end": "00:39"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:40",
+          "end": "00:41"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:42",
+          "end": "00:43"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:44",
+          "end": "00:45"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:46",
+          "end": "00:47"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:48",
+          "end": "00:49"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:50",
+          "end": "00:51"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:52",
+          "end": "00:53"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:54",
+          "end": "00:55"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:56",
+          "end": "00:57"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:58",
+          "end": "00:59"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:00",
+          "end": "01:01"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:02",
+          "end": "01:03"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:04",
+          "end": "01:05"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:06",
+          "end": "01:07"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:08",
+          "end": "01:09"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:10",
+          "end": "01:11"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:12",
+          "end": "01:13"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:14",
+          "end": "01:15"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:16",
+          "end": "01:17"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:18",
+          "end": "01:19"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:20",
+          "end": "01:21"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:22",
+          "end": "01:23"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:24",
+          "end": "01:25"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:26",
+          "end": "01:27"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:28",
+          "end": "01:29"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:30",
+          "end": "01:31"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:32",
+          "end": "01:33"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:34",
+          "end": "01:35"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:36",
+          "end": "01:37"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:38",
+          "end": "01:39"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:40",
+          "end": "01:41"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:42",
+          "end": "01:43"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:44",
+          "end": "01:45"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:46",
+          "end": "01:47"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:48",
+          "end": "01:49"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:50",
+          "end": "01:51"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:52",
+          "end": "01:53"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:54",
+          "end": "01:55"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:56",
+          "end": "01:57"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:58",
+          "end": "01:59"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:00",
+          "end": "02:01"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:02",
+          "end": "02:03"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:04",
+          "end": "02:05"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:06",
+          "end": "02:07"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:08",
+          "end": "02:09"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:10",
+          "end": "02:11"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:12",
+          "end": "02:13"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:14",
+          "end": "02:15"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:16",
+          "end": "02:17"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:18",
+          "end": "02:19"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:20",
+          "end": "02:21"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:22",
+          "end": "02:23"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:24",
+          "end": "02:25"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:26",
+          "end": "02:27"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:28",
+          "end": "02:29"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:30",
+          "end": "02:31"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:32",
+          "end": "02:33"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:34",
+          "end": "02:35"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:36",
+          "end": "02:37"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:38",
+          "end": "02:39"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:40",
+          "end": "02:41"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:42",
+          "end": "02:43"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:44",
+          "end": "02:45"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:46",
+          "end": "02:47"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:48",
+          "end": "02:49"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:50",
+          "end": "02:51"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:52",
+          "end": "02:53"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:54",
+          "end": "02:55"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:56",
+          "end": "02:57"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:58",
+          "end": "02:59"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:00",
+          "end": "03:01"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:02",
+          "end": "03:03"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:04",
+          "end": "03:05"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:06",
+          "end": "03:07"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:08",
+          "end": "03:09"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:10",
+          "end": "03:11"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:12",
+          "end": "03:13"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:14",
+          "end": "03:15"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:16",
+          "end": "03:17"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:18",
+          "end": "03:19"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:20",
+          "end": "03:21"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:22",
+          "end": "03:23"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:24",
+          "end": "03:25"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:26",
+          "end": "03:27"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:28",
+          "end": "03:29"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:30",
+          "end": "03:31"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:32",
+          "end": "03:33"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:34",
+          "end": "03:35"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:36",
+          "end": "03:37"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:38",
+          "end": "03:39"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:40",
+          "end": "03:41"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:42",
+          "end": "03:43"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:44",
+          "end": "03:45"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:46",
+          "end": "03:47"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:48",
+          "end": "03:49"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:50",
+          "end": "03:51"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:52",
+          "end": "03:53"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:54",
+          "end": "03:55"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:56",
+          "end": "03:57"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:58",
+          "end": "03:59"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:00",
+          "end": "04:01"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:02",
+          "end": "04:03"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:04",
+          "end": "04:05"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:06",
+          "end": "04:07"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:08",
+          "end": "04:09"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:10",
+          "end": "04:11"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:12",
+          "end": "04:13"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:14",
+          "end": "04:15"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:16",
+          "end": "04:17"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:18",
+          "end": "04:19"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:20",
+          "end": "04:21"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:22",
+          "end": "04:23"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:24",
+          "end": "04:25"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:26",
+          "end": "04:27"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:28",
+          "end": "04:29"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:30",
+          "end": "04:31"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:32",
+          "end": "04:33"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:34",
+          "end": "04:35"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:36",
+          "end": "04:37"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:38",
+          "end": "04:39"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:40",
+          "end": "04:41"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:42",
+          "end": "04:43"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:44",
+          "end": "04:45"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:46",
+          "end": "04:47"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:48",
+          "end": "04:49"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:50",
+          "end": "04:51"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:52",
+          "end": "04:53"
+        }
+      ],
+      "expected": {
+        "code": "list_too_long",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue",
+            "tue"
+          ],
+          "start": "09:00",
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "weekly": [
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          }
+        ],
+        "changed": true
+      }
+    }
+  ],
+  "validator": [
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 00:00",
+          "until": "mon 06:00"
+        },
+        {
+          "from": "sun 22:00",
+          "until": "sun 24:00"
+        }
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "sun 22:00",
+          "until": "mon 06:00"
+        }
+      ],
+      "expected": {
+        "code": "not_canonical",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 12:00"
+        },
+        {
+          "from": "mon 12:00",
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "code": "not_canonical",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "tue 09:00",
+          "until": "tue 17:00"
+        },
+        {
+          "from": "mon 09:00",
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "code": "not_canonical",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "start": "09:00",
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "code": "not_canonical",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 00:00",
+          "until": "sun 24:00"
+        }
+      ],
+      "expected": {
+        "code": "not_canonical",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "09:00",
+          "end": "24:00"
+        }
+      ],
+      "expected": {
+        "code": "not_canonical",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "tue 08:00",
+          "until": "tue 08:01"
+        },
+        {
+          "from": "tue 08:01",
+          "until": "tue 07:59"
+        }
+      ],
+      "expected": {
+        "code": "weekly_ambiguous_arc",
+        "path": "/window/weekly/1/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "12:00",
+          "end": "12:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_empty_arc",
+        "path": "/window/weekly/0/end"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 10:00"
+        },
+        {
+          "days": [],
+          "start": "09:00",
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_empty",
+        "path": "/window/weekly/1/days"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "Mon"
+          ],
+          "start": "09:00",
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/days/0"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "9:00",
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/start"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "24:00",
+          "end": "09:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/start"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "09:00",
+          "end": "24:01"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/end"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "09:00"
+        }
+      ],
+      "expected": {
+        "code": "missing_member",
+        "path": "/window/weekly/0/end"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "code": "missing_member",
+        "path": "/window/weekly/0/start"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": "mon",
+          "start": "09:00",
+          "end": "17:00"
+        }
+      ],
+      "expected": {
+        "code": "wrong_type",
+        "path": "/window/weekly/0/days"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "09:00",
+          "end": "17:00",
+          "zone": "UTC"
+        }
+      ],
+      "expected": {
+        "code": "unknown_member",
+        "path": "/window/weekly/0/zone"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon"
+          ],
+          "start": "09:00",
+          "end": "17:00",
+          "from": "mon 09:00"
+        }
+      ],
+      "expected": {
+        "code": "unknown_member",
+        "path": "/window/weekly/0/from"
+      }
+    },
+    {
+      "input": {
+        "days": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri"
+        ],
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [],
+      "expected": {
+        "code": "weekly_empty",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 17:00"
+        },
+        {
+          "start": "09:00"
+        }
+      ],
+      "expected": {
+        "code": "missing_member",
+        "path": "/window/weekly/1/days"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "fri 22:00",
+          "until": "fri 06:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_ambiguous_arc",
+        "path": "/window/weekly/0/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 09:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_empty_arc",
+        "path": "/window/weekly/0/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 24:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "sun 24:00",
+          "until": "mon 01:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/from"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "Mon 09:00",
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/from"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon  09:00",
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/from"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 17:60"
+        }
+      ],
+      "expected": {
+        "code": "weekly_invalid",
+        "path": "/window/weekly/0/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00"
+        }
+      ],
+      "expected": {
+        "code": "missing_member",
+        "path": "/window/weekly/0/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "until": "mon 17:00"
+        }
+      ],
+      "expected": {
+        "code": "missing_member",
+        "path": "/window/weekly/0/from"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": 1700
+        }
+      ],
+      "expected": {
+        "code": "wrong_type",
+        "path": "/window/weekly/0/until"
+      }
+    },
+    {
+      "input": [
+        {
+          "from": "mon 09:00",
+          "until": "mon 17:00",
+          "note": "x"
+        }
+      ],
+      "expected": {
+        "code": "unknown_member",
+        "path": "/window/weekly/0/note"
+      }
+    },
+    {
+      "input": [
+        "mon 09:00"
+      ],
+      "expected": {
+        "code": "wrong_type",
+        "path": "/window/weekly/0"
+      }
+    },
+    {
+      "input": "mon-fri",
+      "expected": {
+        "code": "wrong_type",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": null,
+      "expected": {
+        "code": "wrong_type",
+        "path": "/window/weekly"
+      }
+    },
+    {
+      "input": [
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:00",
+          "end": "00:01"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:02",
+          "end": "00:03"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:04",
+          "end": "00:05"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:06",
+          "end": "00:07"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:08",
+          "end": "00:09"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:10",
+          "end": "00:11"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:12",
+          "end": "00:13"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:14",
+          "end": "00:15"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:16",
+          "end": "00:17"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:18",
+          "end": "00:19"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:20",
+          "end": "00:21"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:22",
+          "end": "00:23"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:24",
+          "end": "00:25"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:26",
+          "end": "00:27"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:28",
+          "end": "00:29"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:30",
+          "end": "00:31"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:32",
+          "end": "00:33"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:34",
+          "end": "00:35"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:36",
+          "end": "00:37"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:38",
+          "end": "00:39"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:40",
+          "end": "00:41"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:42",
+          "end": "00:43"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:44",
+          "end": "00:45"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:46",
+          "end": "00:47"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:48",
+          "end": "00:49"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:50",
+          "end": "00:51"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:52",
+          "end": "00:53"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:54",
+          "end": "00:55"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:56",
+          "end": "00:57"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "00:58",
+          "end": "00:59"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:00",
+          "end": "01:01"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:02",
+          "end": "01:03"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:04",
+          "end": "01:05"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:06",
+          "end": "01:07"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:08",
+          "end": "01:09"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:10",
+          "end": "01:11"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:12",
+          "end": "01:13"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:14",
+          "end": "01:15"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:16",
+          "end": "01:17"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:18",
+          "end": "01:19"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:20",
+          "end": "01:21"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:22",
+          "end": "01:23"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:24",
+          "end": "01:25"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:26",
+          "end": "01:27"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:28",
+          "end": "01:29"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:30",
+          "end": "01:31"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:32",
+          "end": "01:33"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:34",
+          "end": "01:35"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:36",
+          "end": "01:37"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:38",
+          "end": "01:39"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:40",
+          "end": "01:41"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:42",
+          "end": "01:43"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:44",
+          "end": "01:45"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:46",
+          "end": "01:47"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:48",
+          "end": "01:49"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:50",
+          "end": "01:51"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:52",
+          "end": "01:53"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:54",
+          "end": "01:55"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:56",
+          "end": "01:57"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "01:58",
+          "end": "01:59"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:00",
+          "end": "02:01"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:02",
+          "end": "02:03"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:04",
+          "end": "02:05"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:06",
+          "end": "02:07"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:08",
+          "end": "02:09"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:10",
+          "end": "02:11"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:12",
+          "end": "02:13"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:14",
+          "end": "02:15"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:16",
+          "end": "02:17"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:18",
+          "end": "02:19"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:20",
+          "end": "02:21"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:22",
+          "end": "02:23"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:24",
+          "end": "02:25"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:26",
+          "end": "02:27"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:28",
+          "end": "02:29"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:30",
+          "end": "02:31"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:32",
+          "end": "02:33"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:34",
+          "end": "02:35"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:36",
+          "end": "02:37"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:38",
+          "end": "02:39"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:40",
+          "end": "02:41"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:42",
+          "end": "02:43"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:44",
+          "end": "02:45"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:46",
+          "end": "02:47"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:48",
+          "end": "02:49"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:50",
+          "end": "02:51"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:52",
+          "end": "02:53"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:54",
+          "end": "02:55"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:56",
+          "end": "02:57"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "02:58",
+          "end": "02:59"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:00",
+          "end": "03:01"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:02",
+          "end": "03:03"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:04",
+          "end": "03:05"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:06",
+          "end": "03:07"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:08",
+          "end": "03:09"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:10",
+          "end": "03:11"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:12",
+          "end": "03:13"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:14",
+          "end": "03:15"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:16",
+          "end": "03:17"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:18",
+          "end": "03:19"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:20",
+          "end": "03:21"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:22",
+          "end": "03:23"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:24",
+          "end": "03:25"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:26",
+          "end": "03:27"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:28",
+          "end": "03:29"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:30",
+          "end": "03:31"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:32",
+          "end": "03:33"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:34",
+          "end": "03:35"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:36",
+          "end": "03:37"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:38",
+          "end": "03:39"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:40",
+          "end": "03:41"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:42",
+          "end": "03:43"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:44",
+          "end": "03:45"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:46",
+          "end": "03:47"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:48",
+          "end": "03:49"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:50",
+          "end": "03:51"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:52",
+          "end": "03:53"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:54",
+          "end": "03:55"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:56",
+          "end": "03:57"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "03:58",
+          "end": "03:59"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:00",
+          "end": "04:01"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:02",
+          "end": "04:03"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:04",
+          "end": "04:05"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:06",
+          "end": "04:07"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:08",
+          "end": "04:09"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:10",
+          "end": "04:11"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:12",
+          "end": "04:13"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:14",
+          "end": "04:15"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:16",
+          "end": "04:17"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:18",
+          "end": "04:19"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:20",
+          "end": "04:21"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:22",
+          "end": "04:23"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:24",
+          "end": "04:25"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:26",
+          "end": "04:27"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:28",
+          "end": "04:29"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:30",
+          "end": "04:31"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:32",
+          "end": "04:33"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:34",
+          "end": "04:35"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:36",
+          "end": "04:37"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:38",
+          "end": "04:39"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:40",
+          "end": "04:41"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:42",
+          "end": "04:43"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:44",
+          "end": "04:45"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:46",
+          "end": "04:47"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:48",
+          "end": "04:49"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:50",
+          "end": "04:51"
+        },
+        {
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "start": "04:52",
+          "end": "04:53"
+        }
+      ],
+      "expected": {
+        "code": "list_too_long",
+        "path": "/window/weekly"
+      }
+    }
+  ]
+}

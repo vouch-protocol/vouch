@@ -1,0 +1,749 @@
+{
+  "description": "The current opening of one grant (round 8 X5, round 9 R9-1): the longest half-open span [from, until) holding the target's time in which the grant allows action, found with no skew and without the run rules: inside validity and the window, inside the weekly hours read through the window's recorded offsets, outside every pause. With runStartedAt and maxRunMinutes, the span ends no later than the run start plus maxRunMinutes. Then until is moved S seconds earlier, S the larger of the target's clockSkewSeconds and the window's minClockSkewSeconds; from does not move. null when the time step without skew and without the run rules refuses the time, or when until is then at or before the time. from and until are target times in UTC, with a fraction only when the instant has one (no trailing zeros). The canonical split at Monday 00:00 is never an edge. A chain's opening is the intersection of its grants' openings. Each group is one grant's validity and canonical window; local is the target time read in the zone, for people. The schedules here are the same in the host's tzdata 2025b and the pinned release.",
+  "groups": [
+    {
+      "name": "london_fall_back_two_openings",
+      "note": "Round 8 X5 (canon M1): Sun 01:30 to 02:00 in London on 2027-10-31, when 01:00 to 02:00 happens twice. Read through the schedule, 00:30Z to 01:00Z is 01:30 to 01:59 BST (inside), 01:00Z to 01:30Z is 01:00 to 01:29 GMT (outside), and 01:30Z to 02:00Z is 01:30 to 01:59 GMT (inside again).",
+      "validFrom": "2027-10-01T00:00:00Z",
+      "validUntil": "2027-12-01T00:00:00Z",
+      "window": {
+        "timeZone": "Europe/London",
+        "start": "2027-10-17T00:00:00Z",
+        "end": "2027-11-14T00:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-10-17T00:00:00Z",
+            "offset": "+01:00"
+          },
+          {
+            "from": "2027-10-31T01:00:00Z",
+            "offset": "+00:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "sun 01:30",
+            "until": "sun 02:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "first_opening",
+          "target": {
+            "time": "2027-10-31T00:45:00Z"
+          },
+          "local": "Sun 2027-10-31 01:45:00 +01:00 (BST, Europe/London)",
+          "expected": {
+            "opening": {
+              "from": "2027-10-31T00:30:00Z",
+              "until": "2027-10-31T01:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "first_opening_first_instant",
+          "target": {
+            "time": "2027-10-31T00:30:00Z"
+          },
+          "local": "Sun 2027-10-31 01:30:00 +01:00 (BST, Europe/London)",
+          "expected": {
+            "opening": {
+              "from": "2027-10-31T00:30:00Z",
+              "until": "2027-10-31T01:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "first_opening_last_instant",
+          "target": {
+            "time": "2027-10-31T00:59:59.999999999Z"
+          },
+          "local": "Sun 2027-10-31 01:59:59 +01:00 (BST, Europe/London)",
+          "expected": {
+            "opening": {
+              "from": "2027-10-31T00:30:00Z",
+              "until": "2027-10-31T01:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "closure_at_the_change",
+          "target": {
+            "time": "2027-10-31T01:00:00Z"
+          },
+          "local": "Sun 2027-10-31 01:00:00 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "between_the_openings",
+          "target": {
+            "time": "2027-10-31T01:15:00Z"
+          },
+          "local": "Sun 2027-10-31 01:15:00 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "second_opening",
+          "target": {
+            "time": "2027-10-31T01:45:00Z"
+          },
+          "local": "Sun 2027-10-31 01:45:00 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "opening": {
+              "from": "2027-10-31T01:30:00Z",
+              "until": "2027-10-31T02:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "after_the_arc",
+          "target": {
+            "time": "2027-10-31T02:00:00Z"
+          },
+          "local": "Sun 2027-10-31 02:00:00 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "week_before_in_bst",
+          "target": {
+            "time": "2027-10-24T00:45:00Z"
+          },
+          "local": "Sun 2027-10-24 01:45:00 +01:00 (BST, Europe/London)",
+          "expected": {
+            "opening": {
+              "from": "2027-10-24T00:30:00Z",
+              "until": "2027-10-24T01:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "week_after_in_gmt",
+          "target": {
+            "time": "2027-11-07T01:45:00Z"
+          },
+          "local": "Sun 2027-11-07 01:45:00 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "opening": {
+              "from": "2027-11-07T01:30:00Z",
+              "until": "2027-11-07T02:00:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "london_repeated_hour_inside",
+      "note": "Round 8 X5: the hour London repeats on 2027-10-31 lies wholly inside Sun 01:00 to 02:00, so both readings make one opening across the change.",
+      "validFrom": "2027-10-01T00:00:00Z",
+      "validUntil": "2027-12-01T00:00:00Z",
+      "window": {
+        "timeZone": "Europe/London",
+        "start": "2027-10-17T00:00:00Z",
+        "end": "2027-11-14T00:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-10-17T00:00:00Z",
+            "offset": "+01:00"
+          },
+          {
+            "from": "2027-10-31T01:00:00Z",
+            "offset": "+00:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "sun 01:00",
+            "until": "sun 02:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "in_bst",
+          "target": {
+            "time": "2027-10-31T00:10:00Z"
+          },
+          "local": "Sun 2027-10-31 01:10:00 +01:00 (BST, Europe/London)",
+          "expected": {
+            "opening": {
+              "from": "2027-10-31T00:00:00Z",
+              "until": "2027-10-31T02:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "in_gmt",
+          "target": {
+            "time": "2027-10-31T01:50:00Z"
+          },
+          "local": "Sun 2027-10-31 01:50:00 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "opening": {
+              "from": "2027-10-31T00:00:00Z",
+              "until": "2027-10-31T02:00:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "london_spring_forward_one_opening",
+      "note": "Round 8 X5: on 2027-03-28 London skips 01:00 to 02:00, so Sun 00:00 to 01:00 GMT and Sun 02:00 to 03:00 BST touch: one opening across the change.",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-05-01T00:00:00Z",
+      "window": {
+        "timeZone": "Europe/London",
+        "start": "2027-03-20T00:00:00Z",
+        "end": "2027-04-10T00:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-20T00:00:00Z",
+            "offset": "+00:00"
+          },
+          {
+            "from": "2027-03-28T01:00:00Z",
+            "offset": "+01:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "sun 00:00",
+            "until": "sun 01:00"
+          },
+          {
+            "from": "sun 02:00",
+            "until": "sun 03:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "before_the_change",
+          "target": {
+            "time": "2027-03-28T00:30:00Z"
+          },
+          "local": "Sun 2027-03-28 00:30:00 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-28T00:00:00Z",
+              "until": "2027-03-28T02:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "after_the_change",
+          "target": {
+            "time": "2027-03-28T01:30:00Z"
+          },
+          "local": "Sun 2027-03-28 02:30:00 +01:00 (BST, Europe/London)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-28T00:00:00Z",
+              "until": "2027-03-28T02:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "a_week_before",
+          "target": {
+            "time": "2027-03-21T00:30:00Z"
+          },
+          "local": "Sun 2027-03-21 00:30:00 +00:00 (GMT, Europe/London)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-21T00:00:00Z",
+              "until": "2027-03-21T01:00:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "monday_split_is_no_edge",
+      "note": "Round 8 X5: Sun 22:00 to Mon 02:00 in New York is stored as two arcs split at Monday 00:00. Asked on Sunday 2027-04-11 at 23:00 local, the opening runs from Sunday 22:00 to Monday 02:00 (02:00Z to 06:00Z). maxRunMinutes is 90, so a run from Sunday 22:00 is cut at 23:30, and Monday 00:00 is no new opening.",
+      "validFrom": "2027-04-01T00:00:00Z",
+      "validUntil": "2027-05-01T12:00:00Z",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-04-01T04:00:00Z",
+        "end": "2027-05-01T04:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-04-01T04:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 00:00",
+            "until": "mon 02:00"
+          },
+          {
+            "from": "sun 22:00",
+            "until": "sun 24:00"
+          }
+        ],
+        "maxRunMinutes": 90
+      },
+      "checks": [
+        {
+          "name": "sunday_2300",
+          "target": {
+            "time": "2027-04-12T03:00:00Z"
+          },
+          "local": "Sun 2027-04-11 23:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-12T02:00:00Z",
+              "until": "2027-04-12T06:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "monday_0000",
+          "target": {
+            "time": "2027-04-12T04:00:00Z"
+          },
+          "local": "Mon 2027-04-12 00:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-12T02:00:00Z",
+              "until": "2027-04-12T06:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "monday_0130",
+          "target": {
+            "time": "2027-04-12T05:30:00Z"
+          },
+          "local": "Mon 2027-04-12 01:30:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-12T02:00:00Z",
+              "until": "2027-04-12T06:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "monday_0200",
+          "target": {
+            "time": "2027-04-12T06:00:00Z"
+          },
+          "local": "Mon 2027-04-12 02:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "run_cut_at_max_run",
+          "target": {
+            "time": "2027-04-12T03:00:00Z",
+            "runStartedAt": "2027-04-12T02:00:00Z"
+          },
+          "local": "Sun 2027-04-11 23:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-12T02:00:00Z",
+              "until": "2027-04-12T03:30:00Z"
+            }
+          }
+        },
+        {
+          "name": "run_at_its_limit",
+          "target": {
+            "time": "2027-04-12T03:30:00Z",
+            "runStartedAt": "2027-04-12T02:00:00Z"
+          },
+          "local": "Sun 2027-04-11 23:30:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "run_start_with_fraction",
+          "target": {
+            "time": "2027-04-12T03:00:00Z",
+            "runStartedAt": "2027-04-12T02:00:00.25Z"
+          },
+          "local": "Sun 2027-04-11 23:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-12T02:00:00Z",
+              "until": "2027-04-12T03:30:00.25Z"
+            }
+          }
+        },
+        {
+          "name": "run_from_monday_0000",
+          "target": {
+            "time": "2027-04-12T05:00:00Z",
+            "runStartedAt": "2027-04-12T04:00:00Z"
+          },
+          "local": "Mon 2027-04-12 01:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-12T02:00:00Z",
+              "until": "2027-04-12T05:30:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "window_start_and_pause_end_as_from",
+      "note": "Round 8 X5: a (child) window that starts at 12:00 local, inside the Monday arc, opens at its start; a pause's end opens the rest of the arc.",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-15T16:00:00Z",
+        "end": "2027-03-20T04:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-15T16:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-16T15:00:00Z",
+            "end": "2027-03-16T16:00:00Z"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "monday_1300",
+          "target": {
+            "time": "2027-03-15T17:00:00Z"
+          },
+          "local": "Mon 2027-03-15 13:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-15T16:00:00Z",
+              "until": "2027-03-15T21:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "before_the_window",
+          "target": {
+            "time": "2027-03-15T15:59:59Z"
+          },
+          "local": "Mon 2027-03-15 11:59:59 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "tuesday_1000_before_pause",
+          "target": {
+            "time": "2027-03-16T14:00:00Z"
+          },
+          "local": "Tue 2027-03-16 10:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-16T13:00:00Z",
+              "until": "2027-03-16T15:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "tuesday_1130_in_pause",
+          "target": {
+            "time": "2027-03-16T15:30:00Z"
+          },
+          "local": "Tue 2027-03-16 11:30:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "tuesday_1200_pause_end",
+          "target": {
+            "time": "2027-03-16T16:00:00Z"
+          },
+          "local": "Tue 2027-03-16 12:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-16T16:00:00Z",
+              "until": "2027-03-16T21:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "friday_1600",
+          "target": {
+            "time": "2027-03-19T20:00:00Z"
+          },
+          "local": "Fri 2027-03-19 16:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-19T13:00:00Z",
+              "until": "2027-03-19T21:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "friday_2200_after_hours",
+          "target": {
+            "time": "2027-03-20T02:00:00Z"
+          },
+          "local": "Fri 2027-03-19 22:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "no_weekly_hours",
+      "note": "Round 8 X5: with no weekly hours, the window's bounds and the pauses are the only edges.",
+      "validFrom": "2027-03-08T00:00:00Z",
+      "validUntil": "2027-03-10T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-03-08T12:00:00Z",
+        "end": "2027-03-10T00:00:00Z",
+        "pauses": [
+          {
+            "start": "2027-03-08T14:00:00Z",
+            "end": "2027-03-08T15:00:00Z"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "before_the_pause",
+          "target": {
+            "time": "2027-03-08T13:00:00Z"
+          },
+          "local": "Mon 2027-03-08 13:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-08T12:00:00Z",
+              "until": "2027-03-08T14:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "after_the_pause",
+          "target": {
+            "time": "2027-03-09T12:00:00Z"
+          },
+          "local": "Tue 2027-03-09 12:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-08T15:00:00Z",
+              "until": "2027-03-10T00:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "window_end",
+          "target": {
+            "time": "2027-03-10T00:00:00Z"
+          },
+          "local": "Wed 2027-03-10 00:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "skew_cuts_until",
+      "note": "Round 9 R9-1 (bypass M1): window 02:00Z to 06:00Z, pause 03:00Z to 03:30Z, maxRunMinutes 90, minClockSkewSeconds 120. until is the edge minus 120 seconds at a window end, a pause start and the run cap, where inScope with the same skew and run start first refuses; from is unchanged, even where inScope still refuses (02:00:30Z).",
+      "validFrom": "2027-04-18T00:00:00Z",
+      "validUntil": "2027-04-19T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-04-18T02:00:00Z",
+        "end": "2027-04-18T06:00:00Z",
+        "pauses": [
+          {
+            "start": "2027-04-18T03:00:00Z",
+            "end": "2027-04-18T03:30:00Z"
+          }
+        ],
+        "maxRunMinutes": 90,
+        "minClockSkewSeconds": 120
+      },
+      "checks": [
+        {
+          "name": "window_end",
+          "target": {
+            "time": "2027-04-18T05:57:00Z",
+            "runStartedAt": "2027-04-18T05:00:00Z"
+          },
+          "local": "Sun 2027-04-18 05:57:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-18T03:30:00Z",
+              "until": "2027-04-18T05:58:00Z"
+            }
+          }
+        },
+        {
+          "name": "pause_start",
+          "target": {
+            "time": "2027-04-18T02:57:00Z",
+            "runStartedAt": "2027-04-18T02:00:00Z"
+          },
+          "local": "Sun 2027-04-18 02:57:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-18T02:00:00Z",
+              "until": "2027-04-18T02:58:00Z"
+            }
+          }
+        },
+        {
+          "name": "run_cap",
+          "target": {
+            "time": "2027-04-18T05:27:00Z",
+            "runStartedAt": "2027-04-18T04:00:00Z"
+          },
+          "local": "Sun 2027-04-18 05:27:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-18T03:30:00Z",
+              "until": "2027-04-18T05:28:00Z"
+            }
+          }
+        },
+        {
+          "name": "at_the_cut",
+          "target": {
+            "time": "2027-04-18T05:58:00Z",
+            "runStartedAt": "2027-04-18T05:00:00Z"
+          },
+          "local": "Sun 2027-04-18 05:58:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "from_unchanged",
+          "target": {
+            "time": "2027-04-18T02:00:30Z"
+          },
+          "local": "Sun 2027-04-18 02:00:30 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-18T02:00:00Z",
+              "until": "2027-04-18T02:58:00Z"
+            }
+          }
+        },
+        {
+          "name": "pause_end_as_from",
+          "target": {
+            "time": "2027-04-18T03:45:00Z"
+          },
+          "local": "Sun 2027-04-18 03:45:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-18T03:30:00Z",
+              "until": "2027-04-18T05:58:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "utc_end_skew_120",
+      "note": "Round 9 R9-1 (canon M1): a UTC window ending 17:00Z with minClockSkewSeconds 120. inScope allows at 16:57:59Z and refuses from 16:58:00Z, where until falls.",
+      "validFrom": "2027-03-19T00:00:00Z",
+      "validUntil": "2027-03-20T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-03-19T09:00:00Z",
+        "end": "2027-03-19T17:00:00Z",
+        "minClockSkewSeconds": 120
+      },
+      "checks": [
+        {
+          "name": "last_second",
+          "target": {
+            "time": "2027-03-19T16:57:59Z"
+          },
+          "local": "Fri 2027-03-19 16:57:59 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-19T09:00:00Z",
+              "until": "2027-03-19T16:58:00Z"
+            }
+          }
+        },
+        {
+          "name": "at_the_cut",
+          "target": {
+            "time": "2027-03-19T16:58:00Z"
+          },
+          "local": "Fri 2027-03-19 16:58:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "target_skew_only",
+      "note": "Round 9 R9-1: the same grant without minClockSkewSeconds; the target's clockSkewSeconds 5 moves until 5 seconds earlier.",
+      "validFrom": "2027-03-19T00:00:00Z",
+      "validUntil": "2027-03-20T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-03-19T09:00:00Z",
+        "end": "2027-03-19T17:00:00Z"
+      },
+      "checks": [
+        {
+          "name": "skew_5",
+          "target": {
+            "time": "2027-03-19T16:59:00Z",
+            "clockSkewSeconds": 5
+          },
+          "local": "Fri 2027-03-19 16:59:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-19T09:00:00Z",
+              "until": "2027-03-19T16:59:55Z"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

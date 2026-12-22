@@ -1,0 +1,975 @@
+{
+  "description": "IP addresses (3.3.3), read for a target or an entry under the grant's listed NAT64 prefixes. expected.address is the canonical text (dotted decimal, or RFC 5952 in hex), computed with Python's ipaddress module; the validator refuses any other spelling as not_canonical. expected.ipv4 is the IPv4 address the refusal's detail names: what C's inet_aton reads (computed with socket.inet_aton), or the address a carrying range holds (computed with ipaddress). classes: for canonical addresses, whether the address is always forbidden, its special-range classes in the record's order (3.3.5; classes nest) and whether it is a cloud metadata endpoint (3.3.6), written by hand. The canonical IPv6 text is RFC 5952 section 4 only: hex groups, never a dotted IPv4 tail (round 6 V9). anycast: whether an address is the Subnet-Router anycast address (interface identifier all zero) or an RFC 2526 reserved subnet anycast address (identifier fdff:ffff:ffff:ff80 to fdff:ffff:ffff:ffff, id in the low 7 bits), computed here; anycastDecisions: such a target is always denied (address_reserved_anycast, a decision reason), whatever the grant allows, an allow /128 that names it included (round 7 W1); allowBlocks are the allowPrefixes aggregated (RFC 4632, computed with ipaddress.collapse_addresses) and change nothing. resolutionAddresses: an address in an entry's resolutions; any refusal of the address rules, not_canonical and carrying ranges included, is resolutions_invalid, with the inner code as cause (round 6 V8).",
+  "cases": [
+    {
+      "input": "192.0.2.1",
+      "expected": {
+        "address": "192.0.2.1"
+      }
+    },
+    {
+      "input": "0.0.0.0",
+      "expected": {
+        "address": "0.0.0.0"
+      }
+    },
+    {
+      "input": "255.255.255.255",
+      "expected": {
+        "address": "255.255.255.255"
+      }
+    },
+    {
+      "input": "2001:db8::1",
+      "expected": {
+        "address": "2001:db8::1"
+      }
+    },
+    {
+      "input": "2001:DB8::1",
+      "expected": {
+        "address": "2001:db8::1"
+      }
+    },
+    {
+      "input": "2001:0db8:0000:0000:0000:ff00:0042:8329",
+      "expected": {
+        "address": "2001:db8::ff00:42:8329"
+      }
+    },
+    {
+      "input": "2001:db8:0:0:1:0:0:1",
+      "expected": {
+        "address": "2001:db8::1:0:0:1"
+      }
+    },
+    {
+      "input": "::",
+      "expected": {
+        "address": "::"
+      }
+    },
+    {
+      "input": "::1",
+      "expected": {
+        "address": "::1"
+      }
+    },
+    {
+      "input": "fe80::1",
+      "expected": {
+        "address": "fe80::1"
+      }
+    },
+    {
+      "input": "2001:db8::192.0.2.1",
+      "expected": {
+        "address": "2001:db8::c000:201"
+      }
+    },
+    {
+      "input": "2001:db8::0.0.0.1",
+      "expected": {
+        "address": "2001:db8::1"
+      }
+    },
+    {
+      "input": "2001:db8:1:2:3:4:192.0.2.1",
+      "expected": {
+        "address": "2001:db8:1:2:3:4:c000:201"
+      }
+    },
+    {
+      "input": "fe80::10.0.0.1",
+      "expected": {
+        "address": "fe80::a00:1"
+      }
+    },
+    {
+      "input": "::1.0.0.0",
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "ipv4": "1.0.0.0"
+      }
+    },
+    {
+      "input": "fd00:ec2::254",
+      "expected": {
+        "address": "fd00:ec2::254"
+      }
+    },
+    {
+      "input": "0300.0.2.1",
+      "expected": {
+        "code": "address_ipv4_nonstandard",
+        "ipv4": "192.0.2.1"
+      }
+    },
+    {
+      "input": "0xc0.0.2.1",
+      "expected": {
+        "code": "address_ipv4_nonstandard",
+        "ipv4": "192.0.2.1"
+      }
+    },
+    {
+      "input": "0xc0000201",
+      "expected": {
+        "code": "address_ipv4_nonstandard",
+        "ipv4": "192.0.2.1"
+      }
+    },
+    {
+      "input": "3221225985",
+      "expected": {
+        "code": "address_ipv4_nonstandard",
+        "ipv4": "192.0.2.1"
+      }
+    },
+    {
+      "input": "192.0.2.01",
+      "expected": {
+        "code": "address_ipv4_nonstandard",
+        "ipv4": "192.0.2.1"
+      }
+    },
+    {
+      "input": "192.0.2",
+      "expected": {
+        "code": "address_ipv4_nonstandard",
+        "ipv4": "192.0.0.2"
+      }
+    },
+    {
+      "input": "127.1",
+      "expected": {
+        "code": "address_ipv4_nonstandard",
+        "ipv4": "127.0.0.1"
+      }
+    },
+    {
+      "input": "2001:db8::010.0.0.1",
+      "expected": {
+        "code": "address_ipv4_nonstandard",
+        "ipv4": "8.0.0.1"
+      }
+    },
+    {
+      "input": "192.0.2.256",
+      "expected": {
+        "code": "address_invalid"
+      }
+    },
+    {
+      "input": "1.2.3.4.5",
+      "expected": {
+        "code": "address_invalid"
+      }
+    },
+    {
+      "input": "",
+      "expected": {
+        "code": "address_invalid"
+      }
+    },
+    {
+      "input": "192.0.2.1:443",
+      "expected": {
+        "code": "address_invalid"
+      }
+    },
+    {
+      "input": "1::2::3",
+      "expected": {
+        "code": "address_invalid"
+      }
+    },
+    {
+      "input": "12345::",
+      "expected": {
+        "code": "address_invalid"
+      }
+    },
+    {
+      "input": "fe80::1%eth0",
+      "expected": {
+        "code": "address_zone_id"
+      }
+    },
+    {
+      "input": "fe80::1%25eth0",
+      "expected": {
+        "code": "address_zone_id"
+      }
+    },
+    {
+      "input": "[2001:db8::1]",
+      "expected": {
+        "code": "address_bracketed"
+      }
+    },
+    {
+      "input": "[2001:db8::1]:443",
+      "expected": {
+        "code": "address_bracketed"
+      }
+    },
+    {
+      "input": "::ffff:192.0.2.1",
+      "expected": {
+        "code": "address_ipv4_mapped",
+        "ipv4": "192.0.2.1"
+      }
+    },
+    {
+      "input": "::ffff:c000:201",
+      "expected": {
+        "code": "address_ipv4_mapped",
+        "ipv4": "192.0.2.1"
+      }
+    },
+    {
+      "input": "::192.0.2.1",
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "ipv4": "192.0.2.1"
+      }
+    },
+    {
+      "input": "::ffff:0:192.0.2.1",
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "ipv4": "192.0.2.1"
+      }
+    },
+    {
+      "input": "64:ff9b::192.0.2.1",
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "ipv4": "192.0.2.1"
+      }
+    },
+    {
+      "input": "64:ff9b:1:c000:2:100::",
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "ipv4": "192.0.2.1"
+      }
+    },
+    {
+      "input": "2002:c000:201::1",
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "ipv4": "192.0.2.1"
+      }
+    },
+    {
+      "input": "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "ipv4": "192.0.2.45 (server 65.54.227.120)"
+      }
+    },
+    {
+      "input": "2001:db8:64::c633:6407",
+      "nat64Prefixes": [
+        "2001:db8:64::/96"
+      ],
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "ipv4": "198.51.100.7"
+      }
+    },
+    {
+      "input": "2001:db8:64::c633:6407",
+      "expected": {
+        "address": "2001:db8:64::c633:6407"
+      }
+    },
+    {
+      "input": "2001:db8:1:2:0:5efe:a14:2",
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "ipv4": "10.20.0.2"
+      }
+    },
+    {
+      "input": "2001:db8:1:2:300:5efe:a14:2",
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "ipv4": "10.20.0.2"
+      }
+    },
+    {
+      "input": "2001:db8:1:2:400:5efe:a14:2",
+      "expected": {
+        "address": "2001:db8:1:2:400:5efe:a14:2"
+      }
+    }
+  ],
+  "classes": [
+    {
+      "address": "0.0.0.0",
+      "forbidden": true,
+      "classes": [],
+      "metadata": false
+    },
+    {
+      "address": "0.1.2.3",
+      "forbidden": true,
+      "classes": [],
+      "metadata": false
+    },
+    {
+      "address": "255.255.255.255",
+      "forbidden": true,
+      "classes": [],
+      "metadata": false
+    },
+    {
+      "address": "240.0.0.1",
+      "forbidden": true,
+      "classes": [],
+      "metadata": false
+    },
+    {
+      "address": "224.0.0.251",
+      "forbidden": true,
+      "classes": [],
+      "metadata": false
+    },
+    {
+      "address": "::",
+      "forbidden": true,
+      "classes": [],
+      "metadata": false
+    },
+    {
+      "address": "ff02::1",
+      "forbidden": true,
+      "classes": [],
+      "metadata": false
+    },
+    {
+      "address": "10.1.2.3",
+      "forbidden": false,
+      "classes": [
+        "private_use"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "172.31.255.255",
+      "forbidden": false,
+      "classes": [
+        "private_use"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "172.32.0.0",
+      "forbidden": false,
+      "classes": [],
+      "metadata": false
+    },
+    {
+      "address": "192.168.1.1",
+      "forbidden": false,
+      "classes": [
+        "private_use"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "100.64.0.1",
+      "forbidden": false,
+      "classes": [
+        "shared_address"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "100.100.100.200",
+      "forbidden": false,
+      "classes": [
+        "shared_address"
+      ],
+      "metadata": true
+    },
+    {
+      "address": "127.0.0.1",
+      "forbidden": false,
+      "classes": [
+        "loopback"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "::1",
+      "forbidden": false,
+      "classes": [
+        "loopback"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "169.254.169.254",
+      "forbidden": false,
+      "classes": [
+        "link_local"
+      ],
+      "metadata": true
+    },
+    {
+      "address": "169.254.170.2",
+      "forbidden": false,
+      "classes": [
+        "link_local"
+      ],
+      "metadata": true
+    },
+    {
+      "address": "169.254.170.23",
+      "forbidden": false,
+      "classes": [
+        "link_local"
+      ],
+      "metadata": true
+    },
+    {
+      "address": "fe80::1",
+      "forbidden": false,
+      "classes": [
+        "link_local"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "192.0.0.9",
+      "forbidden": false,
+      "classes": [
+        "ietf_protocol"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "192.88.99.1",
+      "forbidden": false,
+      "classes": [
+        "relay_anycast"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "198.18.0.1",
+      "forbidden": false,
+      "classes": [
+        "benchmarking"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "2001:2::1",
+      "forbidden": false,
+      "classes": [
+        "ietf_protocol",
+        "benchmarking"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "2001::1",
+      "forbidden": false,
+      "classes": [
+        "ietf_protocol"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "2001:20::1",
+      "forbidden": false,
+      "classes": [
+        "ietf_protocol"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "2001:1ff:ffff::1",
+      "forbidden": false,
+      "classes": [
+        "ietf_protocol"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "2001:200::1",
+      "forbidden": false,
+      "classes": [],
+      "metadata": false
+    },
+    {
+      "address": "fc00::1",
+      "forbidden": false,
+      "classes": [
+        "unique_local"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "fd00:ec2::254",
+      "forbidden": false,
+      "classes": [
+        "unique_local"
+      ],
+      "metadata": true
+    },
+    {
+      "address": "fd00:ec2::23",
+      "forbidden": false,
+      "classes": [
+        "unique_local"
+      ],
+      "metadata": true
+    },
+    {
+      "address": "fec0::1",
+      "forbidden": false,
+      "classes": [
+        "site_local"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "100::1",
+      "forbidden": false,
+      "classes": [
+        "discard_only"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "100:0:0:1::1",
+      "forbidden": false,
+      "classes": [
+        "discard_only"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "100:0:0:2::1",
+      "forbidden": false,
+      "classes": [],
+      "metadata": false
+    },
+    {
+      "address": "5f00::1",
+      "forbidden": false,
+      "classes": [
+        "segment_routing"
+      ],
+      "metadata": false
+    },
+    {
+      "address": "168.63.129.16",
+      "forbidden": false,
+      "classes": [],
+      "metadata": true
+    },
+    {
+      "address": "192.0.2.1",
+      "forbidden": false,
+      "classes": [],
+      "metadata": false
+    },
+    {
+      "address": "2001:db8::1",
+      "forbidden": false,
+      "classes": [],
+      "metadata": false
+    }
+  ],
+  "anycast": [
+    {
+      "address": "2001:db8:1:2::",
+      "expected": {
+        "kind": "subnetRouter"
+      }
+    },
+    {
+      "address": "2001:db8:1:2:fdff:ffff:ffff:ff80",
+      "expected": {
+        "kind": "reserved",
+        "id": 0
+      }
+    },
+    {
+      "address": "2001:db8:1:2:fdff:ffff:ffff:fffe",
+      "expected": {
+        "kind": "reserved",
+        "id": 126
+      }
+    },
+    {
+      "address": "2001:db8:1:2:fdff:ffff:ffff:ffff",
+      "expected": {
+        "kind": "reserved",
+        "id": 127
+      }
+    },
+    {
+      "address": "2001:db8:1:2:fdff:ffff:ffff:ff7f",
+      "expected": null
+    },
+    {
+      "address": "2001:db8:1:2:fe00::",
+      "expected": null
+    },
+    {
+      "address": "2001:db8:1:2:fdff:ffff:fffe:ffff",
+      "expected": null
+    },
+    {
+      "address": "2001:db8:1:2::1",
+      "expected": null
+    },
+    {
+      "address": "2001:db8:1:2:1::",
+      "expected": null
+    },
+    {
+      "address": "::1",
+      "expected": null
+    },
+    {
+      "address": "192.0.2.0",
+      "expected": null
+    },
+    {
+      "address": "0.0.0.0",
+      "expected": null
+    }
+  ],
+  "anycastDecisions": [
+    {
+      "target": "2001:db8:1:2::",
+      "allowPrefixes": [
+        "2001:db8:1:2::/64"
+      ],
+      "allowBlocks": [
+        "2001:db8:1:2::/64"
+      ],
+      "expected": {
+        "code": "address_reserved_anycast"
+      }
+    },
+    {
+      "target": "2001:db8:1:2::",
+      "allowPrefixes": [],
+      "allowBlocks": [],
+      "expected": {
+        "code": "address_reserved_anycast"
+      }
+    },
+    {
+      "target": "2001:db8:1:2::",
+      "allowPrefixes": [
+        "2001:db8:1:2::/127"
+      ],
+      "allowBlocks": [
+        "2001:db8:1:2::/127"
+      ],
+      "expected": {
+        "code": "address_reserved_anycast"
+      }
+    },
+    {
+      "target": "2001:db8:1:2::",
+      "allowPrefixes": [
+        "2001:db8:1:2::1/128"
+      ],
+      "allowBlocks": [
+        "2001:db8:1:2::1/128"
+      ],
+      "expected": {
+        "code": "address_reserved_anycast"
+      }
+    },
+    {
+      "target": "2001:db8:1:2:fdff:ffff:ffff:fffe",
+      "allowPrefixes": [
+        "2001:db8:1:2::/64"
+      ],
+      "allowBlocks": [
+        "2001:db8:1:2::/64"
+      ],
+      "expected": {
+        "code": "address_reserved_anycast"
+      }
+    },
+    {
+      "target": "2001:db8:1:2:fdff:ffff:ffff:fffe",
+      "allowPrefixes": [
+        "2001:db8:1:2:fdff:ffff:ffff:fffe/128"
+      ],
+      "allowBlocks": [
+        "2001:db8:1:2:fdff:ffff:ffff:fffe/128"
+      ],
+      "expected": {
+        "code": "address_reserved_anycast"
+      }
+    },
+    {
+      "target": "2001:db8:1:2::",
+      "allowPrefixes": [
+        "2001:db8:1:2::/128"
+      ],
+      "allowBlocks": [
+        "2001:db8:1:2::/128"
+      ],
+      "expected": {
+        "code": "address_reserved_anycast"
+      }
+    },
+    {
+      "target": "2001:db8:1:2::1",
+      "allowPrefixes": [],
+      "allowBlocks": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "target": "192.0.2.0",
+      "allowPrefixes": [],
+      "allowBlocks": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "target": "2001:db8:1:2::",
+      "allowPrefixes": [
+        "2001:db8:1:2::/128",
+        "2001:db8:1:2::1/128"
+      ],
+      "allowBlocks": [
+        "2001:db8:1:2::/127"
+      ],
+      "expected": {
+        "code": "address_reserved_anycast"
+      }
+    },
+    {
+      "target": "2001:db8:1:2::",
+      "allowPrefixes": [
+        "2001:db8::/32",
+        "2001:db8:1:2::/128"
+      ],
+      "allowBlocks": [
+        "2001:db8::/32"
+      ],
+      "expected": {
+        "code": "address_reserved_anycast"
+      }
+    },
+    {
+      "target": "2001:db8:1:2::",
+      "allowPrefixes": [
+        "2001:db8:1:2::/128",
+        "2001:db8:1:2::2/128"
+      ],
+      "allowBlocks": [
+        "2001:db8:1:2::/128",
+        "2001:db8:1:2::2/128"
+      ],
+      "expected": {
+        "code": "address_reserved_anycast"
+      }
+    }
+  ],
+  "resolutionAddresses": [
+    {
+      "input": "203.0.113.30",
+      "nat64Prefixes": [],
+      "expected": {
+        "address": "203.0.113.30"
+      }
+    },
+    {
+      "input": "2001:db8::1",
+      "nat64Prefixes": [],
+      "expected": {
+        "address": "2001:db8::1"
+      }
+    },
+    {
+      "input": "2001:db8:1:2::",
+      "nat64Prefixes": [],
+      "expected": {
+        "address": "2001:db8:1:2::"
+      }
+    },
+    {
+      "input": "2001:db8:64::1:c633:6407",
+      "nat64Prefixes": [
+        "2001:db8:64::/96"
+      ],
+      "expected": {
+        "address": "2001:db8:64::1:c633:6407"
+      }
+    },
+    {
+      "input": "2001:db8:64::c633:6407",
+      "nat64Prefixes": [],
+      "expected": {
+        "address": "2001:db8:64::c633:6407"
+      }
+    },
+    {
+      "input": "2001:db8:64::c633:6407",
+      "nat64Prefixes": [
+        "2001:db8:64::/96"
+      ],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_embeds_ipv4"
+      }
+    },
+    {
+      "input": "::ffff:c000:201",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_ipv4_mapped"
+      }
+    },
+    {
+      "input": "::c000:201",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_embeds_ipv4"
+      }
+    },
+    {
+      "input": "::ffff:0:c000:201",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_embeds_ipv4"
+      }
+    },
+    {
+      "input": "64:ff9b::c000:201",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_embeds_ipv4"
+      }
+    },
+    {
+      "input": "64:ff9b:1:c000:2:100::",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_embeds_ipv4"
+      }
+    },
+    {
+      "input": "2002:c000:201::1",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_embeds_ipv4"
+      }
+    },
+    {
+      "input": "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_embeds_ipv4"
+      }
+    },
+    {
+      "input": "2001:db8:1:2:0:5efe:a14:2",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_embeds_ipv4"
+      }
+    },
+    {
+      "input": "2001:db8:1:2:200:5efe:a14:2",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_embeds_ipv4"
+      }
+    },
+    {
+      "input": "2001:DB8::1",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "not_canonical"
+      }
+    },
+    {
+      "input": "2001:db8::192.0.2.1",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "not_canonical"
+      }
+    },
+    {
+      "input": "::ffff:192.0.2.1",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_ipv4_mapped"
+      }
+    },
+    {
+      "input": "0300.0.2.1",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_ipv4_nonstandard"
+      }
+    },
+    {
+      "input": "[2001:db8::1]",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_bracketed"
+      }
+    },
+    {
+      "input": "",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": "",
+        "cause": "address_invalid"
+      }
+    }
+  ]
+}

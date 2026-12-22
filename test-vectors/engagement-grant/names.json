@@ -1,0 +1,1337 @@
+{
+  "description": "DNS names (3.3.1). Each input is read four ways: as an entry by a builder (which lowers ASCII letters and reports it), by the validator (which wants the canonical spelling), as a target host (never rewritten) and as a target alias (which may end with one dot). Expected values are written by hand; A-labels are computed with Python's Punycode codec, and the separator cases cover every non-ASCII code point of the generated separator set.",
+  "unicodeVersion": "15.1.0",
+  "cases": [
+    {
+      "input": "example.com",
+      "entry": {
+        "name": "example.com",
+        "lowered": false
+      },
+      "validate": {
+        "ok": true
+      },
+      "target": {
+        "ok": true
+      },
+      "alias": {
+        "name": "example.com"
+      }
+    },
+    {
+      "input": "EXAMPLE.com",
+      "entry": {
+        "name": "example.com",
+        "lowered": true
+      },
+      "validate": {
+        "code": "not_canonical"
+      },
+      "target": {
+        "ok": true
+      },
+      "alias": {
+        "name": "EXAMPLE.com"
+      }
+    },
+    {
+      "input": "App.Example.COM",
+      "entry": {
+        "name": "app.example.com",
+        "lowered": true
+      },
+      "validate": {
+        "code": "not_canonical"
+      },
+      "target": {
+        "ok": true
+      },
+      "alias": {
+        "name": "App.Example.COM"
+      }
+    },
+    {
+      "input": "example.com.",
+      "entry": {
+        "code": "host_trailing_dot"
+      },
+      "validate": {
+        "code": "host_trailing_dot"
+      },
+      "target": {
+        "code": "host_trailing_dot"
+      },
+      "alias": {
+        "name": "example.com"
+      }
+    },
+    {
+      "input": "EXAMPLE.com.",
+      "entry": {
+        "code": "host_trailing_dot"
+      },
+      "validate": {
+        "code": "host_trailing_dot"
+      },
+      "target": {
+        "code": "host_trailing_dot"
+      },
+      "alias": {
+        "name": "EXAMPLE.com"
+      }
+    },
+    {
+      "input": "example.com..",
+      "entry": {
+        "code": "host_trailing_dot"
+      },
+      "validate": {
+        "code": "host_trailing_dot"
+      },
+      "target": {
+        "code": "host_trailing_dot"
+      },
+      "alias": {
+        "code": "host_trailing_dot"
+      }
+    },
+    {
+      "input": ".example.com",
+      "entry": {
+        "code": "host_empty_label"
+      },
+      "validate": {
+        "code": "host_empty_label"
+      },
+      "target": {
+        "code": "host_empty_label"
+      },
+      "alias": {
+        "code": "host_empty_label"
+      }
+    },
+    {
+      "input": "a..example.com",
+      "entry": {
+        "code": "host_empty_label"
+      },
+      "validate": {
+        "code": "host_empty_label"
+      },
+      "target": {
+        "code": "host_empty_label"
+      },
+      "alias": {
+        "code": "host_empty_label"
+      }
+    },
+    {
+      "input": "",
+      "entry": {
+        "code": "host_empty"
+      },
+      "validate": {
+        "code": "host_empty"
+      },
+      "target": {
+        "code": "host_empty"
+      },
+      "alias": {
+        "code": "host_empty"
+      }
+    },
+    {
+      "input": ".",
+      "entry": {
+        "code": "host_trailing_dot"
+      },
+      "validate": {
+        "code": "host_trailing_dot"
+      },
+      "target": {
+        "code": "host_trailing_dot"
+      },
+      "alias": {
+        "code": "host_empty"
+      }
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "entry": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "lowered": false
+      },
+      "validate": {
+        "ok": true
+      },
+      "target": {
+        "ok": true
+      },
+      "alias": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddde",
+      "entry": {
+        "code": "host_too_long"
+      },
+      "validate": {
+        "code": "host_too_long"
+      },
+      "target": {
+        "code": "host_too_long"
+      },
+      "alias": {
+        "code": "host_too_long"
+      }
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.com",
+      "entry": {
+        "code": "host_label_too_long"
+      },
+      "validate": {
+        "code": "host_label_too_long"
+      },
+      "target": {
+        "code": "host_label_too_long"
+      },
+      "alias": {
+        "code": "host_label_too_long"
+      }
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.com",
+      "entry": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.com",
+        "lowered": false
+      },
+      "validate": {
+        "ok": true
+      },
+      "target": {
+        "ok": true
+      },
+      "alias": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.com"
+      }
+    },
+    {
+      "input": "-a.example.com",
+      "entry": {
+        "code": "host_bad_label"
+      },
+      "validate": {
+        "code": "host_bad_label"
+      },
+      "target": {
+        "code": "host_bad_label"
+      },
+      "alias": {
+        "code": "host_bad_label"
+      }
+    },
+    {
+      "input": "a-.example.com",
+      "entry": {
+        "code": "host_bad_label"
+      },
+      "validate": {
+        "code": "host_bad_label"
+      },
+      "target": {
+        "code": "host_bad_label"
+      },
+      "alias": {
+        "code": "host_bad_label"
+      }
+    },
+    {
+      "input": "a_b.example.com",
+      "entry": {
+        "code": "host_bad_label"
+      },
+      "validate": {
+        "code": "host_bad_label"
+      },
+      "target": {
+        "code": "host_bad_label"
+      },
+      "alias": {
+        "code": "host_bad_label"
+      }
+    },
+    {
+      "input": "*.example.com",
+      "entry": {
+        "code": "host_bad_label"
+      },
+      "validate": {
+        "code": "host_bad_label"
+      },
+      "target": {
+        "code": "host_bad_label"
+      },
+      "alias": {
+        "code": "host_bad_label"
+      }
+    },
+    {
+      "input": "exa mple.com",
+      "entry": {
+        "code": "host_bad_label"
+      },
+      "validate": {
+        "code": "host_bad_label"
+      },
+      "target": {
+        "code": "host_bad_label"
+      },
+      "alias": {
+        "code": "host_bad_label"
+      }
+    },
+    {
+      "input": "localhost",
+      "entry": {
+        "code": "host_single_label"
+      },
+      "validate": {
+        "code": "host_single_label"
+      },
+      "target": {
+        "code": "host_single_label"
+      },
+      "alias": {
+        "code": "host_single_label"
+      }
+    },
+    {
+      "input": "localhost.",
+      "entry": {
+        "code": "host_trailing_dot"
+      },
+      "validate": {
+        "code": "host_trailing_dot"
+      },
+      "target": {
+        "code": "host_trailing_dot"
+      },
+      "alias": {
+        "code": "host_single_label"
+      }
+    },
+    {
+      "input": "app.localhost",
+      "entry": {
+        "code": "host_special_use"
+      },
+      "validate": {
+        "code": "host_special_use"
+      },
+      "target": {
+        "code": "host_special_use"
+      },
+      "alias": {
+        "code": "host_special_use"
+      }
+    },
+    {
+      "input": "app.LOCALHOST",
+      "entry": {
+        "code": "host_special_use"
+      },
+      "validate": {
+        "code": "host_special_use"
+      },
+      "target": {
+        "code": "host_special_use"
+      },
+      "alias": {
+        "code": "host_special_use"
+      }
+    },
+    {
+      "input": "localhost.example.com",
+      "entry": {
+        "name": "localhost.example.com",
+        "lowered": false
+      },
+      "validate": {
+        "ok": true
+      },
+      "target": {
+        "ok": true
+      },
+      "alias": {
+        "name": "localhost.example.com"
+      }
+    },
+    {
+      "input": "example",
+      "entry": {
+        "code": "host_single_label"
+      },
+      "validate": {
+        "code": "host_single_label"
+      },
+      "target": {
+        "code": "host_single_label"
+      },
+      "alias": {
+        "code": "host_single_label"
+      }
+    },
+    {
+      "input": "foo.0x1",
+      "entry": {
+        "code": "host_numeric_tld"
+      },
+      "validate": {
+        "code": "host_numeric_tld"
+      },
+      "target": {
+        "code": "host_numeric_tld"
+      },
+      "alias": {
+        "code": "host_numeric_tld"
+      }
+    },
+    {
+      "input": "foo.0X1F",
+      "entry": {
+        "code": "host_numeric_tld"
+      },
+      "validate": {
+        "code": "host_numeric_tld"
+      },
+      "target": {
+        "code": "host_numeric_tld"
+      },
+      "alias": {
+        "code": "host_numeric_tld"
+      }
+    },
+    {
+      "input": "foo.123",
+      "entry": {
+        "code": "host_numeric_tld"
+      },
+      "validate": {
+        "code": "host_numeric_tld"
+      },
+      "target": {
+        "code": "host_numeric_tld"
+      },
+      "alias": {
+        "code": "host_numeric_tld"
+      }
+    },
+    {
+      "input": "foo.0xg",
+      "entry": {
+        "name": "foo.0xg",
+        "lowered": false
+      },
+      "validate": {
+        "ok": true
+      },
+      "target": {
+        "ok": true
+      },
+      "alias": {
+        "name": "foo.0xg"
+      }
+    },
+    {
+      "input": "1.2.3.4.5",
+      "entry": {
+        "code": "host_numeric_tld"
+      },
+      "validate": {
+        "code": "host_numeric_tld"
+      },
+      "target": {
+        "code": "host_numeric_tld"
+      },
+      "alias": {
+        "code": "host_numeric_tld"
+      }
+    },
+    {
+      "input": "192.0.2.1",
+      "entry": {
+        "code": "host_is_address"
+      },
+      "validate": {
+        "code": "host_is_address"
+      },
+      "target": {
+        "code": "host_is_address"
+      },
+      "alias": {
+        "code": "host_is_address"
+      }
+    },
+    {
+      "input": "0300.0.2.1",
+      "entry": {
+        "code": "host_is_address"
+      },
+      "validate": {
+        "code": "host_is_address"
+      },
+      "target": {
+        "code": "host_is_address"
+      },
+      "alias": {
+        "code": "host_is_address"
+      }
+    },
+    {
+      "input": "0xc0.0.2.1",
+      "entry": {
+        "code": "host_is_address"
+      },
+      "validate": {
+        "code": "host_is_address"
+      },
+      "target": {
+        "code": "host_is_address"
+      },
+      "alias": {
+        "code": "host_is_address"
+      }
+    },
+    {
+      "input": "0xc0000201",
+      "entry": {
+        "code": "host_is_address"
+      },
+      "validate": {
+        "code": "host_is_address"
+      },
+      "target": {
+        "code": "host_is_address"
+      },
+      "alias": {
+        "code": "host_is_address"
+      }
+    },
+    {
+      "input": "3221225985",
+      "entry": {
+        "code": "host_is_address"
+      },
+      "validate": {
+        "code": "host_is_address"
+      },
+      "target": {
+        "code": "host_is_address"
+      },
+      "alias": {
+        "code": "host_is_address"
+      }
+    },
+    {
+      "input": "192.0.2.01",
+      "entry": {
+        "code": "host_is_address"
+      },
+      "validate": {
+        "code": "host_is_address"
+      },
+      "target": {
+        "code": "host_is_address"
+      },
+      "alias": {
+        "code": "host_is_address"
+      }
+    },
+    {
+      "input": "192.0.2",
+      "entry": {
+        "code": "host_is_address"
+      },
+      "validate": {
+        "code": "host_is_address"
+      },
+      "target": {
+        "code": "host_is_address"
+      },
+      "alias": {
+        "code": "host_is_address"
+      }
+    },
+    {
+      "input": "127.1",
+      "entry": {
+        "code": "host_is_address"
+      },
+      "validate": {
+        "code": "host_is_address"
+      },
+      "target": {
+        "code": "host_is_address"
+      },
+      "alias": {
+        "code": "host_is_address"
+      }
+    },
+    {
+      "input": "2001:db8::1",
+      "entry": {
+        "code": "host_is_address"
+      },
+      "validate": {
+        "code": "host_is_address"
+      },
+      "target": {
+        "code": "host_is_address"
+      },
+      "alias": {
+        "code": "host_is_address"
+      }
+    },
+    {
+      "input": "[2001:db8::1]",
+      "entry": {
+        "code": "host_is_address"
+      },
+      "validate": {
+        "code": "host_is_address"
+      },
+      "target": {
+        "code": "host_is_address"
+      },
+      "alias": {
+        "code": "host_is_address"
+      }
+    },
+    {
+      "input": "example.com:443",
+      "entry": {
+        "code": "host_is_address"
+      },
+      "validate": {
+        "code": "host_is_address"
+      },
+      "target": {
+        "code": "host_is_address"
+      },
+      "alias": {
+        "code": "host_is_address"
+      }
+    },
+    {
+      "input": "bücher.example",
+      "entry": {
+        "code": "host_not_ascii"
+      },
+      "validate": {
+        "code": "host_not_ascii"
+      },
+      "target": {
+        "code": "host_not_ascii"
+      },
+      "alias": {
+        "code": "host_not_ascii"
+      }
+    },
+    {
+      "input": "example。com",
+      "entry": {
+        "code": "host_not_ascii"
+      },
+      "validate": {
+        "code": "host_not_ascii"
+      },
+      "target": {
+        "code": "host_not_ascii"
+      },
+      "alias": {
+        "code": "host_not_ascii"
+      }
+    },
+    {
+      "input": "xn--bcher-kva.example",
+      "entry": {
+        "name": "xn--bcher-kva.example",
+        "lowered": false
+      },
+      "validate": {
+        "ok": true
+      },
+      "target": {
+        "ok": true
+      },
+      "alias": {
+        "name": "xn--bcher-kva.example"
+      }
+    },
+    {
+      "input": "XN--BCHER-KVA.EXAMPLE",
+      "entry": {
+        "name": "xn--bcher-kva.example",
+        "lowered": true
+      },
+      "validate": {
+        "code": "not_canonical"
+      },
+      "target": {
+        "ok": true
+      },
+      "alias": {
+        "name": "XN--BCHER-KVA.EXAMPLE"
+      }
+    },
+    {
+      "input": "xn--0.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--abc-123.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--fa-hia.example",
+      "entry": {
+        "code": "host_deviation_character"
+      },
+      "validate": {
+        "code": "host_deviation_character"
+      },
+      "target": {
+        "code": "host_deviation_character"
+      },
+      "alias": {
+        "code": "host_deviation_character"
+      }
+    },
+    {
+      "input": "www.xn--3xa.example",
+      "entry": {
+        "code": "host_deviation_character"
+      },
+      "validate": {
+        "code": "host_deviation_character"
+      },
+      "target": {
+        "code": "host_deviation_character"
+      },
+      "alias": {
+        "code": "host_deviation_character"
+      }
+    },
+    {
+      "input": "xn--ab-j1t.example",
+      "entry": {
+        "code": "host_deviation_character"
+      },
+      "validate": {
+        "code": "host_deviation_character"
+      },
+      "target": {
+        "code": "host_deviation_character"
+      },
+      "alias": {
+        "code": "host_deviation_character"
+      }
+    },
+    {
+      "input": "xn--ab-m1t.example",
+      "entry": {
+        "code": "host_deviation_character"
+      },
+      "validate": {
+        "code": "host_deviation_character"
+      },
+      "target": {
+        "code": "host_deviation_character"
+      },
+      "alias": {
+        "code": "host_deviation_character"
+      }
+    },
+    {
+      "input": "xn--fa-hia.xn--0.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "fass.example",
+      "entry": {
+        "name": "fass.example",
+        "lowered": false
+      },
+      "validate": {
+        "ok": true
+      },
+      "target": {
+        "ok": true
+      },
+      "alias": {
+        "name": "fass.example"
+      }
+    },
+    {
+      "input": "xn--4xa.example",
+      "entry": {
+        "name": "xn--4xa.example",
+        "lowered": false
+      },
+      "validate": {
+        "ok": true
+      },
+      "target": {
+        "ok": true
+      },
+      "alias": {
+        "name": "xn--4xa.example"
+      }
+    },
+    {
+      "input": "xn--ab-l3t.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-o3t.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-r3t.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-xuw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-0uw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-3uw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-6uw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-9uw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-dvw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-gvw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-jvw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-mvw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-pvw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-svw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-vvw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-yvw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-1vw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-4vw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-7vw.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-bww.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-eww.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-hww.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-kww.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-r13a.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-1e6a.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-hf6a.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-xg6a.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-d82n.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-y82n.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-xb3n.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-ue3n.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-yu3n.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-213n.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    },
+    {
+      "input": "xn--ab-xj52a.example",
+      "entry": {
+        "code": "host_bad_a_label"
+      },
+      "validate": {
+        "code": "host_bad_a_label"
+      },
+      "target": {
+        "code": "host_bad_a_label"
+      },
+      "alias": {
+        "code": "host_bad_a_label"
+      }
+    }
+  ]
+}

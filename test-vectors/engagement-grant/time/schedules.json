@@ -1,0 +1,1054 @@
+{
+  "description": "The zone's offset schedule over a window (design 3.3.12). computed: the schedule a builder writes for [start, end), and each entry's local reading. refused: windows whose schedule cannot be written; the path is relative to a window at /w. recorded: schedules a validator recomputes, with the release the grant records.",
+  "computed": [
+    {
+      "name": "u1_new_york",
+      "note": "U1: -05:00 from the start, -04:00 from 2027-03-14T07:00:00Z.",
+      "timeZone": "America/New_York",
+      "start": "2027-03-08T14:00:00Z",
+      "end": "2027-03-19T21:00:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "local": "Sun 2027-03-14 03:00:00 -04:00 (EDT, America/New_York)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "u2_kolkata",
+      "note": "U2: one entry, +05:30.",
+      "timeZone": "Asia/Kolkata",
+      "start": "2026-05-04T03:30:00Z",
+      "end": "2026-05-15T11:30:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-05-04T03:30:00Z",
+            "offset": "+05:30"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-05-04T03:30:00Z",
+            "local": "Mon 2026-05-04 09:00:00 +05:30 (IST, Asia/Kolkata)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "london_year",
+      "note": "Both of 2026's changes.",
+      "timeZone": "Europe/London",
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2027-01-01T00:00:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "offset": "+00:00"
+          },
+          {
+            "from": "2026-03-29T01:00:00Z",
+            "offset": "+01:00"
+          },
+          {
+            "from": "2026-10-25T01:00:00Z",
+            "offset": "+00:00"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "local": "Thu 2026-01-01 00:00:00 +00:00 (GMT, Europe/London)"
+          },
+          {
+            "from": "2026-03-29T01:00:00Z",
+            "local": "Sun 2026-03-29 02:00:00 +01:00 (BST, Europe/London)"
+          },
+          {
+            "from": "2026-10-25T01:00:00Z",
+            "local": "Sun 2026-10-25 01:00:00 +00:00 (GMT, Europe/London)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "lord_howe",
+      "note": "30-minute changes.",
+      "timeZone": "Australia/Lord_Howe",
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2027-01-01T00:00:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "offset": "+11:00"
+          },
+          {
+            "from": "2026-04-04T15:00:00Z",
+            "offset": "+10:30"
+          },
+          {
+            "from": "2026-10-03T15:30:00Z",
+            "offset": "+11:00"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "local": "Thu 2026-01-01 11:00:00 +11:00 (+11, Australia/Lord_Howe)"
+          },
+          {
+            "from": "2026-04-04T15:00:00Z",
+            "local": "Sun 2026-04-05 01:30:00 +10:30 (+1030, Australia/Lord_Howe)"
+          },
+          {
+            "from": "2026-10-03T15:30:00Z",
+            "local": "Sun 2026-10-04 02:30:00 +11:00 (+11, Australia/Lord_Howe)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "chatham",
+      "note": "+12:45 and +13:45.",
+      "timeZone": "Pacific/Chatham",
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2027-01-01T00:00:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "offset": "+13:45"
+          },
+          {
+            "from": "2026-04-04T14:00:00Z",
+            "offset": "+12:45"
+          },
+          {
+            "from": "2026-09-26T14:00:00Z",
+            "offset": "+13:45"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "local": "Thu 2026-01-01 13:45:00 +13:45 (+1345, Pacific/Chatham)"
+          },
+          {
+            "from": "2026-04-04T14:00:00Z",
+            "local": "Sun 2026-04-05 02:45:00 +12:45 (+1245, Pacific/Chatham)"
+          },
+          {
+            "from": "2026-09-26T14:00:00Z",
+            "local": "Sun 2026-09-27 03:45:00 +13:45 (+1345, Pacific/Chatham)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "kiritimati",
+      "note": "+14:00, no change.",
+      "timeZone": "Pacific/Kiritimati",
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2027-01-01T00:00:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "offset": "+14:00"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "local": "Thu 2026-01-01 14:00:00 +14:00 (+14, Pacific/Kiritimati)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "kathmandu",
+      "note": "+05:45, no change.",
+      "timeZone": "Asia/Kathmandu",
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2027-01-01T00:00:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "offset": "+05:45"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "local": "Thu 2026-01-01 05:45:00 +05:45 (+0545, Asia/Kathmandu)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "vancouver_2026f",
+      "note": "Release 2026f: no fall back on 2026-11-01 (only the abbreviation changes, so no entry).",
+      "timeZone": "America/Vancouver",
+      "start": "2026-10-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-10-01T00:00:00Z",
+            "offset": "-07:00"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-10-01T00:00:00Z",
+            "local": "Wed 2026-09-30 17:00:00 -07:00 (PDT, America/Vancouver)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "havana_2026f",
+      "note": "Release 2026f: Cuba stays on -04:00.",
+      "timeZone": "America/Havana",
+      "start": "2026-10-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-10-01T00:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-10-01T00:00:00Z",
+            "local": "Wed 2026-09-30 20:00:00 -04:00 (CDT, America/Havana)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "casablanca_2026",
+      "note": "Morocco's 2026 changes in release 2026f.",
+      "timeZone": "Africa/Casablanca",
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2027-01-01T00:00:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "offset": "+01:00"
+          },
+          {
+            "from": "2026-02-15T02:00:00Z",
+            "offset": "+00:00"
+          },
+          {
+            "from": "2026-03-22T02:00:00Z",
+            "offset": "+01:00"
+          },
+          {
+            "from": "2026-09-20T01:00:00Z",
+            "offset": "+00:00"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "local": "Thu 2026-01-01 01:00:00 +01:00 (+01, Africa/Casablanca)"
+          },
+          {
+            "from": "2026-02-15T02:00:00Z",
+            "local": "Sun 2026-02-15 02:00:00 +00:00 (+00, Africa/Casablanca)"
+          },
+          {
+            "from": "2026-03-22T02:00:00Z",
+            "local": "Sun 2026-03-22 03:00:00 +01:00 (+01, Africa/Casablanca)"
+          },
+          {
+            "from": "2026-09-20T01:00:00Z",
+            "local": "Sun 2026-09-20 01:00:00 +00:00 (+00, Africa/Casablanca)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "edmonton_2026",
+      "note": "Alberta in release 2026f.",
+      "timeZone": "America/Edmonton",
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2027-01-01T00:00:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "offset": "-07:00"
+          },
+          {
+            "from": "2026-03-08T09:00:00Z",
+            "offset": "-06:00"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-01-01T00:00:00Z",
+            "local": "Wed 2025-12-31 17:00:00 -07:00 (MST, America/Edmonton)"
+          },
+          {
+            "from": "2026-03-08T09:00:00Z",
+            "local": "Sun 2026-03-08 03:00:00 -06:00 (MDT, America/Edmonton)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "transition_at_start",
+      "note": "A change exactly at the window's start is the first entry's offset, not a second entry.",
+      "timeZone": "America/New_York",
+      "start": "2026-03-08T07:00:00Z",
+      "end": "2026-03-09T00:00:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-03-08T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-03-08T07:00:00Z",
+            "local": "Sun 2026-03-08 03:00:00 -04:00 (EDT, America/New_York)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "transition_at_end",
+      "note": "A change exactly at the window's end is outside the window.",
+      "timeZone": "America/New_York",
+      "start": "2026-03-01T00:00:00Z",
+      "end": "2026-03-08T07:00:00Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-03-01T00:00:00Z",
+            "offset": "-05:00"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-03-01T00:00:00Z",
+            "local": "Sat 2026-02-28 19:00:00 -05:00 (EST, America/New_York)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "transition_one_second_before_end",
+      "note": "A change one second before the end is inside.",
+      "timeZone": "America/New_York",
+      "start": "2026-03-01T00:00:00Z",
+      "end": "2026-03-08T07:00:01Z",
+      "expected": {
+        "offsets": [
+          {
+            "from": "2026-03-01T00:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2026-03-08T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "localStarts": [
+          {
+            "from": "2026-03-01T00:00:00Z",
+            "local": "Sat 2026-02-28 19:00:00 -05:00 (EST, America/New_York)"
+          },
+          {
+            "from": "2026-03-08T07:00:00Z",
+            "local": "Sun 2026-03-08 03:00:00 -04:00 (EDT, America/New_York)"
+          }
+        ]
+      }
+    }
+  ],
+  "refused": [
+    {
+      "name": "lmt_not_whole_minutes",
+      "timeZone": "America/New_York",
+      "start": "1883-11-01T00:00:00Z",
+      "end": "1883-12-01T00:00:00Z",
+      "expected": {
+        "code": "time_zone_offset_unsupported",
+        "path": "/w/offsets"
+      },
+      "note": "Local mean time before 1883-11-18 is -04:56:02."
+    },
+    {
+      "name": "forty_years",
+      "timeZone": "America/New_York",
+      "start": "2000-01-01T00:00:00Z",
+      "end": "2040-01-01T00:00:00Z",
+      "expected": {
+        "code": "list_too_long",
+        "path": "/w/offsets"
+      },
+      "note": "80 changes; the schedule holds at most 64 entries."
+    },
+    {
+      "name": "past_zone_data",
+      "timeZone": "Europe/Berlin",
+      "start": "9999-12-01T00:00:00Z",
+      "end": "9999-12-31T00:00:00Z",
+      "expected": {
+        "code": "time_invalid",
+        "path": "/w/offsets"
+      },
+      "note": "The zone data ends at 9999-12-30T22:00:00Z."
+    }
+  ],
+  "recorded": [
+    {
+      "name": "vancouver_built_on_2025b",
+      "note": "Section 6: a grant built on 2025b records -08:00 from 2026-11-01T09:00:00Z; release 2026f says -07:00 throughout.",
+      "timeZone": "America/Vancouver",
+      "start": "2026-10-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z",
+      "offsets": [
+        {
+          "from": "2026-10-01T00:00:00Z",
+          "offset": "-07:00"
+        },
+        {
+          "from": "2026-11-01T09:00:00Z",
+          "offset": "-08:00"
+        }
+      ],
+      "recordedRelease": "2025b",
+      "expected": {
+        "code": "time_zone_rules_changed",
+        "path": "/w/offsets"
+      }
+    },
+    {
+      "name": "havana_built_on_2025b",
+      "note": "Cuba fell back on 2026-11-01 in 2025b; 2026f keeps -04:00.",
+      "timeZone": "America/Havana",
+      "start": "2026-10-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z",
+      "offsets": [
+        {
+          "from": "2026-10-01T00:00:00Z",
+          "offset": "-04:00"
+        },
+        {
+          "from": "2026-11-01T05:00:00Z",
+          "offset": "-05:00"
+        }
+      ],
+      "recordedRelease": "2025b",
+      "expected": {
+        "code": "time_zone_rules_changed",
+        "path": "/w/offsets"
+      }
+    },
+    {
+      "name": "ojinaga_before_2022g",
+      "note": "Per the 2022g entry of the 2026f NEWS file, Ojinaga was -06:00 all year before 2022g split America/Ciudad_Juarez from it; 2026f says -05:00 in summer 2023.",
+      "timeZone": "America/Ojinaga",
+      "start": "2023-06-01T00:00:00Z",
+      "end": "2023-07-01T00:00:00Z",
+      "offsets": [
+        {
+          "from": "2023-06-01T00:00:00Z",
+          "offset": "-06:00"
+        }
+      ],
+      "recordedRelease": "2022f",
+      "expected": {
+        "code": "time_zone_rules_changed",
+        "path": "/w/offsets"
+      }
+    },
+    {
+      "name": "vancouver_2026f_matches",
+      "note": "The schedule this core computes.",
+      "timeZone": "America/Vancouver",
+      "start": "2026-10-01T00:00:00Z",
+      "end": "2026-12-01T00:00:00Z",
+      "offsets": [
+        {
+          "from": "2026-10-01T00:00:00Z",
+          "offset": "-07:00"
+        }
+      ],
+      "recordedRelease": "2026f",
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "older_release_same_schedule",
+      "note": "When the schedules agree, the release does not matter.",
+      "timeZone": "America/New_York",
+      "start": "2027-03-08T14:00:00Z",
+      "end": "2027-03-19T21:00:00Z",
+      "offsets": [
+        {
+          "from": "2027-03-08T14:00:00Z",
+          "offset": "-05:00"
+        },
+        {
+          "from": "2027-03-14T07:00:00Z",
+          "offset": "-04:00"
+        }
+      ],
+      "recordedRelease": "2025b",
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "newer_release_differs",
+      "note": "A grant built on a newer release that differs: this core is out of date.",
+      "timeZone": "America/New_York",
+      "start": "2027-03-08T14:00:00Z",
+      "end": "2027-03-19T21:00:00Z",
+      "offsets": [
+        {
+          "from": "2027-03-08T14:00:00Z",
+          "offset": "-05:00"
+        }
+      ],
+      "recordedRelease": "2027a",
+      "expected": {
+        "code": "time_zone_data_outdated",
+        "path": "/w/offsets"
+      }
+    },
+    {
+      "name": "same_release_differs",
+      "note": "A schedule that differs under the same release is refused the same way.",
+      "timeZone": "America/New_York",
+      "start": "2027-03-08T14:00:00Z",
+      "end": "2027-03-19T21:00:00Z",
+      "offsets": [
+        {
+          "from": "2027-03-08T14:00:00Z",
+          "offset": "-05:00"
+        }
+      ],
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "time_zone_rules_changed",
+        "path": "/w/offsets"
+      }
+    },
+    {
+      "name": "first_not_window_start",
+      "note": "The first entry starts at the window's start.",
+      "timeZone": "America/New_York",
+      "start": "2027-03-08T14:00:00Z",
+      "end": "2027-03-19T21:00:00Z",
+      "offsets": [
+        {
+          "from": "2027-03-08T14:00:01Z",
+          "offset": "-05:00"
+        },
+        {
+          "from": "2027-03-14T07:00:00Z",
+          "offset": "-04:00"
+        }
+      ],
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/w/offsets/0/from"
+      }
+    },
+    {
+      "name": "entry_at_window_end",
+      "note": "Every entry lies inside the window.",
+      "timeZone": "America/New_York",
+      "start": "2027-03-08T14:00:00Z",
+      "end": "2027-03-19T21:00:00Z",
+      "offsets": [
+        {
+          "from": "2027-03-08T14:00:00Z",
+          "offset": "-05:00"
+        },
+        {
+          "from": "2027-03-14T07:00:00Z",
+          "offset": "-04:00"
+        },
+        {
+          "from": "2027-03-19T21:00:00Z",
+          "offset": "-05:00"
+        }
+      ],
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/w/offsets/2/from"
+      }
+    },
+    {
+      "name": "unsorted",
+      "note": "Sorted by from.",
+      "timeZone": "America/New_York",
+      "start": "2027-03-08T14:00:00Z",
+      "end": "2027-03-19T21:00:00Z",
+      "offsets": [
+        {
+          "from": "2027-03-14T07:00:00Z",
+          "offset": "-04:00"
+        },
+        {
+          "from": "2027-03-08T14:00:00Z",
+          "offset": "-05:00"
+        }
+      ],
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/w/offsets/1/from"
+      }
+    },
+    {
+      "name": "neighbours_alike",
+      "note": "No two neighbours hold the same offset.",
+      "timeZone": "America/New_York",
+      "start": "2027-03-08T14:00:00Z",
+      "end": "2027-03-19T21:00:00Z",
+      "offsets": [
+        {
+          "from": "2027-03-08T14:00:00Z",
+          "offset": "-05:00"
+        },
+        {
+          "from": "2027-03-10T00:00:00Z",
+          "offset": "-05:00"
+        }
+      ],
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/w/offsets/1/offset"
+      }
+    },
+    {
+      "name": "minus_zero",
+      "note": "-00:00 is never written.",
+      "timeZone": "Europe/London",
+      "start": "2026-01-05T00:00:00Z",
+      "end": "2026-01-10T00:00:00Z",
+      "offsets": [
+        {
+          "from": "2026-01-05T00:00:00Z",
+          "offset": "-00:00"
+        }
+      ],
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "time_offset_unknown",
+        "path": "/w/offsets/0/offset"
+      }
+    },
+    {
+      "name": "beyond_14",
+      "note": "At most 14:00.",
+      "timeZone": "Pacific/Kiritimati",
+      "start": "2026-01-05T00:00:00Z",
+      "end": "2026-01-10T00:00:00Z",
+      "offsets": [
+        {
+          "from": "2026-01-05T00:00:00Z",
+          "offset": "+14:30"
+        }
+      ],
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "time_offset_out_of_range",
+        "path": "/w/offsets/0/offset"
+      }
+    },
+    {
+      "name": "short_offset",
+      "note": "Offsets are +HH:MM.",
+      "timeZone": "Asia/Kolkata",
+      "start": "2026-01-05T00:00:00Z",
+      "end": "2026-01-10T00:00:00Z",
+      "offsets": [
+        {
+          "from": "2026-01-05T00:00:00Z",
+          "offset": "+5:30"
+        }
+      ],
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "time_invalid",
+        "path": "/w/offsets/0/offset"
+      }
+    },
+    {
+      "name": "from_with_offset",
+      "note": "from is a canonical grant time.",
+      "timeZone": "Asia/Kolkata",
+      "start": "2026-01-05T00:00:00Z",
+      "end": "2026-01-10T00:00:00Z",
+      "offsets": [
+        {
+          "from": "2026-01-05T05:30:00+05:30",
+          "offset": "+05:30"
+        }
+      ],
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/w/offsets/0/from"
+      }
+    },
+    {
+      "name": "extra_member",
+      "note": "Exactly from and offset.",
+      "timeZone": "Asia/Kolkata",
+      "start": "2026-01-05T00:00:00Z",
+      "end": "2026-01-10T00:00:00Z",
+      "offsets": [
+        {
+          "from": "2026-01-05T00:00:00Z",
+          "offset": "+05:30",
+          "abbreviation": "IST"
+        }
+      ],
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "unknown_member",
+        "path": "/w/offsets/0/abbreviation"
+      }
+    },
+    {
+      "name": "empty",
+      "note": "An empty schedule is missing.",
+      "timeZone": "Asia/Kolkata",
+      "start": "2026-01-05T00:00:00Z",
+      "end": "2026-01-10T00:00:00Z",
+      "offsets": [],
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "missing_window_offsets",
+        "path": "/w/offsets"
+      }
+    },
+    {
+      "name": "not_a_list",
+      "note": "A list.",
+      "timeZone": "Asia/Kolkata",
+      "start": "2026-01-05T00:00:00Z",
+      "end": "2026-01-10T00:00:00Z",
+      "offsets": {
+        "from": "2026-01-05T00:00:00Z",
+        "offset": "+05:30"
+      },
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "wrong_type",
+        "path": "/w/offsets"
+      }
+    },
+    {
+      "name": "sixty_five",
+      "note": "At most 64 entries.",
+      "timeZone": "Asia/Kolkata",
+      "start": "2026-01-05T00:00:00Z",
+      "end": "2026-01-10T00:00:00Z",
+      "offsets": [
+        {
+          "from": "2026-01-05T00:00:00Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:01Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:02Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:03Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:04Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:05Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:06Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:07Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:08Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:09Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:10Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:11Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:12Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:13Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:14Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:15Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:16Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:17Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:18Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:19Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:20Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:21Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:22Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:23Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:24Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:25Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:26Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:27Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:28Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:29Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:30Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:31Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:32Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:33Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:34Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:35Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:36Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:37Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:38Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:39Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:40Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:41Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:42Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:43Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:44Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:45Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:46Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:47Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:48Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:49Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:50Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:51Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:52Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:53Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:54Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:55Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:56Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:57Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:00:58Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:00:59Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:01:00Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:01:01Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:01:02Z",
+          "offset": "+05:30"
+        },
+        {
+          "from": "2026-01-05T00:01:03Z",
+          "offset": "+05:00"
+        },
+        {
+          "from": "2026-01-05T00:01:04Z",
+          "offset": "+05:30"
+        }
+      ],
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "list_too_long",
+        "path": "/w/offsets"
+      }
+    }
+  ]
+}

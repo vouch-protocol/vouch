@@ -1,0 +1,5313 @@
+{
+  "description": "Domain selectors (3.3.2): each selector checked in a role (allow, deny, a criticality entry below or at or above the default) by a builder or the validator; builder shorthand strings by list; selector kinds (profile 1 takes domain and ipRange only); and matching, computed here by comparing label lists. A selector member that is present is passed as present; its value is not checked here. families: which rule family reads a shorthand string, and the result. domainAllow: the canonical allow domain set (3.3.7), computed here by a plain merge and an all-pairs containment check. Long names (round 6 V10): below a name of L bytes at most B = floor((253 - L) / 2) labels fit, computed here. B = 0 refuses every wildcard form (selector_form_not_allowed). A builder caps a deeper selector and reports the request's form as cappedFrom (rewrite max_depth_capped): with B = 1 all_subdomains becomes single_level, else maxDepth becomes B. The validator refuses it as not_canonical, at /wildcardPolicy when a builder would write single_level and at /maxDepth when it would lower maxDepth. resolutionNames (round 6 V4): a name in an entry's resolutions is a 3.3.1 name (written by hand), else the looser matching-only form (computed here: 1 to 253 bytes, labels of 1 to 63 lower-case letters, digits, '-' or '_') that may match deny and raising criticality entries only, else resolutions_invalid; matching computed by comparing label lists. flags: addressesUnknown is true or left out (round 6 L6). sharedAddress (round 7 W5): the object {hosts, tcpPorts} a deny entry's domain selector may carry, written by hand; true is wrong_type, a missing or empty member selector_form_not_allowed.",
+  "publicSuffixList": "2026-12-21_22-43-22_UTC",
+  "cases": [
+    {
+      "selector": {
+        "name": "app.example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "app.example.com",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "App.Example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "app.example.com",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": true,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "App.Example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/name"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "subdomains"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "wildcard_policy_unknown",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com.",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "host_trailing_dot",
+        "path": "/name"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 3
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "example.com",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 3
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "missing_max_depth",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 1
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "max_depth_invalid",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 128
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "max_depth_invalid",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "max_depth_invalid",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "wildcard_unapproved",
+        "path": "/approvalReference"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "example.com",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "name_and_subdomains",
+        "approvalReference": "sow-7"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "code": "approval_not_allowed",
+        "path": "/approvalReference"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level",
+        "approvalReference": "sow-7"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "example.com",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "co.uk",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "wildcard_public_suffix",
+        "path": "/name"
+      }
+    },
+    {
+      "selector": {
+        "name": "co.uk",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "code": "wildcard_public_suffix",
+        "path": "/name"
+      }
+    },
+    {
+      "selector": {
+        "name": "co.uk",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "build",
+      "expected": {
+        "code": "wildcard_public_suffix",
+        "path": "/name"
+      }
+    },
+    {
+      "selector": {
+        "name": "co.uk",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "code": "wildcard_public_suffix",
+        "path": "/name"
+      }
+    },
+    {
+      "selector": {
+        "name": "co.uk",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "co.uk",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "example.co.uk",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "example.co.uk",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "kawasaki.jp",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "wildcard_spans_public_suffix",
+        "path": "/name"
+      }
+    },
+    {
+      "selector": {
+        "name": "kawasaki.jp",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "wildcard_spans_public_suffix",
+        "path": "/name"
+      }
+    },
+    {
+      "selector": {
+        "name": "kawasaki.jp",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "validate",
+      "expected": {
+        "code": "wildcard_spans_public_suffix",
+        "path": "/name"
+      }
+    },
+    {
+      "selector": {
+        "name": "kawasaki.jp",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "kawasaki.jp",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "kawasaki.jp",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "kawasaki.jp",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "amazonaws.com",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "wildcard_spans_public_suffix",
+        "path": "/name"
+      }
+    },
+    {
+      "selector": {
+        "name": "foo.github.io",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "third_party_unapproved",
+        "path": "/thirdPartyAuthorization"
+      }
+    },
+    {
+      "selector": {
+        "name": "github.io",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "third_party_unapproved",
+        "path": "/thirdPartyAuthorization"
+      }
+    },
+    {
+      "selector": {
+        "name": "foo.github.io",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "foo.github.io",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "foo.github.io",
+        "wildcardPolicy": "exact_only",
+        "thirdPartyAuthorization": "sha256:abababababababababababababababababababababababababababababababab"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "foo.github.io",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": [
+          "third_party_selector"
+        ]
+      }
+    },
+    {
+      "selector": {
+        "name": "foo.github.io",
+        "wildcardPolicy": "single_level",
+        "thirdPartyAuthorization": "sha256:abababababababababababababababababababababababababababababababab"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "third_party_not_exact",
+        "path": "/thirdPartyAuthorization"
+      }
+    },
+    {
+      "selector": {
+        "name": "foo.github.io",
+        "wildcardPolicy": "exact_only",
+        "thirdPartyAuthorization": "sha256:abababababababababababababababababababababababababababababababab"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/thirdPartyAuthorization"
+      }
+    },
+    {
+      "selector": {
+        "name": "foo.github.io",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "foo.github.io",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "idp.example.com",
+        "wildcardPolicy": "name_and_subdomains",
+        "sharedAddress": {
+          "hosts": [
+            "api.example.com"
+          ],
+          "tcpPorts": [
+            "443"
+          ],
+          "addresses": [
+            "203.0.113.10/32"
+          ]
+        }
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "idp.example.com",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": [
+          "shared_address_deny"
+        ]
+      }
+    },
+    {
+      "selector": {
+        "name": "idp.example.com",
+        "wildcardPolicy": "exact_only",
+        "sharedAddress": {
+          "hosts": [
+            "api.example.com"
+          ],
+          "tcpPorts": [
+            "443"
+          ],
+          "addresses": [
+            "203.0.113.10/32"
+          ]
+        }
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/sharedAddress"
+      }
+    },
+    {
+      "selector": {
+        "name": "metadata.google.internal",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "metadata_endpoint_in_scope",
+        "path": "/name"
+      }
+    },
+    {
+      "selector": {
+        "name": "google.internal",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "google.internal",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": [
+          "metadata_in_selector"
+        ]
+      }
+    },
+    {
+      "selector": {
+        "name": "metadata.google.internal",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "metadata.google.internal",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 2
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 2
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 5
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 5
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 2
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 2
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 4
+        },
+        "lowered": false,
+        "notes": [],
+        "cappedFrom": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 5
+        }
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 2
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 2
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 2
+        },
+        "lowered": false,
+        "notes": [],
+        "cappedFrom": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 5
+        }
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": [],
+        "cappedFrom": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 2
+        }
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": [],
+        "cappedFrom": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 5
+        }
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": [],
+        "cappedFrom": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        }
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": [],
+        "cappedFrom": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        }
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": [],
+        "cappedFrom": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 2
+        }
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": [],
+        "cappedFrom": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 5
+        }
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": [],
+        "cappedFrom": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        }
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": [],
+        "cappedFrom": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "all_subdomains"
+        }
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "exact_only"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "single_level"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityBelowDefault",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "deny",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "role": "criticalityAtOrAboveDefault",
+      "stage": "validate",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/wildcardPolicy"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 121
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "example.com",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 121
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 121
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "selector": {
+          "name": "example.com",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 121
+        },
+        "lowered": false,
+        "notes": []
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 122
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "example.com",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 121
+        },
+        "lowered": false,
+        "notes": [],
+        "cappedFrom": {
+          "name": "example.com",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 122
+        }
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 122
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 127
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "selector": {
+          "name": "example.com",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 121
+        },
+        "lowered": false,
+        "notes": [],
+        "cappedFrom": {
+          "name": "example.com",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 127
+        }
+      }
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 127
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/maxDepth"
+      }
+    }
+  ],
+  "shorthand": [
+    {
+      "input": "a.example.com",
+      "list": "assets",
+      "expected": {
+        "selector": {
+          "name": "a.example.com",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": [],
+        "widenedDeny": false
+      }
+    },
+    {
+      "input": "*.example.com",
+      "list": "assets",
+      "expected": {
+        "selector": {
+          "name": "example.com",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": [],
+        "widenedDeny": false
+      }
+    },
+    {
+      "input": "*.Example.com",
+      "list": "assets",
+      "expected": {
+        "selector": {
+          "name": "example.com",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": true,
+        "notes": [],
+        "widenedDeny": false
+      }
+    },
+    {
+      "input": "db.example.com",
+      "list": "hardDeny",
+      "expected": {
+        "selector": {
+          "name": "db.example.com",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": [],
+        "widenedDeny": true
+      }
+    },
+    {
+      "input": "*.example.com",
+      "list": "hardDeny",
+      "expected": {
+        "selector": {
+          "name": "example.com",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": [],
+        "widenedDeny": true
+      }
+    },
+    {
+      "input": "db.example.com",
+      "list": "criticalityAtOrAboveDefault",
+      "expected": {
+        "selector": {
+          "name": "db.example.com",
+          "wildcardPolicy": "exact_only"
+        },
+        "lowered": false,
+        "notes": [],
+        "widenedDeny": false
+      }
+    },
+    {
+      "input": "*.prod.example.com",
+      "list": "criticalityAtOrAboveDefault",
+      "expected": {
+        "selector": {
+          "name": "prod.example.com",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": [],
+        "widenedDeny": false
+      }
+    },
+    {
+      "input": "*.dev.example.com",
+      "list": "criticalityBelowDefault",
+      "expected": {
+        "selector": {
+          "name": "dev.example.com",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": [],
+        "widenedDeny": false
+      }
+    },
+    {
+      "input": "*.co.uk",
+      "list": "assets",
+      "expected": {
+        "code": "wildcard_public_suffix",
+        "path": ""
+      }
+    },
+    {
+      "input": "*.co.uk",
+      "list": "hardDeny",
+      "expected": {
+        "code": "wildcard_public_suffix",
+        "path": ""
+      }
+    },
+    {
+      "input": "*.co.uk",
+      "list": "criticalityAtOrAboveDefault",
+      "expected": {
+        "code": "wildcard_public_suffix",
+        "path": ""
+      }
+    },
+    {
+      "input": "*.example.co.uk",
+      "list": "assets",
+      "expected": {
+        "selector": {
+          "name": "example.co.uk",
+          "wildcardPolicy": "single_level"
+        },
+        "lowered": false,
+        "notes": [],
+        "widenedDeny": false
+      }
+    },
+    {
+      "input": "*.internal",
+      "list": "assets",
+      "expected": {
+        "code": "host_single_label",
+        "path": ""
+      }
+    },
+    {
+      "input": "*.kawasaki.jp",
+      "list": "assets",
+      "expected": {
+        "code": "wildcard_spans_public_suffix",
+        "path": ""
+      }
+    },
+    {
+      "input": "*.foo.github.io",
+      "list": "assets",
+      "expected": {
+        "code": "third_party_unapproved",
+        "path": ""
+      }
+    },
+    {
+      "input": "a.*.example.com",
+      "list": "assets",
+      "expected": {
+        "code": "wildcard_position",
+        "path": ""
+      }
+    },
+    {
+      "input": "*",
+      "list": "hardDeny",
+      "expected": {
+        "code": "wildcard_position",
+        "path": ""
+      }
+    },
+    {
+      "input": "**.example.com",
+      "list": "assets",
+      "expected": {
+        "code": "wildcard_position",
+        "path": ""
+      }
+    },
+    {
+      "input": "*.example.com.",
+      "list": "assets",
+      "expected": {
+        "code": "host_trailing_dot",
+        "path": ""
+      }
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+      "list": "hardDeny",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": [],
+        "widenedDeny": true
+      }
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+      "list": "hardDeny",
+      "expected": {
+        "selector": {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": [],
+        "widenedDeny": true
+      }
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+      "list": "hardDeny",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": ""
+      }
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+      "list": "hardDeny",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": ""
+      }
+    }
+  ],
+  "families": [
+    {
+      "input": "203.0.113.0/24",
+      "family": "prefix",
+      "expected": {
+        "prefix": "203.0.113.0/24"
+      }
+    },
+    {
+      "input": "203.0.113.0/024",
+      "family": "prefix",
+      "expected": {
+        "code": "prefix_length_invalid"
+      }
+    },
+    {
+      "input": "203.0.113.7",
+      "family": "address",
+      "expected": {
+        "prefix": "203.0.113.7/32"
+      }
+    },
+    {
+      "input": "2001:DB8::7",
+      "family": "address",
+      "expected": {
+        "prefix": "2001:db8::7/128"
+      }
+    },
+    {
+      "input": "0300.0.2.1",
+      "family": "address",
+      "expected": {
+        "code": "address_ipv4_nonstandard"
+      }
+    },
+    {
+      "input": "1.2.3.4.5",
+      "family": "address",
+      "expected": {
+        "code": "address_invalid"
+      }
+    },
+    {
+      "input": "192.0.2.1:443",
+      "family": "address",
+      "expected": {
+        "code": "address_invalid"
+      }
+    },
+    {
+      "input": "[2001:db8::1]",
+      "family": "address",
+      "expected": {
+        "code": "address_bracketed"
+      }
+    },
+    {
+      "input": "example.com:443",
+      "family": "address",
+      "expected": {
+        "code": "address_invalid"
+      }
+    },
+    {
+      "input": "0xc0000201",
+      "family": "name",
+      "expected": {
+        "code": "host_is_address"
+      }
+    },
+    {
+      "input": "app.example.com",
+      "family": "name",
+      "expected": {
+        "name": "app.example.com"
+      }
+    },
+    {
+      "input": "*.example.com",
+      "family": "name",
+      "expected": {
+        "name": "example.com"
+      }
+    },
+    {
+      "input": "",
+      "family": "name",
+      "expected": {
+        "code": "host_empty"
+      }
+    }
+  ],
+  "domainAllow": [
+    {
+      "input": [
+        {
+          "name": "app.example.com",
+          "wildcardPolicy": "exact_only",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "app.example.com",
+          "wildcardPolicy": "exact_only",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "22"
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "entry": {
+              "name": "app.example.com",
+              "wildcardPolicy": "exact_only",
+              "services": [
+                {
+                  "protocol": "tcp",
+                  "ports": [
+                    "22",
+                    "443"
+                  ]
+                }
+              ]
+            },
+            "sources": [
+              0,
+              1
+            ],
+            "reduced": false
+          }
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "input": [
+        {
+          "name": "app.example.com",
+          "wildcardPolicy": "exact_only",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "22",
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "app.example.com",
+          "wildcardPolicy": "exact_only",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443",
+                "8443"
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "entry": {
+              "name": "app.example.com",
+              "wildcardPolicy": "exact_only",
+              "services": [
+                {
+                  "protocol": "tcp",
+                  "ports": [
+                    "22",
+                    "443",
+                    "8443"
+                  ]
+                }
+              ]
+            },
+            "sources": [
+              0,
+              1
+            ],
+            "reduced": false
+          }
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "input": [
+        {
+          "name": "api.example.com",
+          "wildcardPolicy": "exact_only",
+          "thirdPartyAuthorization": "sha256:abababababababababababababababababababababababababababababababab",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "api.example.com",
+          "wildcardPolicy": "exact_only",
+          "thirdPartyAuthorization": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "code": "duplicate_entry",
+        "path": "/1"
+      }
+    },
+    {
+      "input": [
+        {
+          "name": "api.example.com",
+          "wildcardPolicy": "exact_only",
+          "thirdPartyAuthorization": "sha256:abababababababababababababababababababababababababababababababab",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "api.example.com",
+          "wildcardPolicy": "exact_only",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "8443"
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "code": "duplicate_entry",
+        "path": "/1"
+      }
+    },
+    {
+      "input": [
+        {
+          "name": "example.com",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 3,
+          "approvalReference": "sow-7",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "example.com",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 3,
+          "approvalReference": "sow-8",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "22"
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "code": "duplicate_entry",
+        "path": "/1"
+      }
+    },
+    {
+      "input": [
+        {
+          "name": "example.com",
+          "wildcardPolicy": "single_level",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "api.example.com",
+          "wildcardPolicy": "exact_only",
+          "thirdPartyAuthorization": "sha256:abababababababababababababababababababababababababababababababab",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "entry": {
+              "name": "api.example.com",
+              "wildcardPolicy": "exact_only",
+              "thirdPartyAuthorization": "sha256:abababababababababababababababababababababababababababababababab",
+              "services": [
+                {
+                  "protocol": "tcp",
+                  "ports": [
+                    "443"
+                  ]
+                }
+              ]
+            },
+            "sources": [
+              1
+            ],
+            "reduced": false
+          },
+          {
+            "entry": {
+              "name": "example.com",
+              "wildcardPolicy": "single_level",
+              "services": [
+                {
+                  "protocol": "tcp",
+                  "ports": [
+                    "443"
+                  ]
+                }
+              ]
+            },
+            "sources": [
+              0
+            ],
+            "reduced": false
+          }
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "input": [
+        {
+          "name": "example.com",
+          "wildcardPolicy": "single_level",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "a.example.com",
+          "wildcardPolicy": "exact_only",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "entry": {
+              "name": "example.com",
+              "wildcardPolicy": "single_level",
+              "services": [
+                {
+                  "protocol": "tcp",
+                  "ports": [
+                    "443"
+                  ]
+                }
+              ]
+            },
+            "sources": [
+              0
+            ],
+            "reduced": false
+          }
+        ],
+        "dropped": [
+          1
+        ]
+      }
+    },
+    {
+      "input": [
+        {
+          "name": "example.com",
+          "wildcardPolicy": "single_level",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "a.example.com",
+          "wildcardPolicy": "exact_only",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "22",
+                "443"
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "entry": {
+              "name": "a.example.com",
+              "wildcardPolicy": "exact_only",
+              "services": [
+                {
+                  "protocol": "tcp",
+                  "ports": [
+                    "22"
+                  ]
+                }
+              ]
+            },
+            "sources": [
+              1
+            ],
+            "reduced": true
+          },
+          {
+            "entry": {
+              "name": "example.com",
+              "wildcardPolicy": "single_level",
+              "services": [
+                {
+                  "protocol": "tcp",
+                  "ports": [
+                    "443"
+                  ]
+                }
+              ]
+            },
+            "sources": [
+              0
+            ],
+            "reduced": false
+          }
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "input": [
+        {
+          "name": "example.com",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 3,
+          "approvalReference": "sow-7",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "example.com",
+          "wildcardPolicy": "all_subdomains",
+          "maxDepth": 2,
+          "approvalReference": "sow-7",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "example.com",
+          "wildcardPolicy": "single_level",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "22",
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "example.com",
+          "wildcardPolicy": "exact_only",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "a.b.c.example.com",
+          "wildcardPolicy": "exact_only",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "a.b.c.d.example.com",
+          "wildcardPolicy": "exact_only",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "entry": {
+              "name": "a.b.c.d.example.com",
+              "wildcardPolicy": "exact_only",
+              "services": [
+                {
+                  "protocol": "tcp",
+                  "ports": [
+                    "443"
+                  ]
+                }
+              ]
+            },
+            "sources": [
+              5
+            ],
+            "reduced": false
+          },
+          {
+            "entry": {
+              "name": "example.com",
+              "wildcardPolicy": "all_subdomains",
+              "maxDepth": 3,
+              "approvalReference": "sow-7",
+              "services": [
+                {
+                  "protocol": "tcp",
+                  "ports": [
+                    "443"
+                  ]
+                }
+              ]
+            },
+            "sources": [
+              0
+            ],
+            "reduced": false
+          },
+          {
+            "entry": {
+              "name": "example.com",
+              "wildcardPolicy": "exact_only",
+              "services": [
+                {
+                  "protocol": "tcp",
+                  "ports": [
+                    "443"
+                  ]
+                }
+              ]
+            },
+            "sources": [
+              3
+            ],
+            "reduced": false
+          },
+          {
+            "entry": {
+              "name": "example.com",
+              "wildcardPolicy": "single_level",
+              "services": [
+                {
+                  "protocol": "tcp",
+                  "ports": [
+                    "22"
+                  ]
+                }
+              ]
+            },
+            "sources": [
+              2
+            ],
+            "reduced": true
+          }
+        ],
+        "dropped": [
+          1,
+          4
+        ]
+      }
+    }
+  ],
+  "kinds": [
+    {
+      "kind": "domain",
+      "expected": {
+        "kind": "domain"
+      }
+    },
+    {
+      "kind": "ipRange",
+      "expected": {
+        "kind": "ipRange"
+      }
+    },
+    {
+      "kind": "cloudAccount",
+      "expected": {
+        "code": "kind_not_in_profile",
+        "path": ""
+      }
+    },
+    {
+      "kind": "cloudResource",
+      "expected": {
+        "code": "kind_not_in_profile",
+        "path": ""
+      }
+    },
+    {
+      "kind": "repository",
+      "expected": {
+        "code": "kind_not_in_profile",
+        "path": ""
+      }
+    },
+    {
+      "kind": "url",
+      "expected": {
+        "code": "kind_not_in_profile",
+        "path": ""
+      }
+    }
+  ],
+  "matching": [
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level"
+      },
+      "host": "example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level"
+      },
+      "host": "evil-example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level"
+      },
+      "host": "a.b.example.com.evil",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level"
+      },
+      "host": "a.b.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level"
+      },
+      "host": "a.example.com",
+      "matches": true
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level"
+      },
+      "host": "A.EXAMPLE.COM",
+      "matches": true
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level"
+      },
+      "host": "a.b.c.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level"
+      },
+      "host": "xexample.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level"
+      },
+      "host": "payments.example.com",
+      "matches": true
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level"
+      },
+      "host": "db.prod.payments.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "single_level"
+      },
+      "host": "payments.example.com.evil",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "host": "example.com",
+      "matches": true
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "host": "evil-example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "host": "a.b.example.com.evil",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "host": "a.b.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "host": "a.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "host": "A.EXAMPLE.COM",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "host": "a.b.c.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "host": "xexample.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "host": "payments.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "host": "db.prod.payments.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "exact_only"
+      },
+      "host": "payments.example.com.evil",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "host": "example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "host": "evil-example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "host": "a.b.example.com.evil",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "host": "a.b.example.com",
+      "matches": true
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "host": "a.example.com",
+      "matches": true
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "host": "A.EXAMPLE.COM",
+      "matches": true
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "host": "a.b.c.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "host": "xexample.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "host": "payments.example.com",
+      "matches": true
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "host": "db.prod.payments.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "example.com",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "host": "payments.example.com.evil",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "payments.example.com",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "host": "example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "payments.example.com",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "host": "evil-example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "payments.example.com",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "host": "a.b.example.com.evil",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "payments.example.com",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "host": "a.b.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "payments.example.com",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "host": "a.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "payments.example.com",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "host": "A.EXAMPLE.COM",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "payments.example.com",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "host": "a.b.c.example.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "payments.example.com",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "host": "xexample.com",
+      "matches": false
+    },
+    {
+      "selector": {
+        "name": "payments.example.com",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "host": "payments.example.com",
+      "matches": true
+    },
+    {
+      "selector": {
+        "name": "payments.example.com",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "host": "db.prod.payments.example.com",
+      "matches": true
+    },
+    {
+      "selector": {
+        "name": "payments.example.com",
+        "wildcardPolicy": "name_and_subdomains"
+      },
+      "host": "payments.example.com.evil",
+      "matches": false
+    }
+  ],
+  "resolutionNames": [
+    {
+      "input": "db.example.com",
+      "expected": {
+        "name": "db.example.com",
+        "mayMatch": [
+          "allow",
+          "deny",
+          "criticalityBelowDefault",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": true
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": true
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": true
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": true
+        }
+      ]
+    },
+    {
+      "input": "xn--bcher-kva.example",
+      "expected": {
+        "name": "xn--bcher-kva.example",
+        "mayMatch": [
+          "allow",
+          "deny",
+          "criticalityBelowDefault",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": false
+        }
+      ]
+    },
+    {
+      "input": "_dmarc.example.com",
+      "expected": {
+        "loose": "_dmarc.example.com",
+        "refused": "host_bad_label",
+        "mayMatch": [
+          "deny",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": true
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": true
+        }
+      ]
+    },
+    {
+      "input": "a_b.db.example.com",
+      "expected": {
+        "loose": "a_b.db.example.com",
+        "refused": "host_bad_label",
+        "mayMatch": [
+          "deny",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": true
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": true
+        }
+      ]
+    },
+    {
+      "input": "-a.db.example.com",
+      "expected": {
+        "loose": "-a.db.example.com",
+        "refused": "host_bad_label",
+        "mayMatch": [
+          "deny",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": true
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": true
+        }
+      ]
+    },
+    {
+      "input": "a-.db.example.com",
+      "expected": {
+        "loose": "a-.db.example.com",
+        "refused": "host_bad_label",
+        "mayMatch": [
+          "deny",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": true
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": true
+        }
+      ]
+    },
+    {
+      "input": "db",
+      "expected": {
+        "loose": "db",
+        "refused": "host_single_label",
+        "mayMatch": [
+          "deny",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": false
+        }
+      ]
+    },
+    {
+      "input": "db.123",
+      "expected": {
+        "loose": "db.123",
+        "refused": "host_numeric_tld",
+        "mayMatch": [
+          "deny",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": false
+        }
+      ]
+    },
+    {
+      "input": "192.0.2.1",
+      "expected": {
+        "loose": "192.0.2.1",
+        "refused": "host_is_address",
+        "mayMatch": [
+          "deny",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": false
+        }
+      ]
+    },
+    {
+      "input": "0xc0000201",
+      "expected": {
+        "loose": "0xc0000201",
+        "refused": "host_is_address",
+        "mayMatch": [
+          "deny",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": false
+        }
+      ]
+    },
+    {
+      "input": "db.localhost",
+      "expected": {
+        "loose": "db.localhost",
+        "refused": "host_special_use",
+        "mayMatch": [
+          "deny",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": false
+        }
+      ]
+    },
+    {
+      "input": "xn--0.example.com",
+      "expected": {
+        "loose": "xn--0.example.com",
+        "refused": "host_bad_a_label",
+        "mayMatch": [
+          "deny",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": true
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": true
+        }
+      ]
+    },
+    {
+      "input": "xn--fa-hia.example",
+      "expected": {
+        "loose": "xn--fa-hia.example",
+        "refused": "host_deviation_character",
+        "mayMatch": [
+          "deny",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": false
+        }
+      ]
+    },
+    {
+      "input": "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a._",
+      "expected": {
+        "loose": "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a._",
+        "refused": "host_bad_label",
+        "mayMatch": [
+          "deny",
+          "criticalityAtOrAboveDefault"
+        ]
+      },
+      "matching": [
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "name_and_subdomains"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "db.example.com",
+            "wildcardPolicy": "exact_only"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "single_level"
+          },
+          "matches": false
+        },
+        {
+          "selector": {
+            "name": "example.com",
+            "wildcardPolicy": "all_subdomains",
+            "maxDepth": 2
+          },
+          "matches": false
+        }
+      ]
+    },
+    {
+      "input": "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.ab",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.com",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    },
+    {
+      "input": "",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    },
+    {
+      "input": "Db.example.com",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    },
+    {
+      "input": "DB_X.example.com",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    },
+    {
+      "input": "XN--0.example.com",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    },
+    {
+      "input": "db.example.com.",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    },
+    {
+      "input": "db..example.com",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    },
+    {
+      "input": ".db.example.com",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    },
+    {
+      "input": "db example.com",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    },
+    {
+      "input": "db.example.com:443",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    },
+    {
+      "input": "*.example.com",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    },
+    {
+      "input": "bücher.example",
+      "expected": {
+        "code": "resolutions_invalid",
+        "path": ""
+      }
+    }
+  ],
+  "flags": [
+    {
+      "member": "addressesUnknown",
+      "expected": {
+        "value": false
+      }
+    },
+    {
+      "member": "addressesUnknown",
+      "expected": {
+        "value": true
+      },
+      "value": true
+    },
+    {
+      "member": "addressesUnknown",
+      "expected": {
+        "code": "wrong_type",
+        "path": ""
+      },
+      "value": false
+    },
+    {
+      "member": "addressesUnknown",
+      "expected": {
+        "code": "wrong_type",
+        "path": ""
+      },
+      "value": "true"
+    },
+    {
+      "member": "addressesUnknown",
+      "expected": {
+        "code": "wrong_type",
+        "path": ""
+      },
+      "value": null
+    }
+  ],
+  "sharedAddress": [
+    {
+      "value": {
+        "hosts": [
+          "api.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "validate",
+      "expected": {
+        "value": {
+          "hosts": [
+            "api.example.com"
+          ],
+          "tcpPorts": [
+            "443"
+          ],
+          "addresses": [
+            "203.0.113.10/32"
+          ]
+        },
+        "lowered": [],
+        "dropped": []
+      }
+    },
+    {
+      "value": true,
+      "stage": "build",
+      "expected": {
+        "code": "wrong_type",
+        "path": ""
+      }
+    },
+    {
+      "value": false,
+      "stage": "build",
+      "expected": {
+        "code": "wrong_type",
+        "path": ""
+      }
+    },
+    {
+      "value": 1,
+      "stage": "validate",
+      "expected": {
+        "code": "wrong_type",
+        "path": ""
+      }
+    },
+    {
+      "value": [
+        {
+          "hosts": [
+            "api.example.com"
+          ],
+          "tcpPorts": [
+            "443"
+          ],
+          "addresses": [
+            "203.0.113.10/32"
+          ]
+        }
+      ],
+      "stage": "build",
+      "expected": {
+        "code": "wrong_type",
+        "path": ""
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "API.example.com",
+          "a.example.com",
+          "api.example.com"
+        ],
+        "tcpPorts": [
+          "8443",
+          "443",
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "value": {
+          "hosts": [
+            "a.example.com",
+            "api.example.com"
+          ],
+          "tcpPorts": [
+            "443",
+            "8443"
+          ],
+          "addresses": [
+            "203.0.113.10/32"
+          ]
+        },
+        "lowered": [
+          0
+        ],
+        "dropped": [
+          2
+        ]
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "API.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/hosts/0"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "b.example.com",
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/hosts/0"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com",
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/hosts/1"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443",
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/tcpPorts"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "444",
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "value": {
+          "hosts": [
+            "a.example.com"
+          ],
+          "tcpPorts": [
+            "443-444"
+          ],
+          "addresses": [
+            "203.0.113.10/32"
+          ]
+        },
+        "lowered": [],
+        "dropped": []
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443",
+          "444"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/tcpPorts"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443-444"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "validate",
+      "expected": {
+        "value": {
+          "hosts": [
+            "a.example.com"
+          ],
+          "tcpPorts": [
+            "443-444"
+          ],
+          "addresses": [
+            "203.0.113.10/32"
+          ]
+        },
+        "lowered": [],
+        "dropped": []
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/tcpPorts"
+      }
+    },
+    {
+      "value": {
+        "hosts": [],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/hosts"
+      }
+    },
+    {
+      "value": {
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/hosts"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/tcpPorts"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ],
+        "udpPorts": [
+          "53"
+        ],
+        "b": 1
+      },
+      "stage": "build",
+      "expected": {
+        "code": "unknown_member",
+        "path": "/b"
+      }
+    },
+    {
+      "value": {
+        "hosts": "a.example.com",
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "wrong_type",
+        "path": "/hosts"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          1
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "wrong_type",
+        "path": "/hosts/0"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com."
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "host_trailing_dot",
+        "path": "/hosts/0"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "localhost"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "host_single_label",
+        "path": "/hosts/0"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "0"
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "port_invalid",
+        "path": "/tcpPorts/0"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          443
+        ],
+        "addresses": [
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "wrong_type",
+        "path": "/tcpPorts/0"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/addresses"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": []
+      },
+      "stage": "build",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": "/addresses"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": "203.0.113.10/32"
+      },
+      "stage": "build",
+      "expected": {
+        "code": "wrong_type",
+        "path": "/addresses"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          7
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "wrong_type",
+        "path": "/addresses/0"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.11/32",
+          "2001:DB8::/48",
+          "203.0.113.10/32"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "value": {
+          "hosts": [
+            "a.example.com"
+          ],
+          "tcpPorts": [
+            "443"
+          ],
+          "addresses": [
+            "203.0.113.10/31",
+            "2001:db8::/48"
+          ]
+        },
+        "lowered": [],
+        "dropped": []
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "203.0.113.10/32",
+          "203.0.113.11/32"
+        ]
+      },
+      "stage": "validate",
+      "expected": {
+        "code": "not_canonical",
+        "path": "/addresses"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "10.0.0.0/24",
+          "10.0.2.0/24",
+          "10.0.4.0/24",
+          "10.0.6.0/24",
+          "10.0.8.0/24",
+          "10.0.10.0/24",
+          "10.0.12.0/24",
+          "10.0.14.0/24",
+          "10.0.16.0/24",
+          "10.0.18.0/24",
+          "10.0.20.0/24",
+          "10.0.22.0/24",
+          "10.0.24.0/24",
+          "10.0.26.0/24",
+          "10.0.28.0/24",
+          "10.0.30.0/24",
+          "10.0.32.0/24",
+          "10.0.34.0/24",
+          "10.0.36.0/24",
+          "10.0.38.0/24",
+          "10.0.40.0/24",
+          "10.0.42.0/24",
+          "10.0.44.0/24",
+          "10.0.46.0/24",
+          "10.0.48.0/24",
+          "10.0.50.0/24",
+          "10.0.52.0/24",
+          "10.0.54.0/24",
+          "10.0.56.0/24",
+          "10.0.58.0/24",
+          "10.0.60.0/24",
+          "10.0.62.0/24",
+          "10.0.64.0/24",
+          "10.0.66.0/24",
+          "10.0.68.0/24",
+          "10.0.70.0/24",
+          "10.0.72.0/24",
+          "10.0.74.0/24",
+          "10.0.76.0/24",
+          "10.0.78.0/24",
+          "10.0.80.0/24",
+          "10.0.82.0/24",
+          "10.0.84.0/24",
+          "10.0.86.0/24",
+          "10.0.88.0/24",
+          "10.0.90.0/24",
+          "10.0.92.0/24",
+          "10.0.94.0/24",
+          "10.0.96.0/24",
+          "10.0.98.0/24",
+          "10.0.100.0/24",
+          "10.0.102.0/24",
+          "10.0.104.0/24",
+          "10.0.106.0/24",
+          "10.0.108.0/24",
+          "10.0.110.0/24",
+          "10.0.112.0/24",
+          "10.0.114.0/24",
+          "10.0.116.0/24",
+          "10.0.118.0/24",
+          "10.0.120.0/24",
+          "10.0.122.0/24",
+          "10.0.124.0/24",
+          "10.0.126.0/24",
+          "10.0.128.0/24"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "code": "list_too_long",
+        "path": "/addresses"
+      }
+    },
+    {
+      "value": {
+        "hosts": [
+          "a.example.com"
+        ],
+        "tcpPorts": [
+          "443"
+        ],
+        "addresses": [
+          "10.0.0.0/24",
+          "10.0.2.0/24",
+          "10.0.4.0/24",
+          "10.0.6.0/24",
+          "10.0.8.0/24",
+          "10.0.10.0/24",
+          "10.0.12.0/24",
+          "10.0.14.0/24",
+          "10.0.16.0/24",
+          "10.0.18.0/24",
+          "10.0.20.0/24",
+          "10.0.22.0/24",
+          "10.0.24.0/24",
+          "10.0.26.0/24",
+          "10.0.28.0/24",
+          "10.0.30.0/24",
+          "10.0.32.0/24",
+          "10.0.34.0/24",
+          "10.0.36.0/24",
+          "10.0.38.0/24",
+          "10.0.40.0/24",
+          "10.0.42.0/24",
+          "10.0.44.0/24",
+          "10.0.46.0/24",
+          "10.0.48.0/24",
+          "10.0.50.0/24",
+          "10.0.52.0/24",
+          "10.0.54.0/24",
+          "10.0.56.0/24",
+          "10.0.58.0/24",
+          "10.0.60.0/24",
+          "10.0.62.0/24",
+          "10.0.64.0/24",
+          "10.0.66.0/24",
+          "10.0.68.0/24",
+          "10.0.70.0/24",
+          "10.0.72.0/24",
+          "10.0.74.0/24",
+          "10.0.76.0/24",
+          "10.0.78.0/24",
+          "10.0.80.0/24",
+          "10.0.82.0/24",
+          "10.0.84.0/24",
+          "10.0.86.0/24",
+          "10.0.88.0/24",
+          "10.0.90.0/24",
+          "10.0.92.0/24",
+          "10.0.94.0/24",
+          "10.0.96.0/24",
+          "10.0.98.0/24",
+          "10.0.100.0/24",
+          "10.0.102.0/24",
+          "10.0.104.0/24",
+          "10.0.106.0/24",
+          "10.0.108.0/24",
+          "10.0.110.0/24",
+          "10.0.112.0/24",
+          "10.0.114.0/24",
+          "10.0.116.0/24",
+          "10.0.118.0/24",
+          "10.0.120.0/24",
+          "10.0.122.0/24",
+          "10.0.124.0/24",
+          "10.0.126.0/24"
+        ]
+      },
+      "stage": "build",
+      "expected": {
+        "value": {
+          "hosts": [
+            "a.example.com"
+          ],
+          "tcpPorts": [
+            "443"
+          ],
+          "addresses": [
+            "10.0.0.0/24",
+            "10.0.2.0/24",
+            "10.0.4.0/24",
+            "10.0.6.0/24",
+            "10.0.8.0/24",
+            "10.0.10.0/24",
+            "10.0.12.0/24",
+            "10.0.14.0/24",
+            "10.0.16.0/24",
+            "10.0.18.0/24",
+            "10.0.20.0/24",
+            "10.0.22.0/24",
+            "10.0.24.0/24",
+            "10.0.26.0/24",
+            "10.0.28.0/24",
+            "10.0.30.0/24",
+            "10.0.32.0/24",
+            "10.0.34.0/24",
+            "10.0.36.0/24",
+            "10.0.38.0/24",
+            "10.0.40.0/24",
+            "10.0.42.0/24",
+            "10.0.44.0/24",
+            "10.0.46.0/24",
+            "10.0.48.0/24",
+            "10.0.50.0/24",
+            "10.0.52.0/24",
+            "10.0.54.0/24",
+            "10.0.56.0/24",
+            "10.0.58.0/24",
+            "10.0.60.0/24",
+            "10.0.62.0/24",
+            "10.0.64.0/24",
+            "10.0.66.0/24",
+            "10.0.68.0/24",
+            "10.0.70.0/24",
+            "10.0.72.0/24",
+            "10.0.74.0/24",
+            "10.0.76.0/24",
+            "10.0.78.0/24",
+            "10.0.80.0/24",
+            "10.0.82.0/24",
+            "10.0.84.0/24",
+            "10.0.86.0/24",
+            "10.0.88.0/24",
+            "10.0.90.0/24",
+            "10.0.92.0/24",
+            "10.0.94.0/24",
+            "10.0.96.0/24",
+            "10.0.98.0/24",
+            "10.0.100.0/24",
+            "10.0.102.0/24",
+            "10.0.104.0/24",
+            "10.0.106.0/24",
+            "10.0.108.0/24",
+            "10.0.110.0/24",
+            "10.0.112.0/24",
+            "10.0.114.0/24",
+            "10.0.116.0/24",
+            "10.0.118.0/24",
+            "10.0.120.0/24",
+            "10.0.122.0/24",
+            "10.0.124.0/24",
+            "10.0.126.0/24"
+          ]
+        },
+        "lowered": [],
+        "dropped": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "cloudMetadata": {
+    "entries": 8,
+    "sha256": "1b673309e78b54f0092e71b42fc29f2bd017b7bb4813520f1444e9667175c16b",
+    "version": 1
+  },
+  "ianaSpecialRegistries": {
+    "date": "2026-12-22",
+    "ipv4Sha256": "eb6a86019369dfaa928ce6122a9ffa64a60478654ea3122efd146892695d955b",
+    "ipv6Sha256": "bf56772aef97fbf9b4a27c98b8511f2bb1ba96da4b9ccc12ab203a2496faba66"
+  },
+  "profile": "vouch-engagement-grant/1",
+  "publicSuffixList": {
+    "commit": "d729554e29b6cf14f822b83daea8bcfd79b81df3",
+    "commitTime": "2026-12-21T22:43:22Z",
+    "keys": 11101,
+    "license": "MPL-2.0",
+    "rules": 10628,
+    "sha256": "c9a9817dacf6d7c9b1a7032a506028a5c075b73b9a6800a3bf88ef09aa5301ef",
+    "source": "https://github.com/publicsuffix/list/blob/d729554e29b6cf14f822b83daea8bcfd79b81df3/public_suffix_list.dat",
+    "version": "2026-12-21_22-43-22_UTC"
+  },
+  "separators": {
+    "count": 35,
+    "sha256": "26b7e014a604834f42849c8b22e77afe5fb5cf32950989701edd2154f3ae9bc7",
+    "unicodeVersion": "15.1.0"
+  },
+  "specialRanges": {
+    "sha256": "108e75ee883671b61c5e85bb59fac84b5e7345904433d41b00526714087ad4c8"
+  }
+}

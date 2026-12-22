@@ -12,7 +12,8 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-vouch-core = { path = ".." }
+# `engagement` adds the engagement grant's parsers (engagement_* targets).
+vouch-core = { path = "..", features = ["engagement"] }
 vouch-core-uniffi = { path = "../../uniffi" }
 
 # Its own workspace, so the core crates' builds never pick it up.
@@ -102,6 +103,90 @@ bench = false
 [[bin]]
 name = "c_abi"
 path = "fuzz_targets/c_abi.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engagement_grant_time"
+path = "fuzz_targets/engagement_grant_time.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engagement_zone_name"
+path = "fuzz_targets/engagement_zone_name.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engagement_weekly"
+path = "fuzz_targets/engagement_weekly.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engagement_offsets"
+path = "fuzz_targets/engagement_offsets.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engagement_window"
+path = "fuzz_targets/engagement_window.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engagement_names"
+path = "fuzz_targets/engagement_names.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engagement_a_labels"
+path = "fuzz_targets/engagement_a_labels.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engagement_addresses"
+path = "fuzz_targets/engagement_addresses.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engagement_prefixes"
+path = "fuzz_targets/engagement_prefixes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engagement_services"
+path = "fuzz_targets/engagement_services.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engagement_grant_reader"
+path = "fuzz_targets/engagement_grant_reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engagement_build_grant"
+path = "fuzz_targets/engagement_build_grant.rs"
 test = false
 doc = false
 bench = false

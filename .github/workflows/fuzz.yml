@@ -48,6 +48,18 @@ jobs:
           - jcs
           - robotics_verify
           - c_abi
+          - engagement_names
+          - engagement_a_labels
+          - engagement_addresses
+          - engagement_prefixes
+          - engagement_services
+          - engagement_grant_time
+          - engagement_zone_name
+          - engagement_weekly
+          - engagement_offsets
+          - engagement_window
+          - engagement_grant_reader
+          - engagement_build_grant
     name: fuzz ${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 60

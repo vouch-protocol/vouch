@@ -1,0 +1,1988 @@
+{
+  "description": "Prefixes (3.3.3 to 3.3.5). parse: the prefix grammar, expected.prefix the canonical text. roles: the carrying-range rule for a prefix in a role (allow, deny, criticalityBelowDefault, criticalityAtOrAboveDefault, entryAddresses) under the grant's listed NAT64 prefixes; deny, raising criticality and entry prefixes may hold a carrying range only when every carrying range they overlap lies strictly inside them (round 6 L2). allowBlocks: the allow-prefix checks in order, with the report notes. allowBlockSets: the same checks for all of a grant's allow blocks, where the ISATAP test reads their union with services ignored (round 6 L1); the expectations are written by hand and the ISATAP ones checked here with ipaddress.collapse_addresses. aggregation: allow blocks with services aggregated by service set (RFC 4632), computed here by a plain sweep and ipaddress.summarize_address_range; sources are the inputs that share an address with a block. overlaps: pairs of inputs that share an address. contains: whether a prefix holds an address, computed with ipaddress. nat64Lists: the targets.nat64Prefixes member. entryAddresses: an entry's addresses, aggregated and then checked.",
+  "parse": [
+    {
+      "input": "203.0.113.0/24",
+      "expected": {
+        "prefix": "203.0.113.0/24"
+      }
+    },
+    {
+      "input": "2001:DB8::/32",
+      "expected": {
+        "prefix": "2001:db8::/32"
+      }
+    },
+    {
+      "input": "0.0.0.0/0",
+      "expected": {
+        "prefix": "0.0.0.0/0"
+      }
+    },
+    {
+      "input": "::/0",
+      "expected": {
+        "prefix": "::/0"
+      }
+    },
+    {
+      "input": "192.0.2.7/32",
+      "expected": {
+        "prefix": "192.0.2.7/32"
+      }
+    },
+    {
+      "input": "2001:db8::/127",
+      "expected": {
+        "prefix": "2001:db8::/127"
+      }
+    },
+    {
+      "input": "203.0.113.0",
+      "expected": {
+        "code": "prefix_invalid"
+      }
+    },
+    {
+      "input": "203.0.113.0/24/1",
+      "expected": {
+        "code": "prefix_invalid"
+      }
+    },
+    {
+      "input": "/24",
+      "expected": {
+        "code": "address_invalid"
+      }
+    },
+    {
+      "input": "0300.0.113.0/24",
+      "expected": {
+        "code": "address_ipv4_nonstandard"
+      }
+    },
+    {
+      "input": "[2001:db8::]/32",
+      "expected": {
+        "code": "address_bracketed"
+      }
+    },
+    {
+      "input": "fe80::%eth0/64",
+      "expected": {
+        "code": "address_zone_id"
+      }
+    },
+    {
+      "input": "203.0.113.0/33",
+      "expected": {
+        "code": "prefix_length_invalid"
+      }
+    },
+    {
+      "input": "203.0.113.0/024",
+      "expected": {
+        "code": "prefix_length_invalid"
+      }
+    },
+    {
+      "input": "203.0.113.0/",
+      "expected": {
+        "code": "prefix_length_invalid"
+      }
+    },
+    {
+      "input": "2001:db8::/129",
+      "expected": {
+        "code": "prefix_length_invalid"
+      }
+    },
+    {
+      "input": "192.0.2.1/24",
+      "expected": {
+        "code": "prefix_host_bits_set"
+      }
+    },
+    {
+      "input": "2001:db8::1/32",
+      "expected": {
+        "code": "prefix_host_bits_set"
+      }
+    }
+  ],
+  "roles": [
+    {
+      "prefix": "2000::/3",
+      "role": "deny",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "2000::/3",
+      "role": "allow",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "64:ff9b::/96",
+      "role": "deny",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "64:ff9b::/95",
+      "role": "deny",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "::ffff:0:0/96",
+      "role": "deny",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_ipv4_mapped"
+      }
+    },
+    {
+      "prefix": "::ffff:c000:200/120",
+      "role": "criticalityBelowDefault",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_ipv4_mapped"
+      }
+    },
+    {
+      "prefix": "::ffff:c000:200/120",
+      "role": "criticalityAtOrAboveDefault",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_ipv4_mapped"
+      }
+    },
+    {
+      "prefix": "2000::/3",
+      "role": "criticalityAtOrAboveDefault",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "2000::/3",
+      "role": "criticalityBelowDefault",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "::/96",
+      "role": "criticalityAtOrAboveDefault",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "2001:db8:1:2::/80",
+      "role": "criticalityAtOrAboveDefault",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "2001:db8:1:2::/80",
+      "role": "criticalityBelowDefault",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "2002:c000:201:1::/80",
+      "role": "deny",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "2002:c000:201:1::/80",
+      "role": "criticalityAtOrAboveDefault",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "2002:c000:201:1::/80",
+      "role": "entryAddresses",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "2001:0:4136:e378::/80",
+      "role": "deny",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "2001::/23",
+      "role": "deny",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "2001::/23",
+      "role": "allow",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "::/96",
+      "role": "deny",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "::/96",
+      "role": "allow",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "::1/128",
+      "role": "deny",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "::/127",
+      "role": "allow",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "::2/127",
+      "role": "allow",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "2002::/15",
+      "role": "entryAddresses",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "2002::/16",
+      "role": "entryAddresses",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "2001:db8::/32",
+      "role": "allow",
+      "nat64Prefixes": [
+        "2001:db8:64::/96"
+      ],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "2001:db8::/32",
+      "role": "deny",
+      "nat64Prefixes": [
+        "2001:db8:64::/96"
+      ],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "2001:db8::/32",
+      "role": "allow",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "2001:db8:1:2:0:5efe::/96",
+      "role": "allow",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "2001:db8:1:2:0:5efe::/96",
+      "role": "deny",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "2001:db8:1:2::/80",
+      "role": "deny",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "2001:db8:1:2::/80",
+      "role": "allow",
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4"
+      }
+    },
+    {
+      "prefix": "2001:db8:1:2:1::/80",
+      "role": "allow",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "2001:db8:1:2::/64",
+      "role": "allow",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefix": "192.0.2.0/24",
+      "role": "allow",
+      "nat64Prefixes": [],
+      "expected": {
+        "ok": true
+      }
+    }
+  ],
+  "allowBlocks": [
+    {
+      "prefix": "0.0.0.0/0",
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "address_range_forbidden"
+      }
+    },
+    {
+      "prefix": "::/0",
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "address_range_forbidden"
+      }
+    },
+    {
+      "prefix": "224.0.0.0/4",
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "address_range_forbidden"
+      }
+    },
+    {
+      "prefix": "ff02::/16",
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "address_range_forbidden"
+      }
+    },
+    {
+      "prefix": "255.255.255.255/32",
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "address_range_forbidden"
+      }
+    },
+    {
+      "prefix": "::ffff:0:0/96",
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "address_ipv4_mapped"
+      }
+    },
+    {
+      "prefix": "169.254.169.254/32",
+      "acknowledgedRanges": [
+        "link_local"
+      ],
+      "expected": {
+        "code": "metadata_endpoint_in_scope"
+      }
+    },
+    {
+      "prefix": "fd00:ec2::254/128",
+      "acknowledgedRanges": [
+        "unique_local"
+      ],
+      "expected": {
+        "code": "metadata_endpoint_in_scope"
+      }
+    },
+    {
+      "prefix": "100.100.100.200/32",
+      "acknowledgedRanges": [
+        "shared_address"
+      ],
+      "expected": {
+        "code": "metadata_endpoint_in_scope"
+      }
+    },
+    {
+      "prefix": "168.63.129.16/32",
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "metadata_endpoint_in_scope"
+      }
+    },
+    {
+      "prefix": "169.254.0.0/16",
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "special_range_unacknowledged"
+      }
+    },
+    {
+      "prefix": "169.254.0.0/16",
+      "acknowledgedRanges": [
+        "link_local"
+      ],
+      "expected": {
+        "notes": {
+          "metadataInSelector": true,
+          "acknowledged": [
+            "link_local"
+          ]
+        }
+      }
+    },
+    {
+      "prefix": "169.254.169.254/31",
+      "acknowledgedRanges": [
+        "link_local"
+      ],
+      "expected": {
+        "notes": {
+          "metadataInSelector": true,
+          "acknowledged": [
+            "link_local"
+          ]
+        }
+      }
+    },
+    {
+      "prefix": "10.0.0.0/8",
+      "acknowledgedRanges": [
+        "private_use"
+      ],
+      "expected": {
+        "notes": {
+          "metadataInSelector": false,
+          "acknowledged": [
+            "private_use"
+          ]
+        }
+      }
+    },
+    {
+      "prefix": "192.0.0.0/8",
+      "acknowledgedRanges": [
+        "ietf_protocol",
+        "relay_anycast"
+      ],
+      "expected": {
+        "code": "special_range_unacknowledged"
+      }
+    },
+    {
+      "prefix": "192.0.0.0/8",
+      "acknowledgedRanges": [
+        "ietf_protocol",
+        "private_use",
+        "relay_anycast"
+      ],
+      "expected": {
+        "notes": {
+          "metadataInSelector": false,
+          "acknowledged": [
+            "private_use",
+            "ietf_protocol",
+            "relay_anycast"
+          ]
+        }
+      }
+    },
+    {
+      "prefix": "192.0.2.0/24",
+      "acknowledgedRanges": [],
+      "expected": {
+        "notes": {
+          "metadataInSelector": false,
+          "acknowledged": []
+        }
+      }
+    },
+    {
+      "prefix": "2001:db8::/32",
+      "acknowledgedRanges": [],
+      "expected": {
+        "notes": {
+          "metadataInSelector": false,
+          "acknowledged": []
+        }
+      }
+    },
+    {
+      "prefix": "3fff::/20",
+      "acknowledgedRanges": [],
+      "expected": {
+        "notes": {
+          "metadataInSelector": false,
+          "acknowledged": []
+        }
+      }
+    },
+    {
+      "prefix": "100::/64",
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "special_range_unacknowledged"
+      }
+    },
+    {
+      "prefix": "100:0:0:1::/64",
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "special_range_unacknowledged"
+      }
+    },
+    {
+      "prefix": "100::/63",
+      "acknowledgedRanges": [
+        "discard_only"
+      ],
+      "expected": {
+        "notes": {
+          "metadataInSelector": false,
+          "acknowledged": [
+            "discard_only"
+          ]
+        }
+      }
+    },
+    {
+      "prefix": "2001:20::/28",
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "special_range_unacknowledged"
+      }
+    },
+    {
+      "prefix": "2001:20::/28",
+      "acknowledgedRanges": [
+        "ietf_protocol"
+      ],
+      "expected": {
+        "notes": {
+          "metadataInSelector": false,
+          "acknowledged": [
+            "ietf_protocol"
+          ]
+        }
+      }
+    },
+    {
+      "prefix": "2001:2::/48",
+      "acknowledgedRanges": [
+        "benchmarking"
+      ],
+      "expected": {
+        "code": "special_range_unacknowledged"
+      }
+    },
+    {
+      "prefix": "2001:2::/48",
+      "acknowledgedRanges": [
+        "benchmarking",
+        "ietf_protocol"
+      ],
+      "expected": {
+        "notes": {
+          "metadataInSelector": false,
+          "acknowledged": [
+            "ietf_protocol",
+            "benchmarking"
+          ]
+        }
+      }
+    }
+  ],
+  "allowBlockSets": [
+    {
+      "prefixes": [
+        "2001:db8:1:2::/65"
+      ],
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "path": "/0"
+      }
+    },
+    {
+      "prefixes": [
+        "2001:db8:1:2::/65",
+        "2001:db8:1:2:8000::/65"
+      ],
+      "acknowledgedRanges": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefixes": [
+        "2001:db8:1:2:8000::/65",
+        "2001:db8:1:2::/65"
+      ],
+      "acknowledgedRanges": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefixes": [
+        "2001:db8:1:2::/66",
+        "2001:db8:1:2:4000::/66",
+        "2001:db8:1:2:8000::/66",
+        "2001:db8:1:2:c000::/66"
+      ],
+      "acknowledgedRanges": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefixes": [
+        "2001:db8:1:2::/66",
+        "2001:db8:1:2:8000::/65"
+      ],
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "path": "/0"
+      }
+    },
+    {
+      "prefixes": [
+        "2001:db8:1:3::/64",
+        "2001:db8:1:2::/80"
+      ],
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "path": "/1"
+      }
+    },
+    {
+      "prefixes": [
+        "2001:db8:1:2::/64",
+        "2001:db8:1:2::/80"
+      ],
+      "acknowledgedRanges": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefixes": [
+        "2001:db8:1:2:100::/81",
+        "2001:db8:1:2:100:8000::/81"
+      ],
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "path": "/0"
+      }
+    },
+    {
+      "prefixes": [
+        "2001:db8:1:2:400::/80",
+        "2001:db8:1:2:400:8000::/81"
+      ],
+      "acknowledgedRanges": [],
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "prefixes": [
+        "192.0.2.0/24",
+        "10.0.0.0/8"
+      ],
+      "acknowledgedRanges": [],
+      "expected": {
+        "code": "special_range_unacknowledged",
+        "path": "/1"
+      }
+    },
+    {
+      "prefixes": [
+        "169.254.169.254/32",
+        "169.254.169.255/32"
+      ],
+      "acknowledgedRanges": [
+        "link_local"
+      ],
+      "expected": {
+        "code": "metadata_endpoint_in_scope",
+        "path": "/0"
+      }
+    },
+    {
+      "prefixes": [],
+      "acknowledgedRanges": [],
+      "expected": {
+        "ok": true
+      }
+    }
+  ],
+  "aggregation": [
+    {
+      "input": [
+        [
+          "10.0.0.0/8",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ],
+        [
+          "10.1.0.0/16",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "prefix": "10.0.0.0/8",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "input": [
+        [
+          "10.0.0.0/8",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ],
+        [
+          "10.1.0.0/16",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "22"
+              ]
+            }
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "prefix": "10.0.0.0/16",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "10.1.0.0/16",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "22",
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0,
+            1
+          ]
+        },
+        {
+          "prefix": "10.2.0.0/15",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "10.4.0.0/14",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "10.8.0.0/13",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "10.16.0.0/12",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "10.32.0.0/11",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "10.64.0.0/10",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "10.128.0.0/9",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "input": [
+        [
+          "192.0.2.128/25",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ],
+        [
+          "192.0.2.0/25",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "prefix": "192.0.2.0/24",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "input": [
+        [
+          "10.0.0.128/25",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ],
+        [
+          "10.0.0.64/26",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "prefix": "10.0.0.64/26",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            1
+          ]
+        },
+        {
+          "prefix": "10.0.0.128/25",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "input": [
+        [
+          "10.0.1.0/24",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ],
+        [
+          "10.0.2.0/24",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "prefix": "10.0.1.0/24",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "10.0.2.0/24",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "input": [
+        [
+          "169.254.169.254/32",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "80"
+              ]
+            }
+          ]
+        ],
+        [
+          "169.254.169.255/32",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "80"
+              ]
+            }
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "prefix": "169.254.169.254/31",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "80"
+              ]
+            }
+          ],
+          "sources": [
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "input": [
+        [
+          "169.254.169.254/31",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "80"
+              ]
+            }
+          ]
+        ],
+        [
+          "169.254.169.255/32",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "prefix": "169.254.169.254/32",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "80"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "169.254.169.255/32",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "80",
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "input": [
+        [
+          "0.0.0.0/1",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ],
+        [
+          "128.0.0.0/1",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "prefix": "0.0.0.0/0",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "input": [
+        [
+          "2001:db8::/48",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ],
+        [
+          "2001:db8:0:1::/64",
+          [
+            {
+              "protocol": "icmp"
+            }
+          ]
+        ],
+        [
+          "192.0.2.0/24",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "22"
+              ]
+            }
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "prefix": "192.0.2.0/24",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "22"
+              ]
+            }
+          ],
+          "sources": [
+            2
+          ]
+        },
+        {
+          "prefix": "2001:db8::/64",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:1::/64",
+          "services": [
+            {
+              "protocol": "icmp"
+            },
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0,
+            1
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:2::/63",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:4::/62",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:8::/61",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:10::/60",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:20::/59",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:40::/58",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:80::/57",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:100::/56",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:200::/55",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:400::/54",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:800::/53",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:1000::/52",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:2000::/51",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:4000::/50",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        },
+        {
+          "prefix": "2001:db8:0:8000::/49",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "input": [
+        [
+          "2001:db8::/33",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ],
+        [
+          "2001:db8:8000::/33",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ],
+        [
+          "2001:db8::/32",
+          [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ]
+        ]
+      ],
+      "expected": [
+        {
+          "prefix": "2001:db8::/32",
+          "services": [
+            {
+              "protocol": "tcp",
+              "ports": [
+                "443"
+              ]
+            }
+          ],
+          "sources": [
+            0,
+            1,
+            2
+          ]
+        }
+      ]
+    }
+  ],
+  "overlaps": [
+    {
+      "input": [
+        "10.0.0.0/8",
+        "10.1.0.0/16",
+        "192.0.2.0/24",
+        "10.1.2.0/24",
+        "10.0.0.0/8",
+        "::/0",
+        "2001:db8::/32"
+      ],
+      "pairs": [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          5,
+          6
+        ]
+      ]
+    },
+    {
+      "input": [
+        "10.0.0.0/25",
+        "10.0.0.128/25",
+        "10.0.0.0/24"
+      ],
+      "pairs": [
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "input": [
+        "10.0.0.0/8",
+        "11.0.0.0/8"
+      ],
+      "pairs": []
+    }
+  ],
+  "contains": [
+    {
+      "prefix": "192.0.2.0/30",
+      "address": "192.0.2.0",
+      "contains": true
+    },
+    {
+      "prefix": "192.0.2.0/30",
+      "address": "192.0.2.3",
+      "contains": true
+    },
+    {
+      "prefix": "192.0.2.0/30",
+      "address": "192.0.2.4",
+      "contains": false
+    },
+    {
+      "prefix": "192.0.2.0/30",
+      "address": "192.0.1.255",
+      "contains": false
+    },
+    {
+      "prefix": "192.0.2.0/31",
+      "address": "192.0.2.0",
+      "contains": true
+    },
+    {
+      "prefix": "192.0.2.0/31",
+      "address": "192.0.2.1",
+      "contains": true
+    },
+    {
+      "prefix": "192.0.2.0/31",
+      "address": "192.0.2.2",
+      "contains": false
+    },
+    {
+      "prefix": "192.0.2.7/32",
+      "address": "192.0.2.7",
+      "contains": true
+    },
+    {
+      "prefix": "192.0.2.7/32",
+      "address": "192.0.2.6",
+      "contains": false
+    },
+    {
+      "prefix": "2001:db8::/127",
+      "address": "2001:db8::",
+      "contains": true
+    },
+    {
+      "prefix": "2001:db8::/127",
+      "address": "2001:db8::1",
+      "contains": true
+    },
+    {
+      "prefix": "2001:db8::/127",
+      "address": "2001:db8::2",
+      "contains": false
+    },
+    {
+      "prefix": "0.0.0.0/0",
+      "address": "255.255.255.255",
+      "contains": true
+    },
+    {
+      "prefix": "0.0.0.0/0",
+      "address": "::",
+      "contains": false
+    },
+    {
+      "prefix": "10.0.0.0/8",
+      "address": "::ffff:a00:1",
+      "contains": false
+    },
+    {
+      "prefix": "10.0.0.0/8",
+      "address": "10.255.255.255",
+      "contains": true
+    }
+  ],
+  "nat64Lists": [
+    {
+      "input": "none",
+      "expected": {
+        "prefixes": [],
+        "dropped": []
+      }
+    },
+    {
+      "input": [
+        "2001:db8:64::/96"
+      ],
+      "expected": {
+        "prefixes": [
+          "2001:db8:64::/96"
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "input": [
+        "2001:db8:64::/96",
+        "2001:db8::/32"
+      ],
+      "expected": {
+        "prefixes": [
+          "2001:db8::/32"
+        ],
+        "dropped": [
+          0
+        ]
+      }
+    },
+    {
+      "input": [
+        "2001:db9::/32",
+        "2001:db8::/32",
+        "2001:db8::/32"
+      ],
+      "expected": {
+        "prefixes": [
+          "2001:db8::/32",
+          "2001:db9::/32"
+        ],
+        "dropped": [
+          2
+        ]
+      }
+    },
+    {
+      "input": [
+        "192.0.2.0/24"
+      ],
+      "expected": {
+        "code": "nat64_prefix_invalid",
+        "path": "/0"
+      }
+    },
+    {
+      "input": [
+        "2001:db8::/32",
+        "64:ff9b::/96"
+      ],
+      "expected": {
+        "code": "nat64_prefix_invalid",
+        "path": "/1"
+      }
+    },
+    {
+      "input": [
+        "2001:db8::/33"
+      ],
+      "expected": {
+        "code": "nat64_prefix_invalid",
+        "path": "/0"
+      }
+    },
+    {
+      "input": [
+        "2001:db8::1/96"
+      ],
+      "expected": {
+        "code": "prefix_host_bits_set",
+        "path": "/0"
+      }
+    },
+    {
+      "input": [
+        "2001:db8:1:2:0:5efe::/96"
+      ],
+      "expected": {
+        "code": "nat64_prefix_invalid",
+        "path": "/0"
+      }
+    },
+    {
+      "input": [],
+      "expected": {
+        "code": "missing_nat64_prefixes",
+        "path": ""
+      }
+    },
+    {
+      "input": "None",
+      "expected": {
+        "code": "nat64_prefix_invalid",
+        "path": ""
+      }
+    }
+  ],
+  "entryAddresses": [
+    {
+      "input": [
+        "192.0.2.128/25",
+        "192.0.2.0/25"
+      ],
+      "nat64Prefixes": [],
+      "expected": {
+        "blocks": [
+          "192.0.2.0/24"
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        "192.0.2.0/24",
+        "2001:db8::/32"
+      ],
+      "nat64Prefixes": [],
+      "expected": {
+        "blocks": [
+          "192.0.2.0/24",
+          "2001:db8::/32"
+        ],
+        "changed": false
+      }
+    },
+    {
+      "input": [
+        "2002::/16",
+        "2003::/16"
+      ],
+      "nat64Prefixes": [],
+      "expected": {
+        "blocks": [
+          "2002::/15"
+        ],
+        "changed": true
+      }
+    },
+    {
+      "input": [
+        "2002:8000::/17",
+        "2002::/17"
+      ],
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "path": "/0"
+      }
+    },
+    {
+      "input": [
+        "2000::/3"
+      ],
+      "nat64Prefixes": [],
+      "expected": {
+        "blocks": [
+          "2000::/3"
+        ],
+        "changed": false
+      }
+    },
+    {
+      "input": [
+        "2001:db8:64::/96"
+      ],
+      "nat64Prefixes": [
+        "2001:db8:64::/96"
+      ],
+      "expected": {
+        "code": "address_embeds_ipv4",
+        "path": "/0"
+      }
+    },
+    {
+      "input": [],
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "missing_entry_addresses",
+        "path": ""
+      }
+    },
+    {
+      "input": [
+        "192.0.2.0/24",
+        "192.0.2.1/24"
+      ],
+      "nat64Prefixes": [],
+      "expected": {
+        "code": "prefix_host_bits_set",
+        "path": "/1"
+      }
+    }
+  ]
+}

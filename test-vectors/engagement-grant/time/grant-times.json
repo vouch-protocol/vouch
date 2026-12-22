@@ -1,0 +1,911 @@
+{
+  "description": "Grant times (design 3.3.12). builder: parse_grant_time_input, giving the UTC text, the written offset in seconds, and whether it is already canonical; or the code. validator: parse_grant_time, which also needs the canonical form (Z, whole seconds). targets: parse_target_time, nanoseconds since 1970 as a decimal string. offsets: parse_offset, as in window.offsets. validity: parse_validity_in_zone with the window's timeZone and timesAreUtc and paths /validFrom and /validUntil, giving both in UTC and the paths of the bounds a builder writes differently from the request (each a converted_to_utc rewrite in the report, round 8 X19), or the code. Round 9 R9-8: a bound written as a local time with no offset is read in the window's zone and named only when it is one instant (time_invalid when the zone repeats or skips it, or under timesAreUtc where the zone is not at zero); a bound with Z or an offset takes no zone check. builder, validator and targets read text alone, with no zone, so a local time stays time_invalid there.",
+  "builder": [
+    {
+      "input": "2027-03-08T14:00:00Z",
+      "expected": {
+        "utc": "2027-03-08T14:00:00Z",
+        "offsetSeconds": 0,
+        "canonical": true
+      }
+    },
+    {
+      "input": "0001-01-01T00:00:00Z",
+      "expected": {
+        "utc": "0001-01-01T00:00:00Z",
+        "offsetSeconds": 0,
+        "canonical": true
+      }
+    },
+    {
+      "input": "9999-12-31T23:59:59Z",
+      "expected": {
+        "utc": "9999-12-31T23:59:59Z",
+        "offsetSeconds": 0,
+        "canonical": true
+      }
+    },
+    {
+      "input": "1970-01-01T00:00:00Z",
+      "expected": {
+        "utc": "1970-01-01T00:00:00Z",
+        "offsetSeconds": 0,
+        "canonical": true
+      }
+    },
+    {
+      "input": "1969-12-31T23:59:59Z",
+      "expected": {
+        "utc": "1969-12-31T23:59:59Z",
+        "offsetSeconds": 0,
+        "canonical": true
+      }
+    },
+    {
+      "input": "2024-02-29T12:00:00Z",
+      "expected": {
+        "utc": "2024-02-29T12:00:00Z",
+        "offsetSeconds": 0,
+        "canonical": true
+      }
+    },
+    {
+      "input": "2023-02-29T12:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "1900-02-29T00:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2000-02-29T00:00:00Z",
+      "expected": {
+        "utc": "2000-02-29T00:00:00Z",
+        "offsetSeconds": 0,
+        "canonical": true
+      }
+    },
+    {
+      "input": "2027-03-08T09:00:00-05:00",
+      "expected": {
+        "utc": "2027-03-08T14:00:00Z",
+        "offsetSeconds": -18000,
+        "canonical": false
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00+00:00",
+      "expected": {
+        "utc": "2027-03-08T14:00:00Z",
+        "offsetSeconds": 0,
+        "canonical": false
+      }
+    },
+    {
+      "input": "2027-03-08T23:59:59+14:00",
+      "expected": {
+        "utc": "2027-03-08T09:59:59Z",
+        "offsetSeconds": 50400,
+        "canonical": false
+      }
+    },
+    {
+      "input": "2027-03-08T00:00:00-14:00",
+      "expected": {
+        "utc": "2027-03-08T14:00:00Z",
+        "offsetSeconds": -50400,
+        "canonical": false
+      }
+    },
+    {
+      "input": "2027-03-08T00:00:00+14:01",
+      "expected": {
+        "code": "time_offset_out_of_range"
+      }
+    },
+    {
+      "input": "2027-03-08T00:00:00-23:59",
+      "expected": {
+        "code": "time_offset_out_of_range"
+      }
+    },
+    {
+      "input": "2027-03-08T00:00:00+24:00",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T00:00:00+05:60",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00-00:00",
+      "expected": {
+        "code": "time_offset_unknown"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.5Z",
+      "expected": {
+        "code": "time_fraction_not_allowed"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.000000000Z",
+      "expected": {
+        "code": "time_fraction_not_allowed"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.0000000000Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08t14:00:00z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08 14:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:60Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2016-12-31T23:59:60Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T24:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "0000-12-31T23:59:59Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "0001-01-01T00:00:00+00:01",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "9999-12-31T23:59:59-00:01",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "+2027-03-08T14:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-3-8T14:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "２０２７-03-08T14:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00+0500",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00+05",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00Z ",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "",
+      "expected": {
+        "code": "time_invalid"
+      }
+    }
+  ],
+  "validator": [
+    {
+      "input": "2027-03-08T14:00:00Z",
+      "expected": {
+        "utc": "2027-03-08T14:00:00Z"
+      }
+    },
+    {
+      "input": "0001-01-01T00:00:00Z",
+      "expected": {
+        "utc": "0001-01-01T00:00:00Z"
+      }
+    },
+    {
+      "input": "9999-12-31T23:59:59Z",
+      "expected": {
+        "utc": "9999-12-31T23:59:59Z"
+      }
+    },
+    {
+      "input": "1970-01-01T00:00:00Z",
+      "expected": {
+        "utc": "1970-01-01T00:00:00Z"
+      }
+    },
+    {
+      "input": "1969-12-31T23:59:59Z",
+      "expected": {
+        "utc": "1969-12-31T23:59:59Z"
+      }
+    },
+    {
+      "input": "2024-02-29T12:00:00Z",
+      "expected": {
+        "utc": "2024-02-29T12:00:00Z"
+      }
+    },
+    {
+      "input": "2023-02-29T12:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "1900-02-29T00:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2000-02-29T00:00:00Z",
+      "expected": {
+        "utc": "2000-02-29T00:00:00Z"
+      }
+    },
+    {
+      "input": "2027-03-08T09:00:00-05:00",
+      "expected": {
+        "code": "not_canonical"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00+00:00",
+      "expected": {
+        "code": "not_canonical"
+      }
+    },
+    {
+      "input": "2027-03-08T23:59:59+14:00",
+      "expected": {
+        "code": "not_canonical"
+      }
+    },
+    {
+      "input": "2027-03-08T00:00:00-14:00",
+      "expected": {
+        "code": "not_canonical"
+      }
+    },
+    {
+      "input": "2027-03-08T00:00:00+14:01",
+      "expected": {
+        "code": "time_offset_out_of_range"
+      }
+    },
+    {
+      "input": "2027-03-08T00:00:00-23:59",
+      "expected": {
+        "code": "time_offset_out_of_range"
+      }
+    },
+    {
+      "input": "2027-03-08T00:00:00+24:00",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T00:00:00+05:60",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00-00:00",
+      "expected": {
+        "code": "time_offset_unknown"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.5Z",
+      "expected": {
+        "code": "time_fraction_not_allowed"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.000000000Z",
+      "expected": {
+        "code": "time_fraction_not_allowed"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.0000000000Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08t14:00:00z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08 14:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:60Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2016-12-31T23:59:60Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T24:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "0000-12-31T23:59:59Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "0001-01-01T00:00:00+00:01",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "9999-12-31T23:59:59-00:01",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "+2027-03-08T14:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-3-8T14:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "２０２７-03-08T14:00:00Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00+0500",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00+05",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00Z ",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "",
+      "expected": {
+        "code": "time_invalid"
+      }
+    }
+  ],
+  "targets": [
+    {
+      "input": "2027-03-08T14:00:00Z",
+      "expected": {
+        "ns": "1804514400000000000"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.000000001Z",
+      "expected": {
+        "ns": "1804514400000000001"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.123456789+05:30",
+      "expected": {
+        "ns": "1804494600123456789"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.5-14:00",
+      "expected": {
+        "ns": "1804564800500000000"
+      }
+    },
+    {
+      "input": "0001-01-01T00:00:00Z",
+      "expected": {
+        "ns": "-62135596800000000000"
+      }
+    },
+    {
+      "input": "9999-12-31T23:59:59.999999999Z",
+      "expected": {
+        "ns": "253402300799999999999"
+      }
+    },
+    {
+      "input": "1969-12-31T23:59:59.999999999Z",
+      "expected": {
+        "ns": "-1"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.5+14:01",
+      "expected": {
+        "code": "time_offset_out_of_range"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.5-00:00",
+      "expected": {
+        "code": "time_offset_unknown"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.1234567890Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00",
+      "expected": {
+        "code": "time_invalid"
+      }
+    }
+  ],
+  "offsets": [
+    {
+      "input": "+00:00",
+      "expected": {
+        "seconds": 0
+      }
+    },
+    {
+      "input": "+05:30",
+      "expected": {
+        "seconds": 19800
+      }
+    },
+    {
+      "input": "+05:45",
+      "expected": {
+        "seconds": 20700
+      }
+    },
+    {
+      "input": "-03:30",
+      "expected": {
+        "seconds": -12600
+      }
+    },
+    {
+      "input": "+14:00",
+      "expected": {
+        "seconds": 50400
+      }
+    },
+    {
+      "input": "-14:00",
+      "expected": {
+        "seconds": -50400
+      }
+    },
+    {
+      "input": "+14:01",
+      "expected": {
+        "code": "time_offset_out_of_range"
+      }
+    },
+    {
+      "input": "-15:00",
+      "expected": {
+        "code": "time_offset_out_of_range"
+      }
+    },
+    {
+      "input": "+99:00",
+      "expected": {
+        "code": "time_offset_out_of_range"
+      }
+    },
+    {
+      "input": "-00:00",
+      "expected": {
+        "code": "time_offset_unknown"
+      }
+    },
+    {
+      "input": "+05:60",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "+5:30",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "05:30",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "+0530",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "Z",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "+05:30 ",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "",
+      "expected": {
+        "code": "time_invalid"
+      }
+    }
+  ],
+  "validity": [
+    {
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "timeZone": "UTC",
+      "timesAreUtc": false,
+      "expected": {
+        "validFrom": "2027-03-01T00:00:00Z",
+        "validUntil": "2027-04-01T00:00:00Z",
+        "converted": []
+      }
+    },
+    {
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-03-01T00:00:00Z",
+      "timeZone": "UTC",
+      "timesAreUtc": false,
+      "expected": {
+        "code": "validity_inverted",
+        "path": "/validUntil"
+      }
+    },
+    {
+      "validFrom": "2027-03-01T00:00:01Z",
+      "validUntil": "2027-03-01T00:00:00Z",
+      "timeZone": "UTC",
+      "timesAreUtc": false,
+      "expected": {
+        "code": "validity_inverted",
+        "path": "/validUntil"
+      }
+    },
+    {
+      "validFrom": "2027-03-01T05:00:00+05:00",
+      "validUntil": "2027-03-01T00:00:00Z",
+      "timeZone": "UTC",
+      "timesAreUtc": false,
+      "expected": {
+        "code": "validity_inverted",
+        "path": "/validUntil"
+      }
+    },
+    {
+      "validFrom": "2027-03-01T05:00:00+05:00",
+      "validUntil": "2027-03-01T00:00:01Z",
+      "timeZone": "UTC",
+      "timesAreUtc": false,
+      "expected": {
+        "validFrom": "2027-03-01T00:00:00Z",
+        "validUntil": "2027-03-01T00:00:01Z",
+        "converted": [
+          "/validFrom"
+        ]
+      }
+    },
+    {
+      "validFrom": "2027-03-01T00:00:00.5Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "timeZone": "UTC",
+      "timesAreUtc": false,
+      "expected": {
+        "code": "time_fraction_not_allowed",
+        "path": "/validFrom"
+      }
+    },
+    {
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00-00:00",
+      "timeZone": "UTC",
+      "timesAreUtc": false,
+      "expected": {
+        "code": "time_offset_unknown",
+        "path": "/validUntil"
+      }
+    },
+    {
+      "validFrom": "2027-04-05T09:00:00+05:30",
+      "validUntil": "2027-05-01T00:00:00Z",
+      "timeZone": "UTC",
+      "timesAreUtc": false,
+      "expected": {
+        "validFrom": "2027-04-05T03:30:00Z",
+        "validUntil": "2027-05-01T00:00:00Z",
+        "converted": [
+          "/validFrom"
+        ]
+      }
+    },
+    {
+      "validFrom": "2027-04-05T09:00:00+05:30",
+      "validUntil": "2027-05-01T05:30:00+05:30",
+      "timeZone": "UTC",
+      "timesAreUtc": false,
+      "expected": {
+        "validFrom": "2027-04-05T03:30:00Z",
+        "validUntil": "2027-05-01T00:00:00Z",
+        "converted": [
+          "/validFrom",
+          "/validUntil"
+        ]
+      }
+    },
+    {
+      "validFrom": "2027-04-05T03:30:00+00:00",
+      "validUntil": "2027-05-01T00:00:00Z",
+      "timeZone": "UTC",
+      "timesAreUtc": false,
+      "expected": {
+        "validFrom": "2027-04-05T03:30:00Z",
+        "validUntil": "2027-05-01T00:00:00Z",
+        "converted": [
+          "/validFrom"
+        ]
+      }
+    },
+    {
+      "validFrom": "2027-03-22T18:00:00",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "timeZone": "Europe/London",
+      "timesAreUtc": false,
+      "expected": {
+        "validFrom": "2027-03-22T18:00:00Z",
+        "validUntil": "2027-04-01T00:00:00Z",
+        "converted": [
+          "/validFrom"
+        ]
+      }
+    },
+    {
+      "validFrom": "2027-07-01T09:00:00",
+      "validUntil": "2027-07-02T17:00:00",
+      "timeZone": "America/New_York",
+      "timesAreUtc": false,
+      "expected": {
+        "validFrom": "2027-07-01T13:00:00Z",
+        "validUntil": "2027-07-02T21:00:00Z",
+        "converted": [
+          "/validFrom",
+          "/validUntil"
+        ]
+      }
+    },
+    {
+      "validFrom": "2027-07-01T09:00:00-05:00",
+      "validUntil": "2027-07-02T00:00:00Z",
+      "timeZone": "America/New_York",
+      "timesAreUtc": false,
+      "expected": {
+        "validFrom": "2027-07-01T14:00:00Z",
+        "validUntil": "2027-07-02T00:00:00Z",
+        "converted": [
+          "/validFrom"
+        ]
+      }
+    },
+    {
+      "validFrom": "2026-11-01T01:30:00",
+      "validUntil": "2026-12-01T00:00:00Z",
+      "timeZone": "America/New_York",
+      "timesAreUtc": false,
+      "expected": {
+        "code": "time_invalid",
+        "path": "/validFrom"
+      }
+    },
+    {
+      "validFrom": "2026-10-01T00:00:00Z",
+      "validUntil": "2026-11-01T01:30:00",
+      "timeZone": "America/New_York",
+      "timesAreUtc": false,
+      "expected": {
+        "code": "time_invalid",
+        "path": "/validUntil"
+      }
+    },
+    {
+      "validFrom": "2026-03-08T02:30:00",
+      "validUntil": "2026-04-01T00:00:00Z",
+      "timeZone": "America/New_York",
+      "timesAreUtc": false,
+      "expected": {
+        "code": "time_invalid",
+        "path": "/validFrom"
+      }
+    },
+    {
+      "validFrom": "2027-07-01T09:00:00",
+      "validUntil": "2027-08-01T00:00:00Z",
+      "timeZone": "America/New_York",
+      "timesAreUtc": true,
+      "expected": {
+        "code": "time_invalid",
+        "path": "/validFrom"
+      }
+    },
+    {
+      "validFrom": "2027-01-04T09:00:00",
+      "validUntil": "2027-02-01T00:00:00Z",
+      "timeZone": "Europe/London",
+      "timesAreUtc": true,
+      "expected": {
+        "validFrom": "2027-01-04T09:00:00Z",
+        "validUntil": "2027-02-01T00:00:00Z",
+        "converted": [
+          "/validFrom"
+        ]
+      }
+    },
+    {
+      "validFrom": "2027-01-04T09:00:00",
+      "validUntil": "2027-02-01T00:00:00Z",
+      "timeZone": "UTC",
+      "timesAreUtc": false,
+      "expected": {
+        "validFrom": "2027-01-04T09:00:00Z",
+        "validUntil": "2027-02-01T00:00:00Z",
+        "converted": [
+          "/validFrom"
+        ]
+      }
+    },
+    {
+      "validFrom": "2027-07-02T09:00:00",
+      "validUntil": "2027-07-01T09:00:00",
+      "timeZone": "America/New_York",
+      "timesAreUtc": false,
+      "expected": {
+        "code": "validity_inverted",
+        "path": "/validUntil"
+      }
+    },
+    {
+      "validFrom": "2027-07-01T09:00:00.5",
+      "validUntil": "2027-08-01T00:00:00Z",
+      "timeZone": "America/New_York",
+      "timesAreUtc": false,
+      "expected": {
+        "code": "time_invalid",
+        "path": "/validFrom"
+      }
+    }
+  ]
+}

@@ -1,0 +1,7849 @@
+{
+ "description": "Public Suffix List lookups for a fixed sample of names, computed by the Python reading of the list algorithm in scripts/gen_public_suffix_table.py. publicSuffix is the suffix the prevailing rule gives; section is the prevailing rule's section when the name is itself a public suffix; ruleOneLabelBelow and ruleBelow say whether a rule (normal, wildcard or exception) sits exactly one label, or any number of labels, below the name; atOrUnderPrivateSuffix says whether the name or one of its ancestors is a public suffix by a private-section rule. A section of \"implicit\" means no rule matched and the implicit \"*\" rule prevails.",
+ "version": "2026-12-21_22-43-22_UTC",
+ "examples": {
+  "singleLevelOverWildcardRule": "kawasaki.jp",
+  "singleLevelOverPrivateRule": "amazonaws.com"
+ },
+ "cases": [
+  {
+   "name": "co.uk",
+   "publicSuffix": "co.uk",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "example.co.uk",
+   "publicSuffix": "co.uk",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "a.example.co.uk",
+   "publicSuffix": "co.uk",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "uk",
+   "publicSuffix": "uk",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kawasaki.jp",
+   "publicSuffix": "jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.kawasaki.jp",
+   "publicSuffix": "x.kawasaki.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "city.kawasaki.jp",
+   "publicSuffix": "kawasaki.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "a.city.kawasaki.jp",
+   "publicSuffix": "kawasaki.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ck",
+   "publicSuffix": "ck",
+   "isPublicSuffix": true,
+   "section": "implicit",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.ck",
+   "publicSuffix": "x.ck",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "www.ck",
+   "publicSuffix": "ck",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "a.www.ck",
+   "publicSuffix": "ck",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "com",
+   "publicSuffix": "com",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "example.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "a.example.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "github.io",
+   "publicSuffix": "github.io",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "foo.github.io",
+   "publicSuffix": "github.io",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "a.foo.github.io",
+   "publicSuffix": "github.io",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "s3.amazonaws.com",
+   "publicSuffix": "s3.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "bucket.s3.amazonaws.com",
+   "publicSuffix": "s3.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "internal",
+   "publicSuffix": "internal",
+   "isPublicSuffix": true,
+   "section": "implicit",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "example.internal",
+   "publicSuffix": "internal",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "metadata.google.internal",
+   "publicSuffix": "internal",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "example",
+   "publicSuffix": "example",
+   "isPublicSuffix": true,
+   "section": "implicit",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "test.example",
+   "publicSuffix": "example",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "example.test",
+   "publicSuffix": "test",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "xn--55qx5d.cn",
+   "publicSuffix": "xn--55qx5d.cn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "example.xn--55qx5d.cn",
+   "publicSuffix": "xn--55qx5d.cn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "16-b.it",
+   "publicSuffix": "16-b.it",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.16-b.it",
+   "publicSuffix": "16-b.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.16-b.it",
+   "publicSuffix": "16-b.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "it",
+   "publicSuffix": "it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ac.eg",
+   "publicSuffix": "ac.eg",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.ac.eg",
+   "publicSuffix": "ac.eg",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.ac.eg",
+   "publicSuffix": "ac.eg",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "eg",
+   "publicSuffix": "eg",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ae.kg",
+   "publicSuffix": "ae.kg",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.ae.kg",
+   "publicSuffix": "ae.kg",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.ae.kg",
+   "publicSuffix": "ae.kg",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "kg",
+   "publicSuffix": "kg",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "aem.page",
+   "publicSuffix": "aem.page",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.aem.page",
+   "publicSuffix": "aem.page",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.aem.page",
+   "publicSuffix": "aem.page",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "page",
+   "publicSuffix": "page",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "africa.com",
+   "publicSuffix": "africa.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.africa.com",
+   "publicSuffix": "africa.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.africa.com",
+   "publicSuffix": "africa.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "airflow.eu-west-3.on.aws",
+   "publicSuffix": "aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.airflow.eu-west-3.on.aws",
+   "publicSuffix": "x.airflow.eu-west-3.on.aws",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.airflow.eu-west-3.on.aws",
+   "publicSuffix": "x.airflow.eu-west-3.on.aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "eu-west-3.on.aws",
+   "publicSuffix": "aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "airflow.me-central-1.on.aws",
+   "publicSuffix": "aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.airflow.me-central-1.on.aws",
+   "publicSuffix": "x.airflow.me-central-1.on.aws",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.airflow.me-central-1.on.aws",
+   "publicSuffix": "x.airflow.me-central-1.on.aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "me-central-1.on.aws",
+   "publicSuffix": "aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "alibaba",
+   "publicSuffix": "alibaba",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.alibaba",
+   "publicSuffix": "alibaba",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.alibaba",
+   "publicSuffix": "alibaba",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "altoadige.it",
+   "publicSuffix": "altoadige.it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.altoadige.it",
+   "publicSuffix": "altoadige.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.altoadige.it",
+   "publicSuffix": "altoadige.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "anani.br",
+   "publicSuffix": "anani.br",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.anani.br",
+   "publicSuffix": "anani.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.anani.br",
+   "publicSuffix": "anani.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "br",
+   "publicSuffix": "br",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "aosta-valley.it",
+   "publicSuffix": "aosta-valley.it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.aosta-valley.it",
+   "publicSuffix": "aosta-valley.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.aosta-valley.it",
+   "publicSuffix": "aosta-valley.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ap-southeast-5.elasticbeanstalk.com",
+   "publicSuffix": "ap-southeast-5.elasticbeanstalk.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.ap-southeast-5.elasticbeanstalk.com",
+   "publicSuffix": "ap-southeast-5.elasticbeanstalk.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.ap-southeast-5.elasticbeanstalk.com",
+   "publicSuffix": "ap-southeast-5.elasticbeanstalk.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "elasticbeanstalk.com",
+   "publicSuffix": "elasticbeanstalk.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "app.amba.host",
+   "publicSuffix": "app.amba.host",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.app.amba.host",
+   "publicSuffix": "app.amba.host",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.app.amba.host",
+   "publicSuffix": "app.amba.host",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "amba.host",
+   "publicSuffix": "host",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "aramco",
+   "publicSuffix": "aramco",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.aramco",
+   "publicSuffix": "aramco",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.aramco",
+   "publicSuffix": "aramco",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "asso.ml",
+   "publicSuffix": "asso.ml",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.asso.ml",
+   "publicSuffix": "asso.ml",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.asso.ml",
+   "publicSuffix": "asso.ml",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ml",
+   "publicSuffix": "ml",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "at.it",
+   "publicSuffix": "at.it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.at.it",
+   "publicSuffix": "at.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.at.it",
+   "publicSuffix": "at.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "atoms.world",
+   "publicSuffix": "atoms.world",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.atoms.world",
+   "publicSuffix": "atoms.world",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.atoms.world",
+   "publicSuffix": "atoms.world",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "world",
+   "publicSuffix": "world",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "auth.ap-southeast-2.amazoncognito.com",
+   "publicSuffix": "auth.ap-southeast-2.amazoncognito.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.auth.ap-southeast-2.amazoncognito.com",
+   "publicSuffix": "auth.ap-southeast-2.amazoncognito.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.auth.ap-southeast-2.amazoncognito.com",
+   "publicSuffix": "auth.ap-southeast-2.amazoncognito.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "ap-southeast-2.amazoncognito.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "auth.eu-central-2.amazoncognito.com",
+   "publicSuffix": "auth.eu-central-2.amazoncognito.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.auth.eu-central-2.amazoncognito.com",
+   "publicSuffix": "auth.eu-central-2.amazoncognito.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.auth.eu-central-2.amazoncognito.com",
+   "publicSuffix": "auth.eu-central-2.amazoncognito.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "eu-central-2.amazoncognito.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "auth.us-east-2.amazoncognito.com",
+   "publicSuffix": "auth.us-east-2.amazoncognito.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.auth.us-east-2.amazoncognito.com",
+   "publicSuffix": "auth.us-east-2.amazoncognito.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.auth.us-east-2.amazoncognito.com",
+   "publicSuffix": "auth.us-east-2.amazoncognito.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "us-east-2.amazoncognito.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "avocats.bj",
+   "publicSuffix": "avocats.bj",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.avocats.bj",
+   "publicSuffix": "avocats.bj",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.avocats.bj",
+   "publicSuffix": "avocats.bj",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "bj",
+   "publicSuffix": "bj",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "avoues.fr",
+   "publicSuffix": "avoues.fr",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.avoues.fr",
+   "publicSuffix": "avoues.fr",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.avoues.fr",
+   "publicSuffix": "avoues.fr",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "fr",
+   "publicSuffix": "fr",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "aws.smithbox.dev",
+   "publicSuffix": "aws.smithbox.dev",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.aws.smithbox.dev",
+   "publicSuffix": "aws.smithbox.dev",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.aws.smithbox.dev",
+   "publicSuffix": "aws.smithbox.dev",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "smithbox.dev",
+   "publicSuffix": "smithbox.dev",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "aya.miyazaki.jp",
+   "publicSuffix": "aya.miyazaki.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.aya.miyazaki.jp",
+   "publicSuffix": "aya.miyazaki.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.aya.miyazaki.jp",
+   "publicSuffix": "aya.miyazaki.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "miyazaki.jp",
+   "publicSuffix": "miyazaki.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "baidar.no",
+   "publicSuffix": "baidar.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.baidar.no",
+   "publicSuffix": "baidar.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.baidar.no",
+   "publicSuffix": "baidar.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "no",
+   "publicSuffix": "no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "barsy.ca",
+   "publicSuffix": "barsy.ca",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.barsy.ca",
+   "publicSuffix": "barsy.ca",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.barsy.ca",
+   "publicSuffix": "barsy.ca",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "ca",
+   "publicSuffix": "ca",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "bedzin.pl",
+   "publicSuffix": "bedzin.pl",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.bedzin.pl",
+   "publicSuffix": "bedzin.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.bedzin.pl",
+   "publicSuffix": "bedzin.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "pl",
+   "publicSuffix": "pl",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "belgiumcentral-01.azurewebsites.net",
+   "publicSuffix": "belgiumcentral-01.azurewebsites.net",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.belgiumcentral-01.azurewebsites.net",
+   "publicSuffix": "belgiumcentral-01.azurewebsites.net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.belgiumcentral-01.azurewebsites.net",
+   "publicSuffix": "belgiumcentral-01.azurewebsites.net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "azurewebsites.net",
+   "publicSuffix": "azurewebsites.net",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "bf",
+   "publicSuffix": "bf",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.bf",
+   "publicSuffix": "bf",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.bf",
+   "publicSuffix": "bf",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "binhphuoc.vn",
+   "publicSuffix": "binhphuoc.vn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.binhphuoc.vn",
+   "publicSuffix": "binhphuoc.vn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.binhphuoc.vn",
+   "publicSuffix": "binhphuoc.vn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "vn",
+   "publicSuffix": "vn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "bio",
+   "publicSuffix": "bio",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.bio",
+   "publicSuffix": "bio",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.bio",
+   "publicSuffix": "bio",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "booking",
+   "publicSuffix": "booking",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.booking",
+   "publicSuffix": "booking",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.booking",
+   "publicSuffix": "booking",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "bridgestone",
+   "publicSuffix": "bridgestone",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.bridgestone",
+   "publicSuffix": "bridgestone",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.bridgestone",
+   "publicSuffix": "bridgestone",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "cam.it",
+   "publicSuffix": "cam.it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.cam.it",
+   "publicSuffix": "cam.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.cam.it",
+   "publicSuffix": "cam.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "canva-hosted-embed.com",
+   "publicSuffix": "canva-hosted-embed.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.canva-hosted-embed.com",
+   "publicSuffix": "canva-hosted-embed.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.canva-hosted-embed.com",
+   "publicSuffix": "canva-hosted-embed.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "casino.hu",
+   "publicSuffix": "casino.hu",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.casino.hu",
+   "publicSuffix": "casino.hu",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.casino.hu",
+   "publicSuffix": "casino.hu",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "hu",
+   "publicSuffix": "hu",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "cheap.jp",
+   "publicSuffix": "cheap.jp",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.cheap.jp",
+   "publicSuffix": "cheap.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.cheap.jp",
+   "publicSuffix": "cheap.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "jp",
+   "publicSuffix": "jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "cloudzyro.app",
+   "publicSuffix": "cloudzyro.app",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.cloudzyro.app",
+   "publicSuffix": "cloudzyro.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.cloudzyro.app",
+   "publicSuffix": "cloudzyro.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "app",
+   "publicSuffix": "app",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "co.bd",
+   "publicSuffix": "co.bd",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.co.bd",
+   "publicSuffix": "co.bd",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.co.bd",
+   "publicSuffix": "co.bd",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "bd",
+   "publicSuffix": "bd",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "co.im",
+   "publicSuffix": "co.im",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.co.im",
+   "publicSuffix": "co.im",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.co.im",
+   "publicSuffix": "co.im",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "im",
+   "publicSuffix": "im",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "co.mu",
+   "publicSuffix": "co.mu",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.co.mu",
+   "publicSuffix": "co.mu",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.co.mu",
+   "publicSuffix": "co.mu",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "mu",
+   "publicSuffix": "mu",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "com.ge",
+   "publicSuffix": "com.ge",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.com.ge",
+   "publicSuffix": "com.ge",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.com.ge",
+   "publicSuffix": "com.ge",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ge",
+   "publicSuffix": "ge",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "com.gr",
+   "publicSuffix": "com.gr",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.com.gr",
+   "publicSuffix": "com.gr",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.com.gr",
+   "publicSuffix": "com.gr",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gr",
+   "publicSuffix": "gr",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "com.ng",
+   "publicSuffix": "com.ng",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.com.ng",
+   "publicSuffix": "com.ng",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.com.ng",
+   "publicSuffix": "com.ng",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ng",
+   "publicSuffix": "ng",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "com.sl",
+   "publicSuffix": "com.sl",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.com.sl",
+   "publicSuffix": "com.sl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.com.sl",
+   "publicSuffix": "com.sl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "sl",
+   "publicSuffix": "sl",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "cr.ua",
+   "publicSuffix": "cr.ua",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.cr.ua",
+   "publicSuffix": "cr.ua",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.cr.ua",
+   "publicSuffix": "cr.ua",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ua",
+   "publicSuffix": "ua",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "cs.keliweb.cloud",
+   "publicSuffix": "cs.keliweb.cloud",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.cs.keliweb.cloud",
+   "publicSuffix": "cs.keliweb.cloud",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.cs.keliweb.cloud",
+   "publicSuffix": "cs.keliweb.cloud",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "keliweb.cloud",
+   "publicSuffix": "keliweb.cloud",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "democracia.bo",
+   "publicSuffix": "democracia.bo",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.democracia.bo",
+   "publicSuffix": "democracia.bo",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.democracia.bo",
+   "publicSuffix": "democracia.bo",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "bo",
+   "publicSuffix": "bo",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ditchyourip.com",
+   "publicSuffix": "ditchyourip.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.ditchyourip.com",
+   "publicSuffix": "ditchyourip.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.ditchyourip.com",
+   "publicSuffix": "ditchyourip.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "dlugoleka.pl",
+   "publicSuffix": "dlugoleka.pl",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.dlugoleka.pl",
+   "publicSuffix": "dlugoleka.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.dlugoleka.pl",
+   "publicSuffix": "dlugoleka.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "drive-platform.com",
+   "publicSuffix": "drive-platform.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.drive-platform.com",
+   "publicSuffix": "drive-platform.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.drive-platform.com",
+   "publicSuffix": "drive-platform.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "ebina.kanagawa.jp",
+   "publicSuffix": "ebina.kanagawa.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.ebina.kanagawa.jp",
+   "publicSuffix": "ebina.kanagawa.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.ebina.kanagawa.jp",
+   "publicSuffix": "ebina.kanagawa.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kanagawa.jp",
+   "publicSuffix": "kanagawa.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ebiz.tw",
+   "publicSuffix": "ebiz.tw",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.ebiz.tw",
+   "publicSuffix": "ebiz.tw",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.ebiz.tw",
+   "publicSuffix": "ebiz.tw",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "tw",
+   "publicSuffix": "tw",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "eco.bj",
+   "publicSuffix": "eco.bj",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.eco.bj",
+   "publicSuffix": "eco.bj",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.eco.bj",
+   "publicSuffix": "eco.bj",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "eco.br",
+   "publicSuffix": "eco.br",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.eco.br",
+   "publicSuffix": "eco.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.eco.br",
+   "publicSuffix": "eco.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ecommerce-shop.pl",
+   "publicSuffix": "ecommerce-shop.pl",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.ecommerce-shop.pl",
+   "publicSuffix": "ecommerce-shop.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.ecommerce-shop.pl",
+   "publicSuffix": "ecommerce-shop.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "edgecompute.app",
+   "publicSuffix": "edgecompute.app",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.edgecompute.app",
+   "publicSuffix": "edgecompute.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.edgecompute.app",
+   "publicSuffix": "edgecompute.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "edu.kn",
+   "publicSuffix": "edu.kn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.edu.kn",
+   "publicSuffix": "edu.kn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.edu.kn",
+   "publicSuffix": "edu.kn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kn",
+   "publicSuffix": "kn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "emrappui-prod.af-south-1.amazonaws.com",
+   "publicSuffix": "emrappui-prod.af-south-1.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.emrappui-prod.af-south-1.amazonaws.com",
+   "publicSuffix": "emrappui-prod.af-south-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.emrappui-prod.af-south-1.amazonaws.com",
+   "publicSuffix": "emrappui-prod.af-south-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "af-south-1.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "emrappui-prod.me-central-1.amazonaws.com",
+   "publicSuffix": "emrappui-prod.me-central-1.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.emrappui-prod.me-central-1.amazonaws.com",
+   "publicSuffix": "emrappui-prod.me-central-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.emrappui-prod.me-central-1.amazonaws.com",
+   "publicSuffix": "emrappui-prod.me-central-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "me-central-1.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "emrnotebooks-prod.ap-northeast-1.amazonaws.com",
+   "publicSuffix": "emrnotebooks-prod.ap-northeast-1.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.emrnotebooks-prod.ap-northeast-1.amazonaws.com",
+   "publicSuffix": "emrnotebooks-prod.ap-northeast-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.emrnotebooks-prod.ap-northeast-1.amazonaws.com",
+   "publicSuffix": "emrnotebooks-prod.ap-northeast-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "ap-northeast-1.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "emrnotebooks-prod.ap-south-1.amazonaws.com",
+   "publicSuffix": "emrnotebooks-prod.ap-south-1.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.emrnotebooks-prod.ap-south-1.amazonaws.com",
+   "publicSuffix": "emrnotebooks-prod.ap-south-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.emrnotebooks-prod.ap-south-1.amazonaws.com",
+   "publicSuffix": "emrnotebooks-prod.ap-south-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "ap-south-1.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "emrnotebooks-prod.ap-southeast-1.amazonaws.com",
+   "publicSuffix": "emrnotebooks-prod.ap-southeast-1.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.emrnotebooks-prod.ap-southeast-1.amazonaws.com",
+   "publicSuffix": "emrnotebooks-prod.ap-southeast-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.emrnotebooks-prod.ap-southeast-1.amazonaws.com",
+   "publicSuffix": "emrnotebooks-prod.ap-southeast-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "ap-southeast-1.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "erni",
+   "publicSuffix": "erni",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.erni",
+   "publicSuffix": "erni",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.erni",
+   "publicSuffix": "erni",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "execute-api.eu-west-2.amazonaws.com",
+   "publicSuffix": "execute-api.eu-west-2.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.execute-api.eu-west-2.amazonaws.com",
+   "publicSuffix": "execute-api.eu-west-2.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.execute-api.eu-west-2.amazonaws.com",
+   "publicSuffix": "execute-api.eu-west-2.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "eu-west-2.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "express",
+   "publicSuffix": "express",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.express",
+   "publicSuffix": "express",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.express",
+   "publicSuffix": "express",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "fh-muenster.io",
+   "publicSuffix": "fh-muenster.io",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.fh-muenster.io",
+   "publicSuffix": "fh-muenster.io",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.fh-muenster.io",
+   "publicSuffix": "fh-muenster.io",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "io",
+   "publicSuffix": "io",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "fido",
+   "publicSuffix": "fido",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.fido",
+   "publicSuffix": "fido",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.fido",
+   "publicSuffix": "fido",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "filegear-sg.me",
+   "publicSuffix": "filegear-sg.me",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.filegear-sg.me",
+   "publicSuffix": "filegear-sg.me",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.filegear-sg.me",
+   "publicSuffix": "filegear-sg.me",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "me",
+   "publicSuffix": "me",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "film.hu",
+   "publicSuffix": "film.hu",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.film.hu",
+   "publicSuffix": "film.hu",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.film.hu",
+   "publicSuffix": "film.hu",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "fool.jp",
+   "publicSuffix": "fool.jp",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.fool.jp",
+   "publicSuffix": "fool.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.fool.jp",
+   "publicSuffix": "fool.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "frana.no",
+   "publicSuffix": "frana.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.frana.no",
+   "publicSuffix": "frana.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.frana.no",
+   "publicSuffix": "frana.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "freeboxos.com",
+   "publicSuffix": "freeboxos.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.freeboxos.com",
+   "publicSuffix": "freeboxos.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.freeboxos.com",
+   "publicSuffix": "freeboxos.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "freedesktop.org",
+   "publicSuffix": "freedesktop.org",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.freedesktop.org",
+   "publicSuffix": "freedesktop.org",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.freedesktop.org",
+   "publicSuffix": "freedesktop.org",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "org",
+   "publicSuffix": "org",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "freight.aero",
+   "publicSuffix": "freight.aero",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.freight.aero",
+   "publicSuffix": "freight.aero",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.freight.aero",
+   "publicSuffix": "freight.aero",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "aero",
+   "publicSuffix": "aero",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "frmr.app",
+   "publicSuffix": "frmr.app",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.frmr.app",
+   "publicSuffix": "frmr.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.frmr.app",
+   "publicSuffix": "frmr.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "fun",
+   "publicSuffix": "fun",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.fun",
+   "publicSuffix": "fun",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.fun",
+   "publicSuffix": "fun",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "furudono.fukushima.jp",
+   "publicSuffix": "furudono.fukushima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.furudono.fukushima.jp",
+   "publicSuffix": "furudono.fukushima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.furudono.fukushima.jp",
+   "publicSuffix": "furudono.fukushima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "fukushima.jp",
+   "publicSuffix": "fukushima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gal",
+   "publicSuffix": "gal",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.gal",
+   "publicSuffix": "gal",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.gal",
+   "publicSuffix": "gal",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "george",
+   "publicSuffix": "george",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.george",
+   "publicSuffix": "george",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.george",
+   "publicSuffix": "george",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "georgia.su",
+   "publicSuffix": "georgia.su",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.georgia.su",
+   "publicSuffix": "georgia.su",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.georgia.su",
+   "publicSuffix": "georgia.su",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "su",
+   "publicSuffix": "su",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "glideos.app",
+   "publicSuffix": "glideos.app",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.glideos.app",
+   "publicSuffix": "glideos.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.glideos.app",
+   "publicSuffix": "glideos.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "gmina.pl",
+   "publicSuffix": "gmina.pl",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.gmina.pl",
+   "publicSuffix": "gmina.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.gmina.pl",
+   "publicSuffix": "gmina.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "go.ci",
+   "publicSuffix": "go.ci",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.go.ci",
+   "publicSuffix": "go.ci",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.go.ci",
+   "publicSuffix": "go.ci",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ci",
+   "publicSuffix": "ci",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "go.dyndns.org",
+   "publicSuffix": "go.dyndns.org",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.go.dyndns.org",
+   "publicSuffix": "go.dyndns.org",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.go.dyndns.org",
+   "publicSuffix": "go.dyndns.org",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "dyndns.org",
+   "publicSuffix": "dyndns.org",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "gop.pk",
+   "publicSuffix": "gop.pk",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.gop.pk",
+   "publicSuffix": "gop.pk",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.gop.pk",
+   "publicSuffix": "gop.pk",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "pk",
+   "publicSuffix": "pk",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "got",
+   "publicSuffix": "got",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.got",
+   "publicSuffix": "got",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.got",
+   "publicSuffix": "got",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gouv.ml",
+   "publicSuffix": "gouv.ml",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.gouv.ml",
+   "publicSuffix": "gouv.ml",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.gouv.ml",
+   "publicSuffix": "gouv.ml",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gouv.sn",
+   "publicSuffix": "gouv.sn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.gouv.sn",
+   "publicSuffix": "gouv.sn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.gouv.sn",
+   "publicSuffix": "gouv.sn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "sn",
+   "publicSuffix": "sn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gov.in",
+   "publicSuffix": "gov.in",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.gov.in",
+   "publicSuffix": "gov.in",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.gov.in",
+   "publicSuffix": "gov.in",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "in",
+   "publicSuffix": "in",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gov.kz",
+   "publicSuffix": "gov.kz",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.gov.kz",
+   "publicSuffix": "gov.kz",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.gov.kz",
+   "publicSuffix": "gov.kz",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kz",
+   "publicSuffix": "kz",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gov.ru",
+   "publicSuffix": "gov.ru",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.gov.ru",
+   "publicSuffix": "gov.ru",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.gov.ru",
+   "publicSuffix": "gov.ru",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "ru",
+   "publicSuffix": "ru",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gov.sb",
+   "publicSuffix": "gov.sb",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.gov.sb",
+   "publicSuffix": "gov.sb",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.gov.sb",
+   "publicSuffix": "gov.sb",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "sb",
+   "publicSuffix": "sb",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gov.sc",
+   "publicSuffix": "gov.sc",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.gov.sc",
+   "publicSuffix": "gov.sc",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.gov.sc",
+   "publicSuffix": "gov.sc",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "sc",
+   "publicSuffix": "sc",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "government.aero",
+   "publicSuffix": "government.aero",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.government.aero",
+   "publicSuffix": "government.aero",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.government.aero",
+   "publicSuffix": "government.aero",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "grainger",
+   "publicSuffix": "grainger",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.grainger",
+   "publicSuffix": "grainger",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.grainger",
+   "publicSuffix": "grainger",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "harstad.no",
+   "publicSuffix": "harstad.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.harstad.no",
+   "publicSuffix": "harstad.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.harstad.no",
+   "publicSuffix": "harstad.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "hashikami.aomori.jp",
+   "publicSuffix": "hashikami.aomori.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.hashikami.aomori.jp",
+   "publicSuffix": "hashikami.aomori.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.hashikami.aomori.jp",
+   "publicSuffix": "hashikami.aomori.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "aomori.jp",
+   "publicSuffix": "aomori.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "hatsukaichi.hiroshima.jp",
+   "publicSuffix": "hatsukaichi.hiroshima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.hatsukaichi.hiroshima.jp",
+   "publicSuffix": "hatsukaichi.hiroshima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.hatsukaichi.hiroshima.jp",
+   "publicSuffix": "hatsukaichi.hiroshima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "hiroshima.jp",
+   "publicSuffix": "hiroshima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "hayashima.okayama.jp",
+   "publicSuffix": "hayashima.okayama.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.hayashima.okayama.jp",
+   "publicSuffix": "hayashima.okayama.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.hayashima.okayama.jp",
+   "publicSuffix": "hayashima.okayama.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "okayama.jp",
+   "publicSuffix": "okayama.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "heroy.nordland.no",
+   "publicSuffix": "heroy.nordland.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.heroy.nordland.no",
+   "publicSuffix": "heroy.nordland.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.heroy.nordland.no",
+   "publicSuffix": "heroy.nordland.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "nordland.no",
+   "publicSuffix": "no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "hidaka.hokkaido.jp",
+   "publicSuffix": "hidaka.hokkaido.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.hidaka.hokkaido.jp",
+   "publicSuffix": "hidaka.hokkaido.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.hidaka.hokkaido.jp",
+   "publicSuffix": "hidaka.hokkaido.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "hokkaido.jp",
+   "publicSuffix": "hokkaido.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "higashimurayama.tokyo.jp",
+   "publicSuffix": "higashimurayama.tokyo.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.higashimurayama.tokyo.jp",
+   "publicSuffix": "higashimurayama.tokyo.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.higashimurayama.tokyo.jp",
+   "publicSuffix": "higashimurayama.tokyo.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "tokyo.jp",
+   "publicSuffix": "tokyo.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "higashiura.aichi.jp",
+   "publicSuffix": "higashiura.aichi.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.higashiura.aichi.jp",
+   "publicSuffix": "higashiura.aichi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.higashiura.aichi.jp",
+   "publicSuffix": "higashiura.aichi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "aichi.jp",
+   "publicSuffix": "aichi.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "hk.org",
+   "publicSuffix": "hk.org",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.hk.org",
+   "publicSuffix": "hk.org",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.hk.org",
+   "publicSuffix": "hk.org",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "hoabinh.vn",
+   "publicSuffix": "hoabinh.vn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.hoabinh.vn",
+   "publicSuffix": "hoabinh.vn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.hoabinh.vn",
+   "publicSuffix": "hoabinh.vn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "hra.health",
+   "publicSuffix": "hra.health",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.hra.health",
+   "publicSuffix": "hra.health",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.hra.health",
+   "publicSuffix": "hra.health",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "health",
+   "publicSuffix": "health",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ia.bo",
+   "publicSuffix": "ia.bo",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.ia.bo",
+   "publicSuffix": "ia.bo",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.ia.bo",
+   "publicSuffix": "ia.bo",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "id.lv",
+   "publicSuffix": "id.lv",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.id.lv",
+   "publicSuffix": "id.lv",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.id.lv",
+   "publicSuffix": "id.lv",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "lv",
+   "publicSuffix": "lv",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "in-berlin.de",
+   "publicSuffix": "in-berlin.de",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.in-berlin.de",
+   "publicSuffix": "in-berlin.de",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.in-berlin.de",
+   "publicSuffix": "in-berlin.de",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "de",
+   "publicSuffix": "de",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "info.ls",
+   "publicSuffix": "info.ls",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.info.ls",
+   "publicSuffix": "info.ls",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.info.ls",
+   "publicSuffix": "info.ls",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ls",
+   "publicSuffix": "ls",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "info.tz",
+   "publicSuffix": "info.tz",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.info.tz",
+   "publicSuffix": "info.tz",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.info.tz",
+   "publicSuffix": "info.tz",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "tz",
+   "publicSuffix": "tz",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "inuyama.aichi.jp",
+   "publicSuffix": "inuyama.aichi.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.inuyama.aichi.jp",
+   "publicSuffix": "inuyama.aichi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.inuyama.aichi.jp",
+   "publicSuffix": "inuyama.aichi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "is-a-candidate.org",
+   "publicSuffix": "is-a-candidate.org",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.is-a-candidate.org",
+   "publicSuffix": "is-a-candidate.org",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.is-a-candidate.org",
+   "publicSuffix": "is-a-candidate.org",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "is-a.si",
+   "publicSuffix": "is-a.si",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.is-a.si",
+   "publicSuffix": "is-a.si",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.is-a.si",
+   "publicSuffix": "is-a.si",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "si",
+   "publicSuffix": "si",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "is-an-actor.com",
+   "publicSuffix": "is-an-actor.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.is-an-actor.com",
+   "publicSuffix": "is-an-actor.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.is-an-actor.com",
+   "publicSuffix": "is-an-actor.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "jl.cn",
+   "publicSuffix": "jl.cn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.jl.cn",
+   "publicSuffix": "jl.cn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.jl.cn",
+   "publicSuffix": "jl.cn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "cn",
+   "publicSuffix": "cn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "jls-sto3.elastx.net",
+   "publicSuffix": "jls-sto3.elastx.net",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.jls-sto3.elastx.net",
+   "publicSuffix": "jls-sto3.elastx.net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.jls-sto3.elastx.net",
+   "publicSuffix": "jls-sto3.elastx.net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "elastx.net",
+   "publicSuffix": "net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kafk.nl-ams.scw.cloud",
+   "publicSuffix": "kafk.nl-ams.scw.cloud",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.kafk.nl-ams.scw.cloud",
+   "publicSuffix": "kafk.nl-ams.scw.cloud",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.kafk.nl-ams.scw.cloud",
+   "publicSuffix": "kafk.nl-ams.scw.cloud",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "nl-ams.scw.cloud",
+   "publicSuffix": "cloud",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kami.kochi.jp",
+   "publicSuffix": "kami.kochi.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.kami.kochi.jp",
+   "publicSuffix": "kami.kochi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.kami.kochi.jp",
+   "publicSuffix": "kami.kochi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kochi.jp",
+   "publicSuffix": "kochi.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kasai.hyogo.jp",
+   "publicSuffix": "kasai.hyogo.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.kasai.hyogo.jp",
+   "publicSuffix": "kasai.hyogo.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.kasai.hyogo.jp",
+   "publicSuffix": "kasai.hyogo.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "hyogo.jp",
+   "publicSuffix": "hyogo.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kawanabe.kagoshima.jp",
+   "publicSuffix": "kawanabe.kagoshima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.kawanabe.kagoshima.jp",
+   "publicSuffix": "kawanabe.kagoshima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.kawanabe.kagoshima.jp",
+   "publicSuffix": "kawanabe.kagoshima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kagoshima.jp",
+   "publicSuffix": "kagoshima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kimino.wakayama.jp",
+   "publicSuffix": "kimino.wakayama.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.kimino.wakayama.jp",
+   "publicSuffix": "kimino.wakayama.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.kimino.wakayama.jp",
+   "publicSuffix": "kimino.wakayama.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "wakayama.jp",
+   "publicSuffix": "wakayama.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kr.objectstorage.ncloud.com",
+   "publicSuffix": "kr.objectstorage.ncloud.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.kr.objectstorage.ncloud.com",
+   "publicSuffix": "kr.objectstorage.ncloud.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.kr.objectstorage.ncloud.com",
+   "publicSuffix": "kr.objectstorage.ncloud.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "objectstorage.ncloud.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kumiyama.kyoto.jp",
+   "publicSuffix": "kumiyama.kyoto.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.kumiyama.kyoto.jp",
+   "publicSuffix": "kumiyama.kyoto.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.kumiyama.kyoto.jp",
+   "publicSuffix": "kumiyama.kyoto.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kyoto.jp",
+   "publicSuffix": "kyoto.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "lambda-url.us-east-2.on.aws",
+   "publicSuffix": "lambda-url.us-east-2.on.aws",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.lambda-url.us-east-2.on.aws",
+   "publicSuffix": "lambda-url.us-east-2.on.aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.lambda-url.us-east-2.on.aws",
+   "publicSuffix": "lambda-url.us-east-2.on.aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "us-east-2.on.aws",
+   "publicSuffix": "aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "lds",
+   "publicSuffix": "lds",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.lds",
+   "publicSuffix": "lds",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.lds",
+   "publicSuffix": "lds",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "li",
+   "publicSuffix": "li",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.li",
+   "publicSuffix": "li",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.li",
+   "publicSuffix": "li",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "lu.it",
+   "publicSuffix": "lu.it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.lu.it",
+   "publicSuffix": "lu.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.lu.it",
+   "publicSuffix": "lu.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "mcdir.ru",
+   "publicSuffix": "mcdir.ru",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.mcdir.ru",
+   "publicSuffix": "mcdir.ru",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.mcdir.ru",
+   "publicSuffix": "mcdir.ru",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "me.so",
+   "publicSuffix": "me.so",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.me.so",
+   "publicSuffix": "me.so",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.me.so",
+   "publicSuffix": "me.so",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "so",
+   "publicSuffix": "so",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "meticulous-preview.app",
+   "publicSuffix": "meticulous-preview.app",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.meticulous-preview.app",
+   "publicSuffix": "meticulous-preview.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.meticulous-preview.app",
+   "publicSuffix": "meticulous-preview.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "mil.al",
+   "publicSuffix": "mil.al",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.mil.al",
+   "publicSuffix": "mil.al",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.mil.al",
+   "publicSuffix": "mil.al",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "al",
+   "publicSuffix": "al",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "minamitane.kagoshima.jp",
+   "publicSuffix": "minamitane.kagoshima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.minamitane.kagoshima.jp",
+   "publicSuffix": "minamitane.kagoshima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.minamitane.kagoshima.jp",
+   "publicSuffix": "minamitane.kagoshima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "mishima.fukushima.jp",
+   "publicSuffix": "mishima.fukushima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.mishima.fukushima.jp",
+   "publicSuffix": "mishima.fukushima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.mishima.fukushima.jp",
+   "publicSuffix": "mishima.fukushima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "miyoshi.tokushima.jp",
+   "publicSuffix": "miyoshi.tokushima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.miyoshi.tokushima.jp",
+   "publicSuffix": "miyoshi.tokushima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.miyoshi.tokushima.jp",
+   "publicSuffix": "miyoshi.tokushima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "tokushima.jp",
+   "publicSuffix": "tokushima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "monza.it",
+   "publicSuffix": "monza.it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.monza.it",
+   "publicSuffix": "monza.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.monza.it",
+   "publicSuffix": "monza.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "mragowo.pl",
+   "publicSuffix": "mragowo.pl",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.mragowo.pl",
+   "publicSuffix": "mragowo.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.mragowo.pl",
+   "publicSuffix": "mragowo.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ms.kr",
+   "publicSuffix": "ms.kr",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.ms.kr",
+   "publicSuffix": "ms.kr",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.ms.kr",
+   "publicSuffix": "ms.kr",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "kr",
+   "publicSuffix": "kr",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "mt.it",
+   "publicSuffix": "mt.it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.mt.it",
+   "publicSuffix": "mt.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.mt.it",
+   "publicSuffix": "mt.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "muko.kyoto.jp",
+   "publicSuffix": "muko.kyoto.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.muko.kyoto.jp",
+   "publicSuffix": "muko.kyoto.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.muko.kyoto.jp",
+   "publicSuffix": "muko.kyoto.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "my",
+   "publicSuffix": "my",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.my",
+   "publicSuffix": "my",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.my",
+   "publicSuffix": "my",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "myfirewall.org",
+   "publicSuffix": "myfirewall.org",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.myfirewall.org",
+   "publicSuffix": "myfirewall.org",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.myfirewall.org",
+   "publicSuffix": "myfirewall.org",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "net.gu",
+   "publicSuffix": "net.gu",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.net.gu",
+   "publicSuffix": "net.gu",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.net.gu",
+   "publicSuffix": "net.gu",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gu",
+   "publicSuffix": "gu",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ngo.ng",
+   "publicSuffix": "ngo.ng",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.ngo.ng",
+   "publicSuffix": "ngo.ng",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.ngo.ng",
+   "publicSuffix": "ngo.ng",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "ngo.us",
+   "publicSuffix": "ngo.us",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.ngo.us",
+   "publicSuffix": "ngo.us",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.ngo.us",
+   "publicSuffix": "ngo.us",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "us",
+   "publicSuffix": "us",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "nikon",
+   "publicSuffix": "nikon",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.nikon",
+   "publicSuffix": "nikon",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.nikon",
+   "publicSuffix": "nikon",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ninhthuan.vn",
+   "publicSuffix": "ninhthuan.vn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.ninhthuan.vn",
+   "publicSuffix": "ninhthuan.vn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.ninhthuan.vn",
+   "publicSuffix": "ninhthuan.vn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ninjaneer-sites.com",
+   "publicSuffix": "ninjaneer-sites.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.ninjaneer-sites.com",
+   "publicSuffix": "ninjaneer-sites.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.ninjaneer-sites.com",
+   "publicSuffix": "ninjaneer-sites.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "nisshin.aichi.jp",
+   "publicSuffix": "nisshin.aichi.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.nisshin.aichi.jp",
+   "publicSuffix": "nisshin.aichi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.nisshin.aichi.jp",
+   "publicSuffix": "nisshin.aichi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "north-kazakhstan.su",
+   "publicSuffix": "north-kazakhstan.su",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.north-kazakhstan.su",
+   "publicSuffix": "north-kazakhstan.su",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.north-kazakhstan.su",
+   "publicSuffix": "north-kazakhstan.su",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "novara.it",
+   "publicSuffix": "novara.it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.novara.it",
+   "publicSuffix": "novara.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.novara.it",
+   "publicSuffix": "novara.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "now-dns.net",
+   "publicSuffix": "now-dns.net",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.now-dns.net",
+   "publicSuffix": "now-dns.net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.now-dns.net",
+   "publicSuffix": "now-dns.net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "net",
+   "publicSuffix": "net",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "onga.fukuoka.jp",
+   "publicSuffix": "onga.fukuoka.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.onga.fukuoka.jp",
+   "publicSuffix": "onga.fukuoka.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.onga.fukuoka.jp",
+   "publicSuffix": "onga.fukuoka.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "fukuoka.jp",
+   "publicSuffix": "fukuoka.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "osoyro.no",
+   "publicSuffix": "osoyro.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.osoyro.no",
+   "publicSuffix": "osoyro.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.osoyro.no",
+   "publicSuffix": "osoyro.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ozora.hokkaido.jp",
+   "publicSuffix": "ozora.hokkaido.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.ozora.hokkaido.jp",
+   "publicSuffix": "ozora.hokkaido.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.ozora.hokkaido.jp",
+   "publicSuffix": "ozora.hokkaido.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "pa.gov.pl",
+   "publicSuffix": "pa.gov.pl",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.pa.gov.pl",
+   "publicSuffix": "pa.gov.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.pa.gov.pl",
+   "publicSuffix": "pa.gov.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gov.pl",
+   "publicSuffix": "gov.pl",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "pe.ca",
+   "publicSuffix": "pe.ca",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.pe.ca",
+   "publicSuffix": "pe.ca",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.pe.ca",
+   "publicSuffix": "pe.ca",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "pi.gov.br",
+   "publicSuffix": "pi.gov.br",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.pi.gov.br",
+   "publicSuffix": "pi.gov.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.pi.gov.br",
+   "publicSuffix": "pi.gov.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gov.br",
+   "publicSuffix": "gov.br",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "pr",
+   "publicSuffix": "pr",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.pr",
+   "publicSuffix": "pr",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.pr",
+   "publicSuffix": "pr",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "pro.typeform.com",
+   "publicSuffix": "pro.typeform.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.pro.typeform.com",
+   "publicSuffix": "pro.typeform.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.pro.typeform.com",
+   "publicSuffix": "pro.typeform.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "typeform.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "pruszkow.pl",
+   "publicSuffix": "pruszkow.pl",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.pruszkow.pl",
+   "publicSuffix": "pruszkow.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.pruszkow.pl",
+   "publicSuffix": "pruszkow.pl",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "pub",
+   "publicSuffix": "pub",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.pub",
+   "publicSuffix": "pub",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.pub",
+   "publicSuffix": "pub",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "puter.site",
+   "publicSuffix": "puter.site",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.puter.site",
+   "publicSuffix": "puter.site",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.puter.site",
+   "publicSuffix": "puter.site",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "site",
+   "publicSuffix": "site",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "racing",
+   "publicSuffix": "racing",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.racing",
+   "publicSuffix": "racing",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.racing",
+   "publicSuffix": "racing",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "radio.br",
+   "publicSuffix": "radio.br",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.radio.br",
+   "publicSuffix": "radio.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.radio.br",
+   "publicSuffix": "radio.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ras.ru",
+   "publicSuffix": "ras.ru",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.ras.ru",
+   "publicSuffix": "ras.ru",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.ras.ru",
+   "publicSuffix": "ras.ru",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "reggioemilia.it",
+   "publicSuffix": "reggioemilia.it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.reggioemilia.it",
+   "publicSuffix": "reggioemilia.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.reggioemilia.it",
+   "publicSuffix": "reggioemilia.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "relay.evervault.app",
+   "publicSuffix": "relay.evervault.app",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.relay.evervault.app",
+   "publicSuffix": "relay.evervault.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.relay.evervault.app",
+   "publicSuffix": "relay.evervault.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "evervault.app",
+   "publicSuffix": "app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "ro.leg.br",
+   "publicSuffix": "ro.leg.br",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.ro.leg.br",
+   "publicSuffix": "ro.leg.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.ro.leg.br",
+   "publicSuffix": "ro.leg.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "leg.br",
+   "publicSuffix": "leg.br",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "s3-accesspoint.ap-south-1.amazonaws.com",
+   "publicSuffix": "s3-accesspoint.ap-south-1.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.s3-accesspoint.ap-south-1.amazonaws.com",
+   "publicSuffix": "s3-accesspoint.ap-south-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.s3-accesspoint.ap-south-1.amazonaws.com",
+   "publicSuffix": "s3-accesspoint.ap-south-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "s3-website-jp.object.ncpstorage.com",
+   "publicSuffix": "s3-website-jp.object.ncpstorage.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.s3-website-jp.object.ncpstorage.com",
+   "publicSuffix": "s3-website-jp.object.ncpstorage.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.s3-website-jp.object.ncpstorage.com",
+   "publicSuffix": "s3-website-jp.object.ncpstorage.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "object.ncpstorage.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "s3-website.us-gov-east-1.amazonaws.com",
+   "publicSuffix": "s3-website.us-gov-east-1.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.s3-website.us-gov-east-1.amazonaws.com",
+   "publicSuffix": "s3-website.us-gov-east-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.s3-website.us-gov-east-1.amazonaws.com",
+   "publicSuffix": "s3-website.us-gov-east-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "us-gov-east-1.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "s3.dualstack.ap-east-1.amazonaws.com",
+   "publicSuffix": "s3.dualstack.ap-east-1.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.s3.dualstack.ap-east-1.amazonaws.com",
+   "publicSuffix": "s3.dualstack.ap-east-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.s3.dualstack.ap-east-1.amazonaws.com",
+   "publicSuffix": "s3.dualstack.ap-east-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "dualstack.ap-east-1.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "s3.eu-central-1.amazonaws.com",
+   "publicSuffix": "s3.eu-central-1.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.s3.eu-central-1.amazonaws.com",
+   "publicSuffix": "s3.eu-central-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.s3.eu-central-1.amazonaws.com",
+   "publicSuffix": "s3.eu-central-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "eu-central-1.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "s3.eu-west-3.amazonaws.com",
+   "publicSuffix": "s3.eu-west-3.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.s3.eu-west-3.amazonaws.com",
+   "publicSuffix": "s3.eu-west-3.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.s3.eu-west-3.amazonaws.com",
+   "publicSuffix": "s3.eu-west-3.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "eu-west-3.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "salangen.no",
+   "publicSuffix": "salangen.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.salangen.no",
+   "publicSuffix": "salangen.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.salangen.no",
+   "publicSuffix": "salangen.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "sandbox.modelence.app",
+   "publicSuffix": "sandbox.modelence.app",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.sandbox.modelence.app",
+   "publicSuffix": "sandbox.modelence.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.sandbox.modelence.app",
+   "publicSuffix": "sandbox.modelence.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "modelence.app",
+   "publicSuffix": "modelence.app",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "sarpsborg.no",
+   "publicSuffix": "sarpsborg.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.sarpsborg.no",
+   "publicSuffix": "sarpsborg.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.sarpsborg.no",
+   "publicSuffix": "sarpsborg.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "scbl.pl-waw.scw.cloud",
+   "publicSuffix": "scbl.pl-waw.scw.cloud",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.scbl.pl-waw.scw.cloud",
+   "publicSuffix": "scbl.pl-waw.scw.cloud",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.scbl.pl-waw.scw.cloud",
+   "publicSuffix": "scbl.pl-waw.scw.cloud",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "pl-waw.scw.cloud",
+   "publicSuffix": "cloud",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "sch.ac",
+   "publicSuffix": "sch.ac",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.sch.ac",
+   "publicSuffix": "sch.ac",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.sch.ac",
+   "publicSuffix": "sch.ac",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "ac",
+   "publicSuffix": "ac",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "sd",
+   "publicSuffix": "sd",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.sd",
+   "publicSuffix": "sd",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.sd",
+   "publicSuffix": "sd",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "se.gov.br",
+   "publicSuffix": "se.gov.br",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.se.gov.br",
+   "publicSuffix": "se.gov.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.se.gov.br",
+   "publicSuffix": "se.gov.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "serveminecraft.net",
+   "publicSuffix": "serveminecraft.net",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.serveminecraft.net",
+   "publicSuffix": "serveminecraft.net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.serveminecraft.net",
+   "publicSuffix": "serveminecraft.net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "server-on.net",
+   "publicSuffix": "server-on.net",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.server-on.net",
+   "publicSuffix": "server-on.net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.server-on.net",
+   "publicSuffix": "server-on.net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "shibata.miyagi.jp",
+   "publicSuffix": "shibata.miyagi.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.shibata.miyagi.jp",
+   "publicSuffix": "shibata.miyagi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.shibata.miyagi.jp",
+   "publicSuffix": "shibata.miyagi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "miyagi.jp",
+   "publicSuffix": "miyagi.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "shimogo.fukushima.jp",
+   "publicSuffix": "shimogo.fukushima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.shimogo.fukushima.jp",
+   "publicSuffix": "shimogo.fukushima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.shimogo.fukushima.jp",
+   "publicSuffix": "shimogo.fukushima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "shingu.hyogo.jp",
+   "publicSuffix": "shingu.hyogo.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.shingu.hyogo.jp",
+   "publicSuffix": "shingu.hyogo.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.shingu.hyogo.jp",
+   "publicSuffix": "shingu.hyogo.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "shirakawa.fukushima.jp",
+   "publicSuffix": "shirakawa.fukushima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.shirakawa.fukushima.jp",
+   "publicSuffix": "shirakawa.fukushima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.shirakawa.fukushima.jp",
+   "publicSuffix": "shirakawa.fukushima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "shoes",
+   "publicSuffix": "shoes",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.shoes",
+   "publicSuffix": "shoes",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.shoes",
+   "publicSuffix": "shoes",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "shopware.shop",
+   "publicSuffix": "shopware.shop",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.shopware.shop",
+   "publicSuffix": "shopware.shop",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.shopware.shop",
+   "publicSuffix": "shopware.shop",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "shop",
+   "publicSuffix": "shop",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "siracusa.it",
+   "publicSuffix": "siracusa.it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.siracusa.it",
+   "publicSuffix": "siracusa.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.siracusa.it",
+   "publicSuffix": "siracusa.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "sky",
+   "publicSuffix": "sky",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.sky",
+   "publicSuffix": "sky",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.sky",
+   "publicSuffix": "sky",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "smola.no",
+   "publicSuffix": "smola.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.smola.no",
+   "publicSuffix": "smola.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.smola.no",
+   "publicSuffix": "smola.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "southindia-01.azurewebsites.net",
+   "publicSuffix": "southindia-01.azurewebsites.net",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.southindia-01.azurewebsites.net",
+   "publicSuffix": "southindia-01.azurewebsites.net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.southindia-01.azurewebsites.net",
+   "publicSuffix": "southindia-01.azurewebsites.net",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "spa",
+   "publicSuffix": "spa",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.spa",
+   "publicSuffix": "spa",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.spa",
+   "publicSuffix": "spa",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "studio.eu-west-3.sagemaker.aws",
+   "publicSuffix": "studio.eu-west-3.sagemaker.aws",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.studio.eu-west-3.sagemaker.aws",
+   "publicSuffix": "studio.eu-west-3.sagemaker.aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.studio.eu-west-3.sagemaker.aws",
+   "publicSuffix": "studio.eu-west-3.sagemaker.aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "eu-west-3.sagemaker.aws",
+   "publicSuffix": "aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "studio.us-east-2.sagemaker.aws",
+   "publicSuffix": "studio.us-east-2.sagemaker.aws",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.studio.us-east-2.sagemaker.aws",
+   "publicSuffix": "studio.us-east-2.sagemaker.aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.studio.us-east-2.sagemaker.aws",
+   "publicSuffix": "studio.us-east-2.sagemaker.aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "us-east-2.sagemaker.aws",
+   "publicSuffix": "aws",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "stufftoread.com",
+   "publicSuffix": "stufftoread.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.stufftoread.com",
+   "publicSuffix": "stufftoread.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.stufftoread.com",
+   "publicSuffix": "stufftoread.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "surf",
+   "publicSuffix": "surf",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.surf",
+   "publicSuffix": "surf",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.surf",
+   "publicSuffix": "surf",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "surge.sh",
+   "publicSuffix": "surge.sh",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.surge.sh",
+   "publicSuffix": "surge.sh",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.surge.sh",
+   "publicSuffix": "surge.sh",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "sh",
+   "publicSuffix": "sh",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "tajimi.gifu.jp",
+   "publicSuffix": "tajimi.gifu.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.tajimi.gifu.jp",
+   "publicSuffix": "tajimi.gifu.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.tajimi.gifu.jp",
+   "publicSuffix": "tajimi.gifu.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "gifu.jp",
+   "publicSuffix": "gifu.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "takagi.nagano.jp",
+   "publicSuffix": "takagi.nagano.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.takagi.nagano.jp",
+   "publicSuffix": "takagi.nagano.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.takagi.nagano.jp",
+   "publicSuffix": "takagi.nagano.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "nagano.jp",
+   "publicSuffix": "nagano.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "taketomi.okinawa.jp",
+   "publicSuffix": "taketomi.okinawa.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.taketomi.okinawa.jp",
+   "publicSuffix": "taketomi.okinawa.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.taketomi.okinawa.jp",
+   "publicSuffix": "taketomi.okinawa.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "okinawa.jp",
+   "publicSuffix": "okinawa.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "tenei.fukushima.jp",
+   "publicSuffix": "tenei.fukushima.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.tenei.fukushima.jp",
+   "publicSuffix": "tenei.fukushima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.tenei.fukushima.jp",
+   "publicSuffix": "tenei.fukushima.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "tips",
+   "publicSuffix": "tips",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.tips",
+   "publicSuffix": "tips",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.tips",
+   "publicSuffix": "tips",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "tires",
+   "publicSuffix": "tires",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.tires",
+   "publicSuffix": "tires",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.tires",
+   "publicSuffix": "tires",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "tome.miyagi.jp",
+   "publicSuffix": "tome.miyagi.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.tome.miyagi.jp",
+   "publicSuffix": "tome.miyagi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.tome.miyagi.jp",
+   "publicSuffix": "tome.miyagi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "torahime.shiga.jp",
+   "publicSuffix": "torahime.shiga.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.torahime.shiga.jp",
+   "publicSuffix": "torahime.shiga.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.torahime.shiga.jp",
+   "publicSuffix": "torahime.shiga.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "shiga.jp",
+   "publicSuffix": "shiga.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "tourism.tn",
+   "publicSuffix": "tourism.tn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.tourism.tn",
+   "publicSuffix": "tourism.tn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.tourism.tn",
+   "publicSuffix": "tourism.tn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "tn",
+   "publicSuffix": "tn",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "towada.aomori.jp",
+   "publicSuffix": "towada.aomori.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.towada.aomori.jp",
+   "publicSuffix": "towada.aomori.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.towada.aomori.jp",
+   "publicSuffix": "towada.aomori.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "trading",
+   "publicSuffix": "trading",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.trading",
+   "publicSuffix": "trading",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.trading",
+   "publicSuffix": "trading",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "travel",
+   "publicSuffix": "travel",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.travel",
+   "publicSuffix": "travel",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.travel",
+   "publicSuffix": "travel",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "travel.in",
+   "publicSuffix": "travel.in",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.travel.in",
+   "publicSuffix": "travel.in",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.travel.in",
+   "publicSuffix": "travel.in",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "trentinostirol.it",
+   "publicSuffix": "trentinostirol.it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.trentinostirol.it",
+   "publicSuffix": "trentinostirol.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.trentinostirol.it",
+   "publicSuffix": "trentinostirol.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "tube",
+   "publicSuffix": "tube",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.tube",
+   "publicSuffix": "tube",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.tube",
+   "publicSuffix": "tube",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "uenorge.no",
+   "publicSuffix": "uenorge.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.uenorge.no",
+   "publicSuffix": "uenorge.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.uenorge.no",
+   "publicSuffix": "uenorge.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "us-gov-east-1.rds.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.us-gov-east-1.rds.amazonaws.com",
+   "publicSuffix": "x.us-gov-east-1.rds.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.us-gov-east-1.rds.amazonaws.com",
+   "publicSuffix": "x.us-gov-east-1.rds.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "rds.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "varese.it",
+   "publicSuffix": "varese.it",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.varese.it",
+   "publicSuffix": "varese.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.varese.it",
+   "publicSuffix": "varese.it",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "varoy.no",
+   "publicSuffix": "varoy.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.varoy.no",
+   "publicSuffix": "varoy.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.varoy.no",
+   "publicSuffix": "varoy.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "vefsn.no",
+   "publicSuffix": "vefsn.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.vefsn.no",
+   "publicSuffix": "vefsn.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.vefsn.no",
+   "publicSuffix": "vefsn.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.vn",
+   "publicSuffix": "vn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.vn",
+   "publicSuffix": "vn",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "wakuya.miyagi.jp",
+   "publicSuffix": "wakuya.miyagi.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.wakuya.miyagi.jp",
+   "publicSuffix": "wakuya.miyagi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.wakuya.miyagi.jp",
+   "publicSuffix": "wakuya.miyagi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "we.bs",
+   "publicSuffix": "we.bs",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.we.bs",
+   "publicSuffix": "we.bs",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.we.bs",
+   "publicSuffix": "we.bs",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "bs",
+   "publicSuffix": "bs",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "web.val.run",
+   "publicSuffix": "web.val.run",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.web.val.run",
+   "publicSuffix": "web.val.run",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.web.val.run",
+   "publicSuffix": "web.val.run",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "val.run",
+   "publicSuffix": "val.run",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "webhare.dev",
+   "publicSuffix": "dev",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.webhare.dev",
+   "publicSuffix": "x.webhare.dev",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.webhare.dev",
+   "publicSuffix": "x.webhare.dev",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "dev",
+   "publicSuffix": "dev",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "website.k2.cloud",
+   "publicSuffix": "website.k2.cloud",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.website.k2.cloud",
+   "publicSuffix": "website.k2.cloud",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.website.k2.cloud",
+   "publicSuffix": "website.k2.cloud",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "k2.cloud",
+   "publicSuffix": "cloud",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "webview-assets.aws-cloud9.eu-central-1.amazonaws.com",
+   "publicSuffix": "webview-assets.aws-cloud9.eu-central-1.amazonaws.com",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.webview-assets.aws-cloud9.eu-central-1.amazonaws.com",
+   "publicSuffix": "webview-assets.aws-cloud9.eu-central-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.webview-assets.aws-cloud9.eu-central-1.amazonaws.com",
+   "publicSuffix": "webview-assets.aws-cloud9.eu-central-1.amazonaws.com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "aws-cloud9.eu-central-1.amazonaws.com",
+   "publicSuffix": "com",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "work",
+   "publicSuffix": "work",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.work",
+   "publicSuffix": "work",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.work",
+   "publicSuffix": "work",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "wpsquared.site",
+   "publicSuffix": "wpsquared.site",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "x.wpsquared.site",
+   "publicSuffix": "wpsquared.site",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.wpsquared.site",
+   "publicSuffix": "wpsquared.site",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "xn--9tfky.id",
+   "publicSuffix": "xn--9tfky.id",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.xn--9tfky.id",
+   "publicSuffix": "xn--9tfky.id",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.xn--9tfky.id",
+   "publicSuffix": "xn--9tfky.id",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "id",
+   "publicSuffix": "id",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "xn--langevg-jxa.no",
+   "publicSuffix": "xn--langevg-jxa.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.xn--langevg-jxa.no",
+   "publicSuffix": "xn--langevg-jxa.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.xn--langevg-jxa.no",
+   "publicSuffix": "xn--langevg-jxa.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "xn--moreke-jua.no",
+   "publicSuffix": "xn--moreke-jua.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.xn--moreke-jua.no",
+   "publicSuffix": "xn--moreke-jua.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.xn--moreke-jua.no",
+   "publicSuffix": "xn--moreke-jua.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "xn--o1ac.xn--90a3ac",
+   "publicSuffix": "xn--o1ac.xn--90a3ac",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.xn--o1ac.xn--90a3ac",
+   "publicSuffix": "xn--o1ac.xn--90a3ac",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.xn--o1ac.xn--90a3ac",
+   "publicSuffix": "xn--o1ac.xn--90a3ac",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "xn--90a3ac",
+   "publicSuffix": "xn--90a3ac",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "xn--rdy-0nab.no",
+   "publicSuffix": "xn--rdy-0nab.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.xn--rdy-0nab.no",
+   "publicSuffix": "xn--rdy-0nab.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.xn--rdy-0nab.no",
+   "publicSuffix": "xn--rdy-0nab.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "xn--rlingen-mxa.no",
+   "publicSuffix": "xn--rlingen-mxa.no",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.xn--rlingen-mxa.no",
+   "publicSuffix": "xn--rlingen-mxa.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.xn--rlingen-mxa.no",
+   "publicSuffix": "xn--rlingen-mxa.no",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "yamamoto.miyagi.jp",
+   "publicSuffix": "yamamoto.miyagi.jp",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.yamamoto.miyagi.jp",
+   "publicSuffix": "yamamoto.miyagi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.yamamoto.miyagi.jp",
+   "publicSuffix": "yamamoto.miyagi.jp",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "yokohama",
+   "publicSuffix": "yokohama",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.yokohama",
+   "publicSuffix": "yokohama",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.yokohama",
+   "publicSuffix": "yokohama",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "zerops.app",
+   "publicSuffix": "app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": true,
+   "ruleBelow": true,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.zerops.app",
+   "publicSuffix": "x.zerops.app",
+   "isPublicSuffix": true,
+   "section": "private",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "y.x.zerops.app",
+   "publicSuffix": "x.zerops.app",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": true
+  },
+  {
+   "name": "zlg.br",
+   "publicSuffix": "zlg.br",
+   "isPublicSuffix": true,
+   "section": "icann",
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "x.zlg.br",
+   "publicSuffix": "zlg.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  },
+  {
+   "name": "y.x.zlg.br",
+   "publicSuffix": "zlg.br",
+   "isPublicSuffix": false,
+   "section": null,
+   "ruleOneLabelBelow": false,
+   "ruleBelow": false,
+   "atOrUnderPrivateSuffix": false
+  }
+ ]
+}

@@ -1,0 +1,396 @@
+{
+  "description": "Time zone names (design 3.3.13). builder: parse_zone_input, giving the name a grant writes and whether it was renamed (zone_renamed), or the code; for a legacy name, linksTo is the zone the release links it to, named in the detail (empty when it links to none). validator: parse_zone with the release the grant records. zone-name-lists.json holds every name by class.",
+  "builder": [
+    {
+      "input": "America/New_York",
+      "expected": {
+        "timeZone": "America/New_York",
+        "renamed": false
+      }
+    },
+    {
+      "input": "UTC",
+      "expected": {
+        "timeZone": "UTC",
+        "renamed": false
+      }
+    },
+    {
+      "input": "Europe/Amsterdam",
+      "expected": {
+        "timeZone": "Europe/Amsterdam",
+        "renamed": false
+      }
+    },
+    {
+      "input": "Europe/Brussels",
+      "expected": {
+        "timeZone": "Europe/Brussels",
+        "renamed": false
+      }
+    },
+    {
+      "input": "America/Ciudad_Juarez",
+      "expected": {
+        "timeZone": "America/Ciudad_Juarez",
+        "renamed": false
+      }
+    },
+    {
+      "input": "America/Ojinaga",
+      "expected": {
+        "timeZone": "America/Ojinaga",
+        "renamed": false
+      }
+    },
+    {
+      "input": "Asia/Kolkata",
+      "expected": {
+        "timeZone": "Asia/Kolkata",
+        "renamed": false
+      }
+    },
+    {
+      "input": "Australia/Lord_Howe",
+      "expected": {
+        "timeZone": "Australia/Lord_Howe",
+        "renamed": false
+      }
+    },
+    {
+      "input": "Pacific/Chatham",
+      "expected": {
+        "timeZone": "Pacific/Chatham",
+        "renamed": false
+      }
+    },
+    {
+      "input": "Pacific/Kiritimati",
+      "expected": {
+        "timeZone": "Pacific/Kiritimati",
+        "renamed": false
+      }
+    },
+    {
+      "input": "Pacific/Pago_Pago",
+      "expected": {
+        "timeZone": "Pacific/Pago_Pago",
+        "renamed": false
+      }
+    },
+    {
+      "input": "america/new_york",
+      "expected": {
+        "timeZone": "America/New_York",
+        "renamed": true
+      }
+    },
+    {
+      "input": "AMERICA/NEW_YORK",
+      "expected": {
+        "timeZone": "America/New_York",
+        "renamed": true
+      }
+    },
+    {
+      "input": "utc",
+      "expected": {
+        "timeZone": "UTC",
+        "renamed": true
+      }
+    },
+    {
+      "input": "Etc/UTC",
+      "expected": {
+        "timeZone": "UTC",
+        "renamed": true
+      }
+    },
+    {
+      "input": "Etc/GMT",
+      "expected": {
+        "timeZone": "UTC",
+        "renamed": true
+      }
+    },
+    {
+      "input": "etc/utc",
+      "expected": {
+        "timeZone": "UTC",
+        "renamed": true
+      }
+    },
+    {
+      "input": "GMT",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "Etc/GMT"
+      }
+    },
+    {
+      "input": "Zulu",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "Etc/UTC"
+      }
+    },
+    {
+      "input": "Etc/Universal",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "Etc/UTC"
+      }
+    },
+    {
+      "input": "Etc/Zulu",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "Etc/UTC"
+      }
+    },
+    {
+      "input": "UCT",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "Etc/UTC"
+      }
+    },
+    {
+      "input": "Etc/GMT+5",
+      "expected": {
+        "code": "time_zone_fixed_offset"
+      }
+    },
+    {
+      "input": "Etc/GMT-14",
+      "expected": {
+        "code": "time_zone_fixed_offset"
+      }
+    },
+    {
+      "input": "etc/gmt+5",
+      "expected": {
+        "code": "time_zone_fixed_offset"
+      }
+    },
+    {
+      "input": "Etc/GMT+0",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "Etc/GMT"
+      }
+    },
+    {
+      "input": "Etc/GMT-0",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "Etc/GMT"
+      }
+    },
+    {
+      "input": "EST",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "America/Panama"
+      }
+    },
+    {
+      "input": "MST",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "America/Phoenix"
+      }
+    },
+    {
+      "input": "HST",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "Pacific/Honolulu"
+      }
+    },
+    {
+      "input": "EST5EDT",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": ""
+      }
+    },
+    {
+      "input": "Factory",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": ""
+      }
+    },
+    {
+      "input": "US/Eastern",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "America/New_York"
+      }
+    },
+    {
+      "input": "us/eastern",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "America/New_York"
+      }
+    },
+    {
+      "input": "Pacific/Samoa",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "Pacific/Pago_Pago"
+      }
+    },
+    {
+      "input": "Asia/Calcutta",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "Asia/Kolkata"
+      }
+    },
+    {
+      "input": "Europe/Kiev",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "Europe/Kyiv"
+      }
+    },
+    {
+      "input": "",
+      "expected": {
+        "code": "missing_time_zone"
+      }
+    },
+    {
+      "input": "Mars/Olympus_Mons",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
+      "input": " UTC",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
+      "input": "UTC\u0000",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
+      "input": "America/New_York/",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
+      "input": "Amérique/Montréal",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
+      "input": "Europe/Kyiv​",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
+      "input": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    }
+  ],
+  "validator": [
+    {
+      "input": "America/New_York",
+      "recordedRelease": "2026f",
+      "expected": {
+        "timeZone": "America/New_York"
+      }
+    },
+    {
+      "input": "UTC",
+      "recordedRelease": "2026f",
+      "expected": {
+        "timeZone": "UTC"
+      }
+    },
+    {
+      "input": "america/new_york",
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "not_canonical"
+      }
+    },
+    {
+      "input": "Etc/UTC",
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "not_canonical"
+      }
+    },
+    {
+      "input": "Asia/Calcutta",
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "time_zone_legacy_name",
+        "linksTo": "Asia/Kolkata"
+      }
+    },
+    {
+      "input": "Etc/GMT+5",
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "time_zone_fixed_offset"
+      }
+    },
+    {
+      "input": "",
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "missing_time_zone"
+      }
+    },
+    {
+      "input": "Mars/Olympus_Mons",
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
+      "input": "Mars/Olympus_Mons",
+      "recordedRelease": "2025b",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
+      "input": "Mars/Olympus_Mons",
+      "recordedRelease": "2027a",
+      "expected": {
+        "code": "time_zone_data_outdated"
+      }
+    },
+    {
+      "input": "Mars/Olympus_Mons",
+      "recordedRelease": "2026g",
+      "expected": {
+        "code": "time_zone_data_outdated"
+      }
+    },
+    {
+      "input": "Mars/Olympus_Mons",
+      "recordedRelease": null,
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    }
+  ]
+}
