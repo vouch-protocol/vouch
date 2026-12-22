@@ -4248,6 +4248,10 @@ And let someone in again:
 vouch revoke --undo did:key:z6Mk...
 \`\`\`
 
+The [stop an agent demo](/demos/stop-an-agent/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then run these commands in a terminal. It's [examples/demos/stop-an-agent.sh](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/stop-an-agent.sh), which runs on every change to the repo.
+
+{{demo-snippet:stop-an-agent}}
+
 ## Take back a grant on every server
 
 A grant can be used at many servers. To stop it at all of them, give it a place in a list on your own website when you make it:

@@ -36,6 +36,11 @@ export const PATH: Part[] = [
         href: '/demos/delegation/',
       },
       {
+        title: 'Stop an agent with one command',
+        line: 'An agent goes wrong. One command stops it at your server from the next call on, and every agent it passed its permission on to.',
+        href: '/demos/stop-an-agent/',
+      },
+      {
         title: 'Show who stands behind an agent',
         line: 'An organisation vouches for an agent through a chain a verifier can check by pinning one name.',
         href: '/demos/root-of-trust/',
