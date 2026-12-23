@@ -49,7 +49,7 @@ Microsoft Agent Framework, Pydantic AI, AWS Strands, LlamaIndex and the Claude
 Agent SDK each have their own `sign_tools` under `vouch.integrations` (extras
 `agent-framework`, `pydantic-ai`, `strands`, `llama-index`, `claude-agent-sdk`),
 and TypeScript has `signAiSdkTools` (Vercel AI SDK) and `signMastraTools`
-(Mastra). These never run a tool unsigned.
+(Mastra). These don't run a tool unsigned on their own.
 
 Also available: the SPIFFE bridge (`pip install "vouch-protocol[spiffe]"`) that
 ties an agent to its workload's SPIFFE ID, OpenTelemetry spans

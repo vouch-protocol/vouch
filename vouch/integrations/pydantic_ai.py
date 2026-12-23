@@ -18,6 +18,10 @@ grant, or with no identity to sign it does not run: the model gets the
 refusal as the tool's answer and the run goes on. Pass
 ``on_refused="raise"`` to raise :class:`SigningRefusedError` instead.
 
+A function you signed yourself with ``@signed``, passed with no settings of
+its own, is left as it is: it signs, or refuses, each call itself, and its
+refusal stops the run with :class:`SigningRefusedError`.
+
 Example::
 
     from pydantic_ai import Agent
@@ -73,13 +77,15 @@ class VouchToolset(WrapperToolset[Any]):
                 signed_already = function_is_signed(function, self.signing.has_options)
             except ValueError as e:  # a signed function added to the toolset later
                 raise SigningRefusedError(f"{name} was not run: {e}") from e
+            credential = None
             if not signed_already:
-                self.signing.over(function).sign(name, tool_args)
+                signing = self.signing.over(function)
+                credential = await signing.asign(name, tool_args)
         except SigningRefusedError as e:
             # The tool does not run. The refusal is the tool's answer, so the
             # model sees why and the run goes on.
             return self.signing.refused(e)
-        with handing_over(None if signed_already else function):
+        with handing_over(None if signed_already else function, credential):
             return await self.wrapped.call_tool(name, tool_args, ctx, tool)
 
 

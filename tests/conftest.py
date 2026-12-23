@@ -46,6 +46,52 @@ def _fresh_media_server_options():
         config.configure()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_identity_answer():
+    """No test starts with why an earlier test's call found no signer: a test
+    that stubs the look out still gets a reason of its own."""
+    from vouch import autosign
+
+    autosign._USED.set(None)
+    yield
+
+
+def _real_check():
+    from vouch import _person
+
+    return _person._a_person_is_here
+
+
+#: Kept before any test stands in for it.
+_A_PERSON_IS_HERE = _real_check()
+
+
+@pytest.fixture(autouse=True)
+def _no_unsigned_setting(monkeypatch, tmp_path_factory):
+    """No test reads the real /etc/vouch: signed calls that cannot be signed
+    are refused unless a test says otherwise, and each warning is new in each
+    test. No test asks the person running the tests to make an identity, even
+    under ``pytest -s`` at a terminal: the tests of that question run on a
+    terminal of their own."""
+    import threading
+
+    from vouch import _person
+
+    missing = str(tmp_path_factory.getbasetemp() / "no-such-folder" / "etc-vouch")
+    monkeypatch.setattr(_person, "ADMIN_FOLDER", missing)
+    monkeypatch.setattr(_person, "_WARNED", set())
+    monkeypatch.setattr(_person, "_MORE_SAID", None)
+    monkeypatch.setattr(_person, "_ASKED", threading.Lock())
+    monkeypatch.setattr(_person, "_a_person_is_here", lambda: False)
+
+
+@pytest.fixture
+def a_person_is_here():
+    """The real check of whether a person is at the terminal, which every
+    other test sees as False."""
+    return _A_PERSON_IS_HERE
+
+
 @pytest.fixture
 def keypair() -> KeyPair:
     """Generate a fresh keypair for testing."""

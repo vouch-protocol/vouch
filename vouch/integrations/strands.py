@@ -42,7 +42,7 @@ from typing import Any, AsyncGenerator, Callable, Dict, List, Optional, Sequence
 from strands.types.events import ToolResultEvent
 from strands.types.tools import AgentTool
 
-from vouch._wrapped import function_is_signed, handing_over
+from vouch._wrapped import each_step_handed_over, function_is_signed
 from vouch.autosign import AmountField, IntentField, OnSigned, to_wrap
 from vouch.integrations._toolsign import (
     ActionField,
@@ -125,15 +125,18 @@ class SignedTool(AgentTool):
         self, tool_use: Any, invocation_state: Dict[str, Any], **kwargs: Any
     ) -> AsyncGenerator[Any, None]:
         try:
-            self._signing.sign(self.tool_name, _model_input(tool_use.get("input")))
+            credential = await self._signing.asign(
+                self.tool_name, _model_input(tool_use.get("input"))
+            )
         except SigningRefusedError as e:
             # The tool does not run: the model gets the refusal as its result.
             yield _refusal_event(tool_use, self._signing, e)
             return
         # A @tool function holds the function it was made from.
-        with handing_over(getattr(self._tool, "_tool_func", None)):
-            async for event in self._tool.stream(tool_use, invocation_state, **kwargs):
-                yield event
+        function = getattr(self._tool, "_tool_func", None)
+        steps = self._tool.stream(tool_use, invocation_state, **kwargs)
+        async for event in each_step_handed_over(function, steps, credential):
+            yield event
 
 
 def sign_tools(
@@ -243,7 +246,7 @@ def signing_middleware(
     async def vouch_signing(context: Any, next_fn: Callable[..., Any]) -> AsyncGenerator[Any, None]:
         tool_use = context.tool_use
         try:
-            signing.sign(str(tool_use.get("name")), _model_input(tool_use.get("input")))
+            await signing.asign(str(tool_use.get("name")), _model_input(tool_use.get("input")))
         except SigningRefusedError as e:
             yield _refusal_event(tool_use, signing, e)
             return

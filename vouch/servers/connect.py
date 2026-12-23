@@ -27,6 +27,7 @@ arguments of the call.
 from __future__ import annotations
 
 import contextlib
+import copy
 import functools
 import itertools
 import json
@@ -54,16 +55,18 @@ from vouch._operator_grant import (
     NO_GRANT,
     OperatorGrantError,
     Under,
+    check_credential,
+    checks_so_far,
+    intent_copy,
     grant_at_start,
     signer_grant,
 )
 from vouch._template import FIELD, field_names, fill_template
 from vouch.autosign import (
-    NO_IDENTITY_PROBLEM,
     _parent_intent,
     call_amount,
     granted_max_spend,
-    identity_problem,
+    no_signer_reason,
     reset_default_signer,
     resolve_signer,
 )
@@ -412,10 +415,7 @@ class CallSigner:
             reset_default_signer()
             signer = resolve_signer()
         if signer is None:
-            raise NotSentError(
-                f"{name} was not sent: there is no identity to sign it "
-                f"({identity_problem() or NO_IDENTITY_PROBLEM})"
-            )
+            raise NotSentError(f"{name} was not sent: {no_signer_reason()}")
         under = NO_GRANT
         try:
             under = signer_grant(None)
@@ -427,17 +427,22 @@ class CallSigner:
             if amount is not None:
                 intent["amount"] = amount
             self._inside_the_rules(signer, intent, under.parent)
-            return signer.sign(
-                intent,
+            meant = intent_copy(intent)
+            since = checks_so_far()
+            made = signer.sign(
+                copy.deepcopy(intent),
                 parent_credential=under.parent,
                 valid_seconds=VALID_SECONDS,
                 key_resolver=None if self.policy is None else self.policy.trust.keys.get,
             )
+            return check_credential(made, meant, signer, under.parent, since=since)
         except ValueError as e:
             why = _grant_over(under, signer) or f"it cannot be signed{under.words}: {e}"
             if isinstance(e, OperatorGrantError) and e.path is not None:
                 why = f"{e}. Put a good one there: {e.path}"
             raise NotSentError(f"{name} was not sent: {why}{self.advice(name, listed)}") from e
+        except Exception as e:  # noqa: BLE001 - a look or a signer that fails: nothing is sent
+            raise NotSentError(f"{name} was not sent: it cannot be signed ({e})") from e
 
     @staticmethod
     def _fills_in_the_same(

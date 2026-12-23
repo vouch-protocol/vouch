@@ -786,9 +786,9 @@ vouch keys convert --from-keystore did:web:agent.example.com --to-keyring
 
 The old key stays where it was. Delete it once the new file works.
 
-Sometimes the identity can't be used: several are saved and none is named, it's locked and no passphrase is set, or the file is damaged. Then \`vouch.sign_tools\` signs nothing and logs why.
+Sometimes the identity can't be used: several are saved and none is named, it's locked and no passphrase is set, or the file is damaged. Then a call through \`vouch.sign_tools\` doesn't run. It raises \`SigningRefusedError\`, and the message says why. An OpenAI Agents SDK \`FunctionTool\` answers the model with that message instead.
 
-- \`vouch.autosign.identity_problem()\` returns that reason ("no identity is saved: run \`vouch init\`" when there is none), or \`None\` when an identity was found.
+- \`vouch.autosign.identity_problem()\` returns that reason ("no identity is saved: run \`vouch init\`" when there is none), or \`None\` when an identity was found. When looking for the identity fails, a signed call is refused with that error in its message, and \`identity_problem()\` returns "looking for the identity failed (...)". The next look comes two seconds later.
 - \`current_credential()\` is \`None\` after a call that couldn't be signed.
 
 ## Key rotation
@@ -2757,17 +2757,50 @@ agent = create_agent(model, tools=tools)
 How it behaves:
 
 - Sync and async tools are both signed, under the tool's own name.
-- Each call is signed for its own arguments, whether they come by position or by keyword.
+- Arguments that come by keyword sign what the caller passes. The function gets the same values unless a decorator between them changes or converts them, as a validation decorator such as pydantic's \`validate_call\` does. To sign what the function gets, put the signing directly on the function. Arguments that come by position sign what the function gets only when the signing sits directly on the function, or the decorator around it keeps the function's signature, as \`functools.lru_cache\` does. Through a decorator that takes \`*args\`, such as a retry or tracing one, pass each argument by name: a call by position is refused, with a grant or without, and the error says what to do. A method signed outside such a decorator gets \`self\` by position, so when what it signs comes from its arguments, its calls are refused too: put the signing directly on the method.
+- \`on_signed\` can sign things of its own, such as an audit note. The tool still runs with the credential made for its call.
 - \`create_agent\` from \`langchain.agents\` replaces the old \`create_react_agent\`.
 
 To get the credential:
 
 - \`vouch.current_credential()\` works inside the tool body. For a tool signed by \`sign_tools\`, it also holds the credential right after \`tool.invoke(...)\` or \`await tool.ainvoke(...)\`.
-- Inside an agent or a graph, LangChain and LangGraph run each tool in a copy of the caller's context. So use \`on_signed\` there: it hands you each credential as it's signed.
+- Inside an agent or a graph, LangChain and LangGraph run each tool in a copy of the caller's context. So use \`on_signed\` there: it hands you each credential as it's signed. It must be a plain function. Nothing awaits it, so an async one is refused when the tool is made.
 
 You can import \`SigningRefusedError\` from \`vouch.autosign\` and from every framework module.
 
-Signing needs an identity (\`vouch init\`, or a \`signer=\` you pass in). With no identity, the call runs unsigned with a warning, so a missing identity never stops the agent.
+Signing needs an identity (\`vouch init\`, or a \`signer=\` you pass in). A call that can't be signed doesn't run. It raises \`SigningRefusedError\`, and the message says what to fix: "run \`vouch init\`" when no identity is saved, or what's wrong with a locked identity, a damaged one or a broken \`VOUCH_KEY\`. After \`vouch init\`, an agent that's already running starts signing within about two seconds, with no restart. Fixed another problem with the identity (it was locked or damaged, several were saved and none was named, \`VOUCH_DID\` named one that isn't saved, or \`VOUCH_KEY\` was broken)? Restart the agent and it signs. Put \`@signed\` directly on the function, under your other decorators, so it signs the arguments the function gets and nothing runs before the call is signed.
+
+### When a call can't be signed {#when-a-call-cant-be-signed}
+
+A call that can't be signed doesn't run, in every wrapper. In Python, two things change that. The TypeScript helpers always refuse.
+
+**The first time, it can ask you.** When no identity is saved at all and you're running the program yourself at a terminal, the first signed call asks:
+
+\`\`\`text
+No Vouch Protocol identity is saved on this computer, so pay can't be signed. Create one now and carry on? [y/N]
+\`\`\`
+
+- Type \`y\`, and the identity is made right there, the way \`vouch init\` makes it without questions: saved in files only you can read, and locked with \`VOUCH_KEY_PASSPHRASE\` when that is set. A short note says its DID, where it's saved and which files to back up. The call then signs and runs, and so do the calls after it.
+- Press Enter alone, type anything else, or give no answer within 60 seconds, and the call is refused as before (or runs unsigned, if the computer's admin account turned that on). The program asks only once, so later calls are refused at once until it restarts.
+- Press Ctrl-C, and the program stops as it always does. The call does not run.
+- While the question is open, other calls are refused at once. An async agent keeps running while it waits for you.
+- If you want to type a passphrase, run \`vouch init\` first, and the question never comes.
+
+It doesn't ask when nobody is there to answer: with no terminal, in a container, in a job sent to the background, inside a full-screen program that reads each key itself, in CI (when \`CI\` is set), or under a grant. Anything typed before the question shows up is thrown away, so an early \`y\` doesn't answer it, and a line typed after the 60 seconds doesn't either. It doesn't ask when an identity is saved but can't be used (it's locked or damaged, or several are saved and none is named), or when \`VOUCH_KEY\` or \`VOUCH_DID\` is set. A new identity would hide the real problem then. The question goes to your terminal, never into the refusal a framework hands to the model, so a model can't answer it.
+
+**The admin account can let such calls run unsigned.** Refusing is the default.
+
+\`\`\`bash
+vouch unsigned          # prints refuse or run, and where the choice is kept
+vouch unsigned run      # prints the line that turns it on, to run with sudo
+vouch unsigned refuse   # prints the line that turns it off again
+\`\`\`
+
+- Only your computer's admin account can turn it on: \`vouch unsigned run\` prints the one line to run with \`sudo\`. No code argument and no environment variable turns it on. The commands change nothing themselves.
+- Once it's on, a call that can't be signed runs with no credential: \`current_credential()\` is \`None\`, \`on_signed\` isn't called, and the log warns once for each kind of reason, such as no identity saved or a signer that fails.
+- A call under a grant (\`parent=\` or \`VOUCH_GRANT\`) is still refused, because the grant needs the signature.
+- A call refused for its own arguments, such as a path with a \`..\` part or an amount below zero, is still refused. Only a missing identity or a signer that fails lets a call run unsigned.
+- The choice is the file \`/etc/vouch/unsigned-calls/<your user name>\`, holding the one word \`run\`. \`VOUCH_DIR\`, \`HOME\` and \`USER\` don't move it. It's read for programs that run as your real user in the computer's own user namespace. Elsewhere, such as in a container with a user namespace of its own, \`vouch unsigned\` says why the program can't use it there and what to do. It's used only when it's a plain file (not a link) that the admin account owns and nobody else can change, in folders that the admin account owns and nobody else can change. Otherwise calls are refused, and a warning says why. On Windows they're always refused.
 
 Call \`autosign()\` before any module runs \`from langchain_core.tools import tool\`. If a module imported it first, \`autosign()\` warns and names the module. Wrap those tools with \`sign_tools([...])\`.
 
@@ -2847,9 +2880,11 @@ On every call:
 
 1. The call is signed as a Vouch Protocol credential. The action is the tool's name. The target is the one you give, or else the granted target, or else \`<framework>:tool\`. The resource is the one you give, or else the call's arguments in canonical (JCS) form, which is what a guard compares by default.
 2. Under a grant (\`parent=\`), the call is signed as a link in that grant's chain. So the grant can only narrow what the agent may do.
-3. If the call can't be signed, the tool doesn't run. The model gets the refusal as the tool's answer, starting with \`Refused by Vouch Protocol, so the tool did not run:\`. It sees why, and the run carries on. Pass \`on_refused="raise"\` (TypeScript: \`onRefused: 'throw'\`) to raise \`SigningRefusedError\` instead.
+3. If the call can't be signed, the tool doesn't run. The model gets the refusal as the tool's answer, starting with \`Refused by Vouch Protocol, so the tool did not run:\`. It sees why, and the run carries on. Pass \`on_refused="raise"\` to raise \`SigningRefusedError\` instead. In TypeScript, the AI SDK wrapper's \`onRefused: 'throw'\` throws \`AiSdkSigningRefused\`.
 
-These wrappers never run a tool unsigned. A call is refused when:
+A function you signed yourself with \`@signed\`, passed in with no settings of its own, is left as it is. It signs, or refuses, each call itself. Its refusal is an error from inside the tool, so the framework reports it like any tool error, and Pydantic AI stops the run. \`on_refused\` doesn't apply to it.
+
+These wrappers don't run a tool unsigned on their own. A call is refused when:
 
 - there's no identity to sign it (run \`vouch init\`, or pass \`signer=\`)
 - it reaches outside the grant
@@ -2876,7 +2911,7 @@ A few things to know per framework:
 - **AWS Strands**: register \`signing_middleware(...)\` on \`ExecuteToolStage\`. It signs after any Input middleware has run, so it signs exactly what the tool runs with.
 - **LlamaIndex**: a workflow \`Context\` argument isn't part of the signed arguments.
 - **Claude Agent SDK**: the \`PreToolUse\` hook denies a call that can't be signed, and gives Claude the refusal as the reason. It never raises. Keep \`on_failure="block"\` on its \`HookMatcher\`, and put it after any hook that rewrites the input. Claude Code names an MCP tool \`mcp__<server>__<tool>\`. \`action=mcp_server_action("calendar")\` signs that server's tools under their own names.
-- **Mastra**: \`signMastraTools\` takes the record of tools made with \`createTool\`. Each tool keeps its class, and its context carries \`vouchCredential\`. The options are those of \`signAiSdkTools\`.
+- **Mastra**: \`signMastraTools\` takes the record of tools made with \`createTool\`. Each tool keeps its class. The tool runs only with the credential the signer made for that very call, and its context carries it as \`vouchCredential\`. The options are those of \`signAiSdkTools\`.
 
 Where a framework has two entry points (a tool wrapper, and a middleware or hook), use only one per tool, so each call is signed once. Each framework has an offline example in [examples/05_integrations/](https://github.com/vouch-protocol/vouch/tree/main/examples/05_integrations) (\`11_agent_framework.py\` to \`16_mastra.ts\`).
 
@@ -2897,7 +2932,7 @@ const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-a
 await generateText({ model, tools, prompt: 'Weather in Paris?' });
 \`\`\`
 
-A call that can't be signed answers the model with the reason, or throws with \`onRefused: 'throw'\`. The tool gets its credential as \`vouchCredential\` in its call options.
+A call that can't be signed answers the model with the reason, or throws with \`onRefused: 'throw'\`. The tool runs only with the credential the signer made for that very call, and gets it as \`vouchCredential\` in its call options. It also gets one copy of its input that cannot be changed: the one the call was signed from. The input must be plain JSON values: one that holds a class instance, a URL, a \`Date\`, a \`Map\` or \`Set\`, or a typed array is refused, and the tool does not run. A tool that changes its input should change a copy of it.
 
 \`packages/sdk-ts/src/integrations/amnesia.ts\` connects Amnesia's outbound-traffic decisions. For MCP servers written in TypeScript, \`@vouch-protocol-official/mcp-guard\` is a thin adapter over the SDK's \`Guard\` (\`McpServer\`, \`guardServer\` and \`VouchRefusedError\`).
 
@@ -6255,6 +6290,18 @@ To keep a second identity apart from the first, give it a domain, or give it its
 Print the DID of your saved identity on one line, so a script can pass it on: \`vouch delegate --to "$(vouch whoami)" ...\` on the other machine.
 
 It prints the identity \`vouch sign\` uses: the one \`VOUCH_DID\` names, or the only one in the keystore.
+
+### vouch unsigned
+
+What a signed call does on this computer when it can't be signed: refuse it (the default) or run it unsigned.
+
+\`\`\`bash
+vouch unsigned          # prints refuse or run, and where the choice is kept
+vouch unsigned run      # prints the line that turns it on, to run with sudo
+vouch unsigned refuse   # prints the line that turns it off again
+\`\`\`
+
+Only your computer's admin account can turn it on: \`vouch unsigned run\` prints the one line to run with \`sudo\`. No code argument and no environment variable turns it on. A call under a grant, or one refused for its own arguments, is refused either way. This applies to the Python helpers; the TypeScript helpers always refuse. See [When a call can't be signed](/help/#when-a-call-cant-be-signed).
 
 ### vouch did-document
 

@@ -522,14 +522,19 @@ def test_a_wrapper_that_signs_uses_what_the_function_runs_with():
         with pytest.raises(SigningRefusedError):
             call("bob", decimal.Decimal("100.01"))
 
-    # A decorator that shows pay's arguments and has a default of its own.
+    # A decorator with arguments and a default of its own: what is signed is
+    # what it takes, with its own default. {team} comes through its **more to
+    # the function inside, with that function's default.
     @functools.wraps(pay)
     def dearer(to: str, total=5000, **more) -> dict:
         return pay(to, total, **more)
 
+    outer = {**settings, "resource": "pay/{to}"}
     with pytest.raises(SigningRefusedError, match="this spends 5000"):
-        vouch.signed(**settings)(dearer)("bob")
+        vouch.signed(**outer)(dearer)("bob")
+    assert vouch.signed(**outer)(dearer)("bob", 6)["resource"] == "pay/bob"
     assert vouch.signed(**settings)(dearer)("bob", 6)["resource"] == "pay/ops/bob"
+    assert vouch.signed(**settings)(dearer)("bob", 6, team="hr")["resource"] == "pay/hr/bob"
     for wrong in ({"amount": "totl"}, {"resource": "pay/{who}"}):
         with pytest.raises(ValueError, match="which is not one of the arguments"):
             vouch.sign_tools([pay], **{**settings, **wrong})

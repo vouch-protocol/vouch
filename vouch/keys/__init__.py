@@ -14,9 +14,11 @@ import hashlib
 import contextlib
 import base64
 import errno
+import getpass
 import glob
 import logging
 import secrets
+import sys
 from dataclasses import dataclass, asdict, field
 from typing import Optional, List, Dict, Any, Iterator, Mapping, Tuple
 
@@ -35,6 +37,36 @@ KEYS_DIR = os.path.join(VOUCH_DIR, "keys")
 #: Both names mean the same thing; when both are set, VOUCH_KEY_PASSPHRASE is
 #: used. The CLI, vouch.Agent, autosign and the sidecars all read them.
 PASSPHRASE_ENV_VARS = ("VOUCH_KEY_PASSPHRASE",)
+
+
+def ask_new_passphrase(
+    name: str, out: Any, read: Optional[Any] = None
+) -> Tuple[bool, Optional[str]]:
+    """Ask the person at the terminal for the passphrase of a new identity:
+    ``(answered, passphrase)``. Empty means no passphrase (None); a passphrase
+    is typed twice. ``answered`` is False, and the reason is printed, when the
+    two do not match, the person cancels (end of input, Ctrl-C) or gives no
+    answer in time: then no identity is saved. ``vouch init`` uses this.
+
+    ``read(prompt)`` reads one passphrase without showing it (default
+    ``getpass.getpass``). It raises EOFError at the end of the input and
+    TimeoutError when no answer comes in time.
+    """
+    read = read or getpass.getpass
+    print("\n🔐 Secure Storage", file=out)
+    try:
+        passphrase = read(f"Enter passphrase for {name} (leave empty for no encryption): ")
+        confirm = read("Confirm passphrase: ") if passphrase else ""
+    except (EOFError, KeyboardInterrupt):
+        print("\nCancelled: no identity was saved.", file=sys.stderr)
+        return False, None
+    except TimeoutError:
+        print("\nNo answer in time: no identity was saved.", file=sys.stderr)
+        return False, None
+    if passphrase != confirm:
+        print("❌ Error: Passphrases do not match", file=sys.stderr)
+        return False, None
+    return True, passphrase or None
 
 
 def passphrase_from_env(environ: Optional[Mapping[str, str]] = None) -> Optional[str]:
@@ -1530,3 +1562,106 @@ def generate_identity(domain: Optional[str] = None, post_quantum: bool = False) 
     if post_quantum:
         identity.additional_keys.append(new_post_quantum_key())
     return identity
+
+
+class _DropPlaintextNotice(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "WITHOUT a password" not in str(record.msg)
+
+
+@contextlib.contextmanager
+def quiet_plaintext_log() -> Iterator[None]:
+    """Hold back the keystore's log line about a key saved without a
+    passphrase, for a caller that says it in its own words."""
+    target = logging.getLogger(__name__)
+    notice = _DropPlaintextNotice()
+    target.addFilter(notice)
+    try:
+        yield
+    finally:
+        target.removeFilter(notice)
+
+
+def new_keys(did: Optional[str] = None) -> KeyPair:
+    """The keys of a new identity, as ``vouch init`` makes them: an Ed25519
+    key and an ML-DSA-44 key. The identity is the did:web ``did`` names, else
+    a did:key. When the post-quantum package is missing, only the Ed25519 key
+    is made (``keys.mldsa44_keypair()`` is then None)."""
+    domain = did[len("did:web:") :] if did and did.startswith("did:web:") else None
+    try:
+        return generate_identity(domain, post_quantum=True)
+    except ImportError:
+        return generate_identity(domain)
+
+
+def key_file_path(km: "KeyManager", did: str) -> str:
+    """Where an identity's key file goes: ``keyfiles/`` beside the keystore
+    folder, named like the identity's keystore entry."""
+    folder = os.path.join(os.path.dirname(os.path.abspath(km.key_dir)), "keyfiles")
+    return os.path.join(folder, os.path.basename(km._get_filename(did)))
+
+
+def write_key_file(km: "KeyManager", keys: KeyPair) -> Tuple[Optional[str], Optional[str]]:
+    """Write the identity as a key file (the Multikey format ``VOUCH_KEY`` and
+    the sidecar's ``--key`` read), readable only by its owner. A file already
+    there is kept. Returns ``(path, None)``, or ``(None, why)`` when it could
+    not be written."""
+    from vouch.keys import keyfile
+
+    path = key_file_path(km, keys.did)
+    try:
+        if os.path.exists(path):
+            return path, None
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        keyfile.save(path, keyfile.from_key_pair(keys))
+    except FileExistsError:
+        return path, None
+    except Exception as e:  # noqa: BLE001 - the identity is saved; say why the copy is not
+        return None, str(e)
+    return path, None
+
+
+@dataclass
+class NewIdentity:
+    """An identity :func:`make_identity` saved."""
+
+    keys: KeyPair
+    #: Where it is saved in the keystore.
+    path: str
+    #: Locked with a passphrase.
+    locked: bool = False
+    #: Its key file, written when it has no passphrase.
+    key_file: Optional[str] = None
+    #: Why no key file was written, when one should have been.
+    key_file_problem: Optional[str] = None
+
+
+def make_identity(
+    passphrase: Optional[str] = None,
+    km: Optional["KeyManager"] = None,
+    keys: Optional[KeyPair] = None,
+    key_file: bool = True,
+) -> NewIdentity:
+    """Make a new identity and save it, the way ``vouch init`` does.
+
+    ``keys`` are made with :func:`new_keys` when not given (a did:key with its
+    post-quantum key). They are saved in the keystore (``km``, default the
+    usual one), locked with ``passphrase`` when there is one, else in a file
+    only their owner can read, together with the start of their heartbeat
+    lineage. Without a passphrase, a key file is written too (unless
+    ``key_file`` is False). The passphrase is only used here: it is never
+    kept, logged or put in the environment. The keystore's log line about a
+    key saved without a passphrase is held back: the caller says it.
+
+    Raises:
+      IdentityExistsError: an identity is already saved under that name.
+      Exception: whatever saving it raised (for example OSError).
+    """
+    km = km if km is not None else KeyManager()
+    keys = keys if keys is not None else new_keys()
+    with quiet_plaintext_log():
+        km.create_identity(keys, passphrase or None)
+    made = NewIdentity(keys=keys, path=km._get_filename(keys.did), locked=bool(passphrase))
+    if key_file and not passphrase:
+        made.key_file, made.key_file_problem = write_key_file(km, keys)
+    return made
