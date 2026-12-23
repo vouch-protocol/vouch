@@ -25,21 +25,28 @@ the request.
 
 The path and query are the ones the router reads (the ASGI scope's
 ``path`` and ``query_string``), so a credential covers the route that runs.
-The path is the decoded one, with only ``%``, ``?`` and ``#`` escaped again
-(as ``%25``, ``%3F`` and ``%23``): a client that sends ``/files/my%20report``
-signs ``GET https://api.example/files/my report``. The host is the ``Host``
-header, which must be a plain host and an optional port, such as
-``api.example.com``, ``127.0.0.1:8080`` or ``[::1]:8080``. It is written in
-lower case, without the scheme's default port. The scheme comes from the
-ASGI scope. Behind a proxy, have the proxy pass the client's Host header
-through (in nginx, ``proxy_set_header Host $host;``), and run uvicorn with
-``--proxy-headers`` so that the scheme is the client's.
+The path is the whole path the client asked for, also under a mounted app
+or behind uvicorn's ``--root-path`` (uvicorn 0.26 or newer). It is the
+decoded one, with only ``%``, ``?`` and ``#`` escaped again (as ``%25``,
+``%3F`` and ``%23``): a client that sends ``/files/my%20report`` or
+``/files/my%20%72eport`` signs ``GET https://api.example/files/my report``.
+The host is the ``Host`` header, which must be a plain host and an optional
+port, such as ``api.example.com``, ``127.0.0.1:8080`` or ``[::1]:8080``. It
+is written the way a URL parser writes it: in lower case, an IPv6 address in
+its short form, and without the scheme's default port. An IPv4 address must
+be four decimal numbers (``127.0.0.1``, not ``127.1``). The scheme comes
+from the ASGI scope. Behind a proxy, have the proxy pass the client's Host
+header through (in nginx, ``proxy_set_header Host $host;``), and run uvicorn
+with ``--proxy-headers`` so that the scheme is the client's.
 
 A request is refused as ``invalid resource`` before the route runs, whatever
 the route's ``resource=``, when its Host header holds anything more than a
 host and a port (or it has two), when its path holds a ``.``, ``..`` or
-empty piece, or when its query holds a ``.`` or ``..`` piece. The router
-reads such a path as text, while the rules would resolve those pieces.
+empty piece, or when its query holds a ``.`` or ``..`` piece.
+
+The guard needs FastAPI 0.109 or newer (Starlette 0.35 or newer), where the
+ASGI ``path`` is the whole path under a mount too. Building a
+:class:`RouteGuard` on an older Starlette stops with the command to upgrade.
 
 A refusal is an ``HTTPException`` with the refusal JSON as ``detail``: 401
 when the caller is not established (no credential, one that cannot be read,
@@ -54,6 +61,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any, Callable, Optional, Set, Tuple, Union
@@ -127,6 +135,29 @@ _UNAVAILABLE = frozenset(
 
 ResourceSpec = Union[None, str, Callable[[Request], str]]
 
+#: The oldest Starlette whose ASGI ``path`` is the whole path the client
+#: asked for, under a mount too. Before it, a mount moved its prefix out of
+#: the path. FastAPI 0.109 is the first that brings it.
+_OLDEST_STARLETTE = (0, 35)
+_TOO_OLD = (
+    "This version of Vouch Protocol needs FastAPI 0.109 or newer. "
+    'Run: pip install -U "fastapi>=0.109"'
+)
+
+
+def _check_starlette() -> None:
+    """Stop when the installed Starlette is older than 0.35, or its version
+    cannot be read.
+
+    Raises:
+      RuntimeError: with the command that upgrades it.
+    """
+    import starlette
+
+    found = re.match(r"(\d+)\.(\d+)", str(getattr(starlette, "__version__", "")))
+    if found is None or (int(found.group(1)), int(found.group(2))) < _OLDEST_STARLETTE:
+        raise RuntimeError(_TOO_OLD)
+
 
 def status_for(decision: Decision) -> int:
     """The HTTP status a refusal maps to."""
@@ -155,6 +186,10 @@ class RouteGuard:
         a header). The certificate must chain to the bundle of the trust domain
         its own SPIFFE ID names. The ID is then passed to the guard, which
         checks it when built with ``spiffe=``. Off unless given.
+
+    Raises:
+      RuntimeError: the installed Starlette is older than 0.35 (FastAPI
+        older than 0.109). The message gives the command that upgrades it.
     """
 
     def __init__(
@@ -165,6 +200,7 @@ class RouteGuard:
         voucher_header: str = "Vouch-Session-Voucher",
         peer_certificate: Optional[Any] = None,
     ) -> None:
+        _check_starlette()
         if guard is None:
             guard = Guard()
         if not isinstance(guard, Guard):

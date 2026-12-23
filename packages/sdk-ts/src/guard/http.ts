@@ -14,18 +14,24 @@
  * The URL is the request's own `request.url`, the one Hono and other routers of
  * web-standard requests match. Its host must be a plain host and an optional
  * port, such as `api.example.com`, `127.0.0.1:8080` or `[::1]:8080`, and when
- * the request carries a Host header, the URL must name the same host. A
- * framework that writes another host into the URL than the Host header names
- * needs a `resource` instead. On every route, a Host header that holds more
- * than a host and a port is refused, and so is a path with a `.`, `..` or
- * empty piece, or a query with a `.` or `..` piece: the rules would resolve
- * those pieces, while a router reads the path as text. Each is refused as
- * `invalid resource`.
+ * the request carries a Host header, the URL must name the same host. An IPv4
+ * address in the Host header must be four decimal numbers (`127.0.0.1`, not
+ * `127.1`). A framework that writes another host into the URL than the Host
+ * header names needs a `resource` instead. On every route, a Host header that
+ * holds more than a host and a port is refused, and so is a path with a `.`,
+ * `..` or empty piece, a path that escapes a letter, digit, `-`, `.`, `_` or
+ * `~` (such as `%61` for `a`), or a query with a `.` or `..` piece. Each is
+ * refused as `invalid resource`. No client needs those escapes, and Hono reads
+ * them as the plain character before it routes, while the rules read them as
+ * sent.
  *
  * Code that turns an Express or `node:http` request into a `Request` refuses a
  * target that the URL parser reads differently, and builds the URL from the
  * Host header and the target the router read. Express routes `req.url` as
- * text, while `new URL()` resolves `..`, `%2e%2e` and `\`:
+ * text, while `new URL()` resolves `..`, `%2e%2e` and `\`. The guard compares
+ * paths with case, so turn on case-sensitive routing in Express too:
+ *
+ *   app.set('case sensitive routing', true);
  *
  *   const target = new URL(req.originalUrl, 'http://localhost');
  *   if (target.pathname + target.search !== req.originalUrl) return res.status(400).end();
@@ -139,6 +145,11 @@ const DETAIL_TARGET = 'the request target is not a plain path and query';
 
 /** A host name: labels of letters, digits, "-" and "_", split by single dots, with an optional dot at the end. An IPv4 address is one too. */
 const HOST_NAME = /^[A-Za-z0-9_-]{1,63}(?:\.[A-Za-z0-9_-]{1,63})*\.?$/;
+/** A last label that a URL parser reads as a number: digits, or `0x` and hex digits. A host name that ends in one is read as an IPv4 address. */
+const NUMBER_LABEL = /^(?:[0-9]+|0[xX][0-9A-Fa-f]*)$/;
+/** An IPv4 address the one way every reader writes it: four decimal numbers from 0 to 255, with no leading zeros. */
+const OCTET = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])';
+const DOTTED_QUAD = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}$`);
 /** What may stand between the brackets of an IPv6 address. */
 const IPV6_TEXT = /^[0-9A-Fa-f:.]{2,45}$/;
 const PORT = /^[0-9]{1,5}$/;
@@ -147,6 +158,8 @@ const PORT = /^[0-9]{1,5}$/;
  * Whether `text` is a host and an optional port, and nothing more: a host name, an IPv4 address, or an IPv6
  * address in square brackets, then optionally `:` and 1 to 5 digits, at most 65535. A value that holds a `/`,
  * `?`, `#`, `@`, `\`, `%`, a space, or a port that is not a number is not one, and neither is an empty value.
+ * A name whose last label is a number (`1`, `0x7f`) is read by URL parsers as an IPv4 address, so it must be one
+ * written as four decimal numbers from 0 to 255: `127.1`, `0x7f.0.0.1` and `2130706433` are not plain hosts.
  * Mirrors `plain_host` in vouch/guard/_resource.py.
  */
 function plainHost(text: string): boolean {
@@ -168,6 +181,8 @@ function plainHost(text: string): boolean {
     const name = colon < 0 ? text : text.slice(0, colon);
     rest = colon < 0 ? '' : text.slice(colon);
     if (name.length > 254 || !HOST_NAME.test(name)) return false;
+    const last = (name.endsWith('.') ? name.slice(0, -1) : name).split('.').pop() ?? '';
+    if (NUMBER_LABEL.test(last) && !DOTTED_QUAD.test(name)) return false;
   }
   if (!rest) return true;
   const port = rest.slice(1);
@@ -189,14 +204,20 @@ function hasDotPiece(text: string): boolean {
   });
 }
 
+/** An escaped letter, digit, "-", ".", "_" or "~": `%41`-`%5A`, `%61`-`%7A`, `%30`-`%39`, `%2D`, `%2E`, `%5F`, `%7E`. */
+const UNRESERVED_ESCAPE = /%(?:[46][1-9a-f]|[57][0-9a]|3[0-9]|2[de]|5f|7e)/i;
+
 /**
- * Whether a URL's path is one every reader splits the same way: no `.`, `..` or empty piece, except one empty
- * piece at the end for a trailing slash. The URL parser has resolved plain dot pieces already; what it keeps, such
- * as `//` or `%2F..%2F`, a router reads as text and the rules would resolve. Mirrors `plain_path`.
+ * Whether a URL's path is one every reader splits and reads the same way: no `.`, `..` or empty piece, except one
+ * empty piece at the end for a trailing slash, and no escaped letter, digit, `-`, `.`, `_` or `~`. The URL parser
+ * has resolved plain dot pieces already; what it keeps, such as `//` or `%2F..%2F`, a router reads as text and the
+ * rules would resolve. Hono reads `%61` as `a` before it routes, while the rules read it as sent. Mirrors
+ * `plain_path`, which reads the path the server decoded already.
  */
 function plainPath(pathname: string): boolean {
   if (!pathname.startsWith('/')) return false;
   if (pathname.slice(1).split('/').slice(0, -1).includes('')) return false;
+  if (UNRESERVED_ESCAPE.test(pathname)) return false;
   return !hasDotPiece(pathname);
 }
 

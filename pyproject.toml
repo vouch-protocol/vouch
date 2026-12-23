@@ -83,17 +83,20 @@ a2a = []
 mcp = ["mcp>=1.24.0,!=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,!=2.4.0,<3"]
 # FastAPI 0.16x reads OpenTelemetry 1.46's logs API wrongly and answers 500,
 # so the OpenTelemetry API stays below 1.46 until FastAPI fixes it.
-fastapi = ["fastapi>=0.100.0", "opentelemetry-api<1.46; python_version >= '3.10'"]
+# FastAPI 0.109 (Starlette 0.35) is the first where the ASGI path is the
+# whole path under a mount, and uvicorn 0.26 the first that puts --root-path
+# in front of it. The route guard checks that path.
+fastapi = ["fastapi>=0.109.0", "starlette>=0.35.0", "opentelemetry-api<1.46; python_version >= '3.10'"]
 hasura = ["flask>=2.0.0"]
 
 # Servers (vouch.servers.*)
 sidecar = []
 mcp-signer = ["mcp>=1.24.0,!=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,!=2.4.0,<3"]
-validator = ["fastapi>=0.100.0", "uvicorn>=0.23.0", "opentelemetry-api<1.46; python_version >= '3.10'"]
+validator = ["fastapi>=0.109.0", "uvicorn>=0.26.0", "opentelemetry-api<1.46; python_version >= '3.10'"]
 media-server = [
-    "fastapi>=0.100.0",
+    "fastapi>=0.109.0",
     "opentelemetry-api<1.46; python_version >= '3.10'",
-    "uvicorn>=0.23.0",
+    "uvicorn>=0.26.0",
     "pydantic>=2.0.0",
     "vouch-protocol[media]",
 ]

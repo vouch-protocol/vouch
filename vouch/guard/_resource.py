@@ -163,6 +163,13 @@ DETAIL_SCHEME = "the request's scheme is not http or https"
 #: A host name: labels of letters, digits, "-" and "_", split by single dots,
 #: with an optional dot at the end. An IPv4 address is one too.
 _HOST_NAME = re.compile(r"[A-Za-z0-9_-]{1,63}(?:\.[A-Za-z0-9_-]{1,63})*\.?")
+#: A last label that a URL parser reads as a number: digits, or ``0x`` and
+#: hex digits. A host name that ends in one is read as an IPv4 address.
+_NUMBER_LABEL = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
+#: An IPv4 address the one way every reader writes it: four decimal numbers
+#: from 0 to 255, with no leading zeros.
+_OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
+_DOTTED_QUAD = re.compile(rf"{_OCTET}(?:\.{_OCTET}){{3}}")
 #: What may stand between the brackets of an IPv6 address.
 _IPV6_TEXT = re.compile(r"[0-9A-Fa-f:.]{2,45}")
 _PORT = re.compile(r"[0-9]{1,5}")
@@ -182,6 +189,11 @@ def plain_host(text: Any) -> bool:
     pass, and a value that holds a ``/``, ``?``, ``#``, ``@``, ``\\``, ``%``,
     a space, or a port that is not a number does not. An empty value does
     not either.
+
+    A name whose last label is a number (``1``, ``0x7f``) is read by URL
+    parsers as an IPv4 address, so it must be one written as four decimal
+    numbers from 0 to 255, such as ``127.0.0.1``. ``127.1``, ``0x7f.0.0.1``,
+    ``0177.0.0.1`` and ``2130706433`` are not.
     """
     if not isinstance(text, str) or not text or len(text) > 260:
         return False
@@ -197,6 +209,9 @@ def plain_host(text: Any) -> bool:
         name, colon, port = text.partition(":")
         rest = colon + port
         if len(name) > 254 or not _HOST_NAME.fullmatch(name):
+            return False
+        last = name[:-1].rpartition(".")[2] if name.endswith(".") else name.rpartition(".")[2]
+        if _NUMBER_LABEL.fullmatch(last) and not _DOTTED_QUAD.fullmatch(name):
             return False
     if not rest:
         return True
@@ -231,17 +246,45 @@ def plain_path(path: Any) -> bool:
     return not has_dot_piece(path)
 
 
+def _ipv6_text(literal: str) -> str:
+    """An IPv6 address in its short form, as URL parsers write it.
+
+    Eight groups of lower-case hex with no leading zeros, and the first
+    longest run of two or more zero groups written as ``::``. So
+    ``0:0::1`` is ``::1`` and ``::ffff:127.0.0.1`` is ``::ffff:7f00:1``.
+    This is what ``ipaddress`` gives on Python 3.12, written out here
+    because newer Pythons write an IPv4-mapped address another way.
+    """
+    packed = ipaddress.IPv6Address(literal).packed
+    groups = [packed[i] << 8 | packed[i + 1] for i in range(0, 16, 2)]
+    start, length = -1, 0
+    at = 0
+    while at < 8:
+        end = at
+        while end < 8 and groups[end] == 0:
+            end += 1
+        if end - at > length:
+            start, length = at, end - at
+        at = max(end, at + 1)
+    text = [format(group, "x") for group in groups]
+    if length < 2:
+        return ":".join(text)
+    return ":".join(text[:start]) + "::" + ":".join(text[start + length :])
+
+
 def _canonical_host(host: str, scheme: str) -> str:
-    """``host`` (a plain host) in lower case, with the port as a plain
-    number and without the scheme's own default port."""
+    """``host`` (a plain host) written the one way a URL parser writes it:
+    in lower case, an IPv6 address in its short form, the port as a plain
+    number, and without the scheme's own default port."""
     if host.startswith("["):
-        end = host.index("]") + 1
-        name, port = host[:end], host[end + 1 :]
+        end = host.index("]")
+        name, port = f"[{_ipv6_text(host[1:end])}]", host[end + 2 :]
     else:
         name, _, port = host.partition(":")
+        name = name.lower()
     if port and int(port) != _DEFAULT_PORTS[scheme]:
-        return f"{name.lower()}:{int(port)}"
-    return name.lower()
+        return f"{name}:{int(port)}"
+    return name
 
 
 def _path_in_url(path: str) -> str:
@@ -265,8 +308,9 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
 
     The host comes from the one ``Host`` header, which must be a plain host
     and port (:func:`plain_host`). With no Host header it is the server's
-    own address, as Starlette reads it. It is written in lower case, without
-    the scheme's own default port (80 for http, 443 for https).
+    own address, as Starlette reads it. It is written the way a URL parser
+    writes it: in lower case, an IPv6 address in its short form (``[::1]``),
+    and without the scheme's own default port (80 for http, 443 for https).
 
     These name no URL: two Host headers, a Host header that holds anything
     more, a scheme other than ``http`` or ``https``, a path that is not a
