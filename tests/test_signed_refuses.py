@@ -3127,33 +3127,84 @@ def test_the_look_flag_is_cleared_however_a_look_ends(monkeypatch, ending):
     assert looks == [1, 1]
 
 
+#: The Ctrl-C loop, run in a fresh Python of its own (see the test below).
+_CTRL_C_LOOP = r"""
+import os, random, signal, sys, time
+import vouch
+import vouch.autosign as autosign
+from vouch import _person
+from vouch.autosign import SigningRefusedError
+from vouch.keys import KeyManager
+
+_person.ADMIN_FOLDER = os.environ["TEST_ADMIN_FOLDER"]  # never the real /etc/vouch
+autosign.KeyManager = lambda: KeyManager(key_dir=os.environ["TEST_KEYS"])
+
+
+@vouch.signed
+def pay(to):
+    '''Pay someone.'''
+    return "paid " + to
+
+
+interrupted = 0
+signal.signal(signal.SIGALRM, signal.default_int_handler)
+for _ in range(2000):
+    autosign.reset_default_signer()
+    try:
+        signal.setitimer(signal.ITIMER_REAL, random.uniform(0.00001, 0.0008))
+        try:
+            pay("b")
+        except SigningRefusedError:
+            pass
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+    except KeyboardInterrupt:
+        interrupted += 1
+signal.signal(signal.SIGALRM, signal.SIG_DFL)
+print("INTERRUPTED", interrupted, flush=True)
+for name in ("c", "d"):
+    started = time.monotonic()
+    said = pay(name)
+    print(said, "%.3f" % (time.monotonic() - started), flush=True)
+"""
+
+
 @_SIGNALS
 @pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="no interval timer")
-def test_ctrl_c_at_any_moment_leaves_the_next_call_signing_at_once(monkeypatch):
+def test_ctrl_c_at_any_moment_leaves_the_next_call_signing_at_once(tmp_path):
     """Ctrl-C (KeyboardInterrupt) lands at a random moment of a signed call,
     hundreds of times, and the app carries on, as a REPL or an agent loop
     does. The next call signs at once. Before: once it landed just after the
-    look took its lock, every call waited 30 seconds and was refused."""
-    monkeypatch.setenv("VOUCH_KEY", generate_identity().private_key_jwk)
-    pay, interrupted = vouch.signed(_payer([])), 0
-    with _on_signal(signal.SIGALRM, signal.default_int_handler):
-        for _ in range(2000):
-            autosign.reset_default_signer()
-            try:
-                signal.setitimer(signal.ITIMER_REAL, random.uniform(0.00001, 0.0008))
-                try:
-                    pay("b")
-                except SigningRefusedError:
-                    pass
-                finally:
-                    signal.setitimer(signal.ITIMER_REAL, 0)
-            except KeyboardInterrupt:
-                interrupted += 1
-    assert interrupted
-    for name in ("c", "d"):
-        started = time.monotonic()
-        assert pay(name) == f"paid {name}"
-        assert time.monotonic() - started < 1
+    look took its lock, every call waited 30 seconds and was refused.
+
+    The loop runs in a fresh Python with nothing watching it. A tool that
+    traces this test process (a coverage tracer) holds a lock of its own, and
+    a Ctrl-C that lands inside it would stop the tool, not the code tested."""
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in _ENV and not name.startswith(("COV_CORE_", "COVERAGE_"))
+    }
+    env.update(
+        VOUCH_KEY=generate_identity().private_key_jwk,
+        TEST_ADMIN_FOLDER=str(tmp_path / "etc-vouch"),
+        TEST_KEYS=str(tmp_path / "keys"),
+        PYTHONPATH=os.pathsep.join(path for path in sys.path if path),
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", _CTRL_C_LOOP],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    lines = done.stdout.splitlines()
+    assert lines[0].startswith("INTERRUPTED ") and int(lines[0].split()[1]) > 0, lines
+    for line, name in zip(lines[1:], ("c", "d")):
+        said, took = line.rsplit(" ", 1)
+        assert said == f"paid {name}" and float(took) < 1, lines
+    assert len(lines) == 3, lines
 
 
 def test_a_reset_during_a_look_on_its_own_thread_is_not_kept(keystore, monkeypatch):
