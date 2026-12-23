@@ -133,8 +133,9 @@ def allow_it(
 #: Why a web address that a rule cannot name is refused.
 URL_FORM = (
     "A URL is read only as scheme://host/path?query, so ask for it that way: a host name or "
-    "[IPv6] address with an optional :port and no user name, and a path with no //, no . or .. "
-    "part, no backslash and no encoded /, \\, ? or #"
+    "[IPv6] address with an optional :port, a path with no //, no . or .. part, no backslash "
+    "and no encoded /, \\, ? or #, and no space at its end. Only schemes other than http, "
+    "https, ws, wss, ftp and file may have a user name before the host or an empty host"
 )
 
 

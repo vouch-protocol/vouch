@@ -4,9 +4,9 @@ import (
 	"errors"
 	"log"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
-	"unicode"
 )
 
 // Any is the rules wildcard: a block for any issuer, or any action or target.
@@ -54,20 +54,29 @@ func hasControlChars(s string) bool {
 }
 
 // disguised turns what a server may read as a "/", a "." or a ";" once it has
-// the resource into that character: a backslash and the percent-encoded forms.
+// the resource into that character: a backslash, the percent-encoded forms,
+// and the dots and slashes that some tools turn into plain ones (fullwidth, one
+// dot leader, two dot leader, small full stop, division slash, fraction slash,
+// big solidus, fullwidth backslash).
 var disguised = strings.NewReplacer("\\", "/", "%2e", ".", "%2E", ".", "%2f", "/", "%2F", "/", "%5c", "/", "%5C", "/",
-	"%3b", ";", "%3B", ";")
+	"%3b", ";", "%3B", ";", "\uff0e", ".", "\u2024", ".", "\ufe52", ".", "\u2025", "..",
+	"\uff0f", "/", "\uff3c", "/", "\u2215", "/", "\u2044", "/", "\u29f8", "/")
+
+// lookAlikeDots turns the look-alike dots into plain ones.
+var lookAlikeDots = strings.NewReplacer("\uff0e", ".", "\u2024", ".", "\ufe52", ".", "\u2025", "..")
 
 // spaces are the characters read as a space, for a regular expression class:
 // the space, and the Unicode spaces that look like one.
 const spaces = ` \x{00a0}\x{1680}\x{2000}-\x{200b}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
-// method is an HTTP method word: any HTTP token, as in "GET", "M-SEARCH" or "*".
-const method = "[!#$%&'*+.^_\x60|~0-9A-Za-z-]+"
+// method is a method word: a letter, then letters, digits, "_" and "-", as in
+// "GET" or "M-SEARCH". A rule may write "*" or "**" for any method.
+const method = `(?:[A-Za-z][A-Za-z0-9_-]*|\*\*?)`
 
 // urlStart is the start of a web address: an optional method word and one
 // space, then a scheme of two or more characters and "://", as an HTTP guard
-// writes the resource of a request. One letter is a drive.
+// writes the resource of a request. One letter is a drive. Anything else
+// before the space makes the whole text a name.
 var urlStart = regexp.MustCompile("^(?:" + method + " )?[A-Za-z][A-Za-z0-9+.-]+://")
 
 // urlLike is what a URL reader may take for the start of a web address: after
@@ -75,8 +84,16 @@ var urlStart = regexp.MustCompile("^(?:" + method + " )?[A-Za-z][A-Za-z0-9+.-]+:
 // two or more characters, ":" and a "/" or "\". One letter is a drive.
 var urlLike = regexp.MustCompile(`^[/\\` + spaces + `]*(?:` + method + `[` + spaces + `]+)?[A-Za-z][A-Za-z0-9+.-]+:[/\\]`)
 
+// startPieces splits a start that is not in the one form, to say what is
+// wrong with it.
+var startPieces = regexp.MustCompile(`^([/\\` + spaces + `]*)(?:(` + method + `)([` + spaces + `]+))?([A-Za-z][A-Za-z0-9+.-]+):([/\\]*)`)
+
 // aSpace is one of those spaces.
 var aSpace = regexp.MustCompile(`^[` + spaces + `]$`)
+
+// trailingSpace is the spaces and tabs at the end of a part, which some tools
+// drop.
+var trailingSpace = regexp.MustCompile(`[\t` + spaces + `]+$`)
 
 // schemeInName is a scheme anywhere in a name, as in "proxy/https://...".
 var schemeInName = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]+:[/\\]`)
@@ -84,7 +101,11 @@ var schemeInName = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]+:[/\\]`)
 // oddHostInName is a scheme in a name followed by a host that holds a "?",
 // "#", "@" or "\" before the next "/": a URL reader would read less of it as
 // the host.
-var oddHostInName = regexp.MustCompile(`(?i)[A-Za-z][A-Za-z0-9+.-]+:[/\\]+[^/]*?(?:[?#@\\]|%3f|%23)`)
+var oddHostInName = regexp.MustCompile(`(?i)([A-Za-z][A-Za-z0-9+.-]+:[/\\]+)[^/]*?([?#@\\]|%3f|%23)`)
+
+// fetched holds the schemes a URL client fetches. Their addresses have a host
+// and no user name; only "file:" may leave the host empty.
+var fetched = map[string]bool{"http": true, "https": true, "ws": true, "wss": true, "ftp": true, "file": true}
 
 // hostCharacters is what a web address's host name holds besides letters of
 // other scripts.
@@ -152,56 +173,94 @@ func URLParts(value string) (start, host, path string, parts []string, tail stri
 }
 
 // inHostName reports whether a host name may hold c: an ASCII letter or digit,
-// ".", "-", "_" or "~", a letter or mark of another script, and in a rule a
-// "*".
+// ".", "-", "_" or "~", a letter or mark of another script from the shared list
+// (see scripts/gen_host_letters.py), and in a rule a "*".
 func inHostName(c rune, pattern bool) bool {
 	if strings.ContainsRune(hostCharacters, c) || (pattern && c == '*') {
 		return true
 	}
-	return c >= 0x80 && (unicode.IsLetter(c) || unicode.IsMark(c))
+	at := sort.Search(len(hostLetterBounds), func(i int) bool { return hostLetterBounds[i] > c })
+	return at%2 == 1
 }
 
-// hostProblem says what is wrong with a web address's host, in a few words,
-// or "". A host is a name or an IPv6 address in brackets, then an optional ":"
-// and port number. A rule may write "*" in the name and the port.
-func hostProblem(host, scheme string, pattern bool) string {
-	if host == "" {
-		if scheme == "file" {
-			return ""
-		}
-		return "it has no host"
-	}
-	for _, c := range host {
+// hostProblem says what is wrong with the text between a web address's "//"
+// and its path, in a few words, or "". It is a host: a name or an IPv6 address
+// in brackets, then an optional ":" and port number. A rule may write "*" in
+// the name and the port. For a scheme a URL client fetches (http, https, ws,
+// wss, ftp, file) that is all, and only "file:" may leave the host empty. Any
+// other scheme may leave it empty, or put one plain user name before it, as in
+// "git@" or "name:secret@".
+func hostProblem(authority, scheme string, pattern bool) string {
+	for _, c := range authority {
 		switch {
-		case c == '@':
-			return `its host holds "@" and a user name; leave them out`
 		case c == '%':
-			return `its host holds "%"`
+			return `it holds "%" before its path; write the host and any user name as plain text, with no zone id, ` +
+				`or name a local socket with a plain name rule, such as unix/var/run/docker.sock`
 		case aSpace.MatchString(string(c)):
-			return "its host holds a space"
+			return "its host holds a space; take it out"
 		}
+	}
+	isFetched := fetched[scheme]
+	host := authority
+	if user, after, found := strings.Cut(authority, "@"); found {
+		if isFetched {
+			return `"` + scheme + `:" takes no user name before the host; write ` + scheme + "://host/path"
+		}
+		host = after
+		if strings.Contains(host, "@") {
+			return `it holds a second "@" before its path, so no rule can allow it`
+		}
+		bad := ""
+		for _, c := range user {
+			if !strings.ContainsRune(hostCharacters+":", c) {
+				bad = string(c)
+				break
+			}
+		}
+		if bad == "" && strings.Count(user, ":") > 1 {
+			bad = ":"
+		}
+		if user == "" || bad != "" {
+			said := "is empty"
+			if bad != "" {
+				said = `holds "` + bad + `"`
+			}
+			return "its user name before the host " + said + `; write it exactly, with letters, ` +
+				`digits, ".", "-", "_", "~" and at most one ":"`
+		}
+		if host == "" {
+			return "it has a user name and no host; write the host after the @"
+		}
+	}
+	if host == "" {
+		if isFetched && scheme != "file" {
+			return `"` + scheme + `:" needs a host; write ` + scheme + "://host/path"
+		}
+		return ""
 	}
 	var port string
 	if host[0] == '[' {
 		end := strings.IndexByte(host, ']')
-		inside := "["
-		if end > 1 {
-			inside = host[1:end]
+		if end < 0 {
+			return `its IPv6 address needs its closing "]"`
 		}
-		for _, c := range inside {
-			if !strings.ContainsRune("0123456789abcdefABCDEF:.", c) {
-				return `its host holds "` + string(c) + `"`
-			}
+		ok := end > 1
+		for _, c := range host[1:end] {
+			ok = ok && strings.ContainsRune("0123456789abcdefABCDEF:.", c)
+		}
+		if !ok {
+			return `its IPv6 address in brackets holds only hex digits, ":" and "."`
 		}
 		port = host[end+1:]
 	} else {
 		name, after, colon := strings.Cut(host, ":")
 		if name == "" {
-			return "it has no host"
+			return "it has a port and no host name; write the host before the port"
 		}
 		for _, c := range name {
 			if !inHostName(c, pattern) {
-				return `its host holds "` + string(c) + `"`
+				return `its host holds "` + string(c) + `"; write a host of letters and marks from Unicode 15.0, ` +
+					`digits, ".", "-", "_" and "~", or its xn-- form`
 			}
 		}
 		if colon {
@@ -209,7 +268,7 @@ func hostProblem(host, scheme string, pattern bool) string {
 		}
 	}
 	if port != "" && port[0] != ':' {
-		return `its host holds "` + string([]rune(port)[0]) + `"`
+		return `its host holds "` + string([]rune(port)[0]) + `" after "]"; write a port as :8443`
 	}
 	if port != "" {
 		ok := len(port) > 1
@@ -217,50 +276,91 @@ func hostProblem(host, scheme string, pattern bool) string {
 			ok = ok && (('0' <= c && c <= '9') || (pattern && c == '*'))
 		}
 		if !ok {
-			return "its port is not a number"
+			return "its port is not a number; write it as digits, as in :8443"
 		}
 	}
 	return ""
 }
 
-// urlProblem says what breaks a web address's one form, in a few words, or
-// "": a backslash anywhere, a host out of its form (see hostProblem), or a
-// "//" or an encoded "/", "\", "?" or "#" in its path.
-func urlProblem(value string, pattern bool) string {
-	start, host, path, _, _ := URLParts(value)
-	if strings.Contains(value, "\\") {
-		return "it holds a backslash"
-	}
+// methodAndScheme returns the method word (or "") and the scheme, in lower
+// case, of a web address's start.
+func methodAndScheme(start string) (string, string) {
 	words := strings.Split(start[:len(start)-3], " ")
-	if problem := hostProblem(host, strings.ToLower(words[len(words)-1]), pattern); problem != "" {
+	method := ""
+	if len(words) == 2 {
+		method = words[0]
+	}
+	return method, strings.ToLower(words[len(words)-1])
+}
+
+// urlProblem says what breaks a web address's one form, in a few words, or
+// "": a "*" for its method in a call, a backslash anywhere, a space at its end
+// or before a last "/", a host out of its form (see hostProblem), or a "//" or
+// an encoded "/", "\", "?" or "#" in its path.
+func urlProblem(value string, pattern bool) string {
+	start, host, path, _, tail := URLParts(value)
+	method, scheme := methodAndScheme(start)
+	if !pattern && strings.HasPrefix(method, "*") {
+		return "a call names its method"
+	}
+	if strings.Contains(value, "\\") {
+		return `it holds a backslash; write "/" instead`
+	}
+	end := value
+	if tail == "" {
+		end = strings.TrimRight(value, "/")
+	}
+	if last := []rune(end); len(last) > 0 && aSpace.MatchString(string(last[len(last)-1])) {
+		return "it ends with a space; take it out"
+	}
+	if problem := hostProblem(host, scheme, pattern); problem != "" {
 		return problem
 	}
 	if strings.Contains(path, "//") {
-		return `its path holds "//"`
+		return `its path holds "//"; write one "/", as no rule can allow a path with "//"`
 	}
 	if encodedInPath.MatchString(path) {
-		return `its path holds an encoded "/", "\", "?" or "#"`
+		return `its path holds an encoded "/", "\", "?" or "#"; no rule can allow that, so ask ` +
+			`for the address with its path decoded`
 	}
 	return ""
 }
 
+// startProblem says what is wrong with the start of text that looks like a web
+// address but is not in its one form, in a few words.
+func startProblem(value string) string {
+	found := startPieces.FindStringSubmatch(value)
+	lead, method, gap, scheme, slashes := found[1], found[2], found[3], found[4], found[5]
+	switch {
+	case lead != "":
+		return `it has a "/", "\" or space before its start; begin with the method word or scheme`
+	case method != "" && gap != " ":
+		return "it has more than one space, or another kind of space, after the method word; write one plain space"
+	case strings.Contains(slashes, "\\"):
+		return `it has a backslash after "` + scheme + `:"; write "//"`
+	}
+	return `it has one "/" after "` + scheme + `:"; write two`
+}
+
 // shown is the text as a server may read it once it decodes "%2e", "%2f",
-// "%5c", "%3b" and a backslash.
+// "%5c", "%3b", a backslash and the look-alike dots and slashes.
 func shown(text string) string {
 	return disguised.Replace(text)
 }
 
-// isDot reports whether a piece is "." or ".." up to its first ";", as some
-// servers read "..;".
+// isDot reports whether a piece is "." or ".." up to its first ";" and without
+// the spaces or tabs at its end, as some servers read "..;" and ".. ". A
+// look-alike dot counts as a dot.
 func isDot(piece string) bool {
 	piece, _, _ = strings.Cut(piece, ";")
+	piece = lookAlikeDots.Replace(trailingSpace.ReplaceAllString(piece, ""))
 	return piece == "." || piece == ".."
 }
 
-// tailHasADotPart is true when a query or fragment holds a "." or ".." part
-// between "/" or "\", plain or encoded. "?v=1.2" holds none.
-func tailHasADotPart(tail string) bool {
-	for _, piece := range strings.Split(shown(tail), "/") {
+// hasADotPart is true when text holds a "." or ".." part between "/" or "\",
+// plain, encoded or written with look-alikes. "?v=1.2" holds none.
+func hasADotPart(text string) bool {
+	for _, piece := range strings.Split(shown(text), "/") {
 		if isDot(piece) {
 			return true
 		}
@@ -311,7 +411,8 @@ func segmentsOf(value string) []string {
 var nameBreak = regexp.MustCompile(`(?i)[/?#]|%3f|%23`)
 
 // hidesAClimb is true when a name holds a "." or ".." segment that only shows
-// once a server decodes it, such as "%2e%2e/", "..%2f" or "..\". The name
+// once a server decodes it, such as "%2e%2e/", "..%2f", "..\" or the
+// look-alikes "\uff0e\uff0e\uff0f". The name
 // counts whole, split at every "/", "?" and "#", plain or encoded, so a hidden
 // one is found wherever it sits.
 func hidesAClimb(value string) bool {
@@ -330,10 +431,10 @@ func hidesAClimb(value string) bool {
 }
 
 // nameOutOfForm reports whether a name that is not a web address is unusable:
-// it starts like a web address, hides a "." or ".." part, has one before a ";"
-// or after its first "?" or "#", holds a "scheme:/" and a "." or ".." part
-// anywhere, or holds a "scheme:/" and then a host with a "?", "#", "@" or
-// backslash in it.
+// it starts like a web address, hides a "." or ".." part, has one written
+// another way (see isDot) or after its first "?" or "#", holds a "scheme:/" and
+// a "." or ".." part anywhere, or holds a "scheme:/" and then a host with a
+// "?", "#", "@" or backslash in it.
 func nameOutOfForm(value string) bool {
 	if urlLike.MatchString(value) || hidesAClimb(value) || oddHostInName.MatchString(value) {
 		return true
@@ -343,7 +444,7 @@ func nameOutOfForm(value string) bool {
 			return true
 		}
 	}
-	if at := mark.FindStringIndex(value); at != nil && tailHasADotPart(value[at[0]:]) {
+	if at := mark.FindStringIndex(value); at != nil && hasADotPart(value[at[0]:]) {
 		return true
 	}
 	if !schemeInName.MatchString(value) {
@@ -362,17 +463,25 @@ func nameOutOfForm(value string) bool {
 // starts like a web address but is not in its one form, a web address with a
 // "." or ".." part, or a name that is unusable.
 //
-// A web address has one form: an optional method word (any HTTP method, such as
-// "GET" or "M-SEARCH") and one space, then a scheme of two or more characters,
-// "://" and a host, then an optional path, query and fragment. Its host is a
-// name of ASCII letters and digits, ".", "-", "_", "~" and letters of other
-// scripts, or an IPv6 address in brackets, then an optional ":" and port
-// number. Only "file:" may leave it empty. A backslash anywhere, or "//",
-// "%2f", "%5c", "%3f" or "%23" in its path, makes it unusable, and so does a
-// "." or ".." part in its path or between slashes in its query or fragment,
-// also when written "%2e", "%2f" or "%5c". It keeps its query or fragment, from
-// the first "?" or "#", as it was written. A single letter before ":/" is a
-// drive, as in "C:/reports" or "C://reports", and stays a name.
+// A web address has one form: an optional method word and one space, then a
+// scheme of two or more characters, "://" and a host, then an optional path,
+// query and fragment. A method word is a letter, then letters, digits, "_" and
+// "-", such as "GET" or "M-SEARCH"; a rule may write "*" or "**" there for any
+// method. Its host is a name of ASCII letters and digits, ".", "-", "_", "~"
+// and the letters and marks of other scripts that Unicode 15.0 has (see
+// scripts/gen_host_letters.py), or an IPv6 address in brackets, then an
+// optional ":" and port number. For the schemes a URL client fetches (http,
+// https, ws, wss, ftp and file) that is all, and only "file:" may leave the
+// host empty. Any other scheme may leave the host empty, as in
+// "sqlite:///data/app.db", or put one plain user name before it, as in
+// "ssh://git@github.com/org". A backslash anywhere, a space at its end, or
+// "//", "%2f", "%5c", "%3f" or "%23" in its path, makes it unusable, and so
+// does a "." or ".." part in its host or path or between slashes in its query
+// or fragment, also when written "%2e", "%2f" or "%5c". It keeps its query or
+// fragment, from the first "?" or "#", as it was written. A single letter
+// before ":/" is a drive, as in "C:/reports" or "C://reports", and stays a
+// name. So is text with any other word before the space, such as
+// "G.T https://h": it gets a name's checks.
 //
 // Any other name reads "?" and "#" as text. It is unusable when it has a "." or
 // ".." part after its first "?" or "#" (plain or written "%3f" or "%23"), when
@@ -382,8 +491,10 @@ func nameOutOfForm(value string) bool {
 // (plain or encoded), "@" or backslash before the next "/".
 //
 // Everywhere, a part counts as "." or ".." when it is one up to its first ";"
-// (plain or written "%3b"), as in "..;", because some servers drop what
-// follows a ";".
+// (plain or written "%3b") and without the spaces and tabs at its end, as in
+// "..;" or ".. ". The look-alikes U+FF0E, U+2024 and U+FE52 count as ".",
+// U+2025 as "..", and U+FF0F, U+FF3C, U+2215, U+2044 and U+29F8 as "/",
+// because some tools turn them into those characters.
 func NormalizeResource(value string) (string, bool) {
 	if value == "" || hasControlChars(value) {
 		return "", false
@@ -393,13 +504,10 @@ func NormalizeResource(value string) (string, bool) {
 			return "", false
 		}
 		start, host, path, parts, tail := URLParts(value)
-		for _, part := range append([]string{host}, parts...) {
-			if isDot(shown(part)) {
+		for _, part := range append(append([]string{host}, parts...), tail) {
+			if hasADotPart(part) {
 				return "", false
 			}
-		}
-		if tailHasADotPart(tail) {
-			return "", false
 		}
 		return joinURL(start, host, path, parts, tail), true
 	}
@@ -435,8 +543,13 @@ func (e patternError) Error() string { return string(e) }
 // load says.
 const urlFormSaid = "a web address is written scheme://host/path or METHOD scheme://host/path"
 
-const aDotPart = `it has a "." or ".." part`
-const notAWholePart = `it has a "**" that is not a whole part`
+const (
+	aDotPart       = `it has a "." or ".." part; write the path it leads to instead`
+	readsAsADot    = `it has a part that reads as "." or "..", such as "..;" or ".. "; no request with such a part is allowed, so leave it out`
+	notAWholePart  = `it has a "**" inside a part; write "*" there, or "**" alone between "/"`
+	starBeforeTail = `it has a "**" right before its query or fragment; write "*" there`
+	starInTail     = `it has a "**" inside its query or fragment; "**" may only end it`
+)
 
 // NormalizePattern normalises a rule's resource pattern, refusing "." and
 // ".." segments, "**" inside a segment, more than 64 segments, and text that
@@ -463,13 +576,18 @@ func NormalizePattern(value string) (string, error) {
 		start, host, path, parts, tail = URLParts(value)
 		if strings.HasSuffix(tail, "/**") && !strings.Contains(tail[:len(tail)-3], "**") {
 			tail, dropped = tail[:len(tail)-3], true
+			if last := []rune(tail); aSpace.MatchString(string(last[len(last)-1])) {
+				return "", patternError(urlFormSaid + ", but it ends with a space; take it out")
+			}
 		}
 		normalised = joinURL(start, host, path, parts, tail)
-		// The method word is checked too: a "**" in it is not a whole part.
-		parts = append([]string{start, host}, parts...)
+		parts = append([]string{host}, parts...)
 	} else if urlLike.MatchString(value) {
-		return "", patternError(urlFormSaid + ", but this one does not start that way")
+		return "", patternError(urlFormSaid + ", but " + startProblem(value))
 	} else {
+		if odd := oddHostInName.FindStringSubmatch(value); odd != nil {
+			return "", patternError(`the host after "` + odd[1] + `" holds "` + odd[2] + `" before the next "/", so no call can match it`)
+		}
 		for _, s := range strings.Split(value, "/") {
 			if s != "" {
 				parts = append(parts, s)
@@ -489,21 +607,27 @@ func NormalizePattern(value string) (string, error) {
 			return "", patternError(aDotPart)
 		}
 		if isDot(s) {
-			return "", patternError(aDotPart + ` before a ";"`)
+			return "", patternError(readsAsADot)
 		}
 		if strings.Contains(s, "**") && s != "**" {
 			return "", patternError(notAWholePart)
 		}
 	}
-	if tailHasADotPart(tail) {
+	if hasADotPart(tail) {
 		return "", patternError(aDotPart)
 	}
-	// A "**" in the query or fragment, or written right before it, is not a
-	// whole segment.
 	before := normalised[:len(normalised)-len(tail)]
 	before = before[strings.LastIndexByte(before, '/')+1:]
-	if segs := segmentsOf(normalised); tail != "" && (strings.Contains(before, "**") || strings.Contains(segs[len(segs)-1], "**")) {
-		return "", patternError(notAWholePart)
+	if tail != "" && strings.Contains(before, "**") {
+		return "", patternError(starBeforeTail)
+	}
+	// A "**" may end a query or fragment, where it stands for the rest.
+	body := tail
+	if strings.HasSuffix(tail, "**") && !strings.HasSuffix(tail, "***") {
+		body = tail[:len(tail)-2]
+	}
+	if strings.Contains(body, "**") {
+		return "", patternError(starInTail)
 	}
 	if dropped {
 		if _, seen := warned.LoadOrStore(value, true); !seen {
@@ -514,28 +638,90 @@ func NormalizePattern(value string) (string, error) {
 	return normalised, nil
 }
 
-// segmentMatches reports whether a pattern, where "*" stands for any text up to
-// a "/", covers the text. Not a regular expression: a pattern would be compiled
-// anew at each call.
-//
-// Only a segment that holds the query or fragment of a web address has a "/"
-// in it. Its pieces between "/" are matched one by one, as path segments are,
-// so a "*" never reaches past a "/".
-func segmentMatches(pattern, text string) bool {
-	if strings.Contains(pattern, "/") || strings.Contains(text, "/") {
-		isSlash := func(c rune) bool { return c == '/' }
-		mine, theirs := strings.FieldsFunc(pattern, isSlash), strings.FieldsFunc(text, isSlash)
-		if len(mine) != len(theirs) {
-			return false
-		}
-		for i := range mine {
-			if !pieceMatches(mine[i], theirs[i]) {
-				return false
+// queryPieces splits a web address's segment into pieces and the marks between
+// them. From its first "?" or "#" on, its query or fragment, it splits at "/",
+// "\", "&", "#" and their percent-encoded forms, and empty pieces stay.
+func queryPieces(segment string) []string {
+	head, tail := splitTail(segment)
+	if tail == "" {
+		return []string{segment}
+	}
+	pieces := []string{}
+	from := 1
+	for at := 1; at < len(tail); {
+		width := 0
+		switch {
+		case strings.IndexByte(`/\&#`, tail[at]) >= 0:
+			width = 1
+		case tail[at] == '%' && at+3 <= len(tail):
+			switch strings.ToLower(tail[at : at+3]) {
+			case "%2f", "%5c", "%26", "%23":
+				width = 3
 			}
 		}
-		return true
+		if width == 0 {
+			at++
+			continue
+		}
+		pieces = append(pieces, tail[from:at], tail[at:at+width])
+		at += width
+		from = at
 	}
-	return pieceMatches(pattern, text)
+	pieces = append(pieces, tail[from:])
+	pieces[0] = head + tail[:1] + pieces[0]
+	return pieces
+}
+
+// queryFits reports whether a web address's pattern segment covers a segment
+// of a web address. Inside a query or fragment a "*" stops where queryPieces
+// splits, an empty piece matches only an empty piece, and a "**" that ends the
+// pattern's query or fragment stands for the rest of it, empty or not.
+func queryFits(pattern, text string) bool {
+	_, tail := splitTail(pattern)
+	rest := tail != "" && strings.HasSuffix(pattern, "**")
+	if rest {
+		pattern = pattern[:len(pattern)-2]
+	}
+	mine, theirs := queryPieces(pattern), queryPieces(text)
+	if rest {
+		mine[len(mine)-1] += "*"
+		if len(theirs) > len(mine) {
+			theirs = theirs[:len(mine)]
+		}
+	}
+	if len(mine) != len(theirs) {
+		return false
+	}
+	for at, piece := range mine {
+		var ok bool
+		switch {
+		case at%2 == 1:
+			ok = piece == theirs[at]
+		case rest && at == len(mine)-1:
+			ok = pieceMatches(piece, theirs[at])
+		default:
+			ok = (piece == "") == (theirs[at] == "") && pieceMatches(piece, theirs[at])
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// hostFits reports whether a pattern's host covers a web address's host. A
+// "*" never stands for an empty host and never reaches across an "@", and the
+// user name before an "@" is compared exactly.
+func hostFits(pattern, host string) bool {
+	if host == "" || strings.Contains(pattern, "@") || strings.Contains(host, "@") {
+		if pattern == host {
+			return true
+		}
+		mine, name, at := strings.Cut(pattern, "@")
+		theirs, other, there := strings.Cut(host, "@")
+		return at && there && other != "" && mine == theirs && pieceMatches(name, other)
+	}
+	return pieceMatches(pattern, host)
 }
 
 func pieceMatches(pattern, text string) bool {
@@ -558,14 +744,20 @@ func pieceMatches(pattern, text string) bool {
 	return true
 }
 
-// fits reports whether one pattern segment matches one resource segment. In a
-// web address a segment that is only a query or fragment matches a pattern
-// segment that starts with the same "?" or "#", never a bare "*".
-func fits(pattern, segment string, url bool) bool {
-	if url && (strings.HasPrefix(segment, "?") || strings.HasPrefix(segment, "#")) && !strings.HasPrefix(pattern, segment[:1]) {
+// fits reports whether one pattern segment matches one resource segment, the
+// one at place. In a web address the host is segment 1 (see hostFits), and a
+// segment that is only a query or fragment matches a pattern segment that
+// starts with the same "?" or "#", never a bare "*".
+func fits(pattern, segment string, url bool, place int) bool {
+	switch {
+	case !url:
+		return pieceMatches(pattern, segment)
+	case place == 1:
+		return hostFits(pattern, segment)
+	case (strings.HasPrefix(segment, "?") || strings.HasPrefix(segment, "#")) && !strings.HasPrefix(pattern, segment[:1]):
 		return false
 	}
-	return segmentMatches(pattern, segment)
+	return queryFits(pattern, segment)
 }
 
 // matchSegments reports whether the segments of a resource match those of a
@@ -580,7 +772,7 @@ func matchSegments(pattern, resource []string, url bool) bool {
 		case at < len(pattern) && pattern[at] == "**":
 			last, took = at, place
 			at++
-		case at < len(pattern) && fits(pattern[at], resource[place], url):
+		case at < len(pattern) && fits(pattern[at], resource[place], url, place):
 			at++
 			place++
 		case last >= 0:
@@ -598,9 +790,14 @@ func matchSegments(pattern, resource []string, url bool) bool {
 	return true
 }
 
-// ResourceMatches reports whether a normalised resource matches a pattern.
+// ResourceMatches reports whether a normalised resource matches a pattern. A
+// pattern written as a web address matches only web addresses.
 func ResourceMatches(pattern, resource string) bool {
-	return matchSegments(segmentsOf(pattern), segmentsOf(resource), IsURL(resource))
+	url := IsURL(resource)
+	if !url && IsURL(pattern) {
+		return false
+	}
+	return matchSegments(segmentsOf(pattern), segmentsOf(resource), url)
 }
 
 // CoversEverythingUnder reports whether one rule for the DID (or for "*")
@@ -621,6 +818,9 @@ func (rs *RuleSet) CoversEverythingUnder(did, action, target, resource string) b
 	}
 	for _, rule := range rules {
 		if !((rule.Action == Any || rule.Action == action) && (rule.Target == Any || rule.Target == target)) {
+			continue
+		}
+		if !IsURL(normalised) && IsURL(rule.Resource) {
 			continue
 		}
 		pattern := segmentsOf(rule.Resource)

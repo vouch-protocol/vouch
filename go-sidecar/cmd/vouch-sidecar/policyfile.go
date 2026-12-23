@@ -140,8 +140,9 @@ var schemeAlone = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:/*$`)
 
 // urlForm is why a web address that a rule cannot name is refused.
 const urlForm = `A URL is read only as scheme://host/path?query, so ask for it that way: a host name or ` +
-	`[IPv6] address with an optional :port and no user name, and a path with no //, no . or .. ` +
-	`part, no backslash and no encoded /, \, ? or #`
+	`[IPv6] address with an optional :port, a path with no //, no . or .. part, no backslash ` +
+	`and no encoded /, \, ? or #, and no space at its end. Only schemes other than http, ` +
+	`https, ws, wss, ftp and file may have a user name before the host or an empty host`
 
 // urlFolder is the rule for the folder a web address with a query sits in,
 // such as "GET https://api.example/**" for "GET https://api.example/items?page=2".

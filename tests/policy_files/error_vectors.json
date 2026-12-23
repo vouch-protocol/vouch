@@ -765,7 +765,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \".\" or \"..\" part"
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \".\" or \"..\" part; write the path it leads to instead"
    ]
   },
   {
@@ -784,14 +784,14 @@
       "allow": [
        {
         "action": "a",
-        "resource": "postgres://user@db/public.*"
+        "resource": "https://user@h.example/**"
        }
       ]
      }
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds \"@\" and a user name; leave them out"
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but \"https:\" takes no user name before the host; write https://host/path"
    ]
   },
   {
@@ -817,7 +817,449 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not a number"
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not a number; write it as digits, as in :8443"
+   ]
+  },
+  {
+   "name": "rule that quotes the segment limit and has a dot part",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "too many segments/../x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \".\" or \"..\" part; write the path it leads to instead"
+   ]
+  },
+  {
+   "name": "rule web address that quotes the segment limit and has a backslash",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://h/too many segments\\x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds a backslash; write \"/\" instead"
+   ]
+  },
+  {
+   "name": "rule web address with a space at its end",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://h.example/x "
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it ends with a space; take it out"
+   ]
+  },
+  {
+   "name": "rule web address with a percent in its host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "http+unix://%2Fvar%2Frun%2Fdocker.sock/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds \"%\" before its path; write the host and any user name as plain text, with no zone id, or name a local socket with a plain name rule, such as unix/var/run/docker.sock"
+   ]
+  },
+  {
+   "name": "rule web address with a second at sign",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "ssh://a@b@h.example/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds a second \"@\" before its path, so no rule can allow it"
+   ]
+  },
+  {
+   "name": "rule web address with a star in its user name",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "ssh://*@h.example/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its user name before the host holds \"*\"; write it exactly, with letters, digits, \".\", \"-\", \"_\", \"~\" and at most one \":\""
+   ]
+  },
+  {
+   "name": "rule web address with no host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https:///x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but \"https:\" needs a host; write https://host/path"
+   ]
+  },
+  {
+   "name": "rule web address with a closing bracket missing",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://[::1/x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its IPv6 address needs its closing \"]\""
+   ]
+  },
+  {
+   "name": "rule web address with a host letter outside the shared list",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://\u1c8a.example/x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds \"\u1c8a\"; write a host of letters and marks from Unicode 15.0, digits, \".\", \"-\", \"_\" and \"~\", or its xn-- form"
+   ]
+  },
+  {
+   "name": "rule web address with an encoded slash",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://h.example/a%2fb"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its path holds an encoded \"/\", \"\\\", \"?\" or \"#\"; no rule can allow that, so ask for the address with its path decoded"
+   ]
+  },
+  {
+   "name": "rule web address with two spaces after the method",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET  https://h.example/x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it has more than one space, or another kind of space, after the method word; write one plain space"
+   ]
+  },
+  {
+   "name": "rule web address with one slash after the scheme",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https:/h.example/x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it has one \"/\" after \"https:\"; write two"
+   ]
+  },
+  {
+   "name": "rule web address with a double star inside its query",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://h.example/s?a=**&b=1"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \"**\" inside its query or fragment; \"**\" may only end it"
+   ]
+  },
+  {
+   "name": "rule web address with a double star before its query",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://h.example/**?a=1"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \"**\" right before its query or fragment; write \"*\" there"
+   ]
+  },
+  {
+   "name": "rule part that reads as a dot part",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/.. /x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a part that reads as \".\" or \"..\", such as \"..;\" or \".. \"; no request with such a part is allowed, so leave it out"
+   ]
+  },
+  {
+   "name": "rule name that no call can match",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "jdbc:postgresql://db?x/app"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because the host after \"postgresql://\" holds \"?\" before the next \"/\", so no call can match it"
+   ]
+  },
+  {
+   "name": "rule double star inside a part",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/a**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \"**\" inside a part; write \"*\" there, or \"**\" alone between \"/\""
    ]
   },
   {
@@ -843,7 +1285,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its path holds \"//\""
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its path holds \"//\"; write one \"/\", as no rule can allow a path with \"//\""
    ]
   },
   {

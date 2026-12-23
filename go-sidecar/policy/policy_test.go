@@ -458,7 +458,7 @@ func TestTheSharedRuleCases(t *testing.T) {
 func TestAWebAddressHasOneForm(t *testing.T) {
 	for _, bad := range []string{
 		"GET https:/a/../b", "https:/a/b", "/https://a/b", "GET  https://a/b", "GET\u00a0https://a/b",
-		"https:///a", `https://a\b/c`, "https://a/b%2fc", "https://a@b/c", "proxy/https://a/../b", "secret%3F/../x",
+		"https:///a", `https://a\b/c`, "https://a/b%2fc", "https://a@b/c", "proxy/https://a/../b", "a%3F/../x",
 	} {
 		if got, ok := NormalizeResource(bad); ok {
 			t.Errorf("%q reads as %q", bad, got)
@@ -479,11 +479,11 @@ func TestAWebAddressHasOneForm(t *testing.T) {
 		pattern, resource string
 		match             bool
 	}{
-		{"GET https://*.api.example/**", "GET https://evil.example#.api.example", false},
+		{"GET https://*.api.example/**", "GET https://other.example#.api.example", false},
 		{"GET https://api.example/**", "GET https://api.example?x=1", true},
 		{"POST https://api.example/items/*", "POST https://api.example/items/#sha256:ab", false},
 		{"POST https://api.example/items/*", "POST https://api.example/items/42#sha256:ab", true},
-		{"file:///etc/**", "file://etc/passwd", false},
+		{"file:///srv/**", "file://srv/a.txt", false},
 	} {
 		pattern, err := NormalizePattern(c.pattern)
 		if err != nil {
@@ -508,7 +508,11 @@ func TestAWebAddressHostAndPathHaveOneForm(t *testing.T) {
 		"https://a//?q", "GET https://a//b?x", "file:////etc/x", "https://a;b/x", "https://a:80.b/x",
 		"https://a:/x", "https://:80/x", "https://*.a/x", "https://a\uff0fb/x", "https://[::1]x/x",
 		"https://a/b/..;/c", "https://a/b/.;x/c", "reports/..;/x", "reports/..%3B/x", "proxy/https://a?b/x",
-		"jdbc:pg://a#b/x", "git/ssh://me@host/x", "proxy/https:/a%3fb/x",
+		"jdbc:pg://a#b/x", "git/ssh://me@host/x", "proxy/https:/a%3fb/x", "* https://a/b?x",
+		"..%2F..%2Fx# https://a/b", "..%3b https://a/b", "https://a/b ", "https://a/b /", "https://a/.. /b",
+		"reports/.. /x", "reports/\uff0e\uff0e\uff0f\uff0e\uff0e\uff0fetc", "reports/\u2025/x", "reports/a\u2215../x",
+		"https://a/\uff0e\uff0e/b", "https://\u1c8a.example/x", "https://\U0002ebf0.example/x", "ssh://a@b@c/x",
+		"ssh://git@/x", "ssh://g%40t@h/x", "http:///x", "ftp://u@h/x",
 	} {
 		if got, ok := NormalizeResource(bad); ok {
 			t.Errorf("%q reads as %q", bad, got)
@@ -516,7 +520,13 @@ func TestAWebAddressHostAndPathHaveOneForm(t *testing.T) {
 	}
 	for value, want := range map[string]string{
 		"M-SEARCH https://a/b":               "M-SEARCH https://a/b",
-		"* https://a/b?x":                    "* https://a/b?x",
+		"GET_2 https://a/b":                  "GET_2 https://a/b",
+		"G.T https://a/b":                    "G.T https:/a/b",
+		"reports/a b":                        "reports/a b",
+		"reports/a\uff0eb":                   "reports/a\uff0eb",
+		"sqlite:///data/x":                   "sqlite:///data/x",
+		"ssh://git@github.com/x":             "ssh://git@github.com/x",
+		"redis://:pw@cache:6379/0":           "redis://:pw@cache:6379/0",
 		"C://a?/b":                           "C:/a?/b",
 		"https://b\u00fccher.example:8443/x": "https://b\u00fccher.example:8443/x",
 		"https://[::1]:8080/x":               "https://[::1]:8080/x",
@@ -530,36 +540,92 @@ func TestAWebAddressHostAndPathHaveOneForm(t *testing.T) {
 	if got, err := NormalizePattern("* https://*.example:*/**"); err != nil || got != "* https://*.example:*/**" {
 		t.Errorf("a pattern with a * port: %q, %v", got, err)
 	}
-	anyHost, err := NormalizePattern("GET https://**/internal/**")
+	anyHost, err := NormalizePattern("GET https://**/b/**")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ResourceMatches(anyHost, "GET https://internal/secrets") || !ResourceMatches(anyHost, "GET https://h/internal/secrets") {
+	if ResourceMatches(anyHost, "GET https://b/x") || !ResourceMatches(anyHost, "GET https://h/b/x") {
 		t.Error("a ** host must take a host first")
 	}
 	for bad, why := range map[string]string{
-		"GET https://a//b/?x": `its path holds "//"`,
-		"https://a;b/**":      `its host holds ";"`,
-		"https://a:8x/**":     "its port is not a number",
-		"https://u@a/**":      `its host holds "@" and a user name; leave them out`,
-		"https://a b/**":      "its host holds a space",
-		"https://a%2e/**":     `its host holds "%"`,
-		"https://:80/**":      "it has no host",
+		"GET https://a//b/?x": `its path holds "//"; write one "/", as no rule can allow a path with "//"`,
+		"https://a;b/**":      `its host holds ";"; write a host of letters and marks from Unicode 15.0, digits, ".", "-", "_" and "~", or its xn-- form`,
+		"https://a:8x/**":     "its port is not a number; write it as digits, as in :8443",
+		"https://u@a/**":      `"https:" takes no user name before the host; write https://host/path`,
+		"https://a b/**":      "its host holds a space; take it out",
+		"https://:80/**":      "it has a port and no host name; write the host before the port",
+		"https:///**":         `"https:" needs a host; write https://host/path`,
+		"https://[::1/x":      `its IPv6 address needs its closing "]"`,
+		"https://h/x ":        "it ends with a space; take it out",
+		"ssh://a@b@h/**":      `it holds a second "@" before its path, so no rule can allow it`,
+		"https:/h/x":          `it has one "/" after "https:"; write two`,
+		"GET  https://h/x":    "it has more than one space, or another kind of space, after the method word; write one plain space",
 	} {
 		_, err := NormalizePattern(bad)
 		if err == nil || err.Error() != urlFormSaid+", but "+why {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}
-	if _, err := NormalizePattern("reports/..;/x"); err == nil || err.Error() != `it has a "." or ".." part before a ";"` {
-		t.Errorf("reports/..;/x: %v", err)
-	}
-	for _, bad := range []string{"** https://a/**", "G**T https://a/x"} {
-		if _, err := NormalizePattern(bad); err == nil || err.Error() != notAWholePart {
+	for _, bad := range []string{"reports/..;/x", "reports/.. /x", "reports/\uff0e\uff0e/x"} {
+		if _, err := NormalizePattern(bad); err == nil || err.Error() != readsAsADot {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}
-	if p, err := NormalizePattern("G*T https://a/**"); err != nil || !ResourceMatches(p, "GET https://a/x") {
-		t.Errorf("G*T https://a/**: %q %v", p, err)
+	if _, err := NormalizePattern("G**T https://a/x"); err == nil || err.Error() != notAWholePart {
+		t.Errorf("G**T https://a/x: %v", err)
+	}
+	if _, err := NormalizePattern("jdbc:pg://a?b/x"); err == nil || !strings.HasSuffix(err.Error(), "so no call can match it") {
+		t.Errorf("jdbc:pg://a?b/x: %v", err)
+	}
+	if p, err := NormalizePattern("** https://a/**"); err != nil || !ResourceMatches(p, "M-SEARCH https://a/x") {
+		t.Errorf("** https://a/**: %q %v", p, err)
+	}
+	if p, err := NormalizePattern("G*T https://a/x"); err != nil || !ResourceMatches(p, "GET https://a/x") {
+		t.Errorf("G*T https://a/x: %q %v", p, err)
+	}
+}
+
+func TestOtherSchemesMayHaveAnEmptyHostOrAUserName(t *testing.T) {
+	for _, c := range []struct {
+		pattern, resource string
+		want              bool
+	}{
+		{"sqlite:///data/**", "sqlite:///data/app.db", true},
+		{"sqlite://*/data/**", "sqlite:///data/app.db", false},
+		{"file://**/etc/x", "file:///etc/x", false},
+		{"ssh://git@github.com/org/**", "ssh://git@github.com/org/x", true},
+		{"ssh://git@github.com/org/**", "ssh://other@github.com/org/x", false},
+		{"ssh://*/org/**", "ssh://git@github.com/org/x", false},
+		{"ssh://git@*.com/**", "ssh://git@github.com/org/x", true},
+	} {
+		p, err := NormalizePattern(c.pattern)
+		r, ok := NormalizeResource(c.resource)
+		if err != nil || !ok || ResourceMatches(p, r) != c.want {
+			t.Errorf("%q on %q: %v %v, want %v", c.pattern, c.resource, err, ok, c.want)
+		}
+	}
+}
+
+func TestAStarInAQueryCoversOneValue(t *testing.T) {
+	for _, c := range []struct {
+		pattern, resource string
+		want              bool
+	}{
+		{"https://h/login?next=/*", "https://h/login?next=/home", true},
+		{"https://h/login?next=/*", "https://h/login?next=//other.example", false},
+		{"https://h/login?next=/*", "https://h/login?next=/%2Fother.example", false},
+		{"https://h/login?next=/*", "https://h/login?next=/a&next=x", false},
+		{"https://h/s?q=*", "https://h/s?q=a&page=2", false},
+		{"https://h/s?q=**", "https://h/s?q=a&page=2", true},
+		{"https://h/s?a=/*/b", "https://h/s?a=//b", false},
+		{"https://h/s?a=//b", "https://h/s?a=//b", true},
+		{"https://h/items/*", "https://h/items/5?x=1&y=2", false},
+		{"https://h/items/*", "https://h/items/5?x=1", true},
+	} {
+		p, err := NormalizePattern(c.pattern)
+		r, ok := NormalizeResource(c.resource)
+		if err != nil || !ok || ResourceMatches(p, r) != c.want {
+			t.Errorf("%q on %q: %v %v, want %v", c.pattern, c.resource, err, ok, c.want)
+		}
 	}
 }

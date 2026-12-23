@@ -184,7 +184,7 @@ func TestAURLWithADotPartIsRefusedWithItsReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, resource := range []string{"https://api.example.com/reports/../admin", "https://api.example.com/files?path=docs/../readme",
+	for _, resource := range []string{"https://api.example.com/reports/../b", "https://api.example.com/files?path=docs/../readme",
 		"https:/api.example.com/reports", "GET  https://api.example.com/reports"} {
 		got := policyRefusal(p, testDID, "read.file", "report", resource, false)
 		if !strings.Contains(got, "(invalid resource)") || !strings.HasSuffix(got, urlForm) {

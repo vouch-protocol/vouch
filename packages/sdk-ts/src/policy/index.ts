@@ -618,7 +618,8 @@ function readRules(r: Reader, doc: Obj, target: string | undefined, targetWritte
         } catch (error) {
           const text = error instanceof Error ? error.message : String(error);
           const why = error instanceof RuleError && error.reason ? `, because ${error.reason}` : '';
-          r.err(`${ep}/resource`, text.includes('too many segments') ? 'pattern has more than 64 segments' : `pattern is not a valid resource pattern${why}`);
+          const tooMany = !why && text.startsWith('resource pattern has too many segments');
+          r.err(`${ep}/resource`, tooMany ? 'pattern has more than 64 segments' : `pattern is not a valid resource pattern${why}`);
         }
       }
       if (own(entry, 'id') && (typeof entry.id !== 'string' || entry.id.length > 256)) {

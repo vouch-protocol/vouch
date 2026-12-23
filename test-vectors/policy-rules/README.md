@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 252 calls with their expected decisions. |
+| `cases.json` | 351 calls with their expected decisions. |
 
 ## Running them
 
@@ -53,28 +53,36 @@ case.
   than `resource outside scope`.
 - **Unusable resources.** Empty, slashes only, dot segments only, NUL, a C0
   control character, a newline, and a C1 control character.
-- **Web addresses.** A web address has one form: an optional method word (any
-  HTTP method, such as `GET` or `M-SEARCH`) and one space, then a scheme of two
-  or more characters, `://` and a host, then an optional path, query and
-  fragment (`GET https://api.example/items?page=2`, as an HTTP guard writes a
-  request). The host is a name of letters (of any script), digits, `.`, `-`,
-  `_` and `~`, or an IPv6 address in brackets, then an optional `:` and port
-  number; a rule may write `*` in both. The host is a segment of its own, also
-  the empty host of `file:///`, and a rule's `**` host is a `*` and then a
-  `**`, so `GET https://**/internal/**` does not cover
-  `GET https://internal/secrets`. The
-  address keeps everything from its first `?` or `#` as one piece, on the path
-  segment before it, or as a segment of its own after a `/` or right after the
-  host. A `**` cannot reach into that piece, its text cannot stand in for a
-  segment, and a `*` inside it stops at a `/`. A segment that is only a query
-  or fragment matches `**`, or a rule segment that starts with the same `?` or
-  `#`, never a bare `*`. A `.` or `..` part in the path or between slashes
-  after the `?` or `#`, plain or encoded, makes the address unusable, and so do
-  a backslash anywhere, an empty host outside `file:`, any other character in
-  the host (such as `@`, `%`, `;` or a space), a port that is not a number,
-  and `//`, `%2F`, `%5C`, `%3F` or `%23` in the path. `?v=1.2` holds no such
-  part. A rule that ends in `?.../**`, as older tools wrote it, loads without
-  the `/**`.
+- **Web addresses.** A web address has one form: an optional method word and
+  one space, then a scheme of two or more characters, `://` and a host, then an
+  optional path, query and fragment (`GET https://api.example/items?page=2`, as
+  an HTTP guard writes a request). A method word is a letter, then letters,
+  digits, `_` and `-`, such as `GET` or `M-SEARCH`; a rule may write `*` or
+  `**` for any method. Any other word before the space makes the text a name.
+  The host is a name of letters and marks that Unicode 15.0 has, digits, `.`,
+  `-`, `_` and `~`, or an IPv6 address in brackets, then an optional `:` and
+  port number; a rule may write `*` in both. For http, https, ws, wss, ftp and
+  file that is all, and only `file:` may leave the host empty. Any other
+  scheme may leave it empty, as in `sqlite:///data/app.db`, or put one plain
+  user name before it, as in `ssh://git@github.com/org/repo`. The host is a
+  segment of its own, also when it is empty. A `*` there never stands for an
+  empty host or reaches across a user name, which must match exactly, and a
+  rule's `**` host is a `*` and then a `**`, so `GET https://**/b/**` needs a
+  host before `b`. The address keeps everything from its first `?` or `#` as
+  one piece, on the path segment before it, or as a segment of its own after a
+  `/` or right after the host. A `**` cannot reach into that piece and its text
+  cannot stand in for a segment. Inside it a `*` covers one value: it stops at
+  `/`, `\`, `&`, `#` and their encoded forms, and an empty piece matches only
+  an empty piece. A `**` at the end of a rule's query or fragment covers the
+  rest of it. A segment that is only a query or fragment matches `**`, or a
+  rule segment that starts with the same `?` or `#`, never a bare `*`. A `.` or
+  `..` part in the path or between slashes after the `?` or `#`, plain or
+  encoded, makes the address unusable, and so do a backslash anywhere, a space
+  at the end, any other character in the host (such as `%`, `;` or a space), a
+  port that is not a number, and `//`, `%2F`, `%5C`, `%3F` or `%23` in the
+  path. `?v=1.2` holds no such part. A rule that ends in `?.../**`, as older
+  tools wrote it, loads without the `/**`. A rule written as a web address
+  matches only web addresses.
 - **Look-alike addresses.** Text that starts like a web address but is not in
   its one form is unusable as a call and fails to load as a rule:
   `https:/host`, `https:///x`, `https:\\host`, two spaces or a no-break space
@@ -87,15 +95,19 @@ case.
   written with percent-encoding or a backslash anywhere, or a `scheme:/` inside
   the name together with a `.` or `..` part anywhere, makes such a name
   unusable. So does a `scheme:/` followed by a host that holds a `?`, `#`
-  (plain or encoded), `@` or backslash before the next `/`, as in
-  `jdbc:postgresql://evil.example?.corp/x`.
-- **Dot parts before a `;`.** Everywhere, a part counts as `.` or `..` when it
-  is one up to its first `;` (also written `%3B`), so `reports/..;/secret` and
-  `https://h.example/public/..;/admin` are unusable.
+  (plain or encoded), `@` or backslash before the next `/`, and a rule written
+  that way fails to load, as no name could match it.
+- **Dot parts written another way.** Everywhere, a part counts as `.` or `..`
+  when it is one up to its first `;` (also written `%3B`) and without the
+  spaces and tabs at its end, as in `..;` or `.. `. The look-alikes U+FF0E,
+  U+2024 and U+FE52 count as `.`, U+2025 as `..`, and U+FF0F, U+FF3C, U+2215,
+  U+2044 and U+29F8 as `/`.
 - **Common rules.** `* https://api/**`, `GET https://*.example.com/**`,
   `GET http://localhost:8000/items/*`, `s3://bucket/**`,
-  `postgres://db/public.*`, `file:///srv/**` and `slack/#general/**` load and
-  match as written.
+  `postgres://db/public.*`, `file:///srv/**`, `sqlite:///data/**`,
+  `unix:///var/run/docker.sock`, `postgresql:///mydb`,
+  `ssh://git@github.com/org/**` and `slack/#general/**` load and match as
+  written.
 - **Long names.** A pattern with many `**` or many `*` against a long name. The
   answer has to come at once.
 - **Exact matching.** Action, target, and DID are compared exactly and are case
