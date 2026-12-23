@@ -158,8 +158,14 @@ def http_resource(method: str, url: str, body: Optional[bytes] = None) -> str:
 #: Why a request is refused when the guard cannot read its address. Fixed
 #: texts, sent as the refusal's ``detail`` with the reason ``invalid resource``.
 DETAIL_HOST = "the request's Host header is not a plain host and port"
+DETAIL_HOST_CASE = "the request's Host header must be in lower case"
+DETAIL_PORT_ZEROS = "the request's Host header must write its port without leading zeros"
+DETAIL_DEFAULT_PORT = (
+    "the request's Host header must leave out the default port, 80 for http and 443 for https"
+)
 DETAIL_TARGET = "the request target is not a plain path and query"
 DETAIL_SCHEME = "the request's scheme is not http or https"
+DETAIL_UNSIGNED_BODY = "a request with this method must be sent without a body"
 
 #: A host name: labels of lower-case letters, digits, "-" and "_", split by
 #: single dots, with an optional dot at the end. An IPv4 address is one too.
@@ -316,18 +322,27 @@ def _ipv6_text(literal: str) -> str:
     return ":".join(text[:start]) + "::" + ":".join(text[start + length :])
 
 
-def _canonical_host(host: str, scheme: str) -> str:
-    """``host`` (a plain host) with the port as a plain number and without
-    the scheme's own default port. The name stays as sent: a plain host is
-    in its one form already."""
-    if host.startswith("["):
-        end = host.index("]") + 1
-        name, port = host[:end], host[end + 1 :]
-    else:
-        name, _, port = host.partition(":")
-    if port and int(port) != _DEFAULT_PORTS[scheme]:
-        return f"{name}:{int(port)}"
-    return name
+def host_problem(host: str, scheme: str) -> Optional[str]:
+    """Why the guard cannot sign the Host header ``host`` as it was sent, or
+    None when it can. ``why`` is one of the fixed ``DETAIL_*`` texts.
+
+    The header must be a plain host (:func:`plain_host`), and its port must
+    be written the way a URL parser writes it: without leading zeros, and
+    left out when it is the scheme's own default port (80 for http, 443 for
+    https). A router that reads the Host header compares the text as sent,
+    so the guard signs it as sent too, and refuses what a URL would write
+    another way. An upper-case host gets its own detail, so that the client
+    knows to send it in lower case.
+    """
+    if not plain_host(host):
+        lower = host.lower()
+        return DETAIL_HOST_CASE if lower != host and plain_host(lower) else DETAIL_HOST
+    port = host[host.index("]") + 2 :] if host.startswith("[") else host.partition(":")[2]
+    if len(port) > 1 and port.startswith("0"):
+        return DETAIL_PORT_ZEROS
+    if port and int(port) == _DEFAULT_PORTS[scheme]:
+        return DETAIL_DEFAULT_PORT
+    return None
 
 
 def _server_host(name: str) -> str:
@@ -358,12 +373,12 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
     the path. The query is ``scope["query_string"]`` as it was sent, with a
     ``#`` in it escaped, so that all of what the route reads is covered.
 
-    The host comes from the one ``Host`` header, which must be a plain host
-    and port (:func:`plain_host`), already in the one form a URL parser
-    writes: lower case, and an IPv6 address in its short form (``[::1]``).
-    With no Host header it is the server's own address, as Starlette reads
-    it. The port is written as a plain number, without the scheme's own
-    default port (80 for http, 443 for https).
+    The host is the one ``Host`` header, as it was sent. It must be a plain
+    host and port (:func:`plain_host`), already in the one form a URL parser
+    writes: lower case, an IPv6 address in its short form (``[::1]``), and a
+    port without leading zeros that is not the scheme's own default port
+    (:func:`host_problem`). With no Host header it is the server's own
+    address, as Starlette reads it, without the scheme's default port.
 
     These name no URL: two Host headers, a Host header that holds anything
     more, a scheme other than ``http`` or ``https``, a path that is not a
@@ -389,8 +404,9 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
         except ValueError:
             return None, DETAIL_HOST
         host = name if port == _DEFAULT_PORTS[scheme] else f"{name}:{port}"
-    if not plain_host(host):
-        return None, DETAIL_HOST
+    problem = host_problem(host, scheme)
+    if problem is not None:
+        return None, problem
     path = scope.get("path")
     if not plain_path(path):
         return None, DETAIL_TARGET
@@ -400,7 +416,7 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
         return None, DETAIL_TARGET
     if has_dot_piece(query):
         return None, DETAIL_TARGET
-    url = f"{scheme}://{_canonical_host(host, scheme)}{_path_in_url(path)}"
+    url = f"{scheme}://{host}{_path_in_url(path)}"
     return (url + "?" + query.replace("#", "%23") if query else url), None
 
 

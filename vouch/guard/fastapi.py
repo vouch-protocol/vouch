@@ -33,16 +33,22 @@ decoded one, with only ``%``, ``?`` and ``#`` escaped again (as ``%25``,
 The host is the ``Host`` header, which must be a plain host and an optional
 port, such as ``api.example.com``, ``127.0.0.1:8080`` or ``[::1]:8080``. It
 must be in the one form a URL parser writes: lower case, an IPv6 address in
-its short form, and an IPv4 address as four decimal numbers (``127.0.0.1``,
-not ``127.1``). Only the port is written anew, without the scheme's default
-port. The scheme comes from the ASGI scope. Behind a proxy, have the proxy pass the client's Host
+its short form, an IPv4 address as four decimal numbers (``127.0.0.1``, not
+``127.1``), and a port without leading zeros that leaves out the scheme's
+default port (``api.example.com``, not ``api.example.com:443`` on https).
+The guard signs the host as it was sent. The scheme comes from the ASGI
+scope. Behind a proxy, have the proxy pass the client's Host
 header through (in nginx, ``proxy_set_header Host $host;``), and run uvicorn
 with ``--proxy-headers`` so that the scheme is the client's.
 
 A request is refused as ``invalid resource`` before the route runs, whatever
 the route's ``resource=``, when its Host header holds anything more than a
 host and a port (or it has two), when its path holds a ``.``, ``..`` or
-empty piece, or when its query holds a ``.`` or ``..`` piece.
+empty piece, or when its query holds a ``.`` or ``..`` piece. On a route
+that signs the body for POST, PUT, PATCH and DELETE (the default), a
+request with another method, such as GET or HEAD, is refused when it
+carries a body (a ``Content-Length`` other than 0, or a
+``Transfer-Encoding``), because its credential covers none.
 
 The guard needs FastAPI 0.115.3 or newer (Starlette 0.40 or newer), where
 the ASGI ``path`` is the whole path under a mount too, and a mount hands
@@ -93,6 +99,7 @@ from vouch.guard._peer import check_peer_reader
 from vouch.guard._resource import (
     BODY_BOUND_METHODS,
     DETAIL_TARGET,
+    DETAIL_UNSIGNED_BODY,
     http_resource,
     request_url,
     resource_problem,
@@ -309,12 +316,16 @@ class RouteGuard:
             # The function may read request.url, which Starlette builds from
             # the decoded path and reads again.
             return Decision(False, REASON_INVALID_RESOURCE, DETAIL_TARGET), None
+        in_body = request.method.upper() in BODY_BOUND_METHODS
+        if resource is None and bind_body and not in_body and _carries_body(request):
+            # The credential for this method covers no body, while the route
+            # may still read the one that came.
+            return Decision(False, REASON_INVALID_RESOURCE, DETAIL_UNSIGNED_BODY), None
         limit = self.guard.policy.credential.max_bytes
         credential = request.headers.get(self.header)
         if credential is not None and len(credential.encode("utf-8", "surrogateescape")) > limit:
             return Decision(False, REASON_NOT_READABLE, DETAIL_TOO_LARGE), None
         voucher = _voucher(request.headers.get(self.voucher_header), limit)
-        in_body = request.method.upper() in BODY_BOUND_METHODS
         if resource is None and bind_body and in_body and _body_is_gone(request):
             self._say_gone(name)
         try:
@@ -433,6 +444,15 @@ class RouteGuard:
 
 class _TooLarge(Exception):
     pass
+
+
+def _carries_body(request: Request) -> bool:
+    """Whether the request's headers say it has a body: a ``Content-Length``
+    other than 0, or any ``Transfer-Encoding``."""
+    if "transfer-encoding" in request.headers:
+        return True
+    lengths = request.headers.getlist("content-length")
+    return any(re.fullmatch(r"[ \t]*0+[ \t]*", value) is None for value in lengths)
 
 
 def _body_is_gone(request: Request) -> bool:

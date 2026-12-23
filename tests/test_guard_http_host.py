@@ -37,7 +37,13 @@ from vouch.guard.fastapi import RouteGuard  # noqa: E402
 TARGET = "api"
 INVALID = "invalid resource"
 NOT_PLAIN_HOST = "the request's Host header is not a plain host and port"
+HOST_CASE = "the request's Host header must be in lower case"
+PORT_ZEROS = "the request's Host header must write its port without leading zeros"
+DEFAULT_PORT = (
+    "the request's Host header must leave out the default port, 80 for http and 443 for https"
+)
 NOT_PLAIN_TARGET = "the request target is not a plain path and query"
+UNSIGNED_BODY = "a request with this method must be sent without a body"
 TOO_OLD = (
     "This version of Vouch Protocol needs FastAPI 0.115.3 or newer. "
     'Run: pip install -U "fastapi>=0.115.3"'
@@ -270,16 +276,21 @@ NOT_A_DOTTED_QUAD = [
 ]
 
 
-#: Host headers that name a host in another form than the one a URL parser
-#: writes: upper case, a long IPv6 form, or an ``xn--`` label that is not
-#: the encoded form of an international name. Both guards refuse them.
-NOT_ONE_FORM = [
+#: Host headers with an upper-case letter. Both guards refuse them, with a
+#: detail that says to send the host in lower case.
+UPPER_CASE_HOSTS = [
     "TestServer",
     "API.example.com",
     "Api.Example.Com:80",
     "XN--CAF-DMA.example",
     "[2001:DB8::1]",
     "[::FFFF:7f00:1]",
+]
+
+#: Host headers that name a host in another form than the one a URL parser
+#: writes: a long IPv6 form, or an ``xn--`` label that is not the encoded
+#: form of an international name. Both guards refuse them.
+NOT_ONE_FORM = [
     "[0:0::1]:8080",
     "[0:0:0:0:0:0:0:1]",
     "[2001:db8:0:0:0:0:0:1]",
@@ -323,6 +334,16 @@ def test_a_host_header_that_is_not_a_plain_host_is_refused(host):
         "tool": "call",
         "detail": NOT_PLAIN_HOST,
     }
+    assert ran == []
+
+
+@pytest.mark.parametrize("host", UPPER_CASE_HOSTS)
+def test_a_host_header_with_upper_case_is_refused_with_its_own_detail(host):
+    did, signer = identity()
+    ran: List[str] = []
+    app = build_app(make_guard(did), ran)
+    status, answer = asgi_call(app, "/a/x", with_host(signer, "GET http://testserver/a/x", host))
+    assert (status, reason(answer), refusal_detail(answer)) == (403, INVALID, HOST_CASE)
     assert ran == []
 
 
@@ -643,53 +664,89 @@ def test_request_url_keeps_plain_paths_and_queries(path, query, expected):
 # One form for each host
 # ---------------------------------------------------------------------------
 
-#: A Host header, and the host the guard signs for it on http. The TypeScript
-#: tests hold the same table, so both guards sign one host in one form. The
-#: host name must already be in that form; only the port is written anew.
+#: Host headers that pass, on http. The guard signs each one as it was sent.
+#: The TypeScript tests hold the same list.
 HOST_FORMS = [
-    ("testserver", "testserver"),
-    ("testserver:8000", "testserver:8000"),
-    ("testserver:80", "testserver"),
-    ("testserver:0080", "testserver"),
-    ("testserver:08000", "testserver:8000"),
-    ("api.example.com:443", "api.example.com:443"),
-    ("api.example.com.", "api.example.com."),
-    ("my_service:8080", "my_service:8080"),
-    ("1.example", "1.example"),
-    ("example.com1", "example.com1"),
-    ("127.0.0.1", "127.0.0.1"),
-    ("127.0.0.1:8080", "127.0.0.1:8080"),
-    ("0.0.0.0", "0.0.0.0"),
-    ("255.255.255.255:8080", "255.255.255.255:8080"),
-    ("[::1]", "[::1]"),
-    ("[::1]:8080", "[::1]:8080"),
-    ("[::1]:80", "[::1]"),
-    ("[::]", "[::]"),
-    ("[2001:db8::1]:443", "[2001:db8::1]:443"),
-    ("[::ffff:7f00:1]", "[::ffff:7f00:1]"),
-    ("[1:0:0:1::1]", "[1:0:0:1::1]"),
-    ("[1::2:0:0:3:4]", "[1::2:0:0:3:4]"),
-    ("[1:2:3:4:5:6:7:0]", "[1:2:3:4:5:6:7:0]"),
-    ("[0:0:1::]", "[0:0:1::]"),
-    ("xn--caf-dma.example", "xn--caf-dma.example"),
-    ("api.xn--mnchen-3ya.example", "api.xn--mnchen-3ya.example"),
-    ("xn--80ak6aa92e.example", "xn--80ak6aa92e.example"),
-    ("xn--fiq228c.example", "xn--fiq228c.example"),
-    ("xn--zca.example", "xn--zca.example"),
-    ("xn--ls8h.example", "xn--ls8h.example"),
-    ("testserver:65535", "testserver:65535"),
+    "testserver",
+    "testserver:8000",
+    "testserver:443",
+    "testserver:0",
+    "api.example.com:443",
+    "api.example.com.",
+    "my_service:8080",
+    "1.example",
+    "example.com1",
+    "127.0.0.1",
+    "127.0.0.1:8080",
+    "0.0.0.0",
+    "255.255.255.255:8080",
+    "[::1]",
+    "[::1]:8080",
+    "[::1]:443",
+    "[::]",
+    "[2001:db8::1]:443",
+    "[::ffff:7f00:1]",
+    "[1:0:0:1::1]",
+    "[1::2:0:0:3:4]",
+    "[1:2:3:4:5:6:7:0]",
+    "[0:0:1::]",
+    "xn--caf-dma.example",
+    "api.xn--mnchen-3ya.example",
+    "xn--80ak6aa92e.example",
+    "xn--fiq228c.example",
+    "xn--zca.example",
+    "xn--ls8h.example",
+    "testserver:65535",
+]
+
+#: A scheme, a Host header whose port is written in another way than the
+#: URL parser writes it, and the refusal's detail. The TypeScript tests hold
+#: the same table.
+PORT_FORMS = [
+    ("http", "testserver:80", DEFAULT_PORT),
+    ("http", "[::1]:80", DEFAULT_PORT),
+    ("https", "api.example.com:443", DEFAULT_PORT),
+    ("https", "[2001:db8::1]:443", DEFAULT_PORT),
+    ("http", "testserver:0080", PORT_ZEROS),
+    ("http", "testserver:08000", PORT_ZEROS),
+    ("http", "testserver:00", PORT_ZEROS),
+    ("http", "[::1]:080", PORT_ZEROS),
+    ("https", "api.example.com:0443", PORT_ZEROS),
+    ("https", "api.example.com:080", PORT_ZEROS),
 ]
 
 
-@pytest.mark.parametrize("host, named", HOST_FORMS)
-def test_request_url_writes_each_host_in_one_form(host, named):
+@pytest.mark.parametrize("host", HOST_FORMS)
+def test_request_url_signs_the_host_as_sent(host):
     scope = {
         "scheme": "http",
         "path": "/items",
         "query_string": b"",
         "headers": [(b"host", host.encode())],
     }
-    assert request_url(scope) == (f"http://{named}/items", None)
+    assert request_url(scope) == (f"http://{host}/items", None)
+
+
+@pytest.mark.parametrize("scheme, host, detail", PORT_FORMS)
+def test_request_url_refuses_a_port_written_another_way(scheme, host, detail):
+    scope = {
+        "scheme": scheme,
+        "path": "/items",
+        "query_string": b"",
+        "headers": [(b"host", host.encode())],
+    }
+    assert request_url(scope) == (None, detail)
+
+
+@pytest.mark.parametrize("host", UPPER_CASE_HOSTS)
+def test_request_url_refuses_upper_case(host):
+    scope = {
+        "scheme": "http",
+        "path": "/items",
+        "query_string": b"",
+        "headers": [(b"host", host.encode())],
+    }
+    assert request_url(scope) == (None, HOST_CASE)
 
 
 @pytest.mark.parametrize("host", NOT_A_DOTTED_QUAD + NOT_ONE_FORM)
@@ -703,8 +760,8 @@ def test_request_url_refuses_a_host_in_another_form(host):
     assert request_url(scope) == (None, NOT_PLAIN_HOST)
 
 
-@pytest.mark.parametrize("host, named", HOST_FORMS)
-def test_a_plain_host_and_port_still_pass(host, named):
+@pytest.mark.parametrize("host", HOST_FORMS)
+def test_a_plain_host_and_port_still_pass(host):
     did, signer = identity()
     ran: List[str] = []
     client = TestClient(build_app(make_guard(did), ran), raise_server_exceptions=False)
@@ -712,23 +769,34 @@ def test_a_plain_host_and_port_still_pass(host, named):
         "/items?page=2",
         headers={
             "Host": host,
-            "Vouch-Credential": credential(signer, f"GET http://{named}/items?page=2"),
+            "Vouch-Credential": credential(signer, f"GET http://{host}/items?page=2"),
         },
     )
     assert r.status_code == 200, r.json()
     assert ran == ["items:2"]
 
 
-def test_https_drops_its_own_default_port():
+def test_each_scheme_keeps_the_other_scheme_s_default_port():
     scope = {
         "scheme": "https",
         "path": "/items",
         "query_string": b"",
-        "headers": [(b"host", b"api.example.com:443")],
+        "headers": [(b"host", b"api.example.com:80")],
     }
-    assert request_url(scope) == ("https://api.example.com/items", None)
-    scope["headers"] = [(b"host", b"api.example.com:80")]
     assert request_url(scope) == ("https://api.example.com:80/items", None)
+    scope = {**scope, "scheme": "http", "headers": [(b"host", b"api.example.com:443")]}
+    assert request_url(scope) == ("http://api.example.com:443/items", None)
+
+
+@pytest.mark.parametrize("scheme, host, detail", PORT_FORMS)
+def test_a_port_written_another_way_is_refused_before_the_route_runs(scheme, host, detail):
+    did, signer = identity()
+    ran: List[str] = []
+    app = build_app(make_guard(did), ran)
+    signed = f"GET {scheme}://{host.rpartition(':')[0]}/items"
+    status, answer = asgi_call(app, "/items", with_host(signer, signed, host), scheme=scheme)
+    assert (status, reason(answer), refusal_detail(answer)) == (403, INVALID, detail)
+    assert ran == []
 
 
 # ---------------------------------------------------------------------------
@@ -834,6 +902,7 @@ def test_https_still_passes():
         ("127.1", False),
         ("0x7f.0.0.1", False),
         ("API.example", False),
+        ("h:080", True),
         ("[2001:DB8::1]", False),
         ("[0:0::1]", False),
         ("xn--a", False),
@@ -972,12 +1041,80 @@ def test_a_host_route_and_the_guard_read_the_host_the_same_way():
     )
     assert (status, ran) == (200, ["api"])
     ran.clear()
-    for host in ("API.example.com", "Api.Example.Com:80"):
+    for host, detail in (
+        ("API.example.com", HOST_CASE),
+        ("Api.Example.Com:80", HOST_CASE),
+        ("api.example.com:80", DEFAULT_PORT),
+        ("api.example.com:080", PORT_ZEROS),
+    ):
         status, answer = asgi_call(
             app, "/data", with_host(signer, "GET http://api.example.com/data", host)
         )
-        assert (status, refusal_detail(answer)) == (403, NOT_PLAIN_HOST), host
+        assert (status, refusal_detail(answer)) == (403, detail), host
     assert ran == []
+
+
+# ---------------------------------------------------------------------------
+# A body on a method whose credential covers none
+# ---------------------------------------------------------------------------
+
+
+def methods_app(guard: Guard, ran: List[str], **route: Any) -> FastAPI:
+    """One route for GET, HEAD, OPTIONS and POST behind ``guard``."""
+    api = FastAPI()
+    check = RouteGuard(guard)(action="call", **route)
+
+    @api.api_route("/h/{name}", methods=["GET", "HEAD", "OPTIONS", "POST"])
+    async def handle(name: str, request: Request, passport=Depends(check)):  # noqa: B008
+        ran.append(f"{request.method} {name}")
+        return {}
+
+    return api
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS"])
+def test_a_body_on_a_method_that_signs_none_is_refused(method):
+    did, signer = identity()
+    ran: List[str] = []
+    app = methods_app(make_guard(did), ran)
+    signed = f"{method} http://testserver/h/x"
+    status, answer = asgi_call(app, "/h/x", with_host(signer, signed), method=method, body=b"{}")
+    assert (status, reason(answer), refusal_detail(answer)) == (403, INVALID, UNSIGNED_BODY)
+    chunked = with_host(signer, signed) + [(b"transfer-encoding", b"chunked")]
+    status, answer = asgi_call(app, "/h/x", chunked, method=method)
+    assert (status, refusal_detail(answer)) == (403, UNSIGNED_BODY)
+    assert ran == []
+
+
+def test_requests_without_a_body_still_pass_on_every_method():
+    did, signer = identity()
+    ran: List[str] = []
+    app = methods_app(make_guard(did), ran)
+    client = TestClient(app, raise_server_exceptions=False)
+    for method in ("GET", "HEAD", "OPTIONS"):
+        r = client.request(
+            method,
+            "/h/x",
+            headers={"Vouch-Credential": credential(signer, f"{method} http://testserver/h/x")},
+        )
+        assert r.status_code == 200, (method, r.text)
+    # A GET that says its body is empty, with Content-Length: 0.
+    status, _ = asgi_call(app, "/h/y", with_host(signer, "GET http://testserver/h/y"))
+    assert status == 200
+    body = b'{"total":5}'
+    signed = http_resource("POST", "http://testserver/h/z", body)
+    r = client.post("/h/z", content=body, headers={"Vouch-Credential": credential(signer, signed)})
+    assert r.status_code == 200, r.text
+    assert ran == ["GET x", "HEAD x", "OPTIONS x", "GET y", "POST z"]
+
+
+def test_a_route_that_names_its_own_resource_does_not_read_the_body():
+    did, signer = identity()
+    ran: List[str] = []
+    app = methods_app(make_guard(did), ran, resource="files/{name}")
+    status, _ = asgi_call(app, "/h/x", with_host(signer, "files/x"), body=b"{}")
+    assert status == 200
+    assert ran == ["GET x"]
 
 
 # ---------------------------------------------------------------------------
@@ -1068,11 +1205,17 @@ def test_host_headers_through_uvicorn_on_loopback():
         assert (status, reason(answer)) == (403, INVALID)
         status, answer = server.send("/b/x", signed_headers(signer, "GET http://testserver/b/x"))
         assert status == 200, answer
-        for host in ("127.1", "TestServer", "[0:0::1]"):
+        for host, detail in (
+            ("127.1", NOT_PLAIN_HOST),
+            ("[0:0::1]", NOT_PLAIN_HOST),
+            ("TestServer", HOST_CASE),
+            ("testserver:80", DEFAULT_PORT),
+            ("testserver:080", PORT_ZEROS),
+        ):
             status, answer = server.send(
                 "/b/x", signed_headers(signer, f"GET http://{host}/b/x", host)
             )
-            assert (status, refusal_detail(answer)) == (403, NOT_PLAIN_HOST), host
+            assert (status, refusal_detail(answer)) == (403, detail), host
     assert ran == ["b:x"]
 
     ran.clear()
@@ -1085,6 +1228,10 @@ def test_host_headers_through_uvicorn_on_loopback():
         host = f"127.0.0.1:{server.port}"
         status, answer = server.send("/b/x", signed_headers(signer, f"GET http://{host}/b/x", host))
         assert (status, reason(answer)) == (403, "resource outside scope")
+        status, answer = server.send(
+            "/a/x", signed_headers(signer, "GET http://testserver/a/x"), body=b'{"total":5}'
+        )
+        assert (status, refusal_detail(answer)) == (403, UNSIGNED_BODY)
     assert ran == []
 
 

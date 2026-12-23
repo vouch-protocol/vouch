@@ -16,26 +16,38 @@
  * port, such as `api.example.com`, `127.0.0.1:8080` or `[::1]:8080`, and when
  * the request carries a Host header, the URL must name the same host. The Host
  * header must be in the one form a URL parser writes: lower case, an IPv6
- * address in its short form, and an IPv4 address as four decimal numbers
- * (`127.0.0.1`, not `127.1`). A framework that writes another host into the
- * URL than the Host header names needs a `resource` instead. On every route,
- * a Host header that holds more than a host and a port is refused, and so is
- * a URL that holds a `#`, a path with a `.`, `..` or empty piece, a path that
- * escapes a letter, digit, `-`, `.`, `_` or `~` (such as `%61` for `a`), or a
- * query with a `.` or `..` piece. Each is refused as `invalid resource`. No
- * client sends a `#` or needs those escapes, and some routers read them
- * otherwise than the rules do.
+ * address in its short form, an IPv4 address as four decimal numbers
+ * (`127.0.0.1`, not `127.1`), and a port without leading zeros that leaves out
+ * the scheme's default port (`api.example.com`, not `api.example.com:443` on
+ * https). The guard signs it as it was sent. A framework that writes another
+ * host into the URL than the Host header names needs a `resource` instead. On
+ * every route, a Host header that holds more than a host and a port is
+ * refused, and so is a URL that holds a `#`, a path with a `.`, `..` or empty
+ * piece, a path that escapes a letter, digit, `-`, `.`, `_` or `~` (such as
+ * `%61` for `a`), or a query with a `.` or `..` piece. Each is refused as
+ * `invalid resource`. No client sends a `#` or needs those escapes, and some
+ * routers read them otherwise than the rules do.
+ *
+ * On a route that signs the body for POST, PUT, PATCH and DELETE (the
+ * default), a request with another method, such as GET or HEAD, is refused
+ * when its headers say it carries a body (a `Content-Length` other than 0, or
+ * a `Transfer-Encoding`), because its credential covers none. A POST, PUT,
+ * PATCH or DELETE whose headers say it carries a body, while the `Request`
+ * holds none, is refused too: the body did not reach the guard.
  *
  * Code that turns an Express or `node:http` request into a `Request` refuses a
  * target that the URL parser reads differently, builds the URL from the Host
  * header and the target the router read, and passes the body's bytes, so that
  * a route that signs the body works. Express routes `req.url` as text, while
  * `new URL()` resolves `..`, `%2e%2e` and `\`. The guard compares paths with
- * case, so turn on case-sensitive routing for the app and for each router:
+ * case, so turn on case-sensitive routing for the app and for each router.
+ * Put the raw parser before any other body parser, such as `express.json()`:
+ * a parser that runs first leaves no bytes for it. It stops at 100 kB unless
+ * you raise its `limit`.
  *
  *   app.set('case sensitive routing', true);
  *   const router = express.Router({ caseSensitive: true });
- *   app.use(express.raw({ type: () => true }));  // req.body holds the body's bytes
+ *   app.use(express.raw({ type: () => true, limit: '1mb' }));  // first: req.body holds the body's bytes
  *
  *   const target = new URL(req.originalUrl, 'http://localhost');
  *   if (target.pathname + target.search !== req.originalUrl) return res.status(400).end();
@@ -148,6 +160,13 @@ const DETAIL_URL_HOST = "the request's URL does not name a plain host and port";
 const DETAIL_HOST_DISAGREES = "the request's URL names another host than its Host header";
 const DETAIL_SCHEME = "the request's scheme is not http or https";
 const DETAIL_TARGET = 'the request target is not a plain path and query';
+const DETAIL_HOST_CASE = "the request's Host header must be in lower case";
+const DETAIL_PORT_ZEROS = "the request's Host header must write its port without leading zeros";
+const DETAIL_DEFAULT_PORT = "the request's Host header must leave out the default port, 80 for http and 443 for https";
+const DETAIL_UNSIGNED_BODY = 'a request with this method must be sent without a body';
+const DETAIL_BODY_MISSING = "the request's body did not reach the guard";
+/** The port each scheme leaves out of a URL. */
+const DEFAULT_PORTS: Record<string, string> = { 'http:': '80', 'https:': '443' };
 
 /** A host name: labels of lower-case letters, digits, "-" and "_", split by single dots, with an optional dot at the end. An IPv4 address is one too. */
 const HOST_NAME = /^[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})*\.?$/;
@@ -306,17 +325,38 @@ function targetProblem(url: URL): string | undefined {
  * own text: the Host header must be plain, and the URL must parse, hold no `#`, and have a plain path and query.
  */
 function routeProblem(request: Request): string | undefined {
-  const problem = hostHeaderProblem(request);
+  const header = request.headers.get('host');
+  const problem = header === null ? undefined : hostProblem(header);
   if (problem !== undefined) return problem;
   if (request.url.includes('#')) return DETAIL_TARGET;
   const url = parsed(request.url);
-  return url === undefined ? DETAIL_URL_HOST : targetProblem(url);
+  if (url === undefined) return DETAIL_URL_HOST;
+  return (header === null ? undefined : defaultPortProblem(header, url)) ?? targetProblem(url);
 }
 
-/** Why the request's Host header cannot be read, or undefined when it can (or there is none). */
-function hostHeaderProblem(request: Request): string | undefined {
-  const header = request.headers.get('host');
-  return header === null || plainHost(header) ? undefined : DETAIL_HOST;
+/**
+ * Why the Host header `header` cannot be signed as it was sent, or undefined. It must be a plain host (`plainHost`)
+ * and write its port without leading zeros. An upper-case host gets its own detail, so that the client knows to
+ * send it in lower case. Mirrors `host_problem` in vouch/guard/_resource.py, with `defaultPortProblem`.
+ */
+function hostProblem(header: string): string | undefined {
+  if (!plainHost(header)) {
+    const lower = header.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+    return lower !== header && plainHost(lower) ? DETAIL_HOST_CASE : DETAIL_HOST;
+  }
+  const port = portOf(header);
+  return port.length > 1 && port.startsWith('0') ? DETAIL_PORT_ZEROS : undefined;
+}
+
+/** Why the Host header writes out the default port of the URL's scheme, which a URL leaves out, or undefined. */
+function defaultPortProblem(header: string, url: URL): string | undefined {
+  return portOf(header) === DEFAULT_PORTS[url.protocol] ? DETAIL_DEFAULT_PORT : undefined;
+}
+
+/** The port of a plain host, as written, or '' when it has none. */
+function portOf(host: string): string {
+  const at = host.startsWith('[') ? host.indexOf(']') + 1 : host.indexOf(':');
+  return at >= 0 && host[at] === ':' ? host.slice(at + 1) : '';
 }
 
 /**
@@ -325,7 +365,8 @@ function hostHeaderProblem(request: Request): string | undefined {
  */
 function requestAddress(request: Request): { url: URL } | { problem: string } {
   const header = request.headers.get('host');
-  if (header !== null && !plainHost(header)) return { problem: DETAIL_HOST };
+  const headerProblem = header === null ? undefined : hostProblem(header);
+  if (headerProblem !== undefined) return { problem: headerProblem };
   // A server hands over the target as sent. Not every router reads a '#' in it as the start of a fragment, and
   // `hash` cannot tell an empty fragment from none, so the raw text is checked.
   if (request.url.includes('#')) return { problem: DETAIL_TARGET };
@@ -334,13 +375,20 @@ function requestAddress(request: Request): { url: URL } | { problem: string } {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return { problem: DETAIL_SCHEME };
   if (!plainHost(url.host)) return { problem: DETAIL_URL_HOST };
   if (header !== null) {
-    // The same host, with the port written the way a URL writes it: without the scheme's own port.
-    const named = parsed(`${url.protocol}//${header}/`)?.host;
-    if (named === undefined) return { problem: DETAIL_HOST };
-    if (named !== url.host) return { problem: DETAIL_HOST_DISAGREES };
+    // The header is signed as sent, so it must be written the way the URL writes it.
+    const problem = defaultPortProblem(header, url);
+    if (problem !== undefined) return { problem };
+    if (header !== url.host) return { problem: DETAIL_HOST_DISAGREES };
   }
   const problem = targetProblem(url);
   return problem === undefined ? { url } : { problem };
+}
+
+/** Whether the request's headers say it has a body: a `Content-Length` other than 0, or any `Transfer-Encoding`. */
+function announcesBody(request: Request): boolean {
+  if (request.headers.has('transfer-encoding')) return true;
+  const length = request.headers.get('content-length');
+  return length !== null && !/^[ \t]*0+[ \t]*$/.test(length);
 }
 
 /** @throws TypeError the request's body is gone. */
@@ -544,9 +592,17 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
     } else {
       const url = address.url ?? new URL(request.url);
       const base = `${url.protocol}//${url.host}${url.pathname}${url.search}`;
+      if (options.bindBody !== false && !inBody && announcesBody(request)) {
+        // The credential for this method covers no body, while the route may still read the one that came.
+        return { allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_UNSIGNED_BODY };
+      }
       if (options.bindBody === false || !inBody) {
         resource = `${request.method.toUpperCase()} ${base}`;
       } else {
+        // Code in front of the guard that read the body and passed none on, such as another body parser.
+        if (request.body === null && announcesBody(request)) {
+          return { allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_BODY_MISSING };
+        }
         const declared = Number(request.headers.get('content-length') ?? '0');
         if (declared > limit) return { allowed: false, reason: REASON_BODY_TOO_LARGE };
         const body = await bodyUpTo(request, limit);
