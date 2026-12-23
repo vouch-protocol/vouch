@@ -9,10 +9,10 @@ it is registered (``@mcp.tool()``, ``mcp.add_tool(fn)``, ``FastMCP(tools=[...])`
     mcp = FastMCP("crm-tools")                 # reads vouch-policy.json
 
     @mcp.tool()
-    def run_query(table: str, where: str) -> list[dict]:   # guarded
+    def find_rows(table: str, column: str, value: str) -> list[dict]:   # guarded
         ...
 
-    @mcp.tool(unprotected=True)                            # explicit opt-out
+    @mcp.tool(unprotected=True)                                         # explicit opt-out
     def health() -> str:
         ...
 

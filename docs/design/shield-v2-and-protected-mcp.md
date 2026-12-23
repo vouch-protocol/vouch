@@ -197,7 +197,7 @@ Worked examples:
 | `reports/**` | `reports`, `reports/q3.txt`, `reports/2026/q3.txt` | `secrets/keys.txt`, `reportsX/a` |
 | `reports/*` | `reports/q3.txt` | `reports/2026/q3.txt`, `reports` |
 | `**` | everything that normalises | nothing |
-| `public.*` | `public.customers` | `public.a.b` (`.` is literal; `*` spans one *segment*, and there are no `/` here, so `*` covers the rest) |
+| `public.*` | `public.customers`, `public.a.b` (`.` is literal; `*` spans one *segment*, and there are no `/` here, so `*` covers the rest) | `internal.salaries`, `public.customers/name/Ada` |
 
 That last row needs care. For non-path resources such as SQL table names there
 are no `/` separators, so the whole string is one segment and `*` matches any

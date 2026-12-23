@@ -485,3 +485,137 @@ def test_a_table_name_is_only_ever_a_table_name(example: Example, table: str) ->
         refused, text = attempt(example, tool, args)
         assert refused and not leaked(text), f"{tool} on {table!r}: {text}"
     assert example.snapshot() == before
+
+
+def narrow(document: Dict[str, Any], did: str) -> Dict[str, Any]:
+    """Rules that name a value, or a glob of values, rather than all of them."""
+    document["rules"][0]["allow"] = [
+        {"action": "find_rows", "resource": "public.customers/id/1*"},
+        {"action": "find_rows", "resource": "public.customers/name/Ada"},
+        {"action": "update_row", "resource": "public.customers/1/name/*"},
+        {"action": "update_row", "resource": "public.customers/1/id/*"},
+        {"action": "update_row", "resource": "public.stock/1/count/1*"},
+        {"action": "find_rows", "resource": "public.tags/label/Ada"},
+    ]
+    return document
+
+
+@pytest.fixture
+def narrowed(tmp_path: Path, monkeypatch: Any) -> Example:
+    example = load(tmp_path, monkeypatch, narrow)
+    with example.module._db:
+        example.module._db.executescript(
+            """
+            INSERT INTO "public.customers" VALUES (3, 'Ada/'), (4, 'Ada//');
+            CREATE TABLE "public.stock" (id INTEGER PRIMARY KEY, count INTEGER);
+            INSERT INTO "public.stock" VALUES (1, 10);
+            CREATE TABLE "public.tags" (id INTEGER PRIMARY KEY, label TEXT COLLATE NOCASE);
+            INSERT INTO "public.tags" VALUES (1, 'ADA');
+            """
+        )
+    return example
+
+
+SLASHES = "A value can't end in / or hold //."
+NOT_AS_WRITTEN = "The row would not hold exactly this value, so nothing changed."
+
+
+@pytest.mark.parametrize(
+    "tool, args, said",
+    [
+        (
+            "find_rows",
+            {"table": "public.customers", "column": "id", "value": "1.9999999999999999999"},
+            None,
+        ),
+        ("find_rows", {"table": "public.tags", "column": "label", "value": "Ada"}, None),
+        ("find_rows", {"table": "public.customers", "column": "name", "value": "Ada/"}, SLASHES),
+        ("find_rows", {"table": "public.customers", "column": "name", "value": "Ada//"}, SLASHES),
+        (
+            "update_row",
+            {"table": "public.customers", "row_id": 1, "column": "name", "value": "x/"},
+            SLASHES,
+        ),
+        (
+            "update_row",
+            {"table": "public.customers", "row_id": 1, "column": "name", "value": "x//"},
+            SLASHES,
+        ),
+        (
+            "update_row",
+            {
+                "table": "public.stock",
+                "row_id": 1,
+                "column": "count",
+                "value": "1.9999999999999999999",
+            },
+            NOT_AS_WRITTEN,
+        ),
+        (
+            "update_row",
+            {"table": "public.customers", "row_id": 1, "column": "id", "value": "5"},
+            NOT_AS_WRITTEN,
+        ),
+    ],
+)
+def test_a_rule_that_names_a_value_holds_to_that_value(
+    narrowed: Example, tool: str, args: Dict[str, Any], said: Any
+) -> None:
+    """A value is compared, and stored, as the text the rule saw. Each call
+    here passes a rule such as public.customers/name/Ada or .../id/1*."""
+    before = narrowed.snapshot()
+    refused, text = narrowed.call(tool, args, narrowed.sign(tool, args))
+    if said is None:
+        assert (refused, returned(text)) == (False, [])
+    else:
+        assert refused and text.endswith(said), text
+    assert narrowed.snapshot() == before
+
+
+def test_a_value_the_rule_names_still_works(narrowed: Example) -> None:
+    def send(tool: str, **args: Any) -> Tuple[bool, str]:
+        return narrowed.call(tool, args, narrowed.sign(tool, args))
+
+    refused, text = send("find_rows", table="public.customers", column="id", value="1")
+    assert (refused, returned(text)) == (False, [{"id": 1, "name": "Ada"}])
+    refused, text = send("find_rows", table="public.customers", column="name", value="Ada")
+    assert (refused, returned(text)) == (False, [{"id": 1, "name": "Ada"}])
+    refused, text = send("update_row", table="public.stock", row_id=1, column="count", value="12")
+    assert (refused, returned(text)) == (False, {"updated": 1})
+    refused, text = send("update_row", table="public.customers", row_id=1, column="id", value="1")
+    assert (refused, returned(text)) == (False, {"updated": 1})
+    assert narrowed.table("public.stock") == [(1, 12)]
+
+
+class Locked:
+    """The example's database, refusing any statement run without its lock."""
+
+    def __init__(self, module: Any) -> None:
+        self.db, self.lock, self.statements = module._db, module._lock, 0
+
+    def execute(self, *args: Any) -> Any:
+        assert self.lock.locked(), f"run without the lock: {args[0]}"
+        self.statements += 1
+        return self.db.execute(*args)
+
+    def __enter__(self) -> Any:
+        return self.db.__enter__()
+
+    def __exit__(self, *exc: Any) -> Any:
+        return self.db.__exit__(*exc)
+
+
+def test_every_statement_runs_under_the_lock(tmp_path: Path, monkeypatch: Any) -> None:
+    """The SDK may run tools on several threads, and they share one connection."""
+    example = load(tmp_path, monkeypatch, allow_changes)
+    checked = Locked(example.module)
+    monkeypatch.setattr(example.module, "_db", checked)
+    for tool in ("read_table", "find_rows", "update_row", "delete_row"):
+        args = (
+            {**valid_call(example, tool), "row_id": 2}
+            if tool == "delete_row"
+            else valid_call(example, tool)
+        )
+        refused, text = example.call(tool, args, example.sign(tool, args))
+        assert not refused, f"{tool}: {text}"
+    assert checked.statements >= 8

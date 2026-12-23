@@ -65,7 +65,8 @@ filesystem example mints one if you need it.
 ## One thing worth noticing
 
 The policy decides which tables a call may reach. The server's own code decides
-what the SQL does. Each tool checks the table and the column against the
-database itself and quotes them, and the value goes to SQLite as a bound
-parameter, never as part of the SQL text. An unknown table or column gets a
-short error. Two different jobs, and the example does both.
+what the SQL does. Each tool checks the table, and any column it names,
+against the database itself and quotes them. A value goes to SQLite as a bound
+parameter, never as part of the SQL text, and it is compared and stored as the
+same text the policy saw. An unknown table or column gets a short error. Two
+different jobs, and the example does both.

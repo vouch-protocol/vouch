@@ -18,9 +18,10 @@ The policy lets the agent call ``read_table`` and ``find_rows`` on the
 purpose, so the agent can read the data and cannot change it.
 
 The policy decides which tables a call may reach. The code here decides what
-the SQL does: each tool checks the table and the column against the database
-itself, quotes them, and passes the value as a bound parameter. Two different
-jobs, and both are done.
+the SQL does: each tool checks the table, and any column it names, against the
+database itself and quotes them. A value goes in as a bound parameter, and it
+is compared and stored as the same text the policy saw. Two different jobs,
+and both are done.
 
 Run:
     VOUCH_POLICY=examples/mcp_server_sqlite/vouch-policy.json \\
@@ -79,13 +80,17 @@ def _column(table: str, column: str) -> str:
     return _quoted(column)
 
 
+def _value(value: str) -> str:
+    """The value, once it reads the same to the policy as it does here. The
+    policy reads a resource as a path, so it drops a trailing ``/`` and reads
+    ``//`` as ``/``."""
+    if value.endswith("/") or "//" in value:
+        raise ToolError("A value can't end in / or hold //.")
+    return value
+
+
 def _read(sql: str, values: Sequence[Any]) -> List[Dict[str, Any]]:
     return [dict(row) for row in _db.execute(sql, (*values, MAX_ROWS))]
-
-
-def _change(sql: str, values: Sequence[Any]) -> int:
-    with _db:  # commits, or rolls back on an error
-        return _db.execute(sql, values).rowcount
 
 
 @mcp.tool(resource="{table}")
@@ -111,7 +116,10 @@ def find_rows(table: str, column: str, value: str) -> List[Dict[str, Any]]:
     with _lock:
         quoted = _table(table)
         where = _column(table, column)
-        return _read(f"SELECT * FROM {quoted} WHERE {where} = ? LIMIT ?", (value,))
+        # Exact text, so that 1.9999999999999999999 does not find id 2, and Ada
+        # does not find ADA in a column that ignores case.
+        sql = f"SELECT * FROM {quoted} WHERE CAST({where} AS TEXT) = ? COLLATE BINARY LIMIT ?"
+        return _read(sql, (_value(value),))
 
 
 @mcp.tool(resource="{table}/{row_id}/{column}/{value}")
@@ -126,8 +134,17 @@ def update_row(table: str, row_id: int, column: str, value: str) -> Dict[str, in
     """
     with _lock:
         quoted = _table(table)
-        sql = f"UPDATE {quoted} SET {_column(table, column)} = ? WHERE rowid = ?"
-        return {"updated": _change(sql, (value, row_id))}
+        name = _column(table, column)
+        with _db:  # commits, or rolls back on an error
+            sql = f"UPDATE {quoted} SET {name} = ? WHERE rowid = ?"
+            updated = _db.execute(sql, (_value(value), row_id)).rowcount
+            # SQLite may store a value as a number, or the row may move to a new
+            # id. Either way the row would not hold the text that was signed.
+            sql = f"SELECT CAST({name} AS TEXT) FROM {quoted} WHERE rowid = ?"
+            stored = _db.execute(sql, (row_id,)).fetchone()
+            if updated and (stored is None or stored[0] != value):
+                raise ToolError("The row would not hold exactly this value, so nothing changed.")
+        return {"updated": updated}
 
 
 @mcp.tool(resource="{table}/{row_id}")
@@ -139,7 +156,10 @@ def delete_row(table: str, row_id: int) -> Dict[str, int]:
         row_id: The row's id.
     """
     with _lock:
-        return {"deleted": _change(f"DELETE FROM {_table(table)} WHERE rowid = ?", (row_id,))}
+        quoted = _table(table)
+        with _db:  # commits, or rolls back on an error
+            deleted = _db.execute(f"DELETE FROM {quoted} WHERE rowid = ?", (row_id,)).rowcount
+        return {"deleted": deleted}
 
 
 if __name__ == "__main__":
