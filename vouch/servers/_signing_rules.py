@@ -82,9 +82,13 @@ def allow_it(
         len(w) <= 200 and re.fullmatch(r"[\w.:/@%+=,~#?][\w.:/@%+=,~#?-]*", w, re.ASCII)
         for w in words
     )
+    # A query or fragment (from a ? or #) is one piece, with nothing under it.
+    query = not arguments and re.search(r"[?#]", resource) is not None
     covers = (
         "for any arguments or resource"
         if arguments
+        else "for that resource"
+        if query
         else "for that resource and everything under it"
     )
     if source and source[:1] != "<" and plain and "," not in action:
@@ -100,7 +104,7 @@ def allow_it(
             f"To allow it, {covers}, {runs} (leave out --resource to allow every resource): "
             f"{command} --resource {shlex.quote(resource)}"
         )
-    under = "**" if arguments else resource.rstrip("/") + "/**"
+    under = "**" if arguments else resource if query else resource.rstrip("/") + "/**"
     return (
         f"To allow it, {covers}, the owner adds an entry to the policy; minimal JSON example: "
         + rules_example(did, action, target, under)

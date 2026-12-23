@@ -172,6 +172,10 @@ func allowIt(p *policy.Policy, did, action, target, resource string) string {
 		return "To allow it, the owner adds a rule for " + did + " to " + source
 	}
 	covers, under := "for that resource and everything under it", strings.TrimRight(resource, "/")+"/**"
+	if strings.ContainsAny(resource, "?#") {
+		// A query or fragment is one piece, with nothing under it.
+		covers, under = "for that resource", resource
+	}
 	if arguments {
 		covers, under = "for any arguments or resource", "**"
 	}

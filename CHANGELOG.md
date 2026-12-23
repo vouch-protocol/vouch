@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Path rules now read a URL's query, the part from `?` or `#`, as one piece kept with the last part of the path. A `.` or `..` in that piece makes the resource invalid, and a rule can no longer put `**` there.
+
 ## [4.4.0] - 2026-12-22
 
 ### Upgrading to 4.4

@@ -298,6 +298,31 @@ func TestRuleMatching(t *testing.T) {
 	if rs.CoversEverythingUnder("did:web:a", "write", "files", "reports") || rs.CoversEverythingUnder("did:web:b", "read", "files", "reports") {
 		t.Error("another action, or another DID's rule")
 	}
+	// A query or fragment is one piece: its text cannot line up with a rule's
+	// segments, and a ".." in it is refused.
+	urls := &RuleSet{byDID: map[string][]Rule{"did:web:a": {
+		{Action: "GET", Target: "api", Resource: "GET https:/api.example/**/public/**"},
+		{Action: "GET", Target: "api", Resource: "GET https:/api.example/open/**"},
+	}}}
+	for resource, want := range map[string]bool{
+		"GET https://api.example/private/y?x=/public/z":     false,
+		"GET https://api.example/private/y#/public/z":       false,
+		"GET https://api.example/private/y?q=/../../open/z": false,
+		"GET https://api.example/v1/public/a?page=2":        true,
+		"GET https://api.example/open/?page=2":              true,
+	} {
+		if got := urls.CoversEverythingUnder("did:web:a", "GET", "api", resource); got != want {
+			t.Errorf("everything under %s: got %v", resource, got)
+		}
+	}
+	for pattern, want := range map[string]string{
+		"a//b?q=/x//y": "a/b?q=/x//y", "a/b/?q": "a/b/?q", "#x": "#x",
+		"a?q=/**": "", "a/**?q": "", "a?q=/../b": "", "a/..?q": "", "a?q=\\..": "",
+	} {
+		if got, err := NormalizePattern(pattern); got != want || (err == nil) != (want != "") {
+			t.Errorf("pattern %q: got %q, %v", pattern, got, err)
+		}
+	}
 	everything := &RuleSet{byDID: map[string][]Rule{Any: {{Action: Any, Target: Any, Resource: "**"}}}}
 	if !everything.CoversEverythingUnder("did:web:b", "read", "files", "x") {
 		t.Error("** covers everything")

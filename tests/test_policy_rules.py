@@ -148,10 +148,164 @@ def test_glob_depth_semantics(pattern, resource, expected):
         ("", None),
         ("a\x00b", None),
         ("a\x1fb", None),
+        # A query or fragment is kept as it was written, on the part before it.
+        ("a//b/./c?x=/y//z", "a/b/c?x=/y//z"),
+        ("a/b#sha256:00ff", "a/b#sha256:00ff"),
+        # After a '/', it is a part of its own.
+        ("a//b/?x", "a/b/?x"),
+        ("a/b/../?x", "a/?x"),
+        ("?x", "?x"),
+        ("/#x", "#x"),
+        # A '.' or '..' part in it, or right before it, is refused.
+        ("a/b?x=/../c", None),
+        ("a/b#/./c", None),
+        ("a/b?x=\\..\\c", None),
+        ("a/b/..?x", None),
+        ("a/.#x", None),
+        ("..?x", None),
+        ("?x/../y", None),
+        # Dots that are not a whole part are text.
+        ("a/b?x=..&y=.", "a/b?x=..&y=."),
+        ("a/b?next=%2e%2e%2fc", "a/b?next=%2e%2e%2fc"),
     ],
 )
 def test_normalisation(raw, expected):
     assert normalize_resource(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("GET https://api.example/items*", "GET https:/api.example/items*"),
+        ("GET https://api.example/search?q=*", "GET https:/api.example/search?q=*"),
+        ("a//b/?x", "a/b/?x"),
+        ("#x", "#x"),
+    ],
+)
+def test_pattern_normalisation_keeps_a_query_whole(raw, expected):
+    assert normalize_pattern(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["a?x/**", "a?x/../b", "a?x\\..", "a/.?x", "a/..#x", "a#**"],
+)
+def test_a_pattern_with_a_dot_part_or_double_star_in_its_query_is_refused(raw):
+    with pytest.raises(RuleError):
+        normalize_pattern(raw)
+
+
+# What a query or fragment may never do, checked over many made-up names.
+# Before, every "/" counted, also inside a query: _flat_normalize and
+# _flat_matches are that reading, kept here only to compare with.
+
+
+def _flat_normalize(value):
+    from vouch.policy.rules import _has_control_chars, _hides_a_climb
+
+    if not value or _has_control_chars(value) or _hides_a_climb(value):
+        return None
+    parts = []
+    for segment in value.split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == "..":
+            if not parts:
+                return None
+            parts.pop()
+            continue
+        parts.append(segment)
+    return "/".join(parts) or None
+
+
+def _flat_matches(pattern, resource):
+    from vouch.policy.rules import _match_segments
+
+    segments = [s for s in pattern.split("/") if s]
+    if any(s in (".", "..") or ("**" in s and s != "**") for s in segments):
+        return False
+    return _match_segments(segments, resource.split("/"))
+
+
+def _made_up(rng, pieces, most):
+    return "".join(rng.choice(pieces) for _ in range(rng.randint(1, most)))
+
+
+_PATTERN_PIECES = ["a", "b", "pub", "*", "**", "/", "/", "?", "#", "x="]
+_RESOURCE_PIECES = ["a", "b", "pub", "/", "/", "/", ".", "..", "?", "#", "\\", "x=", "%2e"]
+
+
+def test_a_query_never_lets_a_rule_cover_more_than_when_every_slash_counted():
+    import random
+
+    rng = random.Random(20261223)
+    checked = 0
+    for _ in range(20000):
+        raw_pattern = _made_up(rng, _PATTERN_PIECES, 7)
+        raw_resource = _made_up(rng, _RESOURCE_PIECES, 9)
+        try:
+            pattern = normalize_pattern(raw_pattern)
+        except RuleError:
+            continue
+        resource = normalize_resource(raw_resource)
+        if resource is None or not resource_matches(pattern, resource):
+            continue
+        checked += 1
+        flat = _flat_normalize(raw_resource)
+        assert flat is not None and _flat_matches(raw_pattern, flat), (raw_pattern, raw_resource)
+    assert checked > 500
+
+
+def test_a_slash_in_a_query_never_helps_a_rule_match():
+    """A query's own '/' cannot line its text up with a rule's segments: the
+    same name with those '/' left out is covered whenever it is."""
+    import random
+
+    rng = random.Random(1223)
+    checked = 0
+    for _ in range(20000):
+        raw_pattern = _made_up(rng, [p for p in _PATTERN_PIECES if p not in "?#"], 7)
+        raw_resource = _made_up(rng, _RESOURCE_PIECES, 9)
+        try:
+            pattern = normalize_pattern(raw_pattern)
+        except RuleError:
+            continue
+        resource = normalize_resource(raw_resource)
+        if resource is None or not resource_matches(pattern, resource):
+            continue
+        path, mark, query = resource.partition("?") if "?" in resource else resource.partition("#")
+        if not mark or "#" in path:
+            continue
+        checked += 1
+        flattened = normalize_resource(path + mark + query.replace("/", ""))
+        assert flattened is not None and resource_matches(pattern, flattened), (
+            raw_pattern,
+            raw_resource,
+        )
+    assert checked > 200
+
+
+def test_normalising_twice_changes_nothing():
+    import random
+
+    rng = random.Random(42)
+    for _ in range(20000):
+        raw = _made_up(rng, _RESOURCE_PIECES, 9)
+        once = normalize_resource(raw)
+        if once is not None:
+            assert normalize_resource(once) == once, raw
+
+
+def test_a_query_cannot_move_a_url_under_a_rule():
+    rules = load_rules(
+        doc(rule(action="GET", target="api", resource="GET https://api.example/public/**"))
+    )
+    for resource in (
+        "GET https://api.example/private/y?q=/../../public/z",
+        "GET https://api.example/private/y#/../../public/z",
+    ):
+        assert rules.check(DID, "GET", "api", resource).reason == "invalid resource", resource
+    assert rules.check(DID, "GET", "api", "GET https://api.example/public/z?page=2").allow
 
 
 def test_traversal_cannot_reach_outside_the_glob():
@@ -392,3 +546,36 @@ def test_decision_is_immutable():
     decision = Decision(True, "allowed", "r1")
     with pytest.raises(dataclasses.FrozenInstanceError):
         decision.allow = False  # type: ignore[misc]
+
+
+def test_the_signers_subtree_check_keeps_a_query_whole():
+    """A signer that hands authority on checks that a rule covers everything
+    under the resource. A query's text cannot line up with that rule either."""
+    from vouch.servers._signing_rules import _rules_cover_subtree
+
+    rules = load_rules(
+        doc(rule(action="GET", target="api", resource="GET https://api.example/**/public/**"))
+    )
+    for resource in (
+        "GET https://api.example/private/y?x=/public/z",
+        "GET https://api.example/private/y#/public/z",
+    ):
+        assert not _rules_cover_subtree(rules, DID, "GET", "api", resource), resource
+    assert _rules_cover_subtree(rules, DID, "GET", "api", "GET https://api.example/v1/public/a?p=2")
+
+
+def test_a_rule_written_for_a_resource_loads_and_allows_it():
+    """`vouch policy init --resource` writes plain text as itself and what is
+    under it. A query has nothing under it, so that resource stays as it is."""
+    from vouch.cli import _rule_resource
+
+    for resource, written in (
+        ("reports", "reports/**"),
+        ("GET https://api.example/items?page=2", "GET https://api.example/items?page=2"),
+        (
+            "POST https://api.example/charge#sha256:00ff",
+            "POST https://api.example/charge#sha256:00ff",
+        ),
+    ):
+        assert _rule_resource(resource) == written
+        assert resource_matches(normalize_pattern(written), normalize_resource(resource)), resource

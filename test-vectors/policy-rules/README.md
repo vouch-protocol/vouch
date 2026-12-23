@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 94 calls with their expected decisions. |
+| `cases.json` | 120 calls with their expected decisions. |
 
 ## Running them
 
@@ -53,6 +53,12 @@ case.
   than `resource outside scope`.
 - **Unusable resources.** Empty, slashes only, dot segments only, NUL, a C0
   control character, a newline, and a C1 control character.
+- **Queries and fragments.** Everything from the first `?` or `#` is one piece,
+  kept on the segment before it. A `**` cannot reach into it, its text cannot
+  stand in for a segment, and a `*` inside it stops at a `/`. A `.` or `..`
+  part in it, or right before it, makes the resource unusable. Ordinary
+  queries, body-bound requests (`#sha256:...`) and names that only contain a
+  `?` or `#` still match as before.
 - **Long names.** A pattern with many `**` or many `*` against a long name. The
   answer has to come at once.
 - **Exact matching.** Action, target, and DID are compared exactly and are case

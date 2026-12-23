@@ -53,12 +53,62 @@ func hasControlChars(s string) bool {
 // resource into that character: a backslash and the percent-encoded forms.
 var disguised = strings.NewReplacer("\\", "/", "%2e", ".", "%2E", ".", "%2f", "/", "%2F", "/", "%5c", "/", "%5C", "/")
 
+// splitTail returns the path part and the tail: everything from the first "?"
+// or "#", the query or fragment, or "" when there is none.
+func splitTail(value string) (string, string) {
+	if i := strings.IndexAny(value, "?#"); i >= 0 {
+		return value[:i], value[i:]
+	}
+	return value, ""
+}
+
+// tailHasADotPart is true when a query or fragment holds a "." or ".." part
+// between "/" or "\", which would move the resource if it were read as a path.
+func tailHasADotPart(tail string) bool {
+	for _, piece := range strings.FieldsFunc(tail, func(c rune) bool { return c == '/' || c == '\\' }) {
+		if piece == "." || piece == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+// segmentsOf returns the segments of a normalised resource or pattern. The tail
+// is never split: it stays on the segment before it, or is a segment of its own
+// after a "/" or when there is no path part.
+func segmentsOf(value string) []string {
+	path, tail := splitTail(value)
+	var segments []string
+	if path != "" {
+		segments = strings.Split(path, "/")
+	}
+	if tail != "" {
+		if n := len(segments); n > 0 && segments[n-1] != "" {
+			segments[n-1] += tail
+		} else {
+			if n > 0 {
+				segments = segments[:n-1]
+			}
+			segments = append(segments, tail)
+		}
+	}
+	return segments
+}
+
+// joinTail returns the normalised form: the parts, then the tail as it was
+// written, after a "/" when one stood before it.
+func joinTail(path string, parts []string, tail string) string {
+	joined := strings.Join(parts, "/")
+	if tail != "" && len(parts) > 0 && strings.HasSuffix(path, "/") {
+		joined += "/"
+	}
+	return joined + tail
+}
+
 // hidesAClimb is true when the path part holds a "." or ".." segment that only
 // shows once a server decodes it, such as "%2e%2e/", "..%2f" or "..\".
 func hidesAClimb(value string) bool {
-	if i := strings.IndexAny(value, "?#"); i >= 0 {
-		value = value[:i]
-	}
+	value, _ = splitTail(value)
 	for _, seg := range strings.Split(value, "/") {
 		shown := disguised.Replace(seg)
 		if shown == seg {
@@ -74,14 +124,24 @@ func hidesAClimb(value string) bool {
 }
 
 // NormalizeResource normalises a resource for matching, or returns false when
-// it is unusable: empty, control characters, climbing above its root, or a "."
-// or ".." segment written so that only a server that decodes it would see it.
+// it is unusable: empty, control characters, climbing above its root, a "." or
+// ".." segment written so that only a server that decodes it would see it, or a
+// "." or ".." part in a query or fragment or right before one. Only the path
+// part is normalised: a query or fragment, from the first "?" or "#", is kept
+// as it was written and never split.
 func NormalizeResource(value string) (string, bool) {
 	if value == "" || hasControlChars(value) || hidesAClimb(value) {
 		return "", false
 	}
+	path, tail := splitTail(value)
+	if tail != "" {
+		before := path[strings.LastIndex(path, "/")+1:]
+		if before == "." || before == ".." || tailHasADotPart(tail) {
+			return "", false
+		}
+	}
 	var parts []string
-	for _, seg := range strings.Split(value, "/") {
+	for _, seg := range strings.Split(path, "/") {
 		switch seg {
 		case "", ".":
 			continue
@@ -94,14 +154,16 @@ func NormalizeResource(value string) (string, bool) {
 		}
 		parts = append(parts, seg)
 	}
-	if len(parts) == 0 {
+	if len(parts) == 0 && tail == "" {
 		return "", false
 	}
-	return strings.Join(parts, "/"), true
+	return joinTail(path, parts, tail), true
 }
 
 // NormalizePattern normalises a rule's resource pattern, refusing "." and
-// ".." segments, "**" inside a segment and more than 64 segments.
+// ".." segments, "**" inside a segment and more than 64 segments. A query or
+// fragment in a pattern is one piece, as in a resource, so "**" cannot stand
+// in one.
 func NormalizePattern(value string) (string, error) {
 	if value == "" {
 		return "", errors.New("resource pattern must be a non-empty string")
@@ -109,33 +171,67 @@ func NormalizePattern(value string) (string, error) {
 	if hasControlChars(value) {
 		return "", errors.New("resource pattern contains control characters")
 	}
-	var segs []string
-	for _, s := range strings.Split(value, "/") {
+	path, tail := splitTail(value)
+	var parts []string
+	for _, s := range strings.Split(path, "/") {
 		if s != "" {
-			segs = append(segs, s)
+			parts = append(parts, s)
 		}
 	}
-	if len(segs) == 0 {
+	normalised := joinTail(path, parts, tail)
+	segs := segmentsOf(normalised)
+	if normalised == "" {
 		return "", errors.New("resource pattern is empty after normalisation")
 	}
 	if len(segs) > maxPatternSegments {
 		return "", errTooManySegments
 	}
-	for _, s := range segs {
+	errDots := errors.New("resource pattern must not contain '.' or '..' segments")
+	errStars := errors.New("'**' must be a whole segment, not part of one")
+	for _, s := range parts {
 		if s == "." || s == ".." {
-			return "", errors.New("resource pattern must not contain '.' or '..' segments")
+			return "", errDots
 		}
 		if strings.Contains(s, "**") && s != "**" {
-			return "", errors.New("'**' must be a whole segment, not part of one")
+			return "", errStars
 		}
 	}
-	return strings.Join(segs, "/"), nil
+	if tailHasADotPart(tail) {
+		return "", errDots
+	}
+	// The query or fragment is joined to the segment before it, which can then
+	// no longer be a whole "**".
+	if tail != "" && strings.Contains(segs[len(segs)-1], "**") {
+		return "", errStars
+	}
+	return normalised, nil
 }
 
-// segmentMatches reports whether a pattern, where "*" stands for any text,
-// covers the text. Not a regular expression: a pattern would be compiled anew
-// at each call.
+// segmentMatches reports whether a pattern, where "*" stands for any text up to
+// a "/", covers the text. Not a regular expression: a pattern would be compiled
+// anew at each call.
+//
+// Only a segment that holds a query or fragment has a "/" in it. Its pieces
+// between "/" are matched one by one, as path segments are, so a "*" never
+// reaches past a "/".
 func segmentMatches(pattern, text string) bool {
+	if strings.Contains(pattern, "/") || strings.Contains(text, "/") {
+		isSlash := func(c rune) bool { return c == '/' }
+		mine, theirs := strings.FieldsFunc(pattern, isSlash), strings.FieldsFunc(text, isSlash)
+		if len(mine) != len(theirs) {
+			return false
+		}
+		for i := range mine {
+			if !pieceMatches(mine[i], theirs[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return pieceMatches(pattern, text)
+}
+
+func pieceMatches(pattern, text string) bool {
 	pieces := strings.Split(pattern, "*")
 	if len(pieces) == 1 {
 		return text == pattern
@@ -186,7 +282,7 @@ func matchSegments(pattern, resource []string) bool {
 
 // ResourceMatches reports whether a normalised resource matches a pattern.
 func ResourceMatches(pattern, resource string) bool {
-	return matchSegments(strings.Split(pattern, "/"), strings.Split(resource, "/"))
+	return matchSegments(segmentsOf(pattern), segmentsOf(resource))
 }
 
 // CoversEverythingUnder reports whether one rule for the DID (or for "*")
@@ -198,7 +294,7 @@ func (rs *RuleSet) CoversEverythingUnder(did, action, target, resource string) b
 	if !ok {
 		return false
 	}
-	segments := strings.Split(normalised, "/")
+	segments := segmentsOf(normalised)
 	rules := append([]Rule{}, rs.byDID[Any]...)
 	if did != Any {
 		rules = append(rules, rs.byDID[did]...)
@@ -207,7 +303,7 @@ func (rs *RuleSet) CoversEverythingUnder(did, action, target, resource string) b
 		if !((rule.Action == Any || rule.Action == action) && (rule.Target == Any || rule.Target == target)) {
 			continue
 		}
-		pattern := strings.Split(rule.Resource, "/")
+		pattern := segmentsOf(rule.Resource)
 		if pattern[len(pattern)-1] == "**" && matchSegments(pattern, segments) {
 			return true
 		}

@@ -16,6 +16,12 @@ Glob semantics on ``resource`` are segment-based:
 - everything else is literal, including ``.``;
 - matching is case-sensitive.
 
+A query or fragment, everything from the first ``?`` or ``#``, is one piece.
+It stays on the segment before it (or is a segment of its own after a ``/``),
+so ``**`` never reaches into it and its text never stands in for a segment.
+Inside it ``*`` still stops at a ``/``. A ``.`` or ``..`` part in it, or
+right before it, makes the resource unusable.
+
 A rule block's ``did`` may be ``"*"``: it then applies to any issuer the
 policy's ``trust`` section accepted. A rule's ``action`` or ``target`` may be
 ``"*"``, meaning any. Each rule may carry a consequence ``tier``.
@@ -130,10 +136,49 @@ _DISGUISED = re.compile(r"\\|%2[ef]|%5c", re.IGNORECASE)
 _DISGUISED_AS = {"%2e": ".", "%2f": "/", "%5c": "/", "\\": "/"}
 
 
+def _split_tail(value: str) -> Tuple[str, str]:
+    """``(path part, tail)``: the tail is everything from the first ``?`` or
+    ``#``, the query or fragment, and is empty when there is none."""
+    match = re.search(r"[?#]", value)
+    if match is None:
+        return value, ""
+    return value[: match.start()], value[match.start() :]
+
+
+def _tail_has_a_dot_part(tail: str) -> bool:
+    """True when a query or fragment holds a ``.`` or ``..`` part between
+    ``/`` or ``\\``, which would move the resource if it were read as a
+    path."""
+    return any(piece in (".", "..") for piece in re.split(r"[/\\]", tail))
+
+
+def _segments(value: str) -> List[str]:
+    """The segments of a normalised resource or pattern. The tail is never
+    split: it stays on the segment before it, or is a segment of its own
+    after a ``/`` or when there is no path part."""
+    path, tail = _split_tail(value)
+    segments = path.split("/") if path else []
+    if tail:
+        if segments and segments[-1]:
+            segments[-1] += tail
+        else:
+            segments[-1:] = [tail]
+    return segments
+
+
+def _join_tail(path: str, parts: List[str], tail: str) -> str:
+    """The normalised form: the parts, then the tail as it was written, after
+    a ``/`` when one stood before it."""
+    joined = "/".join(parts)
+    if tail and parts and path.endswith("/"):
+        joined += "/"
+    return joined + tail
+
+
 def _hides_a_climb(value: str) -> bool:
     """True when the path part holds a ``.`` or ``..`` segment that only shows
     once a server decodes it, such as ``%2e%2e/``, ``..%2f`` or ``..\\``."""
-    path = re.split(r"[?#]", value, maxsplit=1)[0]
+    path = _split_tail(value)[0]
     for segment in path.split("/"):
         shown = _DISGUISED.sub(lambda m: _DISGUISED_AS[m.group(0).lower()], segment)
         if shown != segment and any(piece in (".", "..") for piece in shown.split("/")):
@@ -149,17 +194,24 @@ def normalize_resource(value: Any) -> Optional[str]:
     onto a real path MUST additionally confine that path to its own root;
     symlinks are outside what this can see.
 
+    Only the path part is normalised. A query or fragment, from the first
+    ``?`` or ``#``, is kept as it was written and never split.
+
     Returns None (meaning "invalid, deny") for a non-string, an empty string,
-    control characters, a path that climbs above its root, or a ``.`` or ``..``
-    segment written so that only a server that decodes it would see it.
+    control characters, a path that climbs above its root, a ``.`` or ``..``
+    segment written so that only a server that decodes it would see it, or a
+    ``.`` or ``..`` part in a query or fragment or right before one.
     """
     if not isinstance(value, str) or not value:
         return None
     if _has_control_chars(value) or _hides_a_climb(value):
         return None
+    path, tail = _split_tail(value)
+    if tail and (path.split("/")[-1] in (".", "..") or _tail_has_a_dot_part(tail)):
+        return None
 
     parts: List[str] = []
-    for segment in value.split("/"):
+    for segment in path.split("/"):
         # Empty segments come from a leading '/', a trailing '/', or '//'.
         if segment == "" or segment == ".":
             continue
@@ -173,9 +225,9 @@ def normalize_resource(value: Any) -> Optional[str]:
             continue
         parts.append(segment)
 
-    if not parts:
+    if not parts and not tail:
         return None
-    return "/".join(parts)
+    return _join_tail(path, parts, tail)
 
 
 def normalize_pattern(value: Any) -> str:
@@ -183,25 +235,36 @@ def normalize_pattern(value: Any) -> str:
 
     Deliberately stricter than :func:`normalize_resource`: a pattern containing
     ``.`` or ``..`` segments is a mistake in the rules file, not something to
-    silently resolve, because the author's intent is ambiguous.
+    silently resolve, because the author's intent is ambiguous. A query or
+    fragment in a pattern is one piece, as in a resource, so ``**`` cannot
+    stand in one.
     """
     if not isinstance(value, str) or not value:
         raise RuleError("resource pattern must be a non-empty string")
     if _has_control_chars(value):
         raise RuleError("resource pattern contains control characters")
 
-    segments = [s for s in value.split("/") if s != ""]
-    if not segments:
+    path, tail = _split_tail(value)
+    parts = [s for s in path.split("/") if s != ""]
+    normalised = _join_tail(path, parts, tail)
+    segments = _segments(normalised)
+    if not normalised:
         raise RuleError(f"resource pattern is empty after normalisation: {value!r}")
     if len(segments) > _MAX_PATTERN_SEGMENTS:
         raise RuleError(f"resource pattern has too many segments: {value!r}")
 
-    for segment in segments:
+    for segment in parts:
         if segment in (".", ".."):
             raise RuleError(f"resource pattern must not contain '.' or '..' segments: {value!r}")
         if "**" in segment and segment != "**":
             raise RuleError(f"'**' must be a whole segment, not part of one: {value!r}")
-    return "/".join(segments)
+    if _tail_has_a_dot_part(tail):
+        raise RuleError(f"resource pattern must not contain '.' or '..' segments: {value!r}")
+    if tail and "**" in segments[-1]:
+        # The query or fragment is joined to the segment before it, which
+        # can then no longer be a whole '**'.
+        raise RuleError(f"'**' must be a whole segment, not part of one: {value!r}")
+    return normalised
 
 
 # ---------------------------------------------------------------------------
@@ -210,8 +273,21 @@ def normalize_pattern(value: Any) -> str:
 
 
 def segment_matches(pattern: str, text: str) -> bool:
-    """Whether a pattern, where ``*`` stands for any text, covers ``text``. Not
-    a regular expression: some patterns would take one very long."""
+    """Whether a pattern, where ``*`` stands for any text up to a ``/``, covers
+    ``text``. Not a regular expression: some patterns would take one very long.
+
+    Only a segment that holds a query or fragment has a ``/`` in it. Its
+    pieces between ``/`` are matched one by one, as path segments are, so a
+    ``*`` never reaches past a ``/``.
+    """
+    if "/" in pattern or "/" in text:
+        mine = [piece for piece in pattern.split("/") if piece]
+        theirs = [piece for piece in text.split("/") if piece]
+        return len(mine) == len(theirs) and all(map(_piece_matches, mine, theirs))
+    return _piece_matches(pattern, text)
+
+
+def _piece_matches(pattern: str, text: str) -> bool:
     start, *middle = pattern.split("*")
     if not middle:
         return text == pattern
@@ -251,7 +327,7 @@ def resource_matches(pattern: str, resource: str) -> bool:
 
     Both arguments are expected to have been through the relevant normaliser.
     """
-    return _match_segments(pattern.split("/"), resource.split("/"))
+    return _match_segments(_segments(pattern), _segments(resource))
 
 
 # ---------------------------------------------------------------------------

@@ -2316,6 +2316,7 @@ Patterns in a resource work like file paths. A segment is the text between \`/\`
 
 - \`*\` matches exactly one segment, and never crosses a \`/\`.
 - \`**\` matches any number of segments, including none. A \`/**\` at the end also matches the bare start.
+- A query or fragment, everything from the first \`?\` or \`#\`, is one piece. It stays on the segment before it, so \`GET https://api.example/items*\` covers \`GET https://api.example/items?page=2\`. A \`.\` or \`..\` part in it makes the resource invalid.
 
 So \`reports/**\` covers \`reports\`, \`reports/q3.txt\` and \`reports/2026/q3.txt\`, but not \`secrets/keys.txt\`.
 

@@ -3652,8 +3652,10 @@ def _policy_option(path: str) -> str:
 
 def _rule_resource(value: str) -> str:
     """A resource as a rule writes it. Plain text covers itself and anything
-    under it at a /, as it does in a grant. A pattern stays as it is."""
-    return value if "*" in value else value.rstrip("/") + "/**"
+    under it at a /, as it does in a grant. A pattern stays as it is, and so
+    does a resource with a query or fragment (from a ? or #), which a rule
+    reads as one piece with nothing under it."""
+    return value if "*" in value or re.search(r"[?#]", value) else value.rstrip("/") + "/**"
 
 
 def _under_pattern(resource: str) -> str:

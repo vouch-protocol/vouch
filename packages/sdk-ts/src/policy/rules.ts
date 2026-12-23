@@ -27,6 +27,12 @@
  * - everything else is literal, including `.`;
  * - matching is case sensitive.
  *
+ * A query or fragment, everything from the first `?` or `#`, is one piece. It
+ * stays on the segment before it (or is a segment of its own after a `/`), so
+ * `**` never reaches into it and its text never stands in for a segment.
+ * Inside it `*` still stops at a `/`. A `.` or `..` part in it, or right
+ * before it, makes the resource unusable.
+ *
  * A resource with no `/` at all is one segment, which is what lets `public.*`
  * match a table name like `public.customers`.
  */
@@ -88,12 +94,55 @@ function hasControlChars(value: string): boolean {
 }
 
 /**
+ * `[path part, tail]`: the tail is everything from the first `?` or `#`, the
+ * query or fragment, and is empty when there is none.
+ */
+function splitTail(value: string): [string, string] {
+  const at = value.search(/[?#]/);
+  return at < 0 ? [value, ''] : [value.slice(0, at), value.slice(at)];
+}
+
+/**
+ * True when a query or fragment holds a `.` or `..` part between `/` or `\`,
+ * which would move the resource if it were read as a path.
+ */
+function tailHasADotPart(tail: string): boolean {
+  return tail.split(/[/\\]/).some((piece) => piece === '.' || piece === '..');
+}
+
+/**
+ * The segments of a normalised resource or pattern. The tail is never split:
+ * it stays on the segment before it, or is a segment of its own after a `/`
+ * or when there is no path part.
+ */
+function segmentsOf(value: string): string[] {
+  const [path, tail] = splitTail(value);
+  const segments = path === '' ? [] : path.split('/');
+  if (tail !== '') {
+    if (segments.length > 0 && segments[segments.length - 1] !== '') {
+      segments[segments.length - 1] += tail;
+    } else {
+      segments.splice(segments.length - 1, 1, tail);
+    }
+  }
+  return segments;
+}
+
+/**
+ * The normalised form: the parts, then the tail as it was written, after a
+ * `/` when one stood before it.
+ */
+function joinTail(path: string, parts: string[], tail: string): string {
+  const slash = tail !== '' && parts.length > 0 && path.endsWith('/') ? '/' : '';
+  return parts.join('/') + slash + tail;
+}
+
+/**
  * True when the path part holds a `.` or `..` segment that only shows once a
  * server decodes it, such as `%2e%2e/`, `..%2f` or `..\`.
  */
 function hidesAClimb(value: string): boolean {
-  return value
-    .split(/[?#]/, 1)[0]
+  return splitTail(value)[0]
     .split('/')
     .some((segment) => {
       const shown = segment.replace(/\\|%2[ef]|%5c/gi, (m) => (m.toLowerCase() === '%2e' ? '.' : '/'));
@@ -109,16 +158,25 @@ function hidesAClimb(value: string): boolean {
  * onto a real path MUST additionally confine that path to its own root;
  * symlinks are outside what this can see.
  *
+ * Only the path part is normalised. A query or fragment, from the first `?`
+ * or `#`, is kept as it was written and never split.
+ *
  * Returns null (meaning "invalid, deny") for a non-string, an empty string,
- * control characters, a path that climbs above its root, or a `.` or `..`
- * segment written so that only a server that decodes it would see it.
+ * control characters, a path that climbs above its root, a `.` or `..`
+ * segment written so that only a server that decodes it would see it, or a
+ * `.` or `..` part in a query or fragment or right before one.
  */
 export function normalizeResource(value: unknown): string | null {
   if (typeof value !== 'string' || value.length === 0) return null;
   if (hasControlChars(value) || hidesAClimb(value)) return null;
+  const [path, tail] = splitTail(value);
+  if (tail !== '') {
+    const before = path.split('/').pop();
+    if (before === '.' || before === '..' || tailHasADotPart(tail)) return null;
+  }
 
   const parts: string[] = [];
-  for (const segment of value.split('/')) {
+  for (const segment of path.split('/')) {
     // Empty segments come from a leading '/', a trailing '/', or '//'.
     if (segment === '' || segment === '.') continue;
     if (segment === '..') {
@@ -134,8 +192,8 @@ export function normalizeResource(value: unknown): string | null {
     parts.push(segment);
   }
 
-  if (parts.length === 0) return null;
-  return parts.join('/');
+  if (parts.length === 0 && tail === '') return null;
+  return joinTail(path, parts, tail);
 }
 
 /**
@@ -143,7 +201,8 @@ export function normalizeResource(value: unknown): string | null {
  *
  * Deliberately stricter than normalizeResource: a pattern containing `.` or
  * `..` segments is a mistake in the rules file, not something to silently
- * resolve, because the author's intent is ambiguous.
+ * resolve, because the author's intent is ambiguous. A query or fragment in a
+ * pattern is one piece, as in a resource, so `**` cannot stand in one.
  */
 export function normalizePattern(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0) {
@@ -153,25 +212,28 @@ export function normalizePattern(value: unknown): string {
     throw new RuleError('resource pattern contains control characters');
   }
 
-  const segments = value.split('/').filter((s) => s !== '');
-  if (segments.length === 0) {
+  const [path, tail] = splitTail(value);
+  const parts = path.split('/').filter((s) => s !== '');
+  const normalised = joinTail(path, parts, tail);
+  const segments = segmentsOf(normalised);
+  if (normalised === '') {
     throw new RuleError(`resource pattern is empty after normalisation: ${JSON.stringify(value)}`);
   }
   if (segments.length > MAX_PATTERN_SEGMENTS) {
     throw new RuleError(`resource pattern has too many segments: ${JSON.stringify(value)}`);
   }
 
-  for (const segment of segments) {
-    if (segment === '.' || segment === '..') {
-      throw new RuleError(
-        `resource pattern must not contain '.' or '..' segments: ${JSON.stringify(value)}`,
-      );
-    }
-    if (segment.includes('**') && segment !== '**') {
-      throw new RuleError(`'**' must be a whole segment, not part of one: ${JSON.stringify(value)}`);
-    }
+  const dots = `resource pattern must not contain '.' or '..' segments: ${JSON.stringify(value)}`;
+  const stars = `'**' must be a whole segment, not part of one: ${JSON.stringify(value)}`;
+  for (const segment of parts) {
+    if (segment === '.' || segment === '..') throw new RuleError(dots);
+    if (segment.includes('**') && segment !== '**') throw new RuleError(stars);
   }
-  return segments.join('/');
+  if (tailHasADotPart(tail)) throw new RuleError(dots);
+  // The query or fragment is joined to the segment before it, which can then
+  // no longer be a whole `**`.
+  if (tail !== '' && segments[segments.length - 1].includes('**')) throw new RuleError(stars);
+  return normalised;
 }
 
 // ---------------------------------------------------------------------------
@@ -179,10 +241,23 @@ export function normalizePattern(value: unknown): string {
 // ---------------------------------------------------------------------------
 
 /**
- * Whether a pattern, where `*` stands for any text, covers `text`. Not a
- * regular expression: some patterns would take one very long.
+ * Whether a pattern, where `*` stands for any text up to a `/`, covers `text`.
+ * Not a regular expression: some patterns would take one very long.
+ *
+ * Only a segment that holds a query or fragment has a `/` in it. Its pieces
+ * between `/` are matched one by one, as path segments are, so a `*` never
+ * reaches past a `/`.
  */
 function segmentMatches(pattern: string, text: string): boolean {
+  if (pattern.includes('/') || text.includes('/')) {
+    const mine = pattern.split('/').filter((piece) => piece !== '');
+    const theirs = text.split('/').filter((piece) => piece !== '');
+    return mine.length === theirs.length && mine.every((piece, at) => pieceMatches(piece, theirs[at]));
+  }
+  return pieceMatches(pattern, text);
+}
+
+function pieceMatches(pattern: string, text: string): boolean {
   const [start, ...middle] = pattern.split('*');
   if (middle.length === 0) return text === pattern;
   const end = middle.pop() as string;
@@ -229,7 +304,7 @@ function matchSegments(pattern: string[], resource: string[]): boolean {
  * Both arguments are expected to have been through the relevant normaliser.
  */
 export function resourceMatches(pattern: string, resource: string): boolean {
-  return matchSegments(pattern.split('/'), resource.split('/'));
+  return matchSegments(segmentsOf(pattern), segmentsOf(resource));
 }
 
 // ---------------------------------------------------------------------------

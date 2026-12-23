@@ -57,6 +57,36 @@
           "action": "deep",
           "target": "db",
           "resource": "reports/**"
+        },
+        {
+          "id": "url-subtree",
+          "action": "urlsubtree",
+          "target": "api",
+          "resource": "GET https://api.example/public/**"
+        },
+        {
+          "id": "url-mid",
+          "action": "urlmid",
+          "target": "api",
+          "resource": "GET https://api.example/**/public/*"
+        },
+        {
+          "id": "url-prefix",
+          "action": "urlprefix",
+          "target": "api",
+          "resource": "GET https://api.example/items*"
+        },
+        {
+          "id": "url-body",
+          "action": "urlbody",
+          "target": "api",
+          "resource": "POST https://api.example/charge*"
+        },
+        {
+          "id": "url-query",
+          "action": "urlquery",
+          "target": "api",
+          "resource": "GET https://api.example/search?q=*"
         }
       ]
     },

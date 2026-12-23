@@ -437,8 +437,9 @@ func TestTheSuggestedCommandAllowsWhatWasRefused(t *testing.T) {
 	}
 	for _, c := range []struct{ action, target, resource, want string }{
 		{"read", "files", "reports/q3", start + "--action read --target files --resource reports/q3"},
-		{"read", "files", "https://a.example/x?y=1&z", rule(`https://a.example/x?y=1\u0026z`)},
-		{"read", "files", "https://a.example/x?y=1", start + "--action read --target files --resource 'https://a.example/x?y=1'"},
+		// A query is one piece, with nothing under it.
+		{"read", "files", "https://a.example/x?y=1&z", `To allow it, for that resource, the owner adds this rule to /srv/a b/p.json and starts the sidecar again: {"did":"did:web:a.example","allow":[{"action":"read","target":"files","resource":"https://a.example/x?y=1\u0026z"}]}`},
+		{"read", "files", "https://a.example/x?y=1", "To allow it, for that resource, the owner runs this and starts the sidecar again (leave out --resource to allow every resource): " + command + "--action read --target files --resource 'https://a.example/x?y=1'"},
 		{"read it", "files", `{"path":"x"}`, `[{"action":"read it","target":"files","resource":"**"}]`},
 		// A tool with no resource of its own is signed for by its arguments.
 		{"read", "files", `{"path":"a b.txt"}`, any},
