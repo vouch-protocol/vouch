@@ -449,3 +449,52 @@ func TestTheSharedRuleCases(t *testing.T) {
 		t.Fatalf("only %d cases", checked)
 	}
 }
+
+// A web address has one form. Text that starts like one but breaks it is
+// unusable, as a resource and as a rule, and the same reading as Python's
+// holds for the host, a query right after it and a query that is a part of
+// its own.
+func TestAWebAddressHasOneForm(t *testing.T) {
+	for _, bad := range []string{
+		"GET https:/a/../b", "https:/a/b", "/https://a/b", "GET  https://a/b", "GET\u00a0https://a/b",
+		"https:///a", `https://a\b/c`, "https://a/b%2fc", "https://a@b/c", "proxy/https://a/../b", "secret%3F/../x",
+	} {
+		if got, ok := NormalizeResource(bad); ok {
+			t.Errorf("%q reads as %q", bad, got)
+		}
+	}
+	for value, want := range map[string]string{
+		"https://a//?q":     "https://a/?q",
+		"file:///etc/x":     "file:///etc/x",
+		"file:///":          "file://",
+		"proxy/https://a/b": "proxy/https:/a/b",
+		"C:/a/../b":         "C:/b",
+	} {
+		if got, ok := NormalizeResource(value); !ok || got != want {
+			t.Errorf("%q reads as %q, %v, want %q", value, got, ok, want)
+		}
+	}
+	for _, c := range []struct {
+		pattern, resource string
+		match             bool
+	}{
+		{"GET https://*.api.example/**", "GET https://evil.example#.api.example", false},
+		{"GET https://api.example/**", "GET https://api.example?x=1", true},
+		{"POST https://api.example/items/*", "POST https://api.example/items/#sha256:ab", false},
+		{"POST https://api.example/items/*", "POST https://api.example/items/42#sha256:ab", true},
+		{"file:///etc/**", "file://etc/passwd", false},
+	} {
+		pattern, err := NormalizePattern(c.pattern)
+		if err != nil {
+			t.Fatalf("%s: %v", c.pattern, err)
+		}
+		if got := ResourceMatches(pattern, c.resource); got != c.match {
+			t.Errorf("%s against %s: %v", c.pattern, c.resource, got)
+		}
+	}
+	for _, bad := range []string{"https:/a/**", "GET  https://a/**", `https://a\b/**`, "https:///**", "https://**?q"} {
+		if got, err := NormalizePattern(bad); err == nil {
+			t.Errorf("%q loads as %q", bad, got)
+		}
+	}
+}

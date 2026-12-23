@@ -184,16 +184,17 @@ func TestAURLWithADotPartIsRefusedWithItsReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, resource := range []string{"https://api.example.com/reports/../admin", "https://api.example.com/files?path=docs/../readme"} {
+	for _, resource := range []string{"https://api.example.com/reports/../admin", "https://api.example.com/files?path=docs/../readme",
+		"https:/api.example.com/reports", "GET  https://api.example.com/reports"} {
 		got := policyRefusal(p, testDID, "read.file", "report", resource, false)
-		if !strings.Contains(got, "(invalid resource)") || !strings.HasSuffix(got, urlDots) {
+		if !strings.Contains(got, "(invalid resource)") || !strings.HasSuffix(got, urlForm) {
 			t.Errorf("%s: %s", resource, got)
 		}
 	}
 	if got := policyRefusal(p, testDID, "read.file", "report", "https://api.example.com/app.js?v=1.2", false); got != "" {
 		t.Errorf("?v=1.2 holds no . or .. part: %s", got)
 	}
-	if got := policyRefusal(p, testDID, "read.file", "report", "../x", false); strings.Contains(got, urlDots) {
+	if got := policyRefusal(p, testDID, "read.file", "report", "../x", false); strings.Contains(got, urlForm) {
 		t.Errorf("not a URL: %s", got)
 	}
 }

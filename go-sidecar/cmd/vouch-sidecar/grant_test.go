@@ -468,16 +468,16 @@ func TestTheSuggestedCommandAllowsWhatWasRefused(t *testing.T) {
 }
 
 // For a grant, which covers everything under the resource too, a web address
-// with a query needs a rule for its folder. The rule the advice names covers
-// it, and when only a rule for every address could, the advice says so.
+// with a query needs a rule for its folder. The advice first asks for the
+// address without its query, then names a rule for its folder that covers it.
 func TestTheAdviceForAGrantOnAURLWithAQueryNamesItsFolder(t *testing.T) {
 	p := &policy.Policy{Source: "/srv/p.json"}
-	const runs = "To allow it, for its folder and everything under it, the owner runs this and starts the sidecar again"
+	const runs = "Or, to allow this one, for its folder and everything under it, the owner runs this and starts the sidecar again"
 	for _, c := range []struct{ resource, folder, want string }{
 		{"https://a.example/x?y=1", "https://a.example/**", runs},
 		{"GET https://a.example/v1/items?page=2", "GET https://a.example/v1/**", "for its folder and everything under it"},
 		{"https://a.example/x/?y=1", "https://a.example/x/**", runs},
-		{"https://a.example?y=1", "", "only a rule for every address could cover that"},
+		{"https://a.example?y=1", "https://a.example/**", runs},
 		{"https://a.example/?y=1", "https://a.example/**", runs},
 		// Anything that is not a web address reads as it always did.
 		{"slack/#general", "", "for that resource and everything under it"},
@@ -488,6 +488,10 @@ func TestTheAdviceForAGrantOnAURLWithAQueryNamesItsFolder(t *testing.T) {
 		}
 		if c.folder == "" {
 			continue
+		}
+		bare := c.resource[:strings.IndexAny(c.resource, "?#")]
+		if !strings.HasPrefix(got, "Ask for the grant on "+bare+", without its query") {
+			t.Errorf("%s: does not ask for %s first: %s", c.resource, bare, got)
 		}
 		if !strings.Contains(got, policy.ShellQuote(c.folder)) && !strings.Contains(got, `"resource":"`+c.folder+`"`) {
 			t.Errorf("%s: names no rule for %s: %s", c.resource, c.folder, got)
@@ -504,8 +508,9 @@ func TestTheAdviceForAGrantOnAURLWithAQueryNamesItsFolder(t *testing.T) {
 			t.Errorf("%s: the rule it names, %s, does not cover it", c.resource, c.folder)
 		}
 	}
-	for _, resource := range []string{"https://a.example/x/../y", "GET https://a.example/x/./y", "https://a.example/f?path=a/../b"} {
-		if got := allowIt(p, "did:web:a.example", "read", "files", resource, false); got != urlDots {
+	for _, resource := range []string{"https://a.example/x/../y", "GET https://a.example/x/./y", "https://a.example/f?path=a/../b",
+		"https:/a.example/x", "https://a.example/x%2Fy"} {
+		if got := allowIt(p, "did:web:a.example", "read", "files", resource, false); got != urlForm {
 			t.Errorf("%s: %s", resource, got)
 		}
 	}

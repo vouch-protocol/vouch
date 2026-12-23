@@ -177,7 +177,24 @@ def test_glob_depth_semantics(pattern, resource, expected):
         ("reports/a#b/./c", None),
         ("?a/../b", None),
         ("reports/a#v1.2/..x", "reports/a#v1.2/..x"),
-        ("GET https:/a/../b", "GET https:/b"),
+        # A web address has one form; text that starts like one but breaks it
+        # is unusable.
+        ("GET https:/a/../b", None),
+        ("https:/a/b", None),
+        ("/https://a/b", None),
+        ("GET  https://a/b", None),
+        ("https:///a", None),
+        ("https://a\\b/c", None),
+        ("https://a/b%2fc", None),
+        ("https://a@b/c", None),
+        ("https://a?q", "https://a?q"),
+        ("https://a//?q", "https://a/?q"),
+        ("file:///etc/x", "file:///etc/x"),
+        ("file:///", "file://"),
+        ("proxy/https://a/../b", None),
+        ("proxy/https://a/b", "proxy/https:/a/b"),
+        ("C:/a/../b", "C:/b"),
+        ("secret%3F/../x", None),
     ],
 )
 def test_normalisation(raw, expected):
@@ -253,10 +270,10 @@ def _flat_normalize(value):
 
 def _flat_hides_a_climb(value, anywhere=False):
     """The older check looked only before the first '?' or '#'. ``anywhere``
-    looks at the whole name, split at every '/', '?' and '#', as names that
-    are not web addresses are checked now."""
+    looks at the whole name, split at every '/', '?' and '#', plain or
+    encoded, as names that are not web addresses are checked now."""
     if anywhere:
-        segments = re.split(r"[/?#]", value)
+        segments = re.split(r"[/?#]|%3f|%23", value, flags=re.IGNORECASE)
     else:
         segments = re.split(r"[?#]", value, maxsplit=1)[0].split("/")
     for segment in segments:
@@ -272,9 +289,49 @@ def _flat_hides_a_climb(value, anywhere=False):
 
 
 def _dot_after_mark(value):
-    """True when a '.' or '..' part comes after the first '?' or '#'."""
-    tail = re.split(r"(?=[?#])", value, maxsplit=1)[1:]
-    return bool(tail) and any(p in (".", "..") for p in re.split(r"[/\\]", tail[0]))
+    """True when a '.' or '..' part, plain or encoded, comes after the first
+    '?' or '#', plain or encoded."""
+    mark = re.search(r"[?#]|%3f|%23", value, re.IGNORECASE)
+    if mark is None:
+        return False
+    tail = re.sub(r"%2e", ".", value[mark.start() :], flags=re.IGNORECASE)
+    return any(p in (".", "..") for p in re.split(r"[/\\]|%2f|%5c", tail, flags=re.IGNORECASE))
+
+
+_SPACE = " \u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff"
+
+
+def _starts_like_a_url(value):
+    """Text a URL reader may take for a web address: after slashes or spaces,
+    a method word and spaces maybe, then a scheme of two or more characters,
+    ':' and a '/' or a backslash."""
+    return bool(
+        re.match(rf"[/\\{_SPACE}]*(?:[A-Za-z]+[{_SPACE}]+)?[A-Za-z][A-Za-z0-9+.-]+:[/\\]", value)
+    )
+
+
+def _now_refused_name(value):
+    """What the rules now refuse in a name that is not a web address."""
+    return (
+        _starts_like_a_url(value)
+        or _flat_hides_a_climb(value, anywhere=True)
+        or _dot_after_mark(value)
+        or bool(re.search(r"[A-Za-z][A-Za-z0-9+.-]+:[/\\]", value))
+        and any(p in (".", "..") for p in re.split(r"[/\\?#]", value))
+    )
+
+
+def _spellings(value):
+    """The ways the older reading could be handed one web address: as
+    written, with a '/' before a query right after the host, and with an
+    empty file host written as localhost."""
+    found = re.match(r"((?:[A-Za-z]+ )?[A-Za-z][A-Za-z0-9+.-]*://)([^/?#]*)([^?#]*)(.*)", value)
+    if found is None:
+        return [value]
+    start, host, path, tail = found.groups()
+    hosts = [host] + (["localhost"] if not host else [])
+    paths = [path] + (["/"] if tail and not path.strip("/") else [])
+    return [start + h + p + tail for h in hosts for p in paths]
 
 
 def _flat_pattern(value):
@@ -290,7 +347,8 @@ def _flat_matches(pattern, resource):
     return _match_segments(pattern.split("/"), resource.split("/"))
 
 
-_STARTS = ["", "", "GET https://", "https://", "POST http://h/", "GET https:/"]
+_STARTS = ["", "", "GET https://", "https://", "POST http://h/", "GET https:/", "file://"]
+_STARTS += ["/https://", "GET  https://", "proxy/https://", "C:/", "https://h"]
 
 
 def _made_up(rng, pieces, most, starts=_STARTS):
@@ -315,8 +373,9 @@ def _built_from(rng, pattern):
 def test_nothing_is_allowed_that_the_older_reading_refused():
     """Over many made-up rules and names: whatever the rules allow now, the
     older reading allowed too, and a name that is not a web address reads
-    exactly as it did, unless it hides a '.' or '..' part anywhere or has one
-    after its first '?' or '#', which is now refused."""
+    exactly as it did, unless _now_refused_name says it is refused now. Two
+    spellings of one address count as one: a query right after the host, and
+    an empty file host."""
     import random
 
     from vouch.policy.rules import _url_start
@@ -336,13 +395,14 @@ def test_nothing_is_allowed_that_the_older_reading_refused():
         resource = normalize_resource(raw_resource)
         flat_pattern, flat = _flat_pattern(raw_pattern), _flat_normalize(raw_resource)
         if not _url_start(raw_resource):
-            hides = _flat_hides_a_climb(raw_resource, anywhere=True) or _dot_after_mark(
-                raw_resource
-            )
-            hidden += hides and flat is not None
-            assert resource == (None if hides else flat), raw_resource
+            refused = _now_refused_name(raw_resource)
+            hidden += refused and flat is not None
+            assert resource == (None if refused else flat), raw_resource
         if not _url_start(raw_pattern):
-            assert pattern == flat_pattern, raw_pattern
+            if _starts_like_a_url(raw_pattern):
+                assert pattern is None, raw_pattern
+            else:
+                assert pattern == flat_pattern, raw_pattern
         if pattern is None or resource is None:
             continue
         allowed = resource_matches(pattern, resource)
@@ -351,8 +411,12 @@ def test_nothing_is_allowed_that_the_older_reading_refused():
             assert allowed == _flat_matches(flat_pattern, flat), (raw_pattern, raw_resource)
         if allowed:
             checked += 1
-            assert flat_pattern is not None and flat is not None, (raw_pattern, raw_resource)
-            assert _flat_matches(flat_pattern, flat), (raw_pattern, raw_resource)
+            assert flat_pattern is not None, (raw_pattern, raw_resource)
+            older = [_flat_normalize(spelling) for spelling in _spellings(raw_resource)]
+            assert any(f and _flat_matches(flat_pattern, f) for f in older), (
+                raw_pattern,
+                raw_resource,
+            )
     assert checked > 6000 and same > 4000 and hidden > 100, (checked, same, hidden)
 
 
@@ -364,8 +428,10 @@ def test_a_slash_in_a_query_never_helps_a_rule_match():
     rng = random.Random(1223)
     checked = 0
     for _ in range(20000):
-        raw_pattern = _made_up(rng, [p for p in _PATTERN_PIECES if p not in "?#"], 7, ["GET h://"])
-        raw_resource = _made_up(rng, _RESOURCE_PIECES, 9, ["GET h://"])
+        raw_pattern = _made_up(
+            rng, [p for p in _PATTERN_PIECES if p not in "?#"], 7, ["GET h://h/"]
+        )
+        raw_resource = _made_up(rng, _RESOURCE_PIECES, 9, ["GET h://h/"])
         try:
             pattern = normalize_pattern(raw_pattern)
         except RuleError:
@@ -735,7 +801,7 @@ def test_covering_everything_under_takes_one_rule(patterns, resource, deep, cove
         ),
         ("GET https://a.example/v1/items?page=2", "GET https://a.example/v1/**", "its folder"),
         ("https://a.example/x/?y=1", "https://a.example/x/**", "its folder"),
-        ("https://a.example?y=1", None, "only a rule for every address could cover that"),
+        ("https://a.example?y=1", "https://a.example/**", "its folder"),
         ("slack/#general", None, "for that resource and everything under it"),
     ],
 )
@@ -750,6 +816,8 @@ def test_the_advice_for_a_grant_on_a_url_with_a_query_names_its_folder(resource,
     advice = allow_it("/srv/p.json", DID, "read_file", "filesystem", resource, subtree=True)
     assert says in advice, advice
     if folder is not None:
+        bare = re.split(r"[?#]", resource)[0]
+        assert advice.startswith(f"Ask for the grant on {bare}, without its query"), advice
         named = (f"--resource {shlex.quote(folder)}", f'"resource":"{folder}"')
         assert any(n in advice for n in named), advice
         rules = load_rules(doc(rule(resource=folder)))
@@ -757,9 +825,14 @@ def test_the_advice_for_a_grant_on_a_url_with_a_query_names_its_folder(resource,
 
 
 def test_the_advice_for_a_url_with_a_dot_part_says_why():
-    from vouch.servers._signing_rules import allow_it
+    from vouch.servers._signing_rules import URL_FORM, allow_it
 
-    for resource in ("https://a.example/x/../y", "GET https://a.example/f?path=a/../b"):
+    for resource in (
+        "https://a.example/x/../y",
+        "GET https://a.example/f?path=a/../b",
+        "https:/a.example/x",
+        "https://a.example/x%2Fy",
+    ):
         advice = allow_it("/srv/p.json", DID, "read_file", "filesystem", resource)
-        assert advice.startswith("A URL can't hold . or .. parts"), advice
+        assert advice == URL_FORM, advice
     assert "plain path" in allow_it("/srv/p.json", DID, "read_file", "filesystem", "x/./y")

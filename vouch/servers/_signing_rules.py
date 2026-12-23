@@ -64,7 +64,7 @@ def allow_it(
     so a request that holds one gets no command. ``restart``: the policy is read
     once, at the start. ``subtree``: the request is for a grant, which covers
     everything under the resource too."""
-    from vouch.policy.rules import _url_start, _url_tail
+    from vouch.policy.rules import _looks_like_url, _url_tail
 
     arguments = _is_object(resource)
     words = (did, action, target) if arguments else (did, action, target, resource)
@@ -75,31 +75,30 @@ def allow_it(
         )
     if not action or not target:
         return "Say what the request is for: its action and its target"
-    if not arguments and not _fits_a_rule(resource):
-        if _url_start(resource):
-            return (
-                "A URL can't hold . or .. parts, in its path or between slashes in its query, "
-                "so ask for it without them"
-            )
-        return "No rule can name that resource, so ask for it by its plain path"
     if not arguments and re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*:/*", resource):
         return (
             "Every such address is under that resource. The owner decides what to allow and "
             "writes that rule"
         )
+    if not arguments and not _fits_a_rule(resource):
+        if _looks_like_url(resource):
+            return URL_FORM
+        return "No rule can name that resource, so ask for it by its plain path"
     plain = all(  # no &, which ends a command in the Windows prompt, quoted or not
         len(w) <= 200 and re.fullmatch(r"[\w.:/@%+=,~#?][\w.:/@%+=,~#?-]*", w, re.ASCII)
         for w in words
     )
     # A web address's query or fragment (from a ? or #) is one piece, with
     # nothing under it. What a grant covers under it, only a rule for its
-    # folder can.
-    query = not arguments and bool(_url_tail(resource))
+    # folder can, so the advice first asks for the address without its query.
+    tail = "" if arguments else _url_tail(resource)
+    query = bool(tail)
     folder = _url_folder(resource) if query and subtree else None
-    if query and subtree and folder is None:
-        return (
-            "A grant for that address covers everything under it too, and only a rule for every "
-            "address could cover that. The owner decides what to allow and writes that rule"
+    lead = "To allow it"
+    if folder:
+        lead = (
+            f"Ask for the grant on {resource[: -len(tail)]}, without its query: a rule for that "
+            "address and everything under it can allow that. Or, to allow this one"
         )
     named = folder or resource
     covers = (
@@ -121,25 +120,32 @@ def allow_it(
         if arguments:
             return f"To allow {action} on {target} {covers}, {runs}: {command}"
         return (
-            f"To allow it, {covers}, {runs} (leave out --resource to allow every resource): "
+            f"{lead}, {covers}, {runs} (leave out --resource to allow every resource): "
             f"{command} --resource {shlex.quote(named)}"
         )
     under = "**" if arguments else named if query else resource.rstrip("/") + "/**"
     return (
-        f"To allow it, {covers}, the owner adds an entry to the policy; minimal JSON example: "
+        f"{lead}, {covers}, the owner adds an entry to the policy; minimal JSON example: "
         + rules_example(did, action, target, under)
     )
 
 
-def _url_folder(resource: str) -> Optional[str]:
+#: Why a web address that a rule cannot name is refused.
+URL_FORM = (
+    "A URL is read only as scheme://host/path?query, with no . or .. parts and no backslash or "
+    "encoded /, \\, ? or # in its path, so ask for it that way"
+)
+
+
+def _url_folder(resource: str) -> str:
     """The rule for the folder a web address with a query sits in, such as
-    ``GET https://api.example/**`` for ``GET https://api.example/items?page=2``,
-    or None when the address has no folder short of its host."""
+    ``GET https://api.example/**`` for ``GET https://api.example/items?page=2``.
+    For an address with no path, that is its host."""
     from vouch.policy.rules import _url_parts
 
-    start, path, parts, _tail = _url_parts(resource)
+    start, host, path, parts, _tail = _url_parts(resource)
     folder = parts if path.endswith("/") else parts[:-1]
-    return start + "/".join(folder) + "/**" if folder else None
+    return start + host + "".join("/" + part for part in folder) + "/**"
 
 
 def _is_object(text: str) -> bool:

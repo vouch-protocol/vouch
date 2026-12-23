@@ -123,8 +123,8 @@ func policyRefusal(p *policy.Policy, did, action, target, resource string, under
 			why += `: its "*" rule is for the callers in trust, and this sidecar is not one. ` + allowIt(p, did, action, target, resource, false)
 		} else if d.Reason != policy.ReasonInvalidResource {
 			why += ". " + allowIt(p, did, action, target, resource, false)
-		} else if policy.IsURL(resource) {
-			why += ". " + urlDots
+		} else if policy.LooksLikeURL(resource) {
+			why += ". " + urlForm
 		}
 		return why
 	}
@@ -138,21 +138,23 @@ var plainWord = regexp.MustCompile(`^[\w.:/@%+=,~#?][\w.:/@%+=,~#?-]*$`)
 // schemeAlone is an address that every web address is under, such as https://.
 var schemeAlone = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:/*$`)
 
-// urlDots is why a web address with a "." or ".." part is refused.
-const urlDots = "A URL can't hold . or .. parts, in its path or between slashes in its query, so ask for it without them"
+// urlForm is why a web address that a rule cannot name is refused.
+const urlForm = `A URL is read only as scheme://host/path?query, with no . or .. parts and no backslash or ` +
+	`encoded /, \, ? or # in its path, so ask for it that way`
 
 // urlFolder is the rule for the folder a web address with a query sits in,
-// such as "GET https://api.example/**" for "GET https://api.example/items?page=2",
-// or "" when the address has no folder short of its host.
+// such as "GET https://api.example/**" for "GET https://api.example/items?page=2".
+// For an address with no path, that is its host.
 func urlFolder(resource string) string {
-	start, path, parts, _ := policy.URLParts(resource)
+	start, host, path, parts, _ := policy.URLParts(resource)
 	if !strings.HasSuffix(path, "/") && len(parts) > 0 {
 		parts = parts[:len(parts)-1]
 	}
-	if len(parts) == 0 {
-		return ""
+	folder := start + host
+	for _, part := range parts {
+		folder += "/" + part
 	}
-	return start + strings.Join(parts, "/") + "/**"
+	return folder + "/**"
 }
 
 // allowIt is what the owner does to allow this: a command to run when the
@@ -173,14 +175,14 @@ func allowIt(p *policy.Policy, did, action, target, resource string, subtree boo
 	if strings.Contains(strings.Join(words, ""), "*") {
 		return `The request holds a *, which a rule reads as "any". The owner decides what to allow and writes that rule`
 	}
+	if !arguments && schemeAlone.MatchString(resource) {
+		return "Every such address is under that resource. The owner decides what to allow and writes that rule"
+	}
 	if _, err := policy.NormalizePattern(resource); err != nil && !arguments {
-		if policy.IsURL(resource) {
-			return urlDots
+		if policy.LooksLikeURL(resource) {
+			return urlForm
 		}
 		return "No rule can name that resource, so ask for it by its plain path"
-	}
-	if schemeAlone.MatchString(resource) {
-		return "Every such address is under that resource. The owner decides what to allow and writes that rule"
 	}
 	source := p.Source
 	if full, err := filepath.Abs(source); err == nil {
@@ -195,24 +197,24 @@ func allowIt(p *policy.Policy, did, action, target, resource string, subtree boo
 		return "To allow it, the owner adds a rule for " + did + " to " + source
 	}
 	covers, under, named := "for that resource and everything under it", strings.TrimRight(resource, "/")+"/**", resource
-	if !arguments && policy.URLTail(resource) != "" {
+	lead := "To allow it"
+	if tail := policy.URLTail(resource); !arguments && tail != "" {
 		// A web address's query or fragment is one piece, with nothing under
-		// it. What a grant covers under it, only a rule for its folder can.
+		// it. What a grant covers under it, only a rule for its folder can, so
+		// the advice first asks for the address without its query.
 		covers, under = "for that resource", resource
 		if subtree {
 			named = urlFolder(resource)
-			if named == "" {
-				return "A grant for that address covers everything under it too, and only a rule for every address " +
-					"could cover that. The owner decides what to allow and writes that rule"
-			}
 			covers, under = "for its folder and everything under it", named
+			lead = "Ask for the grant on " + resource[:len(resource)-len(tail)] + ", without its query: a rule for " +
+				"that address and everything under it can allow that. Or, to allow this one"
 		}
 	}
 	if arguments {
 		covers, under = "for any arguments or resource", "**"
 	}
 	if !plain {
-		return "To allow it, " + covers + ", the owner adds this rule to " + source + " and starts the sidecar again: " +
+		return lead + ", " + covers + ", the owner adds this rule to " + source + " and starts the sidecar again: " +
 			`{"did":` + asciiJSON(did) + `,"allow":[{"action":` + asciiJSON(action) + `,"target":` + asciiJSON(target) +
 			`,"resource":` + asciiJSON(under) + `}]}`
 	}
@@ -222,7 +224,7 @@ func allowIt(p *policy.Policy, did, action, target, resource string, subtree boo
 	if arguments {
 		return "To allow " + action + " on " + target + " " + covers + ", " + runs + ": " + command
 	}
-	return "To allow it, " + covers + ", " + runs +
+	return lead + ", " + covers + ", " + runs +
 		" (leave out --resource to allow every resource): " + command + " --resource " + policy.ShellQuote(named)
 }
 

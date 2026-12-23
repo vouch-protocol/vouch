@@ -27,23 +27,35 @@
  * - everything else is literal, including `.`;
  * - matching is case sensitive.
  *
- * A web address, an optional method word and a space, then a scheme and
- * `://` (`GET https://api.example/items?page=2`, as an HTTP guard writes a
- * request), is read as one:
+ * A web address has one form: an optional method word and one space, then
+ * `scheme://host`, then an optional path, query and fragment
+ * (`GET https://api.example/items?page=2`, as an HTTP guard writes a request).
+ * Its host is not empty (only `file:` may leave it empty) and holds no `\`,
+ * `@`, `%` or space. It is read as one:
  *
+ * - the host is a segment of its own, also when it is empty;
  * - its query or fragment, everything from the first `?` or `#`, is one piece.
- *   It stays on the segment before it (or is a segment of its own after a
- *   `/`), so `**` never reaches into it and its text never stands in for a
- *   segment. Inside it `*` still stops at a `/`;
+ *   It stays on the path segment before it, or is a segment of its own after a
+ *   `/` or right after the host, so `**` never reaches into it and its text
+ *   never stands in for a segment. Inside it `*` still stops at a `/`. A segment
+ *   that is only a query or fragment matches `**`, or a rule segment that
+ *   starts with the same `?` or `#`;
  * - a `.` or `..` part in its path, or between slashes in its query or
- *   fragment, makes it unusable. Senders and servers clean a path before a
- *   request is made, so a real request has none.
+ *   fragment, also when written `%2e`, `%2f` or `%5c`, makes it unusable. So
+ *   does a backslash anywhere, or `%2f`, `%5c`, `%3f` or `%23` in its path.
+ *   Senders and servers clean a path before a request is made, so a real
+ *   request has none of these.
+ *
+ * Text that starts like a web address but is not in that form, such as
+ * `https:/host`, `https:///x`, `https:\\host`, or a scheme after two spaces or
+ * a `/`, is unusable. A single letter before `:/` is a drive, as in
+ * `C:/reports`, and stays a name.
  *
  * Anything else, such as `slack/#general`, is read as it always was: a `?` or
  * `#` is an ordinary character there. Such a name is unusable when it has a `.`
- * or `..` part after its first `?` or `#`, because read as a path or cut at that
- * `?` or `#` it leads to different places, or when it hides one anywhere behind
- * percent-encoding or a backslash.
+ * or `..` part after its first `?` or `#` (plain or written `%3f` or `%23`),
+ * when it hides one anywhere behind percent-encoding or a backslash, or when it
+ * holds a `scheme:/` anywhere and a `.` or `..` part anywhere.
  *
  * A resource with no `/` at all is one segment, which is what lets `public.*`
  * match a table name like `public.customers`.
@@ -106,10 +118,30 @@ function hasControlChars(value: string): boolean {
 }
 
 /**
- * The start of a web address: an optional method word and a space, then a
+ * The start of a web address: an optional method word and one space, then a
  * scheme and `://`, as an HTTP guard writes the resource of a request.
  */
 const URL_START = /^(?:[A-Za-z]+ )?[A-Za-z][A-Za-z0-9+.-]*:\/\//;
+
+/**
+ * What a URL reader may take for the start of a web address: after any slashes
+ * or spaces (the space and the Unicode spaces that look like one), an optional
+ * method word and spaces, then a scheme of two or more characters, `:` and a
+ * `/` or `\`. One letter is a drive.
+ */
+const URL_LIKE = /^[/\\ \u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]*(?:[A-Za-z]+[ \u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]+)?[A-Za-z][A-Za-z0-9+.-]+:[/\\]/;
+
+/** A scheme anywhere in a name, as in `proxy/https://...`. */
+const SCHEME_IN_NAME = /[A-Za-z][A-Za-z0-9+.-]+:[/\\]/;
+
+/** What a web address's host may not hold. */
+const NOT_IN_HOST = /[\\@% \u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]/;
+
+/** What a web address's path may not hold: `/`, `\`, `?` and `#`, encoded. */
+const ENCODED_IN_PATH = /%(?:2f|5c|3f|23)/i;
+
+/** Where a name's query-like part starts: the first `?` or `#`, plain or encoded. */
+const MARK = /[?#]|%3f|%23/i;
 
 /** The patterns already warned about, so each warning shows once. */
 const warned = new Set<string>();
@@ -129,58 +161,101 @@ function splitTail(value: string): [string, string] {
   return at < 0 ? [value, ''] : [value.slice(0, at), value.slice(at)];
 }
 
-/** A web address as `[start, path, path segments, tail]`. */
-function urlParts(value: string): [string, string, string[], string] {
-  const start = urlStart(value);
-  const [path, tail] = splitTail(value.slice(start));
-  return [value.slice(0, start), path, path.split('/').filter((s) => s !== ''), tail];
+/** `text` as a server may read it once it decodes `%2e`, `%2f`, `%5c` and a backslash. */
+function shown(text: string): string {
+  return text.replace(/\\|%2[ef]|%5c/gi, (m) => (m.toLowerCase() === '%2e' ? '.' : '/'));
 }
 
 /**
- * True when a query or fragment holds a `.` or `..` part between `/` or `\`.
- * `?v=1.2` holds none.
+ * True when a query or fragment holds a `.` or `..` part between `/` or `\`,
+ * plain or encoded. `?v=1.2` holds none.
  */
 function tailHasADotPart(tail: string): boolean {
-  return tail.split(/[/\\]/).some((piece) => piece === '.' || piece === '..');
+  return shown(tail)
+    .split('/')
+    .some((piece) => piece === '.' || piece === '..');
 }
 
 /**
- * The normalised form of a web address: its start, its path segments, then the
- * tail as it was written, after a `/` when one stood before it.
+ * A web address as `[start, host, path, path segments, tail]`. The path starts
+ * at the first `/` after the host and ends before the tail.
  */
-function joinUrl(start: string, path: string, parts: string[], tail: string): string {
-  const slash = tail !== '' && parts.length > 0 && path.endsWith('/') ? '/' : '';
-  return start + parts.join('/') + slash + tail;
+function urlParts(value: string): [string, string, string, string[], string] {
+  const n = urlStart(value);
+  const [rest, tail] = splitTail(value.slice(n));
+  const cut = rest.indexOf('/');
+  const host = cut < 0 ? rest : rest.slice(0, cut);
+  const path = cut < 0 ? '' : rest.slice(cut);
+  return [value.slice(0, n), host, path, path.split('/').filter((s) => s !== ''), tail];
 }
 
 /**
- * The segments of a normalised resource or pattern. In a web address the tail
- * is never split: it stays on the segment before it, or is a segment of its
- * own after a `/`. Anything else splits at every `/`.
+ * Whether a web address breaks its one form: an empty host outside `file:`, a
+ * `\`, `@`, `%` or space in the host, a backslash anywhere, or an encoded `/`,
+ * `\`, `?` or `#` in the path.
+ */
+function urlOutOfForm(value: string): boolean {
+  const [start, host, path] = urlParts(value);
+  const words = start.slice(0, -3).split(' ');
+  const scheme = words[words.length - 1].toLowerCase();
+  return (
+    (host === '' && scheme !== 'file') ||
+    NOT_IN_HOST.test(host) ||
+    value.includes('\\') ||
+    ENCODED_IN_PATH.test(path)
+  );
+}
+
+/**
+ * The normalised form of a web address: its start, its host, its path
+ * segments, then the tail as it was written, after a `/` when one stood before
+ * it.
+ */
+function joinUrl(start: string, host: string, path: string, parts: string[], tail: string): string {
+  const slash = tail !== '' && path.endsWith('/') ? '/' : '';
+  return start + host + parts.map((part) => '/' + part).join('') + slash + tail;
+}
+
+/**
+ * The segments of a normalised resource or pattern. In a web address the host
+ * is a segment, also when empty, and the tail is never split: it stays on the
+ * path segment before it, or is a segment of its own after a `/` or right after
+ * the host. Anything else splits at every `/`.
  */
 function segmentsOf(value: string): string[] {
   if (urlStart(value) === 0) return value.split('/');
-  const [path, tail] = splitTail(value);
-  const segments = path.split('/').filter((s) => s !== '');
+  const [start, host, path, parts, tail] = urlParts(value);
+  const segments = [start.slice(0, -2), host, ...parts];
   if (tail !== '') {
-    if (segments.length > 0 && !path.endsWith('/')) segments[segments.length - 1] += tail;
+    if (parts.length > 0 && !path.endsWith('/')) segments[segments.length - 1] += tail;
     else segments.push(tail);
   }
   return segments;
 }
 
 /**
- * True when a `.` or `..` segment only shows once a server decodes it, such as
- * `%2e%2e/`, `..%2f` or `..\`. In a web address only the path part counts: its
- * query is not a path. Any other name counts whole, split at every `/`, `?`
- * and `#`, so a hidden one is found wherever it sits.
+ * True when a name holds a `.` or `..` segment that only shows once a server
+ * decodes it, such as `%2e%2e/`, `..%2f` or `..\`. The name counts whole, split
+ * at every `/`, `?` and `#`, plain or encoded, so a hidden one is found wherever
+ * it sits.
  */
 function hidesAClimb(value: string): boolean {
-  const segments = urlStart(value) > 0 ? splitTail(value)[0].split('/') : value.split(/[/?#]/);
-  return segments.some((segment) => {
-    const shown = segment.replace(/\\|%2[ef]|%5c/gi, (m) => (m.toLowerCase() === '%2e' ? '.' : '/'));
-    return shown !== segment && shown.split('/').some((piece) => piece === '.' || piece === '..');
+  return value.split(/[/?#]|%3f|%23/i).some((segment) => {
+    const text = shown(segment);
+    return text !== segment && text.split('/').some((piece) => piece === '.' || piece === '..');
   });
+}
+
+/**
+ * Whether a name that is not a web address is unusable: it starts like a web
+ * address, hides a `.` or `..` part, has one after its first `?` or `#`, or holds
+ * a `scheme:/` and a `.` or `..` part anywhere.
+ */
+function nameOutOfForm(value: string): boolean {
+  if (URL_LIKE.test(value) || hidesAClimb(value)) return true;
+  const mark = value.search(MARK);
+  if (mark >= 0 && tailHasADotPart(value.slice(mark))) return true;
+  return SCHEME_IN_NAME.test(value) && value.split(/[/\\?#]/).some((piece) => piece === '.' || piece === '..');
 }
 
 /**
@@ -195,20 +270,21 @@ function hidesAClimb(value: string): boolean {
  * was written, and its path has no `.` or `..` part to resolve.
  *
  * Returns null (meaning "invalid, deny") for a non-string, an empty string,
- * control characters, a path that climbs above its root, a `.` or `..`
- * segment written so that only a server that decodes it would see it, a `.` or
- * `..` part between slashes after the first `?` or `#`, or a web address with a
- * `.` or `..` part in its path.
+ * control characters, a path that climbs above its root, text that starts like
+ * a web address but is not in its one form, a web address with a `.` or `..`
+ * part, or a name that is unusable as the module comment says.
  */
 export function normalizeResource(value: unknown): string | null {
   if (typeof value !== 'string' || value.length === 0) return null;
-  if (hasControlChars(value) || hidesAClimb(value)) return null;
-  if (tailHasADotPart(splitTail(value)[1])) return null;
+  if (hasControlChars(value)) return null;
   if (urlStart(value) > 0) {
-    const [start, path, parts, tail] = urlParts(value);
-    if (parts.some((part) => part === '.' || part === '..')) return null;
-    return joinUrl(start, path, parts, tail);
+    if (urlOutOfForm(value)) return null;
+    const [start, host, path, parts, tail] = urlParts(value);
+    const dot = (part: string) => shown(part) === '.' || shown(part) === '..';
+    if ([host, ...parts].some(dot) || tailHasADotPart(tail)) return null;
+    return joinUrl(start, host, path, parts, tail);
   }
+  if (nameOutOfForm(value)) return null;
 
   const parts: string[] = [];
   for (const segment of value.split('/')) {
@@ -254,14 +330,24 @@ export function normalizePattern(value: unknown): string {
   let normalised: string;
   let dropped = false;
   if (urlStart(value) > 0) {
+    if (urlOutOfForm(value)) {
+      throw new RuleError(
+        'a web address in a resource pattern is written scheme://host/path, with a host and no backslash or ' +
+          `encoded /, \\, ? or # in its path: ${JSON.stringify(value)}`,
+      );
+    }
     let start: string;
+    let host: string;
     let path: string;
-    [start, path, parts, tail] = urlParts(value);
+    [start, host, path, parts, tail] = urlParts(value);
     if (tail.endsWith('/**') && !tail.slice(0, -3).includes('**')) {
       tail = tail.slice(0, -3);
       dropped = true;
     }
-    normalised = joinUrl(start, path, parts, tail);
+    normalised = joinUrl(start, host, path, parts, tail);
+    parts = [host, ...parts];
+  } else if (URL_LIKE.test(value)) {
+    throw new RuleError(`a web address in a resource pattern is written scheme://host/path: ${JSON.stringify(value)}`);
   } else {
     parts = value.split('/').filter((s) => s !== '');
     normalised = parts.join('/');
@@ -281,10 +367,13 @@ export function normalizePattern(value: unknown): string {
     if (segment.includes('**') && segment !== '**') throw new RuleError(stars);
   }
   if (tailHasADotPart(tail)) throw new RuleError(dots);
-  // The query or fragment is joined to the segment before it, which can then
-  // no longer be a whole `**`.
+  // A `**` in the query or fragment, or written right before it, is not a
+  // whole segment.
+  const before = normalised.slice(0, normalised.length - tail.length).split('/').pop() as string;
   const segments = segmentsOf(normalised);
-  if (tail !== '' && segments[segments.length - 1].includes('**')) throw new RuleError(stars);
+  if (tail !== '' && (before.includes('**') || segments[segments.length - 1].includes('**'))) {
+    throw new RuleError(stars);
+  }
   if (dropped && !warned.has(value)) {
     warned.add(value);
     console.warn(
@@ -332,7 +421,17 @@ function pieceMatches(pattern: string, text: string): boolean {
   return true;
 }
 
-function matchSegments(pattern: string[], resource: string[]): boolean {
+/**
+ * Whether one pattern segment matches one resource segment. In a web address a
+ * segment that is only a query or fragment matches a pattern segment that
+ * starts with the same `?` or `#`, never a bare `*`.
+ */
+function fits(pattern: string, segment: string, url: boolean): boolean {
+  if (url && (segment.startsWith('?') || segment.startsWith('#')) && pattern[0] !== segment[0]) return false;
+  return segmentMatches(pattern, segment);
+}
+
+function matchSegments(pattern: string[], resource: string[], url = false): boolean {
   // A `**` takes as few segments as it can. When what follows it does not fit,
   // only the last `**` takes one more: an earlier one would gain nothing.
   let at = 0;
@@ -344,7 +443,7 @@ function matchSegments(pattern: string[], resource: string[]): boolean {
       last = at;
       took = place;
       at += 1;
-    } else if (at < pattern.length && segmentMatches(pattern[at], resource[place])) {
+    } else if (at < pattern.length && fits(pattern[at], resource[place], url)) {
       at += 1;
       place += 1;
     } else if (last >= 0) {
@@ -364,7 +463,7 @@ function matchSegments(pattern: string[], resource: string[]): boolean {
  * Both arguments are expected to have been through the relevant normaliser.
  */
 export function resourceMatches(pattern: string, resource: string): boolean {
-  return matchSegments(segmentsOf(pattern), segmentsOf(resource));
+  return matchSegments(segmentsOf(pattern), segmentsOf(resource), urlStart(resource) > 0);
 }
 
 // ---------------------------------------------------------------------------

@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 143 calls with their expected decisions. |
+| `cases.json` | 188 calls with their expected decisions. |
 
 ## Running them
 
@@ -53,20 +53,32 @@ case.
   than `resource outside scope`.
 - **Unusable resources.** Empty, slashes only, dot segments only, NUL, a C0
   control character, a newline, and a C1 control character.
-- **Web addresses.** A resource that starts with a scheme and `://`, after an
-  optional method word (`GET https://api.example/items?page=2`, as an HTTP
-  guard writes a request), keeps everything from its first `?` or `#` as one
-  piece, on the segment before it. A `**` cannot reach into that piece, its
-  text cannot stand in for a segment, and a `*` inside it stops at a `/`. A
-  `.` or `..` part in the path, written plainly or encoded, or between slashes
-  after the `?` or `#`, makes the address unusable. `?v=1.2` holds no such
-  part. A rule that ends in `?.../**`, as older tools wrote it, loads without
-  the `/**`.
+- **Web addresses.** A web address has one form: an optional method word and
+  one space, then `scheme://host`, then an optional path, query and fragment
+  (`GET https://api.example/items?page=2`, as an HTTP guard writes a request).
+  The host is a segment of its own, also the empty host of `file:///`. The
+  address keeps everything from its first `?` or `#` as one piece, on the path
+  segment before it, or as a segment of its own after a `/` or right after the
+  host. A `**` cannot reach into that piece, its text cannot stand in for a
+  segment, and a `*` inside it stops at a `/`. A segment that is only a query
+  or fragment matches `**`, or a rule segment that starts with the same `?` or
+  `#`, never a bare `*`. A `.` or `..` part in the path or between slashes
+  after the `?` or `#`, plain or encoded, makes the address unusable, and so do
+  a backslash anywhere, an empty host outside `file:`, an `@`, `%` or space in
+  the host, and `%2F`, `%5C`, `%3F` or `%23` in the path. `?v=1.2` holds no
+  such part. A rule that ends in `?.../**`, as older tools wrote it, loads
+  without the `/**`.
+- **Look-alike addresses.** Text that starts like a web address but is not in
+  its one form is unusable as a call and fails to load as a rule:
+  `https:/host`, `https:///x`, `https:\\host`, two spaces or a no-break space
+  after the method word, or a `/` or a space before the scheme. One letter
+  before `:/` is a drive, so `C:/reports/q3.txt` is a name.
 - **Other names.** Outside a web address, `?` and `#` are ordinary characters,
   so `slack/#general/**` matches `slack/#general/msg1` as it always did. A `.`
-  or `..` part after the first `?` or `#`, or one written with percent-encoding
-  or a backslash anywhere, makes such a name unusable: read as a path or cut at
-  the `?` or `#`, it would point to two different places.
+  or `..` part after the first `?` or `#` (also written `%3F` or `%23`), one
+  written with percent-encoding or a backslash anywhere, or a `scheme:/` inside
+  the name together with a `.` or `..` part anywhere, makes such a name
+  unusable.
 - **Long names.** A pattern with many `**` or many `*` against a long name. The
   answer has to come at once.
 - **Exact matching.** Action, target, and DID are compared exactly and are case
