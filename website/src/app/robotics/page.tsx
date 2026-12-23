@@ -2,10 +2,77 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-    title: 'Robotics - Vouch Protocol',
+    title: 'Robotics',
     description:
-        'Open, vendor-neutral trust and accountability for robots and embodied agents: hardware-rooted identity, model and config provenance, cryptographically enforced physical limits, a robot-to-robot handshake, an encrypted black box, a verifiable kill switch, a scannable passport, a living-trust heartbeat, credential revocation, an accountable safety record, signed sensor perception provenance, an offline delegation lease, a physical quorum for high-consequence actions, lifecycle credentials for ownership transfer and decommissioning, a regulatory conformance profile mapping credentials to safety and AI regulations, post-quantum signing by default for a robot\'s decade-long life, cross-embodiment identity continuity so one accountable agent can move between robot bodies, a physical custody handoff chain across human and robot actors, bounded, revocable access to physical infrastructure like doors, elevators, and chargers, fused-sensor provenance that binds a robot\'s fused world model to the exact sensor frames that produced it, self-attested wear that narrows a robot\'s capability envelope as it degrades, and privacy-preserving bystander-consent evidence that binds the basis for a capture to the capture itself.',
+        "Know which robot did what, and who allowed it. Vouch Protocol gives each robot an identity it can't fake, limits it checks before it moves, a record no one can quietly change, and checks that work offline.",
 };
+
+type Benefit = {
+    problem: string;
+    title: string;
+    body: string;
+    seeHow: string;
+    tryIt: string;
+};
+
+const BENEFITS: Benefit[] = [
+    {
+        problem: 'A robot breaks something. Which one was it?',
+        title: 'Know which robot did it, and who was in control.',
+        body: "Each robot's identity is tied to a chip inside it, so it can't be copied to another machine. The record shows whether the robot or a person was driving at that moment.",
+        seeHow: '/help/#robotics-identity',
+        tryIt: '/demos/robotics/#teleop',
+    },
+    {
+        problem: 'A robot gets more freedom than the job needs.',
+        title: 'Give each robot only what the job needs.',
+        body: 'How fast it may move near people, where it may go and which doors it may open, for a set time. A permission it passes on can only get smaller.',
+        seeHow: '/help/#robotics-capability',
+        tryIt: '/demos/robotics/#access',
+    },
+    {
+        problem: 'One wrong move can hurt someone.',
+        title: 'Stop a risky move before it happens.',
+        body: 'Each planned move is checked against the limits before the motors get it. A move that could hurt someone can need two or more people to sign off first.',
+        seeHow: '/help/#robotics-vla-loop',
+        tryIt: '/demos/robotics/#vla-loop',
+    },
+    {
+        problem: 'A robot is stolen, hacked or out of line.',
+        title: "Take back a robot's permission.",
+        body: 'Cancel one permission, or the whole robot if its key is stolen. A robot working offline uses the last list it got, and refuses risky moves when that list is too old.',
+        seeHow: '/help/#robotics-revocation',
+        tryIt: '/demos/robotics/#disconnected',
+    },
+    {
+        problem: 'It was fine at the factory. Is it still fine today?',
+        title: "A robot stays trusted only while it proves it's staying in bounds.",
+        body: 'It keeps sending a short signed report of how fast it moved, how fast near people, and where it went. If the reports stop, or show it out of bounds, its trust runs out.',
+        seeHow: '/help/#robotics-liveness',
+        tryIt: '/demos/robotics/#odd',
+    },
+    {
+        problem: 'After an accident, nobody can prove what happened.',
+        title: "A record of every move that can't be quietly changed.",
+        body: 'A sealed black box logs every decision and every stop, and the robot signs what its cameras saw. Change or swap one entry, and anyone who checks can see it.',
+        seeHow: '/help/#robotics-blackbox',
+        tryIt: '/demos/robotics/#fusion',
+    },
+    {
+        problem: 'A regulator or an insurer asks for proof.',
+        title: 'Show the proof, rule by rule.',
+        body: "The robot's signed records are checked against the EU AI Act, ISO 10218 and three more. Each clause is marked as met, or names what's missing.",
+        seeHow: '/help/#robotics-conformance',
+        tryIt: '/demos/robotics/#evidence-pack',
+    },
+    {
+        problem: 'Your robots come from different makers.',
+        title: 'Robots from different companies can check each other.',
+        body: "Two robots prove who they are before they work together, and anyone can scan a robot's tag to see who owns it. It plugs into ROS 2 and runs on a Raspberry Pi.",
+        seeHow: '/help/#robotics-handshake',
+        tryIt: '/demos/robotics/#swarm',
+    },
+];
 
 const CAPABILITIES = [
     {
@@ -53,7 +120,7 @@ const CAPABILITIES = [
     {
         num: 'viii.',
         title: 'Credential revocation',
-        body: 'Retire a single capability, provenance, or identity credential through a status list, or kill a whole robot identity at the DID level when a key is compromised or a robot is captured. The same two-level revocation the rest of Vouch uses, applied to robots.',
+        body: 'Retire a single capability, provenance, or identity credential through a status list, or kill a whole robot identity at the DID level when a key is compromised or a robot is captured. The same two-level revocation the rest of Vouch Protocol uses, applied to robots.',
         module: 'vouch.profiles.robotics.revocation',
     },
     {
@@ -144,35 +211,66 @@ export default function RoboticsPage() {
                 <div className="container-wide py-16 md:py-24">
                     <div className="eyebrow mb-5">Robotics</div>
                     <h1 className="font-serif font-semibold text-ink leading-[1.08] tracking-tight mb-6 max-w-[860px] text-[clamp(2.2rem,4.6vw,3.4rem)]">
-                        Identity and accountability for robots.
+                        Know which robot did what, and who allowed it.
                     </h1>
-                    <p className="text-ink-soft text-[1.15rem] leading-snug max-w-prose mb-4">
-                        As robots and embodied agents act in the physical world, they raise the same
-                        questions a software agent does, and a few new ones. Who is this robot? What
-                        software is it running? What is it allowed to do, and how fast near a person? Who
-                        can stop it? Vouch answers all of these with open, vendor-neutral credentials.
+                    <p className="text-ink-soft text-[1.15rem] leading-snug max-w-prose">
+                        Robots act in the real world, so a mistake can hurt someone. Vouch Protocol gives
+                        each robot an identity it can&apos;t fake, limits it checks before it moves, and a
+                        record no one can quietly change. It works offline, and any maker can use it.
                     </p>
-                    <p className="text-ink-soft text-[1rem] leading-relaxed max-w-prose">
-                        Every piece below is built on the same Verifiable Credentials as the rest of
-                        Vouch, so it verifies with the Python, Rust, TypeScript, and Go SDKs. A curated
-                        surface, verifying a robot credential, identity, conformance, passport, action
-                        checks, and post-quantum signing, authorizing infrastructure access, and verifying
-                        fused-sensor provenance, wear, bystander consent, embodiment continuity, and a
-                        custody chain, is also callable from the C, C++, .NET, JVM, and Swift wrappers, so
-                        an app in any of those languages can verify and integrate.
-                        These are open formats and reference implementations; hosted black-box storage
-                        and fleet-scale infrastructure are left to whoever deploys them.
+                </div>
+            </section>
+
+            {/* What it does for you */}
+            <section className="border-b border-rule">
+                <div className="container-wide py-16">
+                    <div className="section-heading">
+                        <span className="num">§ I</span>
+                        <h2>What it does for you</h2>
+                    </div>
+                    <p className="text-ink-soft max-w-prose mb-12 leading-relaxed">
+                        Start with the problem you know. Each one links to a short guide, and to a demo
+                        you can try in your browser.
                     </p>
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-x-10 gap-y-12">
+                        {BENEFITS.map((b) => (
+                            <div key={b.title} className="border-t border-rule pt-5 flex flex-col">
+                                <p className="font-serif italic text-ink-soft text-[1rem] leading-snug mb-3">
+                                    {b.problem}
+                                </p>
+                                <h3 className="font-serif font-semibold text-[1.2rem] leading-snug mb-3 tracking-tight">
+                                    {b.title}
+                                </h3>
+                                <p className="text-ink-soft text-[0.95rem] leading-relaxed mb-4">{b.body}</p>
+                                <div className="mt-auto flex flex-wrap gap-x-5 gap-y-2 text-[0.9rem]">
+                                    <Link href={b.seeHow} className="text-burgundy no-underline border-b border-burgundy">
+                                        See how
+                                    </Link>
+                                    <Link href={b.tryIt} className="text-burgundy no-underline border-b border-burgundy">
+                                        Try it
+                                    </Link>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
                 </div>
             </section>
 
             {/* Capabilities */}
             <section className="border-b border-rule">
                 <div className="container-wide py-16">
-                    <div className="section-heading mb-8">
-                        <span className="num">§ I</span>
-                        <h2>What Vouch handles in robotics</h2>
+                    <div className="section-heading">
+                        <span className="num">§ II</span>
+                        <h2>Every robotics capability, in detail</h2>
                     </div>
+                    <p className="text-ink-soft leading-relaxed max-w-prose mb-10">
+                        For engineers. Every piece below is built on the same Verifiable Credentials as the
+                        rest of Vouch Protocol, so it verifies with the Python, Rust, TypeScript, and Go SDKs.
+                        A curated set of calls (verifying a robot credential, identity, conformance,
+                        passport, action checks, post-quantum signing, infrastructure access, fused-sensor
+                        provenance, wear, bystander consent, embodiment continuity, and a custody chain) is
+                        also callable from the C, C++, .NET, JVM, and Swift wrappers.
+                    </p>
                     <div className="grid md:grid-cols-2 gap-10">
                         {CAPABILITIES.map((cap) => (
                             <div key={cap.title} className="border-t-2 border-ink pt-5">
@@ -194,7 +292,7 @@ export default function RoboticsPage() {
             <section className="border-b border-rule">
                 <div className="container-wide py-16">
                     <div className="section-heading mb-8">
-                        <span className="num">§ II</span>
+                        <span className="num">§ III</span>
                         <h2>Worked accountability flows</h2>
                     </div>
                     <div className="grid md:grid-cols-2 gap-10">
@@ -261,12 +359,12 @@ export default function RoboticsPage() {
             <section className="border-b border-rule">
                 <div className="container-wide py-16">
                     <div className="section-heading mb-6">
-                        <span className="num">§ III</span>
+                        <span className="num">§ IV</span>
                         <h2>Guides and questions</h2>
                     </div>
                     <p className="text-ink-soft leading-relaxed max-w-prose mb-6">
                         Build and verify each capability with the robotics guide, or browse the
-                        robotics questions. Both live alongside the rest of Vouch&apos;s guides and
+                        robotics questions. Both live alongside the rest of Vouch Protocol&apos;s guides and
                         FAQ, filtered to embodied agents.
                     </p>
                     <div className="flex flex-wrap gap-3">
@@ -284,7 +382,7 @@ export default function RoboticsPage() {
             <section className="border-b border-rule">
                 <div className="container-wide py-16">
                     <div className="section-heading mb-6">
-                        <span className="num">§ IV</span>
+                        <span className="num">§ V</span>
                         <h2>Open, and headed for the standards bodies</h2>
                     </div>
                     <p className="text-ink-soft leading-relaxed max-w-prose mb-6">
