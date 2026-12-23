@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import ipaddress
 import math
-from typing import Any, Callable, Dict, Iterable, Optional, Union
+import re
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple, Union
 
 from vouch._template import Resource, TemplateError, fill_template, plain_number
 from vouch.crypto import jcs
@@ -150,6 +152,105 @@ def http_resource(method: str, url: str, body: Optional[bytes] = None) -> str:
         digest = hashlib.sha256(body or b"").hexdigest()
         return f"{verb} {url}#sha256:{digest}"
     return f"{verb} {url}"
+
+
+#: Why a request is refused when the guard cannot read its address. Fixed
+#: texts, sent as the refusal's ``detail`` with the reason ``invalid resource``.
+DETAIL_HOST = "the request's Host header is not a plain host and port"
+DETAIL_TARGET = "the request target is not a plain path and query"
+DETAIL_SCHEME = "the request's scheme is not http or https"
+
+#: A host name: labels of letters, digits, "-" and "_", split by single dots,
+#: with an optional dot at the end. An IPv4 address is one too.
+_HOST_NAME = re.compile(r"[A-Za-z0-9_-]{1,63}(?:\.[A-Za-z0-9_-]{1,63})*\.?")
+#: What may stand between the brackets of an IPv6 address.
+_IPV6_TEXT = re.compile(r"[0-9A-Fa-f:.]{2,45}")
+_PORT = re.compile(r"[0-9]{1,5}")
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def plain_host(text: Any) -> bool:
+    """Whether ``text`` is a host and an optional port, and nothing more.
+
+    The host is a host name, an IPv4 address, or an IPv6 address in square
+    brackets. The port, when there is one, is a ``:`` and 1 to 5 digits, at
+    most 65535. So ``api.example.com``, ``127.0.0.1:8080`` and ``[::1]:8080``
+    pass, and a value that holds a ``/``, ``?``, ``#``, ``@``, ``\\``, ``%``,
+    a space, or a port that is not a number does not. An empty value does
+    not either.
+    """
+    if not isinstance(text, str) or not text or len(text) > 260:
+        return False
+    if text.startswith("["):
+        literal, closed, rest = text[1:].partition("]")
+        if not closed or not _IPV6_TEXT.fullmatch(literal):
+            return False
+        try:
+            ipaddress.IPv6Address(literal)
+        except ValueError:
+            return False
+    else:
+        name, colon, port = text.partition(":")
+        rest = colon + port
+        if len(name) > 254 or not _HOST_NAME.fullmatch(name):
+            return False
+    if not rest:
+        return True
+    port = rest[1:]
+    return rest[0] == ":" and _PORT.fullmatch(port) is not None and int(port) <= 65535
+
+
+def _path_in_url(path: str) -> str:
+    """``path``, as the router reads it, written so that it reads the same
+    way inside a URL: ``%``, ``?`` and ``#`` are escaped, and nothing else
+    changes."""
+    return path.replace("%", "%25").replace("?", "%3F").replace("#", "%23")
+
+
+def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+    """The URL an ASGI request names, as the app's router reads it.
+
+    Returns ``(url, None)``, or ``(None, why)`` when the request names no
+    URL the guard can read. ``why`` is one of the fixed ``DETAIL_*`` texts.
+
+    The path is ``scope["path"]``: the path the router matches, already
+    decoded by the server, so a credential covers the route that runs. A
+    ``%``, ``?`` or ``#`` in it is escaped again, so that it stays part of
+    the path. The query is ``scope["query_string"]`` as it was sent, with a
+    ``#`` in it escaped, so that all of what the route reads is covered.
+
+    The host comes from the one ``Host`` header, which must be a plain host
+    and port (:func:`plain_host`). With no Host header it is the server's
+    own address, as Starlette reads it. Two Host headers, a Host header that
+    holds anything more, a path that does not start with ``/``, and a scheme
+    other than ``http`` or ``https`` name no URL.
+    """
+    scheme = scope.get("scheme", "http")
+    if scheme not in _DEFAULT_PORTS:
+        return None, DETAIL_SCHEME
+    named = [value for key, value in scope.get("headers") or () if bytes(key).lower() == b"host"]
+    if len(named) > 1:
+        return None, DETAIL_HOST
+    if named:
+        host = bytes(named[0]).decode("latin-1")
+    else:
+        server = scope.get("server")
+        if not server or server[1] is None:
+            return None, DETAIL_HOST
+        name, port = str(server[0]), server[1]
+        name = f"[{name}]" if ":" in name else name
+        host = name if port == _DEFAULT_PORTS[scheme] else f"{name}:{port}"
+    if not plain_host(host):
+        return None, DETAIL_HOST
+    path = scope.get("path")
+    if not isinstance(path, str) or not path.startswith("/"):
+        return None, DETAIL_TARGET
+    try:
+        query = bytes(scope.get("query_string") or b"").decode("utf-8")
+    except UnicodeDecodeError:
+        return None, DETAIL_TARGET
+    url = f"{scheme}://{host}{_path_in_url(path)}"
+    return (url + "?" + query.replace("#", "%23") if query else url), None
 
 
 def json_ready(value: Any) -> Any:

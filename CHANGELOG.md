@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The MCP Python SDK needs to be 1.24 or newer on the 1.x line.** Older releases no longer start next to today's pydantic, and the guides use a client that came in 1.24. So the `mcp` extra now asks for 1.24 at least.
 - **Old server settings still work.** `FastMCP("files", host=..., port=..., stateless_http=True)` works on the new SDK too, where those settings moved to where the web app is made. These carry over: `host`, `port`, `stateless_http`, `json_response`, `streamable_http_path`, `sse_path`, `message_path`, `transport_security`, `event_store` and `retry_interval`. `debug` and `log_level` work as before. `mount_path` has no place on the new SDK: mount the server's web app under its path, and it finds its own path there. The server tells you this if you pass `mount_path`.
 
+### Fixed
+
+- **The web guards read the address the router uses.** The FastAPI guard takes a request's path and query from the request line, the same ones the router reads. The FastAPI guard and the TypeScript `checkRequest` accept only a plain host and port in the Host header, such as `api.example.com`, `127.0.0.1:8080` or `[::1]:8080`. A request with any other Host header is refused as `invalid resource` before the route runs. In TypeScript, the request's URL must also name the same host as its Host header, unless the route names its resource with a template.
+- **An escaped `%`, `?` or `#` stays in the path.** In FastAPI, a client that sends `/files/a%3Fb` signs `GET https://api.example/files/a%3Fb`, as it sends it, and the guard reads it the same way.
+
 ## [4.4.0] - 2026-12-22
 
 ### Upgrading to 4.4

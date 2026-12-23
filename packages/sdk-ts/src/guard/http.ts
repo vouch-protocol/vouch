@@ -10,6 +10,17 @@
  * too (`METHOD <url>#sha256:<hex>`, see `httpResource`). `bindBody: false` leaves
  * the body out; `resource` gives a string or a function of the request
  * instead. Mirrors vouch/guard/fastapi.py and its status mapping.
+ *
+ * The URL is the request's own `request.url`, the one Hono and other routers of
+ * web-standard requests match. Its host must be a plain host and an optional
+ * port, such as `api.example.com`, `127.0.0.1:8080` or `[::1]:8080`, and when
+ * the request carries a Host header, the URL must name the same host. A Host
+ * header that holds anything more is refused for every route. A request that
+ * fails one of these is refused as `invalid resource`. Code that turns another
+ * framework's request into a `Request` (Express, `node:http`) builds the URL
+ * from the Host header and the path the router read (`req.originalUrl`), and
+ * passes the request's headers, Host included. A framework that writes another
+ * host into the URL than the Host header names needs a `resource` instead.
  */
 
 import {
@@ -27,6 +38,7 @@ import {
   type Decision,
   type Guard,
 } from './engine';
+import { REASON_INVALID_RESOURCE } from '../policy/rules';
 import { parseStrictJson } from '../policy/strict-json';
 import { PeerSpiffe, type TlsSocketLike } from '../spiffe';
 import { checkResource, fillTemplate, resourceProblem } from '../template';
@@ -104,6 +116,76 @@ export function refusalResponse(decision: Decision, name: string): Response {
     status: statusFor(decision),
     headers: { 'content-type': 'application/json' },
   });
+}
+
+/** Why a request is refused when the guard cannot read its address: fixed texts, sent with `invalid resource`. */
+const DETAIL_HOST = "the request's Host header is not a plain host and port";
+const DETAIL_URL_HOST = "the request's URL does not name a plain host and port";
+const DETAIL_HOST_DISAGREES = "the request's URL names another host than its Host header";
+const DETAIL_SCHEME = "the request's scheme is not http or https";
+
+/** A host name: labels of letters, digits, "-" and "_", split by single dots, with an optional dot at the end. An IPv4 address is one too. */
+const HOST_NAME = /^[A-Za-z0-9_-]{1,63}(?:\.[A-Za-z0-9_-]{1,63})*\.?$/;
+/** What may stand between the brackets of an IPv6 address. */
+const IPV6_TEXT = /^[0-9A-Fa-f:.]{2,45}$/;
+const PORT = /^[0-9]{1,5}$/;
+
+/**
+ * Whether `text` is a host and an optional port, and nothing more: a host name, an IPv4 address, or an IPv6
+ * address in square brackets, then optionally `:` and 1 to 5 digits, at most 65535. A value that holds a `/`,
+ * `?`, `#`, `@`, `\`, `%`, a space, or a port that is not a number is not one, and neither is an empty value.
+ * Mirrors `plain_host` in vouch/guard/_resource.py.
+ */
+function plainHost(text: string): boolean {
+  if (!text || text.length > 260) return false;
+  let rest: string;
+  if (text.startsWith('[')) {
+    const end = text.indexOf(']');
+    if (end < 0) return false;
+    const literal = text.slice(1, end);
+    rest = text.slice(end + 1);
+    if (!IPV6_TEXT.test(literal)) return false;
+    try {
+      new URL(`http://[${literal}]/`);
+    } catch {
+      return false;
+    }
+  } else {
+    const colon = text.indexOf(':');
+    const name = colon < 0 ? text : text.slice(0, colon);
+    rest = colon < 0 ? '' : text.slice(colon);
+    if (name.length > 254 || !HOST_NAME.test(name)) return false;
+  }
+  if (!rest) return true;
+  const port = rest.slice(1);
+  return rest[0] === ':' && PORT.test(port) && Number(port) <= 65535;
+}
+
+/** Why the request's Host header cannot be read, or undefined when it can (or there is none). */
+function hostHeaderProblem(request: Request): string | undefined {
+  const header = request.headers.get('host');
+  return header === null || plainHost(header) ? undefined : DETAIL_HOST;
+}
+
+/**
+ * The request's URL, when the guard can read it as the request's address: an http or https URL whose host is a
+ * plain host and port, and the one its Host header names, when it has one. Else why not.
+ */
+function requestAddress(request: Request): { url: URL } | { problem: string } {
+  const url = new URL(request.url);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return { problem: DETAIL_SCHEME };
+  if (!plainHost(url.host)) return { problem: DETAIL_URL_HOST };
+  const header = request.headers.get('host');
+  if (header === null) return { url };
+  if (!plainHost(header)) return { problem: DETAIL_HOST };
+  let named: string;
+  try {
+    // The same host, written the way a URL writes it: lower case, without the scheme's own port.
+    named = new URL(`${url.protocol}//${header}/`).host;
+  } catch {
+    return { problem: DETAIL_HOST };
+  }
+  return named === url.host ? { url } : { problem: DETAIL_HOST_DISAGREES };
 }
 
 /** @throws TypeError the request's body is gone. */
@@ -276,6 +358,13 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   }
   const inBody = BODY_BOUND_METHODS.includes(request.method.toUpperCase());
   if (options.resource === undefined && options.bindBody !== false && inBody) unread(request, options.action);
+  // A Host header that is more than a host and a port is refused on every route. The URL is checked when it names
+  // the resource: by default, or for a function of the request, which may read it.
+  const address: { url?: URL; problem?: string } =
+    typeof options.resource === 'string' ? { problem: hostHeaderProblem(request) } : requestAddress(request);
+  if (address.problem !== undefined) {
+    return { allowed: false, reason: REASON_INVALID_RESOURCE, detail: address.problem };
+  }
   const limit = guard.policy.credential.maxBytes;
   const credential = request.headers.get(options.header ?? 'Vouch-Credential') ?? undefined;
   if (credential !== undefined && new TextEncoder().encode(credential).length > limit) {
@@ -298,7 +387,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
       resource = options.resource(request);
       if (typeof resource !== 'string' || !resource) throw new Error('resource must give a non-empty string');
     } else {
-      const url = new URL(request.url);
+      const url = address.url ?? new URL(request.url);
       const base = `${url.protocol}//${url.host}${url.pathname}${url.search}`;
       if (options.bindBody === false || !inBody) {
         resource = `${request.method.toUpperCase()} ${base}`;

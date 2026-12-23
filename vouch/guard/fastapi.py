@@ -23,8 +23,14 @@ acts on instead: text such as ``"reports"``, a template filled from the route's
 path parameters (``"reports/{name}"`` on ``/reports/{name}``), or a function of
 the request.
 
+The path and query are the ones the router reads (the ASGI scope's
+``path`` and ``query_string``), so a credential covers the route that runs.
 Scheme and host come from the ASGI scope, so put the app behind a proxy that
-sets them (as Starlette's ``ProxyHeadersMiddleware`` does).
+sets them (as Starlette's ``ProxyHeadersMiddleware`` does). The host is the
+``Host`` header, which must be a plain host and an optional port, such as
+``api.example.com``, ``127.0.0.1:8080`` or ``[::1]:8080``. A request with any
+other Host header, or two of them, is refused as ``invalid resource`` before
+the route runs, whatever the route's ``resource=``.
 
 A refusal is an ``HTTPException`` with the refusal JSON as ``detail``: 401
 when the caller is not established (no credential, one that cannot be read,
@@ -66,7 +72,13 @@ from vouch.guard._engine import (
     Guard,
 )
 from vouch.guard._peer import check_peer_reader
-from vouch.guard._resource import BODY_BOUND_METHODS, http_resource, resource_problem
+from vouch.guard._resource import (
+    BODY_BOUND_METHODS,
+    http_resource,
+    request_url,
+    resource_problem,
+)
+from vouch.policy.rules import REASON_INVALID_RESOURCE
 
 try:
     from fastapi import HTTPException
@@ -236,6 +248,12 @@ class RouteGuard:
         """The decision on one request, and how its amount was read."""
         name = action or _endpoint_name(request)
         check_resource(resource, request.path_params, name)
+        url, unreadable = request_url(request.scope)
+        if url is None:
+            # Starlette builds request.url from the Host header, and a resource
+            # function may read it: a Host header that is more than a host
+            # and a port could make it name another path than the route's.
+            return Decision(False, REASON_INVALID_RESOURCE, unreadable), None
         limit = self.guard.policy.credential.max_bytes
         credential = request.headers.get(self.header)
         if credential is not None and len(credential.encode("utf-8", "surrogateescape")) > limit:
@@ -245,7 +263,7 @@ class RouteGuard:
         if resource is None and bind_body and in_body and _body_is_gone(request):
             self._say_gone(name)
         try:
-            value, error = await self._resource(request, resource, bind_body, limit), None
+            value, error = await self._resource(request, url, resource, bind_body, limit), None
         except _TooLarge:
             return Decision(False, REASON_BODY_TOO_LARGE), None
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
@@ -266,7 +284,7 @@ class RouteGuard:
             value,
             transport="http",
             session_voucher=voucher,
-            log_resource=f"{request.method} {request.url.path}",
+            log_resource=f"{request.method} {request.scope['path']}",
             resource_error=error,
             amount=None if spends is None else _in_this_loop(spends),
             peer_spiffe_id=(
@@ -339,8 +357,11 @@ class RouteGuard:
         logger.warning("Vouch Protocol: %s", said)
 
     async def _resource(
-        self, request: Request, resource: ResourceSpec, bind_body: bool, limit: int
+        self, request: Request, url: str, resource: ResourceSpec, bind_body: bool, limit: int
     ) -> str:
+        """What the credential must name. By default the method and ``url``,
+        the request's address as :func:`request_url` reads it, and the body
+        for the methods that bind one."""
         if isinstance(resource, str):
             if not field_names(resource):
                 return resource
@@ -350,11 +371,9 @@ class RouteGuard:
             if not isinstance(value, str) or not value:
                 raise ValueError("resource= must give a non-empty string")
             return value
-        url = request.url
-        base = f"{url.scheme}://{url.netloc}{url.path}" + (f"?{url.query}" if url.query else "")
         if not bind_body or request.method.upper() not in BODY_BOUND_METHODS:
-            return f"{request.method.upper()} {base}"
-        return http_resource(request.method, base, await _body(request, limit))
+            return f"{request.method.upper()} {url}"
+        return http_resource(request.method, url, await _body(request, limit))
 
 
 class _TooLarge(Exception):
@@ -415,7 +434,7 @@ async def _body(request: Request, limit: int) -> bytes:
 
 def _endpoint_name(request: Request) -> str:
     endpoint = request.scope.get("endpoint")
-    return getattr(endpoint, "__name__", None) or request.url.path
+    return getattr(endpoint, "__name__", None) or str(request.scope.get("path", ""))
 
 
 def _voucher(text: Optional[str], limit: int) -> Any:
