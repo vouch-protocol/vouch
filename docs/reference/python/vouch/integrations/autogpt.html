@@ -100,7 +100,7 @@ delegation, narrowing-enforced; a call outside the grant raises
                       resource="invoices/{invoice_id}")
 </code></pre>
 
-<p>Pass <code>on_signed=</code> (a function of one argument) to receive each
+<p>Pass <code>on_signed=</code> (a plain function of one argument) to receive each
 credential, for example <code>on_signed=seen.append</code>. It reaches you even
 where <code><a href="#current_credential">current_credential()</a></code> cannot, such as after a LangChain or
 LangGraph tool call, which runs in a copied context.</p>
@@ -170,15 +170,18 @@ function of the arguments that returns it). It is signed as
 <code>maxSpend</code> it is required, and a call over the cap is not run.</p>
 
 <p>The credential is published via <code><a href="#current_credential">current_credential()</a></code>, passed to
-<code>on_signed</code> (a function of one argument, the credential), and given to
+<code>on_signed</code> (a plain function of one argument, the credential), and given to
 the body as <code>vouch_credential</code> when the function declares that
 parameter. Then the function runs unchanged. An <code>async def</code> stays a
 coroutine function: it is signed when awaited.</p>
 
-<p>Without a grant, a signing failure is logged and the call runs unsigned.
-With one (<code>parent</code>, or the file the environment variable <code>VOUCH_GRANT</code>
-names), a call that cannot be signed under it is not run:
-<code>SigningRefusedError</code> is raised.</p>
+<p>A call that cannot be signed is not run: <code>SigningRefusedError</code>
+is raised, saying why and what to do (for example "run <code>vouch init</code>"
+when no identity is saved). That is so with no identity, a locked or
+damaged one, a broken <code>VOUCH_KEY</code> or a signer that fails, and under a
+grant (<code>parent</code>, or the file the environment variable <code>VOUCH_GRANT</code>
+names) for a call outside it. A generator function is refused when it
+is called, so none of its body runs.</p>
 
 <p>Each call is signed once. Signing a signed function again changes the
 settings you give and keeps every other one, the grant and the signer
@@ -266,7 +269,8 @@ signing fails (no identity, or a call outside the grant) no earlier
 credential is left looking like this call's.</p>
 
 <p>Returns the signed Verifiable Credential dict, or <code>None</code> if no identity
-could be resolved (the call still proceeds - unsigned, loudly logged).</p>
+could be resolved (<code>identity_problem()</code> says why). A signed function
+or tool does not run then, unless a person let such calls run unsigned.</p>
 
 <h6 id="raises">Raises:</h6>
 

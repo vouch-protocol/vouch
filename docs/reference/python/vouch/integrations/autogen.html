@@ -155,15 +155,18 @@ function of the arguments that returns it). It is signed as
 <code>maxSpend</code> it is required, and a call over the cap is not run.</p>
 
 <p>The credential is published via <code><a href="#current_credential">current_credential()</a></code>, passed to
-<code>on_signed</code> (a function of one argument, the credential), and given to
+<code>on_signed</code> (a plain function of one argument, the credential), and given to
 the body as <code>vouch_credential</code> when the function declares that
 parameter. Then the function runs unchanged. An <code>async def</code> stays a
 coroutine function: it is signed when awaited.</p>
 
-<p>Without a grant, a signing failure is logged and the call runs unsigned.
-With one (<code>parent</code>, or the file the environment variable <code>VOUCH_GRANT</code>
-names), a call that cannot be signed under it is not run:
-<code><a href="#SigningRefusedError">SigningRefusedError</a></code> is raised.</p>
+<p>A call that cannot be signed is not run: <code><a href="#SigningRefusedError">SigningRefusedError</a></code>
+is raised, saying why and what to do (for example "run <code>vouch init</code>"
+when no identity is saved). That is so with no identity, a locked or
+damaged one, a broken <code>VOUCH_KEY</code> or a signer that fails, and under a
+grant (<code>parent</code>, or the file the environment variable <code>VOUCH_GRANT</code>
+names) for a call outside it. A generator function is refused when it
+is called, so none of its body runs.</p>
 
 <p>Each call is signed once. Signing a signed function again changes the
 settings you give and keeps every other one, the grant and the signer
@@ -245,7 +248,8 @@ signing fails (no identity, or a call outside the grant) no earlier
 credential is left looking like this call's.</p>
 
 <p>Returns the signed Verifiable Credential dict, or <code>None</code> if no identity
-could be resolved (the call still proceeds - unsigned, loudly logged).</p>
+could be resolved (<code>identity_problem()</code> says why). A signed function
+or tool does not run then, unless a person let such calls run unsigned.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -309,11 +313,13 @@ that call could not be signed (no identity to sign as).</p>
     </div>
     <a class="headerlink" href="#SigningRefusedError"></a>
     
-            <div class="docstring"><p>A call made under a delegation grant could not be signed under it.</p>
+            <div class="docstring"><p>A call that was to be signed could not be signed, so it is not run.</p>
 
-<p>The call is not run. This happens when the call reaches outside the grant
-(another action, target or resource than the grant allows), or when no
-identity is available to sign it.</p>
+<p>This happens when no identity can sign it (none is saved, it is locked or
+damaged, <code>VOUCH_KEY</code> is broken, or the signer fails), and under a
+delegation grant when the call reaches outside the grant (another action,
+target or resource than the grant allows). The message says what to do,
+for example run <code>vouch init</code>.</p>
 </div>
 
 

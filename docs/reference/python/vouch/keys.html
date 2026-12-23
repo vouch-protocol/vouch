@@ -51,6 +51,9 @@
                     <a class="variable" href="#PASSPHRASE_ENV_VARS">PASSPHRASE_ENV_VARS</a>
             </li>
             <li>
+                    <a class="function" href="#ask_new_passphrase">ask_new_passphrase</a>
+            </li>
+            <li>
                     <a class="function" href="#passphrase_from_env">passphrase_from_env</a>
             </li>
             <li>
@@ -245,6 +248,45 @@
             <li>
                     <a class="function" href="#generate_identity">generate_identity</a>
             </li>
+            <li>
+                    <a class="function" href="#quiet_plaintext_log">quiet_plaintext_log</a>
+            </li>
+            <li>
+                    <a class="function" href="#new_keys">new_keys</a>
+            </li>
+            <li>
+                    <a class="function" href="#key_file_path">key_file_path</a>
+            </li>
+            <li>
+                    <a class="function" href="#write_key_file">write_key_file</a>
+            </li>
+            <li>
+                    <a class="class" href="#NewIdentity">NewIdentity</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#NewIdentity.__init__">NewIdentity</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NewIdentity.keys">keys</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NewIdentity.path">path</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NewIdentity.locked">locked</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NewIdentity.key_file">key_file</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NewIdentity.key_file_problem">key_file_problem</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#make_identity">make_identity</a>
+            </li>
     </ul>
 
 
@@ -318,6 +360,29 @@ Uses Scrypt for key derivation and ChaCha20Poly1305 for authenticated encryption
     <a class="headerlink" href="#PASSPHRASE_ENV_VARS"></a>
     
     
+
+                </section>
+                <section id="ask_new_passphrase">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">ask_new_passphrase</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">name</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">out</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">read</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#ask_new_passphrase"></a>
+    
+            <div class="docstring"><p>Ask the person at the terminal for the passphrase of a new identity:
+<code>(answered, passphrase)</code>. Empty means no passphrase (None); a passphrase
+is typed twice. <code>answered</code> is False, and the reason is printed, when the
+two do not match, the person cancels (end of input, Ctrl-C) or gives no
+answer in time: then no identity is saved. <code>vouch init</code> uses this.</p>
+
+<p><code>read(prompt)</code> reads one passphrase without showing it (default
+<code>getpass.getpass</code>). It raises EOFError at the end of the input and
+TimeoutError when no answer comes in time.</p>
+</div>
+
 
                 </section>
                 <section id="passphrase_from_env">
@@ -1231,6 +1296,192 @@ keys are saved, and can be published, from the start.</p>
 </code></pre>
   </div>
 </blockquote>
+</div>
+
+
+                </section>
+                <section id="quiet_plaintext_log">
+                    <div class="attr function">
+                    <div class="decorator decorator-contextlib.contextmanager">@contextlib.contextmanager</div>
+
+        <span class="def">def</span>
+        <span class="name">quiet_plaintext_log</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="n">Iterator</span><span class="p">[</span><span class="n">NoneType</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#quiet_plaintext_log"></a>
+    
+            <div class="docstring"><p>Hold back the keystore's log line about a key saved without a
+passphrase, for a caller that says it in its own words.</p>
+</div>
+
+
+                </section>
+                <section id="new_keys">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">new_keys</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#KeyPair">KeyPair</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#new_keys"></a>
+    
+            <div class="docstring"><p>The keys of a new identity, as <code>vouch init</code> makes them: an Ed25519
+key and an ML-DSA-44 key. The identity is the did:web <code>did</code> names, else
+a did:key. When the post-quantum package is missing, only the Ed25519 key
+is made (<code>keys.mldsa44_keypair()</code> is then None).</p>
+</div>
+
+
+                </section>
+                <section id="key_file_path">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">key_file_path</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">km</span><span class="p">:</span> <span class="n"><a href="#KeyManager">KeyManager</a></span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#key_file_path"></a>
+    
+            <div class="docstring"><p>Where an identity's key file goes: <code>keyfiles/</code> beside the keystore
+folder, named like the identity's keystore entry.</p>
+</div>
+
+
+                </section>
+                <section id="write_key_file">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">write_key_file</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">km</span><span class="p">:</span> <span class="n"><a href="#KeyManager">KeyManager</a></span>,</span><span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n"><a href="#KeyPair">KeyPair</a></span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#write_key_file"></a>
+    
+            <div class="docstring"><p>Write the identity as a key file (the Multikey format <code>VOUCH_KEY</code> and
+the sidecar's <code>--key</code> read), readable only by its owner. A file already
+there is kept. Returns <code>(path, None)</code>, or <code>(None, why)</code> when it could
+not be written.</p>
+</div>
+
+
+                </section>
+                <section id="NewIdentity">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">NewIdentity</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#NewIdentity"></a>
+    
+            <div class="docstring"><p>An identity <code><a href="#make_identity">make_identity()</a></code> saved.</p>
+</div>
+
+
+                            <div id="NewIdentity.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">NewIdentity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n"><a href="#KeyPair">KeyPair</a></span>,</span><span class="param">	<span class="n">path</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">locked</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">key_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_file_problem</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NewIdentity.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="NewIdentity.keys" class="classattr">
+                                <div class="attr variable">
+            <span class="name">keys</span><span class="annotation">: <a href="#KeyPair">KeyPair</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#NewIdentity.keys"></a>
+    
+    
+
+                            </div>
+                            <div id="NewIdentity.path" class="classattr">
+                                <div class="attr variable">
+            <span class="name">path</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NewIdentity.path"></a>
+    
+    
+
+                            </div>
+                            <div id="NewIdentity.locked" class="classattr">
+                                <div class="attr variable">
+            <span class="name">locked</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NewIdentity.locked"></a>
+    
+    
+
+                            </div>
+                            <div id="NewIdentity.key_file" class="classattr">
+                                <div class="attr variable">
+            <span class="name">key_file</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NewIdentity.key_file"></a>
+    
+    
+
+                            </div>
+                            <div id="NewIdentity.key_file_problem" class="classattr">
+                                <div class="attr variable">
+            <span class="name">key_file_problem</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NewIdentity.key_file_problem"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="make_identity">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">make_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">passphrase</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">km</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#KeyManager">KeyManager</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#KeyPair">KeyPair</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_file</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#NewIdentity">NewIdentity</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#make_identity"></a>
+    
+            <div class="docstring"><p>Make a new identity and save it, the way <code>vouch init</code> does.</p>
+
+<p><code>keys</code> are made with <code><a href="#new_keys">new_keys()</a></code> when not given (a did:key with its
+post-quantum key). They are saved in the keystore (<code>km</code>, default the
+usual one), locked with <code>passphrase</code> when there is one, else in a file
+only their owner can read, together with the start of their heartbeat
+lineage. Without a passphrase, a key file is written too (unless
+<code>key_file</code> is False). The passphrase is only used here: it is never
+kept, logged or put in the environment. The keystore's log line about a
+key saved without a passphrase is held back: the caller says it.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>IdentityExistsError:</strong>  an identity is already saved under that name.</li>
+<li><strong>Exception:</strong>  whatever saving it raised (for example OSError).</li>
+</ul>
 </div>
 
 
