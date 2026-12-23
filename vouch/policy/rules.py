@@ -29,7 +29,10 @@ request), is read as one:
   request is made, so a real request has none.
 
 Anything else, such as ``slack/#general``, is read as it always was: a ``?``
-or ``#`` is an ordinary character there.
+or ``#`` is an ordinary character there. Such a name is unusable when it has a
+``.`` or ``..`` part after its first ``?`` or ``#``, because read as a path or
+cut at that ``?`` or ``#`` it leads to different places, or when it hides one
+anywhere behind percent-encoding or a backslash.
 
 A rule block's ``did`` may be ``"*"``: it then applies to any issuer the
 policy's ``trust`` section accepted. A rule's ``action`` or ``target`` may be
@@ -243,17 +246,19 @@ def normalize_resource(value: Any) -> Optional[str]:
 
     Returns None (meaning "invalid, deny") for a non-string, an empty string,
     control characters, a path that climbs above its root, a ``.`` or ``..``
-    segment written so that only a server that decodes it would see it, or a
-    web address with a ``.`` or ``..`` part in its path or between slashes in
-    its query or fragment.
+    segment written so that only a server that decodes it would see it, a
+    ``.`` or ``..`` part between slashes after the first ``?`` or ``#``, or a
+    web address with a ``.`` or ``..`` part in its path.
     """
     if not isinstance(value, str) or not value:
         return None
     if _has_control_chars(value) or _hides_a_climb(value):
         return None
+    if _tail_has_a_dot_part(_split_tail(value)[1]):
+        return None
     if _url_start(value):
         start, path, parts, tail = _url_parts(value)
-        if any(part in (".", "..") for part in parts) or _tail_has_a_dot_part(tail):
+        if any(part in (".", "..") for part in parts):
             return None
         return _join_url(start, path, parts, tail)
 

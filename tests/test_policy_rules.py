@@ -172,7 +172,11 @@ def test_glob_depth_semantics(pattern, resource, expected):
         # Anything else reads as it always did: '?' and '#' are text.
         ("slack//#general/msg1", "slack/#general/msg1"),
         ("a/b/../?x", "a/?x"),
-        ("a/b?x=/../c", "a/c"),
+        # A '.' or '..' part after the first '?' or '#' makes it unusable.
+        ("a/b?x=/../c", None),
+        ("reports/a#b/./c", None),
+        ("?a/../b", None),
+        ("reports/a#v1.2/..x", "reports/a#v1.2/..x"),
         ("GET https:/a/../b", "GET https:/b"),
     ],
 )
@@ -267,6 +271,12 @@ def _flat_hides_a_climb(value, anywhere=False):
     return False
 
 
+def _dot_after_mark(value):
+    """True when a '.' or '..' part comes after the first '?' or '#'."""
+    tail = re.split(r"(?=[?#])", value, maxsplit=1)[1:]
+    return bool(tail) and any(p in (".", "..") for p in re.split(r"[/\\]", tail[0]))
+
+
 def _flat_pattern(value):
     segments = [s for s in value.split("/") if s]
     if not segments or any(s in (".", "..") or ("**" in s and s != "**") for s in segments):
@@ -305,8 +315,8 @@ def _built_from(rng, pattern):
 def test_nothing_is_allowed_that_the_older_reading_refused():
     """Over many made-up rules and names: whatever the rules allow now, the
     older reading allowed too, and a name that is not a web address reads
-    exactly as it did, unless it hides a '.' or '..' part anywhere, which is
-    now refused."""
+    exactly as it did, unless it hides a '.' or '..' part anywhere or has one
+    after its first '?' or '#', which is now refused."""
     import random
 
     from vouch.policy.rules import _url_start
@@ -326,7 +336,9 @@ def test_nothing_is_allowed_that_the_older_reading_refused():
         resource = normalize_resource(raw_resource)
         flat_pattern, flat = _flat_pattern(raw_pattern), _flat_normalize(raw_resource)
         if not _url_start(raw_resource):
-            hides = _flat_hides_a_climb(raw_resource, anywhere=True)
+            hides = _flat_hides_a_climb(raw_resource, anywhere=True) or _dot_after_mark(
+                raw_resource
+            )
             hidden += hides and flat is not None
             assert resource == (None if hides else flat), raw_resource
         if not _url_start(raw_pattern):

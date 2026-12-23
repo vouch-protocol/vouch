@@ -176,12 +176,18 @@ func hidesAClimb(value string) bool {
 
 // NormalizeResource normalises a resource for matching, or returns false when
 // it is unusable: empty, control characters, climbing above its root, a "." or
-// ".." segment written so that only a server that decodes it would see it, or a
-// web address with a "." or ".." part in its path or between slashes in its
-// query or fragment. A web address keeps its query or fragment, from the first
-// "?" or "#", as it was written, and its path has no "." or ".." to resolve.
+// ".." segment written so that only a server that decodes it would see it, a
+// "." or ".." part between slashes after the first "?" or "#", or a web address
+// with a "." or ".." part in its path. A web address keeps its query or
+// fragment, from the first "?" or "#", as it was written, and its path has no
+// "." or ".." to resolve. Any other name reads "?" and "#" as text, but one with
+// a "." or ".." part after them leads to different places when read as a path
+// or cut there, so it is refused.
 func NormalizeResource(value string) (string, bool) {
 	if value == "" || hasControlChars(value) || hidesAClimb(value) {
+		return "", false
+	}
+	if _, tail := splitTail(value); tailHasADotPart(tail) {
 		return "", false
 	}
 	if IsURL(value) {
@@ -190,9 +196,6 @@ func NormalizeResource(value string) (string, bool) {
 			if part == "." || part == ".." {
 				return "", false
 			}
-		}
-		if tailHasADotPart(tail) {
-			return "", false
 		}
 		return joinURL(start, path, parts, tail), true
 	}

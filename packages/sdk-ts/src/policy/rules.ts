@@ -40,7 +40,10 @@
  *   request is made, so a real request has none.
  *
  * Anything else, such as `slack/#general`, is read as it always was: a `?` or
- * `#` is an ordinary character there.
+ * `#` is an ordinary character there. Such a name is unusable when it has a `.`
+ * or `..` part after its first `?` or `#`, because read as a path or cut at that
+ * `?` or `#` it leads to different places, or when it hides one anywhere behind
+ * percent-encoding or a backslash.
  *
  * A resource with no `/` at all is one segment, which is what lets `public.*`
  * match a table name like `public.customers`.
@@ -193,16 +196,17 @@ function hidesAClimb(value: string): boolean {
  *
  * Returns null (meaning "invalid, deny") for a non-string, an empty string,
  * control characters, a path that climbs above its root, a `.` or `..`
- * segment written so that only a server that decodes it would see it, or a
- * web address with a `.` or `..` part in its path or between slashes in its
- * query or fragment.
+ * segment written so that only a server that decodes it would see it, a `.` or
+ * `..` part between slashes after the first `?` or `#`, or a web address with a
+ * `.` or `..` part in its path.
  */
 export function normalizeResource(value: unknown): string | null {
   if (typeof value !== 'string' || value.length === 0) return null;
   if (hasControlChars(value) || hidesAClimb(value)) return null;
+  if (tailHasADotPart(splitTail(value)[1])) return null;
   if (urlStart(value) > 0) {
     const [start, path, parts, tail] = urlParts(value);
-    if (parts.some((part) => part === '.' || part === '..') || tailHasADotPart(tail)) return null;
+    if (parts.some((part) => part === '.' || part === '..')) return null;
     return joinUrl(start, path, parts, tail);
   }
 
