@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 from pathlib import Path
 from typing import Any, Dict, Iterator, List
@@ -147,9 +148,38 @@ def walk(value: Any) -> Iterator[Any]:
             yield from walk(v)
 
 
+def expand_generated(case: Any) -> Any:
+    """A case with its "generated" lists written out (engagement vectors,
+    round 15): each item sets the member at "path", a JSON pointer into the
+    case, to "count" IPv4 prefixes, the i-th being "first" with its address
+    raised by i * "stride"."""
+    if not isinstance(case, dict) or "generated" not in case:
+        return case
+    out = json.loads(json.dumps(case))
+    for rule in out.pop("generated"):
+        net = ipaddress.ip_network(rule["first"])
+        base = int(net.network_address)
+        blocks = [
+            f"{ipaddress.IPv4Address(base + i * rule['stride'])}/{net.prefixlen}"
+            for i in range(rule["count"])
+        ]
+        parent, member = rule["path"].rsplit("/", 1)
+        node: Any = out
+        for part in parent.split("/")[1:]:
+            part = part.replace("~1", "/").replace("~0", "~")
+            node = node[int(part)] if isinstance(node, list) else node[part]
+        node[member.replace("~1", "/").replace("~0", "~")] = blocks
+    return out
+
+
 def load(rel: str) -> Any:
     path = VECTORS / rel
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    doc = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if rel.startswith("engagement-grant/") and isinstance(doc, dict):
+        for key, value in doc.items():
+            if isinstance(value, list):
+                doc[key] = [expand_generated(case) for case in value]
+    return doc
 
 
 def every_vector() -> List[Any]:
@@ -211,10 +241,15 @@ def engagement_time_seeds(out: Dict[str, List[Any]]) -> None:
         out["engagement_window"].append(
             {"window": c["window"], "validFrom": c["validFrom"], "validUntil": c["validUntil"]}
         )
+    out["engagement_instant_text"] += [c["request"] for c in load(d + "instants.json")["cases"]]
     dec = load(d + "decisions.json")
     for g in dec.get("groups", []):
         for c in g.get("checks", []):
-            seed = {"window": g["window"], "validFrom": g["validFrom"], "validUntil": g["validUntil"]}
+            seed = {
+                "window": g["window"],
+                "validFrom": g["validFrom"],
+                "validUntil": g["validUntil"],
+            }
             seed.update(c["target"])
             out["engagement_window"].append(seed)
 
@@ -269,6 +304,13 @@ def engagement_seeds(out: Dict[str, List[Any]]) -> None:
     for case in grants.get("signed", []):
         out["engagement_grant_reader"].append(case["grant"])
         out["engagement_build_grant"].append(dict(case["grant"], timesAreUtc=True))
+    # Round 11 F11-9: texts as files hold them, some with a byte order mark.
+    for case in grants.get("texts", []):
+        for text in case["texts"]:
+            if case["stage"] in ("build", "both"):
+                out["engagement_build_grant"].append(text)
+            if case["stage"] in ("validate", "both"):
+                out["engagement_grant_reader"].append(text)
 
 
 def seeds() -> Dict[str, List[Any]]:
@@ -294,14 +336,15 @@ def seeds() -> Dict[str, List[Any]]:
             "engagement_weekly",
             "engagement_offsets",
             "engagement_window",
-                    "engagement_names",
+            "engagement_names",
             "engagement_a_labels",
             "engagement_addresses",
             "engagement_prefixes",
             "engagement_services",
             "engagement_grant_reader",
             "engagement_build_grant",
-                )
+            "engagement_instant_text",
+        )
     }
     engagement_time_seeds(out)
     engagement_seeds(out)

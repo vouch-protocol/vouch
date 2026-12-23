@@ -1,0 +1,828 @@
+{
+  "description": "Native instants (design 3.8, typed wrappers, and section 9, instantText; round 16 F16-4). Each case is an instantText request and its answer: ok, the target time a typed wrapper passes on, and ns, its nanoseconds since 1970 as a decimal string; or the code and path. The request gives exactly one of count (a decimal integer string, an optional -, no leading zero), binary64 (16 lowercase hex digits) or binary32 (8 lowercase hex digits), the unit as [numerator, denominator] in seconds, and epochSeconds (default 0). The instant is the exact value (the count, or the exact value the bits encode) times the unit, plus epochSeconds, floored once to the nanosecond toward the past, never rounded, written in UTC with Z and a fraction with no trailing zeros. NaN, the infinities and instants outside 0001-01-01T00:00:00Z to 9999-12-31T23:59:59.999999999Z are time_invalid. Every expected value is computed with exact fractions, never with floats.",
+  "cases": [
+    {
+      "name": "cpp_double_minutes",
+      "about": "C++ sys_time<duration<double, ratio<60>>> holding 30155460.016666666: exactly 59 and 19813/32768 ns before the window bound 2027-05-03T07:00:01Z that std::chrono::floor gives; the floored answer is 60 ns before it",
+      "request": {
+        "binary64": "417cc22c40444444",
+        "unit": [
+          60,
+          1
+        ]
+      },
+      "expected": {
+        "ok": "2027-05-03T07:00:00.99999994Z",
+        "ns": "1809327600999999940"
+      }
+    },
+    {
+      "name": "cpp_float_seconds",
+      "about": "C++ sys_time<duration<float>> holding 1809332352, exact; a float multiply by 1e9 gives 2027-05-03T08:20:20.290281472Z",
+      "request": {
+        "binary32": "4ed7b071",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "ok": "2027-05-03T08:19:12Z",
+        "ns": "1809332352000000000"
+      }
+    },
+    {
+      "name": "swift_next_down",
+      "about": "Swift Date(timeIntervalSinceReferenceDate: 831020400.0.nextDown), 120 ns before the bound; through timeIntervalSince1970 it rounds to 2027-05-03T07:00:00Z",
+      "request": {
+        "unit": [
+          1,
+          1
+        ],
+        "epochSeconds": 978307200,
+        "binary64": "41c8c42eb7ffffff"
+      },
+      "expected": {
+        "ok": "2027-05-03T06:59:59.99999988Z",
+        "ns": "1809327599999999880"
+      }
+    },
+    {
+      "name": "swift_bound",
+      "about": "Swift Date(timeIntervalSinceReferenceDate: 831020400.0)",
+      "request": {
+        "unit": [
+          1,
+          1
+        ],
+        "epochSeconds": 978307200,
+        "binary64": "41c8c42eb8000000"
+      },
+      "expected": {
+        "ok": "2027-05-03T07:00:00Z",
+        "ns": "1809327600000000000"
+      }
+    },
+    {
+      "name": "swift_400_microseconds_before",
+      "about": "Swift Date 0.4 ms before the bound",
+      "request": {
+        "unit": [
+          1,
+          1
+        ],
+        "epochSeconds": 978307200,
+        "binary64": "41c8c42eb7fff2e5"
+      },
+      "expected": {
+        "ok": "2027-05-03T06:59:59.999600052Z",
+        "ns": "1809327599999600052"
+      }
+    },
+    {
+      "name": "negative_tenth_of_a_nanosecond",
+      "about": "-1e-10 s floors to the nanosecond before 1970; truncation gives 1970-01-01T00:00:00Z",
+      "request": {
+        "binary64": "bddb7cdfd9d7bdbb",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "ok": "1969-12-31T23:59:59.999999999Z",
+        "ns": "-1"
+      }
+    },
+    {
+      "name": "negative_half_second",
+      "about": "-0.5 s",
+      "request": {
+        "binary64": "bfe0000000000000",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "ok": "1969-12-31T23:59:59.5Z",
+        "ns": "-500000000"
+      }
+    },
+    {
+      "name": "negative_zero",
+      "about": "-0.0 is zero",
+      "request": {
+        "binary64": "8000000000000000",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "ok": "1970-01-01T00:00:00Z",
+        "ns": "0"
+      }
+    },
+    {
+      "name": "smallest_subnormal",
+      "about": "the smallest positive binary64, 2^-1074 s",
+      "request": {
+        "binary64": "0000000000000001",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "ok": "1970-01-01T00:00:00Z",
+        "ns": "0"
+      }
+    },
+    {
+      "name": "smallest_negative_subnormal",
+      "about": "the smallest negative binary64 floors to one nanosecond before 1970",
+      "request": {
+        "binary64": "8000000000000001",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "ok": "1969-12-31T23:59:59.999999999Z",
+        "ns": "-1"
+      }
+    },
+    {
+      "name": "smallest_negative_binary32_subnormal",
+      "about": "the smallest negative binary32, -2^-149 s",
+      "request": {
+        "binary32": "80000001",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "ok": "1969-12-31T23:59:59.999999999Z",
+        "ns": "-1"
+      }
+    },
+    {
+      "name": "thirds_below_the_second",
+      "about": "count 5427982802 at 1/3 s",
+      "request": {
+        "count": "5427982802",
+        "unit": [
+          1,
+          3
+        ]
+      },
+      "expected": {
+        "ok": "2027-05-03T07:00:00.666666666Z",
+        "ns": "1809327600666666666"
+      }
+    },
+    {
+      "name": "thirds_at_the_second",
+      "about": "count 5427982803 at 1/3 s",
+      "request": {
+        "count": "5427982803",
+        "unit": [
+          1,
+          3
+        ]
+      },
+      "expected": {
+        "ok": "2027-05-03T07:00:01Z",
+        "ns": "1809327601000000000"
+      }
+    },
+    {
+      "name": "negative_third",
+      "about": "count -1 at 1/3 s floors toward the past",
+      "request": {
+        "count": "-1",
+        "unit": [
+          1,
+          3
+        ]
+      },
+      "expected": {
+        "ok": "1969-12-31T23:59:59.666666666Z",
+        "ns": "-333333334"
+      }
+    },
+    {
+      "name": "dotnet_ticks",
+      "about": ".NET ticks from 0001-01-01, 100 ns each",
+      "request": {
+        "count": "639449244009999999",
+        "unit": [
+          1,
+          10000000
+        ],
+        "epochSeconds": -62135596800
+      },
+      "expected": {
+        "ok": "2027-05-03T07:00:00.9999999Z",
+        "ns": "1809327600999999900"
+      }
+    },
+    {
+      "name": "dotnet_last_tick",
+      "about": "the last .NET tick, DateTime.MaxValue",
+      "request": {
+        "count": "3155378975999999999",
+        "unit": [
+          1,
+          10000000
+        ],
+        "epochSeconds": -62135596800
+      },
+      "expected": {
+        "ok": "9999-12-31T23:59:59.9999999Z",
+        "ns": "253402300799999999900"
+      }
+    },
+    {
+      "name": "python_microseconds",
+      "about": "a Python datetime as microseconds since 1970",
+      "request": {
+        "count": "1809327600999999",
+        "unit": [
+          1,
+          1000000
+        ]
+      },
+      "expected": {
+        "ok": "2027-05-03T07:00:00.999999Z",
+        "ns": "1809327600999999000"
+      }
+    },
+    {
+      "name": "javascript_milliseconds",
+      "about": "a JavaScript Date's getTime()",
+      "request": {
+        "count": "1809327600999",
+        "unit": [
+          1,
+          1000
+        ]
+      },
+      "expected": {
+        "ok": "2027-05-03T07:00:00.999Z",
+        "ns": "1809327600999000000"
+      }
+    },
+    {
+      "name": "java_go_nanoseconds",
+      "about": "a Java Instant or Go time.Time as nanoseconds since 1970",
+      "request": {
+        "count": "1809327600999999999",
+        "unit": [
+          1,
+          1000000000
+        ]
+      },
+      "expected": {
+        "ok": "2027-05-03T07:00:00.999999999Z",
+        "ns": "1809327600999999999"
+      }
+    },
+    {
+      "name": "beyond_int64_nanoseconds",
+      "about": "2300-01-01T00:00:00Z as nanoseconds, past int64 (2262), exact",
+      "request": {
+        "count": "10413792000000000000",
+        "unit": [
+          1,
+          1000000000
+        ]
+      },
+      "expected": {
+        "ok": "2300-01-01T00:00:00Z",
+        "ns": "10413792000000000000"
+      }
+    },
+    {
+      "name": "epoch_defaults_to_1970",
+      "about": "epochSeconds left out is 0",
+      "request": {
+        "count": "0",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "ok": "1970-01-01T00:00:00Z",
+        "ns": "0"
+      }
+    },
+    {
+      "name": "minus_zero_count",
+      "about": "-0 is zero",
+      "request": {
+        "count": "-0",
+        "unit": [
+          1,
+          1
+        ],
+        "epochSeconds": 0
+      },
+      "expected": {
+        "ok": "1970-01-01T00:00:00Z",
+        "ns": "0"
+      }
+    },
+    {
+      "name": "first_instant",
+      "about": "0001-01-01T00:00:00Z",
+      "request": {
+        "count": "-62135596800000000000",
+        "unit": [
+          1,
+          1000000000
+        ]
+      },
+      "expected": {
+        "ok": "0001-01-01T00:00:00Z",
+        "ns": "-62135596800000000000"
+      }
+    },
+    {
+      "name": "before_the_first_instant",
+      "about": "one nanosecond before 0001-01-01",
+      "request": {
+        "count": "-62135596800000000001",
+        "unit": [
+          1,
+          1000000000
+        ]
+      },
+      "expected": {
+        "code": "time_invalid",
+        "path": "/count"
+      }
+    },
+    {
+      "name": "last_instant",
+      "about": "9999-12-31T23:59:59.999999999Z",
+      "request": {
+        "count": "253402300799999999999",
+        "unit": [
+          1,
+          1000000000
+        ]
+      },
+      "expected": {
+        "ok": "9999-12-31T23:59:59.999999999Z",
+        "ns": "253402300799999999999"
+      }
+    },
+    {
+      "name": "after_the_last_instant",
+      "about": "one nanosecond after the last instant",
+      "request": {
+        "count": "253402300800000000000",
+        "unit": [
+          1,
+          1000000000
+        ]
+      },
+      "expected": {
+        "code": "time_invalid",
+        "path": "/count"
+      }
+    },
+    {
+      "name": "floored_back_into_range",
+      "about": "half a nanosecond before 10000-01-01 floors to the last instant",
+      "request": {
+        "count": "506804601599999999999",
+        "unit": [
+          1,
+          2000000000
+        ]
+      },
+      "expected": {
+        "ok": "9999-12-31T23:59:59.999999999Z",
+        "ns": "253402300799999999999"
+      }
+    },
+    {
+      "name": "widest_unit",
+      "about": "count 1 at (2^63 - 1)/(2^63 - 1) s",
+      "request": {
+        "count": "1",
+        "unit": [
+          9223372036854775807,
+          9223372036854775807
+        ]
+      },
+      "expected": {
+        "ok": "1970-01-01T00:00:01Z",
+        "ns": "1000000000"
+      }
+    },
+    {
+      "name": "largest_binary64",
+      "about": "the largest finite binary64 at the smallest unit is far out of range",
+      "request": {
+        "binary64": "7fefffffffffffff",
+        "unit": [
+          1,
+          9223372036854775807
+        ]
+      },
+      "expected": {
+        "code": "time_invalid",
+        "path": "/binary64"
+      }
+    },
+    {
+      "name": "count_past_128_bits",
+      "about": "a 40-digit count is out of range at any unit",
+      "request": {
+        "count": "1111111111111111111111111111111111111111",
+        "unit": [
+          1,
+          9223372036854775807
+        ]
+      },
+      "expected": {
+        "code": "time_invalid",
+        "path": "/count"
+      }
+    },
+    {
+      "name": "nan",
+      "about": "binary64 7ff8000000000000 names no instant",
+      "request": {
+        "binary64": "7ff8000000000000",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "time_invalid",
+        "path": "/binary64"
+      }
+    },
+    {
+      "name": "infinity",
+      "about": "binary64 7ff0000000000000 names no instant",
+      "request": {
+        "binary64": "7ff0000000000000",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "time_invalid",
+        "path": "/binary64"
+      }
+    },
+    {
+      "name": "negative_infinity",
+      "about": "binary64 fff0000000000000 names no instant",
+      "request": {
+        "binary64": "fff0000000000000",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "time_invalid",
+        "path": "/binary64"
+      }
+    },
+    {
+      "name": "binary32_nan",
+      "about": "binary32 7fc00000 names no instant",
+      "request": {
+        "binary32": "7fc00000",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "time_invalid",
+        "path": "/binary32"
+      }
+    },
+    {
+      "name": "binary32_infinity",
+      "about": "binary32 7f800000 names no instant",
+      "request": {
+        "binary32": "7f800000",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "time_invalid",
+        "path": "/binary32"
+      }
+    },
+    {
+      "name": "not_an_object",
+      "about": "wrong_type at the request",
+      "request": [],
+      "expected": {
+        "code": "wrong_type",
+        "path": ""
+      }
+    },
+    {
+      "name": "no_value",
+      "about": "wrong_type at the request",
+      "request": {
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": ""
+      }
+    },
+    {
+      "name": "count_and_binary64",
+      "about": "wrong_type at /count",
+      "request": {
+        "count": "1",
+        "binary64": "417cc22c40444444",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/count"
+      }
+    },
+    {
+      "name": "binary64_and_binary32",
+      "about": "wrong_type at /binary64",
+      "request": {
+        "binary64": "417cc22c40444444",
+        "binary32": "4ed7b071",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/binary64"
+      }
+    },
+    {
+      "name": "count_as_a_number",
+      "about": "wrong_type at /count",
+      "request": {
+        "count": 1,
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/count"
+      }
+    },
+    {
+      "name": "count_leading_zero",
+      "about": "wrong_type at /count",
+      "request": {
+        "count": "01",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/count"
+      }
+    },
+    {
+      "name": "count_plus_sign",
+      "about": "wrong_type at /count",
+      "request": {
+        "count": "+1",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/count"
+      }
+    },
+    {
+      "name": "count_with_a_fraction",
+      "about": "wrong_type at /count",
+      "request": {
+        "count": "1.0",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/count"
+      }
+    },
+    {
+      "name": "count_empty",
+      "about": "wrong_type at /count",
+      "request": {
+        "count": "",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/count"
+      }
+    },
+    {
+      "name": "binary64_upper_case",
+      "about": "wrong_type at /binary64",
+      "request": {
+        "binary64": "417CC22C40444444",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/binary64"
+      }
+    },
+    {
+      "name": "binary64_short",
+      "about": "wrong_type at /binary64",
+      "request": {
+        "binary64": "417cc22c4044444",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/binary64"
+      }
+    },
+    {
+      "name": "binary32_given_64_bits",
+      "about": "wrong_type at /binary32",
+      "request": {
+        "binary32": "417cc22c40444444",
+        "unit": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/binary32"
+      }
+    },
+    {
+      "name": "no_unit",
+      "about": "missing_member at /unit",
+      "request": {
+        "count": "1"
+      },
+      "expected": {
+        "code": "missing_member",
+        "path": "/unit"
+      }
+    },
+    {
+      "name": "unit_of_one",
+      "about": "wrong_type at /unit",
+      "request": {
+        "count": "1",
+        "unit": [
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/unit"
+      }
+    },
+    {
+      "name": "unit_zero",
+      "about": "wrong_type at /unit/0",
+      "request": {
+        "count": "1",
+        "unit": [
+          0,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/unit/0"
+      }
+    },
+    {
+      "name": "unit_with_a_fraction",
+      "about": "wrong_type at /unit/0",
+      "request": {
+        "count": "1",
+        "unit": [
+          60.0,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/unit/0"
+      }
+    },
+    {
+      "name": "unit_past_int64",
+      "about": "wrong_type at /unit/1",
+      "request": {
+        "count": "1",
+        "unit": [
+          1,
+          9223372036854775808
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/unit/1"
+      }
+    },
+    {
+      "name": "epoch_out_of_range",
+      "about": "wrong_type at /epochSeconds",
+      "request": {
+        "count": "1",
+        "unit": [
+          1,
+          1
+        ],
+        "epochSeconds": 253402300800
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/epochSeconds"
+      }
+    },
+    {
+      "name": "an_offset",
+      "about": "unknown_member at /offset",
+      "request": {
+        "count": "1",
+        "unit": [
+          1,
+          1
+        ],
+        "offset": "+05:30"
+      },
+      "expected": {
+        "code": "unknown_member",
+        "path": "/offset"
+      }
+    },
+    {
+      "name": "malformed_unit_before_range",
+      "about": "wrong_type at /unit/0",
+      "request": {
+        "count": "1111111111111111111111111111111111111111",
+        "unit": [
+          0,
+          1
+        ]
+      },
+      "expected": {
+        "code": "wrong_type",
+        "path": "/unit/0"
+      }
+    }
+  ]
+}

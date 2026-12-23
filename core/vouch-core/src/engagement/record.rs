@@ -16,8 +16,10 @@
 //!   output (X23).
 //! - [`engagement_digest`] is `revoked_list::content_digest` over the
 //!   validated grant: proof removed, JCS, SHA-256, multihash, base64url.
-//! - [`prepare_signing`], [`sign_grant`] and [`check_grant_proofs`] use the
-//!   core's Data Integrity code.
+//! - [`prepare_signing`] and [`sign_grant`] use the core's Data Integrity
+//!   code, and so does the crate's own proof check, `check_grant_proofs`.
+//!   There is no public single-grant `verify_grant` (section 9): a grant's
+//!   proofs are checked as part of its chain.
 //!
 //! Every refusal names a stable code, an RFC 6901 path from the root of the
 //! document given (a request pointer from a builder, a grant pointer from the
@@ -37,6 +39,8 @@ use serde_json::{json, Value};
 mod body;
 pub mod entries;
 mod envelope;
+#[rustfmt::skip]
+mod ignorable;
 mod proofs;
 mod read;
 mod report;
@@ -74,9 +78,41 @@ pub const CONTEXTS: [&str; 3] = [
 /// A grant's `type`, in order.
 pub const TYPES: [&str; 2] = ["VerifiableCredential", "VouchEngagementGrant"];
 
-/// The most bytes in a grant's JCS form, and in any request or record text
-/// (3.9).
+/// The most bytes in each record (3.9, round 13 F13-3): a grant, a
+/// `buildGrant` request, an RoE, its extras, a trusted root, a keys input
+/// or a status list credential. A record given as text is measured as its
+/// UTF-8 bytes after one leading U+FEFF, as written; a record given as a
+/// value is measured as its JCS form. Both are measured after the whole
+/// request is parsed, so every language measures the same bytes.
 pub const MAX_RECORD_BYTES: usize = 1 << 20;
+
+/// The most bytes in a whole request text before it is parsed (3.9, round
+/// 13 F13-3): 512 MiB. The whole request has no 1 MiB limit. The largest
+/// request the caps allow is about 57 MiB in JCS form, and no wrapper
+/// writes more than six bytes for one JCS byte, so a request within the caps
+/// never meets this guard. The JSON entry applies it (stage 4).
+pub const MAX_REQUEST_TEXT_BYTES: usize = 512 << 20;
+
+/// The Unicode version of the Default_Ignorable_Code_Point range list a
+/// text may not start or end with (3.3.16, round 13 F13-6): the core's one
+/// recorded version, the separators' too.
+pub const IGNORABLE_UNICODE_VERSION: &str = ignorable::UNICODE_VERSION;
+/// The file that range list was taken from.
+pub const IGNORABLE_SOURCE: &str = ignorable::SOURCE;
+/// SHA-256 of that file.
+pub const IGNORABLE_SOURCE_SHA256: &str = ignorable::SOURCE_SHA256;
+/// How many code points the range list holds.
+pub const IGNORABLE_COUNT: u32 = ignorable::COUNT;
+/// SHA-256 of the range list's JSON form, as `versions.json` records it.
+pub const IGNORABLE_SHA256: &str = ignorable::SHA256;
+
+/// The most status list credentials in a `statusLists` input (3.9, round
+/// 13 F13-3).
+pub const MAX_STATUS_LISTS: usize = 128;
+
+/// The most bytes the credentials of a `statusLists` input hold together,
+/// each measured as a record (3.9, round 13 F13-3): 16 MiB.
+pub const MAX_STATUS_LISTS_BYTES: usize = 16 << 20;
 
 /// The most entries in `targets.assets`, `hardDeny` and
 /// `assetCriticality.assets`, after canonicalization (3.9).
@@ -97,8 +133,8 @@ pub mod codes {
         DUPLICATE_ENTRY, LIST_TOO_LONG, MISSING_MEMBER, NOTE_METADATA_IN_SELECTOR,
         NOTE_SHARED_ADDRESS_DENY, NOTE_SPECIAL_RANGE_ACKNOWLEDGED, NOTE_THIRD_PARTY_SELECTOR,
         NOT_CANONICAL, REWRITE_DROPPED_REDUNDANT, REWRITE_LOWERED, REWRITE_MAX_DEPTH_CAPPED,
-        REWRITE_MERGED, REWRITE_SERVICES_REDUCED, REWRITE_SPLIT_BY_SERVICES, REWRITE_WIDENED_DENY,
-        UNKNOWN_MEMBER, WRONG_TYPE,
+        REWRITE_MERGED, REWRITE_SERVICES_REDUCED, REWRITE_SPLIT_BY_SERVICES,
+        REWRITE_WIDENED_CRITICALITY, REWRITE_WIDENED_DENY, UNKNOWN_MEMBER, WRONG_TYPE,
     };
 
     // Parsing and shape.
@@ -288,6 +324,9 @@ pub mod codes {
     /// Allow prefixes and allow domain selectors without
     /// `requireAddressMatch` (round 9 R9-12).
     pub const NOTE_NAMES_WITHOUT_ADDRESS_MATCH: &str = "names_without_address_match";
+    /// `requireAddressMatch` with allow domain selectors and no allow block:
+    /// the grant allows no host (round 10 R10-13).
+    pub const NOTE_NO_HOST_ALLOWED: &str = "no_host_allowed";
 
     /// Every note code the report can carry.
     pub const NOTE_CODES: &[&str] = &[
@@ -300,6 +339,7 @@ pub mod codes {
         NOTE_CRITICALITY_NEVER_EFFECTIVE,
         NOTE_ROOT_NEEDS_NEW_VERSION,
         NOTE_NAMES_WITHOUT_ADDRESS_MATCH,
+        NOTE_NO_HOST_ALLOWED,
     ];
 
     // Rewrite kinds the value and time rules do not define.
@@ -309,6 +349,15 @@ pub mod codes {
     pub const REWRITE_MERGED_DUPLICATE_CONTACT: &str = "merged_duplicate_contact";
     pub const REWRITE_CONVERTED_TO_UTC: &str = "converted_to_utc";
     pub const REWRITE_ZONE_RENAMED: &str = "zone_renamed";
+    /// An allow block carved around a listed translator prefix (round 10
+    /// R10-3).
+    pub const REWRITE_TRANSLATOR_PREFIX_CARVED: &str = "translator_prefix_carved";
+    /// A request pause cut to the window (round 10 R10-11).
+    pub const REWRITE_CUT_TO_WINDOW: &str = "cut_to_window";
+    /// An RoE integer cell written with a fraction of zeros only (`10.0`),
+    /// read as its integer (round 16 F16-17). The RoE route alone gives it,
+    /// and `grantFromRoe` is not built yet.
+    pub const REWRITE_CONVERTED_TO_INTEGER: &str = "converted_to_integer";
 
     /// Every rewrite kind of 3.4.
     pub const REWRITE_KINDS: &[&str] = &[
@@ -325,18 +374,27 @@ pub mod codes {
         REWRITE_WIDENED_DENY,
         REWRITE_MERGED_DUPLICATE_CONTACT,
         REWRITE_MAX_DEPTH_CAPPED,
+        REWRITE_TRANSLATOR_PREFIX_CARVED,
+        REWRITE_CUT_TO_WINDOW,
+        REWRITE_WIDENED_CRITICALITY,
+        REWRITE_CONVERTED_TO_INTEGER,
     ];
 }
 
 /// A refused grant, request or proof (section 4): the stable `code`, an RFC
 /// 6901 `path` from the document's root, a `detail` that says what to fix,
-/// and the document's `id` when it is a valid grant id (read before any
-/// other check).
+/// the `index` of the grant in a chain that the refusal is about, and the
+/// document's `id` when it is a valid grant id (read before any other
+/// check).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GrantRefusal {
     pub code: &'static str,
     pub path: String,
     pub detail: String,
+    /// Round 19 F19-3: which grant of a chain the refusal is about. `None`
+    /// in this layer, which reads one record at a time; the chain layer sets
+    /// it.
+    pub index: Option<usize>,
     pub document_id: Option<String>,
 }
 
@@ -346,15 +404,22 @@ impl GrantRefusal {
             code: r.code,
             path: r.path,
             detail: r.detail,
+            index: None,
             document_id,
         }
     }
 
-    /// `{"code", "path", "detail"}`, plus `documentId` when known.
+    /// `{"code", "path", "detail"}`, plus `index` when set and `documentId`
+    /// when known.
     pub fn to_json(&self) -> Value {
         let mut v = json!({"code": self.code, "path": self.path, "detail": self.detail});
-        if let (Some(id), Some(m)) = (&self.document_id, v.as_object_mut()) {
-            m.insert("documentId".into(), json!(id));
+        if let Some(m) = v.as_object_mut() {
+            if let Some(i) = self.index {
+                m.insert("index".into(), json!(i));
+            }
+            if let Some(id) = &self.document_id {
+                m.insert("documentId".into(), json!(id));
+            }
         }
         v
     }
@@ -400,6 +465,17 @@ pub fn data_versions() -> Value {
     DataVersions::current().to_json()
 }
 
+/// `instantText` (section 9, round 16 F16-4): a native instant's exact
+/// stored value, unit and epoch, written as the target time a typed wrapper
+/// passes on, floored once to the nanosecond toward the past and never
+/// rounded. The rules are [`crate::engagement::time::instant_text`]'s; a
+/// refusal's path starts at the request's root and carries no document id.
+pub fn instant_text(request: &Value) -> Result<String, GrantRefusal> {
+    crate::nesting::deep_guard!(Err(GrantRefusal::of(too_deep_refusal(), None)); request);
+    crate::engagement::time::instant_text(request)
+        .map_err(|e| GrantRefusal::of(read::from_time(e), None))
+}
+
 /// The document's `id`, when it is a valid grant id (section 4).
 fn document_id(record: &Value) -> Option<String> {
     record
@@ -434,6 +510,85 @@ fn grant_size(grant: &Value) -> Result<(), names::Refusal> {
     Ok(())
 }
 
+/// Round 13 F13-3: a record given as a value is measured as its JCS form,
+/// before any other work on it (`too_large` at `""`). `what` names the
+/// record in the detail. The value's depth is checked first, so the JCS
+/// writer never meets a value nested past the core's limit.
+fn record_value_size(record: &Value, what: &str) -> Result<(), names::Refusal> {
+    let bytes = crate::jcs::canonicalize(record).len();
+    if bytes > MAX_RECORD_BYTES {
+        return Err(read::refuse(
+            codes::TOO_LARGE,
+            "",
+            format!(
+                "{what} given as a value is measured as its JCS form, which is {bytes} bytes; a \
+                 record is at most {MAX_RECORD_BYTES} bytes (1 MiB)"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Where `statusLists` sits in a `verifyChain` request.
+const STATUS_LISTS: &str = "/statusLists";
+
+/// Check the size caps of a `statusLists` input (3.9, round 13 F13-3): the
+/// status list credentials keyed by `id`, each given as a value. At most
+/// [`MAX_STATUS_LISTS`] credentials (`list_too_long` at `/statusLists`),
+/// each at most [`MAX_RECORD_BYTES`] in JCS form (`too_large` at its key,
+/// `/statusLists/<id>`), and at most [`MAX_STATUS_LISTS_BYTES`] together
+/// (`too_large` at `/statusLists`). A `statusLists` that is not an object is
+/// `trust_input_invalid` at `/statusLists` (round 14 F14-11, section 4: a
+/// malformed `statusLists` is a malformed trust input). Paths are the
+/// request's, as 3.9 gives them. `verifyChain` runs this before it reads any
+/// list; it and the JSON entry come in stage 4, which also measures
+/// `statusListsText` the same way, each text after one leading U+FEFF.
+pub fn check_status_lists_size(lists: &Value) -> Result<(), GrantRefusal> {
+    let of = |r: names::Refusal| GrantRefusal::of(r, None);
+    let Value::Object(obj) = lists else {
+        return Err(of(read::refuse(
+            codes::TRUST_INPUT_INVALID,
+            STATUS_LISTS,
+            format!(
+                "statusLists is an object that maps each status list credential's id to the \
+                 credential, not {}",
+                read::type_name(lists)
+            ),
+        )));
+    };
+    if obj.len() > MAX_STATUS_LISTS {
+        return Err(of(read::refuse(
+            codes::LIST_TOO_LONG,
+            STATUS_LISTS,
+            format!(
+                "statusLists holds {} credentials; at most {MAX_STATUS_LISTS}",
+                obj.len()
+            ),
+        )));
+    }
+    let mut keys: Vec<&String> = obj.keys().collect();
+    keys.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    let mut total = 0usize;
+    for k in keys {
+        let credential = &obj[k];
+        let at = read::join(STATUS_LISTS, k);
+        read::depth(credential).map_err(|e| of(e.at(&at)))?;
+        record_value_size(credential, "a status list credential").map_err(|e| of(e.at(&at)))?;
+        total += crate::jcs::canonicalize(credential).len();
+    }
+    if total > MAX_STATUS_LISTS_BYTES {
+        return Err(of(read::refuse(
+            codes::TOO_LARGE,
+            STATUS_LISTS,
+            format!(
+                "the status list credentials hold {total} bytes together, each measured as a \
+                 record; at most {MAX_STATUS_LISTS_BYTES} bytes (16 MiB)"
+            ),
+        )));
+    }
+    Ok(())
+}
+
 fn build_value(request: &Value) -> Result<Built, names::Refusal> {
     read::depth(request)?;
     let (grant, report) = body::build(request)?;
@@ -458,14 +613,23 @@ fn validate_value(grant: &Value) -> Result<ValidatedGrant, names::Refusal> {
 /// Build the canonical grant from a `buildGrant` request (3.4), and report
 /// every change. Pointers in a refusal and in the report's `inputPaths` start
 /// at the request's root.
+///
+/// Round 13 F13-3: the request is a record, so its JCS form is at most
+/// 1 MiB (`too_large` at `""`), checked before it is read.
 pub fn build_grant(request: &Value) -> Result<Built, GrantRefusal> {
     crate::nesting::deep_guard!(Err(GrantRefusal::of(too_deep_refusal(), None)); request);
-    with_id(build_value(request), request)
+    with_id(
+        read::depth(request)
+            .and_then(|()| record_value_size(request, "a buildGrant request"))
+            .and_then(|()| build_value(request)),
+        request,
+    )
 }
 
 /// [`build_grant`] from request text: at most 1 MiB, no member named twice,
 /// no whole number outside 64 bits, no fraction, exponent or `-0` in an
-/// integer member (3.9).
+/// integer member (3.9). One leading byte order mark is skipped (round 11
+/// F11-9).
 pub fn build_grant_text(text: &str) -> Result<Built, GrantRefusal> {
     let request = read::record_text(text).map_err(|e| GrantRefusal::of(e, None))?;
     with_id(build_value(&request), &request)
@@ -473,13 +637,14 @@ pub fn build_grant_text(text: &str) -> Result<Built, GrantRefusal> {
 
 /// Validate a grant (3.4): every member's rule, and every value equal to
 /// its canonical form (`not_canonical`). A proof, when present, is read
-/// only for its shape; [`check_grant_proofs`] checks it.
+/// only for its shape; the chain check verifies it (3.6).
 pub fn validate_grant(grant: &Value) -> Result<ValidatedGrant, GrantRefusal> {
     crate::nesting::deep_guard!(Err(GrantRefusal::of(too_deep_refusal(), None)); grant);
     with_id(validate_value(grant), grant)
 }
 
-/// [`validate_grant`] from grant text (3.9).
+/// [`validate_grant`] from grant text (3.9). One leading byte order mark is
+/// skipped (round 11 F11-9), so the digest is the same with or without it.
 pub fn validate_grant_text(text: &str) -> Result<ValidatedGrant, GrantRefusal> {
     let grant = read::record_text(text).map_err(|e| GrantRefusal::of(e, None))?;
     with_id(validate_value(&grant), &grant)
@@ -495,7 +660,12 @@ pub fn engagement_digest(grant: &Value) -> Result<String, GrantRefusal> {
 /// Validate a grant and check its proofs (3.6) with the issuer's pinned
 /// keys, at `now_ns` (nanoseconds since 1970) with a verification skew of
 /// `skew_seconds` (0 to 120).
-pub fn verify_grant(
+///
+/// Round 19 F19-3: inside the crate only. Section 9 has no single-grant
+/// `verify_grant`, so a caller never skips the chain check; `verifyChain`
+/// will call this for each grant.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn verify_grant(
     grant: &Value,
     keys: &IssuerKeys<'_>,
     now_ns: i128,
@@ -510,8 +680,10 @@ pub fn verify_grant(
     Ok(v)
 }
 
-/// Check a grant's proofs only (3.6); see [`verify_grant`].
-pub fn check_grant_proofs(
+/// Check a grant's proofs only (3.6); see [`verify_grant`]. Inside the
+/// crate only (round 19 F19-3).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn check_grant_proofs(
     grant: &Value,
     keys: &IssuerKeys<'_>,
     now_ns: i128,
@@ -520,6 +692,7 @@ pub fn check_grant_proofs(
     crate::nesting::deep_guard!(Err(GrantRefusal::of(too_deep_refusal(), None)); grant);
     with_id(
         read::depth(grant)
+            .and_then(|()| grant_size(grant))
             .and_then(|()| proofs::check_grant_proofs(grant, keys, now_ns, skew_seconds)),
         grant,
     )
@@ -527,7 +700,10 @@ pub fn check_grant_proofs(
 
 /// The signing input of a grant's `eddsa-jcs-2022` proof for a signer whose
 /// key lives elsewhere (3.6): `{"grant", "proof", "signingInput"}`. The
-/// grant must validate; any proof it carries is replaced.
+/// grant must validate, its size without a proof included; any proof it
+/// carries is replaced. The proof's own size is not known here, so a grant
+/// near the limit is refused (`too_large`) only when the signed grant is
+/// validated.
 pub fn prepare_signing(
     grant: &Value,
     verification_method: &str,
@@ -544,6 +720,10 @@ pub fn prepare_signing(
 /// Sign a grant that validates (3.6): one `eddsa-jcs-2022` proof, or a proof
 /// set when the options carry post-quantum keys. The seed is wiped before
 /// this returns.
+///
+/// Round 12 F12-7: the 1 MiB limit counts the proofs (3.9), so a grant
+/// whose signed JCS form is over it is refused (`too_large`), even when it
+/// built and validated without them.
 pub fn sign_grant(
     grant: &Value,
     seed: &mut [u8; 32],

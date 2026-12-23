@@ -398,18 +398,14 @@
     },
     {
       "address": "127.0.0.1",
-      "forbidden": false,
-      "classes": [
-        "loopback"
-      ],
+      "forbidden": true,
+      "classes": [],
       "metadata": false
     },
     {
       "address": "::1",
-      "forbidden": false,
-      "classes": [
-        "loopback"
-      ],
+      "forbidden": true,
+      "classes": [],
       "metadata": false
     },
     {

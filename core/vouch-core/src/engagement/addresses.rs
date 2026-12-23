@@ -15,7 +15,10 @@
 //! - [`parse_prefix`] reads `address/length` and refuses host bits;
 //!   [`check_prefix_carrying`], [`check_allow_block`] and
 //!   [`check_allow_blocks`] apply the role rules; [`aggregate_by`] writes the
-//!   smallest covering set of blocks.
+//!   smallest covering set of blocks; [`carve_translator_prefixes`] takes a
+//!   listed translator prefix out of an allow block (round 10 R10-3), and
+//!   [`check_written_allow_block`] refuses an allow selector written inside
+//!   one (round 11 F11-5).
 //!
 //! Address order is numeric everywhere (Z1): IPv4 first, then the address
 //! value, then the prefix length. That is the derived order of [`Address`]
@@ -423,7 +426,7 @@ pub fn check_resolution_address(text: &str, nat64: &[Prefix]) -> Result<Address,
 }
 
 // =============================================================================
-// Router anycast addresses (3.3.3, 3.8 step 6, round 6 V7)
+// Router anycast addresses (3.3.3, 3.8 step 1, round 6 V7, round 16 F16-2)
 // =============================================================================
 
 /// The first interface identifier of RFC 2526's reserved subnet anycast
@@ -469,10 +472,10 @@ pub fn reserved_anycast(a: Address) -> Option<ReservedAnycast> {
     None
 }
 
-/// Step 6 of a decision for a target's address (3.8, round 6 V7, round 7
-/// W1): an IPv6 address of a reserved anycast form ([`reserved_anycast`]) is
-/// never a target, whatever the grant allows, so it is denied with
-/// `address_reserved_anycast`. No allow block lifts the denial, a `/128`
+/// A target parse rule of a decision (3.8 step 1, round 6 V7, round 7 W1,
+/// round 16 F16-2): an IPv6 address of a reserved anycast form
+/// ([`reserved_anycast`]) is never a target, whatever the grant allows, so
+/// it is denied with `address_reserved_anycast`. No allow block lifts the denial, a `/128`
 /// that names the address included. The returned refusal's code is the
 /// decision reason, and its detail says to test the device at another of
 /// its addresses. Addresses in `resolutions` are never checked here: they
@@ -683,13 +686,22 @@ pub fn require_canonical_prefix(text: &str, p: Prefix) -> Result<(), Refusal> {
 
 /// Read builder shorthand (3.3.2) of the prefix and address families: a
 /// string with a `/` is a prefix; any other string is an address, made `/32`
-/// or `/128`. A failing string gets its own family's code.
+/// or `/128`. A failing string gets its own family's code. A host written
+/// with a scheme or a port (`https://edi.partnerco.example`,
+/// `edi.partnerco.example:443`) keeps that code, with a detail that says to
+/// write the host name alone (round 14 F14-19).
 pub fn shorthand_prefix(text: &str) -> Result<Prefix, Refusal> {
-    if text.contains('/') {
+    let read = if text.contains('/') {
         parse_prefix(text)
     } else {
         parse_address(text).map(Prefix::host)
-    }
+    };
+    read.map_err(|mut e| {
+        if let Some(detail) = super::names::host_with_scheme_or_port_detail(text) {
+            e.detail = detail;
+        }
+        e
+    })
 }
 
 // =============================================================================
@@ -740,9 +752,13 @@ pub fn carrying_table() -> Vec<CarryingRange> {
         .collect()
 }
 
+/// The name of a translator prefix the grant lists, among the carrying
+/// ranges.
+const LISTED_NAT64: &str = "listed_nat64";
+
 fn listed_ranges(nat64: &[Prefix]) -> impl Iterator<Item = CarryingRange> + '_ {
     nat64.iter().map(|p| CarryingRange {
-        name: "listed_nat64",
+        name: LISTED_NAT64,
         prefix: *p,
         code: codes::ADDRESS_EMBEDS_IPV4,
         embedding: Embedding::Rfc6052,
@@ -851,6 +867,15 @@ pub enum PrefixRole {
 }
 
 impl PrefixRole {
+    /// The roles that widen what runs, and so follow the allow rule: an
+    /// allow block and a lowering criticality prefix.
+    fn follows_allow_rule(self) -> bool {
+        matches!(
+            self,
+            PrefixRole::Allow | PrefixRole::CriticalityBelowDefault
+        )
+    }
+
     fn keeps_strict_supersets(self) -> bool {
         matches!(
             self,
@@ -877,6 +902,9 @@ fn carrying_overlap(p: Prefix, r: &CarryingRange) -> (bool, bool) {
     (true, p.contains(r.prefix) && p != r.prefix)
 }
 
+/// The name of an ISATAP block among the carrying ranges.
+const ISATAP: &str = "isatap";
+
 /// The ISATAP blocks a prefix longer than /64 is checked against (Z4): for
 /// each of the four identifier values, the /96 in the prefix's /64 whose
 /// interface-identifier bits 64 to 95 hold it.
@@ -891,7 +919,7 @@ fn isatap_ranges(p: Prefix) -> Vec<CarryingRange> {
     ISATAP_IDS
         .iter()
         .map(|id| CarryingRange {
-            name: "isatap",
+            name: ISATAP,
             prefix: Prefix::new(Address::V6(net64 | (u128::from(*id) << 32)), 96)
                 .expect("an ISATAP /96 has no host bits"),
             code: codes::ADDRESS_EMBEDS_IPV4,
@@ -910,7 +938,20 @@ fn isatap_ranges(p: Prefix) -> Vec<CarryingRange> {
 /// that strictly contains one range but lies inside another (a nested
 /// range) is refused. Prefixes of /64 or shorter always hold ISATAP
 /// addresses and are kept. For a set of allow blocks, use
-/// [`check_allow_blocks`], which runs the ISATAP test on their union.
+/// [`check_allow_blocks`], which runs the ISATAP test on their union, and
+/// for a grant's lowering blocks [`check_lowering_blocks`] (round 12
+/// F12-11).
+///
+/// Round 10 R10-3: the exception covers the built-in table and the ISATAP
+/// blocks only, never a translator prefix the grant lists. Every address
+/// under a listed prefix reaches a check as the IPv4 address behind it, or
+/// is refused, so an IPv6 block that holds part of one is dead there. A
+/// deny or raising prefix, an entry's `addresses` block or a mark block that
+/// overlaps a listed prefix in any way is refused, and the detail says to
+/// carve the translator prefix out and deny or raise the IPv4 addresses
+/// behind it. A builder carves an allow block, and since round 12 F12-11 a
+/// criticality block below the default, itself
+/// ([`carve_translator_prefixes`]).
 pub fn check_prefix_carrying(p: Prefix, role: PrefixRole, nat64: &[Prefix]) -> Result<(), Refusal> {
     carrying_check(p, role, nat64, p)
 }
@@ -934,19 +975,73 @@ fn carrying_check(
     ranges.extend(isatap_ranges(isatap_of));
     for r in &ranges {
         let (overlaps, strictly_inside) = carrying_overlap(p, r);
-        if !overlaps || (role.keeps_strict_supersets() && strictly_inside) {
+        if !overlaps || (role.keeps_strict_supersets() && strictly_inside && r.name != LISTED_NAT64)
+        {
             continue;
         }
-        return Err(refuse(
-            r.code,
+        let detail = if r.name == LISTED_NAT64 {
+            listed_overlap_detail(p, r.prefix, role, strictly_inside)
+        } else if r.name == ISATAP && strictly_inside && role.follows_allow_rule() {
+            isatap_detail(p, r.prefix)
+        } else {
             format!(
                 "{p} overlaps {} ({}), whose addresses carry IPv4 addresses; write the IPv4 \
                  addresses or prefixes instead",
                 r.prefix, r.name
-            ),
-        ));
+            )
+        };
+        return Err(refuse(r.code, detail));
     }
     Ok(())
+}
+
+/// The detail for an allow block or a lowering prefix longer than /64 that
+/// holds an ISATAP block (round 12 F12-11, conformance L2): it names the
+/// `/96` and the way out, the blocks around it or the `/64` that holds it.
+fn isatap_detail(p: Prefix, isatap: Prefix) -> String {
+    let net64 = match isatap.address() {
+        Address::V6(v) => Prefix::new(Address::V6(v & !((1u128 << 64) - 1)), 64)
+            .expect("a /64 with its host bits cleared"),
+        Address::V4(_) => isatap,
+    };
+    format!(
+        "{p} holds the ISATAP block {isatap}, whose addresses carry IPv4 addresses and are \
+         refused wherever they appear; write the blocks around it, or the /64 that holds it \
+         ({net64}), instead"
+    )
+}
+
+/// The detail for a prefix that overlaps a translator prefix the grant
+/// lists (round 10 R10-3). Round 12 F12-11 (conformance L1): a lowering
+/// prefix gets its own text, because lowering never reaches those
+/// addresses.
+fn listed_overlap_detail(p: Prefix, listed: Prefix, role: PrefixRole, holds: bool) -> String {
+    let what = format!(
+        "{p} overlaps the translator prefix {listed} that the grant lists in nat64Prefixes, and \
+         every address under it reaches a check only as the IPv4 address behind it"
+    );
+    match (role, holds) {
+        (PrefixRole::Allow, true) => format!(
+            "{what}; a builder carves the translator prefix out of an allow block, so write the \
+             blocks around it, and the IPv4 addresses behind it instead"
+        ),
+        (PrefixRole::CriticalityBelowDefault, true) => format!(
+            "{what}; lowering cannot reach these addresses, and a builder carves the translator \
+             prefix out of a criticality entry below the default, so write the blocks around \
+             the listed prefix, and lower the IPv4 addresses behind it instead"
+        ),
+        (PrefixRole::CriticalityBelowDefault, false) => format!(
+            "{what}; lowering cannot reach these addresses; lower the IPv4 addresses or \
+             prefixes behind it instead"
+        ),
+        (PrefixRole::Allow, false) => {
+            format!("{what}; write the IPv4 addresses or prefixes instead")
+        }
+        _ => format!(
+            "{what}; carve the translator prefix out of this block, and deny or raise the IPv4 \
+             addresses behind it"
+        ),
+    }
 }
 
 // =============================================================================
@@ -976,15 +1071,22 @@ impl RangeClass {
         (0..tables::SPECIAL.len()).map(|i| RangeClass(i as u8))
     }
 
-    /// Read a class token; anything else is `range_class_unknown`.
+    /// Read a class token; anything else is `range_class_unknown`. Round 21
+    /// (F21-2) made loopback a forbidden range, so `loopback` is no longer a
+    /// class, and its detail says that loopback is never allowed.
     pub fn parse(token: &str) -> Result<RangeClass, Refusal> {
         RangeClass::all()
             .find(|c| c.as_str() == token)
             .ok_or_else(|| {
-                refuse(
-                    codes::RANGE_CLASS_UNKNOWN,
-                    format!("{token:?} is not a special-range class"),
-                )
+                let detail = if token == "loopback" {
+                    String::from(
+                        "\"loopback\" is not a special-range class: loopback (127.0.0.0/8 \
+                         and ::1/128) is never allowed, because it names the sender's own host",
+                    )
+                } else {
+                    format!("{token:?} is not a special-range class")
+                };
+                refuse(codes::RANGE_CLASS_UNKNOWN, detail)
             })
     }
 
@@ -1034,8 +1136,9 @@ pub fn special_classes_overlapping(p: Prefix) -> Vec<RangeClass> {
         .collect()
 }
 
-/// The ranges that are forbidden always: 0.0.0.0/8, 224.0.0.0/4,
-/// 240.0.0.0/4, ::/128 and ff00::/8.
+/// The ranges that are forbidden always: 0.0.0.0/8, 127.0.0.0/8
+/// (loopback), 224.0.0.0/4, 240.0.0.0/4, ::/128, ::1/128 (loopback) and
+/// ff00::/8.
 pub fn forbidden_ranges() -> Vec<Prefix> {
     tables::FORBIDDEN
         .iter()
@@ -1227,28 +1330,66 @@ pub fn check_allow_block(
 /// services never creates a refusal: `2001:db8:1:2::/64` stays allowed when
 /// its two halves carry different ports. A refusal's path is the failing
 /// block's index (`/i`). Returns each block's notes, in order.
+///
+/// Round 10 R10-3: the union holds the listed translator prefixes too, so a
+/// carve ([`carve_translator_prefixes`]) never creates an ISATAP refusal,
+/// the same way a split by services never does. The 48 blocks of
+/// `2001:db8:a::/48` around a listed `2001:db8:a:64::/96` pass, and their
+/// union is the `/48` again. An address with an ISATAP identifier is still
+/// refused as a target and in `resolutions`.
 pub fn check_allow_blocks(
     blocks: &[Prefix],
     acknowledged: &[RangeClass],
     nat64: &[Prefix],
 ) -> Result<Vec<AllowBlockNotes>, Refusal> {
-    let union = aggregate(blocks);
+    let holders = union_holders(blocks, nat64);
     let mut out = Vec::with_capacity(blocks.len());
-    for (i, b) in blocks.iter().enumerate() {
-        // The union is sorted and disjoint, so the block that holds b is the
-        // last one starting at or before b.
-        let k = union.partition_point(|u| u.address() <= b.address());
-        let holder = k
-            .checked_sub(1)
-            .map(|k| union[k])
-            .filter(|u| u.contains(*b))
-            .expect("the union holds every block");
+    for (i, (b, holder)) in blocks.iter().zip(holders).enumerate() {
         out.push(
             allow_block_checks(*b, holder, acknowledged, nat64)
                 .map_err(|e| e.at(&format!("/{i}")))?,
         );
     }
     Ok(out)
+}
+
+/// For each block, the block of the union of `blocks` and the listed
+/// translator prefixes that holds it: the block the ISATAP test reads.
+fn union_holders(blocks: &[Prefix], nat64: &[Prefix]) -> Vec<Prefix> {
+    let mut with_listed: Vec<Prefix> = blocks.to_vec();
+    with_listed.extend(nat64.iter().copied());
+    let union = aggregate(&with_listed);
+    blocks
+        .iter()
+        .map(|b| {
+            // The union is sorted and disjoint, so the block that holds b is
+            // the last one starting at or before b.
+            let k = union.partition_point(|u| u.address() <= b.address());
+            k.checked_sub(1)
+                .map(|k| union[k])
+                .filter(|u| u.contains(*b))
+                .expect("the union holds every block")
+        })
+        .collect()
+}
+
+/// The carrying-range rule for the `ipRange` blocks of a grant's
+/// criticality entries below the default (3.3.3, 3.3.4, round 12 F12-11):
+/// [`check_prefix_carrying`] in the role
+/// [`PrefixRole::CriticalityBelowDefault`], except that the ISATAP test
+/// runs on the union of these blocks and the listed translator prefixes, as
+/// it does for allow blocks. So the pieces a builder carves around a listed
+/// prefix pass: the three pieces of `2001:db8:5a::/48` around
+/// `2001:db8:5a:64::/96` that hold an ISATAP block are kept, because their
+/// union is the `/48` again. A refusal's path is the failing block's index
+/// (`/i`).
+pub fn check_lowering_blocks(blocks: &[Prefix], nat64: &[Prefix]) -> Result<(), Refusal> {
+    let holders = union_holders(blocks, nat64);
+    for (i, (b, holder)) in blocks.iter().zip(holders).enumerate() {
+        carrying_check(*b, PrefixRole::CriticalityBelowDefault, nat64, holder)
+            .map_err(|e| e.at(&format!("/{i}")))?;
+    }
+    Ok(())
 }
 
 fn allow_block_checks(
@@ -1301,23 +1442,51 @@ fn allow_block_checks(
 
 /// The lengths RFC 6052 allows for a NAT64 prefix.
 pub const NAT64_LENGTHS: [u8; 6] = [32, 40, 48, 56, 64, 96];
+
+/// What `"none"` states in `targets.nat64Prefixes` (round 10 R10-3), for
+/// the `missing_nat64_prefixes` details.
+pub const NONE_MEANS: &str = "\"none\" means no translator prefix beyond the well-known ones in \
+                              the built-in table (64:ff9b::/96 and 64:ff9b:1::/48); listing \
+                              those is fine, and a builder drops them";
 /// The most prefixes `targets.nat64Prefixes` holds, after canonicalization.
 pub const MAX_NAT64_PREFIXES: usize = 64;
 
 /// `targets.nat64Prefixes` (a list) as a builder writes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Nat64Prefixes {
-    /// The canonical list: sorted, with no prefix inside another.
+    /// The canonical list: sorted, with no prefix inside another. Empty
+    /// when nothing remains, written `"none"`.
     pub prefixes: Vec<Prefix>,
     /// Indexes of the input entries dropped because another entry holds
-    /// them, or repeats them (`dropped_redundant`).
+    /// them, or repeats them, or because they equal a translator range of
+    /// the built-in table (`dropped_redundant`).
     pub dropped: Vec<usize>,
+}
+
+/// The ranges of the built-in carrying table that are themselves
+/// translator prefixes: `64:ff9b::/96` and `64:ff9b:1::/48` (RFC 6052,
+/// RFC 8215).
+const TABLE_TRANSLATOR_RANGES: [&str; 2] = ["nat64_well_known", "nat64_local_use"];
+
+/// True when `p` is exactly one of the built-in table's translator ranges
+/// (round 10 R10-3). Listing one is fine and changes nothing: the table
+/// already holds it, so a builder drops it (`dropped_redundant`).
+pub fn is_table_translator_range(p: Prefix) -> bool {
+    carrying_table()
+        .iter()
+        .any(|r| TABLE_TRANSLATOR_RANGES.contains(&r.name) && r.prefix == p)
 }
 
 /// One NAT64 prefix (3.3.3): the prefix rules of 3.3.4, then IPv6 only,
 /// with an RFC 6052 length, overlapping no range of the built-in carrying
 /// table and, for a /96, no ISATAP block. Each of those three is
 /// `nat64_prefix_invalid`, and the detail names the range.
+///
+/// Round 10 R10-3: a prefix equal to one of the table's own translator
+/// ranges, `64:ff9b::/96` or `64:ff9b:1::/48`, is accepted here
+/// ([`is_table_translator_range`]); [`build_nat64_prefixes`] drops it. A
+/// sub-prefix of the local-use `/48` still overlaps it and stays
+/// `nat64_prefix_invalid`.
 pub fn check_nat64_prefix(text: &str) -> Result<Prefix, Refusal> {
     let p = parse_prefix(text)?;
     if p.is_ipv4() || !NAT64_LENGTHS.contains(&p.length()) {
@@ -1325,6 +1494,9 @@ pub fn check_nat64_prefix(text: &str) -> Result<Prefix, Refusal> {
             codes::NAT64_PREFIX_INVALID,
             "a NAT64 prefix is an IPv6 prefix of length 32, 40, 48, 56, 64 or 96 (RFC 6052)",
         ));
+    }
+    if is_table_translator_range(p) {
+        return Ok(p);
     }
     check_prefix_carrying(p, PrefixRole::Nat64, &[]).map_err(|e| {
         refuse(
@@ -1340,16 +1512,22 @@ pub fn check_nat64_prefix(text: &str) -> Result<Prefix, Refusal> {
 
 /// Build `targets.nat64Prefixes` from a non-empty list (Z2, Z5): each entry
 /// checked (paths `/i`), sorted, and an entry inside another, or repeating
-/// it, dropped. More than 64 after that is `list_too_long`.
+/// it, dropped. An entry equal to one of the table's translator ranges is
+/// dropped too (round 10 R10-3), so `["64:ff9b::/96"]` builds an empty list,
+/// written `"none"`. More than 64 after that is `list_too_long`.
 pub fn build_nat64_prefixes(texts: &[&str]) -> Result<Nat64Prefixes, Refusal> {
     let mut parsed: Vec<(Prefix, usize)> = Vec::with_capacity(texts.len());
+    let mut dropped = Vec::new();
     for (i, t) in texts.iter().enumerate() {
         let p = check_nat64_prefix(t).map_err(|e| e.at(&format!("/{i}")))?;
-        parsed.push((p, i));
+        if is_table_translator_range(p) {
+            dropped.push(i);
+        } else {
+            parsed.push((p, i));
+        }
     }
     parsed.sort();
     let mut kept: Vec<Prefix> = Vec::new();
-    let mut dropped = Vec::new();
     for (p, i) in parsed {
         // Sorted by address then length, so a holder comes before what it holds.
         // Kept prefixes are disjoint and sorted, so only the last can hold p.
@@ -1384,10 +1562,20 @@ pub fn validate_nat64_prefixes(texts: &[&str]) -> Result<Vec<Prefix>, Refusal> {
             .zip(texts)
             .all(|(p, t)| p.canonical_text() == *t);
     if !same {
-        return Err(refuse(
-            codes::NOT_CANONICAL,
-            "NAT64 prefixes are written canonically, sorted, with none inside another",
-        ));
+        // Round 10 R10-3: name a table translator range, which a builder
+        // drops.
+        let table = texts
+            .iter()
+            .filter_map(|t| parse_prefix(t).ok())
+            .find(|p| is_table_translator_range(*p));
+        let detail = match table {
+            Some(p) => format!(
+                "{} is a translator range of the built-in table, which a builder drops; {NONE_MEANS}",
+                p.canonical_text()
+            ),
+            None => "NAT64 prefixes are written canonically, sorted, with none inside another".into(),
+        };
+        return Err(refuse(codes::NOT_CANONICAL, detail));
     }
     Ok(built.prefixes)
 }
@@ -1422,8 +1610,10 @@ pub fn build_nat64_member(value: &Value) -> Result<Nat64Prefixes, Refusal> {
         )),
         Value::Array(list) if list.is_empty() => Err(refuse(
             codes::MISSING_NAT64_PREFIXES,
-            "write \"none\" when the client has no NAT64 prefix of its own; an empty list is \
-             not allowed",
+            format!(
+                "write \"none\" when the client has no NAT64 prefix of its own; an empty list is \
+                 not allowed. {NONE_MEANS}"
+            ),
         )),
         Value::Array(list) => build_nat64_prefixes(&string_items(list, "NAT64 prefix")?),
         _ => Err(refuse(
@@ -1448,8 +1638,10 @@ pub fn validate_nat64_member(value: &Value) -> Result<Vec<Prefix>, Refusal> {
 // An entry's addresses (3.3.10, Z3)
 // =============================================================================
 
-/// The most prefixes an entry's `addresses` holds, after aggregation.
-pub const MAX_ENTRY_ADDRESSES: usize = 64;
+/// The most prefixes an entry's `addresses` holds, after aggregation:
+/// 4096 (round 15 F15-13), as a mark's `addresses`, so an entry can list a
+/// CDN's published blocks. `nat64Prefixes` keeps 64.
+pub const MAX_ENTRY_ADDRESSES: usize = 4096;
 
 /// An entry's `addresses` as a builder writes them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1462,9 +1654,10 @@ pub struct EntryAddresses {
 
 /// Read an entry's `addresses` (3.3.10): a non-empty list of prefixes
 /// (`missing_entry_addresses`), each read by [`parse_prefix`] (path `/i`),
-/// aggregated within the entry (RFC 4632), at most 64 blocks after that
-/// (Z5), and each aggregated block checked by the deny-prefix carrying rule
-/// (Z3); a refused block's path names the first input it came from.
+/// aggregated within the entry (RFC 4632), at most [`MAX_ENTRY_ADDRESSES`]
+/// blocks after that (Z5, round 15 F15-13), and each aggregated block
+/// checked by the deny-prefix carrying rule (Z3); a refused block's path
+/// names the first input it came from.
 pub fn build_entry_addresses(texts: &[&str], nat64: &[Prefix]) -> Result<EntryAddresses, Refusal> {
     if texts.is_empty() {
         return Err(refuse(
@@ -1765,6 +1958,130 @@ pub fn aggregate(prefixes: &[Prefix]) -> Vec<Prefix> {
         .into_iter()
         .map(|b| b.prefix)
         .collect()
+}
+
+/// One allow block carved around the translator prefixes it strictly holds
+/// (round 10 R10-3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Carve {
+    /// The smallest set of CIDR blocks that covers the block less the
+    /// listed prefixes, sorted.
+    pub pieces: Vec<Prefix>,
+    /// The listed prefixes carved out of the block, sorted.
+    pub carved: Vec<Prefix>,
+}
+
+/// Carve the listed translator prefixes out of an allow block (3.3.3, round
+/// 10 R10-3). None when the block strictly holds none of them. A block
+/// inside or equal to a listed prefix is not carved: the carrying check
+/// refuses it (`address_embeds_ipv4`).
+///
+/// Otherwise the block becomes the smallest set of CIDR blocks that covers
+/// it less every listed prefix it strictly holds, each piece with the
+/// block's services. That set is unique and no two of its pieces are
+/// siblings, so aggregating it again leaves it as it is: the carved form is
+/// the one canonical form. `2001:db8:a::/48` around `2001:db8:a:64::/96`
+/// gives 48 pieces, `/49` to `/96`.
+pub fn carve_translator_prefixes(block: Prefix, nat64: &[Prefix]) -> Option<Carve> {
+    let mut inside: Vec<Prefix> = nat64
+        .iter()
+        .copied()
+        .filter(|n| block.contains(*n) && *n != block)
+        .collect();
+    if inside.is_empty() {
+        return None;
+    }
+    inside.sort();
+    // A listed list never nests, but keep only the outermost to be safe.
+    let mut carved: Vec<Prefix> = Vec::with_capacity(inside.len());
+    for c in inside {
+        if !carved.last().is_some_and(|o: &Prefix| o.contains(c)) {
+            carved.push(c);
+        }
+    }
+    let v4 = block.is_ipv4();
+    let mut pieces = Vec::new();
+    let mut lo = Some(block.first());
+    for c in &carved {
+        let Some(from) = lo else {
+            break;
+        };
+        if c.first() > from {
+            pieces.extend(range_to_blocks(v4, from, c.first() - 1));
+        }
+        lo = if c.last() >= block.last() {
+            None
+        } else {
+            Some(c.last() + 1)
+        };
+    }
+    if let Some(from) = lo {
+        pieces.extend(range_to_blocks(v4, from, block.last()));
+    }
+    pieces.sort();
+    Some(Carve { pieces, carved })
+}
+
+/// Round 11 F11-5: an allow selector, as the request writes it, that lies
+/// inside or is equal to a listed translator prefix is refused
+/// (`address_embeds_ipv4`), even when a selector beside it would aggregate
+/// over it. Every address it names reaches a check only as the IPv4 address
+/// behind it. So is one that listed prefixes side by side cover whole, such
+/// as the `/95` that holds two listed `/96`s: carving would leave nothing of
+/// it. A selector that strictly holds a listed prefix is otherwise carved
+/// ([`carve_translator_prefixes`]) before the union by services.
+pub fn check_written_allow_block(block: Prefix, nat64: &[Prefix]) -> Result<(), Refusal> {
+    check_written_block(block, PrefixRole::Allow, nat64)
+}
+
+/// [`check_written_allow_block`] for a block a builder carves: an allow
+/// selector, or the `ipRange` of a criticality entry below the default
+/// (round 12 F12-11), which a builder carves the same way. The detail
+/// follows the role.
+pub fn check_written_block(
+    block: Prefix,
+    role: PrefixRole,
+    nat64: &[Prefix],
+) -> Result<(), Refusal> {
+    if let Some(n) = nat64.iter().find(|n| n.contains(block)) {
+        return Err(refuse(
+            codes::ADDRESS_EMBEDS_IPV4,
+            listed_overlap_detail(block, *n, role, false),
+        ));
+    }
+    // Listed prefixes never overlap one another, so they cover the block
+    // whole when their sizes add up to its size. Counted without carving, so
+    // a selector repeated many times costs little.
+    let inside: Vec<Prefix> = nat64
+        .iter()
+        .copied()
+        .filter(|n| block.contains(*n) && *n != block)
+        .collect();
+    let mut covered: u128 = 0;
+    for n in &inside {
+        covered = covered
+            .saturating_add(n.last() - n.first())
+            .saturating_add(1);
+    }
+    if !inside.is_empty() && covered.checked_sub(1) == Some(block.last() - block.first()) {
+        let held: Vec<String> = inside.iter().map(|p| p.canonical_text()).collect();
+        let way_out = if role == PrefixRole::CriticalityBelowDefault {
+            "lowering cannot reach these addresses; lower the IPv4 addresses or prefixes behind \
+             them instead"
+        } else {
+            "write the IPv4 addresses or prefixes instead"
+        };
+        return Err(refuse(
+            codes::ADDRESS_EMBEDS_IPV4,
+            format!(
+                "{block} is covered whole by the translator prefixes {} that the grant lists in \
+                 nat64Prefixes, and every address under them reaches a check only as the IPv4 \
+                 address behind it; {way_out}",
+                held.join(" and ")
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// The pairs of inputs that share an address, `(i, j)` with `i < j`,

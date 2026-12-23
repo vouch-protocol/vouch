@@ -190,3 +190,10 @@ path = "fuzz_targets/engagement_build_grant.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "engagement_instant_text"
+path = "fuzz_targets/engagement_instant_text.rs"
+test = false
+doc = false
+bench = false

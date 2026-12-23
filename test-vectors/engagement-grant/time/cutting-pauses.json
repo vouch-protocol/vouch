@@ -1,0 +1,1284 @@
+{
+  "description": "The time part of timeEdges for one grant and for chains (design section 6; round 17 F17-1 and F17-2). Each chain lists its grants, root first, each with its validity and canonical window. expected.opening is the chain's opening: the intersection of its grants' openings (openings.json), with until no later than statusEdge when the chain has one, then moved S seconds earlier, S the largest of the target's clockSkewSeconds and every grant's minClockSkewSeconds. expected.lastCuttingPauseStart is the latest start, at or before time, of a pause of any grant that shares an instant with the chain's hours, or null. The chain's hours are the instants inside every grant's validity, window and weekly hours read through that grant's own recorded offsets, with pauses ignored. It depends on neither runStartedAt nor the skew, and is given whether the opening is null or not. Item 14 reads it (A14-1): a standing approval given at instant A starts a run at R only when lastCuttingPauseStart at R is null or earlier than A. statusEdge (from statusList, which is for people) is an input here; verifyChain computes it. local is the time read in the root's zone, for people. Every expected value is computed by brute force, one second at a time, and checked against the intent written in the generator.",
+  "chains": [
+    {
+      "name": "a14_1_singapore",
+      "note": "A14-1's test (round 17 F17-2, bypass M2): Asia/Singapore, Mon to Fri 18:00 to 23:00, a pause every night 01:00 to 03:00, and a freeze on Wednesday 2027-05-05 from 00:00 to 24:00 local. The nightly pauses lie wholly inside the weekly closure, so none cuts the hours; the freeze holds Wednesday's 18:00 to 23:00, so it does. Monday's standing approval (given at 2027-05-03T09:00:00Z, Monday 17:00) covers Tuesday's run, and Thursday's run waits for a fresh one, because the freeze started after the approval.",
+      "grants": [
+        {
+          "validFrom": "2027-05-01T00:00:00Z",
+          "validUntil": "2027-06-01T00:00:00Z",
+          "window": {
+            "timeZone": "Asia/Singapore",
+            "start": "2027-05-02T16:00:00Z",
+            "end": "2027-05-30T16:00:00Z",
+            "offsets": [
+              {
+                "from": "2027-05-02T16:00:00Z",
+                "offset": "+08:00"
+              }
+            ],
+            "weekly": [
+              {
+                "from": "mon 18:00",
+                "until": "mon 23:00"
+              },
+              {
+                "from": "tue 18:00",
+                "until": "tue 23:00"
+              },
+              {
+                "from": "wed 18:00",
+                "until": "wed 23:00"
+              },
+              {
+                "from": "thu 18:00",
+                "until": "thu 23:00"
+              },
+              {
+                "from": "fri 18:00",
+                "until": "fri 23:00"
+              }
+            ],
+            "pauses": [
+              {
+                "start": "2027-05-02T17:00:00Z",
+                "end": "2027-05-02T19:00:00Z"
+              },
+              {
+                "start": "2027-05-03T17:00:00Z",
+                "end": "2027-05-03T19:00:00Z"
+              },
+              {
+                "start": "2027-05-04T16:00:00Z",
+                "end": "2027-05-05T16:00:00Z"
+              },
+              {
+                "start": "2027-05-05T17:00:00Z",
+                "end": "2027-05-05T19:00:00Z"
+              },
+              {
+                "start": "2027-05-06T17:00:00Z",
+                "end": "2027-05-06T19:00:00Z"
+              },
+              {
+                "start": "2027-05-07T17:00:00Z",
+                "end": "2027-05-07T19:00:00Z"
+              },
+              {
+                "start": "2027-05-08T17:00:00Z",
+                "end": "2027-05-08T19:00:00Z"
+              },
+              {
+                "start": "2027-05-09T17:00:00Z",
+                "end": "2027-05-09T19:00:00Z"
+              },
+              {
+                "start": "2027-05-10T17:00:00Z",
+                "end": "2027-05-10T19:00:00Z"
+              },
+              {
+                "start": "2027-05-11T17:00:00Z",
+                "end": "2027-05-11T19:00:00Z"
+              },
+              {
+                "start": "2027-05-12T17:00:00Z",
+                "end": "2027-05-12T19:00:00Z"
+              },
+              {
+                "start": "2027-05-13T17:00:00Z",
+                "end": "2027-05-13T19:00:00Z"
+              },
+              {
+                "start": "2027-05-14T17:00:00Z",
+                "end": "2027-05-14T19:00:00Z"
+              },
+              {
+                "start": "2027-05-15T17:00:00Z",
+                "end": "2027-05-15T19:00:00Z"
+              },
+              {
+                "start": "2027-05-16T17:00:00Z",
+                "end": "2027-05-16T19:00:00Z"
+              },
+              {
+                "start": "2027-05-17T17:00:00Z",
+                "end": "2027-05-17T19:00:00Z"
+              },
+              {
+                "start": "2027-05-18T17:00:00Z",
+                "end": "2027-05-18T19:00:00Z"
+              },
+              {
+                "start": "2027-05-19T17:00:00Z",
+                "end": "2027-05-19T19:00:00Z"
+              },
+              {
+                "start": "2027-05-20T17:00:00Z",
+                "end": "2027-05-20T19:00:00Z"
+              },
+              {
+                "start": "2027-05-21T17:00:00Z",
+                "end": "2027-05-21T19:00:00Z"
+              },
+              {
+                "start": "2027-05-22T17:00:00Z",
+                "end": "2027-05-22T19:00:00Z"
+              },
+              {
+                "start": "2027-05-23T17:00:00Z",
+                "end": "2027-05-23T19:00:00Z"
+              },
+              {
+                "start": "2027-05-24T17:00:00Z",
+                "end": "2027-05-24T19:00:00Z"
+              },
+              {
+                "start": "2027-05-25T17:00:00Z",
+                "end": "2027-05-25T19:00:00Z"
+              },
+              {
+                "start": "2027-05-26T17:00:00Z",
+                "end": "2027-05-26T19:00:00Z"
+              },
+              {
+                "start": "2027-05-27T17:00:00Z",
+                "end": "2027-05-27T19:00:00Z"
+              },
+              {
+                "start": "2027-05-28T17:00:00Z",
+                "end": "2027-05-28T19:00:00Z"
+              },
+              {
+                "start": "2027-05-29T17:00:00Z",
+                "end": "2027-05-29T19:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "checks": [
+        {
+          "name": "tuesday_1800",
+          "target": {
+            "time": "2027-05-04T10:00:00Z"
+          },
+          "local": "Tue 2027-05-04 18:00:00 +08:00 (+08, Asia/Singapore)",
+          "expected": {
+            "opening": {
+              "from": "2027-05-04T10:00:00Z",
+              "until": "2027-05-04T15:00:00Z"
+            },
+            "lastCuttingPauseStart": null
+          }
+        },
+        {
+          "name": "one_second_before_the_freeze",
+          "target": {
+            "time": "2027-05-04T15:59:59Z"
+          },
+          "local": "Tue 2027-05-04 23:59:59 +08:00 (+08, Asia/Singapore)",
+          "expected": {
+            "opening": null,
+            "lastCuttingPauseStart": null
+          }
+        },
+        {
+          "name": "freeze_start",
+          "target": {
+            "time": "2027-05-04T16:00:00Z"
+          },
+          "local": "Wed 2027-05-05 00:00:00 +08:00 (+08, Asia/Singapore)",
+          "expected": {
+            "opening": null,
+            "lastCuttingPauseStart": "2027-05-04T16:00:00Z"
+          }
+        },
+        {
+          "name": "wednesday_1200_in_the_freeze",
+          "target": {
+            "time": "2027-05-05T04:00:00Z"
+          },
+          "local": "Wed 2027-05-05 12:00:00 +08:00 (+08, Asia/Singapore)",
+          "expected": {
+            "opening": null,
+            "lastCuttingPauseStart": "2027-05-04T16:00:00Z"
+          }
+        },
+        {
+          "name": "thursday_1800",
+          "target": {
+            "time": "2027-05-06T10:00:00Z"
+          },
+          "local": "Thu 2027-05-06 18:00:00 +08:00 (+08, Asia/Singapore)",
+          "expected": {
+            "opening": {
+              "from": "2027-05-06T10:00:00Z",
+              "until": "2027-05-06T15:00:00Z"
+            },
+            "lastCuttingPauseStart": "2027-05-04T16:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a14_1_singapore_root_with_a_thursday_pause",
+      "note": "Round 17 F17-2: the Singapore root with one more pause, Thursday 18:00 to 19:00 local (2027-05-06T10:00:00Z to 11:00:00Z). Alone, the root's hours hold that hour, so at Thursday 20:00 the latest cutting pause is the Thursday one.",
+      "grants": [
+        {
+          "validFrom": "2027-05-01T00:00:00Z",
+          "validUntil": "2027-06-01T00:00:00Z",
+          "window": {
+            "timeZone": "Asia/Singapore",
+            "start": "2027-05-02T16:00:00Z",
+            "end": "2027-05-30T16:00:00Z",
+            "offsets": [
+              {
+                "from": "2027-05-02T16:00:00Z",
+                "offset": "+08:00"
+              }
+            ],
+            "weekly": [
+              {
+                "from": "mon 18:00",
+                "until": "mon 23:00"
+              },
+              {
+                "from": "tue 18:00",
+                "until": "tue 23:00"
+              },
+              {
+                "from": "wed 18:00",
+                "until": "wed 23:00"
+              },
+              {
+                "from": "thu 18:00",
+                "until": "thu 23:00"
+              },
+              {
+                "from": "fri 18:00",
+                "until": "fri 23:00"
+              }
+            ],
+            "pauses": [
+              {
+                "start": "2027-05-02T17:00:00Z",
+                "end": "2027-05-02T19:00:00Z"
+              },
+              {
+                "start": "2027-05-03T17:00:00Z",
+                "end": "2027-05-03T19:00:00Z"
+              },
+              {
+                "start": "2027-05-04T16:00:00Z",
+                "end": "2027-05-05T16:00:00Z"
+              },
+              {
+                "start": "2027-05-05T17:00:00Z",
+                "end": "2027-05-05T19:00:00Z"
+              },
+              {
+                "start": "2027-05-06T10:00:00Z",
+                "end": "2027-05-06T11:00:00Z"
+              },
+              {
+                "start": "2027-05-06T17:00:00Z",
+                "end": "2027-05-06T19:00:00Z"
+              },
+              {
+                "start": "2027-05-07T17:00:00Z",
+                "end": "2027-05-07T19:00:00Z"
+              },
+              {
+                "start": "2027-05-08T17:00:00Z",
+                "end": "2027-05-08T19:00:00Z"
+              },
+              {
+                "start": "2027-05-09T17:00:00Z",
+                "end": "2027-05-09T19:00:00Z"
+              },
+              {
+                "start": "2027-05-10T17:00:00Z",
+                "end": "2027-05-10T19:00:00Z"
+              },
+              {
+                "start": "2027-05-11T17:00:00Z",
+                "end": "2027-05-11T19:00:00Z"
+              },
+              {
+                "start": "2027-05-12T17:00:00Z",
+                "end": "2027-05-12T19:00:00Z"
+              },
+              {
+                "start": "2027-05-13T17:00:00Z",
+                "end": "2027-05-13T19:00:00Z"
+              },
+              {
+                "start": "2027-05-14T17:00:00Z",
+                "end": "2027-05-14T19:00:00Z"
+              },
+              {
+                "start": "2027-05-15T17:00:00Z",
+                "end": "2027-05-15T19:00:00Z"
+              },
+              {
+                "start": "2027-05-16T17:00:00Z",
+                "end": "2027-05-16T19:00:00Z"
+              },
+              {
+                "start": "2027-05-17T17:00:00Z",
+                "end": "2027-05-17T19:00:00Z"
+              },
+              {
+                "start": "2027-05-18T17:00:00Z",
+                "end": "2027-05-18T19:00:00Z"
+              },
+              {
+                "start": "2027-05-19T17:00:00Z",
+                "end": "2027-05-19T19:00:00Z"
+              },
+              {
+                "start": "2027-05-20T17:00:00Z",
+                "end": "2027-05-20T19:00:00Z"
+              },
+              {
+                "start": "2027-05-21T17:00:00Z",
+                "end": "2027-05-21T19:00:00Z"
+              },
+              {
+                "start": "2027-05-22T17:00:00Z",
+                "end": "2027-05-22T19:00:00Z"
+              },
+              {
+                "start": "2027-05-23T17:00:00Z",
+                "end": "2027-05-23T19:00:00Z"
+              },
+              {
+                "start": "2027-05-24T17:00:00Z",
+                "end": "2027-05-24T19:00:00Z"
+              },
+              {
+                "start": "2027-05-25T17:00:00Z",
+                "end": "2027-05-25T19:00:00Z"
+              },
+              {
+                "start": "2027-05-26T17:00:00Z",
+                "end": "2027-05-26T19:00:00Z"
+              },
+              {
+                "start": "2027-05-27T17:00:00Z",
+                "end": "2027-05-27T19:00:00Z"
+              },
+              {
+                "start": "2027-05-28T17:00:00Z",
+                "end": "2027-05-28T19:00:00Z"
+              },
+              {
+                "start": "2027-05-29T17:00:00Z",
+                "end": "2027-05-29T19:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "checks": [
+        {
+          "name": "thursday_2000",
+          "target": {
+            "time": "2027-05-06T12:00:00Z"
+          },
+          "local": "Thu 2027-05-06 20:00:00 +08:00 (+08, Asia/Singapore)",
+          "expected": {
+            "opening": {
+              "from": "2027-05-06T11:00:00Z",
+              "until": "2027-05-06T15:00:00Z"
+            },
+            "lastCuttingPauseStart": "2027-05-06T10:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a14_1_singapore_chain",
+      "note": "Round 17 F17-2: the chain [R, G1], R the root with the Thursday pause and G1 with weekly hours Mon to Fri 20:00 to 23:00, carrying every root pause. The chain's hours are 20:00 to 23:00, so the Thursday 18:00 to 19:00 pause starts later than the freeze but cuts nothing: at Thursday 20:00 the latest cutting pause is still the freeze.",
+      "grants": [
+        {
+          "validFrom": "2027-05-01T00:00:00Z",
+          "validUntil": "2027-06-01T00:00:00Z",
+          "window": {
+            "timeZone": "Asia/Singapore",
+            "start": "2027-05-02T16:00:00Z",
+            "end": "2027-05-30T16:00:00Z",
+            "offsets": [
+              {
+                "from": "2027-05-02T16:00:00Z",
+                "offset": "+08:00"
+              }
+            ],
+            "weekly": [
+              {
+                "from": "mon 18:00",
+                "until": "mon 23:00"
+              },
+              {
+                "from": "tue 18:00",
+                "until": "tue 23:00"
+              },
+              {
+                "from": "wed 18:00",
+                "until": "wed 23:00"
+              },
+              {
+                "from": "thu 18:00",
+                "until": "thu 23:00"
+              },
+              {
+                "from": "fri 18:00",
+                "until": "fri 23:00"
+              }
+            ],
+            "pauses": [
+              {
+                "start": "2027-05-02T17:00:00Z",
+                "end": "2027-05-02T19:00:00Z"
+              },
+              {
+                "start": "2027-05-03T17:00:00Z",
+                "end": "2027-05-03T19:00:00Z"
+              },
+              {
+                "start": "2027-05-04T16:00:00Z",
+                "end": "2027-05-05T16:00:00Z"
+              },
+              {
+                "start": "2027-05-05T17:00:00Z",
+                "end": "2027-05-05T19:00:00Z"
+              },
+              {
+                "start": "2027-05-06T10:00:00Z",
+                "end": "2027-05-06T11:00:00Z"
+              },
+              {
+                "start": "2027-05-06T17:00:00Z",
+                "end": "2027-05-06T19:00:00Z"
+              },
+              {
+                "start": "2027-05-07T17:00:00Z",
+                "end": "2027-05-07T19:00:00Z"
+              },
+              {
+                "start": "2027-05-08T17:00:00Z",
+                "end": "2027-05-08T19:00:00Z"
+              },
+              {
+                "start": "2027-05-09T17:00:00Z",
+                "end": "2027-05-09T19:00:00Z"
+              },
+              {
+                "start": "2027-05-10T17:00:00Z",
+                "end": "2027-05-10T19:00:00Z"
+              },
+              {
+                "start": "2027-05-11T17:00:00Z",
+                "end": "2027-05-11T19:00:00Z"
+              },
+              {
+                "start": "2027-05-12T17:00:00Z",
+                "end": "2027-05-12T19:00:00Z"
+              },
+              {
+                "start": "2027-05-13T17:00:00Z",
+                "end": "2027-05-13T19:00:00Z"
+              },
+              {
+                "start": "2027-05-14T17:00:00Z",
+                "end": "2027-05-14T19:00:00Z"
+              },
+              {
+                "start": "2027-05-15T17:00:00Z",
+                "end": "2027-05-15T19:00:00Z"
+              },
+              {
+                "start": "2027-05-16T17:00:00Z",
+                "end": "2027-05-16T19:00:00Z"
+              },
+              {
+                "start": "2027-05-17T17:00:00Z",
+                "end": "2027-05-17T19:00:00Z"
+              },
+              {
+                "start": "2027-05-18T17:00:00Z",
+                "end": "2027-05-18T19:00:00Z"
+              },
+              {
+                "start": "2027-05-19T17:00:00Z",
+                "end": "2027-05-19T19:00:00Z"
+              },
+              {
+                "start": "2027-05-20T17:00:00Z",
+                "end": "2027-05-20T19:00:00Z"
+              },
+              {
+                "start": "2027-05-21T17:00:00Z",
+                "end": "2027-05-21T19:00:00Z"
+              },
+              {
+                "start": "2027-05-22T17:00:00Z",
+                "end": "2027-05-22T19:00:00Z"
+              },
+              {
+                "start": "2027-05-23T17:00:00Z",
+                "end": "2027-05-23T19:00:00Z"
+              },
+              {
+                "start": "2027-05-24T17:00:00Z",
+                "end": "2027-05-24T19:00:00Z"
+              },
+              {
+                "start": "2027-05-25T17:00:00Z",
+                "end": "2027-05-25T19:00:00Z"
+              },
+              {
+                "start": "2027-05-26T17:00:00Z",
+                "end": "2027-05-26T19:00:00Z"
+              },
+              {
+                "start": "2027-05-27T17:00:00Z",
+                "end": "2027-05-27T19:00:00Z"
+              },
+              {
+                "start": "2027-05-28T17:00:00Z",
+                "end": "2027-05-28T19:00:00Z"
+              },
+              {
+                "start": "2027-05-29T17:00:00Z",
+                "end": "2027-05-29T19:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "validFrom": "2027-05-01T00:00:00Z",
+          "validUntil": "2027-06-01T00:00:00Z",
+          "window": {
+            "timeZone": "Asia/Singapore",
+            "start": "2027-05-02T16:00:00Z",
+            "end": "2027-05-30T16:00:00Z",
+            "offsets": [
+              {
+                "from": "2027-05-02T16:00:00Z",
+                "offset": "+08:00"
+              }
+            ],
+            "weekly": [
+              {
+                "from": "mon 20:00",
+                "until": "mon 23:00"
+              },
+              {
+                "from": "tue 20:00",
+                "until": "tue 23:00"
+              },
+              {
+                "from": "wed 20:00",
+                "until": "wed 23:00"
+              },
+              {
+                "from": "thu 20:00",
+                "until": "thu 23:00"
+              },
+              {
+                "from": "fri 20:00",
+                "until": "fri 23:00"
+              }
+            ],
+            "pauses": [
+              {
+                "start": "2027-05-02T17:00:00Z",
+                "end": "2027-05-02T19:00:00Z"
+              },
+              {
+                "start": "2027-05-03T17:00:00Z",
+                "end": "2027-05-03T19:00:00Z"
+              },
+              {
+                "start": "2027-05-04T16:00:00Z",
+                "end": "2027-05-05T16:00:00Z"
+              },
+              {
+                "start": "2027-05-05T17:00:00Z",
+                "end": "2027-05-05T19:00:00Z"
+              },
+              {
+                "start": "2027-05-06T10:00:00Z",
+                "end": "2027-05-06T11:00:00Z"
+              },
+              {
+                "start": "2027-05-06T17:00:00Z",
+                "end": "2027-05-06T19:00:00Z"
+              },
+              {
+                "start": "2027-05-07T17:00:00Z",
+                "end": "2027-05-07T19:00:00Z"
+              },
+              {
+                "start": "2027-05-08T17:00:00Z",
+                "end": "2027-05-08T19:00:00Z"
+              },
+              {
+                "start": "2027-05-09T17:00:00Z",
+                "end": "2027-05-09T19:00:00Z"
+              },
+              {
+                "start": "2027-05-10T17:00:00Z",
+                "end": "2027-05-10T19:00:00Z"
+              },
+              {
+                "start": "2027-05-11T17:00:00Z",
+                "end": "2027-05-11T19:00:00Z"
+              },
+              {
+                "start": "2027-05-12T17:00:00Z",
+                "end": "2027-05-12T19:00:00Z"
+              },
+              {
+                "start": "2027-05-13T17:00:00Z",
+                "end": "2027-05-13T19:00:00Z"
+              },
+              {
+                "start": "2027-05-14T17:00:00Z",
+                "end": "2027-05-14T19:00:00Z"
+              },
+              {
+                "start": "2027-05-15T17:00:00Z",
+                "end": "2027-05-15T19:00:00Z"
+              },
+              {
+                "start": "2027-05-16T17:00:00Z",
+                "end": "2027-05-16T19:00:00Z"
+              },
+              {
+                "start": "2027-05-17T17:00:00Z",
+                "end": "2027-05-17T19:00:00Z"
+              },
+              {
+                "start": "2027-05-18T17:00:00Z",
+                "end": "2027-05-18T19:00:00Z"
+              },
+              {
+                "start": "2027-05-19T17:00:00Z",
+                "end": "2027-05-19T19:00:00Z"
+              },
+              {
+                "start": "2027-05-20T17:00:00Z",
+                "end": "2027-05-20T19:00:00Z"
+              },
+              {
+                "start": "2027-05-21T17:00:00Z",
+                "end": "2027-05-21T19:00:00Z"
+              },
+              {
+                "start": "2027-05-22T17:00:00Z",
+                "end": "2027-05-22T19:00:00Z"
+              },
+              {
+                "start": "2027-05-23T17:00:00Z",
+                "end": "2027-05-23T19:00:00Z"
+              },
+              {
+                "start": "2027-05-24T17:00:00Z",
+                "end": "2027-05-24T19:00:00Z"
+              },
+              {
+                "start": "2027-05-25T17:00:00Z",
+                "end": "2027-05-25T19:00:00Z"
+              },
+              {
+                "start": "2027-05-26T17:00:00Z",
+                "end": "2027-05-26T19:00:00Z"
+              },
+              {
+                "start": "2027-05-27T17:00:00Z",
+                "end": "2027-05-27T19:00:00Z"
+              },
+              {
+                "start": "2027-05-28T17:00:00Z",
+                "end": "2027-05-28T19:00:00Z"
+              },
+              {
+                "start": "2027-05-29T17:00:00Z",
+                "end": "2027-05-29T19:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "checks": [
+        {
+          "name": "thursday_2000",
+          "target": {
+            "time": "2027-05-06T12:00:00Z"
+          },
+          "local": "Thu 2027-05-06 20:00:00 +08:00 (+08, Asia/Singapore)",
+          "expected": {
+            "opening": {
+              "from": "2027-05-06T12:00:00Z",
+              "until": "2027-05-06T15:00:00Z"
+            },
+            "lastCuttingPauseStart": "2027-05-04T16:00:00Z"
+          }
+        },
+        {
+          "name": "thursday_1830_in_the_pause",
+          "target": {
+            "time": "2027-05-06T10:30:00Z"
+          },
+          "local": "Thu 2027-05-06 18:30:00 +08:00 (+08, Asia/Singapore)",
+          "expected": {
+            "opening": null,
+            "lastCuttingPauseStart": "2027-05-04T16:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "pause_ending_where_the_hours_start",
+      "note": "Round 17 F17-2: a pause from 01:00 to 18:00 local on Friday 2027-05-07 ends exactly where the hours start, so it shares no instant with them and does not count. The opening starts at its end.",
+      "grants": [
+        {
+          "validFrom": "2027-05-01T00:00:00Z",
+          "validUntil": "2027-06-01T00:00:00Z",
+          "window": {
+            "timeZone": "Asia/Singapore",
+            "start": "2027-05-02T16:00:00Z",
+            "end": "2027-05-30T16:00:00Z",
+            "offsets": [
+              {
+                "from": "2027-05-02T16:00:00Z",
+                "offset": "+08:00"
+              }
+            ],
+            "weekly": [
+              {
+                "from": "mon 18:00",
+                "until": "mon 23:00"
+              },
+              {
+                "from": "tue 18:00",
+                "until": "tue 23:00"
+              },
+              {
+                "from": "wed 18:00",
+                "until": "wed 23:00"
+              },
+              {
+                "from": "thu 18:00",
+                "until": "thu 23:00"
+              },
+              {
+                "from": "fri 18:00",
+                "until": "fri 23:00"
+              }
+            ],
+            "pauses": [
+              {
+                "start": "2027-05-06T17:00:00Z",
+                "end": "2027-05-07T10:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "checks": [
+        {
+          "name": "friday_1800",
+          "target": {
+            "time": "2027-05-07T10:00:00Z"
+          },
+          "local": "Fri 2027-05-07 18:00:00 +08:00 (+08, Asia/Singapore)",
+          "expected": {
+            "opening": {
+              "from": "2027-05-07T10:00:00Z",
+              "until": "2027-05-07T15:00:00Z"
+            },
+            "lastCuttingPauseStart": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "pause_ending_one_minute_into_the_hours",
+      "note": "Round 17 F17-2: the same pause ending at 18:01 local shares 18:00 to 18:01, so it counts.",
+      "grants": [
+        {
+          "validFrom": "2027-05-01T00:00:00Z",
+          "validUntil": "2027-06-01T00:00:00Z",
+          "window": {
+            "timeZone": "Asia/Singapore",
+            "start": "2027-05-02T16:00:00Z",
+            "end": "2027-05-30T16:00:00Z",
+            "offsets": [
+              {
+                "from": "2027-05-02T16:00:00Z",
+                "offset": "+08:00"
+              }
+            ],
+            "weekly": [
+              {
+                "from": "mon 18:00",
+                "until": "mon 23:00"
+              },
+              {
+                "from": "tue 18:00",
+                "until": "tue 23:00"
+              },
+              {
+                "from": "wed 18:00",
+                "until": "wed 23:00"
+              },
+              {
+                "from": "thu 18:00",
+                "until": "thu 23:00"
+              },
+              {
+                "from": "fri 18:00",
+                "until": "fri 23:00"
+              }
+            ],
+            "pauses": [
+              {
+                "start": "2027-05-06T17:00:00Z",
+                "end": "2027-05-07T10:01:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "checks": [
+        {
+          "name": "friday_1801",
+          "target": {
+            "time": "2027-05-07T10:01:00Z"
+          },
+          "local": "Fri 2027-05-07 18:01:00 +08:00 (+08, Asia/Singapore)",
+          "expected": {
+            "opening": {
+              "from": "2027-05-07T10:01:00Z",
+              "until": "2027-05-07T15:00:00Z"
+            },
+            "lastCuttingPauseStart": "2027-05-06T17:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "no_weekly_hours",
+      "note": "Round 17 F17-2: a grant with no weekly hours: its hours are its validity and window, so every pause counts once it has started.",
+      "grants": [
+        {
+          "validFrom": "2027-03-01T00:00:00Z",
+          "validUntil": "2027-04-01T00:00:00Z",
+          "window": {
+            "timeZone": "UTC",
+            "start": "2027-03-08T00:00:00Z",
+            "end": "2027-03-13T00:00:00Z",
+            "pauses": [
+              {
+                "start": "2027-03-09T02:00:00Z",
+                "end": "2027-03-09T03:00:00Z"
+              },
+              {
+                "start": "2027-03-10T02:00:00Z",
+                "end": "2027-03-10T03:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "checks": [
+        {
+          "name": "before_any_pause",
+          "target": {
+            "time": "2027-03-09T01:59:59Z"
+          },
+          "local": "Tue 2027-03-09 01:59:59 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-08T00:00:00Z",
+              "until": "2027-03-09T02:00:00Z"
+            },
+            "lastCuttingPauseStart": null
+          }
+        },
+        {
+          "name": "in_the_first",
+          "target": {
+            "time": "2027-03-09T02:30:00Z"
+          },
+          "local": "Tue 2027-03-09 02:30:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": null,
+            "lastCuttingPauseStart": "2027-03-09T02:00:00Z"
+          }
+        },
+        {
+          "name": "between",
+          "target": {
+            "time": "2027-03-09T12:00:00Z"
+          },
+          "local": "Tue 2027-03-09 12:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-09T03:00:00Z",
+              "until": "2027-03-10T02:00:00Z"
+            },
+            "lastCuttingPauseStart": "2027-03-09T02:00:00Z"
+          }
+        },
+        {
+          "name": "after_both",
+          "target": {
+            "time": "2027-03-11T12:00:00Z"
+          },
+          "local": "Thu 2027-03-11 12:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-10T03:00:00Z",
+              "until": "2027-03-13T00:00:00Z"
+            },
+            "lastCuttingPauseStart": "2027-03-10T02:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "pause_outside_a_grant_window",
+      "note": "Round 17 F17-2: the grant above with a sub-grant whose window starts at 2027-03-09T12:00:00Z. The root's first pause lies outside the sub-grant's window, so it cuts nothing in the chain, and before the second starts there is no cutting pause.",
+      "grants": [
+        {
+          "validFrom": "2027-03-01T00:00:00Z",
+          "validUntil": "2027-04-01T00:00:00Z",
+          "window": {
+            "timeZone": "UTC",
+            "start": "2027-03-08T00:00:00Z",
+            "end": "2027-03-13T00:00:00Z",
+            "pauses": [
+              {
+                "start": "2027-03-09T02:00:00Z",
+                "end": "2027-03-09T03:00:00Z"
+              },
+              {
+                "start": "2027-03-10T02:00:00Z",
+                "end": "2027-03-10T03:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "validFrom": "2027-03-01T00:00:00Z",
+          "validUntil": "2027-04-01T00:00:00Z",
+          "window": {
+            "timeZone": "UTC",
+            "start": "2027-03-09T12:00:00Z",
+            "end": "2027-03-13T00:00:00Z",
+            "pauses": [
+              {
+                "start": "2027-03-10T02:00:00Z",
+                "end": "2027-03-10T03:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "checks": [
+        {
+          "name": "after_the_first",
+          "target": {
+            "time": "2027-03-09T13:00:00Z"
+          },
+          "local": "Tue 2027-03-09 13:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-09T12:00:00Z",
+              "until": "2027-03-10T02:00:00Z"
+            },
+            "lastCuttingPauseStart": null
+          }
+        },
+        {
+          "name": "after_the_second",
+          "target": {
+            "time": "2027-03-11T12:00:00Z"
+          },
+          "local": "Thu 2027-03-11 12:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-10T03:00:00Z",
+              "until": "2027-03-13T00:00:00Z"
+            },
+            "lastCuttingPauseStart": "2027-03-10T02:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "new_york_hours_through_the_schedule",
+      "note": "Round 17 F17-2: New York, Mondays 09:00 to 10:00, across the 2027-03-14 change. On Monday 2027-03-15 (EDT, -04:00) the pause 13:30Z to 13:45Z is 09:30 to 09:45 and cuts the hours; the pause 14:15Z to 14:30Z is 10:15 to 10:30 and does not. Read at the window's first offset, -05:00, the answer would flip.",
+      "grants": [
+        {
+          "validFrom": "2027-03-01T00:00:00Z",
+          "validUntil": "2027-04-01T00:00:00Z",
+          "window": {
+            "timeZone": "America/New_York",
+            "start": "2027-03-08T05:00:00Z",
+            "end": "2027-03-20T04:00:00Z",
+            "offsets": [
+              {
+                "from": "2027-03-08T05:00:00Z",
+                "offset": "-05:00"
+              },
+              {
+                "from": "2027-03-14T07:00:00Z",
+                "offset": "-04:00"
+              }
+            ],
+            "weekly": [
+              {
+                "from": "mon 09:00",
+                "until": "mon 10:00"
+              }
+            ],
+            "pauses": [
+              {
+                "start": "2027-03-15T13:30:00Z",
+                "end": "2027-03-15T13:45:00Z"
+              },
+              {
+                "start": "2027-03-15T14:15:00Z",
+                "end": "2027-03-15T14:30:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "checks": [
+        {
+          "name": "monday_0915_edt",
+          "target": {
+            "time": "2027-03-15T13:15:00Z"
+          },
+          "local": "Mon 2027-03-15 09:15:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-15T13:00:00Z",
+              "until": "2027-03-15T13:30:00Z"
+            },
+            "lastCuttingPauseStart": null
+          }
+        },
+        {
+          "name": "monday_1100_edt",
+          "target": {
+            "time": "2027-03-15T15:00:00Z"
+          },
+          "local": "Mon 2027-03-15 11:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": null,
+            "lastCuttingPauseStart": "2027-03-15T13:30:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "singapore_with_a_status_edge",
+      "note": "Round 17 F17-1 and F17-2 together: the Singapore root with a status list created at 2027-05-06T10:30:00Z under statusMaxAgeSeconds 1800, so its status edge is 2027-05-06T11:00:00.000000001Z. With clockSkewSeconds 60, Thursday's opening ends at 10:59:00.000000001Z. lastCuttingPauseStart depends on neither the skew nor the list.",
+      "grants": [
+        {
+          "validFrom": "2027-05-01T00:00:00Z",
+          "validUntil": "2027-06-01T00:00:00Z",
+          "window": {
+            "timeZone": "Asia/Singapore",
+            "start": "2027-05-02T16:00:00Z",
+            "end": "2027-05-30T16:00:00Z",
+            "offsets": [
+              {
+                "from": "2027-05-02T16:00:00Z",
+                "offset": "+08:00"
+              }
+            ],
+            "weekly": [
+              {
+                "from": "mon 18:00",
+                "until": "mon 23:00"
+              },
+              {
+                "from": "tue 18:00",
+                "until": "tue 23:00"
+              },
+              {
+                "from": "wed 18:00",
+                "until": "wed 23:00"
+              },
+              {
+                "from": "thu 18:00",
+                "until": "thu 23:00"
+              },
+              {
+                "from": "fri 18:00",
+                "until": "fri 23:00"
+              }
+            ],
+            "pauses": [
+              {
+                "start": "2027-05-02T17:00:00Z",
+                "end": "2027-05-02T19:00:00Z"
+              },
+              {
+                "start": "2027-05-03T17:00:00Z",
+                "end": "2027-05-03T19:00:00Z"
+              },
+              {
+                "start": "2027-05-04T16:00:00Z",
+                "end": "2027-05-05T16:00:00Z"
+              },
+              {
+                "start": "2027-05-05T17:00:00Z",
+                "end": "2027-05-05T19:00:00Z"
+              },
+              {
+                "start": "2027-05-06T17:00:00Z",
+                "end": "2027-05-06T19:00:00Z"
+              },
+              {
+                "start": "2027-05-07T17:00:00Z",
+                "end": "2027-05-07T19:00:00Z"
+              },
+              {
+                "start": "2027-05-08T17:00:00Z",
+                "end": "2027-05-08T19:00:00Z"
+              },
+              {
+                "start": "2027-05-09T17:00:00Z",
+                "end": "2027-05-09T19:00:00Z"
+              },
+              {
+                "start": "2027-05-10T17:00:00Z",
+                "end": "2027-05-10T19:00:00Z"
+              },
+              {
+                "start": "2027-05-11T17:00:00Z",
+                "end": "2027-05-11T19:00:00Z"
+              },
+              {
+                "start": "2027-05-12T17:00:00Z",
+                "end": "2027-05-12T19:00:00Z"
+              },
+              {
+                "start": "2027-05-13T17:00:00Z",
+                "end": "2027-05-13T19:00:00Z"
+              },
+              {
+                "start": "2027-05-14T17:00:00Z",
+                "end": "2027-05-14T19:00:00Z"
+              },
+              {
+                "start": "2027-05-15T17:00:00Z",
+                "end": "2027-05-15T19:00:00Z"
+              },
+              {
+                "start": "2027-05-16T17:00:00Z",
+                "end": "2027-05-16T19:00:00Z"
+              },
+              {
+                "start": "2027-05-17T17:00:00Z",
+                "end": "2027-05-17T19:00:00Z"
+              },
+              {
+                "start": "2027-05-18T17:00:00Z",
+                "end": "2027-05-18T19:00:00Z"
+              },
+              {
+                "start": "2027-05-19T17:00:00Z",
+                "end": "2027-05-19T19:00:00Z"
+              },
+              {
+                "start": "2027-05-20T17:00:00Z",
+                "end": "2027-05-20T19:00:00Z"
+              },
+              {
+                "start": "2027-05-21T17:00:00Z",
+                "end": "2027-05-21T19:00:00Z"
+              },
+              {
+                "start": "2027-05-22T17:00:00Z",
+                "end": "2027-05-22T19:00:00Z"
+              },
+              {
+                "start": "2027-05-23T17:00:00Z",
+                "end": "2027-05-23T19:00:00Z"
+              },
+              {
+                "start": "2027-05-24T17:00:00Z",
+                "end": "2027-05-24T19:00:00Z"
+              },
+              {
+                "start": "2027-05-25T17:00:00Z",
+                "end": "2027-05-25T19:00:00Z"
+              },
+              {
+                "start": "2027-05-26T17:00:00Z",
+                "end": "2027-05-26T19:00:00Z"
+              },
+              {
+                "start": "2027-05-27T17:00:00Z",
+                "end": "2027-05-27T19:00:00Z"
+              },
+              {
+                "start": "2027-05-28T17:00:00Z",
+                "end": "2027-05-28T19:00:00Z"
+              },
+              {
+                "start": "2027-05-29T17:00:00Z",
+                "end": "2027-05-29T19:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "statusList": {
+        "created": "2027-05-06T10:30:00Z",
+        "statusMaxAgeSeconds": 1800
+      },
+      "statusEdge": "2027-05-06T11:00:00.000000001Z",
+      "checks": [
+        {
+          "name": "thursday_1830",
+          "target": {
+            "time": "2027-05-06T10:30:00Z",
+            "clockSkewSeconds": 60
+          },
+          "local": "Thu 2027-05-06 18:30:00 +08:00 (+08, Asia/Singapore)",
+          "expected": {
+            "opening": {
+              "from": "2027-05-06T10:00:00Z",
+              "until": "2027-05-06T10:59:00.000000001Z"
+            },
+            "lastCuttingPauseStart": "2027-05-04T16:00:00Z"
+          }
+        },
+        {
+          "name": "at_until",
+          "target": {
+            "time": "2027-05-06T10:59:00.000000001Z",
+            "clockSkewSeconds": 60
+          },
+          "local": "Thu 2027-05-06 18:59:00 +08:00 (+08, Asia/Singapore)",
+          "expected": {
+            "opening": null,
+            "lastCuttingPauseStart": "2027-05-04T16:00:00Z"
+          }
+        }
+      ]
+    }
+  ]
+}

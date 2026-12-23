@@ -248,7 +248,8 @@ pub mod codes {
     ];
 
     // Decision reasons these rules give (never refusals of a grant).
-    /// A target at an IPv6 router anycast address (3.8 step 6, round 6 V7).
+    /// A target at an IPv6 router anycast address: a target parse reason,
+    /// given at 3.8 step 1 (round 6 V7, round 16 F16-2).
     pub const REASON_ADDRESS_RESERVED_ANYCAST: &str = "address_reserved_anycast";
 
     // Report notes and rewrite kinds these rules produce (never refusals).
@@ -258,6 +259,10 @@ pub mod codes {
     pub const NOTE_THIRD_PARTY_SELECTOR: &str = "third_party_selector";
     pub const REWRITE_LOWERED: &str = "lowered";
     pub const REWRITE_WIDENED_DENY: &str = "widened_deny";
+    /// A criticality shorthand `*.name` at or above the default, read as
+    /// `name_and_subdomains`, which also covers the name itself (round 12
+    /// F12-12).
+    pub const REWRITE_WIDENED_CRITICALITY: &str = "widened_criticality";
     pub const REWRITE_DROPPED_REDUNDANT: &str = "dropped_redundant";
     pub const REWRITE_MERGED: &str = "merged";
     pub const REWRITE_SPLIT_BY_SERVICES: &str = "split_by_services";
@@ -964,8 +969,9 @@ pub fn check_public_suffix(selector: &DomainSelector, role: EntryRole) -> Result
 }
 
 /// Run every rule of 3.3.2 on a domain selector in a role, in the record's
-/// order: the name (3.3.1), the policy, `maxDepth`, the room below the name
-/// ([`depth_bound`], round 6 V10), approval, third parties, public suffixes,
+/// order: the name (3.3.1), the policy and the roles it may appear in,
+/// `maxDepth` and approval as the request wrote them, the room below the name
+/// ([`depth_bound`], round 6 V10), third parties, public suffixes,
 /// `sharedAddress`, then the metadata table (3.3.6). The first failure names
 /// the code; paths are relative to the selector object.
 ///
@@ -973,11 +979,12 @@ pub fn check_public_suffix(selector: &DomainSelector, role: EntryRole) -> Result
 /// selector reaches deeper than B, a builder caps it and says so in
 /// [`CheckedDomainSelector::capped_from`]: with B = 1, `all_subdomains`
 /// becomes `single_level` and drops `maxDepth`; with a larger B, an allow
-/// `maxDepth` above B becomes B. The validator refuses such a selector as
-/// `not_canonical`: at `/wildcardPolicy` when a builder would write
-/// `single_level`, else at `/maxDepth`. Approval is checked on the
-/// request's own policy, so a capped allow `all_subdomains` still needs its
-/// `approvalReference`.
+/// `maxDepth` above B becomes B. The checks after the room rule read the
+/// capped selector. The validator refuses a selector a builder would cap as
+/// `not_canonical` (at `/wildcardPolicy` when a builder would write
+/// `single_level`, else at `/maxDepth`), but only after every other check
+/// passed, so a refused value gives the builder's code (record 3.4, round 19
+/// F19-1).
 pub fn check_domain_selector(
     fields: &DomainSelectorFields<'_>,
     role: EntryRole,
@@ -1001,19 +1008,6 @@ pub fn check_domain_selector(
         return Err(refuse(
             codes::SELECTOR_FORM_NOT_ALLOWED,
             format!("{} is not allowed in this kind of entry", policy.as_str()),
-        )
-        .at("/wildcardPolicy"));
-    }
-    // Room below the name (round 6 V10): none means no wildcard.
-    let room = depth_bound(&name);
-    if policy != WildcardPolicy::ExactOnly && room == 0 {
-        return Err(refuse(
-            codes::SELECTOR_FORM_NOT_ALLOWED,
-            format!(
-                "no name fits below {name} within {MAX_NAME_BYTES} bytes, so a {} entry on it \
-                 is exact_only or matches nothing; write an exact_only selector",
-                policy.as_str()
-            ),
         )
         .at("/wildcardPolicy"));
     }
@@ -1044,48 +1038,6 @@ pub fn check_domain_selector(
         }
         (false, None) => None,
     };
-    // Capped to the room below the name: builders rewrite, the validator
-    // refuses.
-    let (out_policy, max_depth) = if policy == WildcardPolicy::AllSubdomains && room == 1 {
-        (WildcardPolicy::SingleLevel, None)
-    } else {
-        match requested_depth {
-            Some(d) if u32::from(d) > room => (policy, Some(room as u8)),
-            other => (policy, other),
-        }
-    };
-    let capped = out_policy != policy || max_depth != requested_depth;
-    if capped && stage == Stage::Validate {
-        // The record's 3.3.2: the validator refuses what a builder would
-        // change, as not_canonical, at the member the builder rewrites.
-        return Err(if out_policy != policy {
-            refuse(
-                codes::NOT_CANONICAL,
-                format!(
-                    "only one label fits below {name} within {MAX_NAME_BYTES} bytes, so \
-                     all_subdomains matches what single_level does; a builder writes \
-                     single_level"
-                ),
-            )
-            .at("/wildcardPolicy")
-        } else {
-            refuse(
-                codes::NOT_CANONICAL,
-                format!(
-                    "maxDepth is {}, but at most {room} labels fit below {name} ({} bytes) \
-                     within {MAX_NAME_BYTES} bytes; a builder writes maxDepth {room}",
-                    requested_depth.unwrap_or_default(),
-                    name.len()
-                ),
-            )
-            .at("/maxDepth")
-        });
-    }
-    let capped_from = capped.then(|| DomainSelector {
-        name: name.clone(),
-        policy,
-        max_depth: requested_depth,
-    });
     // Approval.
     if role == EntryRole::Allow {
         if policy == WildcardPolicy::AllSubdomains && !fields.approval_reference {
@@ -1103,6 +1055,49 @@ pub fn check_domain_selector(
         )
         .at("/approvalReference"));
     }
+    // Room below the name (round 6 V10): none means no wildcard. Round 14
+    // F14-14 (canon R14-7): in the deny list and in a raising criticality
+    // entry, shorthand widens a bare name, so the detail asks for a selector
+    // object and says why.
+    let room = depth_bound(&name);
+    if policy != WildcardPolicy::ExactOnly && room == 0 {
+        let widened = matches!(
+            role,
+            EntryRole::Deny | EntryRole::CriticalityAtOrAboveDefault
+        );
+        return Err(refuse(
+            codes::SELECTOR_FORM_NOT_ALLOWED,
+            format!(
+                "no name fits below {name} within {MAX_NAME_BYTES} bytes, so a {} entry on it \
+                 matches only the name itself; write a selector object with wildcardPolicy \
+                 exact_only{}",
+                policy.as_str(),
+                if widened {
+                    "; a bare name in this list is widened (in the RoE route, a deny entry \
+                     takes it through the targetSelectors extra)"
+                } else {
+                    ""
+                }
+            ),
+        )
+        .at("/wildcardPolicy"));
+    }
+    // Capped to the room below the name: builders rewrite, and every later
+    // check reads the capped selector. The validator refuses a cap last.
+    let (out_policy, max_depth) = if policy == WildcardPolicy::AllSubdomains && room == 1 {
+        (WildcardPolicy::SingleLevel, None)
+    } else {
+        match requested_depth {
+            Some(d) if u32::from(d) > room => (policy, Some(room as u8)),
+            other => (policy, other),
+        }
+    };
+    let capped = out_policy != policy || max_depth != requested_depth;
+    let capped_from = capped.then(|| DomainSelector {
+        name: name.clone(),
+        policy,
+        max_depth: requested_depth,
+    });
     // Third parties.
     if fields.third_party_authorization {
         if role != EntryRole::Allow {
@@ -1112,7 +1107,7 @@ pub fn check_domain_selector(
             )
             .at("/thirdPartyAuthorization"));
         }
-        if policy != WildcardPolicy::ExactOnly {
+        if out_policy != WildcardPolicy::ExactOnly {
             return Err(refuse(
                 codes::THIRD_PARTY_NOT_EXACT,
                 "a third-party name must be exact_only; list each third-party host",
@@ -1175,6 +1170,36 @@ pub fn check_domain_selector(
     // proof.
     if fields.third_party_authorization {
         notes.push(codes::NOTE_THIRD_PARTY_SELECTOR);
+    }
+    if capped && stage == Stage::Validate {
+        // The record's 3.3.2: the validator refuses what a builder would
+        // change, as not_canonical, at the member the builder rewrites.
+        // Round 19 F19-1: last, after every other check of the selector,
+        // so a value refused anyway gets the builder's code.
+        return Err(if out_policy != policy {
+            refuse(
+                codes::NOT_CANONICAL,
+                format!(
+                    "only one label fits below {} within {MAX_NAME_BYTES} bytes, so \
+                     all_subdomains matches what single_level does; a builder writes \
+                     single_level",
+                    selector.name
+                ),
+            )
+            .at("/wildcardPolicy")
+        } else {
+            refuse(
+                codes::NOT_CANONICAL,
+                format!(
+                    "maxDepth is {}, but at most {room} labels fit below {} ({} bytes) \
+                     within {MAX_NAME_BYTES} bytes; a builder writes maxDepth {room}",
+                    requested_depth.unwrap_or_default(),
+                    selector.name,
+                    selector.name.len()
+                ),
+            )
+            .at("/maxDepth")
+        });
     }
     Ok(CheckedDomainSelector {
         selector,
@@ -1379,6 +1404,45 @@ pub fn shorthand_family(text: &str) -> ShorthandFamily {
     }
 }
 
+/// The detail for a shorthand string that is a host written with a scheme
+/// or a port (round 14 F14-19, conformance L6): it holds `://`, as in
+/// `https://edi.partnerco.example`, or it is a name followed by `:` and a
+/// port, as in `edi.partnerco.example:443`. Such a string holds a `/` or a
+/// `:`, so it reads as a prefix or an address and keeps that family's code
+/// ([`super::addresses::shorthand_prefix`]); only the detail changes. When
+/// the host inside is a name in the loose form, the detail names it. `None`
+/// for any other string.
+pub fn host_with_scheme_or_port_detail(text: &str) -> Option<String> {
+    let name_and_port = |s: &str| match s.rsplit_once(':') {
+        Some((host, port)) => {
+            !host.is_empty()
+                && !port.is_empty()
+                && port.bytes().all(|b| b.is_ascii_digit())
+                && shorthand_family(host) == ShorthandFamily::Name
+        }
+        None => false,
+    };
+    let after_scheme = text.split_once("://").map(|(_, rest)| rest);
+    if after_scheme.is_none() && !name_and_port(text) {
+        return None;
+    }
+    // The host: after the scheme, before any path, query or fragment, then
+    // without a port.
+    let rest = after_scheme.unwrap_or(text);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = match authority.rsplit_once(':') {
+        Some((h, port)) if port.bytes().all(|b| b.is_ascii_digit()) => h,
+        _ => authority,
+    }
+    .to_ascii_lowercase();
+    let advice = "write the host name alone, with no scheme, port or path";
+    Some(if is_loose_name(&host) {
+        format!("{advice}: {host}")
+    } else {
+        String::from(advice)
+    })
+}
+
 /// The list a shorthand string sits in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShorthandList {
@@ -1417,6 +1481,10 @@ pub struct ShorthandName {
     /// The deny list widened the string to `name_and_subdomains` (report
     /// `widened_deny`).
     pub widened_deny: bool,
+    /// A criticality name string at or above the default, bare or `*.name`,
+    /// became `name_and_subdomains` (report `widened_criticality`, round 12
+    /// F12-12 and round 13 F13-7).
+    pub widened_criticality: bool,
 }
 
 /// Read a name string in shorthand (3.3.2, builders only):
@@ -1425,9 +1493,11 @@ pub struct ShorthandName {
 ///   `*.example.com` is `single_level` on `example.com`;
 /// - in `hardDeny`, any name, with or without `*.`, is `name_and_subdomains`
 ///   on the name without `*.`, reported as `widened_deny`;
-/// - in `assetCriticality.assets`, a bare name is `exact_only`, and
-///   `*.name` is `name_and_subdomains` at or above the default, else
-///   `single_level`.
+/// - in `assetCriticality.assets`, at or above the default, a bare name and
+///   `*.name` both become `name_and_subdomains` on the name, reported as
+///   `widened_criticality`, because a wider match there only raises more
+///   (round 12 F12-12, round 13 F13-7); below the default, a bare name is
+///   `exact_only` and `*.name` is `single_level`, reported as nothing.
 ///
 /// A `*` anywhere else is `wildcard_position`. The result then passes every
 /// rule of [`check_domain_selector`] in the list's role; a refusal's path is
@@ -1444,22 +1514,16 @@ pub fn domain_shorthand(text: &str, list: ShorthandList) -> Result<ShorthandName
              other form",
         ));
     }
+    let raising = list
+        == ShorthandList::Criticality {
+            at_or_above_default: true,
+        };
     let policy = match (list, star) {
+        // Round 13 F13-7: at or above the default, a bare name widens too.
         (ShorthandList::HardDeny, _) => WildcardPolicy::NameAndSubdomains,
+        _ if raising => WildcardPolicy::NameAndSubdomains,
         (_, false) => WildcardPolicy::ExactOnly,
-        (ShorthandList::Assets, true) => WildcardPolicy::SingleLevel,
-        (
-            ShorthandList::Criticality {
-                at_or_above_default: true,
-            },
-            true,
-        ) => WildcardPolicy::NameAndSubdomains,
-        (
-            ShorthandList::Criticality {
-                at_or_above_default: false,
-            },
-            true,
-        ) => WildcardPolicy::SingleLevel,
+        (_, true) => WildcardPolicy::SingleLevel,
     };
     let fields = DomainSelectorFields {
         name,
@@ -1476,6 +1540,7 @@ pub fn domain_shorthand(text: &str, list: ShorthandList) -> Result<ShorthandName
     Ok(ShorthandName {
         checked,
         widened_deny: list == ShorthandList::HardDeny,
+        widened_criticality: raising,
     })
 }
 
@@ -1483,12 +1548,16 @@ pub fn domain_shorthand(text: &str, list: ShorthandList) -> Result<ShorthandName
 // Flags written `true` only (round 6, canon L6)
 // =============================================================================
 
-/// Read a member that is `true` or absent: `addressesUnknown` (3.3.10) and
-/// the flags of `stopConditions` (3.2). Absent is false. `false` is
-/// `wrong_type`, in builders and the validator alike, because one statement
-/// must have one spelling: the client writes false by leaving the member
-/// out. Any other value is `wrong_type` too. The path is the member's own;
-/// the caller prefixes it.
+/// Read a member that is `true` or absent: `addressesUnknown` (3.3.10).
+/// Absent is false. `false` is `wrong_type`, in builders and the validator
+/// alike, because one statement must have one spelling: the client writes
+/// false by leaving the member out. Any other value is `wrong_type` too. The
+/// path is the member's own; the caller prefixes it.
+///
+/// `requireAddressMatch` and the flags of `stopConditions` are read by
+/// [`read_droppable_flag`] (round 15 F15-10): a builder drops their `false`,
+/// and the validator refuses it as `not_canonical`. Their other values are
+/// read here.
 ///
 /// `sharedAddress` is no longer a flag (round 7 W5): it is an object read by
 /// [`read_shared_address`], so `"sharedAddress": true` is `wrong_type`.
@@ -1507,13 +1576,39 @@ pub fn read_true_flag(member: &str, value: Option<&Value>) -> Result<bool, Refus
     }
 }
 
+/// Read `targets.requireAddressMatch` or a flag of `stopConditions` (3.2,
+/// round 15 F15-10). A grant writes each as `true` or leaves it out. A
+/// builder reads a request's `false` as left out, as the RoE route leaves
+/// it out (3.10), and the caller reports `dropped_redundant` at the
+/// member's path; the validator refuses `false` (`not_canonical`), so a
+/// grant keeps one spelling. Any other value is read by [`read_true_flag`].
+/// Returns the flag, and whether a builder dropped a `false`. The path is
+/// the member's own; the caller prefixes it.
+pub fn read_droppable_flag(
+    member: &str,
+    value: Option<&Value>,
+    stage: Stage,
+) -> Result<(bool, bool), Refusal> {
+    if value == Some(&Value::Bool(false)) {
+        return match stage {
+            Stage::Build => Ok((false, true)),
+            Stage::Validate => Err(refuse(
+                codes::NOT_CANONICAL,
+                format!("{member} is true or left out in a grant; a builder drops false"),
+            )),
+        };
+    }
+    read_true_flag(member, value).map(|on| (on, false))
+}
+
 // =============================================================================
 // The shared-address mark (3.3.2, round 7 W5)
 // =============================================================================
 
-/// The most hosts a `sharedAddress` lists, after canonicalization. The
-/// record sets no cap of its own; this one follows the token lists' (3.9).
-pub const MAX_SHARED_HOSTS: usize = 256;
+/// The most hosts a `sharedAddress` lists, after canonicalization (3.9):
+/// 4096, as `targets.assets` (round 13 F13-11), so a mark can list every
+/// proxied host of a CDN-fronted estate. A host is found by sorted search.
+pub const MAX_SHARED_HOSTS: usize = 4096;
 
 /// A deny entry's `sharedAddress` (round 7 W5): the allowed hosts served
 /// from the denied name's address, and the TCP ports on which the shared
@@ -1574,8 +1669,10 @@ pub struct ReadSharedAddress {
 }
 
 /// The most blocks in a `sharedAddress.addresses` list, after aggregation
-/// (round 8 X1).
-pub const MAX_SHARED_ADDRESSES: usize = 64;
+/// (round 8 X1): 4096 (round 15 F15-13), as an entry's `addresses` and a
+/// mark's `hosts`, because some CDNs publish more than 64 blocks after
+/// aggregation and a mark has no `addressesUnknown` way out.
+pub const MAX_SHARED_ADDRESSES: usize = 4096;
 
 /// Read a `sharedAddress` value (3.3.2, round 7 W5, round 8 X1 and X16): an
 /// object with exactly `hosts`, `tcpPorts` and `addresses` (`wrong_type` for

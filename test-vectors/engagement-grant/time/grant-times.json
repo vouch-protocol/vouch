@@ -140,6 +140,30 @@
     {
       "input": "2027-03-08T14:00:00.000000000Z",
       "expected": {
+        "utc": "2027-03-08T14:00:00Z",
+        "offsetSeconds": 0,
+        "canonical": false
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.000Z",
+      "expected": {
+        "utc": "2027-03-08T14:00:00Z",
+        "offsetSeconds": 0,
+        "canonical": false
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.0000000+05:30",
+      "expected": {
+        "utc": "2027-03-08T08:30:00Z",
+        "offsetSeconds": 19800,
+        "canonical": false
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.000000001Z",
+      "expected": {
         "code": "time_fraction_not_allowed"
       }
     },
@@ -157,6 +181,12 @@
     },
     {
       "input": "2027-03-08T14:00:00",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-02-01T03:30:00.000",
       "expected": {
         "code": "time_invalid"
       }
@@ -376,6 +406,24 @@
     {
       "input": "2027-03-08T14:00:00.000000000Z",
       "expected": {
+        "code": "not_canonical"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.000Z",
+      "expected": {
+        "code": "not_canonical"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.0000000+05:30",
+      "expected": {
+        "code": "not_canonical"
+      }
+    },
+    {
+      "input": "2027-03-08T14:00:00.000000001Z",
+      "expected": {
         "code": "time_fraction_not_allowed"
       }
     },
@@ -393,6 +441,12 @@
     },
     {
       "input": "2027-03-08T14:00:00",
+      "expected": {
+        "code": "time_invalid"
+      }
+    },
+    {
+      "input": "2027-02-01T03:30:00.000",
       "expected": {
         "code": "time_invalid"
       }
@@ -901,6 +955,30 @@
       "validFrom": "2027-07-01T09:00:00.5",
       "validUntil": "2027-08-01T00:00:00Z",
       "timeZone": "America/New_York",
+      "timesAreUtc": false,
+      "expected": {
+        "code": "time_invalid",
+        "path": "/validFrom"
+      }
+    },
+    {
+      "validFrom": "2027-02-01T03:30:00.000Z",
+      "validUntil": "2027-02-15T09:00:00.0000000+05:30",
+      "timeZone": "Asia/Kolkata",
+      "timesAreUtc": false,
+      "expected": {
+        "validFrom": "2027-02-01T03:30:00Z",
+        "validUntil": "2027-02-15T03:30:00Z",
+        "converted": [
+          "/validFrom",
+          "/validUntil"
+        ]
+      }
+    },
+    {
+      "validFrom": "2027-02-01T03:30:00.000",
+      "validUntil": "2027-02-15T03:30:00Z",
+      "timeZone": "Asia/Kolkata",
       "timesAreUtc": false,
       "expected": {
         "code": "time_invalid",

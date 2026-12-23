@@ -1,9 +1,9 @@
 // A cargo-fuzz target for the engagement grant's whole window: build it from
 // a request, validate a grant's window, and run the time step of a decision
-// on it. Any input must give an answer or a refusal, never a panic. A local
-// start with no offset (round 6) builds to the one instant it names in the
-// window's zone, and is refused when the zone repeats or skips it. Seed
-// corpus: fuzz/seed_corpus.py.
+// on it, with the chain's edges for that one grant. Any input must give an
+// answer or a refusal, never a panic. A local start with no offset (round 6)
+// builds to the one instant it names in the window's zone, and is refused
+// when the zone repeats or skips it. Seed corpus: fuzz/seed_corpus.py.
 //
 // Input: {"window", "validFrom", "validUntil", "timesAreUtc", "copied",
 // "time", "clockSkewSeconds", "runStartedAt"}.
@@ -14,6 +14,7 @@ use serde_json::Value;
 use vouch_core::engagement::time as t;
 
 const GB: &str = "/credentialSubject/engagement/window";
+const NS: i128 = 1_000_000_000;
 
 fn decide(g: &t::GrantTimes, input: &Value) {
     let time = input["time"]
@@ -36,6 +37,25 @@ fn decide(g: &t::GrantTimes, input: &Value) {
         // Skew only narrows: allowed with skew means allowed without it.
         assert_eq!(t::check_time(g, time, 0, run).reason, None);
         assert!(t::valid_at_time(time, g.valid_from, g.valid_until));
+    }
+    // Round 17: the chain's edges for this one grant, with a status edge a
+    // minute ahead. The time step with the same inputs refuses at until, and
+    // the latest cutting pause is one of the grant's, at or before the time.
+    let edge = Some(time.saturating_add(60 * NS));
+    let target_skew = input
+        .get("clockSkewSeconds")
+        .and_then(|v| t::parse_clock_skew(Some(v), "/s").ok())
+        .unwrap_or(0);
+    let edges = t::time_edges(std::slice::from_ref(g), edge, time, run, target_skew);
+    if let Some(o) = edges.opening {
+        assert!(o.from <= time && time < o.until);
+        assert!(t::check_time_and_status(g, o.until, skew, run, edge)
+            .reason
+            .is_some());
+    }
+    if let Some(start) = edges.last_cutting_pause_start {
+        assert!(i128::from(start) * NS <= time);
+        assert!(g.window.pauses.iter().any(|p| p.start == start));
     }
 }
 

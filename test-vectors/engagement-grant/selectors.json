@@ -1,5 +1,5 @@
 {
-  "description": "Domain selectors (3.3.2): each selector checked in a role (allow, deny, a criticality entry below or at or above the default) by a builder or the validator; builder shorthand strings by list; selector kinds (profile 1 takes domain and ipRange only); and matching, computed here by comparing label lists. A selector member that is present is passed as present; its value is not checked here. families: which rule family reads a shorthand string, and the result. domainAllow: the canonical allow domain set (3.3.7), computed here by a plain merge and an all-pairs containment check. Long names (round 6 V10): below a name of L bytes at most B = floor((253 - L) / 2) labels fit, computed here. B = 0 refuses every wildcard form (selector_form_not_allowed). A builder caps a deeper selector and reports the request's form as cappedFrom (rewrite max_depth_capped): with B = 1 all_subdomains becomes single_level, else maxDepth becomes B. The validator refuses it as not_canonical, at /wildcardPolicy when a builder would write single_level and at /maxDepth when it would lower maxDepth. resolutionNames (round 6 V4): a name in an entry's resolutions is a 3.3.1 name (written by hand), else the looser matching-only form (computed here: 1 to 253 bytes, labels of 1 to 63 lower-case letters, digits, '-' or '_') that may match deny and raising criticality entries only, else resolutions_invalid; matching computed by comparing label lists. flags: addressesUnknown is true or left out (round 6 L6). sharedAddress (round 7 W5): the object {hosts, tcpPorts} a deny entry's domain selector may carry, written by hand; true is wrong_type, a missing or empty member selector_form_not_allowed.",
+  "description": "Domain selectors (3.3.2): each selector checked in a role (allow, deny, a criticality entry below or at or above the default) by a builder or the validator; builder shorthand strings by list; selector kinds (profile 1 takes domain and ipRange only); and matching, computed here by comparing label lists. A selector member that is present is passed as present; its value is not checked here. families: which rule family reads a shorthand string, and the result. domainAllow: the canonical allow domain set (3.3.7), computed here by a plain merge and an all-pairs containment check. Long names (round 6 V10): below a name of L bytes at most B = floor((253 - L) / 2) labels fit, computed here. B = 0 refuses every wildcard form (selector_form_not_allowed). A builder caps a deeper selector and reports the request's form as cappedFrom (rewrite max_depth_capped): with B = 1 all_subdomains becomes single_level, else maxDepth becomes B. The validator refuses it as not_canonical, at /wildcardPolicy when a builder would write single_level and at /maxDepth when it would lower maxDepth. A selector's checks run in one order (round 19 F19-1): the name, the policy, maxDepth and approval as written, the room rule, third parties, public suffixes, sharedAddress, then the metadata table; the validator's not_canonical for the room rule comes after all of them. resolutionNames (round 6 V4): a name in an entry's resolutions is a 3.3.1 name (written by hand), else the looser matching-only form (computed here: 1 to 253 bytes, labels of 1 to 63 lower-case letters, digits, '-' or '_') that may match deny and raising criticality entries only, else resolutions_invalid; matching computed by comparing label lists. flags: addressesUnknown is true or left out (round 6 L6). sharedAddress (round 7 W5): the object {hosts, tcpPorts} a deny entry's domain selector may carry, written by hand; true is wrong_type, a missing or empty member selector_form_not_allowed. generated (round 15): a list of thousands of IPv4 blocks is stored as a rule; each item sets the case member at path, an RFC 6901 pointer into the case, to count prefixes, the i-th (from 0) being first with its address raised by i * stride.",
   "publicSuffixList": "2026-12-21_22-43-22_UTC",
   "cases": [
     {
@@ -2464,6 +2464,220 @@
         "code": "not_canonical",
         "path": "/maxDepth"
       }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "missing_max_depth",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "missing_max_depth",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 1
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "max_depth_invalid",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "approvalReference": "sow-7",
+        "maxDepth": 1
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "max_depth_invalid",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains",
+        "maxDepth": 3
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "code": "max_depth_invalid",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains",
+        "maxDepth": 3
+      },
+      "role": "deny",
+      "stage": "validate",
+      "expected": {
+        "code": "max_depth_invalid",
+        "path": "/maxDepth"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains",
+        "approvalReference": "sow-7"
+      },
+      "role": "deny",
+      "stage": "build",
+      "expected": {
+        "code": "approval_not_allowed",
+        "path": "/approvalReference"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "name_and_subdomains",
+        "approvalReference": "sow-7"
+      },
+      "role": "deny",
+      "stage": "validate",
+      "expected": {
+        "code": "approval_not_allowed",
+        "path": "/approvalReference"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "wildcard_unapproved",
+        "path": "/approvalReference"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "wildcard_unapproved",
+        "path": "/approvalReference"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "wildcard_unapproved",
+        "path": "/approvalReference"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "wildcard_unapproved",
+        "path": "/approvalReference"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "wildcard_unapproved",
+        "path": "/approvalReference"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 5
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "wildcard_unapproved",
+        "path": "/approvalReference"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2,
+        "approvalReference": "sow-7",
+        "thirdPartyAuthorization": "sha256:abababababababababababababababababababababababababababababababab"
+      },
+      "role": "allow",
+      "stage": "build",
+      "expected": {
+        "code": "third_party_not_exact",
+        "path": "/thirdPartyAuthorization"
+      }
+    },
+    {
+      "selector": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+        "wildcardPolicy": "all_subdomains",
+        "maxDepth": 2,
+        "approvalReference": "sow-7",
+        "thirdPartyAuthorization": "sha256:abababababababababababababababababababababababababababababababab"
+      },
+      "role": "allow",
+      "stage": "validate",
+      "expected": {
+        "code": "third_party_not_exact",
+        "path": "/thirdPartyAuthorization"
+      }
     }
   ],
   "shorthand": [
@@ -2535,6 +2749,19 @@
     {
       "input": "db.example.com",
       "list": "criticalityAtOrAboveDefault",
+      "expected": {
+        "selector": {
+          "name": "db.example.com",
+          "wildcardPolicy": "name_and_subdomains"
+        },
+        "lowered": false,
+        "notes": [],
+        "widenedDeny": false
+      }
+    },
+    {
+      "input": "db.example.com",
+      "list": "criticalityBelowDefault",
       "expected": {
         "selector": {
           "name": "db.example.com",
@@ -2705,6 +2932,22 @@
         "code": "selector_form_not_allowed",
         "path": ""
       }
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddd.example.com",
+      "list": "hardDeny",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": ""
+      }
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddd.example.com",
+      "list": "criticalityAtOrAboveDefault",
+      "expected": {
+        "code": "selector_form_not_allowed",
+        "path": ""
+      }
     }
   ],
   "families": [
@@ -2769,6 +3012,20 @@
       "family": "address",
       "expected": {
         "code": "address_invalid"
+      }
+    },
+    {
+      "input": "edi.partnerco.example:443",
+      "family": "address",
+      "expected": {
+        "code": "address_invalid"
+      }
+    },
+    {
+      "input": "https://edi.partnerco.example",
+      "family": "prefix",
+      "expected": {
+        "code": "prefix_invalid"
       }
     },
     {
@@ -5079,80 +5336,21 @@
         ],
         "tcpPorts": [
           "443"
-        ],
-        "addresses": [
-          "10.0.0.0/24",
-          "10.0.2.0/24",
-          "10.0.4.0/24",
-          "10.0.6.0/24",
-          "10.0.8.0/24",
-          "10.0.10.0/24",
-          "10.0.12.0/24",
-          "10.0.14.0/24",
-          "10.0.16.0/24",
-          "10.0.18.0/24",
-          "10.0.20.0/24",
-          "10.0.22.0/24",
-          "10.0.24.0/24",
-          "10.0.26.0/24",
-          "10.0.28.0/24",
-          "10.0.30.0/24",
-          "10.0.32.0/24",
-          "10.0.34.0/24",
-          "10.0.36.0/24",
-          "10.0.38.0/24",
-          "10.0.40.0/24",
-          "10.0.42.0/24",
-          "10.0.44.0/24",
-          "10.0.46.0/24",
-          "10.0.48.0/24",
-          "10.0.50.0/24",
-          "10.0.52.0/24",
-          "10.0.54.0/24",
-          "10.0.56.0/24",
-          "10.0.58.0/24",
-          "10.0.60.0/24",
-          "10.0.62.0/24",
-          "10.0.64.0/24",
-          "10.0.66.0/24",
-          "10.0.68.0/24",
-          "10.0.70.0/24",
-          "10.0.72.0/24",
-          "10.0.74.0/24",
-          "10.0.76.0/24",
-          "10.0.78.0/24",
-          "10.0.80.0/24",
-          "10.0.82.0/24",
-          "10.0.84.0/24",
-          "10.0.86.0/24",
-          "10.0.88.0/24",
-          "10.0.90.0/24",
-          "10.0.92.0/24",
-          "10.0.94.0/24",
-          "10.0.96.0/24",
-          "10.0.98.0/24",
-          "10.0.100.0/24",
-          "10.0.102.0/24",
-          "10.0.104.0/24",
-          "10.0.106.0/24",
-          "10.0.108.0/24",
-          "10.0.110.0/24",
-          "10.0.112.0/24",
-          "10.0.114.0/24",
-          "10.0.116.0/24",
-          "10.0.118.0/24",
-          "10.0.120.0/24",
-          "10.0.122.0/24",
-          "10.0.124.0/24",
-          "10.0.126.0/24",
-          "10.0.128.0/24"
         ]
       },
       "stage": "build",
       "expected": {
         "code": "list_too_long",
         "path": "/addresses"
-      }
+      },
+      "generated": [
+        {
+          "path": "/value/addresses",
+          "first": "10.0.0.0/24",
+          "stride": 512,
+          "count": 4097
+        }
+      ]
     },
     {
       "value": {
@@ -5161,72 +5359,6 @@
         ],
         "tcpPorts": [
           "443"
-        ],
-        "addresses": [
-          "10.0.0.0/24",
-          "10.0.2.0/24",
-          "10.0.4.0/24",
-          "10.0.6.0/24",
-          "10.0.8.0/24",
-          "10.0.10.0/24",
-          "10.0.12.0/24",
-          "10.0.14.0/24",
-          "10.0.16.0/24",
-          "10.0.18.0/24",
-          "10.0.20.0/24",
-          "10.0.22.0/24",
-          "10.0.24.0/24",
-          "10.0.26.0/24",
-          "10.0.28.0/24",
-          "10.0.30.0/24",
-          "10.0.32.0/24",
-          "10.0.34.0/24",
-          "10.0.36.0/24",
-          "10.0.38.0/24",
-          "10.0.40.0/24",
-          "10.0.42.0/24",
-          "10.0.44.0/24",
-          "10.0.46.0/24",
-          "10.0.48.0/24",
-          "10.0.50.0/24",
-          "10.0.52.0/24",
-          "10.0.54.0/24",
-          "10.0.56.0/24",
-          "10.0.58.0/24",
-          "10.0.60.0/24",
-          "10.0.62.0/24",
-          "10.0.64.0/24",
-          "10.0.66.0/24",
-          "10.0.68.0/24",
-          "10.0.70.0/24",
-          "10.0.72.0/24",
-          "10.0.74.0/24",
-          "10.0.76.0/24",
-          "10.0.78.0/24",
-          "10.0.80.0/24",
-          "10.0.82.0/24",
-          "10.0.84.0/24",
-          "10.0.86.0/24",
-          "10.0.88.0/24",
-          "10.0.90.0/24",
-          "10.0.92.0/24",
-          "10.0.94.0/24",
-          "10.0.96.0/24",
-          "10.0.98.0/24",
-          "10.0.100.0/24",
-          "10.0.102.0/24",
-          "10.0.104.0/24",
-          "10.0.106.0/24",
-          "10.0.108.0/24",
-          "10.0.110.0/24",
-          "10.0.112.0/24",
-          "10.0.114.0/24",
-          "10.0.116.0/24",
-          "10.0.118.0/24",
-          "10.0.120.0/24",
-          "10.0.122.0/24",
-          "10.0.124.0/24",
-          "10.0.126.0/24"
         ]
       },
       "stage": "build",
@@ -5237,77 +5369,25 @@
           ],
           "tcpPorts": [
             "443"
-          ],
-          "addresses": [
-            "10.0.0.0/24",
-            "10.0.2.0/24",
-            "10.0.4.0/24",
-            "10.0.6.0/24",
-            "10.0.8.0/24",
-            "10.0.10.0/24",
-            "10.0.12.0/24",
-            "10.0.14.0/24",
-            "10.0.16.0/24",
-            "10.0.18.0/24",
-            "10.0.20.0/24",
-            "10.0.22.0/24",
-            "10.0.24.0/24",
-            "10.0.26.0/24",
-            "10.0.28.0/24",
-            "10.0.30.0/24",
-            "10.0.32.0/24",
-            "10.0.34.0/24",
-            "10.0.36.0/24",
-            "10.0.38.0/24",
-            "10.0.40.0/24",
-            "10.0.42.0/24",
-            "10.0.44.0/24",
-            "10.0.46.0/24",
-            "10.0.48.0/24",
-            "10.0.50.0/24",
-            "10.0.52.0/24",
-            "10.0.54.0/24",
-            "10.0.56.0/24",
-            "10.0.58.0/24",
-            "10.0.60.0/24",
-            "10.0.62.0/24",
-            "10.0.64.0/24",
-            "10.0.66.0/24",
-            "10.0.68.0/24",
-            "10.0.70.0/24",
-            "10.0.72.0/24",
-            "10.0.74.0/24",
-            "10.0.76.0/24",
-            "10.0.78.0/24",
-            "10.0.80.0/24",
-            "10.0.82.0/24",
-            "10.0.84.0/24",
-            "10.0.86.0/24",
-            "10.0.88.0/24",
-            "10.0.90.0/24",
-            "10.0.92.0/24",
-            "10.0.94.0/24",
-            "10.0.96.0/24",
-            "10.0.98.0/24",
-            "10.0.100.0/24",
-            "10.0.102.0/24",
-            "10.0.104.0/24",
-            "10.0.106.0/24",
-            "10.0.108.0/24",
-            "10.0.110.0/24",
-            "10.0.112.0/24",
-            "10.0.114.0/24",
-            "10.0.116.0/24",
-            "10.0.118.0/24",
-            "10.0.120.0/24",
-            "10.0.122.0/24",
-            "10.0.124.0/24",
-            "10.0.126.0/24"
           ]
         },
         "lowered": [],
         "dropped": []
-      }
+      },
+      "generated": [
+        {
+          "path": "/value/addresses",
+          "first": "10.0.0.0/24",
+          "stride": 512,
+          "count": 4096
+        },
+        {
+          "path": "/expected/value/addresses",
+          "first": "10.0.0.0/24",
+          "stride": 512,
+          "count": 4096
+        }
+      ]
     }
   ]
 }

@@ -473,12 +473,120 @@ fn carrying_rules_for_prefixes_by_role() {
     // ::/96 holds :: and ::1 besides the range, so a deny of it is kept.
     kept("::/96", Deny);
     assert_eq!(refused("::/96", Allow), codes::ADDRESS_EMBEDS_IPV4);
-    // Listed NAT64 prefixes.
+    // Listed NAT64 prefixes. Round 10 R10-3: the strict-superset exception
+    // skips them, so every role refuses a block over one.
     let nat64 = [p("2001:db8:64::/96")];
     assert!(check_prefix_carrying(p("2001:db8::/32"), Allow, &nat64).is_err());
-    check_prefix_carrying(p("2001:db8::/32"), Deny, &nat64).unwrap();
+    for role in [Deny, EntryAddresses, CriticalityAtOrAboveDefault] {
+        let e = check_prefix_carrying(p("2001:db8::/32"), role, &nat64).unwrap_err();
+        assert_eq!(e.code, codes::ADDRESS_EMBEDS_IPV4, "{role:?}");
+        assert!(
+            e.detail
+                .contains("carve the translator prefix out of this block")
+                && e.detail.contains("2001:db8:64::/96"),
+            "{}",
+            e.detail
+        );
+        // Wider still: 2000::/3 keeps the table's ranges, but not a listed
+        // prefix inside it.
+        check_prefix_carrying(p("2000::/3"), role, &[]).unwrap();
+        assert_eq!(
+            code_of(check_prefix_carrying(p("2000::/3"), role, &nat64)),
+            codes::ADDRESS_EMBEDS_IPV4
+        );
+    }
     assert!(check_prefix_carrying(p("2001:db8:64::/96"), Deny, &nat64).is_err());
+    assert!(check_prefix_carrying(p("2001:db8:64::/100"), Deny, &nat64).is_err());
     check_prefix_carrying(p("2001:db8::/32"), Allow, &[]).unwrap();
+    check_prefix_carrying(p("2001:db8:65::/48"), Deny, &nat64).unwrap();
+    // Bypass M2: the client's SIIT-DC prefix inside a denied /64.
+    let siit = [p("2001:db8:a:64::/96")];
+    for role in [Deny, EntryAddresses, CriticalityAtOrAboveDefault] {
+        assert_eq!(
+            code_of(check_prefix_carrying(p("2001:db8:a:64::/64"), role, &siit)),
+            codes::ADDRESS_EMBEDS_IPV4,
+            "{role:?}"
+        );
+    }
+}
+
+#[test]
+fn r10_3_allow_blocks_are_carved_around_listed_prefixes() {
+    // The /48 around the listed /96: 48 pieces, /49 to /96, none of them
+    // siblings, so aggregating them again gives them back.
+    let listed = [p("2001:db8:a:64::/96")];
+    let c = carve_translator_prefixes(p("2001:db8:a::/48"), &listed).unwrap();
+    assert_eq!(c.pieces.len(), 48);
+    assert_eq!(texts(&c.carved), ["2001:db8:a:64::/96"]);
+    let lengths: std::collections::BTreeSet<u8> = c.pieces.iter().map(|b| b.length()).collect();
+    assert_eq!(lengths, (49..=96).collect());
+    assert_eq!(aggregate(&c.pieces), c.pieces);
+    assert!(c.pieces.iter().all(|b| !b.overlaps(listed[0])));
+    let mut back = c.pieces.clone();
+    back.push(listed[0]);
+    assert_eq!(aggregate(&back), [p("2001:db8:a::/48")]);
+    // The other shapes the verified list counts.
+    let count = |block: &str, listed: &str| {
+        carve_translator_prefixes(p(block), &[p(listed)])
+            .unwrap()
+            .pieces
+            .len()
+    };
+    assert_eq!(count("2001:db8::/32", "2001:db8:64::/96"), 64);
+    assert_eq!(count("2001:db8:a:64::/64", "2001:db8:a:64::/96"), 32);
+    assert_eq!(count("2000::/3", "2001:db8:64::/96"), 93);
+    // No carve for a block inside, equal to, or beside a listed prefix.
+    assert!(carve_translator_prefixes(p("2001:db8:a:64::/96"), &listed).is_none());
+    assert!(carve_translator_prefixes(p("2001:db8:a:64::/100"), &listed).is_none());
+    assert!(carve_translator_prefixes(p("2001:db8:b::/48"), &listed).is_none());
+    assert!(carve_translator_prefixes(p("192.0.2.0/24"), &listed).is_none());
+    // Two listed prefixes in one block, one of them at its end.
+    let two = [p("2001:db8::/96"), p("2001:db8:ffff:ffff:ffff:ffff::/96")];
+    let c = carve_translator_prefixes(p("2001:db8::/32"), &two).unwrap();
+    assert_eq!(c.carved, two.to_vec());
+    let mut back = c.pieces.clone();
+    back.extend(two);
+    assert_eq!(aggregate(&back), [p("2001:db8::/32")]);
+    assert!(c.pieces.iter().all(|b| two.iter().all(|t| !b.overlaps(*t))));
+    // Carving ::/0 around a /96 at the very top of the space.
+    let top = [p("ffff:ffff:ffff:ffff:ffff:ffff::/96")];
+    let c = carve_translator_prefixes(p("::/0"), &top).unwrap();
+    assert_eq!(c.pieces.len(), 96);
+    // The carved blocks pass check_allow_blocks with the listed prefix in
+    // the union: 3 of the 48 overlap the four ISATAP /96s of the listed
+    // prefix's /64 (the /71 holds two), and pass because the union is the
+    // /48 again.
+    let uni = [p("2001:db8:5000:64::/96")];
+    let pieces = carve_translator_prefixes(p("2001:db8:5000::/48"), &uni)
+        .unwrap()
+        .pieces;
+    assert_eq!(pieces.len(), 48);
+    let alone = check_allow_blocks(&pieces, &[], &[]).unwrap_err();
+    assert_eq!(alone.code, codes::ADDRESS_EMBEDS_IPV4);
+    assert_eq!(alone.path, "/17");
+    assert_eq!(pieces[17], p("2001:db8:5000:64:0:4000::/82"));
+    assert_eq!(check_allow_blocks(&pieces, &[], &uni).unwrap().len(), 48);
+    let isatap: Vec<&Prefix> = pieces
+        .iter()
+        .filter(|b| {
+            b.length() > 64
+                && (0..4u128).any(|u| {
+                    let id = ((u << 24) | 0x5efe) << 32;
+                    b.overlaps(
+                        Prefix::new(Address::V6(b.first() & !((1u128 << 64) - 1) | id), 96)
+                            .unwrap(),
+                    )
+                })
+        })
+        .collect();
+    assert_eq!(isatap.len(), 3);
+    // An allow block equal to or inside the listed prefix is still refused.
+    for t in ["2001:db8:5000:64::/96", "2001:db8:5000:64::/112"] {
+        assert_eq!(
+            code_of(check_allow_blocks(&[p(t)], &[], &uni)),
+            codes::ADDRESS_EMBEDS_IPV4
+        );
+    }
 }
 
 #[test]
@@ -539,7 +647,6 @@ fn special_classes_and_forbidden_ranges() {
         [
             "private_use",
             "shared_address",
-            "loopback",
             "link_local",
             "ietf_protocol",
             "relay_anycast",
@@ -558,8 +665,14 @@ fn special_classes_and_forbidden_ranges() {
         code_of(RangeClass::parse("Private_use")),
         codes::RANGE_CLASS_UNKNOWN
     );
+    // Round 21 F21-2: loopback is a forbidden range, not a class, and its
+    // token's detail says so.
+    let e = RangeClass::parse("loopback").unwrap_err();
+    assert_eq!(e.code, codes::RANGE_CLASS_UNKNOWN);
+    assert!(e.detail.contains("never allowed"), "{}", e.detail);
     assert_eq!(special_classes_of(a("10.1.2.3")), [class("private_use")]);
-    assert_eq!(special_classes_of(a("::1")), [class("loopback")]);
+    assert_eq!(special_classes_of(a("::1")), []);
+    assert_eq!(special_classes_of(a("127.0.0.1")), []);
     assert_eq!(special_classes_of(a("100::1")), [class("discard_only")]);
     assert_eq!(special_classes_of(a("8.8.8.8")), []);
     // Round 6: the two IANA entries the table lacked.
@@ -591,10 +704,21 @@ fn special_classes_and_forbidden_ranges() {
         "255.255.255.255",
         "::",
         "ff02::1",
+        "127.0.0.1",
+        "127.255.255.255",
+        "::1",
     ] {
         assert!(is_forbidden(a(t)), "{t}");
     }
-    for t in ["1.0.0.0", "223.255.255.255", "::1", "fe80::1", "fec0::1"] {
+    for t in [
+        "1.0.0.0",
+        "126.255.255.255",
+        "128.0.0.0",
+        "223.255.255.255",
+        "::2",
+        "fe80::1",
+        "fec0::1",
+    ] {
         assert!(!is_forbidden(a(t)), "{t}");
     }
     assert_eq!(
@@ -625,9 +749,21 @@ fn allow_blocks_pass_the_checks_in_order() {
         "0.0.0.0/8",
         "::/96",
         "::/128",
+        "127.0.0.0/8",
+        "::1/128",
+        "127.0.0.1/32",
     ] {
         assert_eq!(
             code_of(check(t, &[])),
+            codes::ADDRESS_RANGE_FORBIDDEN,
+            "{t}"
+        );
+    }
+    // Round 21 F21-2: no acknowledgement lifts loopback.
+    let every: Vec<&str> = RangeClass::all().map(RangeClass::as_str).collect();
+    for t in ["127.0.0.0/8", "::1/128", "127.0.0.1/32", "126.0.0.0/7"] {
+        assert_eq!(
+            code_of(check(t, &every)),
             codes::ADDRESS_RANGE_FORBIDDEN,
             "{t}"
         );
@@ -692,38 +828,54 @@ fn allow_blocks_pass_the_checks_in_order() {
 
 #[test]
 fn acknowledgements_no_allow_block_uses_are_dropped() {
-    let acks = [class("loopback"), class("private_use")];
+    let acks = [class("benchmarking"), class("private_use")];
     assert_eq!(
         unused_acknowledgements(&acks, &[p("10.0.0.0/8")]),
-        vec![class("loopback")]
+        vec![class("benchmarking")]
     );
     assert_eq!(
-        unused_acknowledgements(&acks, &[p("10.0.0.0/8"), p("::1/128")]),
+        unused_acknowledgements(&acks, &[p("10.0.0.0/8"), p("198.18.0.0/15")]),
         vec![]
     );
     assert_eq!(unused_acknowledgements(&acks, &[]), acks.to_vec());
-    let b = build_acknowledged_ranges(&["private_use", "loopback", "private_use"]).unwrap();
-    assert_eq!(b.classes, vec![class("loopback"), class("private_use")]);
+    let b = build_acknowledged_ranges(&["private_use", "benchmarking", "private_use"]).unwrap();
+    assert_eq!(b.classes, vec![class("benchmarking"), class("private_use")]);
     assert!(b.changed);
     assert!(
-        !build_acknowledged_ranges(&["loopback", "private_use"])
+        !build_acknowledged_ranges(&["benchmarking", "private_use"])
             .unwrap()
             .changed
     );
-    let e = build_acknowledged_ranges(&["loopback", "multicast"]).unwrap_err();
+    let e = build_acknowledged_ranges(&["benchmarking", "multicast"]).unwrap_err();
     assert_eq!(
         (e.code, e.path.as_str()),
         (codes::RANGE_CLASS_UNKNOWN, "/1")
     );
     assert_eq!(
-        code_of(validate_acknowledged_ranges(&["private_use", "loopback"])),
+        code_of(validate_acknowledged_ranges(&[
+            "private_use",
+            "benchmarking"
+        ])),
         codes::NOT_CANONICAL
     );
     assert_eq!(
-        code_of(validate_acknowledged_ranges(&["loopback", "loopback"])),
+        code_of(validate_acknowledged_ranges(&[
+            "benchmarking",
+            "benchmarking"
+        ])),
         codes::NOT_CANONICAL
     );
-    validate_acknowledged_ranges(&["loopback", "private_use"]).unwrap();
+    validate_acknowledged_ranges(&["benchmarking", "private_use"]).unwrap();
+    // Round 21 F21-2: `loopback` is no longer a class token.
+    let e = build_acknowledged_ranges(&["link_local", "loopback"]).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        (codes::RANGE_CLASS_UNKNOWN, "/1")
+    );
+    assert_eq!(
+        code_of(validate_acknowledged_ranges(&["loopback"])),
+        codes::RANGE_CLASS_UNKNOWN
+    );
 }
 
 #[test]
@@ -857,8 +1009,9 @@ fn nat64_prefixes() {
         ("2001:db8::/33", codes::NAT64_PREFIX_INVALID),
         ("2001:db8::/128", codes::NAT64_PREFIX_INVALID),
         ("2001:db8::1/96", codes::PREFIX_HOST_BITS_SET),
-        ("64:ff9b::/96", codes::NAT64_PREFIX_INVALID),
-        ("64:ff9b:1::/48", codes::NAT64_PREFIX_INVALID),
+        ("64:ff9b:1:5::/96", codes::NAT64_PREFIX_INVALID),
+        ("64:ff9b::/64", codes::NAT64_PREFIX_INVALID),
+        ("64:ff9b:1::/56", codes::NAT64_PREFIX_INVALID),
         ("2002::/32", codes::NAT64_PREFIX_INVALID),
         ("::/96", codes::NAT64_PREFIX_INVALID),
         ("::ffff:0:0/96", codes::NAT64_PREFIX_INVALID),
@@ -867,12 +1020,33 @@ fn nat64_prefixes() {
     ] {
         assert_eq!(code_of(check_nat64_prefix(t)), code, "{t}");
     }
-    let e = check_nat64_prefix("64:ff9b::/96").unwrap_err();
+    let e = check_nat64_prefix("64:ff9b::/64").unwrap_err();
     assert!(
         e.detail.contains("64:ff9b::/96") && e.detail.contains("nat64_well_known"),
         "{}",
         e.detail
     );
+    // Round 10 R10-3: a prefix equal to one of the table's translator
+    // ranges is read, then dropped; when nothing remains the list is
+    // "none". A sub-prefix of the local-use /48 stays refused above.
+    for t in ["64:ff9b::/96", "64:ff9b:1::/48"] {
+        assert_eq!(check_nat64_prefix(t).unwrap(), p(t));
+        let b = build_nat64_prefixes(&[t]).unwrap();
+        assert!(b.prefixes.is_empty(), "{t}");
+        assert_eq!(b.dropped, vec![0]);
+        assert_eq!(code_of(validate_nat64_prefixes(&[t])), codes::NOT_CANONICAL);
+    }
+    let b = build_nat64_prefixes(&["2001:db8::/32", "64:ff9b::/96", "64:ff9b:1::/48"]).unwrap();
+    assert_eq!(texts(&b.prefixes), ["2001:db8::/32"]);
+    assert_eq!(b.dropped, vec![1, 2]);
+    assert!(build_nat64_member(&json!(["64:ff9b::/96"]))
+        .unwrap()
+        .prefixes
+        .is_empty());
+    assert!(build_nat64_member(&json!([]))
+        .unwrap_err()
+        .detail
+        .contains("no translator prefix beyond the well-known ones"));
     let b = build_nat64_prefixes(&[
         "2001:db8:64::/96",
         "2001:db8::/32",
@@ -976,14 +1150,30 @@ fn entry_addresses_are_aggregated_then_checked() {
         (e.code, e.path.as_str()),
         (codes::PREFIX_HOST_BITS_SET, "/1")
     );
-    let e = build_entry_addresses(&["2001:db8::/32"], &[p("2001:db8:64::/96")]);
-    assert!(e.is_ok(), "a deny-side superset of a listed prefix is kept");
-    let many: Vec<String> = (0..65).map(|i| format!("10.{}.0.0/16", 2 * i)).collect();
+    // Round 10 R10-3: a deny-side superset of a listed prefix is refused.
+    let e = build_entry_addresses(&["2001:db8::/32"], &[p("2001:db8:64::/96")]).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        (codes::ADDRESS_EMBEDS_IPV4, "/0")
+    );
+    // Round 15 F15-13: 4096 blocks after merging; the 4097th is refused.
+    let blocks = |n: usize| -> Vec<String> {
+        (0..n)
+            .map(|i| format!("10.{}.{}.0/24", i / 128, (i % 128) * 2))
+            .collect()
+    };
+    assert_eq!(MAX_ENTRY_ADDRESSES, 4096);
+    let many = blocks(MAX_ENTRY_ADDRESSES + 1);
     let refs: Vec<&str> = many.iter().map(String::as_str).collect();
     assert_eq!(
         code_of(build_entry_addresses(&refs, &[])),
         codes::LIST_TOO_LONG
     );
+    let most = blocks(MAX_ENTRY_ADDRESSES);
+    let refs: Vec<&str> = most.iter().map(String::as_str).collect();
+    let built = build_entry_addresses(&refs, &[]).unwrap();
+    assert_eq!(built.blocks.len(), MAX_ENTRY_ADDRESSES);
+    assert!(!built.changed);
 }
 
 // -----------------------------------------------------------------------------
@@ -1944,7 +2134,7 @@ fn prefix_vectors_agree() {
             .map(class)
             .collect();
         let blocks: Vec<Prefix> = strings(&c["prefixes"]).into_iter().map(p).collect();
-        let got = check_allow_blocks(&blocks, &ack, &[]);
+        let got = check_allow_blocks(&blocks, &ack, &nat64_of(&c["nat64Prefixes"]));
         if c["expected"].get("ok").is_some() {
             assert_eq!(
                 got.unwrap_or_else(|e| panic!("{c}: {e}")).len(),
@@ -1993,7 +2183,34 @@ fn prefix_vectors_agree() {
             );
         }
     }
+    // Round 10 R10-3: carves computed by ipaddress.address_exclude.
+    let carves = doc["carves"].as_array().unwrap();
+    assert!(carves.len() >= 8);
+    for c in carves {
+        let got = carve_translator_prefixes(
+            p(c["prefix"].as_str().unwrap()),
+            &nat64_of(&c["nat64Prefixes"]),
+        );
+        let got = got.map(|k| json!({"pieces": texts(&k.pieces), "count": k.pieces.len()}));
+        assert_eq!(got.unwrap_or(Value::Null), c["expected"], "{c}");
+    }
+    // Round 11 F11-5: an allow selector as written, inside, equal to or
+    // covered whole by listed translator prefixes.
+    let written = doc["writtenAllowBlocks"].as_array().unwrap();
+    assert!(written.len() >= 8);
+    for c in written {
+        let got = check_written_allow_block(
+            p(c["prefix"].as_str().unwrap()),
+            &nat64_of(&c["nat64Prefixes"]),
+        );
+        if c["expected"].get("ok").is_some() {
+            got.unwrap_or_else(|e| panic!("{c}: {e}"));
+        } else {
+            expect_refusal(got, &c["expected"], &c.to_string());
+        }
+    }
     for c in doc["entryAddresses"].as_array().unwrap() {
+        let c = &crate::engagement::expand_generated(c);
         let got = build_entry_addresses(&strings(&c["input"]), &nat64_of(&c["nat64Prefixes"]));
         if c["expected"].get("code").is_some() {
             expect_refusal(got, &c["expected"], &c.to_string());
@@ -2093,4 +2310,206 @@ fn class_and_containment_vectors_agree() {
             p(c["prefix"].as_str().unwrap()).contains_address(a(c["address"].as_str().unwrap()));
         assert_eq!(got, c["contains"].as_bool().unwrap(), "{c}");
     }
+}
+
+#[test]
+fn r12_detail_texts_follow_the_role() {
+    use PrefixRole::*;
+    // Round 12 F12-11 (conformance L1): a lowering prefix around a listed
+    // translator prefix gets its own text, never the allow block's.
+    let nat64 = [p("2001:db8:5a:64::/96")];
+    let detail = |t: &str, role: PrefixRole, listed: &[Prefix]| {
+        let e = check_prefix_carrying(p(t), role, listed).unwrap_err();
+        assert_eq!(e.code, codes::ADDRESS_EMBEDS_IPV4, "{t} {role:?}");
+        e.detail
+    };
+    let d = detail("2001:db8:5a::/48", CriticalityBelowDefault, &nat64);
+    assert!(
+        d.contains("lowering cannot reach these addresses")
+            && d.contains("out of a criticality entry below the default")
+            && d.contains("write the blocks around the listed prefix")
+            && !d.contains("out of an allow block"),
+        "{d}"
+    );
+    let d = detail("2001:db8:5a:64::/112", CriticalityBelowDefault, &nat64);
+    assert!(
+        d.contains("lowering cannot reach these addresses")
+            && d.contains("lower the IPv4 addresses")
+            && !d.contains("a builder carves"),
+        "{d}"
+    );
+    for t in ["2001:db8:5a:64::/96", "2001:db8:5a:64::/112"] {
+        let e = check_written_block(p(t), CriticalityBelowDefault, &nat64).unwrap_err();
+        assert_eq!(e.code, codes::ADDRESS_EMBEDS_IPV4);
+        assert!(e.detail.contains("lowering cannot reach"), "{}", e.detail);
+    }
+    let pair = [p("2001:db8:5a:64::/96"), p("2001:db8:5a:64:0:1::/96")];
+    let e =
+        check_written_block(p("2001:db8:5a:64::/95"), CriticalityBelowDefault, &pair).unwrap_err();
+    assert!(
+        e.detail.contains("covered whole") && e.detail.contains("lowering cannot reach"),
+        "{}",
+        e.detail
+    );
+    check_written_block(p("2001:db8:5a::/48"), CriticalityBelowDefault, &nat64).unwrap();
+    let d = detail("2001:db8:5a::/48", Allow, &nat64);
+    assert!(d.contains("a builder carves the translator prefix"), "{d}");
+    let d = detail("2001:db8:5a:64::/112", Allow, &nat64);
+    assert!(
+        d.contains("write the IPv4 addresses or prefixes instead"),
+        "{d}"
+    );
+    for role in [Deny, CriticalityAtOrAboveDefault, EntryAddresses] {
+        let d = detail("2001:db8:5a::/48", role, &nat64);
+        assert!(d.contains("deny or raise the IPv4 addresses"), "{d}");
+    }
+    // Round 12 F12-11 (conformance L2): a block longer than /64 that holds
+    // an ISATAP block names the /96 and the way out. The three pieces of
+    // the hand-carved /48 that hold one, as a lowering entry, say the same.
+    for (t, isatap, net64) in [
+        (
+            "2001:db8:5a:200::/80",
+            "2001:db8:5a:200:0:5efe::/96",
+            "2001:db8:5a:200::/64",
+        ),
+        (
+            "2001:db8:5a:64:0:4000::/82",
+            "2001:db8:5a:64:0:5efe::/96",
+            "2001:db8:5a:64::/64",
+        ),
+        (
+            "2001:db8:5a:64:100::/72",
+            "2001:db8:5a:64:100:5efe::/96",
+            "2001:db8:5a:64::/64",
+        ),
+    ] {
+        for role in [Allow, CriticalityBelowDefault] {
+            let d = detail(t, role, &[]);
+            assert!(
+                d.contains(&format!("holds the ISATAP block {isatap}"))
+                    && d.contains(&format!("or the /64 that holds it ({net64})"))
+                    && d.contains("write the blocks around it"),
+                "{t} {role:?}: {d}"
+            );
+        }
+    }
+    // A block inside an ISATAP /96, or equal to it, is all ISATAP addresses:
+    // the IPv4 form is the way out.
+    for t in [
+        "2001:db8:5a:200:0:5efe::/96",
+        "2001:db8:5a:200:0:5efe:a14:0/112",
+    ] {
+        let d = detail(t, Allow, &[]);
+        assert!(
+            d.contains("write the IPv4 addresses or prefixes instead"),
+            "{t}: {d}"
+        );
+    }
+    // The deny rule's partial overlap keeps the generic text.
+    let d = detail("2001:db8:5a:200:0:5efe:a14:0/112", Deny, &[]);
+    assert!(
+        d.contains("write the IPv4 addresses or prefixes instead"),
+        "{d}"
+    );
+}
+
+#[test]
+fn r12_lowering_blocks_take_the_isatap_test_on_their_union() {
+    // Round 12 F12-11 (conformance L1): the carve of a lowering /48 around
+    // a listed /96 gives 48 blocks; three hold an ISATAP block, and pass on
+    // the union, as the allow blocks do.
+    let listed = [p("2001:db8:5a:64::/96")];
+    let pieces = carve_translator_prefixes(p("2001:db8:5a::/48"), &listed)
+        .unwrap()
+        .pieces;
+    assert_eq!(pieces.len(), 48);
+    check_lowering_blocks(&pieces, &listed).unwrap();
+    let isatap = [
+        "2001:db8:5a:64:0:4000::/82",
+        "2001:db8:5a:64:100::/72",
+        "2001:db8:5a:64:200::/71",
+    ];
+    for t in isatap {
+        assert!(pieces.contains(&p(t)), "{t}");
+        // Alone, or without the listed prefix in the union, each is refused.
+        let e = check_lowering_blocks(&[p(t)], &listed).unwrap_err();
+        assert_eq!(
+            (e.code, e.path.as_str()),
+            (codes::ADDRESS_EMBEDS_IPV4, "/0")
+        );
+        assert!(e.detail.contains("holds the ISATAP block"), "{}", e.detail);
+    }
+    let e = check_lowering_blocks(&pieces, &[]).unwrap_err();
+    assert_eq!(e.code, codes::ADDRESS_EMBEDS_IPV4);
+    let i: usize = e.path[1..].parse().unwrap();
+    assert!(
+        isatap.contains(&pieces[i].canonical_text().as_str()),
+        "{}",
+        pieces[i]
+    );
+    // The other carrying ranges still refuse: a lowering block over a
+    // listed prefix, or inside 6to4.
+    assert_eq!(
+        code_of(check_lowering_blocks(&[p("2001:db8:5a::/48")], &listed)),
+        codes::ADDRESS_EMBEDS_IPV4
+    );
+    assert_eq!(
+        code_of(check_lowering_blocks(&[p("2002:c000:201::/48")], &[])),
+        codes::ADDRESS_EMBEDS_IPV4
+    );
+}
+
+/// Round 19 F19-6: a service entry with several unknown members names the
+/// byte-smallest, in every member order. With `std` the map keeps the
+/// input's order; without it the map is a B-tree in byte order. Every order
+/// of the four members is built here, which covers both: the input order
+/// (`zz` before `aa`) and byte order.
+#[test]
+fn r19_6_unknown_service_member_by_byte_order() {
+    let members: [(&str, Value); 4] = [
+        ("protocol", json!("tcp")),
+        ("ports", json!(["443"])),
+        ("zz", json!(1)),
+        ("aa", json!(1)),
+    ];
+    let mut orders = 0;
+    for a in 0..4 {
+        for b in 0..4 {
+            for c in 0..4 {
+                for d in 0..4 {
+                    let order = [a, b, c, d];
+                    if (0..4).any(|i| !order.contains(&i)) {
+                        continue;
+                    }
+                    let mut entry = serde_json::Map::new();
+                    for &i in &order {
+                        entry.insert(members[i].0.to_string(), members[i].1.clone());
+                    }
+                    let list = Value::Array(vec![Value::Object(entry)]);
+                    for got in [
+                        build_services(&list).map(|_| ()),
+                        validate_services(&list).map(|_| ()),
+                    ] {
+                        let e = got.unwrap_err();
+                        assert_eq!(
+                            (e.code, e.path.as_str()),
+                            (codes::UNKNOWN_MEMBER, "/0/aa"),
+                            "{list}"
+                        );
+                    }
+                    orders += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(orders, 24);
+    // The input as text, zz written first.
+    let text = r#"[{"protocol": "tcp", "ports": ["443"], "zz": 1, "aa": 1}]"#;
+    let list: Value = serde_json::from_str(text).unwrap();
+    let e = build_services(&list).unwrap_err();
+    assert_eq!(e.path, "/0/aa");
+    // A name that sorts before "aa" by bytes, though not as text in every
+    // locale: upper-case letters come before lower-case ones.
+    let list = json!([{"protocol": "tcp", "ports": ["443"], "aa": 1, "Zz": 1}]);
+    assert_eq!(build_services(&list).unwrap_err().path, "/0/Zz");
 }

@@ -4,7 +4,8 @@
 //! [`crate::time::parse_protocol_time_ns`], first. On top of it:
 //!
 //! - a grant time is whole seconds, and in a validated grant it is written
-//!   with `Z` (`2026-04-18T09:00:00Z`);
+//!   with `Z` and no fraction (`2026-04-18T09:00:00Z`); a builder reads an
+//!   all-zero fraction (`.000`) as the whole second;
 //! - every written offset is at most 14:00 either way (SE-004), and `-00:00`,
 //!   which RFC 3339 reserves for "offset unknown", is refused;
 //! - a target time may carry a fraction of a second.
@@ -40,6 +41,8 @@ pub struct GrantTimeInput {
 /// What follows the seconds of a time the grammar accepted.
 struct Suffix {
     fraction: bool,
+    /// The fraction is written and every digit of it is `0` (`.000`).
+    zero_fraction: bool,
     /// `None` for `Z`; else the signed offset in seconds.
     offset: Option<i32>,
     minus_zero: bool,
@@ -47,13 +50,16 @@ struct Suffix {
 
 /// Read the fraction and offset of a time [`parse_protocol_time_ns`]
 /// accepted, so its shape is known: 19 bytes of date and time, an optional
-/// fraction, then `Z` or `+HH:MM` / `-HH:MM`.
+/// fraction of 1 to 9 digits, then `Z` or `+HH:MM` / `-HH:MM`.
 fn suffix(s: &str) -> Suffix {
     let b = s.as_bytes();
     let fraction = b.get(19) == Some(&b'.');
-    if b.last() == Some(&b'Z') {
+    let tail = if b.last() == Some(&b'Z') { 1 } else { 6 };
+    let zero_fraction = fraction && b[20..b.len() - tail].iter().all(|&c| c == b'0');
+    if tail == 1 {
         return Suffix {
             fraction,
+            zero_fraction,
             offset: None,
             minus_zero: false,
         };
@@ -64,6 +70,7 @@ fn suffix(s: &str) -> Suffix {
     let negative = o[0] == b'-';
     Suffix {
         fraction,
+        zero_fraction,
         offset: Some(if negative { -mag } else { mag }),
         minus_zero: negative && mag == 0,
     }
@@ -115,14 +122,25 @@ fn check_offset(s: &str, sfx: &Suffix, path: &str) -> TimeResult<()> {
 }
 
 /// Read a grant time as a builder does (design 3.3.12, "Builder input"): the
-/// core's grammar (`time_invalid`), no fraction of a second
+/// core's grammar (`time_invalid`), no non-zero fraction of a second
 /// (`time_fraction_not_allowed`), an offset of at most 14:00
 /// (`time_offset_out_of_range`) and never `-00:00` (`time_offset_unknown`).
 /// The zone check of window and pause bounds is [`super::build_window`]'s.
+///
+/// Round 14 F14-9 (conformance L1): a fraction whose 1 to 9 digits are all
+/// zero (`.000`, as JavaScript's `toISOString` writes, or `.0000000`, as
+/// .NET's round-trip format writes) names the whole second. Every time this
+/// reader accepts carries `Z` or an offset, so it is read as that second and
+/// returned as non-canonical: the builder writes it with `Z` and reports
+/// `converted_to_utc`, and [`parse_grant_time`] refuses it as
+/// `not_canonical`. A local time written without an offset never reaches
+/// here with a fraction: the grammar refuses it and the local-form reader
+/// takes only `YYYY-MM-DDTHH:MM:SS`, so `2027-02-01T03:30:00.000` stays
+/// `time_invalid`.
 pub fn parse_grant_time_input(s: &str, path: &str) -> TimeResult<GrantTimeInput> {
     let ns = parse_protocol_time_ns(s).map_err(|_| invalid(s, path))?;
     let sfx = suffix(s);
-    if sfx.fraction {
+    if sfx.fraction && !sfx.zero_fraction {
         return Err(TimeError::new(
             "time_fraction_not_allowed",
             path,
@@ -133,13 +151,13 @@ pub fn parse_grant_time_input(s: &str, path: &str) -> TimeResult<GrantTimeInput>
         ));
     }
     check_offset(s, &sfx, path)?;
-    // No fraction, so the instant is a whole number of seconds; the
-    // grammar's range keeps it well inside i64.
+    // No fraction, or one of zeros only, so the instant is a whole number of
+    // seconds; the grammar's range keeps it well inside i64.
     let seconds = (ns / NS) as i64;
     Ok(GrantTimeInput {
         seconds,
         offset_seconds: sfx.offset.unwrap_or(0),
-        canonical: sfx.offset.is_none() && s.len() == 20,
+        canonical: sfx.offset.is_none() && !sfx.fraction,
     })
 }
 

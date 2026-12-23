@@ -11,14 +11,27 @@ Write the engagement grant's own pinned tables
   classes, the forbidden and documentation ranges, the IPv6 ranges that carry
   an IPv4 address, and the cloud metadata table, all written from the design
   record's own entries below.
+- core/vouch-core/src/engagement/record/ignorable.rs: Unicode's
+  Default_Ignorable_Code_Point, the characters that print as nothing, which
+  a text may not start or end with (3.3.16, round 13 F13-6). The ranges are
+  the record's 17, pinned to the core's one recorded Unicode version (the
+  separators' version, which is also Python's unicodedata version here).
 - the matching entries of test-vectors/engagement-grant/versions.json: the
-  Unicode version and the size of the separator set, the profile, and the
-  version and SHA-256 of each table. A table's SHA-256 is taken over its JSON
-  form below, serialized with sorted keys and no white space (the JCS form,
-  since every value is ASCII).
+  Unicode version and the size of the separator set and of the ignorable
+  set, the profile, and the version and SHA-256 of each table. A table's
+  SHA-256 is taken over its JSON form below, serialized with sorted keys and
+  no white space (the JCS form, since every value is ASCII).
 
     python -I scripts/gen_engagement_tables.py
+    python -I scripts/gen_engagement_tables.py --ucd <DerivedCoreProperties.txt>
     python -I scripts/gen_engagement_tables.py --iana <folder>
+
+With --ucd, the script reads one fetched copy of the Unicode Character
+Database file DerivedCoreProperties.txt of the recorded version, checks its
+SHA-256 against the one pinned below, derives Default_Ignorable_Code_Point
+from it, and stops unless that equals the pinned ranges. Python's
+unicodedata does not hold this property, so without --ucd the pinned ranges
+are written as they are.
 
 With --iana, the script also reads iana-ipv4-special-registry-1.csv and
 iana-ipv6-special-registry-1.csv from a folder that holds one fetched copy of
@@ -46,6 +59,7 @@ from typing import Dict, List, Optional, Tuple
 ROOT = Path(__file__).resolve().parents[1]
 SEPARATORS_RS = ROOT / "core/vouch-core/src/engagement/names/separators.rs"
 TABLES_RS = ROOT / "core/vouch-core/src/engagement/addresses/tables.rs"
+IGNORABLE_RS = ROOT / "core/vouch-core/src/engagement/record/ignorable.rs"
 VERSIONS = ROOT / "test-vectors/engagement-grant/versions.json"
 
 PROFILE = "vouch-engagement-grant/1"
@@ -58,7 +72,6 @@ PROFILE = "vouch-engagement-grant/1"
 SPECIAL_CLASSES: List[Tuple[str, List[str]]] = [
     ("private_use", ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]),
     ("shared_address", ["100.64.0.0/10"]),
-    ("loopback", ["127.0.0.0/8", "::1/128"]),
     ("link_local", ["169.254.0.0/16", "fe80::/10"]),
     ("ietf_protocol", ["192.0.0.0/24", "2001::/23"]),
     ("relay_anycast", ["192.88.99.0/24"]),
@@ -69,8 +82,17 @@ SPECIAL_CLASSES: List[Tuple[str, List[str]]] = [
     ("segment_routing", ["5f00::/16"]),
 ]
 
-# 3.3.5: forbidden, always.
-FORBIDDEN = ["0.0.0.0/8", "224.0.0.0/4", "240.0.0.0/4", "::/128", "ff00::/8"]
+# 3.3.5: forbidden, always. Round 21 (F21-2) moves loopback here from the
+# classes: like 0.0.0.0/8, it names the sender's own host.
+FORBIDDEN = [
+    "0.0.0.0/8",
+    "127.0.0.0/8",
+    "224.0.0.0/4",
+    "240.0.0.0/4",
+    "::/128",
+    "::1/128",
+    "ff00::/8",
+]
 
 # 3.3.5: documentation ranges, which need no acknowledgement.
 DOCUMENTATION = ["192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32", "3fff::/20"]
@@ -138,6 +160,33 @@ CLOUD_METADATA: List[Dict[str, object]] = [
 
 SEPARATOR_TARGETS = ("\u002e", "\u3002", "\uff0e", "\uff61")
 
+# 3.3.16 (round 13 F13-6): Unicode's Default_Ignorable_Code_Point, as the
+# record lists it: 17 inclusive ranges. The core records one Unicode version,
+# the separators'; the set is pinned to it and checked against that
+# version's DerivedCoreProperties.txt with --ucd.
+UNICODE_VERSION = "15.1.0"
+IGNORABLE_SOURCE = "https://www.unicode.org/Public/15.1.0/ucd/DerivedCoreProperties.txt"
+IGNORABLE_SOURCE_SHA256 = "f55d0db69123431a7317868725b1fcbf1eab6b265d756d1bd7f0f6d9f9ee108b"
+DEFAULT_IGNORABLE: List[Tuple[int, int]] = [
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x061C, 0x061C),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+]
+
 
 def sha256_json(value: object) -> str:
     text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -159,6 +208,92 @@ def separator_ranges() -> Tuple[List[Tuple[int, int]], int]:
         else:
             ranges.append((cp, cp))
     return ranges, len(points)
+
+
+def ignorable_count() -> int:
+    return sum(hi - lo + 1 for lo, hi in DEFAULT_IGNORABLE)
+
+
+def ignorable_json() -> Dict[str, object]:
+    return {
+        "unicodeVersion": UNICODE_VERSION,
+        "count": ignorable_count(),
+        "ranges": [[lo, hi] for lo, hi in DEFAULT_IGNORABLE],
+    }
+
+
+def check_ignorable_ranges() -> None:
+    """The pinned ranges are sorted, disjoint and not adjacent (each range is
+    a maximal run)."""
+    for (lo, hi), (nlo, _) in zip(DEFAULT_IGNORABLE, DEFAULT_IGNORABLE[1:]):
+        if not lo <= hi < nlo - 1:
+            raise SystemExit(f"ignorable ranges out of order near U+{lo:04X}")
+
+
+def check_ucd(path: Path) -> None:
+    """Derive Default_Ignorable_Code_Point from DerivedCoreProperties.txt and
+    stop unless it equals the pinned ranges."""
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != IGNORABLE_SOURCE_SHA256:
+        raise SystemExit(
+            f"{path}: SHA-256 {digest}, expected {IGNORABLE_SOURCE_SHA256} ({IGNORABLE_SOURCE})"
+        )
+    text = data.decode("utf-8")
+    if not text.startswith(f"# DerivedCoreProperties-{UNICODE_VERSION}.txt"):
+        raise SystemExit(f"{path}: not DerivedCoreProperties-{UNICODE_VERSION}.txt")
+    points: List[Tuple[int, int]] = []
+    for line in text.splitlines():
+        fields = [f.strip() for f in line.split("#", 1)[0].split(";")]
+        if len(fields) < 2 or fields[1] != "Default_Ignorable_Code_Point":
+            continue
+        lo, _, hi = fields[0].partition("..")
+        points.append((int(lo, 16), int(hi or lo, 16)))
+    points.sort()
+    merged: List[Tuple[int, int]] = []
+    for lo, hi in points:
+        if merged and lo <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(hi, merged[-1][1]))
+        else:
+            merged.append((lo, hi))
+    if merged != DEFAULT_IGNORABLE:
+        raise SystemExit(f"{path}: Default_Ignorable_Code_Point is {merged}, not the pinned ranges")
+    print(f"ignorable: {path.name} matches the pinned ranges")
+
+
+def write_ignorable(digest: str) -> None:
+    out = []
+    out.append("// Generated by scripts/gen_engagement_tables.py. Do not edit by hand.\n")
+    out.append("//\n")
+    out.append("// Unicode's Default_Ignorable_Code_Point: the characters that print as\n")
+    out.append("// nothing, which a text may not start or end with (3.3.16, round 13\n")
+    out.append("// F13-6). Inclusive ranges, sorted. Source: the Unicode Character Database\n")
+    out.append(f"// file DerivedCoreProperties.txt, Unicode {UNICODE_VERSION}:\n")
+    out.append(f"// {IGNORABLE_SOURCE}\n")
+    out.append(f"// (SHA-256 {IGNORABLE_SOURCE_SHA256}).\n")
+    out.append(f"// {len(DEFAULT_IGNORABLE)} ranges, {ignorable_count()} code points.\n\n")
+    out.append(
+        f'/// The Unicode version the set was taken from.\npub const UNICODE_VERSION: &str = "{UNICODE_VERSION}";\n'
+    )
+    out.append(
+        f'/// The file the set was taken from.\npub const SOURCE: &str = "{IGNORABLE_SOURCE}";\n'
+    )
+    out.append(
+        f'/// SHA-256 of that file.\npub const SOURCE_SHA256: &str = "{IGNORABLE_SOURCE_SHA256}";\n'
+    )
+    out.append(
+        f"/// How many code points the set holds.\npub const COUNT: u32 = {ignorable_count()};\n"
+    )
+    out.append(
+        f'/// SHA-256 of the set\'s JSON form (versions.json).\npub const SHA256: &str = "{digest}";\n\n'
+    )
+    out.append(
+        "/// The set, as inclusive ranges of code points.\npub static RANGES: &[(u32, u32)] = &[\n"
+    )
+    for lo, hi in DEFAULT_IGNORABLE:
+        out.append(f"    (0x{lo:04X}, 0x{hi:04X}),\n")
+    out.append("];\n")
+    IGNORABLE_RS.write_text("".join(out))
 
 
 def canonical_v6(value: int) -> str:
@@ -415,12 +550,27 @@ def main() -> int:
         "--iana", type=Path, help="folder holding one fetched copy of the IANA registries"
     )
     parser.add_argument("--iana-date", help="the date the registries were fetched, YYYY-MM-DD")
+    parser.add_argument(
+        "--ucd",
+        type=Path,
+        help=f"one fetched copy of DerivedCoreProperties.txt, Unicode {UNICODE_VERSION}",
+    )
     args = parser.parse_args()
 
+    # The core records one Unicode version: the separators are derived from
+    # Python's unicodedata, and the ignorable set is pinned to the same one.
+    if unicodedata.unidata_version != UNICODE_VERSION:
+        raise SystemExit(
+            f"Python's unicodedata is Unicode {unicodedata.unidata_version}; the core records "
+            f"{UNICODE_VERSION}. Run this with a Python whose unicodedata is {UNICODE_VERSION}."
+        )
     for _, ranges in SPECIAL_CLASSES:
         for r in ranges:
             net(r)
     check_metadata()
+    check_ignorable_ranges()
+    if args.ucd:
+        check_ucd(args.ucd)
 
     ranges, count = separator_ranges()
     separators = {
@@ -431,8 +581,10 @@ def main() -> int:
     sep_digest = sha256_json(separators)
     special_digest = sha256_json(special_json())
     metadata_digest = sha256_json(metadata_json())
+    ignorable_digest = sha256_json(ignorable_json())
     write_separators(ranges, count, sep_digest)
     write_tables(special_digest, metadata_digest)
+    write_ignorable(ignorable_digest)
 
     data = json.loads(VERSIONS.read_text()) if VERSIONS.exists() else {}
     data["profile"] = PROFILE
@@ -440,6 +592,14 @@ def main() -> int:
         "unicodeVersion": unicodedata.unidata_version,
         "count": count,
         "sha256": sep_digest,
+    }
+    data["defaultIgnorable"] = {
+        "unicodeVersion": UNICODE_VERSION,
+        "count": ignorable_count(),
+        "ranges": len(DEFAULT_IGNORABLE),
+        "sha256": ignorable_digest,
+        "source": IGNORABLE_SOURCE,
+        "sourceSha256": IGNORABLE_SOURCE_SHA256,
     }
     data["specialRanges"] = {"sha256": special_digest}
     data["cloudMetadata"] = {
@@ -461,6 +621,10 @@ def main() -> int:
     VERSIONS.write_text(json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
     print(
         f"separators: Unicode {unicodedata.unidata_version}, {count} code points in {len(ranges)} ranges"
+    )
+    print(
+        f"ignorable: Unicode {UNICODE_VERSION}, {ignorable_count()} code points in "
+        f"{len(DEFAULT_IGNORABLE)} ranges"
     )
     return 0
 

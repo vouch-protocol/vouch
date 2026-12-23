@@ -142,6 +142,56 @@ fuzz_target!(|data: &[u8]| {
             }
         }
     }
+    // Round 19 F19-1: one order for a selector's checks, so a value both
+    // stages refuse gets the same code and path in each (the builder-only
+    // third_party_unapproved aside), and the validator refuses a value the
+    // builder accepts only when the builder capped it (not_canonical).
+    if let Ok(b) = build_name(first) {
+        let depth = i64::from(data.len() as u8 % 130);
+        for policy in [
+            "exact_only",
+            "single_level",
+            "all_subdomains",
+            "name_and_subdomains",
+        ] {
+            for role in [
+                EntryRole::Allow,
+                EntryRole::Deny,
+                EntryRole::CriticalityBelowDefault,
+                EntryRole::CriticalityAtOrAboveDefault,
+            ] {
+                for (with_depth, with_approval) in
+                    [(false, false), (true, false), (false, true), (true, true)]
+                {
+                    let fields = DomainSelectorFields {
+                        name: &b.name,
+                        wildcard_policy: policy,
+                        max_depth: with_depth.then_some(depth),
+                        approval_reference: with_approval,
+                        third_party_authorization: false,
+                        shared_address: false,
+                    };
+                    let built = check_domain_selector(&fields, role, Stage::Build);
+                    let validated = check_domain_selector(&fields, role, Stage::Validate);
+                    match (built, validated) {
+                        (Ok(c), Ok(_)) => assert!(c.capped_from.is_none()),
+                        (Ok(c), Err(v)) => assert!(
+                            c.capped_from.is_some() && v.code == codes::NOT_CANONICAL,
+                            "{v}"
+                        ),
+                        (Err(e), Ok(_)) => {
+                            assert_eq!(e.code, codes::THIRD_PARTY_UNAPPROVED, "{e}")
+                        }
+                        (Err(e), Err(v)) => assert!(
+                            e.code == codes::THIRD_PARTY_UNAPPROVED
+                                || (e.code, &e.path) == (v.code, &v.path),
+                            "{e} / {v}"
+                        ),
+                    }
+                }
+            }
+        }
+    }
     for list in [
         ShorthandList::Assets,
         ShorthandList::HardDeny,

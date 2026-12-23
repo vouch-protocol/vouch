@@ -266,11 +266,13 @@ fn e7_prop_weekly_hours_match_minute_scan() {
         })
         .unwrap();
     // The cases reach every answer but time_invalid, which needs the ends of
-    // the representable range (unit tests and vectors cover it).
+    // the representable range (unit tests and vectors cover it), and
+    // status_near_stale, which needs a status edge (round 17 F17-1, its own
+    // property below).
     let seen = seen.into_inner();
     for r in DECISION_REASONS
         .iter()
-        .filter(|r| **r != "time_invalid")
+        .filter(|r| **r != "time_invalid" && **r != "status_near_stale")
         .chain(["allow"].iter())
     {
         assert!(
@@ -391,7 +393,12 @@ fn x5_opening_is_the_longest_allowed_span() {
                 }
                 if let Some(run) = run {
                     let cut = opening(&g, t, Some(run), 0);
+                    // Round 10 R10-8: no opening unless from <= run <= t.
                     let want = match (o, g.window.max_run_minutes) {
+                        (Some(o), _) if run < o.from || run > t => {
+                            count("run_outside");
+                            None
+                        }
                         (Some(o), Some(m)) => {
                             let until = o.until.min(run + i128::from(m) * 60 * NS);
                             (t < until).then_some(Opening {
@@ -405,6 +412,15 @@ fn x5_opening_is_the_longest_allowed_span() {
                         count("cut");
                     }
                     prop_assert_eq!(cut, want, "run={}", run);
+                    // And so, with no skew, the time step with the same run
+                    // start allows t exactly when there is an opening.
+                    prop_assert_eq!(
+                        cut.is_some(),
+                        check_time(&g, t, 0, Some(run)).reason.is_none(),
+                        "run={} t={}",
+                        run,
+                        t
+                    );
                 }
             }
             Ok(())
@@ -415,6 +431,7 @@ fn x5_opening_is_the_longest_allowed_span() {
         "open",
         "closed",
         "cut",
+        "run_outside",
         "across_offset_change",
         "across_monday_split",
     ] {
@@ -531,6 +548,18 @@ fn grant_times_are_idempotent() {
             let again = parse_grant_time_input(&canonical, "").unwrap();
             prop_assert!(again.canonical);
             prop_assert_eq!(format_grant_time(again.seconds), canonical);
+            // Round 14 F14-9: 1 to 9 zeros after the seconds name the same
+            // second, never in canonical form.
+            let zeros = "0".repeat(seconds.rem_euclid(9) as usize + 1);
+            let padded = format!("{}.{zeros}{}", &text[..19], &text[19..]);
+            let z = parse_grant_time_input(&padded, "").unwrap();
+            prop_assert_eq!(z.seconds, seconds);
+            prop_assert_eq!(z.offset_seconds, offset);
+            prop_assert!(!z.canonical);
+            prop_assert_eq!(
+                parse_grant_time(&padded, "").unwrap_err().code,
+                "not_canonical"
+            );
             Ok(())
         })
         .unwrap();
@@ -738,4 +767,258 @@ fn local_times_read_back_by_a_slow_reference() {
             Ok(())
         })
         .unwrap();
+}
+
+/// Round 16 F16-4: `instantText` agrees with a plain `i128` reference over
+/// every float whose exact product fits it: a normal binary64 or binary32
+/// `m * 2^e`, any sign, `e` from -74 to 20, a unit of up to 2^20 either way,
+/// and any epoch. The reference divides once with `div_euclid`, which floors
+/// toward the past. Integer counts are checked the same way.
+#[test]
+fn native_instants_match_an_i128_reference() {
+    let reference = |negative: bool, m: i128, e: i32, num: i64, den: i64, epoch: i64| {
+        let mut n = m * i128::from(num) * NS;
+        let mut d = i128::from(den);
+        if e >= 0 {
+            n <<= e;
+        } else {
+            d <<= -e;
+        }
+        let n = if negative { -n } else { n };
+        n.div_euclid(d) + i128::from(epoch) * NS
+    };
+    let strategy = (
+        any::<bool>(),
+        any::<bool>(),
+        any::<u64>(),
+        -74i32..=20,
+        1i64..=1 << 20,
+        1i64..=1 << 20,
+        MIN_EPOCH_SECONDS..=MAX_EPOCH_SECONDS,
+    );
+    runner(16, 8_192)
+        .run(
+            &strategy,
+            |(wide, negative, raw, e, num, den, epoch)| {
+                let (value, m) = if wide {
+                    let m = (raw & ((1 << 52) - 1)) | 1 << 52;
+                    let bits = (u64::from(negative) << 63)
+                        | (((e + 1075) as u64) << 52)
+                        | (m & ((1 << 52) - 1));
+                    (NativeValue::Binary64(bits), i128::from(m))
+                } else {
+                    let m = (raw as u32 & ((1 << 23) - 1)) | 1 << 23;
+                    let bits = (u32::from(negative) << 31)
+                        | (((e + 150) as u32) << 23)
+                        | (m & ((1 << 23) - 1));
+                    (NativeValue::Binary32(bits), i128::from(m))
+                };
+                let n = NativeInstant {
+                    value,
+                    unit: (num, den),
+                    epoch_seconds: epoch,
+                };
+                let want = reference(negative, m, e, num, den, epoch);
+                match native_instant_ns(&n) {
+                    Ok(ns) => {
+                        prop_assert_eq!(ns, want);
+                        let text = native_instant_text(&n).unwrap();
+                        prop_assert_eq!(parse_target_time(&text, "").unwrap(), ns);
+                    }
+                    Err(err) => {
+                        prop_assert_eq!(err.code, "time_invalid");
+                        prop_assert!(!(super::instant::MIN_NS..=super::instant::MAX_NS)
+                            .contains(&want));
+                    }
+                }
+                // The same value as an integer count, where it is one.
+                if e >= 0 {
+                    let count = if negative { -(m << e) } else { m << e };
+                    let c = NativeInstant {
+                        value: NativeValue::Count(count),
+                        ..n
+                    };
+                    prop_assert_eq!(native_instant_ns(&c).ok(), native_instant_ns(&n).ok());
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+}
+
+/// Round 17 F17-2: `last_cutting_pause_start` against a slow scan. Chains of
+/// one to three grants whose windows overlap; each pause of each grant is
+/// looked at, at its start, every whole minute inside it and every bound of
+/// the chain inside it (validity, window, pause and offset-change instants),
+/// with local time read straight from the zone data. Between two of those
+/// instants nothing changes, so the scan is exact.
+#[test]
+fn r17_last_cutting_pause_start_matches_a_slow_scan() {
+    let strategy = (
+        prop::collection::vec((grant_seed(), 0i64..2 * 86_400), 1..=3),
+        prop::collection::vec(any::<u64>(), 6),
+    );
+    let (cut, none) = (std::cell::Cell::new(0u32), std::cell::Cell::new(0u32));
+    runner(17, 160)
+        .run(&strategy, |(seeds, ats)| {
+            let first = seeds[0].0 .1;
+            let grants: Vec<GrantTimes> = seeds
+                .iter()
+                .enumerate()
+                .map(|(i, (seed, shift))| {
+                    let mut seed = seed.clone();
+                    if i > 0 {
+                        seed.1 = first + shift;
+                    }
+                    make_grant(&seed)
+                })
+                .collect();
+            let inside =
+                |x: i128, a: i64, b: i64| i128::from(a) * NS <= x && x < i128::from(b) * NS;
+            let in_hours = |x: i128| {
+                grants.iter().all(|g| {
+                    let w = &g.window;
+                    if !inside(x, g.valid_from, g.valid_until) || !inside(x, w.start, w.end) {
+                        return false;
+                    }
+                    let Some(weekly) = &w.weekly else {
+                        return true;
+                    };
+                    let s = i64::try_from(x.div_euclid(NS)).unwrap();
+                    let off = w.zone.offset_at(s, "").unwrap();
+                    let local = x.div_euclid(60 * NS) + i128::from(off / 60);
+                    weekly.contains_minute(((local + 3 * 1440).rem_euclid(10_080)) as u32)
+                })
+            };
+            let mut bounds: Vec<i64> = Vec::new();
+            for g in &grants {
+                let w = &g.window;
+                bounds.extend([g.valid_from, g.valid_until, w.start, w.end]);
+                bounds.extend(w.pauses.iter().flat_map(|p| [p.start, p.end]));
+                bounds.extend(w.schedule.entries.iter().map(|e| e.from));
+            }
+            let mut cutting: Vec<i64> = Vec::new();
+            for p in grants.iter().flat_map(|g| g.window.pauses.iter()) {
+                let mut points: Vec<i128> = vec![i128::from(p.start) * NS];
+                let mut m = (i128::from(p.start) * NS).div_euclid(60 * NS) + 1;
+                while m * 60 * NS < i128::from(p.end) * NS {
+                    points.push(m * 60 * NS);
+                    m += 1;
+                }
+                points.extend(
+                    bounds
+                        .iter()
+                        .filter(|&&b| p.start < b && b < p.end)
+                        .map(|&b| i128::from(b) * NS),
+                );
+                if points.iter().any(|&x| in_hours(x)) {
+                    cutting.push(p.start);
+                }
+            }
+            let lo = grants.iter().map(|g| g.window.start).min().unwrap() - 3_600;
+            let hi = grants.iter().map(|g| g.window.end).max().unwrap() + 3_600;
+            for at in ats {
+                let t = i128::from(lo + (at % (hi - lo) as u64) as i64) * NS
+                    + i128::from((at >> 40) as u32 % 1_000_000_000);
+                let slow = cutting
+                    .iter()
+                    .copied()
+                    .filter(|&s| i128::from(s) * NS <= t)
+                    .max();
+                let fast = last_cutting_pause_start(&grants, t);
+                prop_assert_eq!(fast, slow, "t={}", t);
+                if fast.is_some() {
+                    cut.set(cut.get() + 1);
+                } else {
+                    none.set(none.get() + 1);
+                }
+                // The time_edges answer carries it, whatever the run start
+                // and the skew.
+                prop_assert_eq!(
+                    time_edges(&grants, None, t, Some(t), 120).last_cutting_pause_start,
+                    fast
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
+    let (cut, none) = (cut.get(), none.get());
+    assert!(cut >= 50 && none >= 50, "cut {cut}, none {none}");
+}
+
+/// Round 17 F17-1: with a status edge v, the opening ends at the earlier of
+/// its own end and v minus S, and the time step with the same status edge
+/// refuses at that `until` and allows one nanosecond before it wherever the
+/// rest of the step allows. `status_near_stale` is given exactly when the
+/// rest allows and `t + S` is at or after v.
+#[test]
+fn r17_status_edge_cuts_where_the_time_step_waits() {
+    let strategy = (
+        grant_seed(),
+        prop::collection::vec(
+            (
+                any::<u64>(),
+                0u32..1_000_000_000,
+                0i64..=120,
+                prop::option::of(any::<u64>()),
+                -400_000_000_000i64..400_000_000_000,
+            ),
+            8,
+        ),
+    );
+    let (near, cut_by_v) = (std::cell::Cell::new(0u32), std::cell::Cell::new(0u32));
+    runner(23, 192)
+        .run(&strategy, |(seed, targets)| {
+            let g = make_grant(&seed);
+            let one = core::slice::from_ref(&g);
+            for (at, frac, target_skew, back, v_off) in targets {
+                let (t, _, run) = target(&g, at, frac, 0, back);
+                let skew = effective_skew_seconds(target_skew, [g.window.min_clock_skew_seconds]);
+                let v = t + i128::from(v_off);
+                let rest = check_time(&g, t, skew, run);
+                let step = check_time_and_status(&g, t, skew, run, Some(v));
+                if rest.reason.is_some() {
+                    prop_assert_eq!(step, rest);
+                } else {
+                    let stale = t + i128::from(skew) * NS >= v;
+                    prop_assert_eq!(step.reason.is_some(), stale);
+                    if stale {
+                        prop_assert_eq!(step.reason, Some("status_near_stale"));
+                        near.set(near.get() + 1);
+                    }
+                }
+                let plain = opening(&g, t, run, skew);
+                let edged = time_edges(one, Some(v), t, run, target_skew).opening;
+                let expected = plain.and_then(|o| {
+                    let until = o.until.min(v - i128::from(skew) * NS);
+                    (t < until).then_some(Opening {
+                        from: o.from,
+                        until,
+                    })
+                });
+                prop_assert_eq!(edged, expected);
+                if let Some(o) = edged {
+                    if plain.is_some_and(|p| p.until != o.until) {
+                        cut_by_v.set(cut_by_v.get() + 1);
+                    }
+                    prop_assert!(check_time_and_status(&g, o.until, skew, run, Some(v))
+                        .reason
+                        .is_some());
+                    let before = o.until - 1;
+                    if check_time(&g, before, skew, run).reason.is_none() {
+                        prop_assert_eq!(
+                            check_time_and_status(&g, before, skew, run, Some(v)).reason,
+                            None
+                        );
+                    }
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    let (near, cut_by_v) = (near.get(), cut_by_v.get());
+    assert!(
+        near >= 20 && cut_by_v >= 20,
+        "near {near}, cut by v {cut_by_v}"
+    );
 }

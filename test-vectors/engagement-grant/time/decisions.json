@@ -1,5 +1,5 @@
 {
-  "description": "The time step of a decision for one grant (design 3.8 step 3, section 6, round 5 Y4, Y5, Z10), E7. Each group is one grant's validity and canonical window; each check is a target's time members and the expected reason (null is allow). The skew used is the larger of the target's clockSkewSeconds and the window's minClockSkewSeconds. local is the target time read in the zone, for people. validAtTime is time in [validFrom, validUntil) with no skew.",
+  "description": "The time step of a decision for one grant (design 3.8 step 3, section 6, round 5 Y4, Y5, Z10), E7. Each group is one grant's validity and canonical window; each check is a target's time members and the expected reason (null is allow). The skew used is the larger of the target's clockSkewSeconds and the window's minClockSkewSeconds. A group with statusEdge is a grant with credentialStatus: statusEdge is the first instant at which verification would refuse its status list (section 6's v, from statusList, which is for people), and the step denies status_near_stale, last in its list, when time plus the skew is at or after it (round 17 F17-1). local is the target time read in the zone, for people. validAtTime is time in [validFrom, validUntil) with no skew.",
   "groups": [
     {
       "name": "e7_new_york_weekdays",
@@ -1458,6 +1458,124 @@
             "needsRunStart": true
           },
           "validAtTime": true
+        },
+        {
+          "name": "fri_165959_edt_last_second",
+          "target": {
+            "time": "2027-03-19T20:59:59Z"
+          },
+          "local": "Fri 2027-03-19 16:59:59 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "fri_1700_edt_at_valid_until",
+          "target": {
+            "time": "2027-03-19T21:00:00Z"
+          },
+          "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "outside_validity",
+            "needsRunStart": true
+          },
+          "validAtTime": false
+        }
+      ]
+    },
+    {
+      "name": "r10_17_u1_window_end",
+      "note": "Round 10 R10-17 (E7): U1's window, with validity running past its end so the window's own bound decides. The end is 17:00 EDT on Friday 2027-03-19, which is 21:00Z after the March change (it would be 22:00Z at winter's -05:00). 20:59:59Z (16:59:59 EDT) is inside; 21:00:00Z is outside_window, and so is 20:59:59Z with one second of skew.",
+      "validFrom": "2027-03-08T14:00:00Z",
+      "validUntil": "2027-03-20T21:00:00Z",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00Z",
+        "end": "2027-03-19T21:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "fri_165959_edt",
+          "target": {
+            "time": "2027-03-19T20:59:59Z"
+          },
+          "local": "Fri 2027-03-19 16:59:59 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "fri_1700_edt",
+          "target": {
+            "time": "2027-03-19T21:00:00Z"
+          },
+          "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "outside_window",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "fri_165959_edt_skew_1",
+          "target": {
+            "time": "2027-03-19T20:59:59Z",
+            "clockSkewSeconds": 1
+          },
+          "local": "Fri 2027-03-19 16:59:59 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "outside_window",
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "fri_1800_edt",
+          "target": {
+            "time": "2027-03-19T22:00:00Z"
+          },
+          "local": "Fri 2027-03-19 18:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "reason": "outside_window",
+            "needsRunStart": true
+          },
+          "validAtTime": true
         }
       ]
     },
@@ -1660,6 +1778,418 @@
             "clockSkewSeconds": 20
           },
           "local": "Mon 2026-04-20 09:00:30 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": true
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "r15_swift_one_step_before_window_start",
+      "note": "Round 15 canon L1: Date(timeIntervalSinceReferenceDate: 831020400.0.nextDown) floored to the nanosecond is runStartedAt one step before window.start (run_start_invalid); the same Date through timeIntervalSince1970 rounds to window.start itself, which is allowed.",
+      "validFrom": "2027-05-03T07:00:00Z",
+      "validUntil": "2027-05-10T07:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-05-03T07:00:00Z",
+        "end": "2027-05-10T07:00:00Z"
+      },
+      "checks": [
+        {
+          "name": "floored_from_reference_date",
+          "target": {
+            "time": "2027-05-03T08:00:00Z",
+            "runStartedAt": "2027-05-03T06:59:59.99999988Z"
+          },
+          "local": "Mon 2027-05-03 08:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_start_invalid",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "through_time_interval_since_1970",
+          "target": {
+            "time": "2027-05-03T08:00:00Z",
+            "runStartedAt": "2027-05-03T07:00:00Z"
+          },
+          "local": "Mon 2027-05-03 08:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "r16_cpp_double_minutes_before_window_start",
+      "note": "Round 16 canon M3: a C++ sys_time<duration<double, ratio<60>>> holding 30155460.016666666 (binary64 417cc22c40444444). Floored exactly through instantText it is runStartedAt 60 ns before window.start (run_start_invalid); std::chrono::floor to nanoseconds gives window.start itself, which is allowed.",
+      "validFrom": "2027-05-03T07:00:01Z",
+      "validUntil": "2027-05-10T07:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-05-03T07:00:01Z",
+        "end": "2027-05-10T07:00:00Z"
+      },
+      "checks": [
+        {
+          "name": "through_instant_text",
+          "target": {
+            "time": "2027-05-03T07:05:00Z",
+            "runStartedAt": "2027-05-03T07:00:00.99999994Z"
+          },
+          "local": "Mon 2027-05-03 07:05:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_start_invalid",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "through_chrono_floor",
+          "target": {
+            "time": "2027-05-03T07:05:00Z",
+            "runStartedAt": "2027-05-03T07:00:01Z"
+          },
+          "local": "Mon 2027-05-03 07:05:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "r16_cpp_float_seconds_across_a_pause",
+      "note": "Round 16 canon M3: a C++ sys_time<duration<float>> holding 1809332352 (binary32 4ed7b071). Exact through instantText it is runStartedAt inside the pause, so the run spans the pause's end (run_spans_pause); a float multiply by 1e9 gives an instant 68 s later, after the pause, which is allowed.",
+      "validFrom": "2027-05-03T07:00:00Z",
+      "validUntil": "2027-05-10T07:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-05-03T07:00:00Z",
+        "end": "2027-05-10T07:00:00Z",
+        "pauses": [
+          {
+            "start": "2027-05-03T08:00:00Z",
+            "end": "2027-05-03T08:20:00Z"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "through_instant_text",
+          "target": {
+            "time": "2027-05-03T08:25:00Z",
+            "runStartedAt": "2027-05-03T08:19:12Z"
+          },
+          "local": "Mon 2027-05-03 08:25:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_spans_pause",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "through_float_multiply",
+          "target": {
+            "time": "2027-05-03T08:25:00Z",
+            "runStartedAt": "2027-05-03T08:20:20.290281472Z"
+          },
+          "local": "Mon 2027-05-03 08:25:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "r17_1_status_near_stale",
+      "note": "Round 17 F17-1 (bypass M1): a status list whose newest proof was created at 2027-03-16T12:00:00Z, under statusMaxAgeSeconds 3600, so verification refuses it from 2027-03-16T13:00:00.000000001Z, the status edge. With skew S the time step denies status_near_stale from the edge minus S, where t + S reaches it; so a gateway clock up to S slow never tests on the list past its age limit. Only the later end of the scan is checked. statusEdge is an input here; verifyChain computes it from statusList.",
+      "validFrom": "2027-03-16T00:00:00Z",
+      "validUntil": "2027-03-17T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-03-16T00:00:00Z",
+        "end": "2027-03-17T00:00:00Z"
+      },
+      "statusList": {
+        "created": "2027-03-16T12:00:00Z",
+        "statusMaxAgeSeconds": 3600
+      },
+      "statusEdge": "2027-03-16T13:00:00.000000001Z",
+      "checks": [
+        {
+          "name": "skew_120_last_allowed",
+          "target": {
+            "time": "2027-03-16T12:58:00Z",
+            "clockSkewSeconds": 120
+          },
+          "local": "Tue 2027-03-16 12:58:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "skew_120_one_nanosecond_later",
+          "target": {
+            "time": "2027-03-16T12:58:00.000000001Z",
+            "clockSkewSeconds": 120
+          },
+          "local": "Tue 2027-03-16 12:58:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "status_near_stale",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "skew_120_gateway_reads_1259_59",
+          "target": {
+            "time": "2027-03-16T12:59:59Z",
+            "clockSkewSeconds": 120
+          },
+          "local": "Tue 2027-03-16 12:59:59 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "status_near_stale",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "no_skew_last_allowed",
+          "target": {
+            "time": "2027-03-16T13:00:00Z"
+          },
+          "local": "Tue 2027-03-16 13:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "no_skew_list_fresh",
+          "target": {
+            "time": "2027-03-16T12:05:00Z"
+          },
+          "local": "Tue 2027-03-16 12:05:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "skew_1_at_the_edge_minus_one_second",
+          "target": {
+            "time": "2027-03-16T12:59:59.000000001Z",
+            "clockSkewSeconds": 1
+          },
+          "local": "Tue 2027-03-16 12:59:59 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "status_near_stale",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "r17_1_status_near_stale_min_skew",
+      "note": "Round 17 F17-1: the same list under a grant with minClockSkewSeconds 120 and no target skew: the grant's own skew moves the wait 120 seconds earlier.",
+      "validFrom": "2027-03-16T00:00:00Z",
+      "validUntil": "2027-03-17T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-03-16T00:00:00Z",
+        "end": "2027-03-17T00:00:00Z",
+        "minClockSkewSeconds": 120
+      },
+      "statusList": {
+        "created": "2027-03-16T12:00:00Z",
+        "statusMaxAgeSeconds": 3600
+      },
+      "statusEdge": "2027-03-16T13:00:00.000000001Z",
+      "checks": [
+        {
+          "name": "last_allowed",
+          "target": {
+            "time": "2027-03-16T12:58:00Z"
+          },
+          "local": "Tue 2027-03-16 12:58:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "near_stale",
+          "target": {
+            "time": "2027-03-16T12:58:00.000000001Z"
+          },
+          "local": "Tue 2027-03-16 12:58:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "status_near_stale",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "r17_1_status_list_valid_until",
+      "note": "Round 17 F17-1: a list with validUntil 2027-03-16T12:30:00Z under verificationSkewSeconds 60, so its status edge is 2027-03-16T12:31:00.000000001Z, earlier than its age limit. With target skew 120 the wait starts at 2027-03-16T12:29:00.000000001Z.",
+      "validFrom": "2027-03-16T00:00:00Z",
+      "validUntil": "2027-03-17T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-03-16T00:00:00Z",
+        "end": "2027-03-17T00:00:00Z"
+      },
+      "statusList": {
+        "created": "2027-03-16T12:00:00Z",
+        "statusMaxAgeSeconds": 3600,
+        "validUntil": "2027-03-16T12:30:00Z",
+        "verificationSkewSeconds": 60
+      },
+      "statusEdge": "2027-03-16T12:31:00.000000001Z",
+      "checks": [
+        {
+          "name": "skew_120_last_allowed",
+          "target": {
+            "time": "2027-03-16T12:29:00Z",
+            "clockSkewSeconds": 120
+          },
+          "local": "Tue 2027-03-16 12:29:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "skew_120_near_stale",
+          "target": {
+            "time": "2027-03-16T12:29:00.000000001Z",
+            "clockSkewSeconds": 120
+          },
+          "local": "Tue 2027-03-16 12:29:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "status_near_stale",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "no_skew_last_allowed",
+          "target": {
+            "time": "2027-03-16T12:31:00Z"
+          },
+          "local": "Tue 2027-03-16 12:31:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        }
+      ]
+    },
+    {
+      "name": "r17_1_status_near_stale_is_last",
+      "note": "Round 17 F17-1: status_near_stale is last in step 3's list, so every other time reason comes first. The same list (status edge 13:00:00.000000001Z), a pause from 13:00:01Z and a run limit of 600 minutes; every case but the last two is near stale too.",
+      "validFrom": "2027-03-16T00:00:00Z",
+      "validUntil": "2027-03-17T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-03-16T00:00:00Z",
+        "end": "2027-03-17T00:00:00Z",
+        "pauses": [
+          {
+            "start": "2027-03-16T13:00:01Z",
+            "end": "2027-03-16T13:30:00Z"
+          }
+        ],
+        "maxRunMinutes": 600
+      },
+      "statusList": {
+        "created": "2027-03-16T12:00:00Z",
+        "statusMaxAgeSeconds": 3600
+      },
+      "statusEdge": "2027-03-16T13:00:00.000000001Z",
+      "checks": [
+        {
+          "name": "pause_first",
+          "target": {
+            "time": "2027-03-16T12:59:30Z",
+            "clockSkewSeconds": 60,
+            "runStartedAt": "2027-03-16T12:00:00Z"
+          },
+          "local": "Tue 2027-03-16 12:59:30 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "in_pause",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "run_limit_first",
+          "target": {
+            "time": "2027-03-16T12:59:00.5Z",
+            "clockSkewSeconds": 60,
+            "runStartedAt": "2027-03-16T02:59:00Z"
+          },
+          "local": "Tue 2027-03-16 12:59:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "run_too_long",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "then_the_status_edge",
+          "target": {
+            "time": "2027-03-16T12:59:00.5Z",
+            "clockSkewSeconds": 60,
+            "runStartedAt": "2027-03-16T03:01:00Z"
+          },
+          "local": "Tue 2027-03-16 12:59:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": "status_near_stale",
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "allowed_before_the_edge",
+          "target": {
+            "time": "2027-03-16T12:58:00Z",
+            "clockSkewSeconds": 60,
+            "runStartedAt": "2027-03-16T03:01:00Z"
+          },
+          "local": "Tue 2027-03-16 12:58:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "reason": null,
+            "needsRunStart": false
+          },
+          "validAtTime": true
+        },
+        {
+          "name": "run_start_still_needed",
+          "target": {
+            "time": "2027-03-16T12:58:00Z",
+            "clockSkewSeconds": 60
+          },
+          "local": "Tue 2027-03-16 12:58:00 +00:00 (UTC, UTC)",
           "expected": {
             "reason": null,
             "needsRunStart": true

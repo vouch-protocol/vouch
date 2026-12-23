@@ -76,17 +76,23 @@ fn codes_are_snake_case_unique_and_named_by_the_record() {
         codes::REWRITE_SPLIT_BY_SERVICES,
         codes::REWRITE_SERVICES_REDUCED,
         codes::REWRITE_MAX_DEPTH_CAPPED,
+        codes::REWRITE_WIDENED_CRITICALITY,
     ] {
-        assert!(record.contains(&format!("`{rewrite}`")), "{rewrite}");
+        assert!(
+            record.contains(&format!("`{rewrite}`"))
+                || crate::engagement::PENDING_IN_RECORD.contains(&rewrite),
+            "{rewrite}"
+        );
         assert!(
             !codes::ALL.contains(&rewrite),
             "a rewrite is never a refusal"
         );
     }
-    // Decision reasons sit in section 4's own row, never among refusals.
+    // Round 16 F16-2: router anycast is a target parse reason (3.8 step 1),
+    // in section 4's target parse row, never among refusals.
     let reasons = section
         .lines()
-        .find(|l| l.starts_with("| Decision reasons |"))
+        .find(|l| l.starts_with("| Target parse (decision reasons) |"))
         .unwrap();
     let reason = codes::REASON_ADDRESS_RESERVED_ANYCAST;
     assert!(reasons.contains(&format!("`{reason}`")), "{reason}");
@@ -1080,14 +1086,18 @@ fn shorthand_strings() {
     let lo = ShorthandList::Criticality {
         at_or_above_default: false,
     };
+    // Round 13 F13-7: at or above the default, a bare name widens too, and
+    // is reported; below the default it stays exact.
+    let bare = domain_shorthand("db.example.com", hi).unwrap();
     assert_eq!(
-        domain_shorthand("db.example.com", hi)
-            .unwrap()
-            .checked
-            .selector
-            .policy,
-        WildcardPolicy::ExactOnly
+        bare.checked.selector.policy,
+        WildcardPolicy::NameAndSubdomains
     );
+    assert_eq!(bare.checked.selector.name, "db.example.com");
+    assert!(bare.widened_criticality && !bare.widened_deny);
+    let bare = domain_shorthand("db.example.com", lo).unwrap();
+    assert_eq!(bare.checked.selector.policy, WildcardPolicy::ExactOnly);
+    assert!(!bare.widened_criticality);
     assert_eq!(
         domain_shorthand("*.example.com", hi)
             .unwrap()
@@ -1104,6 +1114,20 @@ fn shorthand_strings() {
             .policy,
         WildcardPolicy::SingleLevel
     );
+    // Round 12 F12-12 and round 13 F13-7: a name at or above the default,
+    // bare or `*.name`, reports widened_criticality; nothing else does.
+    for (text, list, widened) in [
+        ("*.example.com", hi, true),
+        ("db.example.com", hi, true),
+        ("*.example.com", lo, false),
+        ("db.example.com", lo, false),
+        ("*.example.com", ShorthandList::Assets, false),
+        ("*.example.com", ShorthandList::HardDeny, false),
+    ] {
+        let s = domain_shorthand(text, list).unwrap();
+        assert_eq!(s.widened_criticality, widened, "{text} {list:?}");
+        assert!(!(s.widened_criticality && s.widened_deny));
+    }
     for bad in [
         "*",
         "**.example.com",
@@ -1889,11 +1913,17 @@ fn shared_address_is_a_list_of_hosts_ports_and_addresses() {
         .collect();
     let e = read_shared_address(&a(json!(many), json!(["443"])), Stage::Build).unwrap_err();
     assert_eq!((e.code, e.path.as_str()), (codes::LIST_TOO_LONG, "/hosts"));
-    let blocks: Vec<String> = (0..=MAX_SHARED_ADDRESSES)
-        .map(|i| format!("10.0.{}.0/24", i * 2))
-        .collect();
+    // Round 15 F15-13: 4096 blocks that never merge build; the 4097th is
+    // refused.
+    assert_eq!(MAX_SHARED_ADDRESSES, 4096);
+    let blocks = |n: usize| -> Vec<String> {
+        (0..n)
+            .map(|i| format!("10.{}.{}.0/24", i / 128, (i % 128) * 2))
+            .collect()
+    };
     let e = read_shared_address(
-        &json!({"hosts": ["a.example.com"], "tcpPorts": ["443"], "addresses": blocks}),
+        &json!({"hosts": ["a.example.com"], "tcpPorts": ["443"],
+                "addresses": blocks(MAX_SHARED_ADDRESSES + 1)}),
         Stage::Build,
     )
     .unwrap_err();
@@ -1901,6 +1931,10 @@ fn shared_address_is_a_list_of_hosts_ports_and_addresses() {
         (e.code, e.path.as_str()),
         (codes::LIST_TOO_LONG, "/addresses")
     );
+    let most = json!({"hosts": ["a.example.com"], "tcpPorts": ["443"],
+                      "addresses": blocks(MAX_SHARED_ADDRESSES)});
+    read_shared_address(&most, Stage::Build).unwrap();
+    read_shared_address(&most, Stage::Validate).unwrap();
 }
 
 #[test]
@@ -2274,6 +2308,7 @@ fn resolution_name_and_flag_vectors_agree() {
     let shared = doc["sharedAddress"].as_array().unwrap();
     assert!(shared.len() > 15);
     for c in shared {
+        let c = &crate::engagement::expand_generated(c);
         let stage = match c["stage"].as_str().unwrap() {
             "build" => Stage::Build,
             _ => Stage::Validate,
@@ -2392,4 +2427,120 @@ fn shorthand_and_allow_set_vectors_agree() {
             "{what}"
         );
     }
+}
+
+/// Round 14 F14-14 (canon R14-7): on a name of 252 or 253 bytes a wildcard
+/// is refused, and the detail asks for a selector object with
+/// `exact_only`. In the deny list and a raising criticality entry it also
+/// says that a bare name there is widened, so shorthand cannot say it.
+#[test]
+fn r14_room_rule_detail_asks_for_a_selector_object() {
+    for len in [252, 253] {
+        let full = name_of_len(len);
+        for list in [
+            ShorthandList::HardDeny,
+            ShorthandList::Criticality {
+                at_or_above_default: true,
+            },
+        ] {
+            let e = domain_shorthand(&full, list).unwrap_err();
+            assert_eq!(e.code, codes::SELECTOR_FORM_NOT_ALLOWED);
+            assert!(
+                e.detail.contains("matches only the name itself")
+                    && e.detail
+                        .contains("write a selector object with wildcardPolicy exact_only")
+                    && e.detail.contains("a bare name in this list is widened")
+                    && e.detail.contains("targetSelectors"),
+                "{len}: {}",
+                e.detail
+            );
+        }
+        // In the allow list a bare name is exact_only, so no widening is
+        // named.
+        let e = domain_shorthand(&format!("*.{full}"), ShorthandList::Assets);
+        if let Err(e) = e {
+            if e.code == codes::SELECTOR_FORM_NOT_ALLOWED {
+                assert!(!e.detail.contains("widened"), "{}", e.detail);
+            }
+        }
+        let mut f = fields(&full, "single_level");
+        f.approval_reference = true;
+        let e = check_domain_selector(&f, EntryRole::Allow, Stage::Build).unwrap_err();
+        assert!(
+            e.detail
+                .contains("write a selector object with wildcardPolicy exact_only")
+                && !e.detail.contains("widened"),
+            "{}",
+            e.detail
+        );
+        // The way out works.
+        check_domain_selector(&fields(&full, "exact_only"), EntryRole::Deny, Stage::Build).unwrap();
+    }
+}
+
+/// Round 14 F14-19 (conformance L6): a host written with a scheme or a
+/// port keeps its family's code, and the detail says to write the host name
+/// alone.
+#[test]
+fn r14_host_with_scheme_or_port_gets_its_own_detail() {
+    for (text, family, host) in [
+        (
+            "https://edi.partnerco.example",
+            ShorthandFamily::Prefix,
+            Some("edi.partnerco.example"),
+        ),
+        (
+            "https://EDI.partnerco.example:8443/inbound?x=1",
+            ShorthandFamily::Prefix,
+            Some("edi.partnerco.example"),
+        ),
+        (
+            "edi.partnerco.example:443",
+            ShorthandFamily::Address,
+            Some("edi.partnerco.example"),
+        ),
+        ("*.partnerco.example:443", ShorthandFamily::Address, None),
+        ("ftp://[2001:db8::1]/", ShorthandFamily::Prefix, None),
+    ] {
+        assert_eq!(shorthand_family(text), family, "{text}");
+        let e = super::super::addresses::shorthand_prefix(text).unwrap_err();
+        let want = match family {
+            ShorthandFamily::Prefix => super::super::addresses::parse_prefix(text),
+            _ => super::super::addresses::parse_address(text)
+                .map(super::super::addresses::Prefix::host),
+        }
+        .unwrap_err()
+        .code;
+        assert_eq!(e.code, want, "{text}");
+        assert!(
+            e.detail
+                .starts_with("write the host name alone, with no scheme, port or path"),
+            "{text}: {}",
+            e.detail
+        );
+        match host {
+            Some(h) => assert!(e.detail.ends_with(&format!(": {h}")), "{}", e.detail),
+            None => assert!(!e.detail.contains(": "), "{}", e.detail),
+        }
+    }
+    // Other strings keep their family's own detail.
+    for text in [
+        "203.0.113.7:443",
+        "2001:db8::zz",
+        "203.0.113.0/33",
+        "edi.partnerco.example:",
+        ":443",
+        "a:b:443",
+    ] {
+        assert_eq!(host_with_scheme_or_port_detail(text), None, "{text}");
+        let e = super::super::addresses::shorthand_prefix(text).unwrap_err();
+        assert!(
+            !e.detail.contains("host name alone"),
+            "{text}: {}",
+            e.detail
+        );
+    }
+    // A valid address or prefix is read as before.
+    super::super::addresses::shorthand_prefix("2001:db8::7").unwrap();
+    super::super::addresses::shorthand_prefix("203.0.113.0/24").unwrap();
 }

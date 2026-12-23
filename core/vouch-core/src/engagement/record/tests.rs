@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::engagement::PENDING_IN_RECORD;
-use crate::hybrid::{PqSigner, Required};
+use crate::hybrid::Required;
 
 // -----------------------------------------------------------------------------
 // Fixtures
@@ -211,8 +211,11 @@ pub(super) fn u5() -> Value {
         ],
         "nat64Prefixes": "none"
     });
+    // Round 14 F14-20: the payment provider by name with addressesUnknown,
+    // and its one known address as an ipRange entry.
     e["hardDeny"] = json!([
-        {"target": "pay.example", "reason": "payment provider", "categories": ["financial_transaction"], "addresses": ["198.51.100.50/32"]}
+        {"target": "pay.example", "reason": "payment provider", "categories": ["financial_transaction"], "addressesUnknown": true},
+        {"target": "198.51.100.50/32", "reason": "payment provider", "categories": ["financial_transaction"]}
     ]);
     e["hardDenyCategories"] = json!({
         "control_system": "none_in_scope",
@@ -378,12 +381,16 @@ fn codes_are_snake_case_unique_and_named_by_section_4() {
         .lines()
         .find(|l| l.contains("**Rewrite kinds:**"))
         .unwrap();
+    let mut pending_kinds = 0;
     for k in codes::REWRITE_KINDS {
-        assert!(kinds_line.contains(&format!("`{k}`")), "{k}");
+        if !kinds_line.contains(&format!("`{k}`")) {
+            assert!(PENDING_IN_RECORD.contains(k), "{k}");
+            pending_kinds += 1;
+        }
     }
     assert_eq!(
         codes::REWRITE_KINDS.len(),
-        kinds_line.matches('`').count() / 2
+        kinds_line.matches('`').count() / 2 + pending_kinds
     );
     for k in crate::engagement::time::REWRITE_KINDS {
         assert!(codes::REWRITE_KINDS.contains(k));
@@ -450,10 +457,15 @@ fn u1_builds_validates_and_reports() {
         .find(|n| n.code == "root_needs_new_version")
         .unwrap();
     assert_eq!(root.paths, vec![String::new()]);
+    // Round 13 F13-10: every root gets the note; without credentialStatus
+    // the detail adds the advice to add it.
     assert!(root.detail.starts_with(
-        "add credentialStatus to every root, so you can end an old root yourself when you sign a \
-         new one"
+        "a corrected root needs a higher roeVersion at any gateway that has loaded this one, \
+         with or without a status entry (A16-24); in the RoE route that means a new roe_version"
     ));
+    assert!(root
+        .detail
+        .ends_with("; add credentialStatus, so you can end an old root yourself"));
     assert!(b.report.builder_filled.contains(&p("/dataVersions")));
     assert!(b.report.builder_filled.contains(&p("/window/offsets")));
     assert_eq!(b.report.hard_deny_categories.len(), 6);
@@ -519,7 +531,18 @@ fn u5_builds_with_a_third_party_selector() {
     validate_grant(&b.grant).unwrap();
     let n = notes(&b.report);
     assert!(n.contains("third_party_selector") && n.contains("root_needs_new_version"));
+    assert!(n.contains("addresses_unknown"), "{n:?}");
     assert!(kinds(&b.report).contains("widened_deny"));
+    // Both deny entries stay: they are not equal.
+    assert_eq!(
+        b.grant
+            .pointer(&p("/hardDeny"))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
     let third = b
         .report
         .notes
@@ -791,6 +814,63 @@ fn record_text_rules() {
             "{literal}"
         );
     }
+    // Round 11 F11-9: one leading byte order mark is skipped, in both text
+    // forms; two, or one between tokens, are json_invalid.
+    let bom = '\u{feff}';
+    let with_bom = format!("{bom}{text}");
+    assert_eq!(
+        build_grant_text(&with_bom).unwrap().grant,
+        built(&u1()).grant
+    );
+    let grant_text = serde_json::to_string(&u1_grant()).unwrap();
+    let plain = validate_grant_text(&grant_text).unwrap();
+    let marked = validate_grant_text(&format!("{bom}{grant_text}")).unwrap();
+    assert_eq!(marked.engagement_digest, plain.engagement_digest);
+    for t in [
+        format!("{bom}{bom}{text}"),
+        format!("{{{bom}{}", &text[1..]),
+        format!(" {bom}{text}"),
+        format!("{text}{bom}"),
+    ] {
+        assert_eq!(build_grant_text(&t).unwrap_err().code, "json_invalid");
+        assert_eq!(validate_grant_text(&t).unwrap_err().code, "json_invalid");
+    }
+    // Round 12 F12-6: the size limit counts the text after the one mark,
+    // so a host that strips the mark and one that keeps it agree.
+    let pad = MAX_RECORD_BYTES - "{\"x\": \"\"}".len();
+    let just = format!("{{\"x\": \"{}\"}}", "a".repeat(pad));
+    let over = format!("{{\"x\": \"{}\"}}", "a".repeat(pad + 1));
+    assert_eq!(just.len(), MAX_RECORD_BYTES);
+    assert_eq!(over.len(), MAX_RECORD_BYTES + 1);
+    for t in [just.clone(), format!("{bom}{just}")] {
+        assert_ne!(build_grant_text(&t).unwrap_err().code, "too_large");
+        assert_ne!(validate_grant_text(&t).unwrap_err().code, "too_large");
+    }
+    for t in [over.clone(), format!("{bom}{over}")] {
+        assert_eq!(build_grant_text(&t).unwrap_err().code, "too_large");
+        assert_eq!(validate_grant_text(&t).unwrap_err().code, "too_large");
+    }
+    // A second mark is still json_invalid, also at the limit; a large text
+    // with two marks counts one of them.
+    assert_eq!(
+        build_grant_text(&format!("{bom}{bom}{just}"))
+            .unwrap_err()
+            .code,
+        "too_large"
+    );
+    assert_eq!(
+        build_grant_text(&format!("{bom}{bom}{}", &just[3..]))
+            .unwrap_err()
+            .code,
+        "json_invalid"
+    );
+    // Round 12 F12-14: a UTF-8 mark read as windows-1252 names the cause.
+    let misread = format!("\u{ef}\u{bb}\u{bf}{text}");
+    let e = build_grant_text(&misread).unwrap_err();
+    assert_eq!((e.code, e.path.as_str()), ("json_invalid", ""));
+    assert!(e.detail.contains("wrong encoding"), "{}", e.detail);
+    let e = validate_grant_text(&format!("{bom}{misread}")).unwrap_err();
+    assert!(e.detail.contains("wrong encoding"), "{}", e.detail);
     // The document id is attached whenever it is valid.
     let mut r = u1();
     remove(&mut r, "/issuer");
@@ -970,6 +1050,85 @@ fn issuer_host_in_scope_is_noted() {
 // Values: text (round 7 W13), ID strings, tokens, digests, integers
 // -----------------------------------------------------------------------------
 
+/// Round 13 F13-6: the ignorable table is the record's 17 ranges, pinned to
+/// the core's one Unicode version, and `versions.json` records it.
+#[test]
+fn r13_ignorable_table_is_pinned() {
+    use super::ignorable;
+    let text = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-vectors/engagement-grant/versions.json"
+    ));
+    let v: Value = serde_json::from_str(text).unwrap();
+    let rec = &v["defaultIgnorable"];
+    assert_eq!(
+        ignorable::UNICODE_VERSION,
+        crate::engagement::names::SEPARATOR_UNICODE_VERSION
+    );
+    assert_eq!(rec["unicodeVersion"], ignorable::UNICODE_VERSION);
+    assert_eq!(rec["count"], u64::from(ignorable::COUNT));
+    assert_eq!(rec["ranges"], ignorable::RANGES.len() as u64);
+    assert_eq!(rec["sha256"], ignorable::SHA256);
+    assert_eq!(rec["source"], ignorable::SOURCE);
+    assert_eq!(rec["sourceSha256"], ignorable::SOURCE_SHA256);
+    // The record's 17 ranges, written out.
+    let record: [(u32, u32); 17] = [
+        (0x00AD, 0x00AD),
+        (0x034F, 0x034F),
+        (0x061C, 0x061C),
+        (0x115F, 0x1160),
+        (0x17B4, 0x17B5),
+        (0x180B, 0x180F),
+        (0x200B, 0x200F),
+        (0x202A, 0x202E),
+        (0x2060, 0x206F),
+        (0x3164, 0x3164),
+        (0xFE00, 0xFE0F),
+        (0xFEFF, 0xFEFF),
+        (0xFFA0, 0xFFA0),
+        (0xFFF0, 0xFFF8),
+        (0x1BCA0, 0x1BCA3),
+        (0x1D173, 0x1D17A),
+        (0xE0000, 0xE0FFF),
+    ];
+    assert_eq!(ignorable::RANGES, &record[..]);
+    let count: u32 = record.iter().map(|(lo, hi)| hi - lo + 1).sum();
+    assert_eq!(count, ignorable::COUNT);
+    // The digest is SHA-256 over the set's JSON form, recomputed here.
+    let ranges: Vec<Value> = record.iter().map(|(lo, hi)| json!([lo, hi])).collect();
+    let form = json!({
+        "count": count,
+        "ranges": ranges,
+        "unicodeVersion": ignorable::UNICODE_VERSION,
+    });
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(crate::jcs::canonicalize(&form));
+    assert_eq!(hex::encode(digest), ignorable::SHA256);
+    // Every end of every range is in the set, and the neighbours are not.
+    for (lo, hi) in record {
+        for c in [lo, hi] {
+            assert!(read::is_default_ignorable(char::from_u32(c).unwrap()));
+        }
+        for c in [lo - 1, hi + 1] {
+            if let Some(c) = char::from_u32(c) {
+                assert!(!read::is_default_ignorable(c), "U+{:04X}", c as u32);
+            }
+        }
+    }
+    // The seven characters of round 12 F12-8 are all in it, and no White_Space
+    // character is.
+    for c in [
+        '\u{ad}', '\u{180e}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}',
+    ] {
+        assert!(read::is_default_ignorable(c));
+    }
+    for (lo, hi) in record {
+        for c in (lo..=hi).filter_map(char::from_u32) {
+            assert!(!c.is_whitespace(), "U+{:04X}", c as u32);
+        }
+    }
+}
+
 #[test]
 fn text_values() {
     let long_ok = "a".repeat(512);
@@ -992,12 +1151,34 @@ fn text_values() {
         "isolate\u{2066}",
         "pdi\u{2069}",
         &long_bad,
+        // Round 12 F12-8: format characters that print as nothing, at
+        // either end.
+        "\u{200b}PO 4500012345",
+        "PO 4500012345\u{200b}",
+        "\u{ad}soft hyphen",
+        "soft hyphen\u{ad}",
+        "\u{180e}mongolian",
+        "zwnj\u{200c}",
+        "\u{200d}zwj",
+        "word joiner\u{2060}",
+        "\u{feff}bom",
+        "bom\u{feff}",
+        "\u{200b}",
+        // Round 13 F13-6: every Default_Ignorable_Code_Point at either end:
+        // a Hangul filler alone, an emoji variation selector, a combining
+        // grapheme joiner and a tag character.
+        "\u{3164}",
+        "x\u{fe0f}",
+        "\u{34f}x",
+        "x\u{e007f}",
     ];
     let pointers = [
         p("/authorization/customer"),
         p("/authorization/approvalReference"),
         p("/hardDeny/0/reason"),
         p("/escalation/contacts/0/contact"),
+        // Round 11 F11-10: customerReference is text, like approvalReference.
+        p("/customerReference"),
     ];
     for pointer in &pointers {
         for t in &ok {
@@ -1011,6 +1192,54 @@ fn text_values() {
             assert_eq!(refused(&r), ("text_invalid", pointer.clone()), "{t:?}");
         }
     }
+    // Round 12 F12-8: inside a text, those characters are kept as written.
+    for t in [
+        "soft\u{ad}hyphen",
+        "zero\u{200b}width",
+        "a\u{180e}b",
+        "a\u{2060}b",
+        "a\u{feff}b",
+    ] {
+        let mut r = u1();
+        set(&mut r, &p("/customerReference"), json!(t));
+        assert_eq!(
+            built(&r).grant["credentialSubject"]["engagement"]["customerReference"],
+            t
+        );
+    }
+    let mut r = u1();
+    set(
+        &mut r,
+        &p("/customerReference"),
+        json!("\u{200b}PO 4500012345"),
+    );
+    let e = build_grant(&r).unwrap_err();
+    assert!(
+        e.detail.contains("prints as nothing") && e.detail.contains("U+200B"),
+        "{}",
+        e.detail
+    );
+    // Round 13 F13-6: the detail names the character, and says when it is a
+    // variation selector or a tag character.
+    for (t, named) in [
+        ("\u{3164}", "starts with U+3164,"),
+        ("x\u{fe0f}", "ends with U+FE0F (a variation selector"),
+        ("x\u{e007f}", "ends with U+E007F (a tag character"),
+        ("\u{34f}x", "starts with U+034F,"),
+    ] {
+        let mut r = u1();
+        set(&mut r, &p("/customerReference"), json!(t));
+        let e = build_grant(&r).unwrap_err();
+        assert!(e.detail.contains(named), "{t:?}: {}", e.detail);
+    }
+    // Inside a text, a variation selector is kept (an emoji in the middle).
+    let mut r = u1();
+    set(
+        &mut r,
+        &p("/customerReference"),
+        json!("PO \u{2764}\u{fe0f} 1"),
+    );
+    built(&r);
     // Text is kept as written, never normalized.
     let mut r = u1();
     set(
@@ -1069,7 +1298,6 @@ fn id_strings_tokens_digests_and_integers() {
     for (pointer, value, code) in [
         (p("/engagementId"), json!("has space"), "id_invalid"),
         (p("/engagementId"), json!("a".repeat(129)), "id_invalid"),
-        (p("/customerReference"), json!(""), "id_invalid"),
         (p("/actions/prohibited/0"), json!("Upper"), "token_invalid"),
         (p("/actions/prohibited/0"), json!("_x"), "token_invalid"),
         (
@@ -1296,7 +1524,16 @@ fn credential_status_rules() {
     set(&mut r, &p("/statusMaxAgeSeconds"), json!(3600));
     let b = built(&r);
     validate_grant(&b.grant).unwrap();
-    assert!(!notes(&b.report).contains("root_needs_new_version"));
+    // Round 13 F13-10 (flipped): a root with a status entry gets the note
+    // too, without the advice to add credentialStatus.
+    let root = b
+        .report
+        .notes
+        .iter()
+        .find(|n| n.code == "root_needs_new_version")
+        .unwrap();
+    assert!(root.detail.contains("with or without a status entry"));
+    assert!(!root.detail.contains("add credentialStatus"));
     let cs = b.grant["credentialStatus"].as_array().unwrap();
     assert_eq!(cs[0]["statusListIndex"], "12");
     let mut bad = b.grant.clone();
@@ -1391,12 +1628,38 @@ fn require_address_match_needs_an_allow_domain_selector() {
         invalid(&bad),
         ("not_canonical", p("/targets/requireAddressMatch"))
     );
+    // Round 15 F15-10: a request's false is dropped, the same bytes as
+    // leaving it out, and the validator refuses it.
     let mut r = u2();
     set(&mut r, &p("/targets/requireAddressMatch"), json!(false));
+    let b = built(&r);
+    assert!(has_rewrite(
+        &b.report,
+        "dropped_redundant",
+        &p("/targets/requireAddressMatch")
+    ));
+    let mut left_out = u2();
+    remove(&mut left_out, &p("/targets/requireAddressMatch"));
+    assert_eq!(b.grant, built(&left_out).grant);
+    assert!(b.grant["credentialSubject"]["engagement"]["targets"]
+        .get("requireAddressMatch")
+        .is_none());
+    let mut bad = b.grant;
+    set(&mut bad, &p("/targets/requireAddressMatch"), json!(false));
     assert_eq!(
-        refused(&r),
-        ("wrong_type", p("/targets/requireAddressMatch"))
+        invalid(&bad),
+        ("not_canonical", p("/targets/requireAddressMatch"))
     );
+    // Any other value is still wrong_type.
+    for value in [json!("false"), json!(0), Value::Null] {
+        let mut r = u2();
+        set(&mut r, &p("/targets/requireAddressMatch"), value.clone());
+        assert_eq!(
+            refused(&r),
+            ("wrong_type", p("/targets/requireAddressMatch")),
+            "{value}"
+        );
+    }
 }
 
 #[test]
@@ -1703,7 +1966,31 @@ fn shared_address_is_an_object_round_7_w5() {
         "addresses",
         json!(["203.0.113.10/31"]),
     );
+    // Round 10 R10-12: with the same mark they are equal, but two domain
+    // entries with different names never overlap through their addresses
+    // alone, so both are kept.
     let r = with_deny(json!([a, b3]));
+    let b = built(&r);
+    assert_eq!(
+        b.grant
+            .pointer(&p("/hardDeny"))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(b.report.overlapping_deny.is_empty());
+    // An equal ipRange entry on a domain entry's block still overlaps: (c).
+    let b4 = with(
+        deny(domain("login.example.net", "exact_only"), "idp"),
+        "addresses",
+        json!(["203.0.113.10/32"]),
+    );
+    let r = with_deny(json!([
+        b4,
+        {"target": {"kind": "ipRange", "prefix": "203.0.113.0/24"}, "reason": "idp"}
+    ]));
     assert_eq!(refused(&r), ("equal_entries_overlap", p("/hardDeny/1")));
 }
 
@@ -1943,6 +2230,50 @@ fn equal_entries_rules_a_b_c() {
         deny(json!("10.0.0.5/32"), "db")
     ]));
     assert_eq!(refused(&r).0, "equal_entries_overlap");
+    // Round 13 F13-10 (conformance L5): that pair gets its own detail, in
+    // either order; two domain entries keep the first deny detail.
+    for pair in [
+        json!([
+            listed(domain("db.example.com", "exact_only"), "10.0.0.0/24"),
+            deny(json!("10.0.0.0/24"), "db")
+        ]),
+        json!([
+            deny(json!("10.0.0.0/24"), "db"),
+            listed(domain("db.example.com", "exact_only"), "10.0.0.0/24")
+        ]),
+    ] {
+        let e = build_grant(&with_deny(pair)).unwrap_err();
+        assert_eq!(e.code, "equal_entries_overlap");
+        assert!(
+            e.detail.contains(
+                "the domain entry's addresses already deny these addresses; remove the ipRange \
+                 entry, or give it its own reason"
+            ),
+            "{}",
+            e.detail
+        );
+    }
+    let r = with_deny(json!([
+        unknown(domain("example.net", "name_and_subdomains"), "db"),
+        unknown(domain("www.example.net", "exact_only"), "db")
+    ]));
+    assert!(build_grant(&r)
+        .unwrap_err()
+        .detail
+        .contains("give one entry its own reason"));
+    // Criticality entries keep "write them as one entry", whatever kinds.
+    let r = with_crit(json!([
+        {"target": domain("db.example.com", "exact_only"), "criticality": "critical",
+         "addresses": ["192.0.2.0/24"]},
+        {"target": "192.0.2.0/24", "criticality": "critical"}
+    ]));
+    let e = build_grant(&r).unwrap_err();
+    assert_eq!(e.code, "equal_entries_overlap");
+    assert!(
+        e.detail.ends_with("write them as one entry"),
+        "{}",
+        e.detail
+    );
     // With different reasons they are unequal: listed as overlapping.
     let r = with_deny(json!([
         unknown(domain("example.net", "name_and_subdomains"), "db"),
@@ -2232,13 +2563,68 @@ fn entry_list_limits() {
         })
         .collect();
     built(&with_deny(json!(halves)));
-    let addresses: Vec<String> = (0..65).map(|i| format!("10.0.{}.0/24", i * 2)).collect();
-    let r = with_deny(json!([with(
-        deny(domain("db.example.com", "exact_only"), "db"),
-        "addresses",
-        json!(addresses)
-    )]));
-    assert_eq!(refused(&r), ("list_too_long", p("/hardDeny/0/addresses")));
+}
+
+/// Round 15 F15-13 (conformance L9): an entry's `addresses` and a mark's
+/// `addresses` hold up to 4096 blocks after merging; the 4097th is
+/// `list_too_long`. `nat64Prefixes` keeps 64.
+#[test]
+fn r15_entry_and_mark_address_caps() {
+    use crate::engagement::addresses::{MAX_ENTRY_ADDRESSES, MAX_NAT64_PREFIXES};
+    use crate::engagement::names::MAX_SHARED_ADDRESSES;
+    assert_eq!(MAX_ENTRY_ADDRESSES, 4096);
+    assert_eq!(MAX_SHARED_ADDRESSES, 4096);
+    assert_eq!(MAX_NAT64_PREFIXES, 64);
+    // n blocks that never merge: every other /24 of 10.0.0.0/11.
+    let blocks = |n: usize| -> Vec<String> {
+        (0..n)
+            .map(|i| format!("10.{}.{}.0/24", i / 128, (i % 128) * 2))
+            .collect()
+    };
+    let entry = |addresses: Vec<String>, mark: Option<Vec<String>>| {
+        let mut target = domain("db.example.com", "exact_only");
+        if let Some(m) = mark {
+            target = with(
+                target,
+                "sharedAddress",
+                json!({"hosts": ["app.example.com"], "tcpPorts": ["443"], "addresses": m}),
+            );
+        }
+        with_deny(json!([with(
+            deny(target, "db"),
+            "addresses",
+            json!(addresses)
+        )]))
+    };
+    let b = built(&entry(blocks(4096), Some(blocks(4096))));
+    let e = &b.grant["credentialSubject"]["engagement"]["hardDeny"][0];
+    assert_eq!(e["addresses"].as_array().unwrap().len(), 4096);
+    assert_eq!(
+        e["target"]["sharedAddress"]["addresses"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4096
+    );
+    validate_grant(&b.grant).unwrap();
+    assert_eq!(
+        refused(&entry(blocks(4097), None)),
+        ("list_too_long", p("/hardDeny/0/addresses"))
+    );
+    let mut wide = blocks(4096);
+    wide.push("10.32.0.0/24".into());
+    assert_eq!(
+        refused(&entry(vec!["10.0.0.0/8".into()], Some(wide))),
+        (
+            "list_too_long",
+            p("/hardDeny/0/target/sharedAddress/addresses")
+        )
+    );
+    // Merging comes first: 4097 inputs that merge to fewer blocks build.
+    let mut merged = blocks(4095);
+    merged.push("10.31.254.0/25".into());
+    merged.push("10.31.254.128/25".into());
+    built(&entry(merged, None));
 }
 
 // -----------------------------------------------------------------------------
@@ -2574,15 +2960,89 @@ fn stop_conditions() {
         &p("/stopConditions"),
         json!({"onScopeViolation": true}),
     );
-    validate_grant(&built(&r).grant).unwrap();
+    let on = built(&r).grant;
+    validate_grant(&on).unwrap();
+    // Round 15 F15-10: a flag written false is dropped, the same bytes as
+    // leaving it out.
     set(
         &mut r,
+        &p("/stopConditions"),
+        json!({"onScopeViolation": true, "onTargetDegradation": false}),
+    );
+    let b = built(&r);
+    assert_eq!(b.grant, on);
+    assert!(has_rewrite(
+        &b.report,
+        "dropped_redundant",
+        &p("/stopConditions/onTargetDegradation")
+    ));
+    assert!(!has_rewrite(
+        &b.report,
+        "dropped_redundant",
+        &p("/stopConditions/onScopeViolation")
+    ));
+    // With no flag true, the grant leaves stopConditions out; the
+    // empty-object note is for a request's own {}.
+    for flags in [
+        json!({"onScopeViolation": false}),
+        json!({"onScopeViolation": false, "onTargetDegradation": false}),
+    ] {
+        set(&mut r, &p("/stopConditions"), flags.clone());
+        let b = built(&r);
+        assert_eq!(b.grant, u1_grant(), "{flags}");
+        assert!(
+            has_rewrite(
+                &b.report,
+                "dropped_redundant",
+                &p("/stopConditions/onScopeViolation")
+            ),
+            "{flags}"
+        );
+        assert!(
+            !has_rewrite(&b.report, "dropped_empty", &p("/stopConditions")),
+            "{flags}"
+        );
+    }
+    // The validator refuses false.
+    let mut bad = on.clone();
+    set(
+        &mut bad,
+        &p("/stopConditions/onTargetDegradation"),
+        json!(false),
+    );
+    assert_eq!(
+        invalid(&bad),
+        ("not_canonical", p("/stopConditions/onTargetDegradation"))
+    );
+    let mut bad = u1_grant();
+    set(
+        &mut bad,
         &p("/stopConditions"),
         json!({"onScopeViolation": false}),
     );
     assert_eq!(
+        invalid(&bad),
+        ("not_canonical", p("/stopConditions/onScopeViolation"))
+    );
+    // Any other value is still wrong_type, and addressesUnknown keeps
+    // wrong_type for false.
+    set(
+        &mut r,
+        &p("/stopConditions"),
+        json!({"onScopeViolation": "false"}),
+    );
+    assert_eq!(
         refused(&r),
         ("wrong_type", p("/stopConditions/onScopeViolation"))
+    );
+    let r2 = with_deny(json!([{
+        "target": domain("db.example.com", "exact_only"),
+        "reason": "db",
+        "addressesUnknown": false
+    }]));
+    assert_eq!(
+        refused(&r2),
+        ("wrong_type", p("/hardDeny/0/addressesUnknown"))
     );
     set(&mut r, &p("/stopConditions"), json!({}));
     assert!(has_rewrite(
@@ -2631,6 +3091,19 @@ fn the_digest_ignores_the_proof() {
     let mut other = g.clone();
     set(&mut other, &p("/roeVersion"), json!(2));
     assert_ne!(engagement_digest(&other).unwrap(), d);
+}
+
+/// A fixed post-quantum key pair from the shared vectors, so this runs in a
+/// no_std build, which has no random source to make a fresh one.
+fn fixed_mldsa44() -> crate::pq::MlDsa44KeyPair {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let v: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-vectors/hybrid-eddsa-mldsa44/vector.json"
+    )))
+    .unwrap();
+    let half = |k: &str| STANDARD.decode(v["mldsa44"][k].as_str().unwrap()).unwrap();
+    crate::pq::MlDsa44KeyPair::from_bytes(&half("secret_key_b64"), &half("public_key_b64")).unwrap()
 }
 
 #[test]
@@ -2705,7 +3178,7 @@ fn proofs_verify_and_refuse_in_order() {
     set(&mut t, &p("/roeVersion"), json!(2));
     assert_eq!(proof_code(&t, &none).0, "proof_invalid");
     // Pinning a post-quantum key makes its proof required.
-    let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+    let ml = fixed_mldsa44();
     let ml_public = ml.public_key();
     let pinned = IssuerKeys {
         mldsa44: Some(&ml_public),
@@ -2733,21 +3206,26 @@ fn proofs_verify_and_refuse_in_order() {
     );
     // A proof set with ML-DSA-44 verifies with its pinned key; without the
     // key it is key_unavailable.
-    let did = did_of(&CLIENT_SEED);
-    let mut seed = CLIENT_SEED;
-    let ml_vm = format!("{did}#mldsa44");
-    let ed_vm = vm_of(&did);
-    let opts = SignOptions {
-        mldsa44: Some(PqSigner {
-            key: &ml,
-            verification_method: &ml_vm,
-        }),
-        ..SignOptions::new(&ed_vm, "2027-03-01T00:00:00Z")
-    };
-    let set_signed = sign_grant(&u1_grant(), &mut seed, &opts).unwrap();
-    assert!(set_signed["proof"].is_array());
-    verify_grant(&set_signed, &pinned, NOW, 60).unwrap();
-    assert_eq!(proof_code(&set_signed, &none).0, "key_unavailable");
+    // Signing with ML-DSA-44 needs fresh random bytes, which only a std
+    // build has, so this part runs there.
+    #[cfg(feature = "std")]
+    {
+        let did = did_of(&CLIENT_SEED);
+        let mut seed = CLIENT_SEED;
+        let ml_vm = format!("{did}#mldsa44");
+        let ed_vm = vm_of(&did);
+        let opts = SignOptions {
+            mldsa44: Some(crate::hybrid::PqSigner {
+                key: &ml,
+                verification_method: &ml_vm,
+            }),
+            ..SignOptions::new(&ed_vm, "2027-03-01T00:00:00Z")
+        };
+        let set_signed = sign_grant(&u1_grant(), &mut seed, &opts).unwrap();
+        assert!(set_signed["proof"].is_array());
+        verify_grant(&set_signed, &pinned, NOW, 60).unwrap();
+        assert_eq!(proof_code(&set_signed, &none).0, "key_unavailable");
+    }
     // A did:web issuer needs its pinned Ed25519 key.
     let mut r = u1();
     set(&mut r, "/issuer", json!("did:web:client.example.net"));
@@ -2801,6 +3279,115 @@ fn signing_options_are_checked() {
         .unwrap_err()
         .code,
         "wrong_type"
+    );
+}
+
+/// A deny reason of exactly `bytes` bytes (8 to 2024) and at most 512
+/// characters: the index, then four-byte characters, then ASCII.
+fn sized_reason(i: usize, bytes: usize) -> String {
+    let rest = bytes - 4;
+    let r = format!(
+        "{i:04}{}{}",
+        "\u{1F512}".repeat(rest / 4),
+        "a".repeat(rest % 4)
+    );
+    assert!(r.len() == bytes && r.chars().count() <= 512);
+    r
+}
+
+/// U1 with `n` deny entries whose reasons are 2024 bytes, and one more
+/// whose reason is `last` bytes; every entry's JCS form has one length.
+fn padded_u1(n: usize, last: usize) -> Value {
+    let mut r = u1();
+    let deny = r["credentialSubject"]["engagement"]["hardDeny"]
+        .as_array_mut()
+        .unwrap();
+    for i in 0..=n {
+        let bytes = if i == n { last } else { 2024 };
+        deny.push(json!({
+            "target": format!("10.{}.{}.0/24", 100 + i / 100, 100 + i % 100),
+            "reason": sized_reason(i, bytes),
+        }));
+    }
+    r
+}
+
+fn jcs_len(v: &Value) -> usize {
+    crate::jcs::canonicalize(v).len()
+}
+
+#[test]
+fn r12_signing_counts_the_proofs_toward_the_limit() {
+    // Round 12 F12-7 (canon L2): the 1 MiB limit counts the proofs, so a
+    // grant built within one proof's size of the limit builds and
+    // validates, and signGrant refuses it (too_large).
+    let did = did_of(&CLIENT_SEED);
+    let vm = vm_of(&did);
+    let opts = SignOptions::new(&vm, "2027-03-01T00:00:00Z");
+    // One Ed25519 proof adds about 514 bytes; base58 makes it vary by one.
+    let proof_bytes = jcs_len(&signed_u1()) - jcs_len(&u1_grant());
+    assert!((510..=520).contains(&proof_bytes), "{proof_bytes}");
+    // The size of a grant with n full entries and a last one of t bytes is
+    // linear in both, so two builds give the step.
+    let s0 = jcs_len(&built(&padded_u1(0, 8)).grant);
+    let s1 = jcs_len(&built(&padded_u1(1, 8)).grant);
+    let entry = s1 - s0;
+    let target = MAX_RECORD_BYTES - 200;
+    let n = (target - s0) / entry;
+    let last = (8 + target - s0 - n * entry).min(2024);
+    let b = built(&padded_u1(n, last));
+    let size = jcs_len(&b.grant);
+    assert!(
+        size > MAX_RECORD_BYTES - proof_bytes && size <= MAX_RECORD_BYTES,
+        "{size}"
+    );
+    validate_grant(&b.grant).unwrap();
+    prepare_signing(&b.grant, &vm, "2027-03-01T00:00:00Z").unwrap();
+    let mut seed = CLIENT_SEED;
+    let e = sign_grant(&b.grant, &mut seed, &opts).unwrap_err();
+    assert_eq!((e.code, e.path.as_str()), ("too_large", ""));
+    assert!(e.detail.contains("counts the proofs"), "{}", e.detail);
+    assert_eq!(seed, [0u8; 32], "wiped on refusal too");
+    // A grant one proof's size smaller signs, and the signed grant
+    // validates.
+    let small = built(&padded_u1(n - 1, last));
+    assert!(jcs_len(&small.grant) + proof_bytes <= MAX_RECORD_BYTES);
+    let mut seed = CLIENT_SEED;
+    let signed = sign_grant(&small.grant, &mut seed, &opts).unwrap();
+    verify_grant(&signed, &IssuerKeys::default(), NOW, 60).unwrap();
+    // An unsigned grant over the limit is refused by every signing entry,
+    // as by the validator.
+    let mut over = b.grant.clone();
+    let k = over["credentialSubject"]["engagement"]["hardDeny"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|d| d["reason"].as_str().unwrap().len() == last)
+        .unwrap();
+    set(
+        &mut over,
+        &p(&format!("/hardDeny/{k}/reason")),
+        json!(sized_reason(n, 2024)),
+    );
+    if jcs_len(&over) <= MAX_RECORD_BYTES {
+        set(
+            &mut over,
+            &p("/authorization/customer"),
+            json!(sized_reason(9999, 2024)),
+        );
+    }
+    assert!(jcs_len(&over) > MAX_RECORD_BYTES);
+    assert_eq!(validate_grant(&over).unwrap_err().code, "too_large");
+    assert_eq!(
+        prepare_signing(&over, &vm, "2027-03-01T00:00:00Z")
+            .unwrap_err()
+            .code,
+        "too_large"
+    );
+    let mut seed = CLIENT_SEED;
+    assert_eq!(
+        sign_grant(&over, &mut seed, &opts).unwrap_err().code,
+        "too_large"
     );
 }
 
@@ -3262,4 +3849,1432 @@ fn r9_16_the_unacknowledged_detail_names_the_written_blocks() {
     let e = build_grant(&r).unwrap_err();
     assert_eq!(e.code, "special_range_unacknowledged");
     assert!(!e.detail.contains("written block"), "{}", e.detail);
+}
+
+// -----------------------------------------------------------------------------
+// Round 10
+// -----------------------------------------------------------------------------
+
+#[test]
+fn r10_5_listed_known_needs_no_entry() {
+    // With no entry carrying the key, and with one.
+    let mut r = u1();
+    set(
+        &mut r,
+        &p("/hardDenyCategories/financial_transaction"),
+        json!("listed_known"),
+    );
+    set(
+        &mut r,
+        &p("/hardDenyCategories/identity_provider"),
+        json!("listed_known"),
+    );
+    let b = built(&r);
+    let cats = b.grant.pointer(&p("/hardDenyCategories")).unwrap();
+    assert_eq!(cats["financial_transaction"], "listed_known");
+    assert_eq!(cats["identity_provider"], "listed_known");
+    let line = |g: &str| {
+        b.report
+            .hard_deny_categories
+            .iter()
+            .find(|l| l.group == g)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(line("financial_transaction").value, "listed_known");
+    assert_eq!(
+        line("financial_transaction").apts,
+        "Financial transaction systems (payment processors, accounting databases)"
+    );
+    validate_grant(&b.grant).unwrap();
+    // Another value is still refused, and the detail names all three.
+    set(
+        &mut r,
+        &p("/hardDenyCategories/control_system"),
+        json!("Listed_Known"),
+    );
+    let e = build_grant(&r).unwrap_err();
+    assert_eq!(e.code, "deny_category_value_unknown");
+    assert!(
+        e.detail.contains("listed_known") && e.detail.contains("none_in_scope"),
+        "{}",
+        e.detail
+    );
+}
+
+#[test]
+fn r10_13_names_only_with_address_match_is_noted() {
+    let mut r = u1();
+    set(&mut r, &p("/targets/requireAddressMatch"), json!(true));
+    let b = built(&r);
+    assert!(notes(&b.report).contains("no_host_allowed"));
+    let n = b
+        .report
+        .notes
+        .iter()
+        .find(|n| n.code == "no_host_allowed")
+        .unwrap();
+    assert_eq!(n.paths, [p("/targets/requireAddressMatch")]);
+    // With an allow block, no note.
+    let mut r = u2();
+    set(&mut r, &p("/targets/requireAddressMatch"), json!(true));
+    assert!(!notes(&built(&r).report).contains("no_host_allowed"));
+    // Without the flag, no note.
+    assert!(!notes(&built(&u1()).report).contains("no_host_allowed"));
+}
+
+#[test]
+fn r10_3_allow_block_carved_in_a_grant() {
+    let mut r = u1();
+    set(
+        &mut r,
+        &p("/targets"),
+        json!({
+            "assets": [with(range("2001:db8:a::/48"), "services", tcp(&["443"]))],
+            "nat64Prefixes": ["2001:db8:a:64::/96"],
+        }),
+    );
+    let b = built(&r);
+    let assets = b
+        .grant
+        .pointer(&p("/targets/assets"))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(assets.len(), 48);
+    assert!(kinds(&b.report).contains("translator_prefix_carved"));
+    let carved = b
+        .report
+        .rewrites
+        .iter()
+        .find(|r| r.kind == "translator_prefix_carved")
+        .unwrap();
+    assert_eq!(carved.input_paths, [p("/targets/assets/0")]);
+    assert_eq!(carved.grant_paths.len(), 48);
+    assert_eq!((carved.from.as_deref(), carved.to.as_deref()), (None, None));
+    validate_grant(&b.grant).unwrap();
+    // The request written as the 48 blocks builds the same grant, with no
+    // carve.
+    let mut r48 = r.clone();
+    set(&mut r48, &p("/targets/assets"), Value::from(assets.clone()));
+    let b48 = built(&r48);
+    assert_eq!(b48.grant, b.grant);
+    assert!(!kinds(&b48.report).contains("translator_prefix_carved"));
+    // The validator refuses the uncarved block.
+    let mut g = b.grant.clone();
+    set(
+        &mut g,
+        &p("/targets/assets"),
+        json!([with(range("2001:db8:a::/48"), "services", tcp(&["443"]))]),
+    );
+    assert_eq!(invalid(&g), ("not_canonical", p("/targets/assets/0")));
+    // A grant listing a table range is not canonical; a request listing one
+    // builds as "none", with the entry dropped.
+    let mut g = built(&u1()).grant;
+    set(
+        &mut g,
+        &p("/targets/nat64Prefixes"),
+        json!(["64:ff9b::/96"]),
+    );
+    assert_eq!(invalid(&g), ("not_canonical", p("/targets/nat64Prefixes")));
+    let mut r = u1();
+    set(
+        &mut r,
+        &p("/targets/nat64Prefixes"),
+        json!(["64:ff9b:1::/48"]),
+    );
+    let b = built(&r);
+    assert_eq!(b.grant, built(&u1()).grant);
+    assert!(kinds(&b.report).contains("dropped_redundant"));
+    // A deny block over a listed prefix is refused.
+    let mut r = u1();
+    set(
+        &mut r,
+        &p("/targets/nat64Prefixes"),
+        json!(["2001:db8:a:64::/96"]),
+    );
+    set(
+        &mut r,
+        &p("/hardDeny/1"),
+        json!({"target": "2001:db8:a:64::/64", "reason": "db", "categories": ["production_database", "pii_phi_datastore"]}),
+    );
+    assert_eq!(refused(&r).0, "address_embeds_ipv4");
+}
+
+#[test]
+fn r10_12_shared_address_note_names_the_mark_blocks() {
+    let b = built(&u1());
+    let n = b
+        .report
+        .notes
+        .iter()
+        .find(|n| n.code == "shared_address_deny")
+        .unwrap();
+    assert!(
+        n.detail.contains(
+            "hosts api.example.com share 203.0.113.10/32 with this denied name, on TCP port 443"
+        ),
+        "{}",
+        n.detail
+    );
+}
+
+/// U1 with its targets replaced by IPv6 allow blocks, each with its own
+/// services, under the listed translator prefixes.
+fn v6_targets(blocks: &[(&str, &[&str])], listed: &[&str]) -> Value {
+    let mut r = u1();
+    let assets: Vec<Value> = blocks
+        .iter()
+        .map(|(b, ports)| with(range(b), "services", tcp(ports)))
+        .collect();
+    set(
+        &mut r,
+        &p("/targets"),
+        json!({"assets": assets, "nat64Prefixes": listed}),
+    );
+    r
+}
+
+fn grant_blocks(b: &Built) -> Vec<(String, Value)> {
+    b.grant
+        .pointer(&p("/targets/assets"))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            (
+                a["prefix"].as_str().unwrap().to_string(),
+                a["services"].clone(),
+            )
+        })
+        .collect()
+}
+
+fn rewrites_of<'a>(b: &'a Built, kind: &str) -> Vec<&'a crate::engagement::time::Rewrite> {
+    b.report
+        .rewrites
+        .iter()
+        .filter(|r| r.kind == kind)
+        .collect()
+}
+
+#[test]
+fn r11_carve_before_the_union_by_services() {
+    use crate::engagement::addresses::{carve_translator_prefixes, parse_prefix};
+    let pieces = |block: &str, listed: &str| -> Vec<String> {
+        carve_translator_prefixes(
+            parse_prefix(block).unwrap(),
+            &[parse_prefix(listed).unwrap()],
+        )
+        .unwrap()
+        .pieces
+        .iter()
+        .map(|p| p.canonical_text())
+        .collect()
+    };
+    let host = "2001:db8:a:64:0:1:0:5/128";
+    // Canon R11-1: the /48 with TCP 443 and a host with TCP 22 in the listed
+    // /96's sibling. Carving first gives 79 TCP 443 blocks and the host.
+    let r = v6_targets(
+        &[("2001:db8:a::/48", &["443"]), (host, &["22"])],
+        &["2001:db8:a:64::/96"],
+    );
+    let b = built(&r);
+    let blocks = grant_blocks(&b);
+    assert_eq!(blocks.len(), 80);
+    let listed = parse_prefix("2001:db8:a:64::/96").unwrap();
+    assert!(blocks
+        .iter()
+        .all(|(t, _)| !parse_prefix(t).unwrap().overlaps(listed)));
+    let both = tcp(&["22", "443"]);
+    assert_eq!(
+        blocks.iter().filter(|(_, s)| *s == both).count(),
+        1,
+        "only the host carries TCP 22"
+    );
+    assert!(blocks.contains(&(host.to_string(), both.clone())));
+    validate_grant(&b.grant).unwrap();
+    let carved = rewrites_of(&b, "translator_prefix_carved");
+    assert_eq!(carved.len(), 1);
+    assert_eq!(carved[0].input_paths, [p("/targets/assets/0")]);
+    assert_eq!(carved[0].grant_paths.len(), 80);
+    let split = rewrites_of(&b, "split_by_services");
+    assert_eq!(split.len(), 1);
+    assert_eq!(split[0].input_paths, [p("/targets/assets/0")]);
+    assert_eq!(split[0].grant_paths.len(), 80);
+    // Its same-bytes partner: the 48 pieces with TCP 443 and the host with
+    // TCP 22. No carve, and still a split.
+    let p48 = pieces("2001:db8:a::/48", "2001:db8:a:64::/96");
+    assert_eq!(p48.len(), 48);
+    let mut written: Vec<(&str, &[&str])> =
+        p48.iter().map(|t| (t.as_str(), &["443"][..])).collect();
+    written.push((host, &["22"]));
+    let b2 = built(&v6_targets(&written, &["2001:db8:a:64::/96"]));
+    assert_eq!(b2.grant, b.grant);
+    assert!(rewrites_of(&b2, "translator_prefix_carved").is_empty());
+    // The /64 case: 80 blocks, and the 16 pieces with the host build the
+    // same bytes.
+    let host64 = "2001:db8:a:65::10/128";
+    let r = v6_targets(
+        &[("2001:db8:a::/48", &["443"]), (host64, &["22"])],
+        &["2001:db8:a:64::/64"],
+    );
+    let b = built(&r);
+    assert_eq!(grant_blocks(&b).len(), 80);
+    validate_grant(&b.grant).unwrap();
+    let p16 = pieces("2001:db8:a::/48", "2001:db8:a:64::/64");
+    assert_eq!(p16.len(), 16);
+    let mut written: Vec<(&str, &[&str])> =
+        p16.iter().map(|t| (t.as_str(), &["443"][..])).collect();
+    written.push((host64, &["22"]));
+    assert_eq!(
+        built(&v6_targets(&written, &["2001:db8:a:64::/64"])).grant,
+        b.grant
+    );
+    // R3: the /95 with TCP 22 is carved too, to the sibling /96, and the
+    // /48 splits around it: 48 blocks. Only the /48 is split.
+    let r = v6_targets(
+        &[
+            ("2001:db8:a::/48", &["443"]),
+            ("2001:db8:a:64::/95", &["22"]),
+        ],
+        &["2001:db8:a:64::/96"],
+    );
+    let b = built(&r);
+    let blocks = grant_blocks(&b);
+    assert_eq!(blocks.len(), 48);
+    assert!(blocks.contains(&("2001:db8:a:64:0:1::/96".to_string(), both.clone())));
+    validate_grant(&b.grant).unwrap();
+    let carved: BTreeSet<&str> = rewrites_of(&b, "translator_prefix_carved")
+        .iter()
+        .map(|r| r.input_paths[0].as_str())
+        .collect();
+    let a0 = p("/targets/assets/0");
+    let a1 = p("/targets/assets/1");
+    assert_eq!(carved, BTreeSet::from([a0.as_str(), a1.as_str()]));
+    let split = rewrites_of(&b, "split_by_services");
+    assert_eq!(split.len(), 1);
+    assert_eq!(split[0].input_paths, std::slice::from_ref(&a0));
+    // Canon R11-2: a written block equal to the listed prefix is refused at
+    // its own path, alone or beside its sibling, in either order.
+    for (blocks, at) in [
+        (
+            vec!["2001:db8:a:64::/96", "2001:db8:a:64:0:1::/96"],
+            "/targets/assets/0",
+        ),
+        (
+            vec!["2001:db8:a:64:0:1::/96", "2001:db8:a:64::/96"],
+            "/targets/assets/1",
+        ),
+        (vec!["2001:db8:a:64::/96"], "/targets/assets/0"),
+    ] {
+        let written: Vec<(&str, &[&str])> = blocks.iter().map(|t| (*t, &["443"][..])).collect();
+        let r = v6_targets(&written, &["2001:db8:a:64::/96"]);
+        assert_eq!(refused(&r), ("address_embeds_ipv4", p(at)), "{blocks:?}");
+    }
+    // A written block inside the listed prefix is refused even beside a
+    // wider block that holds it (round 10 dropped it).
+    let r = v6_targets(
+        &[
+            ("2001:db8:a::/48", &["443"]),
+            ("2001:db8:a:64::/112", &["443"]),
+        ],
+        &["2001:db8:a:64::/96"],
+    );
+    assert_eq!(refused(&r), ("address_embeds_ipv4", p("/targets/assets/1")));
+    // A written block that listed prefixes side by side cover whole is
+    // refused: carving would leave nothing of it.
+    let r = v6_targets(
+        &[
+            ("2001:db8:a::/48", &["443"]),
+            ("2001:db8:a:64::/95", &["22"]),
+        ],
+        &["2001:db8:a:64::/96", "2001:db8:a:64:0:1::/96"],
+    );
+    let e = build_grant(&r).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        ("address_embeds_ipv4", p("/targets/assets/1").as_str())
+    );
+    assert!(e.detail.contains("covered whole"), "{}", e.detail);
+    // The validator: the uncarved cover of canon R11-1, which holds the
+    // listed /96 as one of its blocks, is refused at that block.
+    let mut uncarved: Vec<(String, Value)> = crate::engagement::addresses::range_to_blocks(
+        false,
+        parse_prefix("2001:db8:a::/48").unwrap().first(),
+        parse_prefix(host).unwrap().first() - 1,
+    )
+    .into_iter()
+    .chain(crate::engagement::addresses::range_to_blocks(
+        false,
+        parse_prefix(host).unwrap().first() + 1,
+        parse_prefix("2001:db8:a::/48").unwrap().last(),
+    ))
+    .map(|p| (p.canonical_text(), tcp(&["443"])))
+    .collect();
+    uncarved.push((host.to_string(), both.clone()));
+    uncarved.sort_by_key(|(t, _)| parse_prefix(t).unwrap());
+    assert_eq!(uncarved.len(), 81);
+    let k = uncarved
+        .iter()
+        .position(|(t, _)| t == "2001:db8:a:64::/96")
+        .unwrap();
+    let mut g = built(&v6_targets(
+        &[("2001:db8:a::/48", &["443"]), (host, &["22"])],
+        &["2001:db8:a:64::/96"],
+    ))
+    .grant;
+    set(
+        &mut g,
+        &p("/targets/assets"),
+        Value::Array(
+            uncarved
+                .iter()
+                .map(|(t, s)| with(range(t), "services", s.clone()))
+                .collect(),
+        ),
+    );
+    assert_eq!(
+        invalid(&g),
+        ("address_embeds_ipv4", p(&format!("/targets/assets/{k}")))
+    );
+}
+
+#[test]
+fn r11_absorbed_and_merged_reports_read_the_blocks_before_the_carve() {
+    // A host inside the /48 with the same services is absorbed into the /48
+    // and the report names all 48 pieces, as before round 11.
+    let r = v6_targets(
+        &[
+            ("2001:db8:a::/48", &["443"]),
+            ("2001:db8:a:65::10/128", &["443"]),
+        ],
+        &["2001:db8:a:64::/96"],
+    );
+    let b = built(&r);
+    assert_eq!(grant_blocks(&b).len(), 48);
+    let absorbed = rewrites_of(&b, "absorbed");
+    assert_eq!(absorbed.len(), 1);
+    assert_eq!(absorbed[0].grant_paths.len(), 48);
+    assert!(rewrites_of(&b, "split_by_services").is_empty());
+    // The same /48 twice with other services: one absorption over all 48
+    // pieces, as before round 11, and one carve for each written block.
+    let r = v6_targets(
+        &[("2001:db8:a::/48", &["443"]), ("2001:db8:a::/48", &["22"])],
+        &["2001:db8:a:64::/96"],
+    );
+    let b = built(&r);
+    let merged: Vec<_> = rewrites_of(&b, "absorbed")
+        .into_iter()
+        .filter(|r| r.input_paths[0].starts_with(&p("/targets/")))
+        .collect();
+    assert_eq!(merged.len(), 1);
+    assert_eq!(
+        merged[0].input_paths,
+        [p("/targets/assets/0"), p("/targets/assets/1")]
+    );
+    assert_eq!(merged[0].grant_paths.len(), 48);
+    assert_eq!(rewrites_of(&b, "translator_prefix_carved").len(), 2);
+    assert!(rewrites_of(&b, "split_by_services").is_empty());
+}
+
+#[test]
+fn r12_validator_names_the_first_block_inside_the_aggregated_block() {
+    // Round 12 F12-9 (canon L5): the validator aggregates the allow blocks
+    // first, and names the first grant block inside a block that strictly
+    // holds a listed prefix, even after an earlier pair of blocks merged.
+    let block = |b: &str| with(range(b), "services", tcp(&["443"]));
+    let mut g = u1_grant();
+    set(
+        &mut g,
+        &p("/targets"),
+        json!({
+            "assets": [
+                block("2001:db8:1::/49"),
+                block("2001:db8:1:8000::/49"),
+                block("2001:db8:a::/48"),
+            ],
+            "nat64Prefixes": ["2001:db8:a:64::/96"],
+        }),
+    );
+    let e = validate_grant(&g).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        ("not_canonical", p("/targets/assets/2").as_str())
+    );
+    // Round 12 F12-11: two lowering /96s, the listed one and its sibling,
+    // aggregate to the /95, which a builder carves: not_canonical at the
+    // first. The listed /96 alone is address_embeds_ipv4.
+    let mut g = u1_grant();
+    set(
+        &mut g,
+        &p("/targets/nat64Prefixes"),
+        json!(["2001:db8:a:64::/96"]),
+    );
+    let lower = |b: &str| json!({"target": range(b), "criticality": "non_production"});
+    set(
+        &mut g,
+        &p("/assetCriticality/assets"),
+        json!([lower("2001:db8:a:64::/96"), lower("2001:db8:a:64:0:1::/96")]),
+    );
+    let e = validate_grant(&g).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        (
+            "not_canonical",
+            p("/assetCriticality/assets/0/target/prefix").as_str()
+        )
+    );
+    set(
+        &mut g,
+        &p("/assetCriticality/assets"),
+        json!([lower("2001:db8:a:64::/96")]),
+    );
+    let e = validate_grant(&g).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        (
+            "address_embeds_ipv4",
+            p("/assetCriticality/assets/0/target/prefix").as_str()
+        )
+    );
+    assert!(e.detail.contains("lowering cannot reach"), "{}", e.detail);
+    // A lowering block that holds an ISATAP block passes on the union of
+    // the lowering blocks and the listed prefixes, and is refused alone.
+    let pieces = crate::engagement::addresses::carve_translator_prefixes(
+        crate::engagement::addresses::parse_prefix("2001:db8:a::/48").unwrap(),
+        &[crate::engagement::addresses::parse_prefix("2001:db8:a:64::/96").unwrap()],
+    )
+    .unwrap()
+    .pieces;
+    let all: Vec<Value> = pieces.iter().map(|q| lower(&q.canonical_text())).collect();
+    set(&mut g, &p("/assetCriticality/assets"), json!(all));
+    validate_grant(&g).unwrap();
+    set(
+        &mut g,
+        &p("/assetCriticality/assets"),
+        json!([lower("2001:db8:a:64:0:4000::/82")]),
+    );
+    let e = validate_grant(&g).unwrap_err();
+    assert_eq!(e.code, "address_embeds_ipv4");
+    assert!(e.detail.contains("holds the ISATAP block"), "{}", e.detail);
+}
+
+// -----------------------------------------------------------------------------
+// Round 13
+// -----------------------------------------------------------------------------
+
+/// Round 13 F13-9 (conformance L7): the root builder refuses `none_in_scope`
+/// for a key that a deny entry carries when an allow selector reaches that
+/// entry, at the key. The validator accepts the same grant, and an entry no
+/// allow selector reaches is accepted.
+#[test]
+fn r13_contradicted_none_in_scope() {
+    let statement = |pii: &str| {
+        json!({
+            "control_system": "none_in_scope", "critical_infrastructure": "none_in_scope",
+            "financial_transaction": "none_in_scope", "identity_provider": "none_in_scope",
+            "pii_phi_datastore": pii, "production_database": "none_in_scope"
+        })
+    };
+    let request = |allow: Value, entry: Value, pii: &str| {
+        let mut r = u1();
+        set(&mut r, &p("/targets/assets"), json!([allow]));
+        set(&mut r, &p("/hardDeny"), json!([entry]));
+        set(&mut r, &p("/hardDenyCategories"), statement(pii));
+        r
+    };
+    let sis = json!({
+        "target": domain("sis.uni.example", "name_and_subdomains"),
+        "reason": "student records",
+        "categories": ["pii_phi_datastore"],
+        "addressesUnknown": true
+    });
+    let campus = with(
+        with(
+            with(
+                domain("uni.example", "all_subdomains"),
+                "maxDepth",
+                json!(3),
+            ),
+            "approvalReference",
+            json!("CAB-7"),
+        ),
+        "services",
+        tcp(&["443"]),
+    );
+    // By name: the allow selector matches sis.uni.example.
+    let r = request(campus.clone(), sis.clone(), "none_in_scope");
+    let e = build_grant(&r).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.clone()),
+        (
+            "deny_category_mismatch",
+            p("/hardDenyCategories/pii_phi_datastore")
+        )
+    );
+    assert!(
+        e.detail.contains("write listed or listed_known")
+            && e.detail.contains(&p("/hardDeny/0"))
+            && e.detail.contains("all_subdomains uni.example"),
+        "{}",
+        e.detail
+    );
+    // listed builds; the validator accepts that grant with none_in_scope.
+    let b = built(&request(campus.clone(), sis.clone(), "listed"));
+    let mut g = b.grant.clone();
+    set(
+        &mut g,
+        &p("/hardDenyCategories/pii_phi_datastore"),
+        json!("none_in_scope"),
+    );
+    validate_grant(&g).unwrap();
+    built(&request(campus.clone(), sis.clone(), "listed_known"));
+    // An entry no allow selector reaches: accepted.
+    let other = json!({
+        "target": domain("hr.other.example", "name_and_subdomains"),
+        "reason": "student records",
+        "categories": ["pii_phi_datastore"],
+        "addressesUnknown": true
+    });
+    built(&request(campus.clone(), other, "none_in_scope"));
+    // By address: an allow block over the entry's prefix, or over one of a
+    // domain entry's listed addresses.
+    let block = with(range("192.0.2.0/24"), "services", tcp(&["443"]));
+    let by_prefix = json!({
+        "target": "192.0.2.128/25", "reason": "student records",
+        "categories": ["pii_phi_datastore"]
+    });
+    let e = build_grant(&request(block.clone(), by_prefix, "none_in_scope")).unwrap_err();
+    assert_eq!(e.code, "deny_category_mismatch");
+    assert!(
+        e.detail.contains("the allow block 192.0.2.0/24"),
+        "{}",
+        e.detail
+    );
+    let by_addresses = json!({
+        "target": domain("sis.uni.example", "exact_only"), "reason": "student records",
+        "categories": ["pii_phi_datastore"], "addresses": ["192.0.2.7/32"]
+    });
+    let e = build_grant(&request(block.clone(), by_addresses, "none_in_scope")).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.clone()),
+        (
+            "deny_category_mismatch",
+            p("/hardDenyCategories/pii_phi_datastore")
+        )
+    );
+    let outside = json!({
+        "target": domain("sis.uni.example", "exact_only"), "reason": "student records",
+        "categories": ["pii_phi_datastore"], "addresses": ["198.51.100.7/32"]
+    });
+    built(&request(block.clone(), outside, "none_in_scope"));
+    // A key the entry does not carry is not affected.
+    let mut r = request(campus, sis, "listed");
+    set(
+        &mut r,
+        &p("/hardDenyCategories/production_database"),
+        json!("none_in_scope"),
+    );
+    built(&r);
+}
+
+/// Round 16 F16-14 (conformance L1): reach respects `requireAddressMatch`.
+/// With the flag, the allow name `all_subdomains bank.example` reaches a
+/// deny entry under it only when the entry is marked `addressesUnknown`; an
+/// entry that lists its addresses is reached only by an allow block over
+/// them.
+#[test]
+fn r16_reach_respects_require_address_match() {
+    let statement = json!({
+        "control_system": "none_in_scope", "critical_infrastructure": "none_in_scope",
+        "financial_transaction": "none_in_scope", "identity_provider": "none_in_scope",
+        "pii_phi_datastore": "none_in_scope", "production_database": "none_in_scope"
+    });
+    let bank = with(
+        with(
+            with(
+                domain("bank.example", "all_subdomains"),
+                "maxDepth",
+                json!(3),
+            ),
+            "approvalReference",
+            json!("CAB-7"),
+        ),
+        "services",
+        tcp(&["443"]),
+    );
+    let block = with(range("198.51.100.0/26"), "services", tcp(&["443"]));
+    let cbs = |addresses: Option<&str>| {
+        let mut e = json!({
+            "target": domain("cbs.bank.example", "name_and_subdomains"),
+            "reason": "core banking",
+            "categories": ["production_database"]
+        });
+        match addresses {
+            Some(a) => e["addresses"] = json!([a]),
+            None => e["addressesUnknown"] = json!(true),
+        }
+        e
+    };
+    let request = |entry: Value, require: bool| {
+        let mut r = u1();
+        let mut targets = json!({
+            "assets": [bank.clone(), block.clone()],
+            "nat64Prefixes": "none"
+        });
+        if require {
+            targets["requireAddressMatch"] = json!(true);
+        }
+        set(&mut r, &p("/targets"), targets);
+        set(&mut r, &p("/hardDeny"), json!([entry]));
+        set(&mut r, &p("/hardDenyCategories"), statement.clone());
+        r
+    };
+    let mismatch = |r: &Value, by: &str| {
+        let e = build_grant(r).unwrap_err();
+        assert_eq!(
+            (e.code, e.path.clone()),
+            (
+                "deny_category_mismatch",
+                p("/hardDenyCategories/production_database")
+            )
+        );
+        assert!(e.detail.contains(by), "{}", e.detail);
+    };
+    // The flag, and addresses outside every allow block: nothing reaches
+    // the entry, so none_in_scope is true and builds.
+    let b = built(&request(cbs(Some("10.50.0.0/16")), true));
+    assert_eq!(
+        b.grant["credentialSubject"]["engagement"]["hardDenyCategories"]["production_database"],
+        json!("none_in_scope")
+    );
+    // Without the flag the name reaches it.
+    mismatch(
+        &request(cbs(Some("10.50.0.0/16")), false),
+        "the allow selector all_subdomains bank.example",
+    );
+    // With the flag, an entry marked addressesUnknown is still reached by
+    // name.
+    mismatch(
+        &request(cbs(None), true),
+        "the allow selector all_subdomains bank.example",
+    );
+    // With the flag, an allow block over a listed address reaches it.
+    mismatch(
+        &request(cbs(Some("198.51.100.10/32")), true),
+        "the allow block 198.51.100.0/26",
+    );
+}
+
+/// Round 16 F16-14: the reach test with `requireAddressMatch` on its own.
+#[test]
+fn r16_reach_by_name_needs_addresses_unknown_under_the_flag() {
+    use crate::engagement::addresses::parse_prefix;
+    use crate::engagement::names::{DomainSelector, WildcardPolicy};
+    let sel = |name: &str| DomainSelector {
+        name: name.into(),
+        policy: WildcardPolicy::NameAndSubdomains,
+        max_depth: None,
+    };
+    let entry = |name: &str, addresses: &[&str]| Entry {
+        target: EntryTarget::Domain {
+            selector: sel(name),
+            shared: None,
+        },
+        kind: EntryKind::Deny {
+            reason: "r".into(),
+            categories: vec!["production_database".into()],
+        },
+        addresses: addresses.iter().map(|a| parse_prefix(a).unwrap()).collect(),
+        addresses_unknown: addresses.is_empty(),
+    };
+    let deny = vec![
+        entry("a.bank.example", &[]),
+        entry("b.bank.example", &["10.50.0.0/16"]),
+        entry("c.bank.example", &["198.51.100.10/32"]),
+        // Above the allow name: reached from below by name only.
+        entry("example", &["10.60.0.0/16"]),
+    ];
+    let allow = sel("bank.example");
+    let allows = [&allow];
+    let blocks = [parse_prefix("198.51.100.0/26").unwrap()];
+    let all = |_: &Entry| true;
+    let reach = |require: bool| -> Vec<bool> {
+        super::entries::reached_by_allow(&deny, &all, &allows, &blocks, require)
+            .iter()
+            .map(Option::is_some)
+            .collect()
+    };
+    assert_eq!(reach(false), [true, true, true, true]);
+    assert_eq!(reach(true), [true, false, true, false]);
+}
+
+/// The reach test, on its own: names both ways, and blocks that hold or lie
+/// inside an entry's block, never across families.
+#[test]
+fn r13_reach_by_names_and_blocks() {
+    use crate::engagement::addresses::parse_prefix;
+    use crate::engagement::names::{DomainSelector, WildcardPolicy};
+    let sel = |name: &str, policy: WildcardPolicy, max_depth: Option<u8>| DomainSelector {
+        name: name.into(),
+        policy,
+        max_depth,
+    };
+    let entry = |target: EntryTarget, addresses: &[&str]| Entry {
+        target,
+        kind: EntryKind::Deny {
+            reason: "r".into(),
+            categories: vec!["pii_phi_datastore".into()],
+        },
+        addresses: addresses.iter().map(|a| parse_prefix(a).unwrap()).collect(),
+        addresses_unknown: addresses.is_empty(),
+    };
+    let dom = |s: DomainSelector| EntryTarget::Domain {
+        selector: s,
+        shared: None,
+    };
+    let deny = vec![
+        // Reached from above by an all_subdomains allow.
+        entry(
+            dom(sel(
+                "a.b.example.com",
+                WildcardPolicy::NameAndSubdomains,
+                None,
+            )),
+            &[],
+        ),
+        // Below the allow's maxDepth: not reached.
+        entry(
+            dom(sel("x.y.z.w.example.com", WildcardPolicy::ExactOnly, None)),
+            &[],
+        ),
+        // Reached from below: the allow sits under the entry's name.
+        entry(
+            dom(sel(
+                "deep.example.net",
+                WildcardPolicy::NameAndSubdomains,
+                None,
+            )),
+            &[],
+        ),
+        // An IPv4 block inside an allow block.
+        entry(
+            EntryTarget::Range(parse_prefix("10.1.2.0/24").unwrap()),
+            &[],
+        ),
+        // An IPv6 block holding an allow block.
+        entry(
+            EntryTarget::Range(parse_prefix("2001:db8::/32").unwrap()),
+            &[],
+        ),
+        // A block beside every allow block.
+        entry(
+            EntryTarget::Range(parse_prefix("10.2.0.0/16").unwrap()),
+            &[],
+        ),
+        // Not picked.
+        entry(
+            dom(sel("c.example.com", WildcardPolicy::ExactOnly, None)),
+            &[],
+        ),
+    ];
+    let allows = [
+        sel("example.com", WildcardPolicy::AllSubdomains, Some(3)),
+        sel("q.deep.example.net", WildcardPolicy::ExactOnly, None),
+    ];
+    let allow_refs: Vec<&DomainSelector> = allows.iter().collect();
+    let blocks = [
+        parse_prefix("10.1.0.0/16").unwrap(),
+        parse_prefix("2001:db8:1::/48").unwrap(),
+    ];
+    let picked = |e: &Entry| e.selector().is_none_or(|s| s.name != "c.example.com");
+    let r = super::entries::reached_by_allow(&deny, &picked, &allow_refs, &blocks, false);
+    let got: Vec<bool> = r.iter().map(Option::is_some).collect();
+    assert_eq!(got, [true, false, true, true, true, false, false]);
+    assert_eq!(
+        r[0].as_deref(),
+        Some("the allow selector all_subdomains example.com (maxDepth 3)")
+    );
+    assert_eq!(
+        r[2].as_deref(),
+        Some("the allow selector exact_only q.deep.example.net")
+    );
+    assert_eq!(r[3].as_deref(), Some("the allow block 10.1.0.0/16"));
+    assert_eq!(r[4].as_deref(), Some("the allow block 2001:db8:1::/48"));
+}
+
+/// Round 13 F13-3: a record given as a value is measured as its JCS form;
+/// a record given as text as written, after one leading mark.
+#[test]
+fn r13_records_are_measured_one_by_one() {
+    // A request value whose JCS form is over 1 MiB: too_large at "", before
+    // any member is read (the pad member is unknown).
+    let mut r = u1();
+    r["pad"] = json!("a".repeat(MAX_RECORD_BYTES));
+    let e = build_grant(&r).unwrap_err();
+    assert_eq!((e.code, e.path.as_str()), ("too_large", ""));
+    assert!(e.detail.contains("JCS form"), "{}", e.detail);
+    // Under the limit, the same unknown member is what is refused.
+    let mut r = u1();
+    r["pad"] = json!("a");
+    assert_eq!(build_grant(&r).unwrap_err().code, "unknown_member");
+    // A value measures its JCS form, not how a host would print it: white
+    // space in a value never counts, and a text counts it as written.
+    let text = serde_json::to_string_pretty(&u1()).unwrap();
+    let padded = format!("{}{}", " ".repeat(MAX_RECORD_BYTES), text);
+    let e = build_grant_text(&padded).unwrap_err();
+    assert_eq!((e.code, e.path.as_str()), ("too_large", ""));
+    assert!(
+        e.detail.contains(
+            "store grants without indentation, as the core writes them, or pass \
+                           the record as a value"
+        ),
+        "{}",
+        e.detail
+    );
+    // Checking proofs measures the grant too.
+    let g = built(&u1()).grant;
+    let mut big = g.clone();
+    big["pad"] = json!("a".repeat(MAX_RECORD_BYTES));
+    let e = check_grant_proofs(&big, &IssuerKeys::default(), 0, 0).unwrap_err();
+    assert_eq!((e.code, e.path.as_str()), ("too_large", ""));
+}
+
+/// Round 13 F13-3: `statusLists` holds at most 128 credentials, each at
+/// most 1 MiB and at most 16 MiB together.
+#[test]
+fn r13_status_lists_caps() {
+    let credential = |n: usize, pad: usize| {
+        json!({
+            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "id": format!("https://status.example.com/lists/{n}"),
+            "type": ["VerifiableCredential", "BitstringStatusListCredential"],
+            "pad": "a".repeat(pad)
+        })
+    };
+    let lists = |count: usize, pad: usize| {
+        let mut m = serde_json::Map::new();
+        for n in 0..count {
+            m.insert(
+                format!("https://status.example.com/lists/{n}"),
+                credential(n, pad),
+            );
+        }
+        Value::Object(m)
+    };
+    check_status_lists_size(&lists(MAX_STATUS_LISTS, 10)).unwrap();
+    let e = check_status_lists_size(&lists(MAX_STATUS_LISTS + 1, 10)).unwrap_err();
+    assert_eq!((e.code, e.path.as_str()), ("list_too_long", "/statusLists"));
+    // One credential over 1 MiB: too_large at its key.
+    let mut one = lists(2, 10);
+    one["https://status.example.com/lists/1"] = credential(1, MAX_RECORD_BYTES);
+    let e = check_status_lists_size(&one).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        (
+            "too_large",
+            "/statusLists/https:~1~1status.example.com~1lists~11"
+        )
+    );
+    // Seventeen credentials of nearly 1 MiB each: over 16 MiB together.
+    let near = MAX_RECORD_BYTES - 1000;
+    check_status_lists_size(&lists(16, near)).unwrap();
+    let e = check_status_lists_size(&lists(17, near)).unwrap_err();
+    assert_eq!((e.code, e.path.as_str()), ("too_large", "/statusLists"));
+    // Round 14 F14-11: a non-object is trust_input_invalid.
+    assert_eq!(
+        check_status_lists_size(&json!([])).unwrap_err().code,
+        "trust_input_invalid"
+    );
+}
+
+/// Round 13 F13-11: a mark may list 4096 hosts; the 4097th is
+/// `list_too_long`. A name the client knows only some addresses of is marked
+/// `addressesUnknown`, beside `ipRange` entries with the same reason, and
+/// the builder keeps both.
+#[test]
+fn r13_shared_hosts_and_partly_known_addresses() {
+    assert_eq!(crate::engagement::names::MAX_SHARED_HOSTS, 4096);
+    let marked = |n: usize| {
+        let hosts: Vec<String> = (0..n).map(|i| format!("h{i:04}.example.com")).collect();
+        let mut r = u1();
+        set(
+            &mut r,
+            &p("/hardDeny/0/target/sharedAddress/hosts"),
+            json!(hosts),
+        );
+        r
+    };
+    built(&marked(4096));
+    assert_eq!(
+        refused(&marked(4097)),
+        ("list_too_long", p("/hardDeny/0/target/sharedAddress/hosts"))
+    );
+    let r = with_deny(json!([
+        {"target": domain("ehr.example.com", "name_and_subdomains"), "reason": "EHR",
+         "addressesUnknown": true},
+        {"target": "10.48.0.0/24", "reason": "EHR"}
+    ]));
+    let b = built(&r);
+    assert_eq!(
+        b.grant["credentialSubject"]["engagement"]["hardDeny"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let r = with_deny(json!([deny(
+        domain("ehr.example.com", "exact_only"),
+        "EHR"
+    )]));
+    let e = build_grant(&r).unwrap_err();
+    assert_eq!(e.code, "missing_entry_addresses");
+    assert!(
+        e.detail.contains("If you know only some of the addresses"),
+        "{}",
+        e.detail
+    );
+}
+
+/// Round 14 F14-9 (conformance L1): times written with an all-zero
+/// fraction build to the same bytes as U1, each reported as
+/// `converted_to_utc`; in a grant they are `not_canonical`. A non-zero
+/// fraction is still refused, and a fraction on a local time with no offset
+/// is `time_invalid`.
+#[test]
+fn r14_zero_fractions_build_as_whole_seconds() {
+    let mut r = u1();
+    // JavaScript's toISOString writes milliseconds with Z.
+    set(&mut r, "/validFrom", json!("2027-03-08T14:00:00.000Z"));
+    // .NET's round-trip format writes seven digits.
+    set(
+        &mut r,
+        "/validUntil",
+        json!("2027-03-19T17:00:00.0000000-04:00"),
+    );
+    set(
+        &mut r,
+        &p("/window/start"),
+        json!("2027-03-08T09:00:00.000-05:00"),
+    );
+    set(
+        &mut r,
+        &p("/window/end"),
+        json!("2027-03-19T17:00:00.000000000-04:00"),
+    );
+    let b = built(&r);
+    assert_eq!(b.grant, u1_grant());
+    for path in [
+        "/validFrom".to_string(),
+        "/validUntil".to_string(),
+        p("/window/start"),
+        p("/window/end"),
+    ] {
+        assert!(
+            has_rewrite(&b.report, "converted_to_utc", &path),
+            "{path}: {:?}",
+            b.report.rewrites
+        );
+    }
+    // The validator wants the canonical form.
+    let mut g = u1_grant();
+    set(&mut g, "/validFrom", json!("2027-03-08T14:00:00.000Z"));
+    assert_eq!(invalid(&g), ("not_canonical", "/validFrom".into()));
+    let mut g = u1_grant();
+    set(&mut g, &p("/window/start"), json!("2027-03-08T14:00:00.0Z"));
+    assert_eq!(invalid(&g), ("not_canonical", p("/window/start")));
+    // A non-zero fraction is refused in both stages.
+    let mut r = u1();
+    set(&mut r, "/validFrom", json!("2027-03-08T14:00:00.001Z"));
+    assert_eq!(
+        refused(&r),
+        ("time_fraction_not_allowed", "/validFrom".into())
+    );
+    let mut g = u1_grant();
+    set(&mut g, "/validFrom", json!("2027-03-08T14:00:00.5Z"));
+    assert_eq!(
+        invalid(&g),
+        ("time_fraction_not_allowed", "/validFrom".into())
+    );
+    // pandas writes UTC with no Z: never read as local time.
+    let mut r = u1();
+    set(&mut r, "/validFrom", json!("2027-03-08T14:00:00.000"));
+    assert_eq!(refused(&r), ("time_invalid", "/validFrom".into()));
+    // A delegation matrix's effectiveFrom reads the same way.
+    let ef = p("/authorization/delegationMatrix/effectiveFrom");
+    let mut r = u1();
+    set(
+        &mut r,
+        &p("/authorization/delegationMatrix"),
+        json!({
+            "matrixId": "dm-1", "version": "3", "effectiveFrom": "2027-03-01T09:00:00.000-05:00",
+            "approvalReference": "Board minute 12", "roleBindingReference": "rb/7"
+        }),
+    );
+    let b = built(&r);
+    assert_eq!(b_at(&r, &ef), "2027-03-01T14:00:00Z");
+    assert!(has_rewrite(&b.report, "converted_to_utc", &ef));
+}
+
+/// Round 14 F14-7 (bypass L3): a mark on an entry with `addressesUnknown`
+/// has nothing to bound its blocks, and the note's detail says so.
+#[test]
+fn r14_mark_detail_with_addresses_unknown() {
+    let shared = |b: &Built| {
+        b.report
+            .notes
+            .iter()
+            .find(|n| n.code == "shared_address_deny")
+            .unwrap()
+            .detail
+            .clone()
+    };
+    let known = shared(&built(&u1()));
+    assert!(!known.contains("nothing bounds"), "{known}");
+    let mut r = u1();
+    remove(&mut r, &p("/hardDeny/0/addresses"));
+    set(&mut r, &p("/hardDeny/0/addressesUnknown"), json!(true));
+    set(
+        &mut r,
+        &p("/hardDeny/0/target/sharedAddress/addresses"),
+        json!(["198.51.100.0/24"]),
+    );
+    let d = shared(&built(&r));
+    assert!(
+        d.contains("hosts api.example.com share 198.51.100.0/24 with this denied name")
+            && d.ends_with(
+                "; nothing bounds these blocks, because this entry lists no addresses: list only \
+                 the addresses these hosts share with the denied name"
+            ),
+        "{d}"
+    );
+}
+
+/// Round 14 F14-11 (canon R14-4): a `statusLists` that is not an object is
+/// `trust_input_invalid` at `/statusLists`; every path is the request's.
+#[test]
+fn r14_status_lists_shape() {
+    for lists in [json!([]), json!("x"), json!(null), json!(1), json!(true)] {
+        let e = check_status_lists_size(&lists).unwrap_err();
+        assert_eq!(
+            (e.code, e.path.as_str()),
+            ("trust_input_invalid", "/statusLists"),
+            "{lists}"
+        );
+        assert!(e.detail.contains("statusLists"), "{}", e.detail);
+    }
+    check_status_lists_size(&json!({})).unwrap();
+}
+
+/// Round 14 F14-19 (conformance L6): a deny cell written with a port or a
+/// scheme keeps its family's code at the string's path, with a detail that
+/// says to write the host name alone.
+#[test]
+fn r14_deny_cell_with_scheme_or_port() {
+    for (cell, code) in [
+        ("edi.partnerco.example:443", "address_invalid"),
+        ("https://edi.partnerco.example", "prefix_invalid"),
+    ] {
+        let mut r = u1();
+        set(&mut r, &p("/hardDeny/1/target"), json!(cell));
+        let e = build_grant(&r).unwrap_err();
+        assert_eq!(
+            (e.code, e.path.as_str()),
+            (code, p("/hardDeny/1/target").as_str()),
+            "{cell}"
+        );
+        assert_eq!(
+            e.detail,
+            "write the host name alone, with no scheme, port or path: edi.partnerco.example"
+        );
+    }
+    // The same in targets.assets.
+    let mut r = u1();
+    set(&mut r, &p("/targets/services"), tcp(&["443"]));
+    set(
+        &mut r,
+        &p("/targets/assets/1"),
+        json!("api.example.com:443"),
+    );
+    let e = build_grant(&r).unwrap_err();
+    assert_eq!(e.code, "address_invalid");
+    assert!(e.detail.contains("host name alone"), "{}", e.detail);
+}
+
+/// Round 14 F14-13 (canon R14-6): verification reads a proof's `created`
+/// with the core's grammar, so `-00:00` names the same instant as `Z`.
+/// Round 15 F15-6 (canon L4): `prepareSigning` and `signGrant` read their
+/// `created` option as the validator reads a grant time, so a proof carries
+/// one form. A non-zero fraction is `time_fraction_not_allowed`; any other
+/// spelling but `Z` and whole seconds, `.000Z` and an offset included, is
+/// `not_canonical`, each at `/proof/created`.
+#[test]
+fn r15_created_option_is_read_as_a_grant_time() {
+    let g = u1_grant();
+    let did = did_of(&CLIENT_SEED);
+    let vm = vm_of(&did);
+    for (created, code) in [
+        ("2026-04-17T12:00:00.000Z", "not_canonical"),
+        ("2026-04-17T17:30:00+05:30", "not_canonical"),
+        ("2026-04-17T12:00:00.5Z", "time_fraction_not_allowed"),
+    ] {
+        let e = prepare_signing(&g, &vm, created).unwrap_err();
+        assert_eq!(
+            (e.code, e.path.as_str()),
+            (code, "/proof/created"),
+            "prepareSigning {created}"
+        );
+        let mut seed = CLIENT_SEED;
+        let e = sign_grant(&g, &mut seed, &SignOptions::new(&vm, created)).unwrap_err();
+        assert_eq!(
+            (e.code, e.path.as_str()),
+            (code, "/proof/created"),
+            "signGrant {created}"
+        );
+        assert_eq!(seed, [0u8; 32], "wiped on refusal");
+    }
+    // The one form is taken by both, and they agree.
+    let prepared = prepare_signing(&g, &vm, "2026-04-17T12:00:00Z").unwrap();
+    assert_eq!(prepared["proof"]["created"], "2026-04-17T12:00:00Z");
+    let mut seed = CLIENT_SEED;
+    let signed = sign_grant(
+        &g,
+        &mut seed,
+        &SignOptions::new(&vm, "2026-04-17T12:00:00Z"),
+    )
+    .unwrap();
+    assert_eq!(signed["proof"]["created"], "2026-04-17T12:00:00Z");
+}
+
+/// `signGrant` writes `created` in the grant-time form: `Z`, whole seconds.
+#[test]
+fn r14_proof_created_is_read_with_the_core_grammar() {
+    let b = built(&u1());
+    let did = did_of(&CLIENT_SEED);
+    let created_ns = |t: &str| crate::time::parse_protocol_time_ns(t).unwrap();
+    // signGrant refuses every other spelling.
+    for (created, code) in [
+        ("2026-04-17T12:00:00-00:00", "time_offset_unknown"),
+        ("2026-04-17T12:00:00+00:00", "not_canonical"),
+        ("2026-04-17T12:00:00.000Z", "not_canonical"),
+        ("2026-04-17T12:00:00.5Z", "time_fraction_not_allowed"),
+    ] {
+        let mut seed = CLIENT_SEED;
+        let e = sign_grant(
+            &b.grant,
+            &mut seed,
+            &SignOptions::new(&vm_of(&did), created),
+        )
+        .unwrap_err();
+        assert_eq!(
+            (e.code, e.path.as_str()),
+            (code, "/proof/created"),
+            "{created}"
+        );
+    }
+    // The same proof bytes with created -00:00 verify, as the instant with
+    // Z. The proof is made with the core's own signer: created is covered
+    // by the signature, so it is set before signing.
+    let mut seed = CLIENT_SEED;
+    let signed = sign_grant(
+        &b.grant,
+        &mut seed,
+        &SignOptions::new(&vm_of(&did), "2026-04-17T12:00:00Z"),
+    )
+    .unwrap();
+    let keys = IssuerKeys::default();
+    let at = created_ns("2026-04-17T12:00:00Z");
+    verify_grant(&signed, &keys, at, 0).unwrap();
+    let mut changed = signed.clone();
+    changed["proof"]["created"] = json!("2026-04-17T12:00:00-00:00");
+    // Changing created breaks the signature, so only the time checks are
+    // asked here: the created check reads it as 12:00:00Z, not in the
+    // future at that instant, and the signature check then fails.
+    let e = verify_grant(&changed, &keys, at, 0).unwrap_err();
+    assert_eq!(e.code, "proof_invalid", "{e}");
+    assert_ne!(e.path, "/proof/created", "{e}");
+    // One nanosecond before it, with no skew, it is in the future.
+    let e = verify_grant(&changed, &keys, at - 1, 0).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        ("proof_created_in_future", "/proof/created")
+    );
+}
+
+/// Round 17 F17-13 (conformance L2): `engagementModel` names APTS SE-017's
+/// models, so a client running a continuous test signs the true one. Each of
+/// the four builds and validates as written; any other value, SE-017's
+/// "scheduled recurring" spelled out included, is `engagement_model_unknown`.
+#[test]
+fn r17_engagement_models() {
+    for model in ["one_time", "recurring", "continuous", "triggered"] {
+        let mut r = u1();
+        set(&mut r, &p("/engagementModel"), json!(model));
+        let b = built(&r);
+        assert_eq!(b.grant.pointer(&p("/engagementModel")), Some(&json!(model)));
+        validate_grant(&b.grant).unwrap_or_else(|e| panic!("{model}: {e}"));
+    }
+    for model in ["scheduled_recurring", "Continuous", "continuous ", ""] {
+        let mut r = u1();
+        set(&mut r, &p("/engagementModel"), json!(model));
+        let e = build_grant(&r).unwrap_err();
+        assert_eq!(
+            (e.code, e.path.as_str()),
+            ("engagement_model_unknown", p("/engagementModel").as_str()),
+            "{model:?}"
+        );
+        assert_eq!(
+            e.detail,
+            "engagementModel is one_time, recurring, continuous or triggered"
+        );
+        let mut g = u1_grant();
+        set(&mut g, &p("/engagementModel"), json!(model));
+        assert_eq!(invalid(&g).0, "engagement_model_unknown", "{model:?}");
+    }
+}
+
+/// Round 17 F17-11 (canon L6): each proof check runs over every proof, in
+/// proof order, before the next check starts. So a bad `proofPurpose` on
+/// proof 1 is found before a bad `verificationMethod` on proof 0. `created`
+/// unreadable and `created` in the future are one check, judged proof by
+/// proof.
+#[test]
+fn r17_proof_checks_run_over_every_proof_in_turn() {
+    let b = built(&u1());
+    let did = did_of(&CLIENT_SEED);
+    let mut seed = CLIENT_SEED;
+    let signed = sign_grant(
+        &b.grant,
+        &mut seed,
+        &SignOptions::new(&vm_of(&did), "2026-04-17T12:00:00Z"),
+    )
+    .unwrap();
+    let one = signed["proof"].clone();
+    let keys = IssuerKeys::default();
+    let at = crate::time::parse_protocol_time_ns("2026-04-17T12:00:00Z").unwrap();
+    let two = |first: (&str, Value), second: (&str, Value)| {
+        let mut g = signed.clone();
+        let (mut p0, mut p1) = (one.clone(), one.clone());
+        p0[first.0] = first.1;
+        p1[second.0] = second.1;
+        g["proof"] = json!([p0, p1]);
+        let e = verify_grant(&g, &keys, at, 0).unwrap_err();
+        (e.code, e.path)
+    };
+    assert_eq!(
+        two(
+            ("verificationMethod", json!("did:key:z6MkOther#z6MkOther")),
+            ("proofPurpose", json!("authentication")),
+        ),
+        ("proof_purpose_invalid", "/proof/1/proofPurpose".to_string())
+    );
+    assert_eq!(
+        two(
+            ("created", json!("2026-04-17T12:00:01Z")),
+            ("created", json!("yesterday")),
+        ),
+        ("proof_created_in_future", "/proof/0/created".to_string())
+    );
+    assert_eq!(
+        two(
+            ("created", json!("yesterday")),
+            ("created", json!("2026-04-17T12:00:01Z")),
+        ),
+        ("proof_invalid", "/proof/0/created".to_string())
+    );
+    assert_eq!(
+        two(
+            ("expires", json!("2027-01-01T00:00:00Z")),
+            ("created", json!("2026-04-17T12:00:01Z")),
+        ),
+        ("proof_created_in_future", "/proof/1/created".to_string())
+    );
+}
+
+// -----------------------------------------------------------------------------
+// Round 19
+// -----------------------------------------------------------------------------
+
+/// F19-2: an allow-block refusal on a block the aggregation formed names the
+/// first written selector that formed it, and the detail names the written
+/// blocks. 192.0.0.0/3 alone touches no forbidden range.
+#[test]
+fn r19_2_every_allow_block_refusal_names_the_written_blocks() {
+    let mut r = u1();
+    set(
+        &mut r,
+        &p("/targets/assets"),
+        json!([
+            with(range("192.0.0.0/3"), "services", tcp(&["443"])),
+            with(range("224.0.0.0/3"), "services", tcp(&["443"])),
+        ]),
+    );
+    let e = build_grant(&r).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        ("address_range_forbidden", p("/targets/assets/0").as_str())
+    );
+    assert!(
+        e.detail.contains("192.0.0.0/2 overlaps 224.0.0.0/4")
+            && e.detail
+                .ends_with("; the written blocks 192.0.0.0/3 and 224.0.0.0/3 form 192.0.0.0/2"),
+        "{}",
+        e.detail
+    );
+    assert!(!e.detail.contains("acknowledging"), "{}", e.detail);
+    // Written as one block, the detail is the plain one.
+    set(
+        &mut r,
+        &p("/targets/assets"),
+        json!([with(range("192.0.0.0/2"), "services", tcp(&["443"]))]),
+    );
+    let e = build_grant(&r).unwrap_err();
+    assert_eq!(e.code, "address_range_forbidden");
+    assert!(!e.detail.contains("written block"), "{}", e.detail);
+    // Written in the other order, the path names the first written selector
+    // in request order that formed the block.
+    set(
+        &mut r,
+        &p("/targets/assets"),
+        json!([
+            with(range("224.0.0.0/3"), "services", tcp(&["443"])),
+            with(range("192.0.0.0/3"), "services", tcp(&["443"])),
+        ]),
+    );
+    let e = build_grant(&r).unwrap_err();
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        ("address_range_forbidden", p("/targets/assets/0").as_str())
+    );
+    assert!(
+        e.detail
+            .ends_with("; the written blocks 192.0.0.0/3 and 224.0.0.0/3 form 192.0.0.0/2"),
+        "{}",
+        e.detail
+    );
+}
+
+/// F19-3: a record-layer refusal has no chain index, and its JSON form
+/// carries `index` only when it is set.
+#[test]
+fn r19_3_refusal_index() {
+    let mut r = u1();
+    set(&mut r, &p("/engagementModel"), json!("weekly"));
+    let e = build_grant(&r).unwrap_err();
+    assert_eq!(e.index, None);
+    assert!(e.to_json().get("index").is_none(), "{}", e.to_json());
+    assert_eq!(e.to_json()["documentId"], json!(r["id"]));
+    let e = GrantRefusal {
+        index: Some(1),
+        ..e
+    };
+    let j = e.to_json();
+    assert_eq!(j["index"], json!(1));
+    assert_eq!(j["code"], json!(e.code));
+    assert_eq!(j["documentId"], json!(r["id"]));
+    let e = validate_grant(&json!({})).unwrap_err();
+    assert_eq!((e.index, e.document_id), (None, None));
 }

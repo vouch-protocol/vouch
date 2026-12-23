@@ -76,7 +76,16 @@ def tab_names(path: Path) -> List[str]:
 
 
 LINK_FILES = ("backward", "etcetera")
-OTHER_DATA_FILES = ("africa", "antarctica", "asia", "australasia", "europe", "northamerica", "southamerica", "factory")
+OTHER_DATA_FILES = (
+    "africa",
+    "antarctica",
+    "asia",
+    "australasia",
+    "europe",
+    "northamerica",
+    "southamerica",
+    "factory",
+)
 
 
 def read_links(tzdata: Path) -> Dict[str, str]:
@@ -98,7 +107,9 @@ def read_links(tzdata: Path) -> Dict[str, str]:
             links[name] = target
     for fname in OTHER_DATA_FILES:
         path = tzdata / fname
-        if path.exists() and any(l.startswith("Link") for l in path.read_text(encoding="utf-8").splitlines()):
+        if path.exists() and any(
+            l.startswith("Link") for l in path.read_text(encoding="utf-8").splitlines()
+        ):
             fail(f"{fname} holds a Link line; add it to LINK_FILES")
     return links
 
@@ -117,9 +128,15 @@ def find_jiff_tzdb(explicit: Optional[str]) -> Path:
     if explicit:
         return Path(explicit)
     home = Path(os.path.expanduser("~"))
-    hits = sorted(glob.glob(str(home / ".cargo" / "registry" / "src" / "*" / f"jiff-tzdb-{JIFF_TZDB_VERSION}")))
+    hits = sorted(
+        glob.glob(
+            str(home / ".cargo" / "registry" / "src" / "*" / f"jiff-tzdb-{JIFF_TZDB_VERSION}")
+        )
+    )
     if not hits:
-        fail(f"jiff-tzdb {JIFF_TZDB_VERSION} not found in the cargo registry; run cargo fetch or pass --jiff-tzdb")
+        fail(
+            f"jiff-tzdb {JIFF_TZDB_VERSION} not found in the cargo registry; run cargo fetch or pass --jiff-tzdb"
+        )
     return Path(hits[0])
 
 
@@ -128,7 +145,9 @@ def jiff_tzdb_index(crate: Path) -> Tuple[str, List[Tuple[str, int, int]]]:
     m = re.search(r'VERSION: &str = "([0-9]{4}[a-z])";', text)
     if not m:
         fail("tzname.rs: no VERSION")
-    entries = [(n, int(a), int(b)) for n, a, b in re.findall(r'\(r"([^"]+)", (\d+)\.\.(\d+)\)', text)]
+    entries = [
+        (n, int(a), int(b)) for n, a, b in re.findall(r'\(r"([^"]+)", (\d+)\.\.(\d+)\)', text)
+    ]
     if not entries:
         fail("tzname.rs: no names")
     return m.group(1), entries
@@ -247,13 +266,13 @@ def main() -> None:
 /// The IANA release these tables come from.
 pub(super) const ZONE_RELEASE: &str = "{release}";
 /// SHA-256 of the release's zone1970.tab.
-pub(super) const ZONE1970_TAB_SHA256: &str = "{files['zone1970.tab']}";
+pub(super) const ZONE1970_TAB_SHA256: &str = "{files["zone1970.tab"]}";
 /// SHA-256 of the release's zone.tab.
-pub(super) const ZONE_TAB_SHA256: &str = "{files['zone.tab']}";
+pub(super) const ZONE_TAB_SHA256: &str = "{files["zone.tab"]}";
 /// SHA-256 of the release's backward file.
-pub(super) const BACKWARD_SHA256: &str = "{files['backward']}";
+pub(super) const BACKWARD_SHA256: &str = "{files["backward"]}";
 /// SHA-256 of the release's etcetera file.
-pub(super) const ETCETERA_SHA256: &str = "{files['etcetera']}";
+pub(super) const ETCETERA_SHA256: &str = "{files["etcetera"]}";
 /// SHA-256 of the accepted names, sorted by bytes and joined with newlines.
 pub(super) const ACCEPTED_SHA256: &str = "{accepted_sha}";
 
@@ -293,7 +312,9 @@ pub(super) static LEGACY: &[(&str, &str)] = &[
         "legacyNames": len(legacy),
     }
     VERSIONS_OUT.parent.mkdir(parents=True, exist_ok=True)
-    VERSIONS_OUT.write_text(json.dumps(versions, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    VERSIONS_OUT.write_text(
+        json.dumps(versions, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
     lists = {
         "description": "Every name the bundled time zone database knows, sorted by how the engagement grant reads it (design 3.3.13). Written by scripts/gen_engagement_zone_names.py.",
         "timeZone": release,
@@ -304,7 +325,9 @@ pub(super) static LEGACY: &[(&str, &str)] = &[
     }
     LISTS_OUT.write_text(json.dumps(lists, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    print(f"release {release}: {len(acc_sorted)} accepted, {len(fixed)} fixed offset, {len(legacy)} legacy")
+    print(
+        f"release {release}: {len(acc_sorted)} accepted, {len(fixed)} fixed offset, {len(legacy)} legacy"
+    )
     print(system_note)
     for path in (RUST_OUT, VERSIONS_OUT, LISTS_OUT):
         print(f"wrote {path.relative_to(ROOT)}")

@@ -23,8 +23,8 @@ use super::codes;
 use super::read::{self, join, refuse, R};
 use super::report::{rewrite, Note};
 use crate::engagement::addresses::{
-    self, aggregate_by, check_prefix_carrying, parse_prefix, require_canonical_prefix, Address,
-    Prefix, PrefixRole,
+    self, aggregate_by, carve_translator_prefixes, check_lowering_blocks, check_prefix_carrying,
+    parse_prefix, require_canonical_prefix, Address, Prefix, PrefixRole,
 };
 use crate::engagement::names::{
     self, check_domain_selector, codes as vcodes, depth_bound, domain_shorthand,
@@ -350,6 +350,18 @@ fn role_of(kind: ListKind, level: Option<Level>) -> EntryRole {
     }
 }
 
+/// True for a criticality entry below the list's default: a lowering
+/// entry, whose `ipRange` a builder carves around the listed translator
+/// prefixes (round 12 F12-11).
+fn lowers(kind: &EntryKind, rd: &ListRead<'_>) -> bool {
+    match kind {
+        EntryKind::Criticality(l) => {
+            role_of(rd.kind, Some(*l)) == EntryRole::CriticalityBelowDefault
+        }
+        EntryKind::Deny { .. } => false,
+    }
+}
+
 fn prefix_role(role: EntryRole) -> PrefixRole {
     match role {
         EntryRole::Deny => PrefixRole::Deny,
@@ -467,6 +479,16 @@ fn read_target(value: &Value, path: &str, role: EntryRole, rd: &ListRead<'_>) ->
                 if s.widened_deny {
                     pending.push(Pending {
                         kind: names::codes::REWRITE_WIDENED_DENY,
+                        input: path.to_string(),
+                        suffix: Some("/target".into()),
+                    });
+                }
+                // Round 12 F12-12 and round 13 F13-7: a name string at or
+                // above the default, bare or `*.name`, became
+                // `name_and_subdomains`.
+                if s.widened_criticality {
+                    pending.push(Pending {
+                        kind: names::codes::REWRITE_WIDENED_CRITICALITY,
                         input: path.to_string(),
                         suffix: Some("/target".into()),
                     });
@@ -615,8 +637,12 @@ fn read_target(value: &Value, path: &str, role: EntryRole, rd: &ListRead<'_>) ->
             if rd.stage == Stage::Validate {
                 require_canonical_prefix(text, p).map_err(|e| e.at(&pp))?;
                 // In a grant the entry is already canonical, so its carrying
-                // check runs here; a builder runs it after (a).
-                check_prefix_carrying(p, prefix_role(role), rd.nat64).map_err(|e| e.at(&pp))?;
+                // check runs here; a builder runs it after (a). Round 12
+                // F12-11: a lowering block is checked with the others of its
+                // list, once all are read ([`validate_lowering`]).
+                if role != EntryRole::CriticalityBelowDefault {
+                    check_prefix_carrying(p, prefix_role(role), rd.nat64).map_err(|e| e.at(&pp))?;
+                }
             }
             Ok(ReadTarget {
                 target: EntryTarget::Range(p),
@@ -786,7 +812,8 @@ fn read_entry(value: &Value, index: usize, rd: &ListRead<'_>) -> R<ReadEntry> {
             "a domain deny entry, or a domain criticality entry at or above the default, lists \
              every address the asset answers at in addresses (both IPv4 and IPv6, and every \
              edge or front end), or carries addressesUnknown: true when the client does not know \
-             them",
+             them. If you know only some of the addresses, mark the name addressesUnknown and \
+             write the addresses you know as ipRange entries with the same reason (or level)",
         ));
     }
     let mut addresses = Vec::new();
@@ -889,18 +916,46 @@ fn union_policy(policies: &BTreeSet<&'static str>, room: u32) -> Option<Wildcard
     None
 }
 
+/// A block that rule (a) or (b) formed, before the carve: the read entries
+/// that formed it, its target, and the positions in the canonical list it
+/// became (one, or the carve's pieces).
+#[derive(Clone, Debug)]
+struct Formed {
+    sources: Vec<usize>,
+    target: EntryTarget,
+    positions: Vec<usize>,
+}
+
+/// A list after (a), (b), the carve and sorting.
+#[derive(Clone, Debug, Default)]
+struct Canonical {
+    list: EntryList,
+    /// For each canonical entry, the read entries it came from.
+    read_sources: Vec<Vec<usize>>,
+    /// Each block (a) or (b) formed, before the carve.
+    formed: Vec<Formed>,
+}
+
 /// Apply rules (a) and (b) of 3.3.10 and sort (3.4). Equal `ipRange`
 /// entries are aggregated (a); equal domain entries with one name merge
 /// when the union of their policies is one policy (b), and their addresses
 /// are joined and aggregated. Identical entries end in one. Works by group,
 /// so the result does not depend on input order.
-fn canonicalize(read: &[ReadEntry]) -> (EntryList, Vec<(Vec<usize>, usize)>) {
+///
+/// Round 12 F12-11: an aggregated `ipRange` block of a criticality entry
+/// below the default that strictly holds a listed translator prefix is
+/// carved around it, as an allow block is (3.3.3, 3.3.4). Aggregating
+/// first and carving each block once gives the same entries as carving
+/// each written entry first: an address outside the listed prefixes stays
+/// in its group either way, and the pieces are the one smallest cover.
+fn canonicalize(read: &[ReadEntry], rd: &ListRead<'_>) -> Canonical {
     // Group by equality key.
     let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (k, r) in read.iter().enumerate() {
         groups.entry(r.entry.group_key()).or_default().push(k);
     }
-    let mut out: Vec<(Entry, Vec<usize>)> = Vec::new();
+    let mut out: Vec<(Entry, Vec<usize>, usize)> = Vec::new();
+    let mut formed: Vec<Formed> = Vec::new();
     for members in groups.values() {
         // (a): prefixes.
         let ranges: Vec<(Prefix, ())> = members
@@ -917,17 +972,45 @@ fn canonicalize(read: &[ReadEntry]) -> (EntryList, Vec<(Vec<usize>, usize)>) {
             .collect();
         if !ranges.is_empty() {
             let template = &read[range_ids[0]].entry;
+            let carves = lowers(&template.kind, rd);
+            let entry = |p: Prefix| Entry {
+                target: EntryTarget::Range(p),
+                kind: template.kind.clone(),
+                addresses: Vec::new(),
+                addresses_unknown: false,
+            };
             for b in aggregate_by(&ranges, |_, _| ()) {
                 let sources: Vec<usize> = b.sources.iter().map(|s| range_ids[*s]).collect();
-                out.push((
-                    Entry {
-                        target: EntryTarget::Range(b.prefix),
-                        kind: template.kind.clone(),
-                        addresses: Vec::new(),
-                        addresses_unknown: false,
-                    },
-                    sources,
-                ));
+                let f = formed.len();
+                formed.push(Formed {
+                    sources: sources.clone(),
+                    target: EntryTarget::Range(b.prefix),
+                    positions: Vec::new(),
+                });
+                let carve = if carves {
+                    carve_translator_prefixes(b.prefix, rd.nat64)
+                } else {
+                    None
+                };
+                match carve {
+                    Some(c) => {
+                        for piece in c.pieces {
+                            let mut from: Vec<usize> = sources
+                                .iter()
+                                .copied()
+                                .filter(|&k| {
+                                    matches!(read[k].entry.target,
+                                        EntryTarget::Range(q) if q.overlaps(piece))
+                                })
+                                .collect();
+                            if from.is_empty() {
+                                from = sources.clone();
+                            }
+                            out.push((entry(piece), from, f));
+                        }
+                    }
+                    None => out.push((entry(b.prefix), sources, f)),
+                }
             }
         }
         // (b): domains, by name.
@@ -978,33 +1061,144 @@ fn canonicalize(read: &[ReadEntry]) -> (EntryList, Vec<(Vec<usize>, usize)>) {
                     .collect();
                 let mut sources = sources.clone();
                 sources.sort_by_key(|&k| read[k].input);
+                let target = EntryTarget::Domain {
+                    selector,
+                    shared: shared.clone(),
+                };
+                let f = formed.len();
+                formed.push(Formed {
+                    sources: sources.clone(),
+                    target: target.clone(),
+                    positions: Vec::new(),
+                });
                 out.push((
                     Entry {
-                        target: EntryTarget::Domain {
-                            selector,
-                            shared: shared.clone(),
-                        },
+                        target,
                         kind: first.kind.clone(),
                         addresses: addresses::aggregate(&all),
                         addresses_unknown: first.addresses_unknown,
                     },
                     sources,
+                    f,
                 ));
             }
         }
     }
     out.sort_by(|a, b| a.0.cmp_order(&b.0));
-    let mut list = EntryList::default();
-    let mut origins = Vec::new();
-    for (pos, (e, s)) in out.into_iter().enumerate() {
-        let inputs: Vec<usize> = s.iter().map(|&k| read[k].input).collect();
-        origins.push((s, pos));
-        let mut inputs = inputs;
+    let mut c = Canonical {
+        formed,
+        ..Canonical::default()
+    };
+    for (pos, (e, s, f)) in out.into_iter().enumerate() {
+        c.formed[f].positions.push(pos);
+        let mut inputs: Vec<usize> = s.iter().map(|&k| read[k].input).collect();
         inputs.sort_unstable();
-        list.entries.push(e);
-        list.sources.push(inputs);
+        c.list.entries.push(e);
+        c.list.sources.push(inputs);
+        c.read_sources.push(s);
     }
-    (list, origins)
+    c
+}
+
+/// Round 12 F12-11: a builder refuses a lowering `ipRange`, as written,
+/// that lies inside or is equal to a listed translator prefix, or that
+/// listed prefixes cover whole, at its own path (`address_embeds_ipv4`), as
+/// it refuses an allow selector (3.3.3). One that strictly holds a listed
+/// prefix is carved ([`canonicalize`]).
+fn check_written_lowering(read: &[ReadEntry], rd: &ListRead<'_>) -> R<()> {
+    for r in read {
+        if let EntryTarget::Range(p) = r.entry.target {
+            if lowers(&r.entry.kind, rd) {
+                addresses::check_written_block(p, PrefixRole::CriticalityBelowDefault, rd.nat64)
+                    .map_err(|e| e.at(&join(&read::at(rd.input_base, r.input), "target")))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The index a refusal from [`check_lowering_blocks`] names (`/i`).
+fn block_index(e: &names::Refusal) -> usize {
+    e.path
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+}
+
+/// Round 12 F12-11, the validator's checks of a grant's lowering blocks,
+/// once the list is read. First, per level, the blocks are aggregated, and
+/// an aggregated block that strictly holds a listed translator prefix is
+/// `not_canonical`, at the first block inside it, because a builder carves
+/// it. Then the carrying-range rule runs on every lowering block, with the
+/// ISATAP test on their union with the listed prefixes
+/// ([`check_lowering_blocks`]): a block inside or equal to a listed prefix
+/// is `address_embeds_ipv4`. Each refusal names the block's prefix.
+fn validate_lowering(read: &[ReadEntry], rd: &ListRead<'_>) -> R<()> {
+    let lowering: Vec<(usize, Prefix, Level)> = read
+        .iter()
+        .enumerate()
+        .filter_map(|(k, r)| match (&r.entry.target, &r.entry.kind) {
+            (EntryTarget::Range(p), EntryKind::Criticality(l)) if lowers(&r.entry.kind, rd) => {
+                Some((k, *p, *l))
+            }
+            _ => None,
+        })
+        .collect();
+    if lowering.is_empty() {
+        return Ok(());
+    }
+    let path_of = |k: usize| {
+        let target = join(&read::at(rd.input_base, read[k].input), "target");
+        join(&target, "prefix")
+    };
+    let levels: BTreeSet<Level> = lowering.iter().map(|x| x.2).collect();
+    let mut first: Option<(usize, String)> = None;
+    for level in levels {
+        let ids: Vec<usize> = (0..lowering.len())
+            .filter(|&i| lowering[i].2 == level)
+            .collect();
+        let pairs: Vec<(Prefix, ())> = ids.iter().map(|&i| (lowering[i].1, ())).collect();
+        for b in aggregate_by(&pairs, |_, _| ()) {
+            let Some(c) = carve_translator_prefixes(b.prefix, rd.nat64) else {
+                continue;
+            };
+            let k = b
+                .sources
+                .iter()
+                .map(|&s| lowering[ids[s]].0)
+                .min_by_key(|&k| read[k].input)
+                .expect("an aggregated block has a source");
+            if first
+                .as_ref()
+                .is_some_and(|(j, _)| read[*j].input <= read[k].input)
+            {
+                continue;
+            }
+            let held: Vec<String> = c.carved.iter().map(|p| p.canonical_text()).collect();
+            first = Some((
+                k,
+                format!(
+                    "{} holds the translator prefix {} that targets.nat64Prefixes lists; a \
+                     builder carves it out of a criticality entry below the default and writes \
+                     the {} entries around it",
+                    b.prefix,
+                    held.join(" and "),
+                    c.pieces.len()
+                ),
+            ));
+        }
+    }
+    if let Some((k, detail)) = first {
+        return Err(refuse(vcodes::NOT_CANONICAL, &path_of(k), detail));
+    }
+    let blocks: Vec<Prefix> = lowering.iter().map(|x| x.1).collect();
+    check_lowering_blocks(&blocks, rd.nat64).map_err(|e| names::Refusal {
+        code: e.code,
+        path: path_of(lowering[block_index(&e)].0),
+        detail: e.detail,
+    })
 }
 
 /// The depth of `child` below `anchor` in labels, if `child` is `anchor` or
@@ -1042,11 +1236,18 @@ fn ancestors(name: &str) -> impl Iterator<Item = &str> {
     core::iter::successors(Some(name), |n| n.split_once('.').map(|(_, rest)| rest))
 }
 
-/// For each entry, the earliest earlier entry it overlaps (a name or an
-/// address matches both), among the entries `pair_ok` lets it pair with.
-/// Domain overlaps are found by ancestor lookups (at most 127 per name) and
-/// address overlaps on a containment forest of the distinct blocks, so the
-/// work is O(n log n) for a fixed depth.
+/// For each entry, the earliest earlier entry of its group it overlaps (a
+/// name or an address matches both). Domain overlaps are found by ancestor
+/// lookups (at most 127 per name) and address overlaps on a containment
+/// forest of the distinct blocks, so the work is O(n log n) for a fixed
+/// depth.
+///
+/// Round 10 R10-12: two domain entries never overlap through their listed
+/// addresses alone. Two names for one system, such as `sis.uni.example` and
+/// `sis-api.uni.example` on one load-balancer block, have no single-entry
+/// form, so nothing would be merged, dropped or folded. They still overlap
+/// through their names, and a domain entry still overlaps an `ipRange` entry
+/// through a shared block.
 fn earliest_overlaps(entries: &[Entry], group: &[usize]) -> Vec<Option<usize>> {
     let n = entries.len();
     let mut best: Vec<Option<usize>> = vec![None; n];
@@ -1102,11 +1303,20 @@ fn earliest_overlaps(entries: &[Entry], group: &[usize]) -> Vec<Option<usize>> {
     for ((g, p), hs) in holders {
         groups.entry(g).or_default().push((p, hs));
     }
+    let is_range = |k: usize| matches!(entries[k].target, EntryTarget::Range(_));
+    let min_opt = |a: Option<usize>, b: Option<usize>| match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (x, None) => x,
+        (None, y) => y,
+    };
     for blocks in groups.values() {
         // blocks are sorted by Prefix order: a container comes before what
         // it holds.
         let m = blocks.len();
-        let min_of = |k: usize| blocks[k].1[0];
+        // The earliest holder of a block, and its earliest ipRange holder.
+        // Holders are listed in entry order.
+        let min_all = |k: usize| Some(blocks[k].1[0]);
+        let min_range = |k: usize| blocks[k].1.iter().copied().find(|&h| is_range(h));
         let mut parent: Vec<Option<usize>> = vec![None; m];
         let mut stack: Vec<usize> = Vec::new();
         for k in 0..m {
@@ -1119,34 +1329,41 @@ fn earliest_overlaps(entries: &[Entry], group: &[usize]) -> Vec<Option<usize>> {
             parent[k] = stack.last().copied();
             stack.push(k);
         }
-        let mut anc_min: Vec<Option<usize>> = vec![None; m];
+        // For each block, the earliest holder among its ancestors and among
+        // its descendants: of any kind, and of ipRange entries only.
+        let mut anc: Vec<(Option<usize>, Option<usize>)> = vec![(None, None); m];
         for k in 0..m {
-            anc_min[k] = parent[k].map(|p| match anc_min[p] {
-                Some(x) => x.min(min_of(p)),
-                None => min_of(p),
-            });
+            if let Some(p) = parent[k] {
+                anc[k] = (
+                    min_opt(anc[p].0, min_all(p)),
+                    min_opt(anc[p].1, min_range(p)),
+                );
+            }
         }
-        let mut sub_min: Vec<Option<usize>> = vec![None; m];
+        let mut sub: Vec<(Option<usize>, Option<usize>)> = vec![(None, None); m];
         for k in (0..m).rev() {
             if let Some(p) = parent[k] {
-                let here = match sub_min[k] {
-                    Some(x) => x.min(min_of(k)),
-                    None => min_of(k),
-                };
-                sub_min[p] = Some(sub_min[p].map_or(here, |x| x.min(here)));
+                let here = (
+                    min_opt(sub[k].0, min_all(k)),
+                    min_opt(sub[k].1, min_range(k)),
+                );
+                sub[p] = (min_opt(sub[p].0, here.0), min_opt(sub[p].1, here.1));
             }
         }
         for k in 0..m {
             let hs = &blocks[k].1;
             for &j in hs {
-                if let Some(i) = anc_min[k] {
-                    offer(j, i, &mut best);
-                }
-                if let Some(i) = sub_min[k] {
-                    offer(j, i, &mut best);
-                }
-                if hs[0] != j {
-                    offer(j, hs[0], &mut best);
+                // A domain entry pairs through addresses with ipRange
+                // entries only; an ipRange entry with every entry.
+                let (a, d, here) = if is_range(j) {
+                    (anc[k].0, sub[k].0, min_all(k))
+                } else {
+                    (anc[k].1, sub[k].1, min_range(k))
+                };
+                for i in [a, d, here].into_iter().flatten() {
+                    if i != j {
+                        offer(j, i, &mut best);
+                    }
                 }
             }
         }
@@ -1255,7 +1472,20 @@ fn check_list(entries: &[Entry], kind: ListKind, path_of: &dyn Fn(usize) -> Stri
     let group = group_ids(entries);
     let best = earliest_overlaps(entries, &group);
     if let Some((j, i)) = best.iter().enumerate().find_map(|(j, b)| b.map(|i| (j, i))) {
+        // Round 13 F13-10 (conformance L5): the detail is chosen by the kinds
+        // of the two entries. A deny domain entry and an equal ipRange entry
+        // can only overlap through the domain entry's addresses.
+        let name_beside_range = |a: &Entry, b: &Entry| {
+            a.selector().is_some() && !a.addresses.is_empty() && b.selector().is_none()
+        };
+        let pair = (&entries[j], &entries[i]);
         let what = match kind {
+            ListKind::Deny
+                if name_beside_range(pair.0, pair.1) || name_beside_range(pair.1, pair.0) =>
+            {
+                "the domain entry's addresses already deny these addresses; remove the ipRange \
+                 entry, or give it its own reason"
+            }
             ListKind::Deny => {
                 "give one entry its own reason, or list the exact name's addresses in the wider \
                  entry before writing them as one"
@@ -1292,13 +1522,21 @@ pub(super) fn read_list(value: &Value, rd: &ListRead<'_>) -> R<ReadList> {
     for (i, item) in items.iter().enumerate() {
         read_entries.push(read_entry(item, i, rd)?);
     }
-    let (list, origins) = canonicalize(&read_entries);
+    match rd.stage {
+        Stage::Build => check_written_lowering(&read_entries, rd)?,
+        Stage::Validate => validate_lowering(&read_entries, rd)?,
+    }
+    let Canonical {
+        list,
+        read_sources,
+        formed,
+    } = canonicalize(&read_entries, rd);
     let n = list.entries.len();
     if n > MAX_ENTRIES {
         return Err(refuse(
             vcodes::LIST_TOO_LONG,
             rd.input_base,
-            format!("at most {MAX_ENTRIES} entries, after merging"),
+            format!("at most {MAX_ENTRIES} entries, after merging and carving"),
         ));
     }
     let grant_path = |k: usize| read::at(rd.grant_base, k);
@@ -1311,6 +1549,25 @@ pub(super) fn read_list(value: &Value, rd: &ListRead<'_>) -> R<ReadList> {
         }
         Stage::Build => {
             let input_path = |k: usize| read::at(rd.input_base, list.sources[k][0]);
+            // Round 12 F12-11: the lowering blocks' ISATAP test runs on
+            // their union with the listed translator prefixes. Its first
+            // refusal is raised in canonical order below.
+            let lowering: Vec<usize> = (0..n)
+                .filter(|&k| {
+                    matches!(list.entries[k].target, EntryTarget::Range(_))
+                        && lowers(&list.entries[k].kind, rd)
+                })
+                .collect();
+            let blocks: Vec<Prefix> = lowering
+                .iter()
+                .filter_map(|&k| match list.entries[k].target {
+                    EntryTarget::Range(p) => Some(p),
+                    EntryTarget::Domain { .. } => None,
+                })
+                .collect();
+            let lowering_fault = check_lowering_blocks(&blocks, rd.nat64)
+                .err()
+                .map(|e| (lowering[block_index(&e)], e));
             // Carrying ranges, on the canonical blocks (3.3.3).
             for (k, e) in list.entries.iter().enumerate() {
                 let level = match e.kind {
@@ -1319,8 +1576,18 @@ pub(super) fn read_list(value: &Value, rd: &ListRead<'_>) -> R<ReadList> {
                 };
                 let role = role_of(rd.kind, level);
                 if let EntryTarget::Range(p) = e.target {
-                    check_prefix_carrying(p, prefix_role(role), rd.nat64)
-                        .map_err(|e| e.at(&join(&input_path(k), "target")))?;
+                    if role == EntryRole::CriticalityBelowDefault {
+                        if let Some((_, f)) = lowering_fault.as_ref().filter(|(j, _)| *j == k) {
+                            return Err(names::Refusal {
+                                code: f.code,
+                                path: join(&input_path(k), "target"),
+                                detail: f.detail.clone(),
+                            });
+                        }
+                    } else {
+                        check_prefix_carrying(p, prefix_role(role), rd.nat64)
+                            .map_err(|e| e.at(&join(&input_path(k), "target")))?;
+                    }
                 }
                 if e.addresses.len() > addresses::MAX_ENTRY_ADDRESSES {
                     return Err(refuse(
@@ -1338,12 +1605,23 @@ pub(super) fn read_list(value: &Value, rd: &ListRead<'_>) -> R<ReadList> {
                 }
             }
             check_list(&list.entries, rd.kind, &input_path)?;
+            // Where each read entry ended up: the canonical entries it
+            // reaches (one, or carve pieces).
+            let mut reach: Vec<Vec<usize>> = vec![Vec::new(); read_entries.len()];
+            for (pos, s) in read_sources.iter().enumerate() {
+                for &k in s {
+                    reach[k].push(pos);
+                }
+            }
             // The report: merges, drops, per-entry rewrites and notes.
-            for (sources, pos) in &origins {
-                let gp = grant_path(*pos);
+            // Round 12 F12-9, F12-11: merges and absorptions are read on the
+            // blocks before the carve, and name every entry the block
+            // became.
+            for f in &formed {
+                let gps: Vec<String> = f.positions.iter().map(|&p| grant_path(p)).collect();
                 let mut seen: Vec<(String, usize)> = Vec::new();
                 let mut distinct: Vec<usize> = Vec::new();
-                for &k in sources {
+                for &k in &f.sources {
                     let r = &read_entries[k];
                     let j = crate::jcs::canonicalize_to_string(&r.entry.to_json());
                     if seen.iter().any(|(s, _)| *s == j) {
@@ -1358,11 +1636,10 @@ pub(super) fn read_list(value: &Value, rd: &ListRead<'_>) -> R<ReadList> {
                     }
                 }
                 if distinct.len() > 1 {
-                    let canonical_target = &list.entries[*pos].target;
-                    let absorbed = matches!(canonical_target, EntryTarget::Range(_))
+                    let absorbed = matches!(f.target, EntryTarget::Range(_))
                         && distinct
                             .iter()
-                            .any(|&k| read_entries[k].entry.target == *canonical_target);
+                            .any(|&k| read_entries[k].entry.target == f.target);
                     let kind = if absorbed {
                         codes::REWRITE_ABSORBED
                     } else {
@@ -1374,19 +1651,20 @@ pub(super) fn read_list(value: &Value, rd: &ListRead<'_>) -> R<ReadList> {
                             .iter()
                             .map(|&k| read::at(rd.input_base, read_entries[k].input))
                             .collect(),
-                        vec![gp.clone()],
+                        gps.clone(),
                     ));
                 }
-                for &k in sources {
+                for &k in &f.sources {
                     let r = &read_entries[k];
                     for p in &r.pending {
-                        let grants = match &p.suffix {
-                            Some(s)
-                                if s == "/addresses" && list.entries[*pos].addresses.is_empty() =>
-                            {
-                                Vec::new()
-                            }
-                            Some(s) => vec![format!("{gp}{s}")],
+                        let grants: Vec<String> = match &p.suffix {
+                            Some(s) => reach[k]
+                                .iter()
+                                .filter(|&&pos| {
+                                    s != "/addresses" || !list.entries[pos].addresses.is_empty()
+                                })
+                                .map(|&pos| format!("{}{s}", grant_path(pos)))
+                                .collect(),
                             None => Vec::new(),
                         };
                         out.rewrites
@@ -1394,10 +1672,24 @@ pub(super) fn read_list(value: &Value, rd: &ListRead<'_>) -> R<ReadList> {
                     }
                 }
             }
+            // Round 12 F12-11: each written lowering entry that strictly
+            // held a listed translator prefix, with the entries inside it.
+            for (k, r) in read_entries.iter().enumerate() {
+                let EntryTarget::Range(p) = r.entry.target else {
+                    continue;
+                };
+                if lowers(&r.entry.kind, rd) && rd.nat64.iter().any(|q| p.contains(*q) && *q != p) {
+                    out.rewrites.push(rewrite(
+                        codes::REWRITE_TRANSLATOR_PREFIX_CARVED,
+                        vec![read::at(rd.input_base, r.input)],
+                        reach[k].iter().map(|&pos| grant_path(pos)).collect(),
+                    ));
+                }
+            }
             for (k, e) in list.entries.iter().enumerate() {
                 let gp = grant_path(k);
                 let mut codes_here: Vec<&'static str> = Vec::new();
-                for &src in &origins[k].0 {
+                for &src in &read_sources[k] {
                     for n in &read_entries[src].notes {
                         if !codes_here.contains(n) {
                             codes_here.push(n);
@@ -1405,12 +1697,19 @@ pub(super) fn read_list(value: &Value, rd: &ListRead<'_>) -> R<ReadList> {
                     }
                 }
                 for c in codes_here {
-                    let detail = match c {
-                        names::codes::NOTE_SHARED_ADDRESS_DENY => {
+                    let detail = match (c, &e.target) {
+                        (
+                            names::codes::NOTE_SHARED_ADDRESS_DENY,
+                            EntryTarget::Domain {
+                                shared: Some(mark), ..
+                            },
+                        ) => shared_address_detail(mark, e.addresses_unknown),
+                        (names::codes::NOTE_SHARED_ADDRESS_DENY, _) => {
                             "this deny entry lets the hosts it lists through on the TCP ports it \
                              lists, where they share its address"
+                                .into()
                         }
-                        _ => "see the record's notes",
+                        _ => "see the record's notes".into(),
                     };
                     out.notes.push(Note::new(c, vec![gp.clone()], detail));
                 }
@@ -1442,6 +1741,41 @@ pub(super) fn read_list(value: &Value, rd: &ListRead<'_>) -> R<ReadList> {
     }
     out.list = list;
     Ok(out)
+}
+
+/// The `shared_address_deny` note's detail (round 10 R10-12): the
+/// exception, then each mark block by name, so the signer sees how wide it
+/// is. For U1's IdP entry: "hosts api.example.com share 203.0.113.10/32 with
+/// this denied name, on TCP port 443". Round 14 F14-7 (bypass L3): for an
+/// entry with `addressesUnknown`, nothing bounds the mark's blocks, so the
+/// detail says so and asks for only the shared addresses.
+fn shared_address_detail(mark: &SharedAddress, addresses_unknown: bool) -> String {
+    let ports: Vec<String> = match mark.tcp_ports.to_json() {
+        Value::Array(list) => list
+            .iter()
+            .filter_map(|p| p.as_str().map(String::from))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let blocks: Vec<String> = mark.addresses.iter().map(|p| p.canonical_text()).collect();
+    format!(
+        "this deny entry lets the hosts it lists through on the TCP ports it lists, where they \
+         share its address: hosts {} share {} with this denied name, on TCP {} {}{}",
+        mark.hosts.join(", "),
+        blocks.join(", "),
+        if ports.len() == 1 && !ports[0].contains('-') {
+            "port"
+        } else {
+            "ports"
+        },
+        ports.join(", "),
+        if addresses_unknown {
+            "; nothing bounds these blocks, because this entry lists no addresses: list only the \
+             addresses these hosts share with the denied name"
+        } else {
+            ""
+        }
+    )
 }
 
 // =============================================================================
@@ -1522,6 +1856,111 @@ pub(super) fn allow_inside_deny(
         }
     }
     Ok(())
+}
+
+/// Round 13 F13-9 (conformance L7): for each deny entry that `wanted`
+/// picks, how an allow selector reaches it, if one does (3.3.10: "Reach
+/// means an allow selector matches the asset"). An allow domain selector
+/// reaches a domain entry when some name matches both; an allow block
+/// reaches an entry when it overlaps the entry's prefix or one of its
+/// listed `addresses`. The result names the allow selector, for the detail.
+///
+/// Round 16 F16-14 (conformance L1): in a grant with `requireAddressMatch`,
+/// a host is tested only at an address an allow prefix holds (3.8 step 6),
+/// so a domain selector reaches an entry by name only when the entry is
+/// marked `addressesUnknown`. An entry that lists its `addresses` is then
+/// reached only when an allow block overlaps them.
+///
+/// Names are found by ancestor lookups both ways (at most 127 per name),
+/// with entries grouped by selector, since the test reads the selector
+/// only. Blocks are found by looking up each shorter prefix and the next
+/// allow block, since the allow blocks are disjoint and sorted. Never all
+/// pairs.
+pub(super) fn reached_by_allow(
+    deny: &[Entry],
+    wanted: &dyn Fn(&Entry) -> bool,
+    allow_domains: &[&DomainSelector],
+    allow_blocks: &[Prefix],
+    require_address_match: bool,
+) -> Vec<Option<String>> {
+    let mut reached: Vec<Option<String>> = vec![None; deny.len()];
+    let describe = |a: &DomainSelector| {
+        let mut s = format!("{} {}", a.policy.as_str(), a.name);
+        if let Some(d) = a.max_depth {
+            s.push_str(&format!(" (maxDepth {d})"));
+        }
+        s
+    };
+    // The picked domain entries a name can reach, grouped by name and then
+    // by selector.
+    let mut groups: BTreeMap<&str, Vec<(&DomainSelector, Vec<usize>)>> = BTreeMap::new();
+    for (k, e) in deny.iter().enumerate() {
+        if !wanted(e) || (require_address_match && !e.addresses_unknown) {
+            continue;
+        }
+        if let Some(s) = e.selector() {
+            let at = groups.entry(s.name.as_str()).or_default();
+            match at.iter_mut().find(|(t, _)| *t == s) {
+                Some((_, ks)) => ks.push(k),
+                None => at.push((s, vec![k])),
+            }
+        }
+    }
+    let mut allows: BTreeMap<&str, Vec<&DomainSelector>> = BTreeMap::new();
+    for a in allow_domains {
+        let at = allows.entry(a.name.as_str()).or_default();
+        if !at.contains(a) {
+            at.push(a);
+        }
+    }
+    // An allow selector at or above the entry's name.
+    for (name, selectors) in &groups {
+        for (s, ks) in selectors {
+            let hit = ancestors(name)
+                .flat_map(|a| allows.get(a).map(Vec::as_slice).unwrap_or(&[]))
+                .find(|a| domains_overlap(a, s));
+            if let Some(a) = hit {
+                for &k in ks {
+                    reached[k].get_or_insert_with(|| describe(a));
+                }
+            }
+        }
+    }
+    // An allow selector below the entry's name.
+    for a in allow_domains {
+        for anc in ancestors(&a.name).skip(1) {
+            for (s, ks) in groups.get(anc).map(Vec::as_slice).unwrap_or(&[]) {
+                if domains_overlap(a, s) {
+                    for &k in ks {
+                        reached[k].get_or_insert_with(|| describe(a));
+                    }
+                }
+            }
+        }
+    }
+    // Blocks: an allow block that holds, or lies inside, an entry's block.
+    let set: BTreeSet<Prefix> = allow_blocks.iter().copied().collect();
+    for (k, e) in deny.iter().enumerate() {
+        if !wanted(e) || reached[k].is_some() {
+            continue;
+        }
+        for b in e.blocks() {
+            let holder = (0..=b.length())
+                .filter_map(|l| truncate(b, l))
+                .find(|q| set.contains(q));
+            let inside = set.range(b..).next().copied().filter(|q| b.contains(*q));
+            if let Some(q) = holder.or(inside) {
+                reached[k] = Some(format!("the allow block {}", q.canonical_text()));
+                break;
+            }
+        }
+    }
+    for r in reached.iter_mut().flatten() {
+        if !r.starts_with("the allow block") {
+            *r = format!("the allow selector {r}");
+        }
+    }
+    reached
 }
 
 // =============================================================================

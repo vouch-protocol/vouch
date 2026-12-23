@@ -10,7 +10,7 @@ pub type Block = (u8, u128, u8);
 /// The profile these tables belong to.
 pub const PROFILE: &str = "vouch-engagement-grant/1";
 /// SHA-256 of the special-range table's JSON form (versions.json).
-pub const SPECIAL_RANGES_SHA256: &str = "108e75ee883671b61c5e85bb59fac84b5e7345904433d41b00526714087ad4c8";
+pub const SPECIAL_RANGES_SHA256: &str = "236835e85d5619ec4fcdd48d00286146cab4a4f0ce7b32f5dc3229d5276aa448";
 /// The cloud metadata table's version.
 pub const CLOUD_METADATA_VERSION: u32 = 1;
 /// SHA-256 of the cloud metadata table's JSON form (versions.json).
@@ -20,7 +20,6 @@ pub const CLOUD_METADATA_SHA256: &str = "1b673309e78b54f0092e71b42fc29f2bd017b7b
 pub static SPECIAL: &[(&str, &[Block])] = &[
     ("private_use", &[(4, 0xa000000, 8), (4, 0xac100000, 12), (4, 0xc0a80000, 16)]),
     ("shared_address", &[(4, 0x64400000, 10)]),
-    ("loopback", &[(4, 0x7f000000, 8), (6, 0x1, 128)]),
     ("link_local", &[(4, 0xa9fe0000, 16), (6, 0xfe800000000000000000000000000000, 10)]),
     ("ietf_protocol", &[(4, 0xc0000000, 24), (6, 0x20010000000000000000000000000000, 23)]),
     ("relay_anycast", &[(4, 0xc0586300, 24)]),
@@ -34,9 +33,11 @@ pub static SPECIAL: &[(&str, &[Block])] = &[
 /// Ranges that are forbidden always (3.3.5).
 pub static FORBIDDEN: &[Block] = &[
     (4, 0x0, 8), // 0.0.0.0/8
+    (4, 0x7f000000, 8), // 127.0.0.0/8
     (4, 0xe0000000, 4), // 224.0.0.0/4
     (4, 0xf0000000, 4), // 240.0.0.0/4
     (6, 0x0, 128), // ::/128
+    (6, 0x1, 128), // ::1/128
     (6, 0xff000000000000000000000000000000, 8), // ff00::/8
 ];
 

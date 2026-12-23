@@ -1,5 +1,5 @@
 {
-  "description": "Services lists (3.3.7, 3.3.8) as a builder reads them. expected.services is the canonical form, computed here: one entry per protocol in order, ports sorted with overlapping and adjacent ranges merged. changed says the builder rewrote the input; the validator refuses such an input as not_canonical. Paths are relative to the list. The 256-range cap counts the canonical form.",
+  "description": "Services lists (3.3.7, 3.3.8) as a builder reads them. expected.services is the canonical form, computed here: one entry per protocol in order, ports sorted with overlapping and adjacent ranges merged. changed says the builder rewrote the input; the validator refuses such an input as not_canonical. Paths are relative to the list. The 256-range cap counts the canonical form. Of several unknown members in one entry, the refusal names the first in byte order of the member names, whatever order the input wrote them in (round 19 F19-6).",
   "cases": [
     {
       "input": [
@@ -200,6 +200,22 @@
       "expected": {
         "code": "unknown_member",
         "path": "/0/port"
+      }
+    },
+    {
+      "input": [
+        {
+          "protocol": "tcp",
+          "ports": [
+            "443"
+          ],
+          "zz": 1,
+          "aa": 1
+        }
+      ],
+      "expected": {
+        "code": "unknown_member",
+        "path": "/0/aa"
       }
     },
     {

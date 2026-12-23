@@ -154,7 +154,7 @@
       }
     }
   ],
-  "description": "The window (design 3.2, 3.3.12 to 3.3.15, round 5 Z7 and Z8). builder: build_window with the request's window at /window, the grant's at /credentialSubject/engagement/window, the validity given, timesAreUtc, and the members a sub-grant copied from its parent; expected is the canonical window, the rewrites (sorted by their JCS bytes), the local readings (sorted by path) and builderFilled, or the code and path. validator: validate_window at /w with the grant's recorded release. zonedBounds: parse_zoned_bound_input for a window bound read on its own at /window/start, with the window's zone, giving the UTC text and its local reading for the report, or the code. A local time written without an offset is read in the window's zone when it names exactly one instant (round 6 V21), and refused (time_invalid) when it is repeated or skipped, or when timesAreUtc is set and the zone is not at zero then.",
+  "description": "The window (design 3.2, 3.3.12 to 3.3.15, round 5 Z7 and Z8). builder: build_window with the request's window at /window, the grant's at /credentialSubject/engagement/window, the validity given, timesAreUtc, and the members a sub-grant copied from its parent; expected is the canonical window, the rewrites (sorted by their JCS bytes), the local readings (sorted by path) and builderFilled, or the code and path. validator: validate_window at /w with the grant's recorded release. zonedBounds: parse_zoned_bound_input for a window bound read on its own at /window/start, with the window's zone, giving the UTC text and its local reading for the report, or the code. A local time written without an offset is read in the window's zone when it names exactly one instant (round 6 V21), and refused (time_invalid) when it is repeated or skipped, or when timesAreUtc is set and the zone is not at zero then. A request pause partly outside the window is cut to it and reported cut_to_window, from the cut bounds of the request's pause to the same bounds of the grant pause it went into; a pause wholly outside is pause_outside_window; the validator gives not_canonical for a pause partly outside (round 10 R10-11).",
   "builder": [
     {
       "name": "u1",
@@ -281,7 +281,7 @@
         "/validFrom",
         "/validUntil"
       ],
-      "note": "U1: local bounds converted, the schedule written, the shorthand rewritten."
+      "note": "U1: local bounds converted, the schedule written, the shorthand rewritten. Round 10 R10-17 (E7): the end, 17:00 EDT on 2027-03-19 after the March change, is 2027-03-19T21:00:00Z."
     },
     {
       "name": "u1_utc_bounds_need_flag",
@@ -1162,6 +1162,153 @@
         "code": "time_fraction_not_allowed",
         "path": "/window/start"
       }
+    },
+    {
+      "name": "zero_fraction",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "timesAreUtc": false,
+      "copied": [],
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T09:00:00.000-05:00",
+        "end": "2027-03-19T17:00:00.0000000-04:00",
+        "weekly": [
+          {
+            "days": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri"
+            ],
+            "start": "09:00",
+            "end": "17:00"
+          }
+        ]
+      },
+      "expected": {
+        "window": {
+          "timeZone": "America/New_York",
+          "start": "2027-03-08T14:00:00Z",
+          "end": "2027-03-19T21:00:00Z",
+          "offsets": [
+            {
+              "from": "2027-03-08T14:00:00Z",
+              "offset": "-05:00"
+            },
+            {
+              "from": "2027-03-14T07:00:00Z",
+              "offset": "-04:00"
+            }
+          ],
+          "weekly": [
+            {
+              "from": "mon 09:00",
+              "until": "mon 17:00"
+            },
+            {
+              "from": "tue 09:00",
+              "until": "tue 17:00"
+            },
+            {
+              "from": "wed 09:00",
+              "until": "wed 17:00"
+            },
+            {
+              "from": "thu 09:00",
+              "until": "thu 17:00"
+            },
+            {
+              "from": "fri 09:00",
+              "until": "fri 17:00"
+            }
+          ]
+        },
+        "rewrites": [
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/end"
+            ],
+            "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)",
+            "utc": "2027-03-19T21:00:00Z"
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/start"
+            ],
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)",
+            "utc": "2027-03-08T14:00:00Z"
+          },
+          {
+            "kind": "merged",
+            "inputPaths": [
+              "/window/weekly/0"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/weekly/0",
+              "/credentialSubject/engagement/window/weekly/1",
+              "/credentialSubject/engagement/window/weekly/2",
+              "/credentialSubject/engagement/window/weekly/3",
+              "/credentialSubject/engagement/window/weekly/4"
+            ]
+          }
+        ],
+        "localTimes": [
+          {
+            "path": "/credentialSubject/engagement/window/end",
+            "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/start",
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)"
+          }
+        ],
+        "builderFilled": [
+          "/credentialSubject/engagement/window/offsets"
+        ]
+      },
+      "note": "Round 14 F14-9 (conformance L1): an all-zero fraction is the whole second; each bound is checked against the zone, written in UTC and reported as converted_to_utc."
+    },
+    {
+      "name": "zero_fraction_copied",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "timesAreUtc": false,
+      "copied": [
+        "start"
+      ],
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00.000Z",
+        "end": "2027-03-19T17:00:00-04:00",
+        "weekly": [
+          {
+            "days": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri"
+            ],
+            "start": "09:00",
+            "end": "17:00"
+          }
+        ]
+      },
+      "expected": {
+        "code": "not_canonical",
+        "path": "/window/start"
+      },
+      "note": "A copied bound is read as a grant time, so an all-zero fraction there is not_canonical."
     },
     {
       "name": "offset_beyond_14",
@@ -3547,7 +3694,7 @@
       }
     },
     {
-      "name": "pause_before_window",
+      "name": "pause_cut_at_window_start",
       "validFrom": "2027-03-01T00:00:00Z",
       "validUntil": "2027-04-01T00:00:00Z",
       "timesAreUtc": false,
@@ -3577,12 +3724,143 @@
         ]
       },
       "expected": {
-        "code": "pause_outside_window",
-        "path": "/window/pauses/0/start"
-      }
+        "window": {
+          "timeZone": "America/New_York",
+          "start": "2027-03-08T14:00:00Z",
+          "end": "2027-03-19T21:00:00Z",
+          "offsets": [
+            {
+              "from": "2027-03-08T14:00:00Z",
+              "offset": "-05:00"
+            },
+            {
+              "from": "2027-03-14T07:00:00Z",
+              "offset": "-04:00"
+            }
+          ],
+          "weekly": [
+            {
+              "from": "mon 09:00",
+              "until": "mon 17:00"
+            },
+            {
+              "from": "tue 09:00",
+              "until": "tue 17:00"
+            },
+            {
+              "from": "wed 09:00",
+              "until": "wed 17:00"
+            },
+            {
+              "from": "thu 09:00",
+              "until": "thu 17:00"
+            },
+            {
+              "from": "fri 09:00",
+              "until": "fri 17:00"
+            }
+          ],
+          "pauses": [
+            {
+              "start": "2027-03-08T14:00:00Z",
+              "end": "2027-03-08T15:00:00Z"
+            }
+          ]
+        },
+        "rewrites": [
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/end"
+            ],
+            "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)",
+            "utc": "2027-03-19T21:00:00Z"
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/pauses/0/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0"
+            ],
+            "local": "Mon 2027-03-08 08:00:00 -05:00 (EST, America/New_York)",
+            "utc": "2027-03-08T13:00:00Z"
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/pauses/0/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0/end"
+            ],
+            "local": "Mon 2027-03-08 10:00:00 -05:00 (EST, America/New_York)",
+            "utc": "2027-03-08T15:00:00Z"
+          },
+          {
+            "kind": "cut_to_window",
+            "inputPaths": [
+              "/window/pauses/0/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0/start"
+            ]
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/start"
+            ],
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)",
+            "utc": "2027-03-08T14:00:00Z"
+          },
+          {
+            "kind": "merged",
+            "inputPaths": [
+              "/window/weekly/0"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/weekly/0",
+              "/credentialSubject/engagement/window/weekly/1",
+              "/credentialSubject/engagement/window/weekly/2",
+              "/credentialSubject/engagement/window/weekly/3",
+              "/credentialSubject/engagement/window/weekly/4"
+            ]
+          }
+        ],
+        "localTimes": [
+          {
+            "path": "/credentialSubject/engagement/window/end",
+            "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/pauses/0/end",
+            "local": "Mon 2027-03-08 10:00:00 -05:00 (EST, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/pauses/0/start",
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/start",
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)"
+          }
+        ],
+        "builderFilled": [
+          "/credentialSubject/engagement/window/offsets"
+        ]
+      },
+      "note": "Round 10 R10-11: a pause partly before the window is cut to start at the window's start (cut_to_window). Refused as pause_outside_window before round 10."
     },
     {
-      "name": "pause_after_window",
+      "name": "pause_cut_at_window_end",
       "validFrom": "2027-03-01T00:00:00Z",
       "validUntil": "2027-04-01T00:00:00Z",
       "timesAreUtc": false,
@@ -3612,9 +3890,732 @@
         ]
       },
       "expected": {
+        "window": {
+          "timeZone": "America/New_York",
+          "start": "2027-03-08T14:00:00Z",
+          "end": "2027-03-19T21:00:00Z",
+          "offsets": [
+            {
+              "from": "2027-03-08T14:00:00Z",
+              "offset": "-05:00"
+            },
+            {
+              "from": "2027-03-14T07:00:00Z",
+              "offset": "-04:00"
+            }
+          ],
+          "weekly": [
+            {
+              "from": "mon 09:00",
+              "until": "mon 17:00"
+            },
+            {
+              "from": "tue 09:00",
+              "until": "tue 17:00"
+            },
+            {
+              "from": "wed 09:00",
+              "until": "wed 17:00"
+            },
+            {
+              "from": "thu 09:00",
+              "until": "thu 17:00"
+            },
+            {
+              "from": "fri 09:00",
+              "until": "fri 17:00"
+            }
+          ],
+          "pauses": [
+            {
+              "start": "2027-03-19T20:00:00Z",
+              "end": "2027-03-19T21:00:00Z"
+            }
+          ]
+        },
+        "rewrites": [
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/end"
+            ],
+            "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)",
+            "utc": "2027-03-19T21:00:00Z"
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/pauses/0/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0"
+            ],
+            "local": "Fri 2027-03-19 18:00:00 -04:00 (EDT, America/New_York)",
+            "utc": "2027-03-19T22:00:00Z"
+          },
+          {
+            "kind": "cut_to_window",
+            "inputPaths": [
+              "/window/pauses/0/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0/end"
+            ]
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/pauses/0/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0/start"
+            ],
+            "local": "Fri 2027-03-19 16:00:00 -04:00 (EDT, America/New_York)",
+            "utc": "2027-03-19T20:00:00Z"
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/start"
+            ],
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)",
+            "utc": "2027-03-08T14:00:00Z"
+          },
+          {
+            "kind": "merged",
+            "inputPaths": [
+              "/window/weekly/0"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/weekly/0",
+              "/credentialSubject/engagement/window/weekly/1",
+              "/credentialSubject/engagement/window/weekly/2",
+              "/credentialSubject/engagement/window/weekly/3",
+              "/credentialSubject/engagement/window/weekly/4"
+            ]
+          }
+        ],
+        "localTimes": [
+          {
+            "path": "/credentialSubject/engagement/window/end",
+            "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/pauses/0/end",
+            "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/pauses/0/start",
+            "local": "Fri 2027-03-19 16:00:00 -04:00 (EDT, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/start",
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)"
+          }
+        ],
+        "builderFilled": [
+          "/credentialSubject/engagement/window/offsets"
+        ]
+      },
+      "note": "Round 10 R10-11: a pause partly after the window is cut to end at the window's end. Refused as pause_outside_window before round 10."
+    },
+    {
+      "name": "pause_cut_at_both_ends",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "timesAreUtc": false,
+      "copied": [],
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T09:00:00-05:00",
+        "end": "2027-03-19T17:00:00-04:00",
+        "weekly": [
+          {
+            "days": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri"
+            ],
+            "start": "09:00",
+            "end": "17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-01T00:00:00-05:00",
+            "end": "2027-03-25T00:00:00-04:00"
+          }
+        ]
+      },
+      "expected": {
+        "window": {
+          "timeZone": "America/New_York",
+          "start": "2027-03-08T14:00:00Z",
+          "end": "2027-03-19T21:00:00Z",
+          "offsets": [
+            {
+              "from": "2027-03-08T14:00:00Z",
+              "offset": "-05:00"
+            },
+            {
+              "from": "2027-03-14T07:00:00Z",
+              "offset": "-04:00"
+            }
+          ],
+          "weekly": [
+            {
+              "from": "mon 09:00",
+              "until": "mon 17:00"
+            },
+            {
+              "from": "tue 09:00",
+              "until": "tue 17:00"
+            },
+            {
+              "from": "wed 09:00",
+              "until": "wed 17:00"
+            },
+            {
+              "from": "thu 09:00",
+              "until": "thu 17:00"
+            },
+            {
+              "from": "fri 09:00",
+              "until": "fri 17:00"
+            }
+          ],
+          "pauses": [
+            {
+              "start": "2027-03-08T14:00:00Z",
+              "end": "2027-03-19T21:00:00Z"
+            }
+          ]
+        },
+        "rewrites": [
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/end"
+            ],
+            "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)",
+            "utc": "2027-03-19T21:00:00Z"
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/pauses/0/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0"
+            ],
+            "local": "Thu 2027-03-25 00:00:00 -04:00 (EDT, America/New_York)",
+            "utc": "2027-03-25T04:00:00Z"
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/pauses/0/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0"
+            ],
+            "local": "Mon 2027-03-01 00:00:00 -05:00 (EST, America/New_York)",
+            "utc": "2027-03-01T05:00:00Z"
+          },
+          {
+            "kind": "cut_to_window",
+            "inputPaths": [
+              "/window/pauses/0/end",
+              "/window/pauses/0/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0/end",
+              "/credentialSubject/engagement/window/pauses/0/start"
+            ]
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/start"
+            ],
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)",
+            "utc": "2027-03-08T14:00:00Z"
+          },
+          {
+            "kind": "merged",
+            "inputPaths": [
+              "/window/weekly/0"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/weekly/0",
+              "/credentialSubject/engagement/window/weekly/1",
+              "/credentialSubject/engagement/window/weekly/2",
+              "/credentialSubject/engagement/window/weekly/3",
+              "/credentialSubject/engagement/window/weekly/4"
+            ]
+          }
+        ],
+        "localTimes": [
+          {
+            "path": "/credentialSubject/engagement/window/end",
+            "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/pauses/0/end",
+            "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/pauses/0/start",
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/start",
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)"
+          }
+        ],
+        "builderFilled": [
+          "/credentialSubject/engagement/window/offsets"
+        ]
+      },
+      "note": "Round 10 R10-11: a pause over the whole window is cut at both ends; the window then allows nothing."
+    },
+    {
+      "name": "pause_cut_then_merged",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "timesAreUtc": false,
+      "copied": [],
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T09:00:00-05:00",
+        "end": "2027-03-19T17:00:00-04:00",
+        "weekly": [
+          {
+            "days": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri"
+            ],
+            "start": "09:00",
+            "end": "17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-08T09:30:00-05:00",
+            "end": "2027-03-08T11:00:00-05:00"
+          },
+          {
+            "start": "2027-03-08T08:00:00-05:00",
+            "end": "2027-03-08T10:00:00-05:00"
+          }
+        ]
+      },
+      "expected": {
+        "window": {
+          "timeZone": "America/New_York",
+          "start": "2027-03-08T14:00:00Z",
+          "end": "2027-03-19T21:00:00Z",
+          "offsets": [
+            {
+              "from": "2027-03-08T14:00:00Z",
+              "offset": "-05:00"
+            },
+            {
+              "from": "2027-03-14T07:00:00Z",
+              "offset": "-04:00"
+            }
+          ],
+          "weekly": [
+            {
+              "from": "mon 09:00",
+              "until": "mon 17:00"
+            },
+            {
+              "from": "tue 09:00",
+              "until": "tue 17:00"
+            },
+            {
+              "from": "wed 09:00",
+              "until": "wed 17:00"
+            },
+            {
+              "from": "thu 09:00",
+              "until": "thu 17:00"
+            },
+            {
+              "from": "fri 09:00",
+              "until": "fri 17:00"
+            }
+          ],
+          "pauses": [
+            {
+              "start": "2027-03-08T14:00:00Z",
+              "end": "2027-03-08T16:00:00Z"
+            }
+          ]
+        },
+        "rewrites": [
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/end"
+            ],
+            "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)",
+            "utc": "2027-03-19T21:00:00Z"
+          },
+          {
+            "kind": "merged",
+            "inputPaths": [
+              "/window/pauses/0",
+              "/window/pauses/1"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0"
+            ]
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/pauses/0/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0"
+            ],
+            "local": "Mon 2027-03-08 09:30:00 -05:00 (EST, America/New_York)",
+            "utc": "2027-03-08T14:30:00Z"
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/pauses/1/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0"
+            ],
+            "local": "Mon 2027-03-08 10:00:00 -05:00 (EST, America/New_York)",
+            "utc": "2027-03-08T15:00:00Z"
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/pauses/1/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0"
+            ],
+            "local": "Mon 2027-03-08 08:00:00 -05:00 (EST, America/New_York)",
+            "utc": "2027-03-08T13:00:00Z"
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/pauses/0/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0/end"
+            ],
+            "local": "Mon 2027-03-08 11:00:00 -05:00 (EST, America/New_York)",
+            "utc": "2027-03-08T16:00:00Z"
+          },
+          {
+            "kind": "cut_to_window",
+            "inputPaths": [
+              "/window/pauses/1/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0/start"
+            ]
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/start"
+            ],
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)",
+            "utc": "2027-03-08T14:00:00Z"
+          },
+          {
+            "kind": "merged",
+            "inputPaths": [
+              "/window/weekly/0"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/weekly/0",
+              "/credentialSubject/engagement/window/weekly/1",
+              "/credentialSubject/engagement/window/weekly/2",
+              "/credentialSubject/engagement/window/weekly/3",
+              "/credentialSubject/engagement/window/weekly/4"
+            ]
+          }
+        ],
+        "localTimes": [
+          {
+            "path": "/credentialSubject/engagement/window/end",
+            "local": "Fri 2027-03-19 17:00:00 -04:00 (EDT, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/pauses/0/end",
+            "local": "Mon 2027-03-08 11:00:00 -05:00 (EST, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/pauses/0/start",
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/start",
+            "local": "Mon 2027-03-08 09:00:00 -05:00 (EST, America/New_York)"
+          }
+        ],
+        "builderFilled": [
+          "/credentialSubject/engagement/window/offsets"
+        ]
+      },
+      "note": "Round 10 R10-11: the cut comes before merging; the cut pause and the one it overlaps merge into one."
+    },
+    {
+      "name": "pause_wholly_before_window",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "timesAreUtc": false,
+      "copied": [],
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T09:00:00-05:00",
+        "end": "2027-03-19T17:00:00-04:00",
+        "weekly": [
+          {
+            "days": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri"
+            ],
+            "start": "09:00",
+            "end": "17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-08T07:00:00-05:00",
+            "end": "2027-03-08T09:00:00-05:00"
+          }
+        ]
+      },
+      "expected": {
+        "code": "pause_outside_window",
+        "path": "/window/pauses/0/start"
+      },
+      "note": "Round 10 R10-11: a pause that ends at the window's start shares no instant with it, which catches a wrong day, month or year."
+    },
+    {
+      "name": "pause_wholly_after_window",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "timesAreUtc": false,
+      "copied": [],
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T09:00:00-05:00",
+        "end": "2027-03-19T17:00:00-04:00",
+        "weekly": [
+          {
+            "days": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri"
+            ],
+            "start": "09:00",
+            "end": "17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-19T17:00:00-04:00",
+            "end": "2027-03-19T18:00:00-04:00"
+          }
+        ]
+      },
+      "expected": {
         "code": "pause_outside_window",
         "path": "/window/pauses/0/end"
-      }
+      },
+      "note": "Round 10 R10-11: a pause that starts at the window's end is still refused."
+    },
+    {
+      "name": "pause_wrong_year",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "timesAreUtc": false,
+      "copied": [],
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T09:00:00-05:00",
+        "end": "2027-03-19T17:00:00-04:00",
+        "weekly": [
+          {
+            "days": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri"
+            ],
+            "start": "09:00",
+            "end": "17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2026-03-05T12:00:00-05:00",
+            "end": "2026-03-05T13:00:00-05:00"
+          }
+        ]
+      },
+      "expected": {
+        "code": "pause_outside_window",
+        "path": "/window/pauses/0/start"
+      },
+      "note": "Round 10 R10-11: a pause written with last year's date lies wholly before the window."
+    },
+    {
+      "name": "r10_11_exam_block_cut_at_window_end",
+      "validFrom": "2027-04-01T00:00:00Z",
+      "validUntil": "2027-06-01T00:00:00Z",
+      "timesAreUtc": false,
+      "copied": [],
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-04-19T08:00:00-04:00",
+        "end": "2027-05-05T18:00:00-04:00",
+        "pauses": [
+          {
+            "start": "2027-05-03T00:00:00-04:00",
+            "end": "2027-05-08T00:00:00-04:00"
+          }
+        ]
+      },
+      "expected": {
+        "window": {
+          "timeZone": "America/New_York",
+          "start": "2027-04-19T12:00:00Z",
+          "end": "2027-05-05T22:00:00Z",
+          "offsets": [
+            {
+              "from": "2027-04-19T12:00:00Z",
+              "offset": "-04:00"
+            }
+          ],
+          "pauses": [
+            {
+              "start": "2027-05-03T04:00:00Z",
+              "end": "2027-05-05T22:00:00Z"
+            }
+          ]
+        },
+        "rewrites": [
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/end"
+            ],
+            "local": "Wed 2027-05-05 18:00:00 -04:00 (EDT, America/New_York)",
+            "utc": "2027-05-05T22:00:00Z"
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/pauses/0/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0"
+            ],
+            "local": "Sat 2027-05-08 00:00:00 -04:00 (EDT, America/New_York)",
+            "utc": "2027-05-08T04:00:00Z"
+          },
+          {
+            "kind": "cut_to_window",
+            "inputPaths": [
+              "/window/pauses/0/end"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0/end"
+            ]
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/pauses/0/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/pauses/0/start"
+            ],
+            "local": "Mon 2027-05-03 00:00:00 -04:00 (EDT, America/New_York)",
+            "utc": "2027-05-03T04:00:00Z"
+          },
+          {
+            "kind": "converted_to_utc",
+            "inputPaths": [
+              "/window/start"
+            ],
+            "grantPaths": [
+              "/credentialSubject/engagement/window/start"
+            ],
+            "local": "Mon 2027-04-19 08:00:00 -04:00 (EDT, America/New_York)",
+            "utc": "2027-04-19T12:00:00Z"
+          }
+        ],
+        "localTimes": [
+          {
+            "path": "/credentialSubject/engagement/window/end",
+            "local": "Wed 2027-05-05 18:00:00 -04:00 (EDT, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/pauses/0/end",
+            "local": "Wed 2027-05-05 18:00:00 -04:00 (EDT, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/pauses/0/start",
+            "local": "Mon 2027-05-03 00:00:00 -04:00 (EDT, America/New_York)"
+          },
+          {
+            "path": "/credentialSubject/engagement/window/start",
+            "local": "Mon 2027-04-19 08:00:00 -04:00 (EDT, America/New_York)"
+          }
+        ],
+        "builderFilled": [
+          "/credentialSubject/engagement/window/offsets"
+        ]
+      },
+      "note": "Round 10 R10-11: the university's exam block, 2027-05-03 to 2027-05-08, under a window that ends 2027-05-05 18:00 local, builds cut at the window's end."
     },
     {
       "name": "pause_zone_mismatch",
@@ -4569,6 +5570,52 @@
       }
     },
     {
+      "name": "zero_fraction",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "recordedRelease": "2026f",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00Z",
+        "end": "2027-03-19T21:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
       "name": "utc_zone_any_zero_offset",
       "validFrom": "2027-03-01T00:00:00Z",
       "validUntil": "2027-04-01T00:00:00Z",
@@ -5227,6 +6274,240 @@
           {
             "from": "fri 09:00",
             "until": "fri 17:00"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "pause_cut_at_window_start",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "recordedRelease": "2026f",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00Z",
+        "end": "2027-03-19T21:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-08T14:00:00Z",
+            "end": "2027-03-08T15:00:00Z"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "pause_cut_at_window_end",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "recordedRelease": "2026f",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00Z",
+        "end": "2027-03-19T21:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-19T20:00:00Z",
+            "end": "2027-03-19T21:00:00Z"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "pause_cut_at_both_ends",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "recordedRelease": "2026f",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00Z",
+        "end": "2027-03-19T21:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-08T14:00:00Z",
+            "end": "2027-03-19T21:00:00Z"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "pause_cut_then_merged",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "recordedRelease": "2026f",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00Z",
+        "end": "2027-03-19T21:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-08T14:00:00Z",
+            "end": "2027-03-08T16:00:00Z"
+          }
+        ]
+      },
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "r10_11_exam_block_cut_at_window_end",
+      "validFrom": "2027-04-01T00:00:00Z",
+      "validUntil": "2027-06-01T00:00:00Z",
+      "recordedRelease": "2026f",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-04-19T12:00:00Z",
+        "end": "2027-05-05T22:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-04-19T12:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-05-03T04:00:00Z",
+            "end": "2027-05-05T22:00:00Z"
           }
         ]
       },
@@ -5969,6 +7250,271 @@
       "expected": {
         "code": "not_canonical",
         "path": "/w/pauses/0/start"
+      }
+    },
+    {
+      "name": "pause_partly_before_window",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "recordedRelease": "2026f",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00Z",
+        "end": "2027-03-19T21:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-08T13:00:00Z",
+            "end": "2027-03-08T15:00:00Z"
+          }
+        ]
+      },
+      "expected": {
+        "code": "not_canonical",
+        "path": "/w/pauses/0/start"
+      }
+    },
+    {
+      "name": "pause_partly_after_window",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "recordedRelease": "2026f",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00Z",
+        "end": "2027-03-19T21:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-19T20:00:00Z",
+            "end": "2027-03-19T22:00:00Z"
+          }
+        ]
+      },
+      "expected": {
+        "code": "not_canonical",
+        "path": "/w/pauses/0/end"
+      }
+    },
+    {
+      "name": "pause_partly_outside_both_ends",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "recordedRelease": "2026f",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00Z",
+        "end": "2027-03-19T21:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-08T13:00:00Z",
+            "end": "2027-03-19T22:00:00Z"
+          }
+        ]
+      },
+      "expected": {
+        "code": "not_canonical",
+        "path": "/w/pauses/0/start"
+      }
+    },
+    {
+      "name": "pause_wholly_before_window",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "recordedRelease": "2026f",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00Z",
+        "end": "2027-03-19T21:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-08T12:00:00Z",
+            "end": "2027-03-08T14:00:00Z"
+          }
+        ]
+      },
+      "expected": {
+        "code": "pause_outside_window",
+        "path": "/w/pauses/0/start"
+      }
+    },
+    {
+      "name": "pause_wholly_after_window",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "recordedRelease": "2026f",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T14:00:00Z",
+        "end": "2027-03-19T21:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-08T14:00:00Z",
+            "offset": "-05:00"
+          },
+          {
+            "from": "2027-03-14T07:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-19T21:00:00Z",
+            "end": "2027-03-19T22:00:00Z"
+          }
+        ]
+      },
+      "expected": {
+        "code": "pause_outside_window",
+        "path": "/w/pauses/0/end"
       }
     },
     {

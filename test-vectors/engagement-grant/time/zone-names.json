@@ -270,7 +270,31 @@
       }
     },
     {
+      "input": "India Standard Time",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
       "input": " UTC",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
+      "input": "America/New York",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
+      "input": " Europe/London",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
+      "input": "India\u00a0Standard Time",
       "expected": {
         "code": "time_zone_unknown"
       }
@@ -359,6 +383,13 @@
     },
     {
       "input": "Mars/Olympus_Mons",
+      "recordedRelease": "2026f",
+      "expected": {
+        "code": "time_zone_unknown"
+      }
+    },
+    {
+      "input": "India Standard Time",
       "recordedRelease": "2026f",
       "expected": {
         "code": "time_zone_unknown"

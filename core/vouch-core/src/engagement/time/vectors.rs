@@ -33,6 +33,24 @@ fn secs(text: &str) -> i64 {
     parse_grant_time(text, "").unwrap_or_else(|e| panic!("{text}: {e}"))
 }
 
+/// A group's or chain's `statusEdge` (round 17 F17-1), when it has one.
+fn status_edge(g: &Value) -> Option<i128> {
+    g.get("statusEdge")
+        .map(|v| parse_target_time(s(v), "/statusEdge").unwrap())
+}
+
+/// One grant of a vector group: its validity and canonical window.
+fn grant_of(g: &Value, name: &str) -> GrantTimes {
+    let (vf, vu) = (secs(s(&g["validFrom"])), secs(s(&g["validUntil"])));
+    let window = validate_window(&g["window"], vf, vu, Some(zone_release()), "/w")
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    GrantTimes {
+        valid_from: vf,
+        valid_until: vu,
+        window,
+    }
+}
+
 fn expect_err<T: core::fmt::Debug>(what: &str, got: TimeResult<T>, expected: &Value) {
     let e = match got {
         Ok(v) => panic!("{what}: accepted as {v:?}, expected {expected}"),
@@ -432,6 +450,7 @@ fn e7_window_and_dst_vectors() {
             valid_until: vu,
             window,
         };
+        let edge = status_edge(g);
         for c in list(g, "checks") {
             let name = format!("{gname}/{}", s(&c["name"]));
             let target = &c["target"];
@@ -443,7 +462,10 @@ fn e7_window_and_dst_vectors() {
             let run = target
                 .get("runStartedAt")
                 .map(|r| parse_target_time(s(r), "/runStartedAt").unwrap());
-            let got = check_time(&times, t, skew, run);
+            let got = check_time_and_status(&times, t, skew, run, edge);
+            if edge.is_none() {
+                assert_eq!(got, check_time(&times, t, skew, run), "{name}");
+            }
             let exp = &c["expected"];
             assert_eq!(got.reason, exp["reason"].as_str(), "{name}");
             assert_eq!(
@@ -486,6 +508,7 @@ fn openings() {
             valid_until: vu,
             window,
         };
+        let edge = status_edge(g);
         for c in list(g, "checks") {
             let name = format!("{gname}/{}", s(&c["name"]));
             let target = &c["target"];
@@ -495,11 +518,16 @@ fn openings() {
                 .map(|r| parse_target_time(s(r), "/runStartedAt").unwrap());
             // S as a decision takes it: the target's clockSkewSeconds or the
             // window's minClockSkewSeconds, whichever is larger.
-            let skew = effective_skew_seconds(
-                parse_clock_skew(target.get("clockSkewSeconds"), "/clockSkewSeconds").unwrap(),
-                [times.window.min_clock_skew_seconds],
-            );
-            let got = opening(&times, t, run, skew);
+            let target_skew =
+                parse_clock_skew(target.get("clockSkewSeconds"), "/clockSkewSeconds").unwrap();
+            let skew = effective_skew_seconds(target_skew, [times.window.min_clock_skew_seconds]);
+            // Round 17 F17-1: the chain's edges for this one grant, with its
+            // status edge; with none, the grant's own opening.
+            let edges = time_edges(core::slice::from_ref(&times), edge, t, run, target_skew);
+            if edge.is_none() {
+                assert_eq!(edges.opening, opening(&times, t, run, skew), "{name}");
+            }
+            let got = edges.opening;
             let json = got.map(|o| {
                 serde_json::json!({
                     "from": format_target_time(o.from),
@@ -519,17 +547,19 @@ fn openings() {
                 "{name}"
             );
             if let Some(o) = got {
-                // The time step, with the same skew and run start, refuses
-                // at until, and allows the second before it when that
-                // second's skew scan starts at or after from.
+                // The time step, with the same skew, run start and status
+                // edge, refuses at until, and allows the second before it
+                // when that second's skew scan starts at or after from.
                 assert!(
-                    check_time(&times, o.until, skew, run).reason.is_some(),
+                    check_time_and_status(&times, o.until, skew, run, edge)
+                        .reason
+                        .is_some(),
                     "{name}: allowed at until"
                 );
                 let last = o.until - 1_000_000_000;
                 if last >= o.from + i128::from(skew) * 1_000_000_000 {
                     assert_eq!(
-                        check_time(&times, last, skew, run).reason,
+                        check_time_and_status(&times, last, skew, run, edge).reason,
                         None,
                         "{name}: refused a second before until"
                     );
@@ -545,4 +575,115 @@ fn openings() {
         }
     }
     assert!(checks >= 40, "only {checks} opening checks");
+}
+
+/// Round 17 F17-1 and F17-2: the time part of `timeEdges` for one grant and
+/// for chains, computed there by brute force, one second at a time.
+#[test]
+fn cutting_pauses() {
+    let v = load("cutting-pauses.json");
+    let mut checks = 0;
+    let mut seen_null = 0;
+    for c in list(&v, "chains") {
+        let cname = s(&c["name"]);
+        let grants: Vec<GrantTimes> = list(c, "grants")
+            .iter()
+            .map(|g| grant_of(g, cname))
+            .collect();
+        let edge = status_edge(c);
+        for k in list(c, "checks") {
+            let name = format!("{cname}/{}", s(&k["name"]));
+            let target = &k["target"];
+            let t = parse_target_time(s(&target["time"]), "/time").unwrap();
+            let run = target
+                .get("runStartedAt")
+                .map(|r| parse_target_time(s(r), "/runStartedAt").unwrap());
+            let target_skew =
+                parse_clock_skew(target.get("clockSkewSeconds"), "/clockSkewSeconds").unwrap();
+            let got = time_edges(&grants, edge, t, run, target_skew);
+            let exp = &k["expected"];
+            let opening = got.opening.map(|o| {
+                serde_json::json!({
+                    "from": format_target_time(o.from),
+                    "until": format_target_time(o.until),
+                })
+            });
+            assert_eq!(opening.unwrap_or(Value::Null), exp["opening"], "{name}");
+            let cut = got.last_cutting_pause_start.map(format_grant_time);
+            assert_eq!(
+                cut.as_deref(),
+                exp["lastCuttingPauseStart"].as_str(),
+                "{name}"
+            );
+            if exp["lastCuttingPauseStart"].is_null() {
+                seen_null += 1;
+            }
+            // It depends on neither the run start nor the skew nor the list,
+            // and it is the start of one of the chain's pauses, at or before
+            // the time.
+            for (r, sk, e) in [(None, 0, None), (Some(t), 120, Some(t))] {
+                assert_eq!(
+                    time_edges(&grants, e, t, r, sk).last_cutting_pause_start,
+                    got.last_cutting_pause_start,
+                    "{name}"
+                );
+            }
+            if let Some(start) = got.last_cutting_pause_start {
+                assert!(i128::from(start) * 1_000_000_000 <= t, "{name}");
+                assert!(
+                    grants
+                        .iter()
+                        .any(|g| g.window.pauses.iter().any(|p| p.start == start)),
+                    "{name}"
+                );
+            }
+            checks += 1;
+        }
+    }
+    assert!(
+        checks >= 15 && seen_null >= 4,
+        "only {checks} cutting checks"
+    );
+}
+
+/// Round 16 F16-4: `instantText` for every native instant in
+/// `instants.json`, computed there with exact fractions.
+#[test]
+fn instants() {
+    let v = load("instants.json");
+    let cases = list(&v, "cases");
+    assert!(cases.len() > 50, "only {} instant cases", cases.len());
+    for c in cases {
+        let name = s(&c["name"]);
+        let exp = &c["expected"];
+        let got = instant_text(&c["request"]);
+        // The record's API entry gives the same answer, or the same refusal
+        // with no document id.
+        let entry = crate::engagement::record::instant_text(&c["request"]);
+        match (&got, &entry) {
+            (Ok(a), Ok(b)) => assert_eq!(a, b, "{name}"),
+            (Err(a), Err(b)) => {
+                assert_eq!((a.code, &a.path, &a.detail), (b.code, &b.path, &b.detail));
+                assert_eq!(b.document_id, None, "{name}");
+            }
+            _ => panic!("{name}: {got:?} and {entry:?}"),
+        }
+        if exp.get("code").is_some() {
+            expect_err(name, got, exp);
+            continue;
+        }
+        assert_eq!(
+            got.unwrap_or_else(|e| panic!("{name}: {e}")),
+            s(&exp["ok"]),
+            "{name}"
+        );
+        let n = parse_native_instant(&c["request"]).unwrap();
+        let ns = native_instant_ns(&n).unwrap();
+        assert_eq!(ns.to_string(), s(&exp["ns"]), "{name}");
+        assert_eq!(
+            parse_target_time(s(&exp["ok"]), "/t").unwrap(),
+            ns,
+            "{name}"
+        );
+    }
 }

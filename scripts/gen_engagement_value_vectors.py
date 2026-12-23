@@ -33,6 +33,7 @@ the one versions.json records for the separator set. A rerun gives no diff.
 
 from __future__ import annotations
 
+import copy
 import ipaddress
 import json
 import re
@@ -267,7 +268,11 @@ def refused(code: str, path: str) -> Dict[str, Any]:
 
 TPA = "sha256:" + "ab" * 32
 # The shared-address mark of round 7 W5, in its canonical form.
-SHARED: Dict[str, Any] = {"hosts": ["api.example.com"], "tcpPorts": ["443"], "addresses": ["203.0.113.10/32"]}
+SHARED: Dict[str, Any] = {
+    "hosts": ["api.example.com"],
+    "tcpPorts": ["443"],
+    "addresses": ["203.0.113.10/32"],
+}
 
 
 SELECTOR_CASES: List[Dict[str, Any]] = [
@@ -550,9 +555,16 @@ SHORTHAND_CASES: List[Dict[str, Any]] = [
         "list": "hardDeny",
         "expected": dict(ok_sel("example.com", "name_and_subdomains"), widenedDeny=True),
     },
+    # Round 13 F13-7: at or above the default, a bare name becomes
+    # name_and_subdomains, as *.name does (the report says widened_criticality).
     {
         "input": "db.example.com",
         "list": "criticalityAtOrAboveDefault",
+        "expected": dict(ok_sel("db.example.com", "name_and_subdomains"), widenedDeny=False),
+    },
+    {
+        "input": "db.example.com",
+        "list": "criticalityBelowDefault",
         "expected": dict(ok_sel("db.example.com", "exact_only"), widenedDeny=False),
     },
     {
@@ -686,10 +698,97 @@ def depth_cases() -> List[Dict[str, Any]]:
         for stage in ("build", "validate"):
             out.append(
                 {
-                    "selector": sel("example.com", "all_subdomains", approvalReference="sow-7", maxDepth=depth),
+                    "selector": sel(
+                        "example.com", "all_subdomains", approvalReference="sow-7", maxDepth=depth
+                    ),
                     "role": "allow",
                     "stage": stage,
-                    "expected": depth_expected("example.com", "all_subdomains", "allow", depth, stage),
+                    "expected": depth_expected(
+                        "example.com", "all_subdomains", "allow", depth, stage
+                    ),
+                }
+            )
+    return out
+
+
+def order_cases() -> List[Dict[str, Any]]:
+    """Round 19 F19-1: one order for a selector's checks. The policy,
+    maxDepth and approval read the selector as written, then the room rule
+    runs, then third parties, public suffixes, sharedAddress and the metadata
+    table. The validator's not_canonical for the room rule comes last, so a
+    value refused anyway gives the same code in both stages. Each case is
+    written by hand and checked in build and in validate with one result."""
+    forms: List[Tuple[int, str, str, Dict[str, Any], Dict[str, Any]]] = [
+        (
+            52,
+            "all_subdomains",
+            "allow",
+            {"approvalReference": "sow-7"},
+            refused("missing_max_depth", "/maxDepth"),
+        ),
+        (
+            52,
+            "all_subdomains",
+            "allow",
+            {"approvalReference": "sow-7", "maxDepth": 1},
+            refused("max_depth_invalid", "/maxDepth"),
+        ),
+        (
+            52,
+            "name_and_subdomains",
+            "deny",
+            {"maxDepth": 3},
+            refused("max_depth_invalid", "/maxDepth"),
+        ),
+        (
+            52,
+            "name_and_subdomains",
+            "deny",
+            {"approvalReference": "sow-7"},
+            refused("approval_not_allowed", "/approvalReference"),
+        ),
+        (
+            52,
+            "all_subdomains",
+            "allow",
+            {"maxDepth": 2},
+            refused("wildcard_unapproved", "/approvalReference"),
+        ),
+        (
+            50,
+            "all_subdomains",
+            "allow",
+            {"maxDepth": 2},
+            refused("wildcard_unapproved", "/approvalReference"),
+        ),
+        (
+            49,
+            "all_subdomains",
+            "allow",
+            {"maxDepth": 5},
+            refused("wildcard_unapproved", "/approvalReference"),
+        ),
+        (
+            50,
+            "all_subdomains",
+            "allow",
+            {"maxDepth": 2, "approvalReference": "sow-7", "thirdPartyAuthorization": TPA},
+            refused("third_party_not_exact", "/thirdPartyAuthorization"),
+        ),
+    ]
+    out = []
+    for n, policy, role, extra, expected in forms:
+        # a*63 . a*63 . a*63 . a*n .example: 200 + n bytes.
+        name = ".".join(["a" * 63] * 3 + ["a" * n]) + ".example"
+        assert name == name_of_len(200 + n), name
+        assert depth_room(name) == {52: 0, 50: 1, 49: 2}[n], name
+        for stage in ("build", "validate"):
+            out.append(
+                {
+                    "selector": sel(name, policy, **extra),
+                    "role": role,
+                    "stage": stage,
+                    "expected": dict(expected),
                 }
             )
     return out
@@ -707,6 +806,20 @@ def depth_shorthand() -> List[Dict[str, Any]]:
                 "expected": refused(exp["code"], "")
                 if "code" in exp
                 else dict(exp, widenedDeny=True),
+            }
+        )
+    # Round 14 F14-14 (canon R14-7): the record's 253-byte name (63 a, 63 b,
+    # 63 c and 49 d as labels, then .example.com). Shorthand widens it in
+    # hardDeny and in a raising criticality entry, and no name fits below
+    # it, so it is refused; the detail names the selector object form.
+    name = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 49]) + ".example.com"
+    assert len(name) == 253 and depth_room(name) == 0
+    for list_name in ("hardDeny", "criticalityAtOrAboveDefault"):
+        out.append(
+            {
+                "input": name,
+                "list": list_name,
+                "expected": refused("selector_form_not_allowed", ""),
             }
         )
     return out
@@ -823,6 +936,87 @@ def collapsed(prefixes: List[str]) -> List[str]:
     return [str(n) for n in list(v4) + list(v6)]
 
 
+def spread_blocks(n: int) -> List[str]:
+    """n /24 blocks that never merge: every other /24 from 10.0.0.0, sorted
+    (round 15 F15-13, the 4096-block caps)."""
+    out = ["10.%d.%d.0/24" % (i // 128, (i % 128) * 2) for i in range(n)]
+    assert len(collapsed(out)) == n
+    return out
+
+
+# Round 15: a list of thousands of blocks is stored as a rule, so the files
+# stay small. A case's "generated" items each set the member at "path", an
+# RFC 6901 pointer into the case, to "count" prefixes, the i-th (from 0)
+# being "first" with its address raised by i * "stride". spread_blocks is
+# the rule from 10.0.0.0/24 with stride 512.
+GENERATED_NOTE = (
+    "generated (round 15): a list of thousands of IPv4 blocks is stored as a rule; each item sets the case "
+    "member at path, an RFC 6901 pointer into the case, to count prefixes, the i-th (from 0) being first with "
+    "its address raised by i * stride."
+)
+RULE_FIRST = "10.0.0.0/24"
+RULE_STRIDE = 512
+RULE_MIN = 1000
+
+
+def rule_blocks(rule: Dict[str, Any]) -> List[str]:
+    net = ipaddress.ip_network(rule["first"])
+    base = int(net.network_address)
+    return [
+        "%s/%d" % (ipaddress.IPv4Address(base + i * rule["stride"]), net.prefixlen)
+        for i in range(rule["count"])
+    ]
+
+
+def expand_generated(case: Dict[str, Any]) -> Dict[str, Any]:
+    """The case with its generated lists written out, as a runner reads it."""
+    out = copy.deepcopy(case)
+    for rule in out.pop("generated", []):
+        parent, member = rule["path"].rsplit("/", 1)
+        node: Any = out
+        for part in parent.split("/")[1:]:
+            part = part.replace("~1", "/").replace("~0", "~")
+            node = node[int(part)] if isinstance(node, list) else node[part]
+        node[member.replace("~1", "/").replace("~0", "~")] = rule_blocks(rule)
+    return out
+
+
+def compact(case: Dict[str, Any]) -> Dict[str, Any]:
+    """Store each list of RULE_MIN or more blocks that the rule gives as the
+    rule, and check that expanding the stored case gives the case back."""
+    out = copy.deepcopy(case)
+    rules: List[Dict[str, Any]] = []
+
+    def walk(node: Any, path: str) -> None:
+        if isinstance(node, dict):
+            for key in list(node):
+                value = node[key]
+                at = path + "/" + key.replace("~", "~0").replace("/", "~1")
+                if isinstance(value, list) and len(value) >= RULE_MIN:
+                    rule = {
+                        "path": at,
+                        "first": RULE_FIRST,
+                        "stride": RULE_STRIDE,
+                        "count": len(value),
+                    }
+                    if rule_blocks(rule) == value:
+                        rules.append(rule)
+                        del node[key]
+                        continue
+                walk(value, at)
+        elif isinstance(node, list):
+            for i, value in enumerate(node):
+                walk(value, "%s/%d" % (path, i))
+
+    walk(out, "")
+    if rules:
+        assert "generated" not in case
+        out["generated"] = rules
+        if expand_generated(out) != case:
+            raise SystemExit("a generated list does not expand to its case")
+    return out
+
+
 SHARED_ADDRESS_CASES: List[Tuple[Any, str, Dict[str, Any]]] = [
     (SHARED, "validate", {"value": SHARED, "lowered": [], "dropped": []}),
     (True, "build", refused("wrong_type", "")),
@@ -839,8 +1033,16 @@ SHARED_ADDRESS_CASES: List[Tuple[Any, str, Dict[str, Any]]] = [
         },
     ),
     (mark(["API.example.com"], ["443"]), "validate", refused("not_canonical", "/hosts/0")),
-    (mark(["b.example.com", "a.example.com"], ["443"]), "validate", refused("not_canonical", "/hosts/0")),
-    (mark(["a.example.com", "a.example.com"], ["443"]), "validate", refused("not_canonical", "/hosts/1")),
+    (
+        mark(["b.example.com", "a.example.com"], ["443"]),
+        "validate",
+        refused("not_canonical", "/hosts/0"),
+    ),
+    (
+        mark(["a.example.com", "a.example.com"], ["443"]),
+        "validate",
+        refused("not_canonical", "/hosts/1"),
+    ),
     (mark(["a.example.com"], ["443", "443"]), "validate", refused("not_canonical", "/tcpPorts")),
     (
         mark(["a.example.com"], ["444", "443"]),
@@ -849,11 +1051,23 @@ SHARED_ADDRESS_CASES: List[Tuple[Any, str, Dict[str, Any]]] = [
     ),
     # Round 8 X16: ["443", "444"] and ["443-444"] are one form.
     (mark(["a.example.com"], ["443", "444"]), "validate", refused("not_canonical", "/tcpPorts")),
-    (mark(["a.example.com"], ["443-444"]), "validate", {"value": mark(["a.example.com"], ["443-444"]), "lowered": [], "dropped": []}),
+    (
+        mark(["a.example.com"], ["443-444"]),
+        "validate",
+        {"value": mark(["a.example.com"], ["443-444"]), "lowered": [], "dropped": []},
+    ),
     (mark(["a.example.com"], []), "build", refused("selector_form_not_allowed", "/tcpPorts")),
     (mark([], ["443"]), "build", refused("selector_form_not_allowed", "/hosts")),
-    ({"tcpPorts": ["443"], "addresses": MARK_ADDRESSES}, "build", refused("selector_form_not_allowed", "/hosts")),
-    ({"hosts": ["a.example.com"], "addresses": MARK_ADDRESSES}, "build", refused("selector_form_not_allowed", "/tcpPorts")),
+    (
+        {"tcpPorts": ["443"], "addresses": MARK_ADDRESSES},
+        "build",
+        refused("selector_form_not_allowed", "/hosts"),
+    ),
+    (
+        {"hosts": ["a.example.com"], "addresses": MARK_ADDRESSES},
+        "build",
+        refused("selector_form_not_allowed", "/tcpPorts"),
+    ),
     (
         dict(mark(["a.example.com"], ["443"]), udpPorts=["53"], b=1),
         "build",
@@ -866,9 +1080,21 @@ SHARED_ADDRESS_CASES: List[Tuple[Any, str, Dict[str, Any]]] = [
     (mark(["a.example.com"], ["0"]), "build", refused("port_invalid", "/tcpPorts/0")),
     (mark(["a.example.com"], [443]), "build", refused("wrong_type", "/tcpPorts/0")),
     # Round 8 X1: the mark names the shared front end's addresses.
-    ({"hosts": ["a.example.com"], "tcpPorts": ["443"]}, "build", refused("selector_form_not_allowed", "/addresses")),
-    (mark(["a.example.com"], ["443"], []), "build", refused("selector_form_not_allowed", "/addresses")),
-    (mark(["a.example.com"], ["443"], "203.0.113.10/32"), "build", refused("wrong_type", "/addresses")),
+    (
+        {"hosts": ["a.example.com"], "tcpPorts": ["443"]},
+        "build",
+        refused("selector_form_not_allowed", "/addresses"),
+    ),
+    (
+        mark(["a.example.com"], ["443"], []),
+        "build",
+        refused("selector_form_not_allowed", "/addresses"),
+    ),
+    (
+        mark(["a.example.com"], ["443"], "203.0.113.10/32"),
+        "build",
+        refused("wrong_type", "/addresses"),
+    ),
     (mark(["a.example.com"], ["443"], [7]), "build", refused("wrong_type", "/addresses/0")),
     (
         mark(["a.example.com"], ["443"], ["203.0.113.11/32", "2001:DB8::/48", "203.0.113.10/32"]),
@@ -888,16 +1114,17 @@ SHARED_ADDRESS_CASES: List[Tuple[Any, str, Dict[str, Any]]] = [
         "validate",
         refused("not_canonical", "/addresses"),
     ),
+    # Round 15 F15-13 (conformance L9): 4096 blocks after merging.
     (
-        mark(["a.example.com"], ["443"], ["10.0.%d.0/24" % (2 * i) for i in range(65)]),
+        mark(["a.example.com"], ["443"], spread_blocks(4097)),
         "build",
         refused("list_too_long", "/addresses"),
     ),
     (
-        mark(["a.example.com"], ["443"], ["10.0.%d.0/24" % (2 * i) for i in range(64)]),
+        mark(["a.example.com"], ["443"], spread_blocks(4096)),
         "build",
         {
-            "value": mark(["a.example.com"], ["443"], collapsed(["10.0.%d.0/24" % (2 * i) for i in range(64)])),
+            "value": mark(["a.example.com"], ["443"], collapsed(spread_blocks(4096))),
             "lowered": [],
             "dropped": [],
         },
@@ -918,6 +1145,10 @@ FAMILY_CASES: List[Tuple[str, str, Dict[str, Any]]] = [
     ("192.0.2.1:443", "address", {"code": "address_invalid"}),
     ("[2001:db8::1]", "address", {"code": "address_bracketed"}),
     ("example.com:443", "address", {"code": "address_invalid"}),
+    # Round 14 F14-19 (conformance L6): a host written with a scheme or a
+    # port keeps its family's code (the detail says to write the host alone).
+    ("edi.partnerco.example:443", "address", {"code": "address_invalid"}),
+    ("https://edi.partnerco.example", "prefix", {"code": "prefix_invalid"}),
     ("0xc0000201", "name", {"code": "host_is_address"}),
     ("app.example.com", "name", {"name": "app.example.com"}),
     ("*.example.com", "name", {"name": "example.com"}),
@@ -1122,14 +1353,18 @@ def selectors_doc() -> Dict[str, Any]:
         "(selector_form_not_allowed). A builder caps a deeper selector and reports the request's form as cappedFrom "
         "(rewrite max_depth_capped): with B = 1 all_subdomains becomes single_level, else maxDepth becomes B. The "
         "validator refuses it as not_canonical, at /wildcardPolicy when a builder would write single_level and at "
-        "/maxDepth when it would lower maxDepth. resolutionNames (round 6 V4): a name in an entry's resolutions is a 3.3.1 name "
+        "/maxDepth when it would lower maxDepth. A selector's checks run in one order (round 19 F19-1): the name, "
+        "the policy, maxDepth and approval as written, the room rule, third parties, public suffixes, sharedAddress, "
+        "then the metadata table; the validator's not_canonical for the room rule comes after all of them. "
+        "resolutionNames (round 6 V4): a name in an entry's resolutions is a 3.3.1 name "
         "(written by hand), else the looser matching-only form (computed here: 1 to 253 bytes, labels of 1 to 63 "
         "lower-case letters, digits, '-' or '_') that may match deny and raising criticality entries only, else "
         "resolutions_invalid; matching computed by comparing label lists. flags: addressesUnknown is true or left "
         "out (round 6 L6). sharedAddress (round 7 W5): the object {hosts, tcpPorts} a deny entry's domain selector "
-        "may carry, written by hand; true is wrong_type, a missing or empty member selector_form_not_allowed.",
+        "may carry, written by hand; true is wrong_type, a missing or empty member selector_form_not_allowed. "
+        + GENERATED_NOTE,
         "publicSuffixList": VERSIONS["publicSuffixList"]["version"],
-        "cases": SELECTOR_CASES + depth_cases(),
+        "cases": SELECTOR_CASES + depth_cases() + order_cases(),
         "shorthand": SHORTHAND_CASES + depth_shorthand(),
         "families": [{"input": t, "family": f, "expected": e} for t, f, e in FAMILY_CASES],
         "domainAllow": [
@@ -1142,7 +1377,9 @@ def selectors_doc() -> Dict[str, Any]:
             dict({"member": m, "expected": e}, **({} if v == "absent" else {"value": v}))
             for m, v, e in FLAG_CASES
         ],
-        "sharedAddress": [{"value": v, "stage": st, "expected": e} for v, st, e in SHARED_ADDRESS_CASES],
+        "sharedAddress": [
+            compact({"value": v, "stage": st, "expected": e}) for v, st, e in SHARED_ADDRESS_CASES
+        ],
     }
 
 
@@ -1276,8 +1513,9 @@ CLASS_CASES: List[Tuple[str, bool, Any, bool]] = [
     ("192.168.1.1", False, "private_use", False),
     ("100.64.0.1", False, "shared_address", False),
     ("100.100.100.200", False, "shared_address", True),
-    ("127.0.0.1", False, "loopback", False),
-    ("::1", False, "loopback", False),
+    # Round 21 F21-2: loopback is forbidden, not a class.
+    ("127.0.0.1", True, None, False),
+    ("::1", True, None, False),
     ("169.254.169.254", False, "link_local", True),
     ("169.254.170.2", False, "link_local", True),
     ("169.254.170.23", False, "link_local", True),
@@ -1365,7 +1603,9 @@ def aggregated(prefixes: List[str]) -> List[str]:
     out: List[str] = []
     for version in (4, 6):
         for n in ipaddress.collapse_addresses([x for x in nets if x.version == version]):
-            out.append(str(n) if version == 4 else f"{canonical_v6(int(n.network_address))}/{n.prefixlen}")
+            out.append(
+                str(n) if version == 4 else f"{canonical_v6(int(n.network_address))}/{n.prefixlen}"
+            )
     return out
 
 
@@ -1621,8 +1861,23 @@ ROLE_CASES: List[Tuple[str, str, List[str], Optional[str]]] = [
     ("2002::/15", "entryAddresses", [], None),
     ("2002::/16", "entryAddresses", [], "address_embeds_ipv4"),
     ("2001:db8::/32", "allow", ["2001:db8:64::/96"], "address_embeds_ipv4"),
-    ("2001:db8::/32", "deny", ["2001:db8:64::/96"], None),
+    # Round 10 R10-3: the strict-superset exception never covers a listed
+    # translator prefix, so a deny block over one is refused.
+    ("2001:db8::/32", "deny", ["2001:db8:64::/96"], "address_embeds_ipv4"),
     ("2001:db8::/32", "allow", [], None),
+    ("2000::/3", "deny", ["2001:db8:64::/96"], "address_embeds_ipv4"),
+    ("2001:db8:65::/48", "deny", ["2001:db8:64::/96"], None),
+    # Bypass M2: the client's SIIT-DC prefix inside a denied /64, in each
+    # role that keeps strict supersets of the table's ranges.
+    ("2001:db8:a:64::/64", "deny", ["2001:db8:a:64::/96"], "address_embeds_ipv4"),
+    (
+        "2001:db8:a:64::/64",
+        "criticalityAtOrAboveDefault",
+        ["2001:db8:a:64::/96"],
+        "address_embeds_ipv4",
+    ),
+    ("2001:db8:a:64::/64", "entryAddresses", ["2001:db8:a:64::/96"], "address_embeds_ipv4"),
+    ("2001:db8:a:64::/64", "deny", [], None),
     ("2001:db8:1:2:0:5efe::/96", "allow", [], "address_embeds_ipv4"),
     ("2001:db8:1:2:0:5efe::/96", "deny", [], "address_embeds_ipv4"),
     ("2001:db8:1:2::/80", "deny", [], None),
@@ -1638,6 +1893,9 @@ ALLOW_BLOCK_CASES: List[Tuple[str, List[str], Any]] = [
     ("224.0.0.0/4", [], "address_range_forbidden"),
     ("ff02::/16", [], "address_range_forbidden"),
     ("255.255.255.255/32", [], "address_range_forbidden"),
+    # Round 21 F21-2: loopback is forbidden, like 0.0.0.0/8.
+    ("127.0.0.0/8", [], "address_range_forbidden"),
+    ("::1/128", [], "address_range_forbidden"),
     ("::ffff:0:0/96", [], "address_ipv4_mapped"),
     ("169.254.169.254/32", ["link_local"], "metadata_endpoint_in_scope"),
     ("fd00:ec2::254/128", ["unique_local"], "metadata_endpoint_in_scope"),
@@ -1671,7 +1929,11 @@ ALLOW_BLOCK_CASES: List[Tuple[str, List[str], Any]] = [
     ("100:0:0:1::/64", [], "special_range_unacknowledged"),
     ("100::/63", ["discard_only"], {"metadataInSelector": False, "acknowledged": ["discard_only"]}),
     ("2001:20::/28", [], "special_range_unacknowledged"),
-    ("2001:20::/28", ["ietf_protocol"], {"metadataInSelector": False, "acknowledged": ["ietf_protocol"]}),
+    (
+        "2001:20::/28",
+        ["ietf_protocol"],
+        {"metadataInSelector": False, "acknowledged": ["ietf_protocol"]},
+    ),
     ("2001:2::/48", ["benchmarking"], "special_range_unacknowledged"),
     (
         "2001:2::/48",
@@ -1680,9 +1942,41 @@ ALLOW_BLOCK_CASES: List[Tuple[str, List[str], Any]] = [
     ),
 ]
 
+
+def carve(block: str, nat64: List[str]) -> Optional[List[str]]:
+    """Round 10 R10-3: the smallest set of CIDR blocks covering `block` less
+    every listed prefix it strictly holds, computed with
+    ipaddress.address_exclude, sorted; None when it strictly holds none."""
+    b = net(block)
+    inside = [
+        net(n) for n in nat64 if net(n).version == b.version and net(n).subnet_of(b) and net(n) != b
+    ]
+    if not inside:
+        return None
+    pieces = [b]
+    for n in inside:
+        out = []
+        for p in pieces:
+            if n.subnet_of(p):
+                out.extend(p.address_exclude(n))
+            elif not p.overlaps(n):
+                out.append(p)
+        pieces = out
+    return [canonical_prefix(str(p)) for p in sorted(pieces, key=net_key)]
+
+
+# Round 10 R10-3: the 48 blocks of the bypass M2 /48 and of the university's
+# /48 around their listed /96s, computed, never written by hand.
+CARVED_A = carve("2001:db8:a::/48", ["2001:db8:a:64::/96"])
+CARVED_UNI = carve("2001:db8:5000::/48", ["2001:db8:5000:64::/96"])
+assert CARVED_A is not None and len(CARVED_A) == 48
+assert CARVED_UNI is not None and len(CARVED_UNI) == 48
+
 # Round 6 L1: the ISATAP test reads the union of all allow blocks, ignoring
-# services; the other checks stay per block. (blocks, acknowledged, expected:
-# a refusal with the index of the first refused block, or ok.)
+# services; the other checks stay per block. Round 10 R10-3: the union holds
+# the listed translator prefixes too. (blocks, acknowledged, expected: a
+# refusal with the index of the first refused block, or ok; the listed
+# translator prefixes.)
 ALLOW_BLOCK_SETS: List[Tuple[List[str], List[str], Dict[str, Any]]] = [
     (["2001:db8:1:2::/65"], [], refused("address_embeds_ipv4", "/0")),
     (["2001:db8:1:2::/65", "2001:db8:1:2:8000::/65"], [], {"ok": True}),
@@ -1700,11 +1994,117 @@ ALLOW_BLOCK_SETS: List[Tuple[List[str], List[str], Dict[str, Any]]] = [
     (["2001:db8:1:2::/66", "2001:db8:1:2:8000::/65"], [], refused("address_embeds_ipv4", "/0")),
     (["2001:db8:1:3::/64", "2001:db8:1:2::/80"], [], refused("address_embeds_ipv4", "/1")),
     (["2001:db8:1:2::/64", "2001:db8:1:2::/80"], [], {"ok": True}),
-    (["2001:db8:1:2:100::/81", "2001:db8:1:2:100:8000::/81"], [], refused("address_embeds_ipv4", "/0")),
+    (
+        ["2001:db8:1:2:100::/81", "2001:db8:1:2:100:8000::/81"],
+        [],
+        refused("address_embeds_ipv4", "/0"),
+    ),
     (["2001:db8:1:2:400::/80", "2001:db8:1:2:400:8000::/81"], [], {"ok": True}),
     (["192.0.2.0/24", "10.0.0.0/8"], [], refused("special_range_unacknowledged", "/1")),
-    (["169.254.169.254/32", "169.254.169.255/32"], ["link_local"], refused("metadata_endpoint_in_scope", "/0")),
+    (
+        ["169.254.169.254/32", "169.254.169.255/32"],
+        ["link_local"],
+        refused("metadata_endpoint_in_scope", "/0"),
+    ),
     ([], [], {"ok": True}),
+]
+
+# Round 10 R10-3: allow block sets read with listed translator prefixes.
+ALLOW_BLOCK_SETS_LISTED: List[Tuple[List[str], List[str], Dict[str, Any], List[str]]] = [
+    (CARVED_A, [], {"ok": True}, ["2001:db8:a:64::/96"]),
+    (CARVED_UNI, [], {"ok": True}, ["2001:db8:5000:64::/96"]),
+    (CARVED_UNI, [], refused("address_embeds_ipv4", "/17"), []),
+    (
+        ["2001:db8:5000:64::/96"],
+        [],
+        refused("address_embeds_ipv4", "/0"),
+        ["2001:db8:5000:64::/96"],
+    ),
+    (
+        ["2001:db8:5000:64::/112"],
+        [],
+        refused("address_embeds_ipv4", "/0"),
+        ["2001:db8:5000:64::/96"],
+    ),
+]
+
+
+# Round 11 F11-5 (canon R11-1): each written allow block is carved before
+# the union by services. carve_first() carves every written block, then
+# aggregate() unions the services; with no listed prefix it gives the cover
+# before any carve. R2: the /48 on TCP 443 and a host on TCP 22 in the listed
+# /96's sibling. The /64 case: a listed /64 and a host in its sibling /64.
+def carve_first(written: List[Tuple[str, List[Dict[str, Any]]]], listed: List[str]) -> List[str]:
+    entries: List[Tuple[str, Services]] = []
+    for block, svc in written:
+        pieces = carve(block, listed)
+        for piece in pieces if pieces is not None else [canonical_prefix(block)]:
+            entries.append((piece, services_from(svc)))
+    return [b["prefix"] for b in aggregate(entries)]
+
+
+R11_R2 = [("2001:db8:a::/48", tcp("443")), ("2001:db8:a:64:0:1:0:5/128", tcp("22"))]
+R11_64 = [("2001:db8:a::/48", tcp("443")), ("2001:db8:a:65::10/128", tcp("22"))]
+R11_R2_CARVED = carve_first(R11_R2, ["2001:db8:a:64::/96"])
+R11_R2_UNCARVED = carve_first(R11_R2, [])
+R11_64_CARVED = carve_first(R11_64, ["2001:db8:a:64::/64"])
+assert len(R11_R2_CARVED) == 80 and len(R11_R2_UNCARVED) == 81 and len(R11_64_CARVED) == 80
+ALLOW_BLOCK_SETS_LISTED += [
+    (R11_R2_CARVED, [], {"ok": True}, ["2001:db8:a:64::/96"]),
+    (
+        R11_R2_UNCARVED,
+        [],
+        refused("address_embeds_ipv4", f"/{R11_R2_UNCARVED.index('2001:db8:a:64::/96')}"),
+        ["2001:db8:a:64::/96"],
+    ),
+    (R11_64_CARVED, [], {"ok": True}, ["2001:db8:a:64::/64"]),
+]
+
+# Round 11 F11-5 (canon R11-2): an allow selector, as written, inside or
+# equal to a listed prefix, or covered whole by listed prefixes side by side,
+# is refused; the expectation is computed with ipaddress.
+WRITTEN_ALLOW_CASES: List[Tuple[str, List[str]]] = [
+    ("2001:db8:a::/48", ["2001:db8:a:64::/96"]),
+    ("2001:db8:a:64::/96", ["2001:db8:a:64::/96"]),
+    ("2001:db8:a:64::/112", ["2001:db8:a:64::/96"]),
+    ("2001:db8:a:64:0:1::/96", ["2001:db8:a:64::/96"]),
+    ("2001:db8:a:64::/95", ["2001:db8:a:64::/96"]),
+    ("2001:db8:a:64::/95", ["2001:db8:a:64::/96", "2001:db8:a:64:0:1::/96"]),
+    ("2001:db8:a:64::/94", ["2001:db8:a:64::/96", "2001:db8:a:64:0:1::/96"]),
+    ("2001:db8:a:64::/64", ["2001:db8:a:64::/64"]),
+    ("2001:db8:a:65::10/128", ["2001:db8:a:64::/64"]),
+    ("192.0.2.0/24", ["2001:db8:a:64::/96"]),
+    ("2001:db8:a::/48", []),
+]
+
+
+def written_allow_expected(block: str, listed: List[str]) -> Dict[str, Any]:
+    b = net(block)
+    inside = any(b.version == net(n).version and b.subnet_of(net(n)) for n in listed)
+    pieces = carve(block, listed)
+    if inside or pieces == []:
+        return {"code": "address_embeds_ipv4"}
+    return {"ok": True}
+
+
+# Round 10 R10-3: carves, (block, listed prefixes). The expected pieces are
+# computed by carve() above.
+CARVE_CASES: List[Tuple[str, List[str]]] = [
+    ("2001:db8:a::/48", ["2001:db8:a:64::/96"]),
+    ("2001:db8:5000::/48", ["2001:db8:5000:64::/96"]),
+    ("2001:db8::/32", ["2001:db8:64::/96"]),
+    ("2001:db8:a:64::/64", ["2001:db8:a:64::/96"]),
+    ("2000::/3", ["2001:db8:64::/96"]),
+    ("2001:db8::/32", ["2001:db8::/96", "2001:db8:ffff:ffff:ffff:ffff::/96"]),
+    ("2001:db8:a:64::/96", ["2001:db8:a:64::/96"]),
+    ("2001:db8:a:64::/112", ["2001:db8:a:64::/96"]),
+    ("2001:db8:b::/48", ["2001:db8:a:64::/96"]),
+    ("192.0.2.0/24", ["2001:db8:a:64::/96"]),
+    # Round 11 F11-5: the /48 around a listed /64 (16 pieces), the /95
+    # around one /96 (its sibling) and around both (nothing left).
+    ("2001:db8:a::/48", ["2001:db8:a:64::/64"]),
+    ("2001:db8:a:64::/95", ["2001:db8:a:64::/96"]),
+    ("2001:db8:a:64::/95", ["2001:db8:a:64::/96", "2001:db8:a:64:0:1::/96"]),
 ]
 
 
@@ -1718,13 +2118,14 @@ def isatap_blocks(p: ipaddress.IPv6Network) -> List[ipaddress.IPv6Network]:
     ]
 
 
-def isatap_check(blocks: List[str]) -> Optional[int]:
+def isatap_check(blocks: List[str], nat64: Optional[List[str]] = None) -> Optional[int]:
     """The index of the first block whose union block (RFC 4632, services
     ignored) is longer than /64 and overlaps an ISATAP identifier block,
-    computed with ipaddress.collapse_addresses. Used to check the hand-written
+    computed with ipaddress.collapse_addresses. The union holds the listed
+    translator prefixes too (round 10 R10-3). Used to check the hand-written
     expectations above."""
     nets = [ipaddress.ip_network(b) for b in blocks]
-    v6 = [n for n in nets if n.version == 6]
+    v6 = [n for n in nets if n.version == 6] + [ipaddress.ip_network(n) for n in (nat64 or [])]
     union = list(ipaddress.collapse_addresses(v6))
     for i, n in enumerate(nets):
         if n.version != 6:
@@ -1733,6 +2134,7 @@ def isatap_check(blocks: List[str]) -> Optional[int]:
         if holder.prefixlen > 64 and any(n.overlaps(x) for x in isatap_blocks(holder)):
             return i
     return None
+
 
 NAT64_CASES: List[Tuple[Any, Dict[str, Any]]] = [
     ("none", {"prefixes": [], "dropped": []}),
@@ -1743,7 +2145,18 @@ NAT64_CASES: List[Tuple[Any, Dict[str, Any]]] = [
         {"prefixes": ["2001:db8::/32", "2001:db9::/32"], "dropped": [2]},
     ),
     (["192.0.2.0/24"], refused("nat64_prefix_invalid", "/0")),
-    (["2001:db8::/32", "64:ff9b::/96"], refused("nat64_prefix_invalid", "/1")),
+    # Round 10 R10-3: a prefix equal to a table range is dropped, and with
+    # nothing left the list is "none" (no prefixes). A sub-prefix of the
+    # local-use /48 is still refused.
+    (["2001:db8::/32", "64:ff9b::/96"], {"prefixes": ["2001:db8::/32"], "dropped": [1]}),
+    (["64:ff9b::/96"], {"prefixes": [], "dropped": [0]}),
+    (["64:ff9b:1::/48"], {"prefixes": [], "dropped": [0]}),
+    (
+        ["64:ff9b:1::/48", "64:ff9b::/96", "2001:db8::/32"],
+        {"prefixes": ["2001:db8::/32"], "dropped": [0, 1]},
+    ),
+    (["64:ff9b:1:5::/96"], refused("nat64_prefix_invalid", "/0")),
+    (["64:ff9b::/64"], refused("nat64_prefix_invalid", "/0")),
     (["2001:db8::/33"], refused("nat64_prefix_invalid", "/0")),
     (["2001:db8::1/96"], refused("prefix_host_bits_set", "/0")),
     (["2001:db8:1:2:0:5efe::/96"], refused("nat64_prefix_invalid", "/0")),
@@ -1762,8 +2175,14 @@ ENTRY_ADDRESS_CASES: List[Tuple[List[str], List[str], Dict[str, Any]]] = [
     (["2002:8000::/17", "2002::/17"], [], refused("address_embeds_ipv4", "/0")),
     (["2000::/3"], [], {"blocks": ["2000::/3"], "changed": False}),
     (["2001:db8:64::/96"], ["2001:db8:64::/96"], refused("address_embeds_ipv4", "/0")),
+    # Round 10 R10-3: an entry's addresses block that holds a listed prefix.
+    (["2001:db8:a:64::/64"], ["2001:db8:a:64::/96"], refused("address_embeds_ipv4", "/0")),
+    (["192.0.2.0/24", "2001:db8::/32"], ["2001:db8:64::/96"], refused("address_embeds_ipv4", "/1")),
     ([], [], refused("missing_entry_addresses", "")),
     (["192.0.2.0/24", "192.0.2.1/24"], [], refused("prefix_host_bits_set", "/1")),
+    # Round 15 F15-13 (conformance L9): 4096 blocks after merging.
+    (spread_blocks(4096), [], {"blocks": collapsed(spread_blocks(4096)), "changed": False}),
+    (spread_blocks(4097), [], refused("list_too_long", "")),
 ]
 
 
@@ -1836,9 +2255,70 @@ def prefixes_doc() -> Dict[str, Any]:
             assert expected["path"] == f"/{first}", (blocks_in, first)
         elif "ok" in expected:
             assert first is None, blocks_in
-        sets.append({"prefixes": blocks_in, "acknowledgedRanges": ack, "expected": expected})
+        sets.append(
+            {
+                "prefixes": blocks_in,
+                "acknowledgedRanges": ack,
+                "nat64Prefixes": [],
+                "expected": expected,
+            }
+        )
+    for blocks_in, ack, expected, listed in ALLOW_BLOCK_SETS_LISTED:
+        first = isatap_check(blocks_in, listed)
+        inside = any(
+            net(b).subnet_of(net(n))
+            for b in blocks_in
+            for n in listed
+            if net(b).version == net(n).version
+        )
+        if expected.get("code") == "address_embeds_ipv4" and not inside:
+            assert expected["path"] == f"/{first}", (blocks_in, first)
+        elif "ok" in expected:
+            assert first is None and not inside, blocks_in
+        sets.append(
+            {
+                "prefixes": blocks_in,
+                "acknowledgedRanges": ack,
+                "nat64Prefixes": listed,
+                "expected": expected,
+            }
+        )
+    carves = []
+    for block, listed in CARVE_CASES:
+        pieces = carve(block, listed)
+        if pieces is not None:
+            # The pieces never overlap a listed prefix, never touch as
+            # siblings, and with the carved prefixes give the block back.
+            back = list(
+                ipaddress.collapse_addresses(
+                    [net(x) for x in pieces]
+                    + [net(n) for n in listed if net(n).subnet_of(net(block))]
+                )
+            )
+            assert back == [net(block)], (block, back)
+            assert sorted(ipaddress.collapse_addresses([net(x) for x in pieces]), key=net_key) == [
+                net(x) for x in pieces
+            ], block
+            assert all(not net(x).overlaps(net(n)) for x in pieces for n in listed)
+        carves.append(
+            {
+                "prefix": block,
+                "nat64Prefixes": listed,
+                "expected": None if pieces is None else {"pieces": pieces, "count": len(pieces)},
+            }
+        )
+    written_allow = [
+        {
+            "prefix": block,
+            "nat64Prefixes": listed,
+            "expected": written_allow_expected(block, listed),
+        }
+        for block, listed in WRITTEN_ALLOW_CASES
+    ]
     nat64 = [{"input": v, "expected": e} for v, e in NAT64_CASES]
-    entry = [{"input": v, "nat64Prefixes": n, "expected": e} for v, n, e in ENTRY_ADDRESS_CASES]
+    entry = [
+        compact({"input": v, "nat64Prefixes": n, "expected": e}) for v, n, e in ENTRY_ADDRESS_CASES
+    ]
     return {
         "description": "Prefixes (3.3.3 to 3.3.5). parse: the prefix grammar, expected.prefix the canonical text. "
         "roles: the carrying-range rule for a prefix in a role (allow, deny, criticalityBelowDefault, "
@@ -1851,8 +2331,15 @@ def prefixes_doc() -> Dict[str, Any]:
         "aggregation: allow blocks with services aggregated by service set (RFC 4632), computed here by a plain "
         "sweep and ipaddress.summarize_address_range; sources are the inputs that share an address with a block. "
         "overlaps: pairs of inputs that share an address. contains: whether a prefix holds an address, computed with "
-        "ipaddress. nat64Lists: the targets.nat64Prefixes member. "
-        "entryAddresses: an entry's addresses, aggregated and then checked.",
+        "ipaddress. nat64Lists: the targets.nat64Prefixes member; a prefix equal to a table range is dropped "
+        "(round 10 R10-3). "
+        "entryAddresses: an entry's addresses, aggregated and then checked. "
+        "carves: an allow block less the listed translator prefixes it strictly holds (round 10 R10-3), "
+        "computed here with ipaddress.address_exclude; null when it holds none. allowBlockSets lists the "
+        "translator prefixes in nat64Prefixes, and their ISATAP test reads the union with them. "
+        "writtenAllowBlocks: an allow selector as the request writes it, refused when it lies inside or equals a "
+        "listed translator prefix, or listed prefixes side by side cover it whole (round 11 F11-5); computed "
+        "here with ipaddress. " + GENERATED_NOTE,
         "parse": parse,
         "roles": roles,
         "allowBlocks": blocks,
@@ -1862,6 +2349,8 @@ def prefixes_doc() -> Dict[str, Any]:
         "contains": contains_cases,
         "nat64Lists": nat64,
         "entryAddresses": entry,
+        "carves": carves,
+        "writtenAllowBlocks": written_allow,
     }
 
 
@@ -1894,6 +2383,12 @@ SERVICE_CASES: List[Tuple[Any, Optional[Tuple[str, str]]]] = [
     ({"protocol": "tcp"}, ("wrong_type", "")),
     (["tcp"], ("wrong_type", "/0")),
     ([{"protocol": "tcp", "ports": ["443"], "port": 1}], ("unknown_member", "/0/port")),
+    # Round 19 F19-6: of two unknown members, the byte-smallest is named,
+    # whatever order the input wrote them in (zz is written before aa).
+    (
+        [{"protocol": "tcp", "ports": ["443"], "zz": 1, "aa": 1}],
+        ("unknown_member", "/0/aa"),
+    ),
     # Round 9 R9-4: an absent protocol is missing_member.
     ([{"ports": ["443"]}], ("missing_member", "/0/protocol")),
     ([{"protocol": "sctp"}], ("protocol_unknown", "/0/protocol")),
@@ -1929,7 +2424,9 @@ def services_doc() -> Dict[str, Any]:
         "description": "Services lists (3.3.7, 3.3.8) as a builder reads them. expected.services is the canonical "
         "form, computed here: one entry per protocol in order, ports sorted with overlapping and adjacent ranges "
         "merged. changed says the builder rewrote the input; the validator refuses such an input as not_canonical. "
-        "Paths are relative to the list. The 256-range cap counts the canonical form.",
+        "Paths are relative to the list. The 256-range cap counts the canonical form. Of several unknown members "
+        "in one entry, the refusal names the first in byte order of the member names, whatever order the input "
+        "wrote them in (round 19 F19-6).",
         "cases": out,
     }
 

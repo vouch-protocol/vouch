@@ -175,9 +175,10 @@ fn refuse_known(s: &str, path: &str) -> Option<TimeError> {
             "" => format!(
                 "{name} is a legacy name for a rule, not a place; name the place whose clocks the client follows, or use UTC"
             ),
-            "Etc/UTC" | "Etc/GMT" => {
-                format!("{name} is a legacy name; the time zone database links it to {target}; write UTC")
-            }
+            // Round 13 F13-10: GMT and the other UTC names are UTC all year.
+            "Etc/UTC" | "Etc/GMT" => format!(
+                "{name} is a legacy name; the time zone database links it to {target}; this is UTC all year, so write UTC; for UK local time write Europe/London"
+            ),
             _ => format!(
                 "{name} is a legacy name; the time zone database links it to {target}; write the name of the place the client means"
             ),
@@ -247,14 +248,46 @@ pub fn parse_zone(s: &str, path: &str, recorded_release: Option<&str>) -> TimeRe
 }
 
 fn unknown_zone(s: &str, path: &str) -> TimeError {
-    TimeError::new(
-        "time_zone_unknown",
-        path,
+    // Round 14 F14-19 (conformance L6, design 3.3.13): a name that holds a
+    // space, such as India Standard Time, looks like an operating system's
+    // own zone name (Windows writes them so), and gets its own advice.
+    // Converters from Windows names often give a legacy link (Asia/Calcutta
+    // for India Standard Time), so the detail asks for the name zone.tab
+    // lists. No table of Windows names is kept.
+    //
+    // Round 15 canon L8: any Unicode whitespace counts, a no-break space or
+    // a tab included. A name that is an accepted zone once trimmed, with its
+    // inner whitespace written as `_` (America/New York, " Europe/London"),
+    // is a typing slip, not a Windows name, so the detail names the zone.
+    let trimmed = s.trim();
+    let underscored: String = trimmed
+        .chars()
+        .map(|c| if c.is_whitespace() { '_' } else { c })
+        .collect();
+    let meant = if underscored != s {
+        find_exact(&underscored)
+            .or_else(|| find_any_case(ACCEPTED, &underscored))
+            .or_else(|| find_any_case(RENAMED_TO_UTC, &underscored).map(|_| "UTC"))
+    } else {
+        None
+    };
+    let detail = if let Some(name) = meant {
         format!(
-            "{} is not a time zone in release {ZONE_RELEASE}; use a name such as America/New_York, Asia/Kolkata or UTC",
+            "{} is not a time zone in release {ZONE_RELEASE}; a zone name holds no spaces; write {name}",
             shown(s)
-        ),
-    )
+        )
+    } else if trimmed.chars().any(char::is_whitespace) {
+        format!(
+            "{} is not a time zone in release {ZONE_RELEASE}; it looks like an operating system's own zone name, such as Windows uses, which is not accepted; write its IANA name as zone.tab lists it, such as Asia/Kolkata for India Standard Time or America/New_York for Eastern Standard Time",
+            shown(s)
+        )
+    } else {
+        format!(
+            "{} is not a time zone in release {ZONE_RELEASE}; the zone names of an operating system's own settings, such as Eastern Standard Time, are not accepted; write the IANA name, such as America/New_York, Asia/Kolkata or UTC",
+            shown(s)
+        )
+    };
+    TimeError::new("time_zone_unknown", path, detail)
 }
 
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];

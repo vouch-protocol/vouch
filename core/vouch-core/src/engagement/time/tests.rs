@@ -122,7 +122,9 @@ fn every_code_is_one_section_4_names() {
     assert!(target_parse_takes_time_codes);
     for r in DECISION_REASONS {
         assert!(
-            reasons.iter().any(|n| n == r) || time_codes.iter().any(|n| n == r),
+            reasons.iter().any(|n| n == r)
+                || time_codes.iter().any(|n| n == r)
+                || crate::engagement::PENDING_IN_RECORD.contains(r),
             "{r} is not a decision reason"
         );
     }
@@ -203,7 +205,7 @@ fn every_refusal_code_is_reachable() {
         )),
         code(build(
             &json!({"timeZone": "UTC", "start": "2027-03-08T00:00:00Z", "end": "2027-03-09T00:00:00Z",
-            "pauses": [{"start": "2027-03-08T02:00:00Z", "end": "2027-03-09T01:00:00Z"}]}),
+            "pauses": [{"start": "2027-03-09T00:00:00Z", "end": "2027-03-09T01:00:00Z"}]}),
         )),
     ];
     let ny = parse_zone("America/New_York", "/z", None).unwrap();
@@ -270,6 +272,103 @@ fn grant_time_input_converts_any_offset_up_to_14() {
     assert!(!t.canonical);
     let t = parse_grant_time_input("2027-03-08T09:00:00-14:00", "").unwrap();
     assert_eq!(format_grant_time(t.seconds), "2027-03-08T23:00:00Z");
+}
+
+/// Round 14 F14-9 (conformance L1, canon R14-2): an all-zero fraction on a
+/// time with `Z` or an offset is the whole second, read as non-canonical, so
+/// a builder converts it and a validator refuses it as `not_canonical`. A
+/// non-zero fraction stays `time_fraction_not_allowed`; ten digits and a
+/// local time with a fraction stay `time_invalid`.
+#[test]
+fn r14_zero_fraction_is_the_whole_second() {
+    for (text, utc, offset) in [
+        ("2027-01-11T14:30:00.000Z", "2027-01-11T14:30:00Z", 0),
+        ("2027-01-11T14:30:00.0Z", "2027-01-11T14:30:00Z", 0),
+        ("2027-03-08T14:00:00.000000000Z", "2027-03-08T14:00:00Z", 0),
+        (
+            "2027-02-01T09:00:00.0000000+05:30",
+            "2027-02-01T03:30:00Z",
+            5 * 3600 + 1800,
+        ),
+        (
+            "2027-03-08T09:00:00.00-05:00",
+            "2027-03-08T14:00:00Z",
+            -5 * 3600,
+        ),
+        ("1969-12-31T23:59:59.000Z", "1969-12-31T23:59:59Z", 0),
+    ] {
+        let t = parse_grant_time_input(text, "/t").unwrap();
+        assert_eq!(format_grant_time(t.seconds), utc, "{text}");
+        assert_eq!(t.offset_seconds, offset, "{text}");
+        assert!(!t.canonical, "{text}");
+        assert_eq!(
+            code(parse_grant_time(text, "/t")),
+            "not_canonical",
+            "{text}"
+        );
+    }
+    for (text, want) in [
+        ("2027-03-08T14:00:00.5Z", "time_fraction_not_allowed"),
+        (
+            "2027-03-08T14:00:00.000000001Z",
+            "time_fraction_not_allowed",
+        ),
+        ("2027-03-08T14:00:00.100+05:30", "time_fraction_not_allowed"),
+        ("2027-03-08T14:00:00.0000000000Z", "time_invalid"),
+        ("2027-03-08T14:00:00.Z", "time_invalid"),
+        ("2027-02-01T03:30:00.000", "time_invalid"),
+        // The offset rules still hold behind a zero fraction.
+        ("2027-03-08T14:00:00.000-00:00", "time_offset_unknown"),
+        ("2027-03-08T14:00:00.000+14:30", "time_offset_out_of_range"),
+    ] {
+        assert_eq!(code(parse_grant_time_input(text, "/t")), want, "{text}");
+        assert_eq!(code(parse_grant_time(text, "/t")), want, "{text}");
+    }
+    // The local-form reader takes no fraction, in any zone: pandas' UTC
+    // without its Z is never read as local time.
+    let kolkata = parse_zone_input("Asia/Kolkata", "/z").unwrap().zone;
+    assert_eq!(
+        code(parse_grant_time_in_zone(
+            "2027-02-01T03:30:00.000",
+            &kolkata,
+            false,
+            "/validFrom"
+        )),
+        "time_invalid"
+    );
+    assert!(!is_local_time_text("2027-02-01T03:30:00.000"));
+    // A window bound: the zero fraction is read, the offset still checked
+    // against the zone, and the bound written in UTC as converted_to_utc.
+    let w = json!({
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T09:00:00.000-05:00",
+        "end": "2027-03-19T17:00:00.0000000-04:00",
+    });
+    let b = build(&w).unwrap();
+    assert_eq!(b.value["start"], "2027-03-08T14:00:00Z");
+    assert_eq!(b.value["end"], "2027-03-19T21:00:00Z");
+    let mut converted: Vec<&str> = b
+        .rewrites
+        .iter()
+        .filter(|r| r.kind == "converted_to_utc")
+        .flat_map(|r| r.input_paths.iter().map(String::as_str))
+        .collect();
+    converted.sort_unstable();
+    assert_eq!(converted, ["/window/end", "/window/start"]);
+    // The same window from whole seconds gives the same bytes (E2).
+    let plain = build(&json!({
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T09:00:00-05:00",
+        "end": "2027-03-19T17:00:00-04:00",
+    }))
+    .unwrap();
+    assert_eq!(b.value, plain.value);
+    let w = json!({
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T09:00:00.000-04:00",
+        "end": "2027-03-19T17:00:00-04:00",
+    });
+    assert_eq!(code(build(&w)), "time_offset_mismatch");
 }
 
 #[test]
@@ -1695,9 +1794,11 @@ fn x5_pauses_and_window_bounds_are_edges() {
     // Instants the grammar cannot hold are never open.
     assert_eq!(opening(&g, i128::MAX, None, 0), None);
     assert_eq!(opening(&g, i128::MIN, None, 0), None);
+    // Round 10 R10-8: a run that starts after the asked time has no
+    // opening.
     assert_eq!(
-        opening(&g, ns("2027-03-08T13:00:00Z"), Some(i128::MAX), 0).map(|o| o.until),
-        Some(ns("2027-03-08T14:00:00Z"))
+        opening(&g, ns("2027-03-08T13:00:00Z"), Some(i128::MAX), 0),
+        None
     );
 }
 
@@ -1726,4 +1827,909 @@ fn target_times_format_back() {
         assert_eq!(format_target_time(t), want, "{text}");
         assert_eq!(ns(want), t, "{text}");
     }
+}
+
+/// Round 13 F13-10 (conformance L9): an operating system's zone name gets
+/// the IANA advice, and GMT and the other UTC names say they are UTC all
+/// year, with Europe/London for UK local time.
+#[test]
+fn r13_zone_details_help() {
+    let e = parse_zone_input("Eastern Standard Time", "/z").unwrap_err();
+    assert_eq!(e.code, "time_zone_unknown");
+    assert!(
+        e.detail.contains("operating system") && e.detail.contains("America/New_York"),
+        "{}",
+        e.detail
+    );
+    let e = parse_zone("Eastern Standard Time", "/z", None).unwrap_err();
+    assert!(e.detail.contains("operating system"), "{}", e.detail);
+    for name in ["GMT", "Zulu", "Etc/Universal", "Greenwich", "UCT"] {
+        let e = parse_zone_input(name, "/z").unwrap_err();
+        assert_eq!(e.code, "time_zone_legacy_name", "{name}");
+        assert!(
+            e.detail.contains("UTC all year") && e.detail.contains("Europe/London"),
+            "{name}: {}",
+            e.detail
+        );
+    }
+    // Another legacy name keeps its own advice.
+    let e = parse_zone_input("US/Eastern", "/z").unwrap_err();
+    assert!(!e.detail.contains("Europe/London"), "{}", e.detail);
+}
+
+/// Round 14 F14-19 (conformance L6, design 3.3.13): a zone name that
+/// holds a space, such as a Windows name, gets its own advice, with the
+/// IANA name zone.tab lists (Asia/Kolkata for India Standard Time). The
+/// legacy link a converter gives, Asia/Calcutta, is answered with
+/// Asia/Kolkata, the link target in the pinned release's `backward` file.
+#[test]
+fn r14_windows_zone_names_get_their_own_advice() {
+    for name in [
+        "India Standard Time",
+        "india standard time",
+        "W. Europe Standard Time",
+        // Round 15 canon L8: any whitespace counts.
+        "India\u{a0}Standard Time",
+        "\tIndia Standard Time",
+    ] {
+        let e = parse_zone_input(name, "/z").unwrap_err();
+        assert_eq!(e.code, "time_zone_unknown", "{name:?}");
+        assert!(
+            e.detail.contains("operating system's own zone name")
+                && e.detail.contains("Windows")
+                && e.detail.contains("zone.tab")
+                && e.detail.contains("Asia/Kolkata for India Standard Time"),
+            "{name:?}: {}",
+            e.detail
+        );
+        let e = parse_zone(name, "/z", None).unwrap_err();
+        assert_eq!(e.code, "time_zone_unknown", "{name:?}");
+        assert!(e.detail.contains("zone.tab"), "{}", e.detail);
+    }
+    // Round 13's case keeps America/New_York in its advice.
+    let e = parse_zone_input("Eastern Standard Time", "/z").unwrap_err();
+    assert!(
+        e.detail
+            .contains("America/New_York for Eastern Standard Time"),
+        "{}",
+        e.detail
+    );
+    // A name with no space keeps the general advice.
+    for name in ["Mars/Olympus_Mons", "IST", "Asia/Kolkata\u{200b}"] {
+        let e = parse_zone_input(name, "/z").unwrap_err();
+        assert_eq!(e.code, "time_zone_unknown", "{name:?}");
+        assert!(!e.detail.contains("Windows"), "{name:?}: {}", e.detail);
+        assert!(e.detail.contains("America/New_York"), "{}", e.detail);
+    }
+    // The converter's answer names the zone to write.
+    for name in ["Asia/Calcutta", "asia/calcutta"] {
+        let e = parse_zone_input(name, "/z").unwrap_err();
+        assert_eq!(e.code, "time_zone_legacy_name", "{name}");
+        assert!(
+            e.detail.contains("links it to Asia/Kolkata"),
+            "{name}: {}",
+            e.detail
+        );
+    }
+    assert_eq!(
+        parse_zone_input("Asia/Kolkata", "/z").unwrap().zone.name(),
+        "Asia/Kolkata"
+    );
+}
+
+/// Round 15 canon L8: a zone name that is an accepted zone once trimmed,
+/// with its inner whitespace written as `_`, is a typing slip, not an
+/// operating system's name, so the detail names the zone to write. The code
+/// stays `time_zone_unknown`, for a builder and the validator alike.
+#[test]
+fn r15_zone_name_with_a_space_names_the_zone() {
+    for (name, meant) in [
+        ("America/New York", "America/New_York"),
+        ("america/new york", "America/New_York"),
+        (" Europe/London", "Europe/London"),
+        ("Europe/London\t", "Europe/London"),
+        ("America/New\u{a0}York", "America/New_York"),
+        (" UTC", "UTC"),
+        ("Etc/UTC ", "UTC"),
+    ] {
+        for e in [
+            parse_zone_input(name, "/z").unwrap_err(),
+            parse_zone(name, "/z", None).unwrap_err(),
+        ] {
+            assert_eq!(e.code, "time_zone_unknown", "{name:?}");
+            assert!(
+                e.detail.ends_with(&format!("write {meant}")),
+                "{name:?}: {}",
+                e.detail
+            );
+            assert!(!e.detail.contains("Windows"), "{name:?}: {}", e.detail);
+        }
+    }
+    // Inner whitespace that is not a zone keeps the operating-system advice,
+    // and whitespace alone keeps the general advice.
+    let e = parse_zone_input("India\u{a0}Standard Time", "/z").unwrap_err();
+    assert!(e.detail.contains("Windows"), "{}", e.detail);
+    let e = parse_zone_input("America/New  York", "/z").unwrap_err();
+    assert!(e.detail.contains("Windows"), "{}", e.detail);
+    for name in [" ", "\u{a0}", " Mars/Olympus_Mons"] {
+        let e = parse_zone_input(name, "/z").unwrap_err();
+        assert_eq!(e.code, "time_zone_unknown", "{name:?}");
+        assert!(!e.detail.contains("Windows"), "{name:?}: {}", e.detail);
+        assert!(e.detail.contains("America/New_York"), "{}", e.detail);
+    }
+}
+
+fn instant(value: NativeValue, unit: (i64, i64), epoch_seconds: i64) -> TimeResult<String> {
+    native_instant_text(&NativeInstant {
+        value,
+        unit,
+        epoch_seconds,
+    })
+}
+
+/// Round 16 F16-4 (canon M3): `instantText` floors the exact value once,
+/// toward the past, and never rounds.
+#[test]
+fn r16_instant_text_floors_the_exact_value() {
+    use NativeValue::*;
+    // A C++ sys_time<duration<double, ratio<60>>> holding 30155460.016666666:
+    // exactly 1809327600999999940 ns and 12955/32768, so floored it is 60 ns
+    // before the window's first second. A double multiply gives that second.
+    let cpp_minutes = f64::from_bits(0x417c_c22c_4044_4444);
+    assert_eq!(cpp_minutes, 30155460.016666666);
+    assert_eq!(
+        instant(Binary64(cpp_minutes.to_bits()), (60, 1), 0).unwrap(),
+        "2027-05-03T07:00:00.99999994Z"
+    );
+    assert_eq!(cpp_minutes * 6e10, 1.809327601e18);
+    // A C++ float count of seconds: exact, where a float multiply by 1e9
+    // lands 68 seconds later.
+    assert_eq!(
+        instant(Binary32(0x4ed7_b071), (1, 1), 0).unwrap(),
+        "2027-05-03T08:19:12Z"
+    );
+    // Swift: one Double step below 831020400.0 from 2001-01-01.
+    let swift = |bits: u64| instant(Binary64(bits), (1, 1), 978_307_200).unwrap();
+    assert_eq!(
+        swift(0x41c8_c42e_b7ff_ffff),
+        "2027-05-03T06:59:59.99999988Z"
+    );
+    assert_eq!(swift(0x41c8_c42e_b800_0000), "2027-05-03T07:00:00Z");
+    assert_eq!(
+        swift(0x41c8_c42e_b7ff_f2e5),
+        "2027-05-03T06:59:59.999600052Z"
+    );
+    // Negative values floor toward the past, never toward zero.
+    assert_eq!(
+        instant(Binary64((-1e-10f64).to_bits()), (1, 1), 0).unwrap(),
+        "1969-12-31T23:59:59.999999999Z"
+    );
+    assert_eq!(
+        instant(Binary64((-0.5f64).to_bits()), (1, 1), 0).unwrap(),
+        "1969-12-31T23:59:59.5Z"
+    );
+    assert_eq!(
+        instant(Binary64((-0.0f64).to_bits()), (1, 1), 0).unwrap(),
+        "1970-01-01T00:00:00Z"
+    );
+    // The smallest subnormals either way.
+    assert_eq!(
+        instant(Binary64(1), (1, 1), 0).unwrap(),
+        "1970-01-01T00:00:00Z"
+    );
+    assert_eq!(
+        instant(Binary64(1 << 63 | 1), (1, 1), 0).unwrap(),
+        "1969-12-31T23:59:59.999999999Z"
+    );
+    assert_eq!(
+        instant(Binary32(1 << 31 | 1), (1, 1), 0).unwrap(),
+        "1969-12-31T23:59:59.999999999Z"
+    );
+    // Integer counts in any unit.
+    assert_eq!(
+        instant(Count(5_427_982_802), (1, 3), 0).unwrap(),
+        "2027-05-03T07:00:00.666666666Z"
+    );
+    assert_eq!(
+        instant(Count(5_427_982_803), (1, 3), 0).unwrap(),
+        "2027-05-03T07:00:01Z"
+    );
+    assert_eq!(
+        instant(Count(-1), (1, 3), 0).unwrap(),
+        "1969-12-31T23:59:59.666666666Z"
+    );
+    assert_eq!(
+        instant(
+            Count(639_449_244_009_999_999),
+            (1, 10_000_000),
+            -62_135_596_800
+        )
+        .unwrap(),
+        "2027-05-03T07:00:00.9999999Z"
+    );
+    for (count, den) in [
+        (1_809_327_600_999_999i128, 1_000_000),
+        (1_809_327_600_999, 1_000),
+        (1_809_327_600_999_999_999, 1_000_000_000),
+    ] {
+        let t = instant(Count(count), (1, den), 0).unwrap();
+        assert!(t.starts_with("2027-05-03T07:00:00.999"), "{t}");
+    }
+    // Beyond int64 nanoseconds: 2300, exactly.
+    assert_eq!(
+        instant(Count(10_413_792_000_000_000_000), (1, 1_000_000_000), 0).unwrap(),
+        "2300-01-01T00:00:00Z"
+    );
+    // The range's two ends, and one nanosecond past each.
+    let ends = [
+        (
+            Count(-62_135_596_800_000_000_000),
+            Some("0001-01-01T00:00:00Z"),
+        ),
+        (Count(-62_135_596_800_000_000_001), None),
+        (
+            Count(253_402_300_799_999_999_999),
+            Some("9999-12-31T23:59:59.999999999Z"),
+        ),
+        (Count(253_402_300_800_000_000_000), None),
+    ];
+    for (value, want) in ends {
+        let got = instant(value, (1, 1_000_000_000), 0);
+        match want {
+            Some(t) => assert_eq!(got.unwrap(), t),
+            None => {
+                let e = got.unwrap_err();
+                assert_eq!((e.code, e.path.as_str()), ("time_invalid", "/count"));
+            }
+        }
+    }
+    // An instant just past the end floors back inside it.
+    assert_eq!(
+        instant(Count(2_534_023_007_999_999_999_995), (1, 10_000_000_000), 0).unwrap(),
+        "9999-12-31T23:59:59.999999999Z"
+    );
+    // The widest units and epochs.
+    assert_eq!(
+        instant(Count(1), (i64::MAX, i64::MAX), 0).unwrap(),
+        "1970-01-01T00:00:01Z"
+    );
+    assert_eq!(
+        instant(Count(i128::MAX), (1, i64::MAX), 0)
+            .unwrap_err()
+            .code,
+        "time_invalid"
+    );
+    assert_eq!(
+        instant(Count(0), (1, 1), MAX_EPOCH_SECONDS).unwrap(),
+        "9999-12-31T23:59:59Z"
+    );
+    assert_eq!(
+        instant(Count(0), (1, 1), MIN_EPOCH_SECONDS).unwrap(),
+        "0001-01-01T00:00:00Z"
+    );
+    // The largest finite floats are far out of range, never rounded in.
+    for bits in [0x7fef_ffff_ffff_ffffu64, 0xffef_ffff_ffff_ffff] {
+        let e = instant(Binary64(bits), (1, i64::MAX), 0).unwrap_err();
+        assert_eq!((e.code, e.path.as_str()), ("time_invalid", "/binary64"));
+    }
+    assert_eq!(
+        instant(Binary32(0x7f7f_ffff), (1, 1), 0).unwrap_err().code,
+        "time_invalid"
+    );
+    // A float that is an integer gives what the same integer count gives.
+    assert_eq!(
+        instant(Binary64(1_809_327_600f64.to_bits()), (1, 1), 0).unwrap(),
+        instant(Count(1_809_327_600), (1, 1), 0).unwrap()
+    );
+}
+
+/// Round 16 F16-4: NaN and the infinities name no instant; malformed
+/// members are `wrong_type`.
+#[test]
+fn r16_instant_text_refusals() {
+    use NativeValue::*;
+    for (value, path) in [
+        (Binary64(0x7ff8_0000_0000_0000), "/binary64"),
+        (Binary64(0x7ff0_0000_0000_0000), "/binary64"),
+        (Binary64(0xfff0_0000_0000_0000), "/binary64"),
+        (Binary64(0x7ff0_0000_0000_0001), "/binary64"),
+        (Binary32(0x7fc0_0000), "/binary32"),
+        (Binary32(0xff80_0000), "/binary32"),
+    ] {
+        let e = instant(value, (1, 1), 0).unwrap_err();
+        assert_eq!((e.code, e.path.as_str()), ("time_invalid", path), "{e}");
+        assert!(e.detail.contains("names no instant"), "{}", e.detail);
+    }
+    let e = instant(Binary64(0x7ff8_0000_0000_0000), (1, 1), 0).unwrap_err();
+    assert!(e.detail.contains("NaN"), "{}", e.detail);
+    // The typed entry checks its unit and epoch too.
+    let typed = [
+        ((0, 1), 0, "/unit/0"),
+        ((1, 0), 0, "/unit/1"),
+        ((1, -5), 0, "/unit/1"),
+        ((1, 1), MIN_EPOCH_SECONDS - 1, "/epochSeconds"),
+        ((1, 1), MAX_EPOCH_SECONDS + 1, "/epochSeconds"),
+    ];
+    for (unit, epoch, path) in typed {
+        let e = instant(Count(0), unit, epoch).unwrap_err();
+        assert_eq!((e.code, e.path.as_str()), ("wrong_type", path), "{e}");
+    }
+    // The JSON request.
+    let ok = |v: Value| instant_text(&v).unwrap();
+    let err = |v: Value| {
+        let e = instant_text(&v).unwrap_err();
+        assert!(!e.detail.is_empty());
+        (e.code, e.path)
+    };
+    assert_eq!(
+        ok(json!({"binary64": "417cc22c40444444", "unit": [60, 1]})),
+        "2027-05-03T07:00:00.99999994Z"
+    );
+    assert_eq!(
+        ok(json!({"count": "-0", "unit": [1, 1], "epochSeconds": 0})),
+        "1970-01-01T00:00:00Z"
+    );
+    let cases: Vec<(Value, &str, &str)> = vec![
+        (json!([]), "wrong_type", ""),
+        (json!({"unit": [1, 1]}), "wrong_type", ""),
+        (
+            json!({"count": "1", "binary64": "417cc22c40444444", "unit": [1, 1]}),
+            "wrong_type",
+            "/count",
+        ),
+        (
+            json!({"binary32": "4ed7b071", "binary64": "417cc22c40444444", "unit": [1, 1]}),
+            "wrong_type",
+            "/binary64",
+        ),
+        (json!({"count": 1, "unit": [1, 1]}), "wrong_type", "/count"),
+        (json!({"count": "", "unit": [1, 1]}), "wrong_type", "/count"),
+        (
+            json!({"count": "-", "unit": [1, 1]}),
+            "wrong_type",
+            "/count",
+        ),
+        (
+            json!({"count": "+1", "unit": [1, 1]}),
+            "wrong_type",
+            "/count",
+        ),
+        (
+            json!({"count": "01", "unit": [1, 1]}),
+            "wrong_type",
+            "/count",
+        ),
+        (
+            json!({"count": "-01", "unit": [1, 1]}),
+            "wrong_type",
+            "/count",
+        ),
+        (
+            json!({"count": "1.5", "unit": [1, 1]}),
+            "wrong_type",
+            "/count",
+        ),
+        (
+            json!({"count": "1e3", "unit": [1, 1]}),
+            "wrong_type",
+            "/count",
+        ),
+        (
+            json!({"count": " 1", "unit": [1, 1]}),
+            "wrong_type",
+            "/count",
+        ),
+        (
+            json!({"binary64": "417CC22C40444444", "unit": [1, 1]}),
+            "wrong_type",
+            "/binary64",
+        ),
+        (
+            json!({"binary64": "0x7cc22c40444444", "unit": [1, 1]}),
+            "wrong_type",
+            "/binary64",
+        ),
+        (
+            json!({"binary64": "417cc22c4044444", "unit": [1, 1]}),
+            "wrong_type",
+            "/binary64",
+        ),
+        (
+            json!({"binary32": "417cc22c40444444", "unit": [1, 1]}),
+            "wrong_type",
+            "/binary32",
+        ),
+        (
+            json!({"binary32": 1, "unit": [1, 1]}),
+            "wrong_type",
+            "/binary32",
+        ),
+        (json!({"count": "1"}), "missing_member", "/unit"),
+        (json!({"count": "1", "unit": [1]}), "wrong_type", "/unit"),
+        (
+            json!({"count": "1", "unit": [1, 1, 1]}),
+            "wrong_type",
+            "/unit",
+        ),
+        (
+            json!({"count": "1", "unit": {"num": 1}}),
+            "wrong_type",
+            "/unit",
+        ),
+        (
+            json!({"count": "1", "unit": [0, 1]}),
+            "wrong_type",
+            "/unit/0",
+        ),
+        (
+            json!({"count": "1", "unit": [60.0, 1]}),
+            "wrong_type",
+            "/unit/0",
+        ),
+        (
+            json!({"count": "1", "unit": [1, -1]}),
+            "wrong_type",
+            "/unit/1",
+        ),
+        (
+            json!({"count": "1", "unit": [1, 9_223_372_036_854_775_808u64]}),
+            "wrong_type",
+            "/unit/1",
+        ),
+        (
+            json!({"count": "1", "unit": [1, 1], "epochSeconds": 253_402_300_800i64}),
+            "wrong_type",
+            "/epochSeconds",
+        ),
+        (
+            json!({"count": "1", "unit": [1, 1], "epochSeconds": "0"}),
+            "wrong_type",
+            "/epochSeconds",
+        ),
+        (
+            json!({"count": "1", "unit": [1, 1], "offset": "+05:30"}),
+            "unknown_member",
+            "/offset",
+        ),
+        (
+            json!({"count": "1", "unit": [1, 1], "zone": "UTC", "b": 1}),
+            "unknown_member",
+            "/b",
+        ),
+        (
+            json!({"binary64": "7ff8000000000000", "unit": [1, 1]}),
+            "time_invalid",
+            "/binary64",
+        ),
+        (
+            json!({"binary64": "7ff0000000000000", "unit": [1, 1]}),
+            "time_invalid",
+            "/binary64",
+        ),
+        // A count too large for 128 bits is out of range at any unit.
+        (
+            json!({"count": "1".repeat(40), "unit": [1, i64::MAX]}),
+            "time_invalid",
+            "/count",
+        ),
+        (
+            json!({"count": format!("-{}", "9".repeat(5000)), "unit": [1, i64::MAX]}),
+            "time_invalid",
+            "/count",
+        ),
+        // A malformed unit is reported before a count out of range.
+        (
+            json!({"count": "1".repeat(40), "unit": [0, 1]}),
+            "wrong_type",
+            "/unit/0",
+        ),
+    ];
+    for (request, want, path) in cases {
+        assert_eq!(err(request.clone()), (want, path.to_string()), "{request}");
+    }
+}
+
+/// Round 16 F16-17 (conformance L6): a whole number written with a fraction
+/// or an exponent is still `wrong_type`, and the detail names the integer.
+#[test]
+fn r16_whole_numbers_with_a_fraction_name_the_integer() {
+    // Round 17 F17-8 (canon L1): the detail names the integer to write and
+    // never repeats the number as read.
+    let detail = |v: Value| {
+        let e = read_int(&v, 1, 1000, "/x", "wrong_type").unwrap_err();
+        assert_eq!((e.code, e.path.as_str()), ("wrong_type", "/x"));
+        e.detail
+    };
+    assert_eq!(
+        detail(json!(10.0)),
+        "must be a whole number from 1 to 1000, written without a fraction or an exponent: \
+         write 10"
+    );
+    let e: Value = serde_json::from_str("1e1").unwrap();
+    assert!(detail(e).ends_with(": write 10"));
+    let e: Value = serde_json::from_str("1.00").unwrap();
+    assert!(detail(e).ends_with(": write 1"));
+    // No integer to name: a real fraction, or a whole number out of range.
+    for v in [json!(10.5), json!(1e30), json!(0.0), json!(1001.0)] {
+        assert!(
+            detail(v.clone()).ends_with("written without a fraction or an exponent"),
+            "{v}"
+        );
+    }
+    let plain = "must be a whole number from 0 to 120, written without a fraction or an exponent";
+    // 0.0 names 0.
+    let e = read_int(&json!(0.0), 0, 120, "/s", "clock_skew_invalid").unwrap_err();
+    assert_eq!(e.code, "wrong_type");
+    assert_eq!(e.detail, format!("{plain}: write 0"));
+    // Negative zero names nothing: the literal -0, which has no fraction,
+    // reads as -0.0, so the core cannot tell what was written (3.3.16:
+    // `-0` is wrong_type).
+    let minus_zero: Value = serde_json::from_str("-0").unwrap();
+    for v in [json!(-0.0), minus_zero] {
+        let e = read_int(&v, 0, 120, "/s", "clock_skew_invalid").unwrap_err();
+        assert_eq!(e.code, "wrong_type");
+        assert_eq!(e.detail, plain, "{v}");
+    }
+    // At 2^53 and above the value read can differ from the literal:
+    // 9007199254740993.0 reads as 2^53. No integer is named, even where the
+    // range holds it. Just below, the integer is named.
+    let wide = |text: &str| {
+        let v: Value = serde_json::from_str(text).unwrap();
+        let e = read_int(&v, 0, i64::MAX, "/n", "wrong_type").unwrap_err();
+        assert_eq!(e.code, "wrong_type");
+        e.detail
+    };
+    let plain_wide = format!(
+        "must be a whole number from 0 to {}, written without a fraction or an exponent",
+        i64::MAX
+    );
+    for text in ["9007199254740993.0", "9007199254740992.0", "1e300"] {
+        assert_eq!(wide(text), plain_wide, "{text}");
+    }
+    assert_eq!(
+        wide("9007199254740991.0"),
+        format!("{plain_wide}: write 9007199254740991")
+    );
+    for text in ["10.0", "1e1", "9007199254740993.0", "-0", "-0.0"] {
+        let d = wide(text);
+        assert!(!d.contains(", not "), "{text}: {d}");
+    }
+}
+
+// ------------------------------------------------------------- round 17
+
+/// The A14-1 grant: Asia/Singapore, 2027-05-03 to 2027-05-31 local, Mon to
+/// Fri from `opens` to 23:00, a pause every night 01:00 to 03:00, a freeze
+/// on Wednesday 2027-05-05, and `extra` pauses.
+fn singapore(opens: &str, extra: &[(&str, &str)]) -> GrantTimes {
+    let mut pauses: Vec<Value> = (3..=30)
+        .map(|d| {
+            json!({
+                "start": format!("2027-05-{d:02}T01:00:00+08:00"),
+                "end": format!("2027-05-{d:02}T03:00:00+08:00"),
+            })
+        })
+        .collect();
+    pauses.push(json!({"start": "2027-05-05T00:00:00+08:00", "end": "2027-05-06T00:00:00+08:00"}));
+    for (a, b) in extra {
+        pauses.push(json!({"start": a, "end": b}));
+    }
+    let w = json!({
+        "timeZone": "Asia/Singapore",
+        "start": "2027-05-03T00:00:00+08:00",
+        "end": "2027-05-31T00:00:00+08:00",
+        "weekly": [{"days": ["mon", "tue", "wed", "thu", "fri"], "start": opens, "end": "23:00"}],
+        "pauses": pauses,
+    });
+    let (vf, vu) = (secs("2027-05-01T00:00:00Z"), secs("2027-06-01T00:00:00Z"));
+    let b = build_window(&w, vf, vu, &opts(&[])).unwrap();
+    GrantTimes {
+        valid_from: vf,
+        valid_until: vu,
+        window: b.rules,
+    }
+}
+
+fn cut_at(grants: &[GrantTimes], t: &str) -> Option<String> {
+    last_cutting_pause_start(grants, ns(t)).map(format_grant_time)
+}
+
+/// Round 17 F17-2 (bypass M2): A14-1's own test. The nightly pauses lie
+/// inside the weekly closure and cut nothing; the freeze cuts Wednesday's
+/// hours. So Monday's approval (2027-05-03T09:00:00Z) covers Tuesday, and
+/// Thursday waits for a fresh one.
+#[test]
+fn r17_last_cutting_pause_start_singapore() {
+    let r = singapore("18:00", &[]);
+    let one = core::slice::from_ref(&r);
+    let approval = secs("2027-05-03T09:00:00Z");
+    assert_eq!(cut_at(one, "2027-05-04T10:00:00Z"), None);
+    assert_eq!(cut_at(one, "2027-05-04T15:59:59.999999999Z"), None);
+    let freeze = Some("2027-05-04T16:00:00Z".to_string());
+    for t in [
+        "2027-05-04T16:00:00Z",
+        "2027-05-05T04:00:00Z",
+        "2027-05-06T10:00:00Z",
+        "2027-05-30T14:00:00Z",
+    ] {
+        assert_eq!(cut_at(one, t), freeze, "{t}");
+    }
+    let thursday = last_cutting_pause_start(one, ns("2027-05-06T10:00:00Z")).unwrap();
+    assert!(
+        thursday >= approval,
+        "Thursday's run needs a fresh approval"
+    );
+    // An approval given during the freeze covers Thursday.
+    assert!(thursday < secs("2027-05-05T04:00:00Z"));
+    // The opening is given beside it, and is null inside the freeze.
+    let e = time_edges(one, None, ns("2027-05-06T10:00:00Z"), None, 0);
+    let o = e.opening.unwrap();
+    assert_eq!(
+        (format_target_time(o.from), format_target_time(o.until)),
+        (
+            "2027-05-06T10:00:00Z".to_string(),
+            "2027-05-06T15:00:00Z".to_string()
+        )
+    );
+    let e = time_edges(one, None, ns("2027-05-05T04:00:00Z"), None, 0);
+    assert_eq!(e.opening, None);
+    assert_eq!(
+        e.last_cutting_pause_start,
+        Some(secs("2027-05-04T16:00:00Z"))
+    );
+}
+
+/// Round 17 F17-2: the chain [R, G1], G1 open 20:00 to 23:00 and carrying
+/// R's pauses. The Thursday 18:00 to 19:00 pause cuts R's own hours, not the
+/// chain's.
+#[test]
+fn r17_last_cutting_pause_start_chain() {
+    let thursday = [("2027-05-06T18:00:00+08:00", "2027-05-06T19:00:00+08:00")];
+    let r = singapore("18:00", &thursday);
+    let g1 = singapore("20:00", &thursday);
+    let t = "2027-05-06T12:00:00Z";
+    assert_eq!(
+        cut_at(core::slice::from_ref(&r), t).as_deref(),
+        Some("2027-05-06T10:00:00Z")
+    );
+    let chain = [r, g1];
+    assert_eq!(cut_at(&chain, t).as_deref(), Some("2027-05-04T16:00:00Z"));
+    // The order of the grants does not change it.
+    let flipped = [chain[1].clone(), chain[0].clone()];
+    assert_eq!(cut_at(&flipped, t), cut_at(&chain, t));
+    // The chain's opening is the intersection of the grants' openings.
+    let o = time_edges(&chain, None, ns(t), None, 0).opening.unwrap();
+    assert_eq!(
+        (format_target_time(o.from), format_target_time(o.until)),
+        (
+            "2027-05-06T12:00:00Z".to_string(),
+            "2027-05-06T15:00:00Z".to_string()
+        )
+    );
+    // No grants, no answer.
+    assert_eq!(
+        time_edges(&[], None, ns(t), None, 0),
+        TimeEdges {
+            opening: None,
+            last_cutting_pause_start: None,
+        }
+    );
+}
+
+/// Round 17 F17-2: a pause that ends where the hours start shares no
+/// instant with them; one second more and it does. A pause that starts
+/// after the time is not looked at, and one that starts exactly at it is.
+#[test]
+fn r17_last_cutting_pause_start_edges() {
+    let one = |end: &str| {
+        let w = json!({
+            "timeZone": "UTC",
+            "start": "2027-03-08T00:00:00Z",
+            "end": "2027-03-13T00:00:00Z",
+            "weekly": [{"days": ["mon", "tue", "wed", "thu", "fri"], "start": "18:00", "end": "23:00"}],
+            "pauses": [{"start": "2027-03-09T01:00:00Z", "end": end}],
+        });
+        grant_utc_bounds(w)
+    };
+    let t = "2027-03-09T19:00:00Z";
+    let g = one("2027-03-09T18:00:00Z");
+    assert_eq!(cut_at(core::slice::from_ref(&g), t), None);
+    let g = one("2027-03-09T18:00:01Z");
+    assert_eq!(
+        cut_at(core::slice::from_ref(&g), t).as_deref(),
+        Some("2027-03-09T01:00:00Z")
+    );
+    // The pause's start against the time.
+    assert_eq!(
+        cut_at(core::slice::from_ref(&g), "2027-03-09T00:59:59.999999999Z"),
+        None
+    );
+    assert_eq!(
+        cut_at(core::slice::from_ref(&g), "2027-03-09T01:00:00Z").as_deref(),
+        Some("2027-03-09T01:00:00Z")
+    );
+    // With no weekly hours, every pause inside the window counts.
+    let w = json!({
+        "timeZone": "UTC",
+        "start": "2027-03-08T00:00:00Z",
+        "end": "2027-03-13T00:00:00Z",
+        "pauses": [{"start": "2027-03-09T01:00:00Z", "end": "2027-03-09T01:00:01Z"}],
+    });
+    let g = grant_utc_bounds(w);
+    assert_eq!(
+        cut_at(core::slice::from_ref(&g), t).as_deref(),
+        Some("2027-03-09T01:00:00Z")
+    );
+}
+
+/// Round 17 F17-2: weekly hours are read through each grant's own recorded
+/// schedule. Over the 2027-03-14 change in New York, a Monday pause at
+/// 13:30Z is 09:30 EDT (inside Mon 09:00 to 10:00) and one at 14:15Z is
+/// 10:15 EDT (outside). A two-year pause in London over four changes, whose
+/// hours never meet a second grant's, is checked a stretch at a time.
+#[test]
+fn r17_last_cutting_pause_start_through_the_schedule() {
+    let w = json!({
+        "timeZone": "America/New_York",
+        "start": "2027-03-08T05:00:00Z",
+        "end": "2027-03-20T04:00:00Z",
+        "weekly": [{"from": "mon 09:00", "until": "mon 10:00"}],
+        "pauses": [
+            {"start": "2027-03-15T13:30:00Z", "end": "2027-03-15T13:45:00Z"},
+            {"start": "2027-03-15T14:15:00Z", "end": "2027-03-15T14:30:00Z"},
+        ],
+    });
+    let g = grant_utc_bounds(w);
+    assert_eq!(
+        cut_at(core::slice::from_ref(&g), "2027-03-15T15:00:00Z").as_deref(),
+        Some("2027-03-15T13:30:00Z")
+    );
+    let london = |weekly: Value| {
+        let w = json!({
+            "timeZone": "Europe/London",
+            "start": "2027-01-01T00:00:00Z",
+            "end": "2028-12-31T00:00:00Z",
+            "weekly": weekly,
+            "pauses": [{"start": "2027-01-02T00:00:00Z", "end": "2028-12-30T00:00:00Z"}],
+        });
+        let (vf, vu) = (secs("2026-12-01T00:00:00Z"), secs("2029-01-01T00:00:00Z"));
+        let o = WindowBuild {
+            times_are_utc: true,
+            ..opts(&[])
+        };
+        GrantTimes {
+            valid_from: vf,
+            valid_until: vu,
+            window: build_window(&w, vf, vu, &o).unwrap().rules,
+        }
+    };
+    let mon = london(json!([{"from": "mon 09:00", "until": "mon 10:00"}]));
+    let tue = london(json!([{"from": "tue 09:00", "until": "tue 10:00"}]));
+    let mon_too = london(json!([{"from": "mon 09:30", "until": "mon 11:00"}]));
+    let t = "2028-12-30T12:00:00Z";
+    assert_eq!(cut_at(&[mon.clone(), tue], t), None);
+    assert_eq!(
+        cut_at(&[mon, mon_too], t).as_deref(),
+        Some("2027-01-02T00:00:00Z")
+    );
+}
+
+/// Round 17 F17-2: the core's caps, 16 grants of 1024 pauses each, none of
+/// which cuts the chain's hours, still give an answer quickly.
+#[test]
+fn r17_last_cutting_pause_start_at_the_caps() {
+    let grant = |opens: u32| {
+        let pauses: Vec<Value> = (0..1024)
+            .map(|k| {
+                let day = secs("2027-01-01T00:00:00Z") + k * 86_400;
+                json!({
+                    "start": format_grant_time(day + 3_600),
+                    "end": format_grant_time(day + 7_200),
+                })
+            })
+            .collect();
+        let w = json!({
+            "timeZone": "Europe/London",
+            "start": "2027-01-01T00:00:00Z",
+            "end": "2029-12-01T00:00:00Z",
+            "weekly": [{"from": format!("mon {opens:02}:00"), "until": format!("mon {:02}:00", opens + 1)}],
+            "pauses": pauses,
+        });
+        let (vf, vu) = (secs("2026-12-01T00:00:00Z"), secs("2030-01-01T00:00:00Z"));
+        let o = WindowBuild {
+            times_are_utc: true,
+            ..opts(&[])
+        };
+        GrantTimes {
+            valid_from: vf,
+            valid_until: vu,
+            window: build_window(&w, vf, vu, &o).unwrap().rules,
+        }
+    };
+    let chain: Vec<GrantTimes> = (0..16).map(|k| grant(4 + k)).collect();
+    assert!(chain.iter().all(|g| g.window.pauses.len() == 1024));
+    let started = std::time::Instant::now();
+    assert_eq!(cut_at(&chain, "2029-11-30T00:00:00Z"), None);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    // One grant alone: its own hours hold no pause either (01:00 to 02:00).
+    assert_eq!(cut_at(&chain[..1], "2029-11-30T00:00:00Z"), None);
+}
+
+/// Round 17 F17-1 (bypass M1): the status edge joins the skew scan at its
+/// later end. A list created at 12:00:00Z under a 3600 s age limit is stale
+/// from 13:00:00.000000001Z.
+#[test]
+fn r17_status_near_stale_and_the_opening() {
+    let g = utc_grant(json!({
+        "timeZone": "UTC",
+        "start": "2027-03-16T00:00:00Z",
+        "end": "2027-03-17T00:00:00Z",
+    }));
+    let v = Some(ns("2027-03-16T13:00:00.000000001Z"));
+    let reason = |t: &str, skew: i64| check_time_and_status(&g, ns(t), skew, None, v).reason;
+    assert_eq!(reason("2027-03-16T12:58:00Z", 120), None);
+    assert_eq!(
+        reason("2027-03-16T12:58:00.000000001Z", 120),
+        Some("status_near_stale")
+    );
+    assert_eq!(reason("2027-03-16T13:00:00Z", 0), None);
+    assert_eq!(
+        reason("2027-03-16T13:00:00.000000001Z", 0),
+        Some("status_near_stale")
+    );
+    // The earlier end of the scan is never checked: a fresh list does not
+    // refuse.
+    assert_eq!(reason("2027-03-16T12:00:00Z", 120), None);
+    // No status edge, no status reason.
+    assert_eq!(
+        check_time_and_status(&g, ns("2027-03-16T23:00:00Z"), 120, None, None).reason,
+        None
+    );
+    // Another reason comes first.
+    assert_eq!(
+        check_time_and_status(&g, ns("2027-03-16T23:59:00Z"), 120, None, v).reason,
+        Some("outside_window")
+    );
+    assert_eq!(
+        check_time_and_status(&g, ns("2027-03-16T12:00:00Z"), 121, None, v).reason,
+        Some("time_invalid")
+    );
+    let until = |t: &str, run: Option<&str>, skew: i64, v: Option<i128>| {
+        time_edges(core::slice::from_ref(&g), v, ns(t), run.map(ns), skew)
+            .opening
+            .map(|o| format_target_time(o.until))
+    };
+    let run = Some("2027-03-16T12:05:00Z");
+    assert_eq!(
+        until("2027-03-16T12:05:00Z", run, 0, v).as_deref(),
+        Some("2027-03-16T13:00:00.000000001Z")
+    );
+    assert_eq!(
+        until("2027-03-16T12:05:00Z", run, 120, v).as_deref(),
+        Some("2027-03-16T12:58:00.000000001Z")
+    );
+    assert_eq!(until("2027-03-16T12:58:00.000000001Z", None, 120, v), None);
+    let early = Some(ns("2027-03-16T12:31:00.000000001Z"));
+    assert_eq!(
+        until("2027-03-16T12:05:00Z", run, 120, early).as_deref(),
+        Some("2027-03-16T12:29:00.000000001Z")
+    );
+    assert_eq!(
+        check_time_and_status(&g, ns("2027-03-16T12:29:00.000000001Z"), 120, None, early).reason,
+        Some("status_near_stale")
+    );
+    // The window ends first: until is its end minus S.
+    assert_eq!(
+        until("2027-03-16T23:00:00Z", None, 120, v),
+        None,
+        "already past the status edge"
+    );
+    assert_eq!(
+        until("2027-03-16T12:05:00Z", run, 120, None).as_deref(),
+        Some("2027-03-16T23:58:00Z")
+    );
 }

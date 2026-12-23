@@ -15,17 +15,21 @@ use super::read::{self, from_time, join, refuse, MAX_SAFE, R};
 use super::report::{rewrite, CategoryLine, Note, Report, SE009_GROUPS};
 use super::targets::{self, Targets};
 use crate::engagement::addresses;
-use crate::engagement::names::{self, codes as vcodes, read_true_flag, Stage};
+use crate::engagement::names::{self, codes as vcodes, Stage};
 use crate::engagement::time::{self, GrantTimeInput, Rewrite, WindowBuild, WindowRules};
 
 /// The engagement body's pointer.
 pub(super) const BODY: &str = "/credentialSubject/engagement";
 
-/// `engagementModel`.
+/// `engagementModel`: APTS SE-017's engagement models (round 17 F17-13).
+/// `Recurring` is SE-017's "scheduled recurring". The value is signed and
+/// checked for equality down the chain; no decision reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EngagementModel {
     OneTime,
     Recurring,
+    Continuous,
+    Triggered,
 }
 
 impl EngagementModel {
@@ -33,9 +37,13 @@ impl EngagementModel {
         match self {
             EngagementModel::OneTime => "one_time",
             EngagementModel::Recurring => "recurring",
+            EngagementModel::Continuous => "continuous",
+            EngagementModel::Triggered => "triggered",
         }
     }
 }
+
+const ENGAGEMENT_MODELS: &str = "engagementModel is one_time, recurring, continuous or triggered";
 
 /// `autonomyLevel` (APTS HO-001, AL-028).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -174,7 +182,8 @@ pub struct EngagementBody {
     window_value: Value,
     pub targets: Targets,
     pub hard_deny: Vec<Entry>,
-    /// The six SE-009 keys in key order, each `listed` or `none_in_scope`.
+    /// The six SE-009 keys in key order, each `listed`, `listed_known` or
+    /// `none_in_scope`.
     pub hard_deny_categories: Vec<(&'static str, &'static str)>,
     pub default_criticality: Level,
     pub asset_criticality: Vec<Entry>,
@@ -817,13 +826,21 @@ fn read_authorization(value: Option<&Value>, walk: &mut Walk) -> R<Authorization
     })
 }
 
+/// The `deny_category_value_unknown` detail: the three values and what each
+/// states (round 10 R10-5).
+const CATEGORY_VALUES: &str =
+    "each group is listed (the deny entries carrying it cover every such \
+     asset the allow selectors reach), listed_known (they cover every such asset the client knows \
+     of) or none_in_scope (the allow selectors reach none)";
+
 fn read_categories(value: Option<&Value>, deny: &[Entry]) -> R<Vec<(&'static str, &'static str)>> {
     let path = b("hardDenyCategories");
     let Some(value) = value else {
         return Err(refuse(
             codes::MISSING_HARD_DENY_CATEGORIES,
             &path,
-            "hardDenyCategories states, for each of SE-009's six groups, listed or none_in_scope",
+            "hardDenyCategories states, for each of SE-009's six groups, listed, listed_known or \
+             none_in_scope",
         ));
     };
     let obj = read::object(value, &path, "hardDenyCategories")?;
@@ -836,18 +853,23 @@ fn read_categories(value: Option<&Value>, deny: &[Entry]) -> R<Vec<(&'static str
             return Err(refuse(
                 codes::MISSING_DENY_CATEGORY,
                 &kp,
-                format!("state whether {words} are listed or none_in_scope"),
+                format!("state whether {words} are listed, listed_known or none_in_scope"),
             ));
         };
         let s = read::string(v, &kp, k)?;
+        // Round 10 R10-5: listed_known states that the deny entries carrying
+        // the key cover every asset of the group the client knows of and the
+        // allow selectors reach; with no entry carrying it, that the client
+        // knows of none. It needs no entry, and no decision reads it.
         let value: &'static str = match s {
             "listed" => "listed",
+            "listed_known" => "listed_known",
             "none_in_scope" => "none_in_scope",
             _ => {
                 return Err(refuse(
                     codes::DENY_CATEGORY_VALUE_UNKNOWN,
                     &kp,
-                    "each group is listed or none_in_scope",
+                    CATEGORY_VALUES,
                 ))
             }
         };
@@ -868,6 +890,69 @@ fn read_categories(value: Option<&Value>, deny: &[Entry]) -> R<Vec<(&'static str
         out.push((k, value));
     }
     Ok(out)
+}
+
+/// Round 13 F13-9 (conformance L7), root builders only: `none_in_scope`
+/// states that this grant's allow selectors reach no asset of the group, so
+/// it is refused for a key that a deny entry carries when an allow selector
+/// reaches that entry (`deny_category_mismatch`, at the key). The validator
+/// and `buildSubGrant` do not run this, because a sub-grant keeps the
+/// statement and may add entries with any categories (3.3.10).
+///
+/// Round 16 F16-14 (conformance L1): reach respects `requireAddressMatch`.
+/// With the flag, an allow name reaches only an entry marked
+/// `addressesUnknown`; an entry that lists its `addresses` is reached only
+/// by an allow block that overlaps them.
+fn contradicted_none_in_scope(
+    statement: &[(&'static str, &'static str)],
+    deny: &entries::EntryList,
+    targets: &Targets,
+    deny_base: &str,
+) -> R<()> {
+    let none: Vec<&str> = statement
+        .iter()
+        .filter(|(_, v)| *v == "none_in_scope")
+        .map(|(k, _)| *k)
+        .collect();
+    let carries = |e: &Entry, key: &str| match &e.kind {
+        entries::EntryKind::Deny { categories, .. } => categories.iter().any(|c| c == key),
+        entries::EntryKind::Criticality(_) => false,
+    };
+    let wanted = |e: &Entry| none.iter().any(|k| carries(e, k));
+    if !deny.entries.iter().any(wanted) {
+        return Ok(());
+    }
+    let domains: Vec<&names::DomainSelector> =
+        targets.domains.iter().map(|d| &d.selector).collect();
+    let blocks: Vec<addresses::Prefix> = targets.ranges.iter().map(|(p, _)| *p).collect();
+    let reached = entries::reached_by_allow(
+        &deny.entries,
+        &wanted,
+        &domains,
+        &blocks,
+        targets.require_address_match,
+    );
+    for key in none {
+        let hit = deny
+            .entries
+            .iter()
+            .zip(&reached)
+            .enumerate()
+            .find_map(|(k, (e, r))| r.as_ref().filter(|_| carries(e, key)).map(|r| (k, r)));
+        if let Some((k, by)) = hit {
+            let entry = read::at(deny_base, deny.sources[k][0]);
+            return Err(refuse(
+                codes::DENY_CATEGORY_MISMATCH,
+                &join(&b("hardDenyCategories"), key),
+                format!(
+                    "{key} is none_in_scope, but the deny entry {entry} carries {key} and {by} \
+                     reaches it: this entry is an asset of the group that your allow selectors \
+                     reach; write listed or listed_known"
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn read_escalation(value: Option<&Value>, walk: &mut Walk) -> R<Escalation> {
@@ -1072,7 +1157,23 @@ fn read_stop_conditions(value: Option<&Value>, walk: &mut Walk) -> R<StopConditi
     };
     let obj = read::object(value, &path, "stopConditions")?;
     read::first_unknown(obj, &["onScopeViolation", "onTargetDegradation"], &path)?;
-    let flag = |k: &str| read_true_flag(k, obj.get(k)).map_err(|e| e.at(&join(&path, k)));
+    // Round 15 F15-10: a builder drops a flag written false, as the RoE
+    // route leaves it out, and the validator refuses it. A grant whose
+    // flags are all dropped leaves stopConditions out (the writer); the
+    // empty-object rule below is for a request's own {}.
+    let mut flag = |k: &str| -> R<bool> {
+        let at = join(&path, k);
+        let (on, dropped) =
+            names::read_droppable_flag(k, obj.get(k), walk.stage).map_err(|e| e.at(&at))?;
+        if dropped {
+            walk.rewrites([rewrite(
+                vcodes::REWRITE_DROPPED_REDUNDANT,
+                vec![at],
+                Vec::new(),
+            )]);
+        }
+        Ok(on)
+    };
     let s = StopConditions {
         on_scope_violation: flag("onScopeViolation")?,
         on_target_degradation: flag("onTargetDegradation")?,
@@ -1180,24 +1281,29 @@ fn read_body(value: Option<&Value>, frame: &Frame<'_>, walk: &mut Walk) -> R<Bod
             "engagementModel",
             BODY,
             codes::MISSING_ENGAGEMENT_MODEL,
-            "engagementModel is one_time or recurring",
+            ENGAGEMENT_MODELS,
         )?,
         &mp,
         "engagementModel",
     )? {
         "one_time" => EngagementModel::OneTime,
         "recurring" => EngagementModel::Recurring,
+        "continuous" => EngagementModel::Continuous,
+        "triggered" => EngagementModel::Triggered,
         _ => {
             return Err(refuse(
                 codes::ENGAGEMENT_MODEL_UNKNOWN,
                 &mp,
-                "engagementModel is one_time or recurring",
+                ENGAGEMENT_MODELS,
             ))
         }
     };
+    // Round 11 F11-10: text, like approvalReference. It decides nothing, and
+    // section 5 compares it as bytes, so a purchase order such as
+    // "PO 4500012345" is written as the client has it.
     let customer_reference = obj
         .get("customerReference")
-        .map(|v| read::id_string(v, &b("customerReference"), "customerReference"))
+        .map(|v| read::text(v, &b("customerReference"), "customerReference"))
         .transpose()?;
     // dataVersions: the builder writes the running core's (round 7 W16: a
     // request may carry them, as a signed grant does, and they are
@@ -1354,8 +1460,11 @@ fn read_body(value: Option<&Value>, frame: &Frame<'_>, walk: &mut Walk) -> R<Bod
         walk.report.overlapping_deny.extend(deny.overlaps);
         entries::allow_inside_deny(&t.written, &deny.list.entries, &hp)?;
     }
+    let hard_deny_categories = read_categories(obj.get("hardDenyCategories"), &deny.list.entries)?;
+    if stage == Stage::Build {
+        contradicted_none_in_scope(&hard_deny_categories, &deny.list, &t.targets, &hp)?;
+    }
     let hard_deny = deny.list.entries;
-    let hard_deny_categories = read_categories(obj.get("hardDenyCategories"), &hard_deny)?;
     // assetCriticality
     let cp = b("assetCriticality");
     let Some(cv) = obj.get("assetCriticality") else {
@@ -1767,31 +1876,33 @@ fn walk_grant(input: &Value, stage: Stage) -> R<(Grant, Report)> {
                 }
             }
         }
-        // Round 7 W18, and round 8 X14: a request that carries a proof came
-        // from a signed root, so the note fires whatever its status entries.
-        const NO_STATUS: &str = "add credentialStatus to every root, so you can end an old root \
-                                 yourself when you sign a new one; without it, a corrected root \
-                                 needs a higher roeVersion, or the enforcement point pins \
-                                 rootDigest";
+        // Round 13 F13-10 (conformance L8): the note fires on every root
+        // this builder writes, because a gateway that has loaded a root
+        // refuses another root at the same engagementId and roeVersion with
+        // a different digest, whatever its status entry (A16-24). Round 7
+        // W18 and round 8 X14 add the signed-root text when the request
+        // carries a proof.
+        const EVERY_ROOT: &str = "a corrected root needs a higher roeVersion at any gateway that \
+                                  has loaded this one, with or without a status entry (A16-24); \
+                                  in the RoE route that means a new roe_version";
+        const NO_STATUS: &str = "add credentialStatus, so you can end an old root yourself";
         const FROM_SIGNED: &str = "this came from a signed root: if it replaces that root, give \
                                    it a new id, a higher roeVersion and its own credentialStatus \
                                    entry, then end the old entry";
-        let detail = match (
-            obj.contains_key("proof"),
-            grant.credential_status.is_empty(),
-        ) {
-            (true, true) => Some(format!("{FROM_SIGNED}; {NO_STATUS}")),
-            (true, false) => Some(FROM_SIGNED.to_string()),
-            (false, true) => Some(NO_STATUS.to_string()),
-            (false, false) => None,
-        };
-        if let Some(detail) = detail {
-            report.notes.push(Note::new(
-                codes::NOTE_ROOT_NEEDS_NEW_VERSION,
-                vec![String::new()],
-                detail,
-            ));
+        let mut detail = EVERY_ROOT.to_string();
+        if grant.credential_status.is_empty() {
+            detail.push_str("; ");
+            detail.push_str(NO_STATUS);
         }
+        if obj.contains_key("proof") {
+            detail.push_str("; ");
+            detail.push_str(FROM_SIGNED);
+        }
+        report.notes.push(Note::new(
+            codes::NOTE_ROOT_NEEDS_NEW_VERSION,
+            vec![String::new()],
+            detail,
+        ));
         report.hard_deny_categories = SE009_GROUPS
             .iter()
             .zip(&grant.engagement.hard_deny_categories)

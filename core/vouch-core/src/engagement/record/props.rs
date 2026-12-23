@@ -7,6 +7,8 @@
 //!   build to the same bytes and digest, or are refused with the same code
 //!   (E2).
 
+use std::collections::BTreeMap;
+
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
 use serde_json::{json, Value};
@@ -329,4 +331,343 @@ fn most_picks_build() {
         }
     }
     assert!(ok > 120, "only {ok} of 400 picks build");
+}
+
+// Round 11 F11-5: the carve comes before the union by services. The builder
+// aggregates, then carves and drops; a plain carve-first model must give
+// the same blocks for any request, and refuse the same written selectors.
+
+const V6_BLOCKS: [&str; 12] = [
+    "2001:db8:a::/48",
+    "2001:db8:a::/47",
+    "2001:db8:a::/56",
+    "2001:db8:a:64::/95",
+    "2001:db8:a:64::/64",
+    "2001:db8:a:64:0:1::/96",
+    "2001:db8:a:64:0:1:0:5/128",
+    "2001:db8:a:64:8000::/65",
+    "2001:db8:a:65::/64",
+    "2001:db8:a:65::10/128",
+    "2001:db8:b::/48",
+    "2001:db8:a:64::/96",
+];
+const V6_LISTED: [&[&str]; 4] = [
+    &["2001:db8:a:64::/96"],
+    &["2001:db8:a:64::/64"],
+    &["2001:db8:a:64::/96", "2001:db8:a:64:0:1::/96"],
+    &["2001:db8:a:64::/96", "2001:db8:b:64::/96"],
+];
+
+fn carve_request(
+    blocks: &[(u8, u8)],
+    listed: u8,
+) -> (Value, Vec<(String, Value)>, &'static [&'static str]) {
+    let listed = V6_LISTED[listed as usize % V6_LISTED.len()];
+    let written: Vec<(String, Value)> = blocks
+        .iter()
+        .map(|(i, bits)| {
+            (
+                V6_BLOCKS[*i as usize % V6_BLOCKS.len()].to_string(),
+                services(*bits),
+            )
+        })
+        .collect();
+    let mut r = u1();
+    let assets: Vec<Value> = written
+        .iter()
+        .map(|(b, s)| with(range(b), "services", s.clone()))
+        .collect();
+    set(
+        &mut r,
+        &p("/targets"),
+        json!({"assets": assets, "nat64Prefixes": listed}),
+    );
+    (r, written, listed)
+}
+
+proptest! {
+    #![proptest_config(fixed(0x7231_315f, 300))]
+
+    #[test]
+    fn carve_first_model_agrees(
+        blocks in prop::collection::vec((any::<u8>(), any::<u8>()), 1..6),
+        listed in any::<u8>(),
+    ) {
+        use crate::engagement::addresses::{
+            aggregate_by, carve_translator_prefixes, check_allow_blocks, parse_prefix,
+            services::build_services, ServiceSet,
+        };
+        let (r, written, listed) = carve_request(&blocks, listed);
+        let nat64: Vec<_> = listed.iter().map(|t| parse_prefix(t).unwrap()).collect();
+        let got = build_grant(&r);
+        // The model: a written selector inside, equal to, or covered whole by
+        // the listed prefixes is refused at its own path; the rest are carved
+        // one by one, then aggregated.
+        let mut fed: Vec<(crate::engagement::addresses::Prefix, ServiceSet)> = Vec::new();
+        let mut refused_at: Option<usize> = None;
+        for (i, (t, s)) in written.iter().enumerate() {
+            let b = parse_prefix(t).unwrap();
+            let svc = build_services(s).unwrap().services;
+            match carve_translator_prefixes(b, &nat64) {
+                Some(c) if c.pieces.is_empty() => {
+                    refused_at.get_or_insert(i);
+                }
+                Some(c) => fed.extend(c.pieces.into_iter().map(|p| (p, svc.clone()))),
+                None if nat64.iter().any(|n| n.contains(b)) => {
+                    refused_at.get_or_insert(i);
+                }
+                None => fed.push((b, svc)),
+            }
+        }
+        if let Some(i) = refused_at {
+            let e = got.expect_err("the model refuses");
+            prop_assert_eq!(e.code, "address_embeds_ipv4");
+            prop_assert_eq!(e.path, p(&format!("/targets/assets/{i}")));
+        } else {
+            let model = aggregate_by(&fed, |a, b| a.union(b));
+            let prefixes: Vec<_> = model.iter().map(|m| m.prefix).collect();
+            match got {
+                Ok(b) => {
+                    let assets = b.grant.pointer(&p("/targets/assets")).unwrap().as_array().unwrap().clone();
+                    let want: Vec<Value> = model
+                        .iter()
+                        .map(|m| json!({"kind": "ipRange", "prefix": m.prefix.canonical_text(), "services": m.value.to_json()}))
+                        .collect();
+                    prop_assert_eq!(assets, want);
+                    validate_grant(&b.grant).unwrap();
+                    // A split names exactly the selectors whose carved
+                    // addresses carry more than one set of services, and a
+                    // carve exactly those that strictly hold a listed prefix.
+                    for (i, (t, _)) in written.iter().enumerate() {
+                        let w = parse_prefix(t).unwrap();
+                        let sets: Vec<&ServiceSet> = model
+                            .iter()
+                            .filter(|m| w.overlaps(m.prefix))
+                            .map(|m| &m.value)
+                            .collect();
+                        let split = sets.iter().any(|s| *s != sets[0]);
+                        let at = p(&format!("/targets/assets/{i}"));
+                        let named = |kind: &str| {
+                            b.report
+                                .rewrites
+                                .iter()
+                                .any(|r| r.kind == kind && r.input_paths.contains(&at))
+                        };
+                        prop_assert_eq!(named("split_by_services"), split, "{}", t);
+                        let holds = nat64.iter().any(|n| w.contains(*n) && *n != w);
+                        prop_assert_eq!(named("translator_prefix_carved"), holds, "{}", t);
+                    }
+                }
+                Err(e) => {
+                    // Refused for another reason: the model's blocks are
+                    // refused by the same check.
+                    let m = check_allow_blocks(&prefixes, &[], &nat64).unwrap_err();
+                    prop_assert_eq!(e.code, m.code);
+                }
+            }
+        }
+    }
+}
+
+/// The carve-first picks both build and refuse often, so the model test is
+/// not vacuous.
+#[test]
+fn carve_picks_build_and_refuse() {
+    use proptest::strategy::ValueTree;
+    use proptest::test_runner::TestRunner;
+    let mut runner = TestRunner::new(fixed(0x7231_315f, 300));
+    let strategy = (
+        prop::collection::vec((any::<u8>(), any::<u8>()), 1..6),
+        any::<u8>(),
+    );
+    let (mut ok, mut written_refused, mut other) = (0, 0, 0);
+    for _ in 0..300 {
+        let (blocks, listed) = strategy.new_tree(&mut runner).unwrap().current();
+        match build_grant(&carve_request(&blocks, listed).0) {
+            Ok(_) => ok += 1,
+            Err(e) if e.code == "address_embeds_ipv4" => written_refused += 1,
+            Err(_) => other += 1,
+        }
+    }
+    eprintln!("carve picks: {ok} built, {written_refused} address_embeds_ipv4, {other} other");
+    assert!(
+        ok > 60 && written_refused > 30,
+        "{ok} built, {written_refused} refused"
+    );
+}
+
+// Round 12 F12-11: a criticality entry below the default is carved like an
+// allow block. The builder aggregates each level's blocks, then carves; a
+// plain carve-first model must give the same entries for any request, and
+// refuse the same written entries.
+
+const LOWER_LEVELS: [&str; 3] = ["non_production", "production", "unknown"];
+
+fn lowering_request(
+    blocks: &[(u8, u8)],
+    listed: u8,
+) -> (Value, Vec<(String, &'static str)>, &'static [&'static str]) {
+    let listed = V6_LISTED[listed as usize % V6_LISTED.len()];
+    let written: Vec<(String, &'static str)> = blocks
+        .iter()
+        .map(|(i, l)| {
+            (
+                V6_BLOCKS[*i as usize % V6_BLOCKS.len()].to_string(),
+                LOWER_LEVELS[*l as usize % LOWER_LEVELS.len()],
+            )
+        })
+        .collect();
+    let mut r = u1();
+    set(&mut r, &p("/targets/nat64Prefixes"), json!(listed));
+    let assets: Vec<Value> = written
+        .iter()
+        .map(|(b, l)| json!({"target": b, "criticality": l}))
+        .collect();
+    // With the default at critical, all three levels lower.
+    set(
+        &mut r,
+        &p("/assetCriticality"),
+        json!({"default": "critical", "assets": assets}),
+    );
+    (r, written, listed)
+}
+
+proptest! {
+    #![proptest_config(fixed(0x7231_325f, 300))]
+
+    #[test]
+    fn lowering_carve_first_model_agrees(
+        blocks in prop::collection::vec((any::<u8>(), any::<u8>()), 1..6),
+        listed in any::<u8>(),
+    ) {
+        use crate::engagement::addresses::{
+            aggregate_by, carve_translator_prefixes, check_lowering_blocks, parse_prefix, Prefix,
+        };
+        let (r, written, listed) = lowering_request(&blocks, listed);
+        let nat64: Vec<_> = listed.iter().map(|t| parse_prefix(t).unwrap()).collect();
+        let got = build_grant(&r);
+        // The model: a written entry inside, equal to, or covered whole by
+        // the listed prefixes is refused at its own path; the rest are carved
+        // one by one, then aggregated level by level.
+        let mut fed: Vec<(Prefix, &str)> = Vec::new();
+        let mut refused_at: Option<usize> = None;
+        for (i, (t, level)) in written.iter().enumerate() {
+            let b = parse_prefix(t).unwrap();
+            match carve_translator_prefixes(b, &nat64) {
+                Some(c) if c.pieces.is_empty() => {
+                    refused_at.get_or_insert(i);
+                }
+                Some(c) => fed.extend(c.pieces.into_iter().map(|q| (q, *level))),
+                None if nat64.iter().any(|n| n.contains(b)) => {
+                    refused_at.get_or_insert(i);
+                }
+                None => fed.push((b, *level)),
+            }
+        }
+        if let Some(i) = refused_at {
+            let e = got.expect_err("the model refuses");
+            prop_assert_eq!(e.code, "address_embeds_ipv4");
+            prop_assert_eq!(e.path, p(&format!("/assetCriticality/assets/{i}/target")));
+            return Ok(());
+        }
+        let mut model: Vec<(Prefix, &str)> = Vec::new();
+        for level in LOWER_LEVELS {
+            let mine: Vec<(Prefix, ())> =
+                fed.iter().filter(|(_, l)| *l == level).map(|(q, _)| (*q, ())).collect();
+            model.extend(aggregate_by(&mine, |_, _| ()).into_iter().map(|b| (b.prefix, level)));
+        }
+        let mut want: Vec<String> = model
+            .iter()
+            .map(|(q, l)| {
+                crate::jcs::canonicalize_to_string(&json!({
+                    "target": {"kind": "ipRange", "prefix": q.canonical_text()},
+                    "criticality": l,
+                }))
+            })
+            .collect();
+        want.sort();
+        match got {
+            Ok(b) => {
+                let mut have: Vec<String> = b
+                    .grant
+                    .pointer(&p("/assetCriticality/assets"))
+                    .unwrap()
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(crate::jcs::canonicalize_to_string)
+                    .collect();
+                have.sort();
+                prop_assert_eq!(have, want);
+                validate_grant(&b.grant).unwrap();
+                let mut again = b.grant.clone();
+                again["timesAreUtc"] = json!(true);
+                prop_assert_eq!(build_grant(&again).unwrap().grant, b.grant.clone());
+                // A carve names exactly the written entries that strictly
+                // hold a listed prefix.
+                for (i, (t, _)) in written.iter().enumerate() {
+                    let w = parse_prefix(t).unwrap();
+                    let at = p(&format!("/assetCriticality/assets/{i}"));
+                    let named = b.report.rewrites.iter().any(|r| {
+                        r.kind == "translator_prefix_carved" && r.input_paths.contains(&at)
+                    });
+                    let holds = nat64.iter().any(|n| w.contains(*n) && *n != w);
+                    prop_assert_eq!(named, holds, "{}", t);
+                }
+            }
+            Err(e) if e.code == "duplicate_entry" => {
+                // Two levels for one block.
+                let mut blocks: Vec<Prefix> = model.iter().map(|(q, _)| *q).collect();
+                blocks.sort();
+                prop_assert!(blocks.windows(2).any(|w| w[0] == w[1]), "{}", e);
+            }
+            Err(e) => {
+                // Refused for another reason: the model's blocks are refused
+                // by the same check.
+                let blocks: Vec<Prefix> = model.iter().map(|(q, _)| *q).collect();
+                let m = check_lowering_blocks(&blocks, &nat64).unwrap_err();
+                prop_assert_eq!(e.code, m.code, "{}", e);
+            }
+        }
+    }
+}
+
+/// The lowering picks both build and refuse often, so the model test is not
+/// vacuous.
+#[test]
+fn lowering_picks_build_and_refuse() {
+    use proptest::strategy::ValueTree;
+    use proptest::test_runner::TestRunner;
+    let mut runner = TestRunner::new(fixed(0x7231_325f, 300));
+    let strategy = (
+        prop::collection::vec((any::<u8>(), any::<u8>()), 1..6),
+        any::<u8>(),
+    );
+    let (mut ok, mut carved, mut refused) = (0, 0, 0);
+    let mut codes: BTreeMap<&str, usize> = BTreeMap::new();
+    for _ in 0..300 {
+        let (blocks, listed) = strategy.new_tree(&mut runner).unwrap().current();
+        let got = build_grant(&lowering_request(&blocks, listed).0);
+        if let Err(e) = &got {
+            *codes.entry(e.code).or_default() += 1;
+        }
+        match got {
+            Ok(b) => {
+                ok += 1;
+                if b.report
+                    .rewrites
+                    .iter()
+                    .any(|r| r.kind == "translator_prefix_carved")
+                {
+                    carved += 1;
+                }
+            }
+            Err(_) => refused += 1,
+        }
+    }
+    eprintln!("lowering picks: {ok} built ({carved} carved), {refused} refused: {codes:?}");
+    assert!(
+        ok > 60 && carved > 30 && refused > 30,
+        "{ok} {carved} {refused}"
+    );
 }

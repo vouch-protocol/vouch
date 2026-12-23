@@ -530,6 +530,13 @@ fn pause_entry<'a>(item: &'a Value, path: &str) -> TimeResult<(&'a str, &'a str)
     Ok((read("start")?, read("end")?))
 }
 
+/// `pause_inverted`, then `pause_outside_window` for a pause that shares no
+/// instant with the window `[start, end)` (round 10 R10-11). A pause that
+/// ends at or before the window's start is refused at its `start`, one that
+/// starts at or after the window's end at its `end`. A wrong year or month
+/// lands here. A pause partly outside the window passes this check: a
+/// builder cuts it ([`cut_pause`]), and the validator refuses it as
+/// `not_canonical` ([`check_pause_inside`]).
 fn check_pause(p: Pause, start: i64, end: i64, path: &str) -> TimeResult<()> {
     if p.start >= p.end {
         return Err(TimeError::new(
@@ -542,24 +549,62 @@ fn check_pause(p: Pause, start: i64, end: i64, path: &str) -> TimeResult<()> {
             ),
         ));
     }
-    if p.start < start {
+    if p.end <= start {
         return Err(TimeError::new(
             "pause_outside_window",
             &join(path, "start"),
             format!(
-                "the pause starts at {}, before the window ({})",
+                "the pause, {} to {}, lies wholly before the window, which starts at {}",
                 format_grant_time(p.start),
+                format_grant_time(p.end),
                 format_grant_time(start)
             ),
         ));
     }
-    if p.end > end {
+    if p.start >= end {
         return Err(TimeError::new(
             "pause_outside_window",
             &join(path, "end"),
             format!(
-                "the pause ends at {}, after the window ({})",
+                "the pause, {} to {}, lies wholly after the window, which ends at {}",
+                format_grant_time(p.start),
                 format_grant_time(p.end),
+                format_grant_time(end)
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// A pause that overlaps the window, cut to `[start, end)` (round 10
+/// R10-11). The cut only removes time when testing is closed anyway, so a
+/// pause never widens testing. Returns the cut pause and whether its start
+/// and its end were cut.
+fn cut_pause(p: Pause, start: i64, end: i64) -> (Pause, bool, bool) {
+    let cut = Pause {
+        start: p.start.max(start),
+        end: p.end.min(end),
+    };
+    (cut, cut.start != p.start, cut.end != p.end)
+}
+
+/// The validator's rule for a pause that overlaps the window: it lies
+/// wholly inside, or it is `not_canonical`, because a builder cuts it to
+/// the window (round 10 R10-11).
+fn check_pause_inside(p: Pause, start: i64, end: i64, path: &str) -> TimeResult<()> {
+    let (_, start_cut, end_cut) = cut_pause(p, start, end);
+    if start_cut || end_cut {
+        let (key, edge) = if start_cut {
+            ("start", "starts before the window")
+        } else {
+            ("end", "ends after the window")
+        };
+        return Err(TimeError::new(
+            "not_canonical",
+            &join(path, key),
+            format!(
+                "the pause {edge} ({} to {}); a builder cuts a pause to the window",
+                format_grant_time(start),
                 format_grant_time(end)
             ),
         ));
@@ -676,6 +721,12 @@ fn window_json(rules: &WindowRules) -> Value {
 /// `pause_outside_window`, then at most [`MAX_PAUSES`] after merging),
 /// `maxRunMinutes` and `minClockSkewSeconds`.
 ///
+/// Round 10 R10-11: `pause_outside_window` is for a pause wholly outside the
+/// window. A request pause partly outside it is cut to `[start, end)` and
+/// reported `cut_to_window`, from the cut bounds of the request's pause to
+/// the same bounds of the grant's pause it went into. A copied pause keeps
+/// its own rule: cut, or dropped when wholly outside, with no rewrite.
+///
 /// A request's `window.offsets` (round 8 X12), whatever its value, is
 /// dropped unread and reported `dropped_redundant` with empty `grantPaths`;
 /// the builder writes the schedule it computes and lists it in
@@ -777,6 +828,9 @@ pub fn build_window(
 
     let mut pauses: Vec<Pause> = Vec::new();
     let mut pause_inputs: Vec<(String, GrantTimeInput, GrantTimeInput)> = Vec::new();
+    // For each pause, whether a builder cut its start and its end to the
+    // window (round 10 R10-11; copied pauses are cut without a rewrite).
+    let mut pause_cuts: Vec<(bool, bool)> = Vec::new();
     if let Some(v) = obj.get("pauses") {
         let p = join(ib, "pauses");
         let list = pauses_list(v, &p)?;
@@ -822,8 +876,12 @@ pub fn build_window(
                 end: e.seconds,
             };
             check_pause(pause, start, end, &ip)?;
+            // Round 10 R10-11: a request pause partly outside the window is
+            // cut to it. A copied pause is already inside.
+            let (pause, start_cut, end_cut) = cut_pause(pause, start, end);
             pauses.push(pause);
             pause_inputs.push((ip, s, e));
+            pause_cuts.push((start_cut, end_cut));
         }
     }
     let (merged, into) = merge_pauses(&pauses);
@@ -836,6 +894,26 @@ pub fn build_window(
     for (k, from) in sources.into_iter().enumerate() {
         if from.len() > 1 {
             rewrites.push(Rewrite::new("merged", from, vec![join_index(&gp, k)]));
+        }
+    }
+    // Round 10 R10-11: each cut pause, from the bounds the builder cut to
+    // the same bounds of the pause it went into. A cut start becomes the
+    // window's start, the earliest a pause can start, so the merged pause
+    // starts there too; the same holds for a cut end.
+    for (i, &(start_cut, end_cut)) in pause_cuts.iter().enumerate() {
+        let ip = &pause_inputs[i].0;
+        let target = join_index(&gp, into[i]);
+        let keys: Vec<&str> = [("start", start_cut), ("end", end_cut)]
+            .iter()
+            .filter(|(_, cut)| *cut)
+            .map(|(k, _)| *k)
+            .collect();
+        if !keys.is_empty() {
+            rewrites.push(Rewrite::new(
+                "cut_to_window",
+                keys.iter().map(|k| join(ip, k)).collect(),
+                keys.iter().map(|k| join(&target, k)).collect(),
+            ));
         }
     }
     for (i, (ip, s, e)) in pause_inputs.iter().enumerate() {
@@ -906,7 +984,9 @@ pub fn build_window(
 /// 3.3.15). The same parsers as [`build_window`], and every value must be
 /// canonical (`not_canonical`). The recorded schedule is recomputed with this
 /// core's zone data ([`check_schedule`]); `recorded_release` is the grant's
-/// `dataVersions.timeZone`.
+/// `dataVersions.timeZone`. A pause wholly outside the window is
+/// `pause_outside_window`; one partly outside it is `not_canonical`, because a
+/// builder cuts it (round 10 R10-11).
 pub fn validate_window(
     window: &Value,
     valid_from: i64,
@@ -991,6 +1071,7 @@ pub fn validate_window(
                 end: parse_zoned_bound(e_text, &zone, &join(&ip, "end"))?,
             };
             check_pause(pause, start, end, &ip)?;
+            check_pause_inside(pause, start, end, &ip)?;
             if let Some(prev) = pauses.last() {
                 if pause.start <= prev.end {
                     return Err(TimeError::new(

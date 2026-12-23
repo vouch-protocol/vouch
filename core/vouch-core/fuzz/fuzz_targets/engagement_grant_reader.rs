@@ -25,7 +25,9 @@ fuzz_target!(|data: &[u8]| {
     };
     match record::validate_grant_text(text) {
         Ok(v) => {
-            let grant: Value = serde_json::from_str(text).unwrap();
+            // Round 11 F11-9: the reader skips one leading byte order mark.
+            let grant: Value =
+                serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(text)).unwrap();
             let again = record::validate_grant(&grant).unwrap();
             assert_eq!(again.engagement_digest, v.engagement_digest);
             assert_eq!(
@@ -47,11 +49,26 @@ fuzz_target!(|data: &[u8]| {
                         record::data_versions();
                     assert_eq!(b.grant, unsigned);
                 }
+                // The members only grantFromRoe writes are unknown_member in
+                // a request (3.4).
+                Err(e) if e.code == "unknown_member" => assert!(
+                    ["roeDigest", "roeWaived", "fromExtras"]
+                        .iter()
+                        .any(|m| e.path
+                            == format!("/credentialSubject/engagement/authorization/{m}")),
+                    "{e}"
+                ),
                 // Only the builder-only checks may refuse what the
-                // validator accepts: a split block inside a deny entry, and
-                // a third party's name.
+                // validator accepts: a split block inside a deny entry, a
+                // third party's name, and (round 13 F13-9) none_in_scope
+                // beside a deny entry an allow selector reaches.
                 Err(e) => assert!(
-                    ["allow_inside_deny", "third_party_unapproved"].contains(&e.code),
+                    [
+                        "allow_inside_deny",
+                        "third_party_unapproved",
+                        "deny_category_mismatch"
+                    ]
+                    .contains(&e.code),
                     "{e}"
                 ),
             }

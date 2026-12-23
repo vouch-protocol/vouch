@@ -7,8 +7,9 @@
 //!
 //! - **Grant times** ([`parse_grant_time_input`], [`parse_grant_time`]):
 //!   whole seconds, written with `Z` in a grant. A builder reads any offset up
-//!   to 14:00 either way and converts it. `-00:00` means "offset unknown" and
-//!   is refused.
+//!   to 14:00 either way and converts it, and reads an all-zero fraction
+//!   (`.000`) as the whole second (round 14 F14-9). `-00:00` means "offset
+//!   unknown" and is refused.
 //! - **The zone** ([`parse_zone_input`], [`parse_zone`]): `UTC` or a name the
 //!   pinned release lists in `zone1970.tab` or `zone.tab`. Legacy and
 //!   fixed-offset names are refused, and the detail names the zone the
@@ -28,6 +29,17 @@
 //!   instant in which a grant allows action, its end moved in by the clock
 //!   skew, so a gateway knows when a run may start and when to cut its
 //!   connections without reading local time itself.
+//! - **The status edge** ([`check_time_and_status`], round 17 F17-1): from
+//!   the status edge `v` minus the skew, testing waits for a fresh status
+//!   list (`status_near_stale`), and the opening ends there too.
+//! - **The chain's edges** ([`time_edges`]): the chain's opening, and the
+//!   start of the latest pause that cuts the chain's hours
+//!   ([`last_cutting_pause_start`], round 17 F17-2), which ends a standing
+//!   approval (A14-1).
+//! - **Native instants** ([`instant_text`], [`native_instant_ns`]): a typed
+//!   wrapper sends a native instant's exact stored value, its unit and its
+//!   epoch, and the core floors the exact instant once to the nanosecond and
+//!   writes it (round 16 F16-4). No wrapper does time arithmetic.
 //!
 //! The core never reads a clock: every instant comes from the caller.
 
@@ -38,6 +50,7 @@ use core::fmt;
 
 mod decide;
 mod instant;
+mod native;
 mod weekly;
 mod window;
 mod zone;
@@ -53,13 +66,18 @@ mod tests;
 mod vectors;
 
 pub use decide::{
-    check_time, effective_skew_seconds, opening, parse_clock_skew, valid_at_time, Opening,
+    check_time, check_time_and_status, effective_skew_seconds, last_cutting_pause_start, opening,
+    parse_clock_skew, status_near_stale, time_edges, valid_at_time, Opening, TimeEdges,
     TimeVerdict,
 };
 pub use instant::{
     format_grant_time, format_offset, format_target_time, parse_grant_time, parse_grant_time_input,
     parse_offset, parse_target_time, parse_validity, parse_validity_input, GrantTimeInput,
     MAX_OFFSET_SECONDS,
+};
+pub use native::{
+    instant_text, native_instant_ns, native_instant_text, parse_native_instant, NativeInstant,
+    NativeValue, MAX_EPOCH_SECONDS, MIN_EPOCH_SECONDS,
 };
 pub use weekly::{
     parse_weekly, parse_weekly_input, Weekly, WeeklyInput, MAX_WEEKLY_ENTRIES, MINUTES_PER_WEEK,
@@ -159,6 +177,8 @@ pub const DECISION_REASONS: &[&str] = &[
     "run_start_invalid",
     "run_spans_pause",
     "run_too_long",
+    // Round 17 F17-1: last, so it never hides another time reason.
+    "status_near_stale",
 ];
 
 /// The report's rewrite kinds the time rules use (section 3.4).
@@ -168,6 +188,7 @@ pub const REWRITE_KINDS: &[&str] = &[
     "merged",
     "dropped_empty",
     "dropped_redundant",
+    "cut_to_window",
 ];
 
 /// Join a JSON Pointer and one more member name, escaped as RFC 6901 says.
@@ -210,10 +231,32 @@ pub(crate) fn read_int(
     } else if n.as_u64().is_some() {
         return Err(TimeError::new(out_of_range_code, path, range()));
     } else {
+        // Round 16 F16-17 (conformance L6): a whole number in range written
+        // with a fraction or an exponent (`10.0`, `1e1`) is still refused,
+        // and the detail names the integer to write. Round 17 F17-8 (canon
+        // L1): the detail never repeats the number as read, which can differ
+        // from what was written, and names an integer only below 2^53 in
+        // size, where the value read is the literal's. Negative zero names
+        // none: `-0` and `-0.0` read the same, and `-0` has no fraction.
+        let whole = n.as_f64().and_then(|f| {
+            let i = f as i128;
+            (i as f64 == f
+                && !(f == 0.0 && f.is_sign_negative())
+                && i.unsigned_abs() < 1 << 53
+                && (i128::from(low)..=i128::from(high)).contains(&i))
+            .then_some(i)
+        });
+        let fix = match whole {
+            Some(i) => format!(": write {i}"),
+            None => String::new(),
+        };
         return Err(TimeError::new(
             "wrong_type",
             path,
-            format!("{}, written without a fraction or an exponent", range()),
+            format!(
+                "{}, written without a fraction or an exponent{fix}",
+                range()
+            ),
         ));
     };
     if !(low..=high).contains(&v) {

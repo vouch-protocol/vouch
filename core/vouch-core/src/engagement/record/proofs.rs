@@ -342,6 +342,10 @@ fn check_options(grant: &Value, verification_method: &str, created: &str) -> R<V
     if let Some(m) = unsigned.as_object_mut() {
         m.remove("proof");
     }
+    // The grant must validate (3.6), and the validator counts its size
+    // (3.9). The proof it carries is replaced, so the form without it is
+    // measured here; signing measures the signed form again.
+    super::grant_size(&unsigned)?;
     let issuer = grant.get("issuer").and_then(Value::as_str).unwrap_or("");
     let mut probe = Map::new();
     probe.insert("verificationMethod".into(), json!(verification_method));
@@ -401,7 +405,23 @@ pub(super) fn sign_grant(
     out
 }
 
+/// Round 12 F12-7: the 1 MiB limit counts the proofs (3.9), so a grant
+/// built near the limit can be too large once signed. Signing refuses it
+/// (`too_large`) rather than return a grant every validator refuses.
 fn sign_inner(grant: &Value, seed: &[u8; 32], opts: &SignOptions<'_>) -> R<Value> {
+    let signed = sign_unchecked(grant, seed, opts)?;
+    super::grant_size(&signed).map_err(|mut e| {
+        e.detail = format!(
+            "once signed, {}; the limit counts the proofs, so make the grant smaller, for \
+             example by merging entries or shortening text",
+            e.detail
+        );
+        e
+    })?;
+    Ok(signed)
+}
+
+fn sign_unchecked(grant: &Value, seed: &[u8; 32], opts: &SignOptions<'_>) -> R<Value> {
     crate::nesting::deep_guard!(Err(super::too_deep_refusal()); grant);
     let unsigned = check_options(grant, opts.verification_method, opts.created)?;
     let crypto =

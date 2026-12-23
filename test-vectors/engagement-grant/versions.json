@@ -4,6 +4,14 @@
     "sha256": "1b673309e78b54f0092e71b42fc29f2bd017b7bb4813520f1444e9667175c16b",
     "version": 1
   },
+  "defaultIgnorable": {
+    "count": 4174,
+    "ranges": 17,
+    "sha256": "1d73d44605b30c654700905bcc707f1132b494d7f4781740e01415cbb7d56dc5",
+    "source": "https://www.unicode.org/Public/15.1.0/ucd/DerivedCoreProperties.txt",
+    "sourceSha256": "f55d0db69123431a7317868725b1fcbf1eab6b265d756d1bd7f0f6d9f9ee108b",
+    "unicodeVersion": "15.1.0"
+  },
   "ianaSpecialRegistries": {
     "date": "2026-12-22",
     "ipv4Sha256": "eb6a86019369dfaa928ce6122a9ffa64a60478654ea3122efd146892695d955b",
@@ -26,6 +34,6 @@
     "unicodeVersion": "15.1.0"
   },
   "specialRanges": {
-    "sha256": "108e75ee883671b61c5e85bb59fac84b5e7345904433d41b00526714087ad4c8"
+    "sha256": "236835e85d5619ec4fcdd48d00286146cab4a4f0ce7b32f5dc3229d5276aa448"
   }
 }

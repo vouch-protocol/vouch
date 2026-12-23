@@ -14,12 +14,12 @@ use super::report::{rewrite, Note};
 use crate::engagement::addresses::services::{build_services, validate_services, ServiceSet};
 use crate::engagement::addresses::{
     self, aggregate_by, check_allow_blocks, parse_prefix, require_canonical_prefix,
-    shorthand_prefix, unused_acknowledgements, Prefix, RangeClass,
+    shorthand_prefix, unused_acknowledgements, AggregatedBlock, Prefix, RangeClass,
 };
 use crate::engagement::names::{
-    self, check_domain_selector, codes as vcodes, domain_shorthand, read_true_flag,
-    reduce_domain_allow, shorthand_family, DomainAllow, DomainSelector, DomainSelectorFields,
-    EntryRole, ShorthandFamily, ShorthandList, Stage,
+    self, check_domain_selector, codes as vcodes, domain_shorthand, reduce_domain_allow,
+    shorthand_family, DomainAllow, DomainSelector, DomainSelectorFields, EntryRole,
+    ShorthandFamily, ShorthandList, Stage,
 };
 use crate::engagement::time::Rewrite;
 
@@ -407,56 +407,150 @@ pub(super) fn read_targets(value: Option<&Value>, stage: Stage, base: &str) -> R
         }
     }
 
-    // The canonical allow set: domains reduced (3.3.7), blocks aggregated by
-    // service set (3.3.4).
+    // The canonical allow set: domains reduced (3.3.7).
     let domain_inputs: Vec<usize> = domains.iter().map(|d| d.input).collect();
     let set = reduce_domain_allow(&domains.iter().map(|d| d.allow.clone()).collect::<Vec<_>>())
         .map_err(|e| remap(e, &ap, &domain_inputs))?;
+    let nd = set.entries.len();
+
+    // The client's translator prefixes (3.3.3, round 7 W4). Round 9 R9-5:
+    // required in every request, since a listed prefix changes which
+    // resolutions are accepted even in a grant that allows no IPv6 prefix and
+    // no name (a denied name's resolution is read through it). Read here,
+    // before the allow blocks, because the carve needs them; a refusal waits
+    // until after the allow-set cap, where it came before round 10.
+    let np = join(base, "nat64Prefixes");
+    let nat64_read: R<(Vec<Prefix>, Vec<usize>)> = match obj.get("nat64Prefixes") {
+        None => Err(refuse(
+            vcodes::MISSING_NAT64_PREFIXES,
+            &np,
+            format!(
+                "targets.nat64Prefixes is \"none\", or lists every prefix through which a \
+                 network on the path, the client's or the tester's, translates IPv6 to IPv4; {}",
+                addresses::NONE_MEANS
+            ),
+        )),
+        Some(v) => match stage {
+            Stage::Build => addresses::build_nat64_member(v)
+                .map(|b| (b.prefixes, b.dropped))
+                .map_err(|e| e.at(&np)),
+            Stage::Validate => addresses::validate_nat64_member(v)
+                .map(|p| (p, Vec::new()))
+                .map_err(|e| e.at(&np)),
+        },
+    };
+
+    let listed: &[Prefix] = match &nat64_read {
+        Ok((p, _)) => p,
+        Err(_) => &[],
+    };
+
+    // Round 11 F11-5: an allow selector, as written, inside or equal to a
+    // listed translator prefix is refused at its own path, even when a
+    // selector beside it would aggregate over it.
+    if stage == Stage::Build {
+        for r in &ranges {
+            addresses::check_written_allow_block(r.prefix, listed)
+                .map_err(|e| e.at(&read::at(&ap, r.input)))?;
+        }
+    }
+
+    // The allow blocks (3.3.4). Round 11 F11-5: each written selector is
+    // carved around the listed translator prefixes it strictly holds before
+    // the union by services, so every address outside them gets the union
+    // of the services of the selectors that hold it, and each set of
+    // services becomes the smallest cover of its addresses. The result
+    // never depends on how the request splits its blocks or their services.
+    //
+    // Carving each selector and then aggregating gives the same blocks as
+    // aggregating, carving each aggregated block that strictly holds a
+    // listed prefix, and dropping each one inside or equal to a listed
+    // prefix. An address outside the listed prefixes keeps its services
+    // either way, and no two blocks left are siblings with the same services,
+    // so they are the one smallest cover. The second way is used here: it
+    // carves each block once, however many selectors repeat or nest it.
+    // Round 10 R10-3 still holds: the cap counts blocks after merging,
+    // splitting and carving, and the validator refuses an uncarved block.
     let pairs: Vec<(Prefix, ServiceSet)> = ranges
         .iter()
         .map(|r| (r.prefix, r.services.clone()))
         .collect();
-    let blocks = aggregate_by(&pairs, |a, b| a.union(b));
-    let nd = set.entries.len();
+    let merged_blocks = aggregate_by(&pairs, |a, b| a.union(b));
+    let mut blocks: Vec<AggregatedBlock<ServiceSet>> = Vec::with_capacity(merged_blocks.len());
+    let mut pieces_of: Vec<Vec<usize>> = Vec::with_capacity(merged_blocks.len());
+    for (k, b) in merged_blocks.iter().enumerate() {
+        if stage == Stage::Build && listed.iter().any(|n| n.contains(b.prefix)) {
+            // Every selector that reaches this block strictly holds the
+            // listed prefix (one inside or equal was refused above), so the
+            // carve takes the whole block out.
+            pieces_of.push(Vec::new());
+            continue;
+        }
+        let Some(c) = addresses::carve_translator_prefixes(b.prefix, listed) else {
+            pieces_of.push(vec![blocks.len()]);
+            blocks.push(b.clone());
+            continue;
+        };
+        if stage == Stage::Validate {
+            // Round 12 F12-9: at the first grant block inside the block the
+            // aggregation formed.
+            let first = b
+                .sources
+                .iter()
+                .map(|&s| ranges[s].input)
+                .min()
+                .unwrap_or(nd + k);
+            let held: Vec<String> = c.carved.iter().map(|p| p.canonical_text()).collect();
+            return Err(refuse(
+                vcodes::NOT_CANONICAL,
+                &read::at(&ap, first),
+                format!(
+                    "{} holds the translator prefix {} that targets.nat64Prefixes lists; a \
+                     builder carves it out and writes the {} blocks around it",
+                    b.prefix,
+                    held.join(" and "),
+                    c.pieces.len()
+                ),
+            ));
+        }
+        let mut ks = Vec::with_capacity(c.pieces.len());
+        for piece in c.pieces {
+            let mut sources: Vec<usize> = b
+                .sources
+                .iter()
+                .copied()
+                .filter(|&s| ranges[s].prefix.overlaps(piece))
+                .collect();
+            if sources.is_empty() {
+                sources = b.sources.clone();
+            }
+            ks.push(blocks.len());
+            blocks.push(AggregatedBlock {
+                prefix: piece,
+                value: b.value.clone(),
+                sources,
+            });
+        }
+        pieces_of.push(ks);
+    }
     if nd + blocks.len() > super::MAX_ENTRIES {
         return Err(refuse(
             vcodes::LIST_TOO_LONG,
             &ap,
             format!(
-                "at most {} allow selectors, after merging and splitting",
+                "at most {} allow selectors, after merging, splitting and carving",
                 super::MAX_ENTRIES
             ),
         ));
     }
-
-    // The client's translator prefixes (3.3.3, round 7 W4). Round 9 R9-5:
-    // required in every request, since a listed prefix changes which
-    // resolutions are accepted even in a grant that allows no IPv6 prefix and
-    // no name (a denied name's resolution is read through it).
-    let np = join(base, "nat64Prefixes");
-    let nat64 =
-        match obj.get("nat64Prefixes") {
-            None => return Err(refuse(
-                vcodes::MISSING_NAT64_PREFIXES,
-                &np,
-                "targets.nat64Prefixes is \"none\", or lists every prefix through which a network \
-                 on the path, the client's or the tester's, translates IPv6 to IPv4",
-            )),
-            Some(v) => match stage {
-                Stage::Build => {
-                    let b = addresses::build_nat64_member(v).map_err(|e| e.at(&np))?;
-                    for i in b.dropped {
-                        rewrites.push(rewrite(
-                            names::codes::REWRITE_DROPPED_REDUNDANT,
-                            vec![read::at(&np, i)],
-                            Vec::new(),
-                        ));
-                    }
-                    b.prefixes
-                }
-                Stage::Validate => addresses::validate_nat64_member(v).map_err(|e| e.at(&np))?,
-            },
-        };
+    let (nat64, nat64_dropped) = nat64_read?;
+    for i in nat64_dropped {
+        rewrites.push(rewrite(
+            names::codes::REWRITE_DROPPED_REDUNDANT,
+            vec![read::at(&np, i)],
+            Vec::new(),
+        ));
+    }
 
     // The acknowledged special ranges (3.3.5).
     let kp = join(base, "acknowledgedRanges");
@@ -508,10 +602,19 @@ pub(super) fn read_targets(value: Option<&Value>, stage: Stage, base: &str) -> R
     }
 
     // requireAddressMatch: true only, and only where it can act (round 7
-    // W14).
+    // W14). Round 15 F15-10: a builder drops false, as the RoE route leaves
+    // it out; the validator refuses it.
     let rp = join(base, "requireAddressMatch");
-    let mut require = read_true_flag("requireAddressMatch", obj.get("requireAddressMatch"))
-        .map_err(|e| e.at(&rp))?;
+    let (mut require, dropped) =
+        names::read_droppable_flag("requireAddressMatch", obj.get("requireAddressMatch"), stage)
+            .map_err(|e| e.at(&rp))?;
+    if dropped {
+        rewrites.push(rewrite(
+            names::codes::REWRITE_DROPPED_REDUNDANT,
+            vec![rp.clone()],
+            Vec::new(),
+        ));
+    }
     if require && nd == 0 {
         match stage {
             Stage::Build => {
@@ -581,14 +684,17 @@ pub(super) fn read_targets(value: Option<&Value>, stage: Stage, base: &str) -> R
             .and_then(|s| s.parse().ok())
             .unwrap_or(0);
         let mut detail = e.detail;
-        if stage == Stage::Build && e.code == vcodes::SPECIAL_RANGE_UNACKNOWLEDGED {
-            if let Some(b) = blocks.get(k) {
-                detail.push_str(&written_blocks_detail(
-                    b.prefix,
-                    &b.sources,
-                    &ranges,
-                    &acknowledged,
-                ));
+        // Round 19 F19-2: every allow-block refusal says which written
+        // blocks formed the block when it is not one block as written; an
+        // unacknowledged special range also says that acknowledging builds
+        // it.
+        if let (Stage::Build, Some(b)) = (stage, blocks.get(k)) {
+            if let Some(formed) = written_blocks_formed(b.prefix, &b.sources, &ranges) {
+                detail.push_str("; ");
+                detail.push_str(&formed);
+                if e.code == vcodes::SPECIAL_RANGE_UNACKNOWLEDGED {
+                    detail.push_str(&acknowledging_builds_it(b.prefix, &acknowledged));
+                }
             }
         }
         names::Refusal {
@@ -741,24 +847,59 @@ pub(super) fn read_targets(value: Option<&Value>, stage: Stage, base: &str) -> R
             ));
         }
     }
-    // Blocks: splits by service set, merges and absorptions.
+    // Blocks. Splits and carves name each written selector and every grant
+    // block it reaches; merges and absorptions are read on the blocks before
+    // the carve, and each names the grant blocks inside its block.
+    let gpath = |k: usize| read::at(&ap, nd + k);
+    let mut grant_blocks_of: Vec<Vec<usize>> = vec![Vec::new(); ranges.len()];
+    for (j, b) in blocks.iter().enumerate() {
+        for &s in &b.sources {
+            grant_blocks_of[s].push(j);
+        }
+    }
+    let reached =
+        |s: usize| -> Vec<String> { grant_blocks_of[s].iter().map(|&j| gpath(j)).collect() };
+    for (s, js) in grant_blocks_of.iter().enumerate() {
+        // Round 11 F11-5: a split only when the selector's addresses, after
+        // the carve, carry more than one set of services. Carve pieces alone
+        // never count.
+        let split = js
+            .split_first()
+            .is_some_and(|(&f, rest)| rest.iter().any(|&j| blocks[j].value != blocks[f].value));
+        if split {
+            rewrites.push(rewrite(
+                names::codes::REWRITE_SPLIT_BY_SERVICES,
+                vec![in_path(ranges[s].input)],
+                reached(s),
+            ));
+        }
+    }
+    // Round 10 R10-3, round 11 F11-5: each written selector that strictly
+    // held a listed prefix, with the grant blocks inside it. Like every kind
+    // but zone_renamed, it carries no `from` or `to` (3.4); the grant's
+    // nat64Prefixes names what was carved.
+    for (s, r) in ranges.iter().enumerate() {
+        let holds = targets
+            .nat64_prefixes
+            .iter()
+            .any(|n| r.prefix.contains(*n) && *n != r.prefix);
+        if holds {
+            rewrites.push(rewrite(
+                codes::REWRITE_TRANSLATOR_PREFIX_CARVED,
+                vec![in_path(r.input)],
+                reached(s),
+            ));
+        }
+    }
     let mut blocks_of: Vec<Vec<usize>> = vec![Vec::new(); ranges.len()];
-    for (k, b) in blocks.iter().enumerate() {
+    for (k, b) in merged_blocks.iter().enumerate() {
         for &s in &b.sources {
             blocks_of[s].push(k);
         }
     }
-    let gpath = |k: usize| read::at(&ap, nd + k);
-    for (s, ks) in blocks_of.iter().enumerate() {
-        if ks.len() > 1 {
-            rewrites.push(rewrite(
-                names::codes::REWRITE_SPLIT_BY_SERVICES,
-                vec![in_path(ranges[s].input)],
-                ks.iter().map(|&k| gpath(k)).collect(),
-            ));
-        }
-    }
-    for (k, b) in blocks.iter().enumerate() {
+    let piece_paths =
+        |k: usize| -> Vec<String> { pieces_of[k].iter().map(|&j| gpath(j)).collect() };
+    for (k, b) in merged_blocks.iter().enumerate() {
         let mut seen: Vec<(Prefix, ServiceSet)> = Vec::new();
         let mut distinct: Vec<usize> = Vec::new();
         for &s in &b.sources {
@@ -774,7 +915,10 @@ pub(super) fn read_targets(value: Option<&Value>, stage: Stage, base: &str) -> R
                 distinct.push(s);
             }
         }
-        if distinct.len() > 1 {
+        // A block the carve took out whole names no grant block; the
+        // selectors that formed it also meet outside the listed prefix,
+        // where their merge is reported.
+        if distinct.len() > 1 && !pieces_of[k].is_empty() {
             let absorbed = distinct.iter().any(|&s| ranges[s].prefix == b.prefix)
                 && distinct
                     .iter()
@@ -787,9 +931,11 @@ pub(super) fn read_targets(value: Option<&Value>, stage: Stage, base: &str) -> R
             rewrites.push(rewrite(
                 kind,
                 distinct.iter().map(|&s| in_path(ranges[s].input)).collect(),
-                vec![gpath(k)],
+                piece_paths(k),
             ));
         }
+    }
+    for (k, b) in blocks.iter().enumerate() {
         if b.sources.iter().all(|&s| ranges[s].filled) {
             builder_filled.push(join(&gpath(k), "services"));
         }
@@ -840,6 +986,17 @@ pub(super) fn read_targets(value: Option<&Value>, stage: Stage, base: &str) -> R
              allowed prefixes",
         ));
     }
+    // Round 10 R10-13: requireAddressMatch with allow names and no allow
+    // block allows no host. The grant fails closed; the signer is told.
+    // Never a refusal.
+    if targets.require_address_match && nd > 0 && blocks.is_empty() {
+        notes.push(Note::new(
+            codes::NOTE_NO_HOST_ALLOWED,
+            vec![rp.clone()],
+            "requireAddressMatch limits names to the allowed prefixes, and this grant allows \
+             none, so it allows no host; add the hosts' address blocks",
+        ));
+    }
     Ok(ReadTargets {
         targets,
         written,
@@ -849,22 +1006,30 @@ pub(super) fn read_targets(value: Option<&Value>, stage: Stage, base: &str) -> R
     })
 }
 
-/// Round 9 R9-16: when the allow block a builder refused for an
-/// unacknowledged special range is not one block as written, say which
-/// written blocks formed it and that acknowledging the class builds it.
-/// Empty when the block is written as it is.
-fn written_blocks_detail(
-    block: Prefix,
-    sources: &[usize],
-    ranges: &[ReadRange],
-    acknowledged: &[RangeClass],
-) -> String {
+/// Round 9 R9-16, round 19 F19-2: when an allow block a builder refused is
+/// not one block as written, which written blocks formed it: "the written
+/// blocks X and Y form B", or "the written block X gives B" when one written
+/// block gives a smaller one. None when the block is written as it is.
+fn written_blocks_formed(block: Prefix, sources: &[usize], ranges: &[ReadRange]) -> Option<String> {
     let mut written: Vec<Prefix> = sources.iter().map(|&s| ranges[s].prefix).collect();
     written.sort();
     written.dedup();
     if written == [block] {
-        return String::new();
+        return None;
     }
+    let texts: Vec<String> = written.iter().map(|p| p.canonical_text()).collect();
+    let formed = match texts.as_slice() {
+        [one] => format!("the written block {one} gives"),
+        [rest @ .., last] => format!("the written blocks {} and {last} form", rest.join(", ")),
+        [] => return None,
+    };
+    Some(format!("{formed} {}", block.canonical_text()))
+}
+
+/// Round 9 R9-16: for an allow block refused for an unacknowledged special
+/// range, that acknowledging the block's unacknowledged classes builds it.
+/// Empty when there are none.
+fn acknowledging_builds_it(block: Prefix, acknowledged: &[RangeClass]) -> String {
     let classes: Vec<&str> = addresses::special_classes_overlapping(block)
         .into_iter()
         .filter(|c| !acknowledged.contains(c))
@@ -873,17 +1038,7 @@ fn written_blocks_detail(
     if classes.is_empty() {
         return String::new();
     }
-    let texts: Vec<String> = written.iter().map(|p| p.canonical_text()).collect();
-    let formed = match texts.as_slice() {
-        [one] => format!("the written block {one} gives"),
-        [rest @ .., last] => format!("the written blocks {} and {last} form", rest.join(", ")),
-        [] => return String::new(),
-    };
-    format!(
-        "; {formed} {}, and acknowledging {} builds it",
-        block.canonical_text(),
-        classes.join(" and ")
-    )
+    format!(", and acknowledging {} builds it", classes.join(" and "))
 }
 
 /// The allow domain selectors of a grant that match a host, for the

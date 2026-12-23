@@ -1,5 +1,5 @@
 {
-  "description": "The current opening of one grant (round 8 X5, round 9 R9-1): the longest half-open span [from, until) holding the target's time in which the grant allows action, found with no skew and without the run rules: inside validity and the window, inside the weekly hours read through the window's recorded offsets, outside every pause. With runStartedAt and maxRunMinutes, the span ends no later than the run start plus maxRunMinutes. Then until is moved S seconds earlier, S the larger of the target's clockSkewSeconds and the window's minClockSkewSeconds; from does not move. null when the time step without skew and without the run rules refuses the time, or when until is then at or before the time. from and until are target times in UTC, with a fraction only when the instant has one (no trailing zeros). The canonical split at Monday 00:00 is never an edge. A chain's opening is the intersection of its grants' openings. Each group is one grant's validity and canonical window; local is the target time read in the zone, for people. The schedules here are the same in the host's tzdata 2025b and the pinned release.",
+  "description": "The current opening of one grant (round 8 X5, round 9 R9-1): the longest half-open span [from, until) holding the target's time in which the grant allows action, found with no skew and without the run rules: inside validity and the window, inside the weekly hours read through the window's recorded offsets, outside every pause. With runStartedAt, the opening is null unless from <= runStartedAt <= time (round 10 R10-8), so a run that inScope refuses has no opening; with maxRunMinutes too, the span ends no later than the run start plus maxRunMinutes. A group with statusEdge is a grant with credentialStatus, statusEdge the first instant at which verification would refuse its status list (section 6's v, from statusList, which is for people): until is then no later than statusEdge (round 17 F17-1). Then until is moved S seconds earlier, S the larger of the target's clockSkewSeconds and the window's minClockSkewSeconds; from does not move. null when the time step without skew and without the run rules refuses the time, or when until is then at or before the time. from and until are target times in UTC, with a fraction only when the instant has one (no trailing zeros). The canonical split at Monday 00:00 is never an edge. A chain's opening is the intersection of its grants' openings. Each group is one grant's validity and canonical window; local is the target time read in the zone, for people. The schedules here are the same in the host's tzdata 2025b and the pinned release.",
   "groups": [
     {
       "name": "london_fall_back_two_openings",
@@ -682,6 +682,184 @@
       ]
     },
     {
+      "name": "r10_8_run_start_outside_the_opening",
+      "note": "Round 10 R10-8 (canon L4): window 12:00Z to 22:00Z, pause 15:00Z to 15:30Z, maxRunMinutes 240. With runStartedAt there is no opening unless from <= runStartedAt <= time. A run from 14:30Z asked at 16:00Z spans the pause (it gave 15:30Z to 18:30Z before round 10); a run from before the window, or one after the time, gives null too. A run that starts exactly at from keeps its opening, cut at the run cap.",
+      "validFrom": "2027-04-19T00:00:00Z",
+      "validUntil": "2027-04-20T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-04-19T12:00:00Z",
+        "end": "2027-04-19T22:00:00Z",
+        "pauses": [
+          {
+            "start": "2027-04-19T15:00:00Z",
+            "end": "2027-04-19T15:30:00Z"
+          }
+        ],
+        "maxRunMinutes": 240
+      },
+      "checks": [
+        {
+          "name": "run_across_the_pause",
+          "target": {
+            "time": "2027-04-19T16:00:00Z",
+            "runStartedAt": "2027-04-19T14:30:00Z"
+          },
+          "local": "Mon 2027-04-19 16:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "run_before_the_window",
+          "target": {
+            "time": "2027-04-19T13:00:00Z",
+            "runStartedAt": "2027-04-19T11:00:00Z"
+          },
+          "local": "Mon 2027-04-19 13:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "run_after_the_time",
+          "target": {
+            "time": "2027-04-19T13:00:00Z",
+            "runStartedAt": "2027-04-19T13:30:00Z"
+          },
+          "local": "Mon 2027-04-19 13:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "run_at_from",
+          "target": {
+            "time": "2027-04-19T16:00:00Z",
+            "runStartedAt": "2027-04-19T15:30:00Z"
+          },
+          "local": "Mon 2027-04-19 16:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-19T15:30:00Z",
+              "until": "2027-04-19T19:30:00Z"
+            }
+          }
+        },
+        {
+          "name": "run_at_the_time",
+          "target": {
+            "time": "2027-04-19T16:00:00Z",
+            "runStartedAt": "2027-04-19T16:00:00Z"
+          },
+          "local": "Mon 2027-04-19 16:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-19T15:30:00Z",
+              "until": "2027-04-19T20:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "run_at_window_start",
+          "target": {
+            "time": "2027-04-19T13:00:00Z",
+            "runStartedAt": "2027-04-19T12:00:00Z"
+          },
+          "local": "Mon 2027-04-19 13:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-04-19T12:00:00Z",
+              "until": "2027-04-19T15:00:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "r10_8_run_across_a_weekly_closure",
+      "note": "Round 10 R10-8: the New York grant above (Mon to Fri 09:00 to 17:00). A run from Monday 13:00 EDT asked on Tuesday 10:00 EDT crosses the night's closure, so there is no opening (it gave Tuesday 09:00 to 11:00 EDT before round 10). A new run on Tuesday keeps it.",
+      "validFrom": "2027-03-01T00:00:00Z",
+      "validUntil": "2027-04-01T00:00:00Z",
+      "window": {
+        "timeZone": "America/New_York",
+        "start": "2027-03-15T16:00:00Z",
+        "end": "2027-03-20T04:00:00Z",
+        "offsets": [
+          {
+            "from": "2027-03-15T16:00:00Z",
+            "offset": "-04:00"
+          }
+        ],
+        "weekly": [
+          {
+            "from": "mon 09:00",
+            "until": "mon 17:00"
+          },
+          {
+            "from": "tue 09:00",
+            "until": "tue 17:00"
+          },
+          {
+            "from": "wed 09:00",
+            "until": "wed 17:00"
+          },
+          {
+            "from": "thu 09:00",
+            "until": "thu 17:00"
+          },
+          {
+            "from": "fri 09:00",
+            "until": "fri 17:00"
+          }
+        ],
+        "pauses": [
+          {
+            "start": "2027-03-16T15:00:00Z",
+            "end": "2027-03-16T16:00:00Z"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "name": "run_from_monday",
+          "target": {
+            "time": "2027-03-16T14:00:00Z",
+            "runStartedAt": "2027-03-15T17:00:00Z"
+          },
+          "local": "Tue 2027-03-16 10:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "run_from_tuesday_0900",
+          "target": {
+            "time": "2027-03-16T14:00:00Z",
+            "runStartedAt": "2027-03-16T13:00:00Z"
+          },
+          "local": "Tue 2027-03-16 10:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-16T13:00:00Z",
+              "until": "2027-03-16T15:00:00Z"
+            }
+          }
+        },
+        {
+          "name": "run_from_tuesday_0859",
+          "target": {
+            "time": "2027-03-16T14:00:00Z",
+            "runStartedAt": "2027-03-16T12:59:59Z"
+          },
+          "local": "Tue 2027-03-16 10:00:00 -04:00 (EDT, America/New_York)",
+          "expected": {
+            "opening": null
+          }
+        }
+      ]
+    },
+    {
       "name": "utc_end_skew_120",
       "note": "Round 9 R9-1 (canon M1): a UTC window ending 17:00Z with minClockSkewSeconds 120. inScope allows at 16:57:59Z and refuses from 16:58:00Z, where until falls.",
       "validFrom": "2027-03-19T00:00:00Z",
@@ -740,6 +918,203 @@
             "opening": {
               "from": "2027-03-19T09:00:00Z",
               "until": "2027-03-19T16:59:55Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "r17_1_status_edge",
+      "note": "Round 17 F17-1 (bypass M1): the list's status edge is 2027-03-16T13:00:00.000000001Z. With no skew the opening ends there; with S 120 it ends 120 seconds earlier, at 12:58:00.000000001Z, where the time step first denies status_near_stale. Round 16 gave the same until at S 120, and a gateway clock 120 s slow then tested on the list for up to 120 s past its age limit. statusEdge is an input here; verifyChain computes it from statusList.",
+      "validFrom": "2027-03-16T00:00:00Z",
+      "validUntil": "2027-03-17T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-03-16T00:00:00Z",
+        "end": "2027-03-17T00:00:00Z"
+      },
+      "statusList": {
+        "created": "2027-03-16T12:00:00Z",
+        "statusMaxAgeSeconds": 3600
+      },
+      "statusEdge": "2027-03-16T13:00:00.000000001Z",
+      "checks": [
+        {
+          "name": "no_skew",
+          "target": {
+            "time": "2027-03-16T12:05:00Z",
+            "runStartedAt": "2027-03-16T12:05:00Z"
+          },
+          "local": "Tue 2027-03-16 12:05:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-16T00:00:00Z",
+              "until": "2027-03-16T13:00:00.000000001Z"
+            }
+          }
+        },
+        {
+          "name": "skew_120",
+          "target": {
+            "time": "2027-03-16T12:05:00Z",
+            "runStartedAt": "2027-03-16T12:05:00Z",
+            "clockSkewSeconds": 120
+          },
+          "local": "Tue 2027-03-16 12:05:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-16T00:00:00Z",
+              "until": "2027-03-16T12:58:00.000000001Z"
+            }
+          }
+        },
+        {
+          "name": "skew_120_last_instant",
+          "target": {
+            "time": "2027-03-16T12:58:00Z",
+            "clockSkewSeconds": 120
+          },
+          "local": "Tue 2027-03-16 12:58:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-16T00:00:00Z",
+              "until": "2027-03-16T12:58:00.000000001Z"
+            }
+          }
+        },
+        {
+          "name": "skew_120_at_until",
+          "target": {
+            "time": "2027-03-16T12:58:00.000000001Z",
+            "clockSkewSeconds": 120
+          },
+          "local": "Tue 2027-03-16 12:58:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": null
+          }
+        },
+        {
+          "name": "no_skew_at_the_edge",
+          "target": {
+            "time": "2027-03-16T13:00:00.000000001Z"
+          },
+          "local": "Tue 2027-03-16 13:00:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "r17_1_status_edge_min_skew",
+      "note": "Round 17 F17-1 (the attacker's case): the same list under a grant with minClockSkewSeconds 120 and no target skew, asked at 12:10:00Z.",
+      "validFrom": "2027-03-16T00:00:00Z",
+      "validUntil": "2027-03-17T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-03-16T00:00:00Z",
+        "end": "2027-03-17T00:00:00Z",
+        "minClockSkewSeconds": 120
+      },
+      "statusList": {
+        "created": "2027-03-16T12:00:00Z",
+        "statusMaxAgeSeconds": 3600
+      },
+      "statusEdge": "2027-03-16T13:00:00.000000001Z",
+      "checks": [
+        {
+          "name": "asked_at_1210",
+          "target": {
+            "time": "2027-03-16T12:10:00Z",
+            "runStartedAt": "2027-03-16T12:10:00Z"
+          },
+          "local": "Tue 2027-03-16 12:10:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-16T00:00:00Z",
+              "until": "2027-03-16T12:58:00.000000001Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "r17_1_status_edge_valid_until",
+      "note": "Round 17 F17-1: a list with validUntil 2027-03-16T12:30:00Z under verificationSkewSeconds 60; its status edge is 12:31:00.000000001Z, before its age limit.",
+      "validFrom": "2027-03-16T00:00:00Z",
+      "validUntil": "2027-03-17T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-03-16T00:00:00Z",
+        "end": "2027-03-17T00:00:00Z"
+      },
+      "statusList": {
+        "created": "2027-03-16T12:00:00Z",
+        "statusMaxAgeSeconds": 3600,
+        "validUntil": "2027-03-16T12:30:00Z",
+        "verificationSkewSeconds": 60
+      },
+      "statusEdge": "2027-03-16T12:31:00.000000001Z",
+      "checks": [
+        {
+          "name": "no_skew",
+          "target": {
+            "time": "2027-03-16T12:05:00Z",
+            "runStartedAt": "2027-03-16T12:05:00Z"
+          },
+          "local": "Tue 2027-03-16 12:05:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-16T00:00:00Z",
+              "until": "2027-03-16T12:31:00.000000001Z"
+            }
+          }
+        },
+        {
+          "name": "skew_120",
+          "target": {
+            "time": "2027-03-16T12:05:00Z",
+            "runStartedAt": "2027-03-16T12:05:00Z",
+            "clockSkewSeconds": 120
+          },
+          "local": "Tue 2027-03-16 12:05:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-16T00:00:00Z",
+              "until": "2027-03-16T12:29:00.000000001Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "r17_1_window_end_before_the_status_edge",
+      "note": "Round 17 F17-1: a window ending at 12:45:00Z, before the status edge: until is the window end minus S, as before round 17.",
+      "validFrom": "2027-03-16T00:00:00Z",
+      "validUntil": "2027-03-17T00:00:00Z",
+      "window": {
+        "timeZone": "UTC",
+        "start": "2027-03-16T00:00:00Z",
+        "end": "2027-03-16T12:45:00Z"
+      },
+      "statusList": {
+        "created": "2027-03-16T12:00:00Z",
+        "statusMaxAgeSeconds": 3600
+      },
+      "statusEdge": "2027-03-16T13:00:00.000000001Z",
+      "checks": [
+        {
+          "name": "skew_120",
+          "target": {
+            "time": "2027-03-16T12:05:00Z",
+            "runStartedAt": "2027-03-16T12:05:00Z",
+            "clockSkewSeconds": 120
+          },
+          "local": "Tue 2027-03-16 12:05:00 +00:00 (UTC, UTC)",
+          "expected": {
+            "opening": {
+              "from": "2027-03-16T00:00:00Z",
+              "until": "2027-03-16T12:43:00Z"
             }
           }
         }

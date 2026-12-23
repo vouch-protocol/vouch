@@ -194,6 +194,71 @@ impl Weekly {
     }
 }
 
+/// A set of UTC minutes of the week, numbered as [`minute_of_week`] numbers
+/// a UTC minute count: the hours several grants share while each grant's
+/// offset stays fixed (round 17 F17-2). Starts as the whole week.
+#[derive(Clone, Debug)]
+pub(crate) struct UtcWeek([u64; WORDS]);
+
+impl UtcWeek {
+    pub(crate) fn whole() -> UtcWeek {
+        let mut b = Bits([0; WORDS]);
+        b.set_range(0, MINUTES_PER_WEEK);
+        UtcWeek(b.0)
+    }
+
+    /// Keep only the UTC minutes that `weekly` holds when read with a fixed
+    /// offset of `offset_minutes`: UTC minute `u` is local minute `u +
+    /// offset` of the week.
+    pub(crate) fn keep(&mut self, weekly: &Weekly, offset_minutes: i64) {
+        let week = i64::from(MINUTES_PER_WEEK);
+        let mut b = Bits([0; WORDS]);
+        for &(from, until) in &weekly.arcs {
+            let first = (i64::from(from) - offset_minutes).rem_euclid(week) as u32;
+            b.set_wrapping(first, first + (until - from));
+        }
+        for (a, x) in self.0.iter_mut().zip(b.0) {
+            *a &= x;
+        }
+    }
+
+    /// True when any of `count` consecutive minutes of the week starting at
+    /// `first` (wrapping from Sunday into Monday) is in the set.
+    pub(crate) fn meets_run(&self, first: u32, count: u64) -> bool {
+        let week = u64::from(MINUTES_PER_WEEK);
+        if count >= week {
+            return self.0.iter().any(|&w| w != 0);
+        }
+        let first = first % MINUTES_PER_WEEK;
+        let end = u64::from(first) + count;
+        if end <= week {
+            self.meets_range(first, end as u32)
+        } else {
+            self.meets_range(first, MINUTES_PER_WEEK) || self.meets_range(0, (end - week) as u32)
+        }
+    }
+
+    /// True when any minute of `[from, until)` is in the set, a whole 64-bit
+    /// word at a time.
+    fn meets_range(&self, from: u32, until: u32) -> bool {
+        let mut m = from;
+        while m < until {
+            let bit = m % 64;
+            let n = (until - m).min(64 - bit);
+            let mask = if n == 64 {
+                u64::MAX
+            } else {
+                ((1u64 << n) - 1) << bit
+            };
+            if self.0[(m / 64) as usize] & mask != 0 {
+                return true;
+            }
+            m += n;
+        }
+        false
+    }
+}
+
 /// Write a minute of the week as `mon 09:00`; the week's end is `sun 24:00`.
 pub(crate) fn format_minute(m: u32) -> String {
     if m >= MINUTES_PER_WEEK {

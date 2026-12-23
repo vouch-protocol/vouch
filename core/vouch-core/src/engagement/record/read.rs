@@ -56,19 +56,60 @@ pub(super) fn at(base: &str, index: usize) -> String {
     format!("{base}/{index}")
 }
 
+/// A byte order mark, U+FEFF (round 11 F11-9).
+pub(super) const BYTE_ORDER_MARK: char = '\u{feff}';
+
+/// A UTF-8 byte order mark (`EF BB BF`) read as windows-1252 or Latin-1:
+/// a file saved as UTF-8 and read in the wrong encoding starts with these
+/// three characters (round 12 F12-14).
+const MISREAD_BYTE_ORDER_MARK: &str = "\u{ef}\u{bb}\u{bf}";
+
 /// Read record or request text (3.9): at most 1 MiB, JSON, no member named
 /// twice in one object, no whole-number literal outside 64 bits, nesting
 /// within the core's limits, and an object at the top.
+///
+/// Round 11 F11-9: the text may begin with one U+FEFF (a byte order mark),
+/// which is skipped before parsing (RFC 8259 section 8.1). So a file saved
+/// by an editor that adds one reads the same in every language. A second
+/// one, or one anywhere else between tokens, is `json_invalid`.
+///
+/// Round 12 F12-6: the size limit counts the text after that one mark, so a
+/// host that strips the mark and one that keeps it get the same answer.
+///
+/// Round 13 F13-3: the limit belongs to each record. A record given as text
+/// is measured here, as its UTF-8 bytes after one leading mark, as written
+/// (indentation counts); a record given as a value is measured as its JCS
+/// form ([`super::record_value_size`]).
 pub(super) fn record_text(text: &str) -> R<Value> {
+    let text = text.strip_prefix(BYTE_ORDER_MARK).unwrap_or(text);
     if text.len() > super::MAX_RECORD_BYTES {
         return Err(refuse(
             codes::TOO_LARGE,
             "",
             format!(
-                "the text is {} bytes; a grant, request or record is at most {} bytes (1 MiB)",
+                "the text is {} bytes, not counting one leading byte order mark; a grant, \
+                 request or record text is at most {} bytes (1 MiB), counted as written, \
+                 indentation included: store grants without indentation, as the core writes \
+                 them, or pass the record as a value",
                 text.len(),
                 super::MAX_RECORD_BYTES
             ),
+        ));
+    }
+    if text.starts_with(BYTE_ORDER_MARK) {
+        return Err(refuse(
+            codes::JSON_INVALID,
+            "",
+            "the text starts with two byte order marks (U+FEFF); a text may start with one, \
+             which is skipped, so remove the other",
+        ));
+    }
+    if text.starts_with(MISREAD_BYTE_ORDER_MARK) {
+        return Err(refuse(
+            codes::JSON_INVALID,
+            "",
+            "the text starts with U+00EF U+00BB U+00BF, a UTF-8 byte order mark read in another \
+             encoding: this file was read in the wrong encoding; read it as UTF-8",
         ));
     }
     // A grant nests about ten levels; past the core's no_std limit the text
@@ -186,18 +227,86 @@ const BIDI_CONTROLS: [char; 12] = [
     '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
 ];
 
+/// True for a character that prints as nothing: Unicode's
+/// Default_Ignorable_Code_Point, in the core's recorded Unicode version
+/// (15.1.0), from the generated table in `record/ignorable.rs` (round 13
+/// F13-6). It holds the seven characters of round 12 F12-8 (U+00AD, U+180E,
+/// U+200B, U+200C, U+200D, U+2060 and U+FEFF), the Hangul fillers, the
+/// variation selectors and the tag characters, among others.
+pub(crate) fn is_default_ignorable(c: char) -> bool {
+    let c = c as u32;
+    super::ignorable::RANGES
+        .binary_search_by(|(lo, hi)| {
+            if *hi < c {
+                core::cmp::Ordering::Less
+            } else if *lo > c {
+                core::cmp::Ordering::Greater
+            } else {
+                core::cmp::Ordering::Equal
+            }
+        })
+        .is_ok()
+}
+
+/// True for a character a text may not start or end with: white space (the
+/// Unicode White_Space property) or a character that prints as nothing
+/// ([`is_default_ignorable`]).
+fn blank_at_end(c: char) -> bool {
+    c.is_whitespace() || is_default_ignorable(c)
+}
+
 /// True when `text` follows 3.3.16's text rule (round 7 W13): 1 to 512
 /// Unicode scalar values, no control character (general category Cc), no
 /// bidirectional control, and no white space (the Unicode White_Space
 /// property) at either end. Text is kept as written and never normalized.
+///
+/// Round 12 F12-8, widened by round 13 F13-6: nor may it start or end with a
+/// character that prints as nothing ([`is_default_ignorable`]), so
+/// `"\u{200B}PO 4500012345"` and `"\u{3164}"` are refused rather than shown
+/// as `"PO 4500012345"` and an empty field. These checks use one fixed range
+/// list, recorded with its source in `versions.json`.
 pub(crate) fn is_text(text: &str) -> bool {
     let n = text.chars().count();
     (1..=512).contains(&n)
         && !text
             .chars()
             .any(|c| c.is_control() || BIDI_CONTROLS.contains(&c))
-        && !text.starts_with(char::is_whitespace)
-        && !text.ends_with(char::is_whitespace)
+        && !text.starts_with(blank_at_end)
+        && !text.ends_with(blank_at_end)
+}
+
+/// The detail for a text [`is_text`] refuses. When the text starts or ends
+/// with a character that prints as nothing, the detail names it (round 13
+/// F13-6), and says so when it is an emoji variation selector or a tag
+/// character, which a flag or an emoji can leave at the end.
+fn text_detail(text: &str, what: &str) -> String {
+    const RULE: &str = "text: 1 to 512 characters, with no control or bidirectional control \
+                        character, and no white space or character that prints as nothing at \
+                        either end";
+    let first = text.chars().next();
+    let last = text.chars().next_back();
+    let ignorable = match (first, last) {
+        (Some(c), _) if is_default_ignorable(c) => Some(("starts", c)),
+        (_, Some(c)) if is_default_ignorable(c) => Some(("ends", c)),
+        _ => None,
+    };
+    match ignorable {
+        Some((side, c)) => {
+            let code = c as u32;
+            let kind = match code {
+                0xFE00..=0xFE0F | 0xE0100..=0xE01EF => {
+                    " (a variation selector, such as an emoji's)"
+                }
+                0xE0000..=0xE007F => " (a tag character, such as a flag's)",
+                _ => "",
+            };
+            format!(
+                "{what} {side} with U+{code:04X}{kind}, a character that prints as nothing; \
+                 remove it. {what} is {RULE}"
+            )
+        }
+        None => format!("{what} is {RULE}"),
+    }
 }
 
 /// Read text (3.3.16): a string (`wrong_type`) that [`is_text`] accepts
@@ -205,14 +314,7 @@ pub(crate) fn is_text(text: &str) -> bool {
 pub(super) fn text(value: &Value, path: &str, what: &str) -> R<String> {
     let s = string(value, path, what)?;
     if !is_text(s) {
-        return Err(refuse(
-            codes::TEXT_INVALID,
-            path,
-            format!(
-                "{what} is text: 1 to 512 characters, with no control or bidirectional control \
-                 character and no white space at either end"
-            ),
-        ));
+        return Err(refuse(codes::TEXT_INVALID, path, text_detail(s, what)));
     }
     Ok(s.to_string())
 }

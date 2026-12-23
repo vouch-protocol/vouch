@@ -334,9 +334,13 @@ fn read_entry(
             "each service is an object such as {\"protocol\": \"tcp\", \"ports\": [\"443\"]}",
         ));
     };
+    // Round 19 F19-6: the byte-smallest unknown member, so the answer does
+    // not depend on member order (input order with `std`, byte order
+    // without it).
     if let Some(k) = obj
         .keys()
-        .find(|k| k.as_str() != "protocol" && k.as_str() != "ports")
+        .filter(|k| k.as_str() != "protocol" && k.as_str() != "ports")
+        .min_by(|a, b| a.as_bytes().cmp(b.as_bytes()))
     {
         return Err(refuse(
             codes::UNKNOWN_MEMBER,
