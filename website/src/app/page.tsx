@@ -231,7 +231,7 @@ export default function HomePage() {
           </div>
           <div className="mt-14 flex flex-wrap gap-x-8 gap-y-3 text-[0.95rem]">
             <Link href="/robotics/" className="text-burgundy no-underline border-b border-burgundy">
-              For robots and devices &rarr;
+              The same, for robots &rarr;
             </Link>
             <Link href="/capabilities/" className="text-burgundy no-underline border-b border-burgundy">
               For engineers: every capability in detail &rarr;
