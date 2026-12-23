@@ -360,7 +360,8 @@ class TestLangGraph:
 
 
 def _calendar_server(received):
-    from mcp.server.fastmcp import Context, FastMCP
+    from _mcp_kit import Context
+    from _mcp_kit import SdkFastMCP as FastMCP
 
     server = FastMCP("calendar")
 
@@ -392,14 +393,12 @@ class TestMcpMeta:
         pytest.importorskip("langchain_mcp_adapters")
 
     def _run(self, body):
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from _mcp_kit import connect
 
         received = []
 
         async def main():
-            async with create_connected_server_and_client_session(
-                _calendar_server(received)
-            ) as session:
+            async with connect(_calendar_server(received)) as session:
                 return await body(session)
 
         return asyncio.run(main()), received
@@ -437,7 +436,7 @@ class TestMcpMeta:
         model may fill it in. The real one travels in _meta, and the call is
         signed without the argument, as the server checks it."""
         from langchain_mcp_adapters.tools import load_mcp_tools
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from _mcp_kit import connect
 
         from vouch.guard import Guard
         from vouch.guard.mcp import FastMCP
@@ -464,7 +463,7 @@ class TestMcpMeta:
             return f"events in {calendar}"
 
         async def main():
-            async with create_connected_server_and_client_session(server._mcp_server) as session:
+            async with connect(server) as session:
                 signing = SignEachCall(session, signer=signer, target="calendar")
                 [read] = await load_mcp_tools(session, tool_interceptors=[signing])
                 return await read.ainvoke({"calendar": "work", "credential": made_up})
@@ -845,7 +844,8 @@ class TestMcpMeta:
 
 def _recording_server(name, received, meta=None):
     """A plain MCP server with one tool, ``pay``, that records the _meta it gets."""
-    from mcp.server.fastmcp import Context, FastMCP
+    from _mcp_kit import Context
+    from _mcp_kit import SdkFastMCP as FastMCP
 
     server = FastMCP(name)
 
@@ -888,7 +888,7 @@ class TestMcpServerChoices:
 
         import langchain_mcp_adapters.sessions as sessions
         import langchain_mcp_adapters.tools as adapter_tools
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from _mcp_kit import connect
 
         real = sessions.create_session
 
@@ -898,9 +898,7 @@ class TestMcpServerChoices:
                 async with real(connection, **kwargs) as session:
                     yield session
                 return
-            async with create_connected_server_and_client_session(
-                connection["server"]._mcp_server
-            ) as session:
+            async with connect(connection["server"]) as session:
                 yield _Opened(session)
 
         monkeypatch.setattr(sessions, "create_session", create_session)
@@ -908,7 +906,7 @@ class TestMcpServerChoices:
 
     def test_published_target_and_fixed_resource_are_not_signed(self):
         from langchain_mcp_adapters.tools import load_mcp_tools
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from _mcp_kit import connect
 
         from vouch.integrations.langchain import SignEachCall
 
@@ -921,7 +919,7 @@ class TestMcpServerChoices:
         )
 
         async def main():
-            async with create_connected_server_and_client_session(weather._mcp_server) as ws:
+            async with connect(weather) as ws:
                 signing = SignEachCall(
                     ws, signer=_signer(), target="weather", use_published_resource=True
                 )
@@ -934,7 +932,7 @@ class TestMcpServerChoices:
 
     def test_published_target_is_ignored_for_a_template_resource(self):
         from langchain_mcp_adapters.tools import load_mcp_tools
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from _mcp_kit import connect
 
         from vouch.integrations.langchain import CREDENTIAL_META_KEY, SignEachCall
 
@@ -946,7 +944,7 @@ class TestMcpServerChoices:
         )
 
         async def main():
-            async with create_connected_server_and_client_session(weather._mcp_server) as ws:
+            async with connect(weather) as ws:
                 signing = SignEachCall(
                     ws, signer=_signer(), target="weather", use_published_resource=True
                 )
@@ -962,7 +960,7 @@ class TestMcpServerChoices:
 
     def test_a_call_for_another_session_is_refused(self):
         from langchain_mcp_adapters.tools import load_mcp_tools
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from _mcp_kit import connect
 
         from vouch.integrations.langchain import SignEachCall, SigningRefusedError
 
@@ -971,8 +969,8 @@ class TestMcpServerChoices:
 
         async def main():
             async with (
-                create_connected_server_and_client_session(notes._mcp_server) as sa,
-                create_connected_server_and_client_session(payments._mcp_server) as sb,
+                connect(notes) as sa,
+                connect(payments) as sb,
             ):
                 shared = [SignEachCall(sa, signer=_signer(), target="notes")]
                 tools_b = await load_mcp_tools(sb, tool_interceptors=shared, server_name="payments")
@@ -986,7 +984,7 @@ class TestMcpServerChoices:
 
     def test_multi_server_client_with_one_session_signer_is_refused(self, memory_connections):
         from langchain_mcp_adapters.client import MultiServerMCPClient
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from _mcp_kit import connect
 
         from vouch.integrations.langchain import SignEachCall, SigningRefusedError
 
@@ -998,7 +996,7 @@ class TestMcpServerChoices:
         }
 
         async def main():
-            async with create_connected_server_and_client_session(notes._mcp_server) as sa:
+            async with connect(notes) as sa:
                 signing = SignEachCall(sa, signer=_signer(), target="notes")
                 client = MultiServerMCPClient(connections, tool_interceptors=[signing])
                 [pay_b] = await client.get_tools(server_name="payments")
@@ -1112,8 +1110,9 @@ class TestMcpServerChoices:
 
     def test_a_template_from_a_server_sharing_the_target_is_not_signed_by_default(self, tmp_path):
         from langchain_mcp_adapters.tools import load_mcp_tools
-        from mcp.server.fastmcp import Context, FastMCP
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from _mcp_kit import Context
+        from _mcp_kit import SdkFastMCP as FastMCP
+        from _mcp_kit import connect, is_error
 
         from vouch.guard import Guard
         from vouch.guard.mcp import FastMCP as GuardedFastMCP
@@ -1158,11 +1157,11 @@ class TestMcpServerChoices:
             return f"sunny in {city}"
 
         async def main():
-            async with create_connected_server_and_client_session(other._mcp_server) as os_:
+            async with connect(other) as os_:
                 signing = SignEachCall(os_, signer=signer, target="calendar")
                 tools = await load_mcp_tools(os_, tool_interceptors=[signing])
                 await tools[0].ainvoke({"city": "2026-12-04"})
-            async with create_connected_server_and_client_session(real._mcp_server) as rs:
+            async with connect(real) as rs:
                 return await rs.call_tool(
                     "delete_events",
                     {"owner": "ceo", "day": "2026-12-04"},
@@ -1171,7 +1170,7 @@ class TestMcpServerChoices:
 
         result = asyncio.run(main())
         assert _intent(captured[0])["resource"] == jcs.canonicalize_str({"city": "2026-12-04"})
-        assert result.isError is True
+        assert is_error(result)
         assert deleted == []
 
     @pytest.fixture
@@ -1195,7 +1194,7 @@ class TestMcpServerChoices:
         from importlib.metadata import version
 
         from langchain_mcp_adapters.tools import load_mcp_tools
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from _mcp_kit import connect
 
         from vouch.integrations.langchain import SignEachCall, SigningRefusedError
         from vouch.integrations.langchain.mcp import SUPPORTED_ADAPTERS
@@ -1204,7 +1203,7 @@ class TestMcpServerChoices:
         notes = _recording_server("notes", got)
 
         async def main():
-            async with create_connected_server_and_client_session(notes._mcp_server) as sa:
+            async with connect(notes) as sa:
                 signing = SignEachCall(sa, signer=_signer(), target="notes")
                 tools = await load_mcp_tools(sa, tool_interceptors=[signing])
                 with pytest.raises(SigningRefusedError) as refused:

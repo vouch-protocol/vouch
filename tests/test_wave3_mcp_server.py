@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip("mcp", reason="MCP SDK not installed")
 
-from mcp.shared.memory import create_connected_server_and_client_session as connect  # noqa: E402
+from _mcp_kit import connect, is_error  # noqa: E402
 
 from vouch import Signer
 from vouch.crypto import jcs
@@ -178,13 +178,13 @@ def test_l3_sign_takes_a_jcs_resource_over_mcp(own, monkeypatch):
     resource = jcs.canonicalize_str({"account": "ops", "amount": 1000000})
 
     async def main():
-        async with connect(notary.mcp._mcp_server) as client:
+        async with connect(notary.mcp) as client:
             return await client.call_tool(
                 "sign", {"action": "transfer", "target": "bank", "resource": resource}
             )
 
     result = asyncio.run(main())
-    assert not result.isError, result.content[0].text
+    assert not is_error(result), result.content[0].text
     cred = json.loads(result.content[0].text)
     assert cred["credentialSubject"]["intent"]["resource"] == resource
 

@@ -9,7 +9,14 @@ touched on the way:
   signed is not sent, and the model gets the reason as the tool's error.
 * the answer to ``tools/list``: without the ``credential`` argument and without
   the sentences about signing, because there is nothing left for the model to do.
-* the answer to ``initialize``: the same for the server's instructions.
+* the answer to ``initialize``, and to ``server/discover`` (which takes its
+  place in the 2026-07-28 revision of MCP): the same for the server's
+  instructions.
+
+In that revision a tool that needs an answer from the user returns, and the
+client sends the same ``tools/call`` again with the answers. Each of those is
+a call of its own, so each is signed afresh; the answers go through as they
+are. The relay's own requests carry the protocol version the client's do.
 
 What is signed is the owner's choice, never the server's: the target, and for
 each tool the ``resource`` template that was accepted when the connection was
@@ -64,6 +71,7 @@ from vouch.crypto import jcs
 from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY
 from vouch.policy.rules import segment_matches
 from vouch.servers._connect_http import (
+    NEW_REVISION_ONLY_CODES,
     http_client,
     id_in,
     key_of,
@@ -113,6 +121,12 @@ _SERVER_HINT = re.compile(
     r"(?<!\s)\s*Each guarded tool call needs its own Vouch Credential, signed by the calling agent "
     r"for exactly that call: [^\n]{0,600}?If you cannot sign, tell the user\."
 )
+
+
+#: Where a request of the 2026-07-28 revision says which protocol version it
+#: speaks, and the prefix of the _meta keys MCP itself sets on each request.
+_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion"
+_RESERVED = "io.modelcontextprotocol/"
 
 
 #: The answer to a message of the client that cannot be read.
@@ -586,11 +600,16 @@ class Relay:
         self._tools: Dict[str, Dict[str, Any]] = {}  # listed name -> what it says to sign
         self._keeps_argument: set = set()  # tools with a `credential` of their own
         self._listing = anyio.Lock()
+        # The protocol version, client and capabilities the client's requests
+        # carry in _meta (the 2026-07-28 revision has no initialize): our own
+        # requests carry them too, or a server of that revision refuses them.
+        self._envelope: Dict[str, Any] = {}
 
     async def from_client(self, message: Dict[str, Any], start: Callable[..., Any]) -> None:
         """One message of the client. ``start`` runs a coroutine function
         beside this one, so a call never holds up the next message."""
         method = message.get("method")
+        self._note_envelope(message)
         if method == "tools/call":
             if "id" not in message:
                 logger.warning("Left out a tools/call that asks for no answer")
@@ -628,7 +647,9 @@ class Relay:
                 logger.warning("Left out an answer of the server to nothing it was asked")
                 return
             result = message.get("result")
-            if asked in ("initialize", "tools/list") and isinstance(result, dict):
+            if asked in ("initialize", "server/discover", "tools/list") and isinstance(
+                result, dict
+            ):
                 message = {**message, "result": self._cleaned(asked, result)}
             elif advice and isinstance(result, dict) and result.get("isError") is True:
                 said = result["content"] if isinstance(result.get("content"), list) else []
@@ -638,8 +659,14 @@ class Relay:
 
     # -- the server's list of tools --------------------------------------------------
 
+    def _note_envelope(self, message: Dict[str, Any]) -> None:
+        params = message.get("params")
+        meta = params.get("_meta") if isinstance(params, dict) else None
+        if isinstance(meta, dict) and isinstance(meta.get(_PROTOCOL_VERSION), str):
+            self._envelope = {k: v for k, v in meta.items() if k.startswith(_RESERVED)}
+
     def _cleaned(self, asked: str, result: Dict[str, Any]) -> Dict[str, Any]:
-        if asked == "initialize":
+        if asked in ("initialize", "server/discover"):
             text = result.get("instructions")
             if isinstance(text, str):
                 result = {**result, "instructions": instructions_without_hint(text)}
@@ -667,6 +694,8 @@ class Relay:
 
         request_id = f"vouch-{secrets.token_hex(16)}"
         waiting = self._ours[key_of(request_id)] = [anyio.Event(), None]
+        if self._envelope:
+            params = {**params, "_meta": dict(self._envelope)}
         await self._to_server(
             {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
         )
@@ -863,19 +892,60 @@ async def look(connection: Mapping[str, Any], errors: Any = None, seconds: float
     async with open_server(connection, errors) as (read, write):
         async with ClientSession(read, write, message_handler=aside) as session:
             with anyio.move_on_after(seconds) as waited:
-                about = await session.initialize()
+                instructions, name = await _greet(session)
                 following: Optional[str] = None
                 for _ in range(MAX_PAGES):
-                    page = await session.list_tools(following)
+                    page = await _tools_page(session, following)
                     tools += [t.model_dump(by_alias=True, exclude_unset=True) for t in page.tools]
-                    following = page.nextCursor
+                    following = _either(page, "nextCursor", "next_cursor")
                     if following is None or len(tools) >= MAX_TOOLS:
                         break
             if waited.cancelled_caught:
                 raise ConnectError(f"the server did not answer within {seconds:g} seconds")
-    target = advertised_target(about.instructions)
+    target = advertised_target(instructions)
     tools = tools[:MAX_TOOLS]
-    return Seen(about.serverInfo.name, target, tools, says_it_checks(tools, about.instructions))
+    return Seen(name, target, tools, says_it_checks(tools, instructions))
+
+
+async def _greet(session: Any) -> Tuple[Optional[str], str]:
+    """Start talking to a server: ``(its instructions, its name)``.
+
+    It asks with ``initialize`` first, so every server that answered before
+    gets the very same question. A server that turns it down because it
+    speaks only the 2026-07-28 revision is asked with ``server/discover``
+    (mcp 2.x). Any other refusal is the server's answer, and is shown as it
+    is."""
+    try:
+        about = await session.initialize()
+    except Exception as exc:
+        code = getattr(getattr(exc, "error", None), "code", None)
+        if code not in NEW_REVISION_ONLY_CODES or not hasattr(session, "discover"):
+            raise
+        found = await session.discover()
+        info = getattr(session, "server_info", None)
+        return found.instructions, str(getattr(info, "name", None) or "")
+    return about.instructions, _either(about, "serverInfo", "server_info").name
+
+
+def _either(obj: Any, *names: str) -> Any:
+    """The first of ``names`` that ``obj`` has: mcp 1.x reads a field in
+    camelCase, mcp 2.x in snake_case."""
+    for name in names:
+        value = getattr(obj, name, None)
+        if value is not None:
+            return value
+    return None
+
+
+async def _tools_page(session: Any, cursor: Optional[str]) -> Any:
+    """One page of the server's tools: mcp 2.x takes the cursor in params."""
+    import inspect
+
+    if "params" in inspect.signature(session.list_tools).parameters:
+        import mcp.types as types
+
+        return await session.list_tools(params=types.PaginatedRequestParams(cursor=cursor))
+    return await session.list_tools(cursor)
 
 
 def _causes(error: BaseException) -> List[BaseException]:
@@ -906,12 +976,14 @@ def run(work: Callable[[], Any]) -> Any:
             for cause in causes:
                 if isinstance(cause, kind):
                     raise cause from None
-        from mcp.shared.exceptions import McpError
+        from mcp.shared import exceptions
 
-        said = [str(c) for c in causes if isinstance(c, McpError) and str(c) != "Connection closed"]
+        # McpError on mcp 1.x, MCPError on mcp 2.x.
+        error = getattr(exceptions, "MCPError", None) or exceptions.McpError
+        said = [str(c) for c in causes if isinstance(c, error) and str(c) != "Connection closed"]
         if said:
             raise ConnectError(said[0]) from None
-        if all(isinstance(cause, (McpError, *ended)) for cause in causes):
+        if all(isinstance(cause, (error, *ended)) for cause in causes):
             raise ConnectError("the server ended before it answered") from None
         for cause in causes:
             if isinstance(cause, ValueError) and callable(getattr(cause, "errors", None)):

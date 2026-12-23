@@ -252,6 +252,16 @@ the grant naming it has verified. So:
 
 This holds in Python, TypeScript and Go.
 
+### "No module named 'mcp.server.fastmcp'"
+
+You have mcp 2.x, the newest line of the MCP Python SDK. It renamed `FastMCP` to `MCPServer`. Import the server from Vouch Protocol instead, which works on both lines:
+
+```python
+from vouch.guard.mcp import FastMCP
+```
+
+If a framework you use still needs mcp 1.x, pip installs that line for you. `vouch-protocol[mcp]` accepts either, from mcp 1.24 on.
+
 ### A guard will not start
 
 A `Guard` needs to know who may call it and what they may do. That includes

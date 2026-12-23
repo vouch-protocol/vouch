@@ -79,7 +79,8 @@ deterministic path, then show lower-level APIs only if they ask:
   `vouch.guard.require(guard, action=..., resource=..., amount=...)` as a decorator,
   `RouteGuard` for FastAPI (`Depends(route_guard(action="charge"))`, needs the
   `fastapi` extra), `vouch.guard.mcp.FastMCP` for an MCP server (needs the `mcp`
-  extra), and `HasuraWebhook`, `check_tool_call` (OpenAI) and `check_agent_card`
+  extra; works on mcp 1.x and on mcp 2.x, which speaks the 2026-07-28 revision
+  of MCP), and `HasuraWebhook`, `check_tool_call` (OpenAI) and `check_agent_card`
   (A2A) for those. The policy says who may call (`trust.issuers`, `trust.keys`,
   `trust.roots`), what each DID may do (`rules`), and how fresh the caller must
   be (`freshness`). A credential that carries a delegation chain also needs its

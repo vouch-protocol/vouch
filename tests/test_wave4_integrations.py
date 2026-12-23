@@ -751,7 +751,8 @@ def test_a2a_sdk_one_x_card_round_trip():
 
 
 def _pay_server(received):
-    from mcp.server.fastmcp import Context, FastMCP
+    from _mcp_kit import Context
+    from _mcp_kit import SdkFastMCP as FastMCP
 
     # This module defers annotations, so FastMCP resolves "Context" from here.
     globals()["Context"] = Context
@@ -774,12 +775,12 @@ class TestLangChainMcpAmount:
         pytest.importorskip("langchain_mcp_adapters")
 
     def _run(self, body):
-        from mcp.shared.memory import create_connected_server_and_client_session
+        from _mcp_kit import connect
 
         received = []
 
         async def main():
-            async with create_connected_server_and_client_session(_pay_server(received)) as s:
+            async with connect(_pay_server(received)) as s:
                 return await body(s)
 
         return asyncio.run(main()), received

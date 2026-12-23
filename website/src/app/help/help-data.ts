@@ -2948,7 +2948,8 @@ pip install "vouch-protocol[mcp]"
 ## Change one import
 
 \`\`\`python
-from vouch.guard.mcp import FastMCP     # replaces: from mcp.server.fastmcp import FastMCP
+from vouch.guard.mcp import FastMCP     # replaces: from mcp.server import MCPServer
+                                        # (or from mcp.server.fastmcp import FastMCP on mcp 1.x)
 
 mcp = FastMCP("files")                   # reads vouch-policy.json
 
@@ -2978,6 +2979,16 @@ The client then states the same amount: \`sign_intent("pay", ..., amount=50)\`. 
 If an argument may hold a \`/\`, put it last in the template: \`files/{limit}/{path}\`. When the server starts, it names each argument a template leaves out, because the signature doesn't cover it.
 
 If your agents run in workspaces with certificates of their own (SPIFFE), the server can also check that each call comes from the right workspace. See [the SPIFFE bridge](/help/#spiffe-bridge).
+
+## The newest MCP
+
+This works with both lines of the MCP Python SDK. mcp 2.x speaks the newest revision of MCP (2026-07-28) and needs Python 3.11 or newer. mcp 1.x, from 1.24 on, speaks the ones before it. pip picks the line that fits your other packages, and your code stays the same. Settings such as \`host=\`, \`port=\` and \`stateless_http=True\` still go to \`FastMCP(...)\` on either line. To serve the app under a path on mcp 2.x, mount it there, such as \`Mount("/tools", app=mcp.sse_app())\`: it finds its own path.
+
+In the newest revision a call can come with no session, and a tool can ask the caller a question before it finishes. The caller then sends the same call again with the answer. Each of those calls is checked on its own and needs a credential of its own, so one credential never covers two rounds. \`vouch connect\` signs each round for you. A credential covers the call: the tool, the target and the arguments. So let the tool itself act on the answer.
+
+On mcp 2.x a parameter can be worked out for the tool, such as a question for the user (\`Annotated[..., Resolve(...)]\`). The SDK does that after the call is checked. The tool's own checks on its arguments, the server's middleware and its extensions run after the check too. A credential covers what the client sent, so a worked-out value isn't part of it. Each server checks every call itself, so a gateway and the server it passes calls on to, in the same program, each check them with their own rules.
+
+In TypeScript, \`@vouch-protocol-official/mcp-guard\` works with both lines of the MCP TypeScript SDK. On \`@modelcontextprotocol/sdk\` 1.x, import \`McpServer\` from \`@vouch-protocol-official/mcp-guard\`. On \`@modelcontextprotocol/server\` 2.x, import it from \`@vouch-protocol-official/mcp-guard/server\`. There too, each call is checked before your tool runs. A tool's defaults are read when you register it, and the tool gets the value that was counted. A default made anew for each call, such as \`() => newId()\`, is filled in after the check. When you register the tool, the guard reads its schema. That can run any function zod calls to describe the schema (a default, catch or prefault function, a lazy schema, or a getter in an object shape). The SDK may run those functions too whenever it reads the schema, such as when it lists the tool or, on the 2.x SDK over HTTP, before a call. So keep them free of side effects. On the 2.x SDK over HTTP, a tool's \`scopeChallenge\` runs before the check too, even for an unsigned call or a tool renamed after the server started. What it returns can only end the request, so keep it free of side effects as well. Each round of a tool that asks for more input needs its own credential. On \`@modelcontextprotocol/server\`, serve it with \`serveStdio(() => server)\` from \`@modelcontextprotocol/server/stdio\` to speak the newest revision over stdio.
 
 ## Write the policy file
 
@@ -3048,6 +3059,20 @@ result = await session.call_tool(
 
 Sign a new credential for every call, because each one works once. In LangChain and LangGraph, \`SignEachCall\` does this for every tool call (see Framework Integrations).
 
+On the newest MCP (2026-07-28, mcp 2.x), a tool can ask the caller a question, and the call is sent again with the answer. Each round needs a new credential. Ask the SDK to hand you the question, then sign again and send your answer:
+
+\`\`\`python
+result = asked = await session.call_tool("delete_file", {"path": "a.txt"},
+                                         meta={CREDENTIAL_META_KEY: sign()}, allow_input_required=True)
+if asked.result_type == "input_required":  # the tool asked a question
+    result = await session.call_tool("delete_file", {"path": "a.txt"},
+                                     meta={CREDENTIAL_META_KEY: sign()},  # a new credential
+                                     input_responses=answers, request_state=asked.request_state,
+                                     allow_input_required=True)
+\`\`\`
+
+\`sign()\` signs a new credential for the call, as above. \`answers\` holds your answer to each question in \`asked.input_requests\`, under the same key. A later round that reuses a credential is refused, and the refusal says that each round of a call needs a new credential.
+
 A client that can't set \`_meta\` can pass the credential as the optional \`credential\` argument. If both are there, \`_meta\` wins. The \`vouch-mcp-signer\` server's \`sign\` tool also returns a credential, for the actions its own rules allow. When they don't, its answer carries the command that allows it.
 
 ## What you see per call
@@ -3079,7 +3104,7 @@ By default, a credential allows one call with one exact set of arguments. So a c
 - A value can't lead out of what you wrote. After \`reports/\`, a full path such as \`/etc/passwd\` or a web address is refused.
 - Put a character such as \`/\` between two fields, so that one text stands for one call.
 - For a server you already have, say it by tool name: \`guard_server(server, resource={"read_report": "reports/{path}"})\`.
-- A function of the arguments works too. The server can't show a function to its clients, so tell them what it returns.
+- A function of the arguments works too. It gets them as JSON values, the way a client sends them, before the tool's own checks run. That holds when your code calls the tool function itself too: for a tool \`ship(order: Order)\`, it reads \`a["order"]["id"]\`. The server can't show a function to its clients, so tell them what it returns.
 - If your policy has \`trust.roots\`, the server names at start each protected tool with no \`resource=\`, because a grant for a path can't cover it.
 
 ## Opting a tool out
