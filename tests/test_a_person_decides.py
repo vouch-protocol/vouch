@@ -12,6 +12,7 @@ answers. No test reads the real ``/etc/vouch``.
 """
 
 import io
+import json
 import os
 import re
 import select
@@ -274,7 +275,7 @@ _QUESTION = "Create one now and carry on? [y/N] "
 #: An agent with signed functions. Its first argument says what it does; each
 #: call prints RESULT or REFUSED, with what it got.
 _AGENT = r"""
-import asyncio, logging, os, signal, subprocess, sys, termios, threading, time, tty
+import asyncio, json, logging, os, signal, subprocess, sys, termios, threading, time, tty
 import vouch
 from vouch import _person
 from vouch.keys import KeyManager, generate_identity
@@ -314,8 +315,12 @@ def call(*args):
         out = "RESULT " + pay(*args)
     except Exception as e:
         out = "REFUSED " + str(e)
+    took = time.monotonic() - started
     with printing:
-        print(out, f"after {time.monotonic() - started:.1f}s", flush=True)
+        print(out, f"after {took:.1f}s", flush=True)
+        if os.environ.get("TEST_RESULTS"):  # each call as one record, apart from the terminal
+            with open(os.environ["TEST_RESULTS"], "a") as f:
+                f.write(json.dumps({"said": out, "seconds": took}) + "\n")
 
 
 mode = sys.argv[1]
@@ -430,7 +435,9 @@ def agent(tmp_path):
 def _at_once(result):
     """The call came back at once, with no question waited for: well under
     a second even on a busy machine (a question waits 60)."""
-    return float(re.search(r"after ([0-9.]+)s$", result).group(1)) < 1.0
+    found = re.search(r"after ([0-9.]+)s", result)
+    assert found, result
+    return float(found.group(1)) < 1.0
 
 
 def _results(said):
@@ -630,12 +637,19 @@ def test_nobody_is_asked_unless_no_identity_is_saved_and_a_person_is_there(agent
 @_TERMINAL
 def test_two_calls_at_once_get_one_question(agent):
     """The other call is refused at once, while the question is open."""
-    script, env, _ = agent
+    script, env, folder = agent
+    env["TEST_RESULTS"] = str(folder.parent / "results.jsonl")
     code, said, _ = at_terminal([script, "threads"], env, [(_QUESTION, b"n\n"), ("DONE", None)])
     assert code == 0 and said.count(_QUESTION) == 1, said
-    results = _results(said)
-    assert len(results) == 2 and all(r.startswith("REFUSED") for r in results), said
-    assert _at_once(results[0]), results
+    # The terminal mixes the two threads' output with the question and the
+    # typed answer, so each call's result is read from its own record.
+    with open(env["TEST_RESULTS"]) as f:
+        records = [json.loads(line) for line in f]
+    assert len(records) == 2 and all(r["said"].startswith("REFUSED") for r in records), (
+        records,
+        said,
+    )
+    assert records[0]["seconds"] < 1.0, (records, said)
 
 
 @_TERMINAL
