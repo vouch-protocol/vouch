@@ -246,11 +246,13 @@ and never <code>mcp__other__read_day</code>.</p>
     </div>
     <a class="headerlink" href="#SigningRefusedError"></a>
     
-            <div class="docstring"><p>A call made under a delegation grant could not be signed under it.</p>
+            <div class="docstring"><p>A call that was to be signed could not be signed, so it is not run.</p>
 
-<p>The call is not run. This happens when the call reaches outside the grant
-(another action, target or resource than the grant allows), or when no
-identity is available to sign it.</p>
+<p>This happens when no identity can sign it (none is saved, it is locked or
+damaged, <code>VOUCH_KEY</code> is broken, or the signer fails), and under a
+delegation grant when the call reaches outside the grant (another action,
+target or resource than the grant allows). The message says what to do,
+for example run <code>vouch init</code>.</p>
 </div>
 
 

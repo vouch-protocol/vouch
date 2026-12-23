@@ -160,7 +160,9 @@ same DID is never replaced.</p>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Sign an intent as a Vouch Credential. Without a <code>parentCredential</code> it is
 signed under the grant the environment variable <code>VOUCH_GRANT</code> names, when
-there is one.</p>
+there is one. What comes back is checked as the tool helpers check it:
+a credential for this very intent, signed by this agent's key, valid now
+and never given before.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

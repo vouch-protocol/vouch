@@ -18,6 +18,10 @@
 <div class="tsd-comment tsd-typography"><p>Sign every tool in an AI SDK tool record. Returns a new record; the tools
 you passed are left as they are. A tool with no <code>execute</code> (one the client
 runs, or a provider tool) is passed through, since nothing runs here.</p>
+<p>Each call is signed from one frozen copy of its input, and the tool gets
+that same copy. The input must be plain JSON values: one that holds a class
+instance, a URL, a Date, a Map or Set, a typed array or a function is
+refused, and the tool does not run.</p>
 </div>
 <section class="tsd-panel">
 <h4>Type Parameters</h4>

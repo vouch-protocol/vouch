@@ -695,7 +695,8 @@ when <code>enable_cloud_logging=True</code></li>
 
 <p>A call that cannot be signed (no identity, a call outside the grant, a
 key that fails) is not run: <code>SigningRefusedError</code> is raised. A tool
-never runs unsigned.</p>
+never runs unsigned on its own: only the computer's admin account can let
+such calls run (see <code>vouch unsigned</code>), and never under a grant.</p>
 
 <p>The tool gets <code>_vouch_signature</code> (the credential) and
 <code>_vouch_risk_level</code> only when it declares those parameters (or

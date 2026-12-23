@@ -17,7 +17,8 @@
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Sign an intent as a Vouch Credential in one line, no Signer to construct.
 Without a <code>parentCredential</code> it is signed under the grant the environment
-variable <code>VOUCH_GRANT</code> names, when there is one.</p>
+variable <code>VOUCH_GRANT</code> names, when there is one. What comes back is checked
+as <code>agent.sign</code> checks it.</p>
 <p>The sending-side counterpart to <a href="verify.html" class="tsd-kind-function">verify</a>:</p>
 <pre><code class="typescript"><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">keys</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-0">generateIdentity</span><span class="hl-1">(</span><span class="hl-2">&#39;agent.example&#39;</span><span class="hl-1">);</span><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">signed</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-0">sign</span><span class="hl-1">(</span><span class="hl-4">keys</span><span class="hl-1">, {</span><br/><span class="hl-1">  </span><span class="hl-4">action:</span><span class="hl-1"> </span><span class="hl-2">&#39;read&#39;</span><span class="hl-1">, </span><span class="hl-4">target:</span><span class="hl-1"> </span><span class="hl-2">&#39;did:web:files&#39;</span><span class="hl-1">, </span><span class="hl-4">resource:</span><span class="hl-1"> </span><span class="hl-2">&#39;https://files/x&#39;</span><span class="hl-1">,</span><br/><span class="hl-1">});</span>
 </code><button type="button">Copy</button></pre>

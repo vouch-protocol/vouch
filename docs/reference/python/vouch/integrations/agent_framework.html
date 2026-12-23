@@ -84,6 +84,11 @@ grant, or with no identity to sign it does not run: the model gets the
 refusal as the tool's answer and the run goes on. Pass
 <code>on_refused="raise"</code> to raise <code><a href="#SigningRefusedError">SigningRefusedError</a></code> instead.</p>
 
+<p>A function you signed yourself with <code>@signed</code>, passed with no settings of
+its own, is left as it is: it signs, or refuses, each call itself, and the
+framework reports its refusal as a tool error ("Error: Function failed.",
+with the reason only under <code>include_detailed_errors</code>).</p>
+
 <p>Example::</p>
 
 <pre><code>from agent_framework import Agent, tool
@@ -188,11 +193,13 @@ agent = Agent(
     </div>
     <a class="headerlink" href="#SigningRefusedError"></a>
     
-            <div class="docstring"><p>A call made under a delegation grant could not be signed under it.</p>
+            <div class="docstring"><p>A call that was to be signed could not be signed, so it is not run.</p>
 
-<p>The call is not run. This happens when the call reaches outside the grant
-(another action, target or resource than the grant allows), or when no
-identity is available to sign it.</p>
+<p>This happens when no identity can sign it (none is saved, it is locked or
+damaged, <code>VOUCH_KEY</code> is broken, or the signer fails), and under a
+delegation grant when the call reaches outside the grant (another action,
+target or resource than the grant allows). The message says what to do,
+for example run <code>vouch init</code>.</p>
 </div>
 
 

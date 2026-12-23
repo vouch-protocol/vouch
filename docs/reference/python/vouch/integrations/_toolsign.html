@@ -83,6 +83,9 @@
                                 <a class="function" href="#CallSigner.action_for">action_for</a>
                         </li>
                         <li>
+                                <a class="function" href="#CallSigner.asign">asign</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#CallSigner.sign">sign</a>
                         </li>
                         <li>
@@ -140,8 +143,9 @@ gets the refusal as the tool's answer, or the wrapper raises
 <code><a href="#SigningRefusedError">SigningRefusedError</a></code> when <code>on_refused="raise"</code>.</li>
 </ol>
 
-<p>A tool never runs unsigned. This module keeps that logic in one place, so
-every wrapper refuses the same calls with the same words.</p>
+<p>A tool never runs unsigned on its own (only the computer's admin account can
+let such calls run: see <code>vouch unsigned</code>). This module keeps that logic in
+one place, so every wrapper refuses the same calls with the same words.</p>
 </div>
 
                 
@@ -395,21 +399,51 @@ tool now: a <code><a href="#CallSigner">CallSigner</a></code>, or the function i
 
 
                             </div>
+                            <div id="CallSigner.asign" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">asign</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#CallSigner.asign"></a>
+    
+            <div class="docstring"><p><code><a href="#CallSigner.sign">sign()</a></code> for an async call. With no identity saved at all, the
+person at the terminal is asked first, once, whether to make one now,
+while the event loop keeps running (see
+<code>vouch._person.offer_identity_soon()</code>).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>SigningRefusedError:</strong>  as <code><a href="#CallSigner.sign">sign()</a></code>.</li>
+</ul>
+</div>
+
+
+                            </div>
                             <div id="CallSigner.sign" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">defaults</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">defaults</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">passed_through_args</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#CallSigner.sign"></a>
     
             <div class="docstring"><p>Sign one call to <code>tool_name</code> with <code>arguments</code> (a mapping).
-<code>defaults</code> are what the tool uses for arguments the call leaves out.</p>
+<code>defaults</code> are what the tool uses for arguments the call leaves out.
+<code>passed_through_args</code>: the call passed them by position into a decorator's
+<code>*args</code> (what <code>vouch.autosign.through_args()</code> said), so it is
+refused when what is signed comes from them.</p>
 
 <p>Returns the credential. The credential is also published as
-<code><a href="../../vouch.html#current_credential">vouch.current_credential()</a></code> for the tool body to read.</p>
+<code><a href="../../vouch.html#current_credential">vouch.current_credential()</a></code> for the tool body to read. None when
+no identity can sign the call and a person let such calls run
+unsigned (see <code>vouch.autosign.cannot_sign()</code>). A call refused for
+its own arguments never runs.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -447,11 +481,13 @@ tool now: a <code><a href="#CallSigner">CallSigner</a></code>, or the function i
     </div>
     <a class="headerlink" href="#SigningRefusedError"></a>
     
-            <div class="docstring"><p>A call made under a delegation grant could not be signed under it.</p>
+            <div class="docstring"><p>A call that was to be signed could not be signed, so it is not run.</p>
 
-<p>The call is not run. This happens when the call reaches outside the grant
-(another action, target or resource than the grant allows), or when no
-identity is available to sign it.</p>
+<p>This happens when no identity can sign it (none is saved, it is locked or
+damaged, <code>VOUCH_KEY</code> is broken, or the signer fails), and under a
+delegation grant when the call reaches outside the grant (another action,
+target or resource than the grant allows). The message says what to do,
+for example run <code>vouch init</code>.</p>
 </div>
 
 
@@ -497,7 +533,9 @@ and the others stay, so its call is signed once.</p>
 
 <ul>
 <li><strong>ValueError:</strong>  there are settings, and the signed function is inside
-another decorator.</li>
+another decorator; or Python cannot read the arguments <code>fn</code>
+takes, while what is signed comes from them (see
+<code>vouch.autosign.check_layout()</code>).</li>
 </ul>
 </div>
 
