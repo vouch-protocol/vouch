@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.4.1] - 2026-12-24
+
+### Upgrading to 4.4.1
+
+Python `vouch-protocol` 4.4.1, TypeScript SDK 5.4.1 and `@vouch-protocol-official/mcp-guard` 4.4.1. Every other package keeps its number. Look through these first:
+
+- **Your code calls a signed function on a computer with no identity, such as in a test.** It now stops with `SigningRefusedError` and says why, where before it ran unsigned. Run `vouch init` once, or set `VOUCH_KEY`. On your own computer, `vouch unsigned run` prints the one command your admin account runs to let such calls run unsigned.
+- **You use OpenAI's `sign_tool_call`.** It raises `SigningRefusedError` when it cannot sign, where before it returned `None`.
+- **You use the 1.x MCP Python SDK.** It needs 1.24 or newer. On Python 3.11 and newer you can move to 2.x, from 2.4.1.
+
 ### Added
 
 - **Works with the newest MCP.** `pip install "vouch-protocol[mcp]"` now works with the MCP Python SDK 2.x, from 2.4.1, which speaks the newest version of MCP (from 2026-07-28). It needs Python 3.11 or newer; on Python 3.10 you keep the 1.x line. The 1.x line keeps working too, because many agent frameworks still ask for it. pip picks the one that fits your other packages, and your code stays the same.
