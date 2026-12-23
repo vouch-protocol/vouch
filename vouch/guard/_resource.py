@@ -12,6 +12,7 @@ import inspect
 import ipaddress
 import math
 import re
+import unicodedata
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple, Union
 
 from vouch._template import Resource, TemplateError, fill_template, plain_number
@@ -160,9 +161,9 @@ DETAIL_HOST = "the request's Host header is not a plain host and port"
 DETAIL_TARGET = "the request target is not a plain path and query"
 DETAIL_SCHEME = "the request's scheme is not http or https"
 
-#: A host name: labels of letters, digits, "-" and "_", split by single dots,
-#: with an optional dot at the end. An IPv4 address is one too.
-_HOST_NAME = re.compile(r"[A-Za-z0-9_-]{1,63}(?:\.[A-Za-z0-9_-]{1,63})*\.?")
+#: A host name: labels of lower-case letters, digits, "-" and "_", split by
+#: single dots, with an optional dot at the end. An IPv4 address is one too.
+_HOST_NAME = re.compile(r"[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})*\.?")
 #: A last label that a URL parser reads as a number: digits, or ``0x`` and
 #: hex digits. A host name that ends in one is read as an IPv4 address.
 _NUMBER_LABEL = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
@@ -171,7 +172,11 @@ _NUMBER_LABEL = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
 _OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
 _DOTTED_QUAD = re.compile(rf"{_OCTET}(?:\.{_OCTET}){{3}}")
 #: What may stand between the brackets of an IPv6 address.
-_IPV6_TEXT = re.compile(r"[0-9A-Fa-f:.]{2,45}")
+_IPV6_TEXT = re.compile(r"[0-9a-f:.]{2,45}")
+#: Kinds of character that never stand in an international host name:
+#: controls, format characters, surrogates, private use, unassigned code
+#: points and spaces.
+_NOT_IN_A_NAME = frozenset(("Cc", "Cf", "Cs", "Co", "Cn", "Zs", "Zl", "Zp"))
 _PORT = re.compile(r"[0-9]{1,5}")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 #: What splits a path or a query into pieces, for some reader: "/", "\\",
@@ -190,10 +195,16 @@ def plain_host(text: Any) -> bool:
     a space, or a port that is not a number does not. An empty value does
     not either.
 
-    A name whose last label is a number (``1``, ``0x7f``) is read by URL
-    parsers as an IPv4 address, so it must be one written as four decimal
-    numbers from 0 to 255, such as ``127.0.0.1``. ``127.1``, ``0x7f.0.0.1``,
-    ``0177.0.0.1`` and ``2130706433`` are not.
+    The host must already be written the one way a URL parser writes it,
+    because a router that picks an app by its Host header compares the text
+    as sent. So it is in lower case (``API.example.com`` is refused), and an
+    IPv6 address is in its short form (``[::1]``, not ``[0:0::1]``). A name
+    whose last label is a number (``1``, ``0x7f``) is read by URL parsers as
+    an IPv4 address, so it must be one written as four decimal numbers from
+    0 to 255, such as ``127.0.0.1``. ``127.1``, ``0x7f.0.0.1``,
+    ``0177.0.0.1`` and ``2130706433`` are not. A label that starts with
+    ``xn--`` must be the encoded form of an international label
+    (:func:`_encoded_label`), as ``xn--caf-dma`` is for ``café``.
     """
     if not isinstance(text, str) or not text or len(text) > 260:
         return False
@@ -202,7 +213,8 @@ def plain_host(text: Any) -> bool:
         if not closed or not _IPV6_TEXT.fullmatch(literal):
             return False
         try:
-            ipaddress.IPv6Address(literal)
+            if _ipv6_text(literal) != literal:
+                return False
         except ValueError:
             return False
     else:
@@ -213,10 +225,42 @@ def plain_host(text: Any) -> bool:
         last = name[:-1].rpartition(".")[2] if name.endswith(".") else name.rpartition(".")[2]
         if _NUMBER_LABEL.fullmatch(last) and not _DOTTED_QUAD.fullmatch(name):
             return False
+        labels = name[:-1].split(".") if name.endswith(".") else name.split(".")
+        if any(label.startswith("xn--") and not _encoded_label(label) for label in labels):
+            return False
     if not rest:
         return True
     port = rest[1:]
     return rest[0] == ":" and _PORT.fullmatch(port) is not None and int(port) <= 65535
+
+
+def _encoded_label(label: str) -> bool:
+    """Whether an ``xn--`` label is the encoded form of an international
+    label, as a URL parser keeps it unchanged.
+
+    What follows ``xn--`` must decode as Punycode (RFC 3492) and encode back
+    to the same text. The label it gives must hold a character outside
+    ASCII, no control, format, private, unassigned or space character, not
+    start with a combining mark, and be in lower case and NFKC form already.
+    So ``xn--caf-dma`` (``café``) passes, and ``xn--a``, ``xn--abc-`` (plain
+    ``abc``) and ``xn--dca`` (``É``) do not. The TypeScript guard also asks
+    its URL parser, which applies the full rules for international names, so
+    it refuses a few rare labels that pass here, such as some that mix
+    right-to-left and left-to-right text.
+    """
+    encoded = label[4:]
+    try:
+        text = encoded.encode("ascii").decode("punycode")
+        if text.encode("punycode").decode("ascii") != encoded:
+            return False
+    except (UnicodeError, ValueError):
+        return False
+    return (
+        not text.isascii()
+        and not unicodedata.category(text[0]).startswith("M")
+        and not any(unicodedata.category(ch) in _NOT_IN_A_NAME for ch in text)
+        and unicodedata.normalize("NFKC", text).lower() == text
+    )
 
 
 def has_dot_piece(text: str) -> bool:
@@ -273,18 +317,26 @@ def _ipv6_text(literal: str) -> str:
 
 
 def _canonical_host(host: str, scheme: str) -> str:
-    """``host`` (a plain host) written the one way a URL parser writes it:
-    in lower case, an IPv6 address in its short form, the port as a plain
-    number, and without the scheme's own default port."""
+    """``host`` (a plain host) with the port as a plain number and without
+    the scheme's own default port. The name stays as sent: a plain host is
+    in its one form already."""
     if host.startswith("["):
-        end = host.index("]")
-        name, port = f"[{_ipv6_text(host[1:end])}]", host[end + 2 :]
+        end = host.index("]") + 1
+        name, port = host[:end], host[end + 1 :]
     else:
         name, _, port = host.partition(":")
-        name = name.lower()
     if port and int(port) != _DEFAULT_PORTS[scheme]:
         return f"{name}:{int(port)}"
     return name
+
+
+def _server_host(name: str) -> str:
+    """The server's own address, from the ASGI scope, as a URL writes it.
+    The server reports it, not the client, so it is put in its one form
+    here: lower case, and an IPv6 address short and in brackets."""
+    if ":" in name:
+        return f"[{_ipv6_text(name)}]"
+    return name.lower()
 
 
 def _path_in_url(path: str) -> str:
@@ -307,10 +359,11 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
     ``#`` in it escaped, so that all of what the route reads is covered.
 
     The host comes from the one ``Host`` header, which must be a plain host
-    and port (:func:`plain_host`). With no Host header it is the server's
-    own address, as Starlette reads it. It is written the way a URL parser
-    writes it: in lower case, an IPv6 address in its short form (``[::1]``),
-    and without the scheme's own default port (80 for http, 443 for https).
+    and port (:func:`plain_host`), already in the one form a URL parser
+    writes: lower case, and an IPv6 address in its short form (``[::1]``).
+    With no Host header it is the server's own address, as Starlette reads
+    it. The port is written as a plain number, without the scheme's own
+    default port (80 for http, 443 for https).
 
     These name no URL: two Host headers, a Host header that holds anything
     more, a scheme other than ``http`` or ``https``, a path that is not a
@@ -331,8 +384,10 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
         server = scope.get("server")
         if not server or server[1] is None:
             return None, DETAIL_HOST
-        name, port = str(server[0]), server[1]
-        name = f"[{name}]" if ":" in name else name
+        try:
+            name, port = _server_host(str(server[0])), server[1]
+        except ValueError:
+            return None, DETAIL_HOST
         host = name if port == _DEFAULT_PORTS[scheme] else f"{name}:{port}"
     if not plain_host(host):
         return None, DETAIL_HOST

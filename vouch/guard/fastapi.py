@@ -32,10 +32,10 @@ decoded one, with only ``%``, ``?`` and ``#`` escaped again (as ``%25``,
 ``/files/my%20%72eport`` signs ``GET https://api.example/files/my report``.
 The host is the ``Host`` header, which must be a plain host and an optional
 port, such as ``api.example.com``, ``127.0.0.1:8080`` or ``[::1]:8080``. It
-is written the way a URL parser writes it: in lower case, an IPv6 address in
-its short form, and without the scheme's default port. An IPv4 address must
-be four decimal numbers (``127.0.0.1``, not ``127.1``). The scheme comes
-from the ASGI scope. Behind a proxy, have the proxy pass the client's Host
+must be in the one form a URL parser writes: lower case, an IPv6 address in
+its short form, and an IPv4 address as four decimal numbers (``127.0.0.1``,
+not ``127.1``). Only the port is written anew, without the scheme's default
+port. The scheme comes from the ASGI scope. Behind a proxy, have the proxy pass the client's Host
 header through (in nginx, ``proxy_set_header Host $host;``), and run uvicorn
 with ``--proxy-headers`` so that the scheme is the client's.
 
@@ -44,9 +44,10 @@ the route's ``resource=``, when its Host header holds anything more than a
 host and a port (or it has two), when its path holds a ``.``, ``..`` or
 empty piece, or when its query holds a ``.`` or ``..`` piece.
 
-The guard needs FastAPI 0.109 or newer (Starlette 0.35 or newer), where the
-ASGI ``path`` is the whole path under a mount too. Building a
-:class:`RouteGuard` on an older Starlette stops with the command to upgrade.
+The guard needs FastAPI 0.115.3 or newer (Starlette 0.40 or newer), where
+the ASGI ``path`` is the whole path under a mount too, and a mount hands
+its sub-app the rest of the path it matched. Building a :class:`RouteGuard`
+on an older Starlette stops with the command to upgrade.
 
 A refusal is an ``HTTPException`` with the refusal JSON as ``detail``: 401
 when the caller is not established (no credential, one that cannot be read,
@@ -136,17 +137,19 @@ _UNAVAILABLE = frozenset(
 ResourceSpec = Union[None, str, Callable[[Request], str]]
 
 #: The oldest Starlette whose ASGI ``path`` is the whole path the client
-#: asked for, under a mount too. Before it, a mount moved its prefix out of
-#: the path. FastAPI 0.109 is the first that brings it.
-_OLDEST_STARLETTE = (0, 35)
+#: asked for, under a mount too, and whose mounts hand a sub-app the rest of
+#: the path they matched. Before 0.35 a mount moved its prefix out of the
+#: path, and before 0.39.1 a sub-app cut the prefix off by a pattern made
+#: from it. FastAPI 0.115.3 is the first that asks for Starlette 0.40.
+_OLDEST_STARLETTE = (0, 40)
 _TOO_OLD = (
-    "This version of Vouch Protocol needs FastAPI 0.109 or newer. "
-    'Run: pip install -U "fastapi>=0.109"'
+    "This version of Vouch Protocol needs FastAPI 0.115.3 or newer. "
+    'Run: pip install -U "fastapi>=0.115.3"'
 )
 
 
 def _check_starlette() -> None:
-    """Stop when the installed Starlette is older than 0.35, or its version
+    """Stop when the installed Starlette is older than 0.40, or its version
     cannot be read.
 
     Raises:
@@ -188,8 +191,8 @@ class RouteGuard:
         checks it when built with ``spiffe=``. Off unless given.
 
     Raises:
-      RuntimeError: the installed Starlette is older than 0.35 (FastAPI
-        older than 0.109). The message gives the command that upgrades it.
+      RuntimeError: the installed Starlette is older than 0.40 (FastAPI
+        older than 0.115.3). The message gives the command that upgrades it.
     """
 
     def __init__(

@@ -4,7 +4,7 @@ pydantic>=2.0.0
 httpx>=0.24.0
 
 # Optional: Server dependencies (for running examples)
-fastapi>=0.109.0
+fastapi>=0.115.3
 uvicorn>=0.26.0
 
 # Optional: Development dependencies

@@ -14,30 +14,36 @@
  * The URL is the request's own `request.url`, the one Hono and other routers of
  * web-standard requests match. Its host must be a plain host and an optional
  * port, such as `api.example.com`, `127.0.0.1:8080` or `[::1]:8080`, and when
- * the request carries a Host header, the URL must name the same host. An IPv4
- * address in the Host header must be four decimal numbers (`127.0.0.1`, not
- * `127.1`). A framework that writes another host into the URL than the Host
- * header names needs a `resource` instead. On every route, a Host header that
- * holds more than a host and a port is refused, and so is a path with a `.`,
- * `..` or empty piece, a path that escapes a letter, digit, `-`, `.`, `_` or
- * `~` (such as `%61` for `a`), or a query with a `.` or `..` piece. Each is
- * refused as `invalid resource`. No client needs those escapes, and Hono reads
- * them as the plain character before it routes, while the rules read them as
- * sent.
+ * the request carries a Host header, the URL must name the same host. The Host
+ * header must be in the one form a URL parser writes: lower case, an IPv6
+ * address in its short form, and an IPv4 address as four decimal numbers
+ * (`127.0.0.1`, not `127.1`). A framework that writes another host into the
+ * URL than the Host header names needs a `resource` instead. On every route,
+ * a Host header that holds more than a host and a port is refused, and so is
+ * a URL that holds a `#`, a path with a `.`, `..` or empty piece, a path that
+ * escapes a letter, digit, `-`, `.`, `_` or `~` (such as `%61` for `a`), or a
+ * query with a `.` or `..` piece. Each is refused as `invalid resource`. No
+ * client sends a `#` or needs those escapes, and some routers read them
+ * otherwise than the rules do.
  *
  * Code that turns an Express or `node:http` request into a `Request` refuses a
- * target that the URL parser reads differently, and builds the URL from the
- * Host header and the target the router read. Express routes `req.url` as
- * text, while `new URL()` resolves `..`, `%2e%2e` and `\`. The guard compares
- * paths with case, so turn on case-sensitive routing in Express too:
+ * target that the URL parser reads differently, builds the URL from the Host
+ * header and the target the router read, and passes the body's bytes, so that
+ * a route that signs the body works. Express routes `req.url` as text, while
+ * `new URL()` resolves `..`, `%2e%2e` and `\`. The guard compares paths with
+ * case, so turn on case-sensitive routing for the app and for each router:
  *
  *   app.set('case sensitive routing', true);
+ *   const router = express.Router({ caseSensitive: true });
+ *   app.use(express.raw({ type: () => true }));  // req.body holds the body's bytes
  *
  *   const target = new URL(req.originalUrl, 'http://localhost');
  *   if (target.pathname + target.search !== req.originalUrl) return res.status(400).end();
  *   const request = new Request(`${req.protocol}://${req.headers.host}${req.originalUrl}`, {
  *     method: req.method,
  *     headers: req.headers as Record<string, string>,
+ *     // Express 4 leaves `{}` in req.body when there is no body, so pass only bytes.
+ *     body: Buffer.isBuffer(req.body) && !['GET', 'HEAD'].includes(req.method) ? req.body : undefined,
  *   });
  */
 
@@ -143,24 +149,93 @@ const DETAIL_HOST_DISAGREES = "the request's URL names another host than its Hos
 const DETAIL_SCHEME = "the request's scheme is not http or https";
 const DETAIL_TARGET = 'the request target is not a plain path and query';
 
-/** A host name: labels of letters, digits, "-" and "_", split by single dots, with an optional dot at the end. An IPv4 address is one too. */
-const HOST_NAME = /^[A-Za-z0-9_-]{1,63}(?:\.[A-Za-z0-9_-]{1,63})*\.?$/;
+/** A host name: labels of lower-case letters, digits, "-" and "_", split by single dots, with an optional dot at the end. An IPv4 address is one too. */
+const HOST_NAME = /^[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})*\.?$/;
 /** A last label that a URL parser reads as a number: digits, or `0x` and hex digits. A host name that ends in one is read as an IPv4 address. */
 const NUMBER_LABEL = /^(?:[0-9]+|0[xX][0-9A-Fa-f]*)$/;
 /** An IPv4 address the one way every reader writes it: four decimal numbers from 0 to 255, with no leading zeros. */
 const OCTET = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])';
 const DOTTED_QUAD = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}$`);
 /** What may stand between the brackets of an IPv6 address. */
-const IPV6_TEXT = /^[0-9A-Fa-f:.]{2,45}$/;
+const IPV6_TEXT = /^[0-9a-f:.]{2,45}$/;
+/** Kinds of character that never stand in an international host name: controls, format characters, surrogates, private use, unassigned code points and spaces. */
+const NOT_IN_A_NAME = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Z}]/u;
+
+/** Punycode (RFC 3492): the text an `xn--` label encodes, or undefined when it encodes none. */
+function punycodeDecode(encoded: string): string | undefined {
+  const base = 36;
+  const out: number[] = [];
+  const delimiter = encoded.lastIndexOf('-');
+  for (let at = 0; at < delimiter; at++) out.push(encoded.charCodeAt(at));
+  let n = 128;
+  let bias = 72;
+  let i = 0;
+  for (let at = delimiter > 0 ? delimiter + 1 : 0; at < encoded.length; ) {
+    const before = i;
+    for (let w = 1, k = base; ; k += base) {
+      if (at >= encoded.length) return undefined;
+      const c = encoded.charCodeAt(at++);
+      const digit = c >= 48 && c <= 57 ? c - 22 : c >= 97 && c <= 122 ? c - 97 : base;
+      if (digit >= base || digit > Math.floor((0x7fffffff - i) / w)) return undefined;
+      i += digit * w;
+      const t = k <= bias ? 1 : k >= bias + 26 ? 26 : k - bias;
+      if (digit < t) break;
+      if (w > Math.floor(0x7fffffff / (base - t))) return undefined;
+      w *= base - t;
+    }
+    const length = out.length + 1;
+    let delta = before === 0 ? Math.floor((i - before) / 700) : Math.floor((i - before) / 2);
+    delta += Math.floor(delta / length);
+    let k = 0;
+    for (; delta > 455; k += base) delta = Math.floor(delta / 35);
+    bias = k + Math.floor((36 * delta) / (delta + 38));
+    if (Math.floor(i / length) > 0x10ffff - n) return undefined;
+    n += Math.floor(i / length);
+    i %= length;
+    out.splice(i, 0, n);
+    i++;
+  }
+  return String.fromCodePoint(...out);
+}
+
+/**
+ * Whether an `xn--` label is the encoded form of an international label, as a URL parser keeps it unchanged: what
+ * follows `xn--` decodes as Punycode to a label that holds a character outside ASCII, no control, format, private,
+ * unassigned or space character, does not start with a combining mark, and is in lower case and NFKC form already.
+ * So `xn--caf-dma` (`café`) passes, and `xn--a`, `xn--abc-` (plain `abc`) and `xn--dca` (`É`) do not. Mirrors
+ * `_encoded_label` in vouch/guard/_resource.py; `plainHost` also asks the URL parser.
+ */
+function encodedLabel(label: string): boolean {
+  const text = punycodeDecode(label.slice(4));
+  return (
+    text !== undefined &&
+    /[^\x00-\x7f]/.test(text) &&
+    !/^\p{M}/u.test(text) &&
+    !NOT_IN_A_NAME.test(text) &&
+    text.normalize('NFKC').toLowerCase() === text
+  );
+}
+
+/** A URL parsed, or undefined when it cannot be. */
+function parsed(url: string): URL | undefined {
+  try {
+    return new URL(url);
+  } catch {
+    return undefined;
+  }
+}
 const PORT = /^[0-9]{1,5}$/;
 
 /**
  * Whether `text` is a host and an optional port, and nothing more: a host name, an IPv4 address, or an IPv6
  * address in square brackets, then optionally `:` and 1 to 5 digits, at most 65535. A value that holds a `/`,
  * `?`, `#`, `@`, `\`, `%`, a space, or a port that is not a number is not one, and neither is an empty value.
- * A name whose last label is a number (`1`, `0x7f`) is read by URL parsers as an IPv4 address, so it must be one
- * written as four decimal numbers from 0 to 255: `127.1`, `0x7f.0.0.1` and `2130706433` are not plain hosts.
- * Mirrors `plain_host` in vouch/guard/_resource.py.
+ * The host must already be written the one way a URL parser writes it, because a router that picks an app by its
+ * Host header compares the text as sent: lower case, and an IPv6 address in its short form (`[::1]`, not
+ * `[0:0::1]`). A name whose last label is a number (`1`, `0x7f`) is read by URL parsers as an IPv4 address, so it
+ * must be one written as four decimal numbers from 0 to 255: `127.1`, `0x7f.0.0.1` and `2130706433` are not plain
+ * hosts. A label that starts with `xn--` must be the encoded form of an international label (`encodedLabel`), and
+ * the URL parser must keep the name as it is. Mirrors `plain_host` in vouch/guard/_resource.py.
  */
 function plainHost(text: string): boolean {
   if (!text || text.length > 260) return false;
@@ -171,18 +246,18 @@ function plainHost(text: string): boolean {
     const literal = text.slice(1, end);
     rest = text.slice(end + 1);
     if (!IPV6_TEXT.test(literal)) return false;
-    try {
-      new URL(`http://[${literal}]/`);
-    } catch {
-      return false;
-    }
+    if (parsed(`http://[${literal}]/`)?.hostname !== `[${literal}]`) return false;
   } else {
     const colon = text.indexOf(':');
     const name = colon < 0 ? text : text.slice(0, colon);
     rest = colon < 0 ? '' : text.slice(colon);
     if (name.length > 254 || !HOST_NAME.test(name)) return false;
-    const last = (name.endsWith('.') ? name.slice(0, -1) : name).split('.').pop() ?? '';
-    if (NUMBER_LABEL.test(last) && !DOTTED_QUAD.test(name)) return false;
+    const labels = (name.endsWith('.') ? name.slice(0, -1) : name).split('.');
+    if (NUMBER_LABEL.test(labels[labels.length - 1]) && !DOTTED_QUAD.test(name)) return false;
+    if (labels.some((label) => label.startsWith('xn--'))) {
+      if (!labels.every((label) => !label.startsWith('xn--') || encodedLabel(label))) return false;
+      if (parsed(`http://${name}/`)?.hostname !== name) return false;
+    }
   }
   if (!rest) return true;
   const port = rest.slice(1);
@@ -226,6 +301,18 @@ function targetProblem(url: URL): string | undefined {
   return plainPath(url.pathname) && !hasDotPiece(url.search.slice(1)) ? undefined : DETAIL_TARGET;
 }
 
+/**
+ * Why the request's URL cannot be read as its route reads it, or undefined, for a route whose resource names its
+ * own text: the Host header must be plain, and the URL must parse, hold no `#`, and have a plain path and query.
+ */
+function routeProblem(request: Request): string | undefined {
+  const problem = hostHeaderProblem(request);
+  if (problem !== undefined) return problem;
+  if (request.url.includes('#')) return DETAIL_TARGET;
+  const url = parsed(request.url);
+  return url === undefined ? DETAIL_URL_HOST : targetProblem(url);
+}
+
 /** Why the request's Host header cannot be read, or undefined when it can (or there is none). */
 function hostHeaderProblem(request: Request): string | undefined {
   const header = request.headers.get('host');
@@ -237,19 +324,19 @@ function hostHeaderProblem(request: Request): string | undefined {
  * plain host and port, and the one its Host header names, when it has one. Else why not.
  */
 function requestAddress(request: Request): { url: URL } | { problem: string } {
-  const url = new URL(request.url);
+  const header = request.headers.get('host');
+  if (header !== null && !plainHost(header)) return { problem: DETAIL_HOST };
+  // A server hands over the target as sent. Not every router reads a '#' in it as the start of a fragment, and
+  // `hash` cannot tell an empty fragment from none, so the raw text is checked.
+  if (request.url.includes('#')) return { problem: DETAIL_TARGET };
+  const url = parsed(request.url);
+  if (url === undefined) return { problem: DETAIL_URL_HOST };
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return { problem: DETAIL_SCHEME };
   if (!plainHost(url.host)) return { problem: DETAIL_URL_HOST };
-  const header = request.headers.get('host');
   if (header !== null) {
-    if (!plainHost(header)) return { problem: DETAIL_HOST };
-    let named: string;
-    try {
-      // The same host, written the way a URL writes it: lower case, without the scheme's own port.
-      named = new URL(`${url.protocol}//${header}/`).host;
-    } catch {
-      return { problem: DETAIL_HOST };
-    }
+    // The same host, with the port written the way a URL writes it: without the scheme's own port.
+    const named = parsed(`${url.protocol}//${header}/`)?.host;
+    if (named === undefined) return { problem: DETAIL_HOST };
     if (named !== url.host) return { problem: DETAIL_HOST_DISAGREES };
   }
   const problem = targetProblem(url);
@@ -429,9 +516,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   // On every route: the Host header, and the path and query. The URL's host is checked when the URL names the
   // resource: by default, or for a function of the request, which may read it.
   const address: { url?: URL; problem?: string } =
-    typeof options.resource === 'string'
-      ? { problem: hostHeaderProblem(request) ?? targetProblem(new URL(request.url)) }
-      : requestAddress(request);
+    typeof options.resource === 'string' ? { problem: routeProblem(request) } : requestAddress(request);
   if (address.problem !== undefined) {
     return { allowed: false, reason: REASON_INVALID_RESOURCE, detail: address.problem };
   }

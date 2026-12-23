@@ -5,7 +5,7 @@
  * tests/test_guard_http_host.py.
  */
 
-import { Agent, Guard, MemoryReplayStore, checkRequest, policyFromObject, statusFor } from '../src';
+import { Agent, Guard, MemoryReplayStore, checkRequest, httpResource, policyFromObject, statusFor } from '../src';
 
 const TARGET = 'api';
 const INVALID = 'invalid resource';
@@ -41,13 +41,23 @@ async function credential(resource: string): Promise<string> {
 
 /**
  * The glue that the module comment of src/guard/http.ts gives for Express and node:http: refuse a target that
- * the URL parser reads differently, then build the URL from the Host header and the target the router read.
- * Undefined when the glue refuses.
+ * the URL parser reads differently, then build the URL from the Host header and the target the router read, and
+ * pass the body's bytes (`req.body` under `express.raw()`). Undefined when the glue refuses.
  */
-function nodeRequest(host: string, originalUrl: string, headers: Record<string, string> = {}): Request | undefined {
+function nodeRequest(
+  host: string,
+  originalUrl: string,
+  headers: Record<string, string> = {},
+  method = 'GET',
+  body?: Uint8Array,
+): Request | undefined {
   const target = new URL(originalUrl, 'http://localhost');
   if (target.pathname + target.search !== originalUrl) return undefined;
-  return new Request(`http://${host}${originalUrl}`, { headers: { ...headers, host } });
+  return new Request(`http://${host}${originalUrl}`, {
+    method,
+    headers: { ...headers, host },
+    body: ['GET', 'HEAD'].includes(method) ? undefined : body,
+  });
 }
 
 async function signedNodeRequest(host: string, originalUrl: string, signedFor: string): Promise<Request> {
@@ -81,22 +91,22 @@ describe('a Host header that holds more than a host', () => {
   });
 
   test('a Host header with a path and a question mark is refused', async () => {
-    const g = guard('GET http://testserver/b/**');
-    const request = await signedNodeRequest('testserver/b/x?', '/a/x', 'GET http://testserver/b/x?/a/x');
+    const g = guard();
+    const request = await signedNodeRequest('testserver/b/x?', '/a/x', 'GET http://testserver/a/x');
     const decision = await check(g, request);
     expect([decision.allowed, decision.reason, decision.detail, statusFor(decision)]).toEqual([false, INVALID, NOT_PLAIN, 403]);
   });
 
   test('a Host header with a path and a hash is refused', async () => {
-    const g = guard('GET http://testserver/b/x');
-    const request = await signedNodeRequest('testserver/b/x#', '/a/x', 'GET http://testserver/b/x');
+    const g = guard();
+    const request = await signedNodeRequest('testserver/b/x#', '/a/x', 'GET http://testserver/a/x');
     const decision = await check(g, request);
     expect([decision.allowed, decision.reason, decision.detail]).toEqual([false, INVALID, NOT_PLAIN]);
   });
 
   test('a Host header that ends in a hash is refused', async () => {
-    const g = guard('GET http://testserver/**');
-    const request = await signedNodeRequest('testserver#', '/a/x', 'GET http://testserver/');
+    const g = guard();
+    const request = await signedNodeRequest('testserver#', '/a/x', 'GET http://testserver/a/x');
     const decision = await check(g, request);
     expect([decision.allowed, decision.reason, decision.detail]).toEqual([false, INVALID, NOT_PLAIN]);
   });
@@ -189,9 +199,9 @@ describe('the URL and the Host header must name one host', () => {
   });
 
   test('a resource function, which may read the URL, is held to the same', async () => {
-    const g = guard('app/**');
-    const request = new Request('http://testserver/b/x?/a/x', {
-      headers: { host: 'other.example', 'Vouch-Credential': await credential('app/b/x') },
+    const g = guard();
+    const request = new Request('http://testserver/a/x', {
+      headers: { host: 'other.example', 'Vouch-Credential': await credential('app/a/x') },
     });
     const decision = await checkRequest(g, request, {
       action: 'call',
@@ -224,7 +234,8 @@ describe('the URL and the Host header must name one host', () => {
 
 /**
  * A Host header, and the host the guard signs for it on http. tests/test_guard_http_host.py holds the same table,
- * so both guards sign one host in one form.
+ * so both guards sign one host in one form. The host name must already be in that form; only the port is written
+ * anew.
  */
 const HOST_FORMS: Array<[string, string]> = [
   ['testserver', 'testserver'],
@@ -232,11 +243,9 @@ const HOST_FORMS: Array<[string, string]> = [
   ['testserver:80', 'testserver'],
   ['testserver:0080', 'testserver'],
   ['testserver:08000', 'testserver:8000'],
-  ['TestServer', 'testserver'],
-  ['API.Example.COM:443', 'api.example.com:443'],
+  ['api.example.com:443', 'api.example.com:443'],
   ['api.example.com.', 'api.example.com.'],
   ['my_service:8080', 'my_service:8080'],
-  ['xn--caf-dma.example', 'xn--caf-dma.example'],
   ['1.example', '1.example'],
   ['example.com1', 'example.com1'],
   ['127.0.0.1', '127.0.0.1'],
@@ -246,20 +255,86 @@ const HOST_FORMS: Array<[string, string]> = [
   ['[::1]', '[::1]'],
   ['[::1]:8080', '[::1]:8080'],
   ['[::1]:80', '[::1]'],
-  ['[0:0::1]:8080', '[::1]:8080'],
-  ['[0:0:0:0:0:0:0:1]', '[::1]'],
-  ['[2001:DB8::1]:443', '[2001:db8::1]:443'],
-  ['[2001:db8:0:0:0:0:0:1]', '[2001:db8::1]'],
-  ['[::ffff:127.0.0.1]', '[::ffff:7f00:1]'],
-  ['[1:0:0:1:0:0:0:1]', '[1:0:0:1::1]'],
-  ['[1:0:0:2:0:0:3:4]', '[1::2:0:0:3:4]'],
+  ['[::]', '[::]'],
+  ['[2001:db8::1]:443', '[2001:db8::1]:443'],
+  ['[::ffff:7f00:1]', '[::ffff:7f00:1]'],
+  ['[1:0:0:1::1]', '[1:0:0:1::1]'],
+  ['[1::2:0:0:3:4]', '[1::2:0:0:3:4]'],
   ['[1:2:3:4:5:6:7:0]', '[1:2:3:4:5:6:7:0]'],
-  ['[0:0:1:0:0:0:0:0]', '[0:0:1::]'],
-  ['[0:0:0:0:0:0:0:0]', '[::]'],
+  ['[0:0:1::]', '[0:0:1::]'],
+  ['xn--caf-dma.example', 'xn--caf-dma.example'],
+  ['api.xn--mnchen-3ya.example', 'api.xn--mnchen-3ya.example'],
+  ['xn--80ak6aa92e.example', 'xn--80ak6aa92e.example'],
+  ['xn--fiq228c.example', 'xn--fiq228c.example'],
+  ['xn--zca.example', 'xn--zca.example'],
+  ['xn--ls8h.example', 'xn--ls8h.example'],
   ['testserver:65535', 'testserver:65535'],
 ];
 
+/**
+ * Host headers that name a host in another form than the one a URL parser writes: upper case, a long IPv6 form,
+ * or an `xn--` label that is not the encoded form of an international name. Both guards refuse them.
+ * tests/test_guard_http_host.py holds the same list.
+ */
+const NOT_ONE_FORM = [
+  'TestServer',
+  'API.example.com',
+  'Api.Example.Com:80',
+  'XN--CAF-DMA.example',
+  '[2001:DB8::1]',
+  '[::FFFF:7f00:1]',
+  '[0:0::1]:8080',
+  '[0:0:0:0:0:0:0:1]',
+  '[2001:db8:0:0:0:0:0:1]',
+  '[::ffff:127.0.0.1]',
+  '[1:0:0:1:0:0:0:1]',
+  '[1:0:0:2:0:0:3:4]',
+  '[0:0:1:0:0:0:0:0]',
+  '[::0]',
+  '[0::]',
+  'xn--a',
+  'xn--',
+  'xn--abc',
+  'xn--abc-',
+  'a.xn--a',
+  'xn---abc',
+  'xn--dca',
+  'xn--e-xbb',
+  'xn--ab-m1t',
+  'xn--a-95a',
+  'xn--jm6c',
+];
+
 describe('one form for each host', () => {
+  test.each(NOT_ONE_FORM)('Host %s is refused', async (host) => {
+    const g = guard();
+    const request = await signedFor('http://testserver/a/x', 'GET http://testserver/a/x', { host });
+    const decision = await check(g, request);
+    expect([decision.allowed, decision.reason, decision.detail, statusFor(decision)]).toEqual([false, INVALID, NOT_PLAIN, 403]);
+  });
+
+  test.each(NOT_ONE_FORM.filter((host) => parses(`http://${host}/`)))(
+    'Host %s is refused where a framework builds the URL from it',
+    async (host) => {
+      const g = guard();
+      const url = `http://${host}/a/x`;
+      const request = new Request(url, { headers: { host, 'Vouch-Credential': await credential(`GET ${new URL(url).href}`) } });
+      const decision = await check(g, request);
+      expect([decision.allowed, decision.detail]).toEqual([false, NOT_PLAIN]);
+    },
+  );
+
+  test('a URL that cannot be read is refused, not thrown', async () => {
+    const g = guard();
+    for (const resource of [undefined, 'reports/{name}']) {
+      const request = await signedFor('http://testserver/reports/q3');
+      // A server may hand over a URL string it never parsed, such as one built from Host: xn--a.
+      Object.defineProperty(request, 'url', { value: 'http://xn--a/reports/q3' });
+      const decision = await checkRequest(g, request, { action: 'call', resource, params: { name: 'q3' } });
+      expect([decision.allowed, decision.reason, decision.detail]).toEqual([false, INVALID, URL_NOT_PLAIN]);
+    }
+  });
+
   test.each(HOST_FORMS)('Host %s is signed as %s', async (host, named) => {
     const g = guard();
     // As Hono's node server does: the URL is built from the Host header.
@@ -283,6 +358,25 @@ describe('the checked path and query are the ones the router reads', () => {
     const request = await signedFor('http://testserver/reports/q3?x=/../b', 'reports/q3');
     const decision = await checkRequest(g, request, { action: 'call', resource: 'reports/{name}', params: { name: 'q3' } });
     expect([decision.allowed, decision.detail]).toEqual([false, NOT_PLAIN_TARGET]);
+  });
+
+  test.each(['http://testserver/a#/b', 'http://testserver/a#', 'http://testserver/a?x=1#y', 'http://testserver/#'])(
+    'the URL %s, which holds a #, is refused on every route',
+    async (url) => {
+      const g = guard();
+      const request = await signedFor(url, `GET ${url.split('#')[0]}`);
+      expect(request.url).toContain('#');
+      for (const options of [{}, { resource: 'reports/{name}', params: { name: 'q3' } }, { resource: () => 'app/a' }]) {
+        const decision = await checkRequest(g, request, { action: 'call', ...options });
+        expect([decision.allowed, decision.reason, decision.detail]).toEqual([false, INVALID, NOT_PLAIN_TARGET]);
+      }
+    },
+  );
+
+  test('an escaped # in the path still passes', async () => {
+    const g = guard();
+    const decision = await check(g, await signedFor('http://testserver/a/x%23y'));
+    expect([decision.allowed, decision.reason]).toEqual([true, undefined]);
   });
 
   test.each([
@@ -393,6 +487,19 @@ describe('the glue for Express and node:http', () => {
     expect([decision.allowed, decision.detail]).toEqual([false, NOT_PLAIN_TARGET]);
   });
 
+  test('passes the body, so a route that signs the body works', async () => {
+    const g = guard();
+    const body = new TextEncoder().encode('{"total":5}');
+    const signed = httpResource('POST', 'http://testserver/b/orders', body);
+    const headers = { 'Vouch-Credential': await credential(signed), 'content-type': 'application/json' };
+    const request = nodeRequest('testserver', '/b/orders', headers, 'POST', body);
+    expect((await check(g, request as Request)).allowed).toBe(true);
+    // A credential for an empty body does not cover this one.
+    const emptySigned = httpResource('POST', 'http://testserver/b/orders', new Uint8Array());
+    const other = nodeRequest('testserver', '/b/orders', { ...headers, 'Vouch-Credential': await credential(emptySigned) }, 'POST', body);
+    expect((await check(g, other as Request)).reason).toBe('credential does not match request');
+  });
+
   test.each(['/b/y', '/b/y?next=/home', '/b/my%20report', '/b/'])('passes the target %j', async (target) => {
     const g = guard();
     const request = await signedNodeRequest('testserver', target, `GET http://testserver${target}`);
@@ -406,12 +513,10 @@ describe('ordinary requests still pass', () => {
     ['http://testserver:8000/items?page=2', 'testserver:8000'],
     ['http://testserver/items?page=2', 'testserver:80'],
     ['https://api.example.com/items?page=2', 'api.example.com:443'],
-    ['http://testserver/items?page=2', 'TestServer'],
     ['http://api.example.com./items?page=2', 'api.example.com.'],
     ['http://my_service:8080/items?page=2', 'my_service:8080'],
     ['http://127.0.0.1:8080/items?page=2', '127.0.0.1:8080'],
     ['http://[::1]:8080/items?page=2', '[::1]:8080'],
-    ['http://[::1]/items?page=2', '[0:0:0:0:0:0:0:1]'],
     ['https://[2001:db8::1]/items?page=2', '[2001:db8::1]:443'],
     ['http://testserver:65535/items?page=2', 'testserver:65535'],
     ['http://testserver/items?page=2', null],

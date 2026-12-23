@@ -28,8 +28,9 @@ pytest.importorskip("fastapi")
 import starlette  # noqa: E402
 from fastapi import Depends, FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from starlette.datastructures import URL  # noqa: E402
+from starlette.applications import Starlette  # noqa: E402
 from starlette.requests import Request  # noqa: E402
+from starlette.routing import Host, Mount  # noqa: E402
 
 from vouch.guard.fastapi import RouteGuard  # noqa: E402
 
@@ -38,8 +39,8 @@ INVALID = "invalid resource"
 NOT_PLAIN_HOST = "the request's Host header is not a plain host and port"
 NOT_PLAIN_TARGET = "the request target is not a plain path and query"
 TOO_OLD = (
-    "This version of Vouch Protocol needs FastAPI 0.109 or newer. "
-    'Run: pip install -U "fastapi>=0.109"'
+    "This version of Vouch Protocol needs FastAPI 0.115.3 or newer. "
+    'Run: pip install -U "fastapi>=0.115.3"'
 )
 
 
@@ -92,13 +93,6 @@ def build_app(guard: Guard, ran: List[str], **route: Any) -> FastAPI:
         return {"route": "items", "page": page}
 
     return api
-
-
-def starlette_url_of(host: str, target: str) -> str:
-    """The resource text that Starlette's ``request.url`` gives for this
-    Host header and target."""
-    url = URL(f"http://{host}{target}")
-    return f"GET {url.scheme}://{url.netloc}{url.path}" + (f"?{url.query}" if url.query else "")
 
 
 def asgi_call(
@@ -177,15 +171,12 @@ def test_a_route_outside_the_rule_is_refused():
 def test_a_host_header_with_a_path_and_a_question_mark_is_refused():
     did, signer = identity()
     ran: List[str] = []
-    client = TestClient(
-        build_app(make_guard(did, "GET http://testserver/b/**"), ran),
-        raise_server_exceptions=False,
-    )
+    client = TestClient(build_app(make_guard(did), ran), raise_server_exceptions=False)
     r = client.get(
         "/a/x",
         headers={
             "Host": "testserver/b/x?",
-            "Vouch-Credential": credential(signer, starlette_url_of("testserver/b/x?", "/a/x")),
+            "Vouch-Credential": credential(signer, "GET http://testserver/a/x"),
         },
     )
     assert r.status_code == 403
@@ -201,15 +192,12 @@ def test_a_host_header_with_a_path_and_a_question_mark_is_refused():
 def test_a_host_header_with_a_path_and_a_hash_is_refused():
     did, signer = identity()
     ran: List[str] = []
-    client = TestClient(
-        build_app(make_guard(did, "GET http://testserver/b/x"), ran),
-        raise_server_exceptions=False,
-    )
+    client = TestClient(build_app(make_guard(did), ran), raise_server_exceptions=False)
     r = client.get(
         "/a/x",
         headers={
             "Host": "testserver/b/x#",
-            "Vouch-Credential": credential(signer, "GET http://testserver/b/x"),
+            "Vouch-Credential": credential(signer, "GET http://testserver/a/x"),
         },
     )
     assert (r.status_code, reason(r.json())) == (403, INVALID)
@@ -219,15 +207,12 @@ def test_a_host_header_with_a_path_and_a_hash_is_refused():
 def test_a_host_header_that_ends_in_a_hash_is_refused():
     did, signer = identity()
     ran: List[str] = []
-    client = TestClient(
-        build_app(make_guard(did, "GET http://testserver/**"), ran),
-        raise_server_exceptions=False,
-    )
+    client = TestClient(build_app(make_guard(did), ran), raise_server_exceptions=False)
     r = client.get(
         "/a/x",
         headers={
             "Host": "testserver#",
-            "Vouch-Credential": credential(signer, "GET http://testserver"),
+            "Vouch-Credential": credential(signer, "GET http://testserver/a/x"),
         },
     )
     assert (r.status_code, reason(r.json())) == (403, INVALID)
@@ -285,21 +270,50 @@ NOT_A_DOTTED_QUAD = [
 ]
 
 
-@pytest.mark.parametrize("host", BAD_HOSTS + NOT_A_DOTTED_QUAD)
+#: Host headers that name a host in another form than the one a URL parser
+#: writes: upper case, a long IPv6 form, or an ``xn--`` label that is not
+#: the encoded form of an international name. Both guards refuse them.
+NOT_ONE_FORM = [
+    "TestServer",
+    "API.example.com",
+    "Api.Example.Com:80",
+    "XN--CAF-DMA.example",
+    "[2001:DB8::1]",
+    "[::FFFF:7f00:1]",
+    "[0:0::1]:8080",
+    "[0:0:0:0:0:0:0:1]",
+    "[2001:db8:0:0:0:0:0:1]",
+    "[::ffff:127.0.0.1]",
+    "[1:0:0:1:0:0:0:1]",
+    "[1:0:0:2:0:0:3:4]",
+    "[0:0:1:0:0:0:0:0]",
+    "[::0]",
+    "[0::]",
+    "xn--a",
+    "xn--",
+    "xn--abc",
+    "xn--abc-",
+    "a.xn--a",
+    "xn---abc",
+    "xn--dca",
+    "xn--e-xbb",
+    "xn--ab-m1t",
+    "xn--a-95a",
+    "xn--jm6c",
+]
+
+
+@pytest.mark.parametrize("host", BAD_HOSTS + NOT_A_DOTTED_QUAD + NOT_ONE_FORM)
 def test_a_host_header_that_is_not_a_plain_host_is_refused(host):
     did, signer = identity()
     ran: List[str] = []
     app = build_app(make_guard(did), ran)
-    try:
-        signed = starlette_url_of(host, "/a/x")
-    except ValueError:  # Starlette cannot read it at all
-        signed = "GET http://testserver/a/x"
     status, answer = asgi_call(
         app,
         "/a/x",
         [
             (b"host", host.encode("latin-1", "replace")),
-            (b"vouch-credential", credential(signer, signed).encode()),
+            (b"vouch-credential", credential(signer, "GET http://testserver/a/x").encode()),
         ],
     )
     assert status == 403
@@ -330,14 +344,14 @@ def test_a_resource_function_route_refuses_a_host_header_with_a_path():
     did, signer = identity()
     ran: List[str] = []
     app = build_app(
-        make_guard(did, "app/b/**"),
+        make_guard(did),
         ran,
         resource=lambda request: "app/" + request.url.path.strip("/"),
     )
     client = TestClient(app, raise_server_exceptions=False)
     r = client.get(
         "/a/x",
-        headers={"Host": "testserver/b/x?", "Vouch-Credential": credential(signer, "app/b/x")},
+        headers={"Host": "testserver/b/x?", "Vouch-Credential": credential(signer, "app/a/x")},
     )
     assert (r.status_code, reason(r.json())) == (403, INVALID)
     assert ran == []
@@ -363,7 +377,7 @@ def test_a_target_that_is_not_a_path_is_refused():
             "raw_path": target.encode(),
             "query_string": b"",
             "root_path": "",
-            "headers": with_host(signer, starlette_url_of("testserver", target)),
+            "headers": with_host(signer, f"GET {target}"),
             "server": ("testserver", 80),
         }
     )
@@ -630,18 +644,17 @@ def test_request_url_keeps_plain_paths_and_queries(path, query, expected):
 # ---------------------------------------------------------------------------
 
 #: A Host header, and the host the guard signs for it on http. The TypeScript
-#: tests hold the same table, so both guards sign one host in one form.
+#: tests hold the same table, so both guards sign one host in one form. The
+#: host name must already be in that form; only the port is written anew.
 HOST_FORMS = [
     ("testserver", "testserver"),
     ("testserver:8000", "testserver:8000"),
     ("testserver:80", "testserver"),
     ("testserver:0080", "testserver"),
     ("testserver:08000", "testserver:8000"),
-    ("TestServer", "testserver"),
-    ("API.Example.COM:443", "api.example.com:443"),
+    ("api.example.com:443", "api.example.com:443"),
     ("api.example.com.", "api.example.com."),
     ("my_service:8080", "my_service:8080"),
-    ("xn--caf-dma.example", "xn--caf-dma.example"),
     ("1.example", "1.example"),
     ("example.com1", "example.com1"),
     ("127.0.0.1", "127.0.0.1"),
@@ -651,16 +664,19 @@ HOST_FORMS = [
     ("[::1]", "[::1]"),
     ("[::1]:8080", "[::1]:8080"),
     ("[::1]:80", "[::1]"),
-    ("[0:0::1]:8080", "[::1]:8080"),
-    ("[0:0:0:0:0:0:0:1]", "[::1]"),
-    ("[2001:DB8::1]:443", "[2001:db8::1]:443"),
-    ("[2001:db8:0:0:0:0:0:1]", "[2001:db8::1]"),
-    ("[::ffff:127.0.0.1]", "[::ffff:7f00:1]"),
-    ("[1:0:0:1:0:0:0:1]", "[1:0:0:1::1]"),
-    ("[1:0:0:2:0:0:3:4]", "[1::2:0:0:3:4]"),
+    ("[::]", "[::]"),
+    ("[2001:db8::1]:443", "[2001:db8::1]:443"),
+    ("[::ffff:7f00:1]", "[::ffff:7f00:1]"),
+    ("[1:0:0:1::1]", "[1:0:0:1::1]"),
+    ("[1::2:0:0:3:4]", "[1::2:0:0:3:4]"),
     ("[1:2:3:4:5:6:7:0]", "[1:2:3:4:5:6:7:0]"),
-    ("[0:0:1:0:0:0:0:0]", "[0:0:1::]"),
-    ("[0:0:0:0:0:0:0:0]", "[::]"),
+    ("[0:0:1::]", "[0:0:1::]"),
+    ("xn--caf-dma.example", "xn--caf-dma.example"),
+    ("api.xn--mnchen-3ya.example", "api.xn--mnchen-3ya.example"),
+    ("xn--80ak6aa92e.example", "xn--80ak6aa92e.example"),
+    ("xn--fiq228c.example", "xn--fiq228c.example"),
+    ("xn--zca.example", "xn--zca.example"),
+    ("xn--ls8h.example", "xn--ls8h.example"),
     ("testserver:65535", "testserver:65535"),
 ]
 
@@ -676,8 +692,8 @@ def test_request_url_writes_each_host_in_one_form(host, named):
     assert request_url(scope) == (f"http://{named}/items", None)
 
 
-@pytest.mark.parametrize("host", NOT_A_DOTTED_QUAD)
-def test_request_url_refuses_a_number_that_is_not_four_decimal_numbers(host):
+@pytest.mark.parametrize("host", NOT_A_DOTTED_QUAD + NOT_ONE_FORM)
+def test_request_url_refuses_a_host_in_another_form(host):
     scope = {
         "scheme": "http",
         "path": "/items",
@@ -708,7 +724,7 @@ def test_https_drops_its_own_default_port():
         "scheme": "https",
         "path": "/items",
         "query_string": b"",
-        "headers": [(b"host", b"API.example.com:443")],
+        "headers": [(b"host", b"api.example.com:443")],
     }
     assert request_url(scope) == ("https://api.example.com/items", None)
     scope["headers"] = [(b"host", b"api.example.com:80")]
@@ -776,10 +792,9 @@ def test_with_no_host_header_and_no_server_address_it_is_refused():
 def test_a_scheme_other_than_http_or_https_is_refused():
     did, signer = identity()
     ran: List[str] = []
-    app = build_app(make_guard(did, "GET http://testserver/b/**"), ran)
-    scheme = "http://testserver/b/x?"
-    signed = starlette_url_of("testserver", "/a/x").replace("http", scheme, 1)
-    status, answer = asgi_call(app, "/a/x", with_host(signer, signed), scheme=scheme)
+    app = build_app(make_guard(did), ran)
+    signed = "GET http://testserver/a/x"
+    status, answer = asgi_call(app, "/a/x", with_host(signer, signed), scheme="ftp")
     assert (status, reason(answer)) == (403, INVALID)
     assert ran == []
 
@@ -818,6 +833,11 @@ def test_https_still_passes():
         ("example.0x7f", False),
         ("127.1", False),
         ("0x7f.0.0.1", False),
+        ("API.example", False),
+        ("[2001:DB8::1]", False),
+        ("[0:0::1]", False),
+        ("xn--a", False),
+        ("xn--caf-dma", True),
     ],
 )
 def test_plain_host(text, plain):
@@ -829,7 +849,10 @@ def test_plain_host(text, plain):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("version", ["0.27.0", "0.32.0.post1", "0.33.0", "0.34.0", "", "unknown"])
+@pytest.mark.parametrize(
+    "version",
+    ["0.27.0", "0.32.0.post1", "0.34.0", "0.35.0", "0.38.6", "0.39.0", "0.39.2", "", "unknown"],
+)
 def test_an_older_starlette_stops_the_guard_from_starting(monkeypatch, version):
     did, _ = identity()
     monkeypatch.setattr(starlette, "__version__", version)
@@ -838,7 +861,7 @@ def test_an_older_starlette_stops_the_guard_from_starting(monkeypatch, version):
     assert str(raised.value) == TOO_OLD
 
 
-@pytest.mark.parametrize("version", ["0.35.0", "0.35.1", "0.50.0", "1.0.0"])
+@pytest.mark.parametrize("version", ["0.40.0", "0.41.3", "0.50.0", "1.0.0"])
 def test_a_current_starlette_lets_the_guard_start(monkeypatch, version):
     did, _ = identity()
     monkeypatch.setattr(starlette, "__version__", version)
@@ -891,6 +914,70 @@ def test_a_mounted_app_checks_the_whole_path():
     r = client.get("/sub/fn", headers={"Vouch-Credential": credential(signer, "fn:/sub/fn")})
     assert r.status_code == 200, r.json()
     assert ran == ["sub x", "sub fn"]
+
+
+@pytest.mark.parametrize("tenant", ["acme", "a.b", "a+b", "a.*", "a{2}", "(a)", "[a]"])
+def test_a_mount_with_a_path_parameter_routes_the_checked_path(tenant):
+    """Under ``Mount("/{tenant}")`` the sub-app routes the rest of the path,
+    whatever the tenant's name holds."""
+    did, signer = identity()
+    ran: List[str] = []
+    route_guard = RouteGuard(make_guard(did))
+    check = route_guard(action="call")
+    sub = FastAPI()
+
+    @sub.get("/files/{name}")
+    async def files(name: str, passport=Depends(check)):  # noqa: B008
+        ran.append(f"files:{name}")
+        return {}
+
+    @sub.get("/settings")
+    async def settings(passport=Depends(check)):  # noqa: B008
+        ran.append("settings")
+        return {}
+
+    api = Starlette(routes=[Mount("/{tenant}", app=sub)])
+    for path, expected in ((f"/{tenant}/files/x", "files:x"), (f"/{tenant}/settings", "settings")):
+        status, answer = asgi_call(api, path, with_host(signer, f"GET http://testserver{path}"))
+        assert status == 200, (path, answer)
+        assert ran == [expected], path
+        ran.clear()
+
+
+def test_a_host_route_and_the_guard_read_the_host_the_same_way():
+    """Starlette's ``Host`` route matches the Host header with case. The
+    guard takes the header as sent, so a request that misses the ``Host``
+    route is never checked as if it had matched it."""
+    did, signer = identity()
+    ran: List[str] = []
+    route_guard = RouteGuard(
+        make_guard(did, "GET http://api.example.com/**", "GET http://other.example/**")
+    )
+    check = route_guard(action="call")
+    api, other = FastAPI(), FastAPI()
+
+    @api.get("/data")
+    async def api_data(passport=Depends(check)):  # noqa: B008
+        ran.append("api")
+        return {}
+
+    @other.get("/data")
+    async def other_data(passport=Depends(check)):  # noqa: B008
+        ran.append("other")
+        return {}
+
+    app = Starlette(routes=[Host("api.example.com", app=api), Mount("/", app=other)])
+    status, _ = asgi_call(
+        app, "/data", with_host(signer, "GET http://api.example.com/data", "api.example.com")
+    )
+    assert (status, ran) == (200, ["api"])
+    ran.clear()
+    for host in ("API.example.com", "Api.Example.Com:80"):
+        status, answer = asgi_call(
+            app, "/data", with_host(signer, "GET http://api.example.com/data", host)
+        )
+        assert (status, refusal_detail(answer)) == (403, NOT_PLAIN_HOST), host
+    assert ran == []
 
 
 # ---------------------------------------------------------------------------
@@ -969,30 +1056,30 @@ def test_host_headers_through_uvicorn_on_loopback():
     pytest.importorskip("h11")
     did, signer = identity()
     ran: List[str] = []
-    prefix_app = build_app(make_guard(did, "GET http://testserver/b/**"), ran)
-    with _Loopback(prefix_app) as server:
+    app = build_app(make_guard(did), ran)
+    with _Loopback(app) as server:
         status, answer = server.send(
-            "/a/x",
-            signed_headers(signer, starlette_url_of("testserver/b/x?", "/a/x"), "testserver/b/x?"),
+            "/a/x", signed_headers(signer, "GET http://testserver/a/x", "testserver/b/x?")
         )
         assert (status, reason(answer)) == (403, INVALID)
         status, answer = server.send(
-            "/a/x", signed_headers(signer, "GET http://testserver", "testserver#")
+            "/a/x", signed_headers(signer, "GET http://testserver/a/x", "testserver#")
         )
         assert (status, reason(answer)) == (403, INVALID)
         status, answer = server.send("/b/x", signed_headers(signer, "GET http://testserver/b/x"))
         assert status == 200, answer
-        status, answer = server.send(
-            "/b/x", signed_headers(signer, "GET http://127.0.0.1/b/x", "127.1")
-        )
-        assert (status, refusal_detail(answer)) == (403, NOT_PLAIN_HOST)
+        for host in ("127.1", "TestServer", "[0:0::1]"):
+            status, answer = server.send(
+                "/b/x", signed_headers(signer, f"GET http://{host}/b/x", host)
+            )
+            assert (status, refusal_detail(answer)) == (403, NOT_PLAIN_HOST), host
     assert ran == ["b:x"]
 
     ran.clear()
-    exact_app = build_app(make_guard(did, "GET http://testserver/b/x"), ran)
-    with _Loopback(exact_app) as server:
+    testserver_app = build_app(make_guard(did, "GET http://testserver/**"), ran)
+    with _Loopback(testserver_app) as server:
         status, answer = server.send(
-            "/a/x", signed_headers(signer, "GET http://testserver/b/x", "testserver/b/x#")
+            "/a/x", signed_headers(signer, "GET http://testserver/a/x", "testserver/b/x#")
         )
         assert (status, reason(answer)) == (403, INVALID)
         host = f"127.0.0.1:{server.port}"
@@ -1091,8 +1178,6 @@ def test_a_target_that_is_not_a_path_through_uvicorn_is_refused():
 
     target = "http://other.example/a/x"
     with _Loopback(app) as server:
-        status, _ = server.send(
-            target, signed_headers(signer, starlette_url_of("testserver", target))
-        )
+        status, _ = server.send(target, signed_headers(signer, f"GET {target}"))
     assert status == 403
     assert seen == [INVALID]
