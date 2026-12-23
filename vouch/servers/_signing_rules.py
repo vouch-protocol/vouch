@@ -88,12 +88,17 @@ def allow_it(
         len(w) <= 200 and re.fullmatch(r"[\w.:/@%+=,~#?][\w.:/@%+=,~#?-]*", w, re.ASCII)
         for w in words
     )
-    # A web address's query or fragment (from a ? or #) is one piece, with
-    # nothing under it. What a grant covers under it, only a rule for its
-    # folder can, so the advice first asks for the address without its query.
+    # A web address's query or fragment (from a ? or #) is matched apart from
+    # its path, with nothing under it. What a grant covers under it, only a
+    # rule for its folder can, so the advice first asks for the address
+    # without its query. Otherwise it also says how to allow any query.
     tail = "" if arguments else _url_tail(resource)
     query = bool(tail)
     folder = _url_folder(resource) if query and subtree else None
+    any_tail = ""
+    if query and not folder:
+        word = "query" if tail[0] == "?" else "fragment"
+        any_tail = f". To allow any {word} there, write {resource[: -len(tail)]}{tail[0]}** instead"
     lead = "To allow it"
     if folder:
         lead = (
@@ -121,12 +126,13 @@ def allow_it(
             return f"To allow {action} on {target} {covers}, {runs}: {command}"
         return (
             f"{lead}, {covers}, {runs} (leave out --resource to allow every resource): "
-            f"{command} --resource {shlex.quote(named)}"
+            f"{command} --resource {shlex.quote(named)}{any_tail}"
         )
     under = "**" if arguments else named if query else resource.rstrip("/") + "/**"
     return (
         f"{lead}, {covers}, the owner adds an entry to the policy; minimal JSON example: "
         + rules_example(did, action, target, under)
+        + any_tail
     )
 
 
@@ -145,9 +151,8 @@ def _url_folder(resource: str) -> str:
     For an address with no path, that is its host."""
     from vouch.policy.rules import _url_parts
 
-    start, host, path, parts, _tail = _url_parts(resource)
-    folder = parts if path.endswith("/") else parts[:-1]
-    return start + host + "".join("/" + part for part in folder) + "/**"
+    start, host, _path, parts, _tail = _url_parts(resource)
+    return start + host + "".join("/" + part for part in parts[:-1]) + "/**"
 
 
 def _is_object(text: str) -> bool:
@@ -185,10 +190,10 @@ def _rules_cover_subtree(rules: Any, did: str, action: str, target: str, resourc
     hold a pattern that ends in ``**`` after a part that matches ``r`` or a
     parent of it, and the same rule must match ``r/**`` too. A one-level
     pattern such as ``r/*`` is not enough, even though it matches the text
-    ``r/**`` as a single segment. Nor is a ``*`` that matches the last part of
-    a web address with a query: what is under it joins that part.
+    ``r/**`` as a single segment, and a ``*`` at the end of a web address rule
+    covers any query.
     """
-    from vouch.policy.rules import ANY, _segments, normalize_resource, resource_matches
+    from vouch.policy.rules import ANY, _url_start, _view, normalize_resource, resource_matches
 
     if not rules.ok:
         return False
@@ -196,10 +201,16 @@ def _rules_cover_subtree(rules: Any, did: str, action: str, target: str, resourc
     under = normalize_resource(_subtree_of(resource))
     if normalised is None or under is None:
         return False
+    url = bool(_url_start(normalised))
+
+    def ends_in_any(pattern: str) -> bool:
+        segments, tail = _view(pattern, url)
+        return not tail and segments[-1:] == ["**"]
+
     # The same rule must match both: a "**" that can take every part below.
     return any(
         rule.matches_act(action, target)
-        and _segments(rule.resource)[-1] == "**"
+        and ends_in_any(rule.resource)
         and resource_matches(rule.resource, normalised)
         and resource_matches(rule.resource, under)
         for rule in [*rules.by_did.get(did, ()), *rules.by_did.get(ANY, ())]

@@ -230,7 +230,10 @@ describe('Shield primitives', () => {
       ['https://a:8x/**', 'its port is not a number; write it as digits'],
       ['https://u@a/**', '"https:" takes no user name before the host; write https://host/path'],
       ['https://a b/**', 'its host holds a space; take it out'],
-      ['https://a%2e/**', 'it holds "%" before its path; write the host'],
+      ['https://a%2e/**', 'its host holds "%"; write the host as plain text'],
+      ['mysql://u:p%40@a/x', 'its user name or password holds "%"; leave the password out of the rule'],
+      ['file://C:/a/**', 'it has a drive where the host goes; write three slashes before the drive'],
+      ['mongodb://a,b/x', 'it names more than one host; a rule names one host, so write one rule for each'],
       ['https://:80/**', 'it has a port and no host name; write the host before the port'],
       ['https:///**', '"https:" needs a host; write https://host/path'],
       ['https://[::1/x', 'its IPv6 address needs its closing "]"'],
@@ -279,8 +282,80 @@ describe('Shield primitives', () => {
     expect(resourceMatches(normalizePattern('https://h/s?q=**'), 'https://h/s?q=a&page=2')).toBe(true);
     expect(resourceMatches('https://h/s?a=/*/b', 'https://h/s?a=//b')).toBe(false);
     expect(resourceMatches('https://h/s?a=//b', 'https://h/s?a=//b')).toBe(true);
-    expect(resourceMatches('https://h/items/*', 'https://h/items/5?x=1&y=2')).toBe(false);
+    expect(resourceMatches('https://h/items/*', 'https://h/items/5?x=1&y=2')).toBe(true);
     expect(resourceMatches('https://h/items/*', 'https://h/items/5?x=1')).toBe(true);
+    expect(resourceMatches(normalizePattern('https://h/s?q=*'), 'https://h/s?q=a;b=1')).toBe(false);
+    expect(resourceMatches(normalizePattern('https://h/s?q=*'), 'https://h/s?q=a%3Bb=1')).toBe(false);
+  });
+
+  it('matches the path and the query of a web address apart, as Python does', () => {
+    const pdf = normalizePattern('GET https://h/files/*.pdf');
+    for (const other of ['a.txt?.pdf', 'a.txt#.pdf', 'a.txt?x=.pdf', 'a.pdf?x=1']) {
+      expect(resourceMatches(pdf, `GET https://h/files/${other}`)).toBe(false);
+    }
+    expect(resourceMatches(pdf, 'GET https://h/files/a.pdf')).toBe(true);
+    const users = normalizePattern('GET https://h/v1/users/*');
+    for (const one of ['5?expand=a&fields=b', '5?a#f', '5?next=/a/b']) {
+      expect(resourceMatches(users, `GET https://h/v1/users/${one}`)).toBe(true);
+    }
+    expect(resourceMatches(normalizePattern('GET https://h/v1/**'), 'GET https://h/v1?x=1')).toBe(true);
+    expect(resourceMatches(normalizePattern('GET https://h/report'), 'GET https://h/report?x=1')).toBe(false);
+    expect(resourceMatches(normalizePattern('GET https://h/report?**'), 'GET https://h/report?x=1')).toBe(true);
+    expect(resourceMatches(normalizePattern('GET https://h/s?q=*'), 'GET https://h/s')).toBe(false);
+    expect(resourceMatches(normalizePattern('*:/h/files/*.pdf'), 'https://h/files/a.txt?.pdf')).toBe(false);
+    expect(() => normalizePattern('GET https://h/**?*')).toThrow('"**" already covers any query and fragment, so drop "?*"');
+    expect(() => normalizePattern('GET https://h/**?q=1')).toThrow('or end the rule with "**", which covers any query');
+  });
+
+  it('counts a slash at the end of a web address path, as Python does', () => {
+    expect(normalizeResource('GET https://h/api/')).toBe('GET https://h/api/');
+    expect(normalizeResource('GET https://h/')).toBe('GET https://h');
+    expect(normalizePattern('GET https://h/api/')).toBe('GET https://h/api/');
+    expect(resourceMatches('GET https://h/api', 'GET https://h/api/')).toBe(false);
+    expect(resourceMatches('GET https://h/api/', 'GET https://h/api')).toBe(false);
+    expect(resourceMatches('GET https://h/api/**', 'GET https://h/api/')).toBe(true);
+    expect(resourceMatches('GET https://h/api/**', 'GET https://h/api')).toBe(true);
+    expect(resourceMatches('GET https://h/api/*', 'GET https://h/api/')).toBe(false);
+    expect(resourceMatches('GET https://h', 'GET https://h')).toBe(true);
+    expect(normalizeResource('reports/')).toBe('reports');
+  });
+
+  it('reads more look-alikes, encoded spaces and hosts as Python does', () => {
+    for (const bad of [
+      'reports/..\u2216..\u2216b',
+      'reports/..\ufe68..\ufe68b',
+      'reports/..\u00a5..\u00a5b',
+      'reports/..\u20a9..\u20a9b',
+      'reports/\ufe30/b',
+      'reports/..%20/b',
+      'reports/..%09/b',
+      'reports/%2e%2e%20/b',
+      'reports/..%C2%A0/b',
+      'reports/..+/b',
+      'https://h/files/..%20/b',
+      'ssh://git@../x',
+      'https://..:443/x',
+      'ssh://..@h/x',
+      'proxy/https://b%2f.a.example/x',
+      'proxy/https://b\uff0f.a.example/x',
+      'proxy/https://b\uff20x.a.example/x',
+      'proxy/https://a%40b.example/x',
+    ]) {
+      expect(normalizeResource(bad)).toBeNull();
+    }
+    expect(normalizeResource('reports/a%20b')).toBe('reports/a%20b');
+    expect(normalizeResource('reports/\u00a5100')).toBe('reports/\u00a5100');
+    expect(normalizeResource('proxy/http\u017f://a?b/x')).toBe('proxy/http\u017f:/a?b/x');
+    expect(() => normalizePattern('https://..:443/**')).toThrow('its host or user name reads as "." or ".."');
+  });
+
+  it('reads a long name at once', () => {
+    for (const value of ['a'.repeat(200000), 'a1'.repeat(100000), `x/${'a'.repeat(200000)}!:/x?`, `reports/${' '.repeat(200000)}x`]) {
+      const began = Date.now();
+      normalizeResource(value);
+      expect(() => normalizePattern(value)).not.toThrow(/never/);
+      expect(Date.now() - began).toBeLessThan(2000);
+    }
   });
 
   it('reads a space at the end and look-alike dots and slashes as Python does', () => {

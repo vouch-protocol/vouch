@@ -829,6 +829,38 @@
         },
         {
           "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it has a drive where the host goes; write three slashes before the drive, as in file:///C:/data"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names more than one host; a rule names one host, so write one rule for each"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its user name or password holds \"%\"; leave the password out of the rule, and write the user name as plain text"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because \"**\" already covers any query and fragment, so drop \"?*\""
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because its host or user name reads as \".\" or \"..\", so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because the host after \"https://\" holds \"%2f\" before the next \"/\", so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because the host after \"https://\" holds \"＠\" before the next \"/\", so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because it has a part that reads as \".\" or \"..\", such as \"..;\", \".. \" or \"..%20\"; no request with such a part is allowed, so leave it out"
+        },
+        {
+          "value": null,
           "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds a backslash; write \"/\" instead"
         },
         {
@@ -837,7 +869,7 @@
         },
         {
           "value": null,
-          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds \"%\" before its path; write the host and any user name as plain text, with no zone id, or name a local socket with a plain name rule, such as unix/var/run/docker.sock"
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds \"%\"; write the host as plain text, with no zone id, or name a local socket with a plain name rule, such as unix/var/run/docker.sock"
         },
         {
           "value": null,
@@ -877,11 +909,7 @@
         },
         {
           "value": null,
-          "message": "pattern is not a valid resource pattern, because it has a \"**\" right before its query or fragment; write \"*\" there"
-        },
-        {
-          "value": null,
-          "message": "pattern is not a valid resource pattern, because it has a part that reads as \".\" or \"..\", such as \"..;\" or \".. \"; no request with such a part is allowed, so leave it out"
+          "message": "pattern is not a valid resource pattern, because it has a \"**\" right before its query or fragment; write \"*\" there, or end the rule with \"**\", which covers any query"
         },
         {
           "value": null,

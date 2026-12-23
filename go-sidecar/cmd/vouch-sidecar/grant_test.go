@@ -467,6 +467,36 @@ func TestTheSuggestedCommandAllowsWhatWasRefused(t *testing.T) {
 	}
 }
 
+// A rule for a web address with a query allows that query alone, so the
+// advice also says how to allow any query there.
+func TestTheAdviceForAURLWithAQuerySaysHowToAllowAnyQuery(t *testing.T) {
+	for _, c := range []struct{ resource, wide, word string }{
+		{"GET https://a.example/v1/items?page=2", "GET https://a.example/v1/items?**", "query"},
+		{"https://a.example/x#top", "https://a.example/x#**", "fragment"},
+		{"https://a.example/?y=1", "https://a.example/?**", "query"},
+	} {
+		for _, source := range []string{"/srv/p.json", "<memory>"} {
+			got := allowIt(&policy.Policy{Source: source}, "did:web:a.example", "read", "files", c.resource, false)
+			if !strings.HasSuffix(got, ". To allow any "+c.word+" there, write "+c.wide+" instead") {
+				t.Errorf("%s %s: %s", source, c.resource, got)
+			}
+		}
+		pattern, err := policy.NormalizePattern(c.wide)
+		if err != nil {
+			t.Fatalf("%s: %v", c.wide, err)
+		}
+		for _, call := range []string{c.resource, c.wide[:len(c.wide)-2] + "x=9"} {
+			r, ok := policy.NormalizeResource(call)
+			if !ok || !policy.ResourceMatches(pattern, r) {
+				t.Errorf("%s does not allow %s", c.wide, call)
+			}
+		}
+	}
+	if got := allowIt(&policy.Policy{Source: "/srv/p.json"}, "did:web:a.example", "read", "files", "reports/a?b", false); strings.Contains(got, "To allow any") {
+		t.Errorf("a name: %s", got)
+	}
+}
+
 // For a grant, which covers everything under the resource too, a web address
 // with a query needs a rule for its folder. The advice first asks for the
 // address without its query, then names a rule for its folder that covers it.

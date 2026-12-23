@@ -155,6 +155,10 @@ def test_glob_depth_semantics(pattern, resource, expected):
         ("POST https://a/b#sha256:00ff", "POST https://a/b#sha256:00ff"),
         ("GET https://a/b/?x", "GET https://a/b/?x"),
         ("https://a?x", "https://a?x"),
+        # A '/' at the end of its path stays, except for the path '/' alone.
+        ("GET https://a/b/", "GET https://a/b/"),
+        ("GET https://a/", "GET https://a"),
+        ("GET https://a/?x", "GET https://a/?x"),
         # A '.' or '..' part in its path, plain or encoded, or between slashes
         # after its '?' or '#', is refused rather than resolved.
         ("GET https://a/b/../c", None),
@@ -220,6 +224,18 @@ def test_glob_depth_semantics(pattern, resource, expected):
         ("reports/a\u2215../x", None),
         ("https://a/\uff0e\uff0e/b", None),
         ("reports/a\uff0eb", "reports/a\uff0eb"),
+        ("reports/..\u2216..\u2216x", None),
+        ("reports/a\u00a5x", "reports/a\u00a5x"),
+        ("reports/\ufe30/x", None),
+        ("https://a/\ufe30/b", None),
+        # So does what a tool drops after the dots, written encoded.
+        ("reports/..%20/x", None),
+        ("reports/.%09/x", None),
+        ("reports/..%e3%80%80/x", None),
+        ("reports/..+/x", None),
+        ("reports/..%2b/x", "reports/..%2b/x"),
+        ("https://a/..%20/b", None),
+        ("https://a/b?x=/..+/c", None),
         # Outside http, https, ws, wss, ftp and file, a host may be empty or
         # have a plain user name before it.
         ("sqlite:///data/x", "sqlite:///data/x"),
@@ -255,6 +271,15 @@ def test_glob_depth_semantics(pattern, resource, expected):
         ("git/ssh://me@host/x", None),
         ("proxy/https:/a%3fb/x", None),
         ("proxy/https://a/b?c", "proxy/https:/a/b?c"),
+        ("proxy/https://a%2fb/x", None),
+        ("proxy/https://a%40b/x", None),
+        ("proxy/https://a\uff20b/x", None),
+        ("proxy/https://a\u2216b/x", None),
+        ("proxy/http\u017f://a?b/x", "proxy/http\u017f:/a?b/x"),
+        # The host name and user name are checked alone.
+        ("ssh://git@../x", None),
+        ("https://..:443/x", None),
+        ("https://a..:443/x", "https://a..:443/x"),
     ],
 )
 def test_normalisation(raw, expected):
@@ -276,6 +301,8 @@ def test_normalisation(raw, expected):
         ("ssh://git@*.example/**", "ssh://git@*.example/**"),
         ("sqlite:///data/**", "sqlite:///data/**"),
         ("G*T https://a/x", "G*T https:/a/x"),
+        ("GET https://a/b/", "GET https://a/b/"),
+        ("GET https://a/**/?x", "GET https://a/**/?x"),
         # As older tools wrote it: the /** goes, which allows less.
         ("GET https://api.example/items?page=2/**", "GET https://api.example/items?page=2"),
         # Anything else reads as it always did.
@@ -312,6 +339,15 @@ def test_pattern_normalisation_keeps_a_query_whole(raw, expected):
         "jdbc:pg://a?b/x",
         "proxy/https://a@b/x",
         "https://\u1c8a.example/**",
+        "https://..:443/**",
+        "ssh://git@./x",
+        "GET https://a/**?*",
+        "GET https://a/**#**",
+        "file://C:/a/**",
+        "mongodb://a,b/x",
+        "mysql://u:p%40@a/x",
+        "proxy/https://a%2fb/**",
+        "reports/..%20/x",
     ],
 )
 def test_a_pattern_with_a_dot_part_or_double_star_in_its_query_is_refused(raw):
@@ -352,14 +388,30 @@ def _flat_normalize(value):
 
 
 _SPACE = " \u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff"
-_LOOK_ALIKE = {"\uff0e": ".", "\u2024": ".", "\ufe52": ".", "\u2025": ".."}
-_LOOK_ALIKE.update(dict.fromkeys("\uff0f\uff3c\u2215\u2044\u29f8", "/"))
+_LOOK_ALIKE = {"\uff0e": ".", "\u2024": ".", "\ufe52": ".", "\u2025": "..", "\ufe30": ".."}
+_SLASH_LIKE = "\uff0f\uff3c\u2215\u2044\u29f8\u2216\ufe68\u00a5\u20a9"
+_LOOK_ALIKE.update(dict.fromkeys(_SLASH_LIKE, "/"))
+# What a tool may drop after the dots, written percent-encoded: a control
+# character, a space or a tab, longest first.
+_DROPPED = ["%%%02x" % code for code in range(0x20)] + ["%20", "%7f", "%a0", "%c2%a0"]
+_DROPPED += ["%e1%9a%80", "%e2%81%9f", "%e3%80%80", "%ef%bb%bf", "%e2%80%a8", "%e2%80%a9"]
+_DROPPED += ["%e2%80%af"] + ["%%e2%%80%%8%x" % code for code in range(12)]
+_DROPPED.sort(key=len, reverse=True)
 
 
 def _dotty(piece):
-    """A '.' or '..' part, also when cut at its first ';', without the spaces
-    and tabs at its end, or written with look-alike dots."""
-    cut = re.sub(f"[\t{_SPACE}]+$", "", piece.split(";", 1)[0])
+    """A '.' or '..' part, also when cut at its first ';', without the
+    spaces, tabs, '+' and encoded spaces or controls at its end, or written
+    with look-alike dots."""
+    cut = piece.split(";", 1)[0]
+    while True:
+        if cut and (cut[-1] in "\t+" or re.match(f"[{_SPACE}]", cut[-1])):
+            cut = cut[:-1]
+            continue
+        hit = next((e for e in _DROPPED if cut.lower().endswith(e)), None)
+        if hit is None:
+            break
+        cut = cut[: -len(hit)]
     return "".join(_LOOK_ALIKE.get(c, c) for c in cut) in (".", "..")
 
 
@@ -394,11 +446,16 @@ def _dot_after_mark(value):
         return False
     tail = re.sub(r"%2e", ".", value[mark.start() :], flags=re.IGNORECASE)
     tail = re.sub(r"%3b", ";", tail, flags=re.IGNORECASE)
-    slash = r"[/\\\uff0f\uff3c\u2215\u2044\u29f8]|%2f|%5c"
+    slash = r"[/\\" + _SLASH_LIKE + r"]|%2f|%5c"
     return any(_dotty(p) for p in re.split(slash, tail, flags=re.IGNORECASE))
 
 
 _TOKEN = r"(?:[A-Za-z][A-Za-z0-9_-]*|\*\*?)"
+
+# A scheme of ASCII letters in a name, then a host with a character a URL
+# reader may end it at, before the next '/'.
+_ODD_HOST = r"[A-Za-z][A-Za-z0-9+.-]+:[/\\]+[^/]*?(?:[?#@\\" + _SLASH_LIKE + "\uff20\ufe6b]"
+_ODD_HOST += r"|%3[fF]|%23|%40|%5[cC]|%2[fF])"
 
 
 def _starts_like_a_url(value):
@@ -420,7 +477,7 @@ def _now_refused_name(value):
         or any(_dotty(p) and p not in (".", "..") for p in value.split("/"))
         or bool(re.search(r"[A-Za-z][A-Za-z0-9+.-]+:[/\\]", value))
         and any(_dotty(p) for p in re.split(r"[/\\?#]", value))
-        or bool(re.search(r"[A-Za-z][A-Za-z0-9+.-]+:[/\\]+[^/]*?(?:[?#@\\]|%3f|%23)", value, re.I))
+        or bool(re.search(_ODD_HOST, value))
     )
 
 
@@ -431,7 +488,7 @@ def _now_refused_name_pattern(value):
     look-alikes."""
     return (
         _starts_like_a_url(value)
-        or bool(re.search(r"[A-Za-z][A-Za-z0-9+.-]+:[/\\]+[^/]*?(?:[?#@\\]|%3f|%23)", value, re.I))
+        or bool(re.search(_ODD_HOST, value))
         or any(_dotty(p) and p not in (".", "..") for p in value.split("/") if p)
     )
 
@@ -452,16 +509,20 @@ def _older_patterns(raw, pattern):
     return [raw, written] + [flat + "/*" * k for k in range(12)]
 
 
-def _spellings(value):
+def _spellings(value, pattern=None):
     """The ways the older reading could be handed one web address: as
-    written, and with or without a '/' before a query right after the
-    host."""
+    written, and with or without a '/' before a query right after the host.
+    When ``pattern`` has no query or fragment and its last part is '*' or
+    '**', also without its query or fragment: such a rule allows any."""
     found = re.match(rf"((?:{_TOKEN} )?[A-Za-z][A-Za-z0-9+.-]+://)([^/?#]*)([^?#]*)(.*)", value)
     if found is None:
         return [value]
     start, host, path, tail = found.groups()
     paths = [path] + (["/", ""] if tail and not path.strip("/") else [])
-    return [start + host + p + tail for p in paths]
+    spelled = [start + host + p + tail for p in paths]
+    if tail and pattern and not re.search(r"[?#]", pattern) and re.search(r"(^|/)\*\*?$", pattern):
+        spelled += [start + host + p for p in paths]
+    return spelled
 
 
 def _flat_pattern(value):
@@ -492,17 +553,20 @@ def _made_up(rng, pieces, most, starts=_STARTS):
 _PATTERN_PIECES = ["a", "b", "pub", "*", "**", "/", "/", "?", "#", "x=", "&"]
 _RESOURCE_PIECES = ["a", "b", "pub", "/", "/", "/", ".", "..", "?", "#", "\\", "x=", "%2e", "%3F"]
 _RESOURCE_PIECES += [";", "@", "%3b", " ", "&", "%26", "%2f", "\uff0e", "\uff0f", "\u2025"]
+_RESOURCE_PIECES += ["%20", "+", "\u2216", "\ufe30"]
 
 
 def _built_from(rng, pattern):
     """A name shaped like ``pattern``: each ``**`` becomes a few parts and each
-    ``*`` one part, some of them dots."""
+    ``*`` one part, some of them dots. Some get a query or fragment at the end,
+    which a rule with none may or may not allow."""
     parts = ["a", "b", "..", ".", "%2e", "x=1", ""]
     deep = "/".join(rng.choice(parts) for _ in range(rng.randint(0, 3)))
-    return "".join(
+    built = "".join(
         rng.choice(parts) if piece == "*" else piece
         for piece in re.split(r"(\*)", pattern.replace("**", "\0"))
     ).replace("\0", deep)
+    return built + rng.choice(["?x=1", "#f", "?a&b", "/?x=1"] if rng.random() < 0.2 else [""])
 
 
 def test_nothing_is_allowed_that_the_older_reading_refused():
@@ -511,7 +575,8 @@ def test_nothing_is_allowed_that_the_older_reading_refused():
     exactly as it did, unless _now_refused_name says it is refused now. Two
     spellings of one address count as one: with and without a '/' before a
     query right after the host. A '**' method word reads as '*', and a query
-    that ends in '**' as one with a '*' for each part of the rest."""
+    that ends in '**' as one with a '*' for each part of the rest. A rule
+    with no query or fragment whose last part is '*' or '**' allows any."""
     import random
 
     from vouch.policy.rules import _url_start
@@ -548,7 +613,7 @@ def test_nothing_is_allowed_that_the_older_reading_refused():
         if allowed:
             checked += 1
             rules = [_flat_pattern(p) for p in _older_patterns(raw_pattern, pattern)]
-            older = [_flat_normalize(spelling) for spelling in _spellings(raw_resource)]
+            older = [_flat_normalize(spelling) for spelling in _spellings(raw_resource, pattern)]
             assert any(r and f and _flat_matches(r, f) for r in rules for f in older), (
                 raw_pattern,
                 raw_resource,
@@ -588,6 +653,27 @@ def test_a_slash_in_a_query_never_helps_a_rule_match():
             raw_resource,
         )
     assert checked > 200
+
+
+def test_a_long_name_is_read_at_once():
+    """A long name, plain or in the shapes that slow a regular expression
+    search, takes no longer to read than a short one many times over."""
+    import time
+
+    for value in (
+        "a" * 200000,
+        "a1" * 100000,
+        "x/" + "a" * 200000 + "!:/x?",
+        "reports/" + " " * 200000 + "x",
+        "GET https://h/" + "a" * 200000 + "?q=" + "&" * 1000,
+    ):
+        began = time.monotonic()
+        normalize_resource(value)
+        try:
+            normalize_pattern(value)
+        except RuleError:
+            pass
+        assert time.monotonic() - began < 2, value[:20]
 
 
 def test_normalising_twice_changes_nothing():
@@ -896,16 +982,31 @@ def test_a_rule_written_for_a_resource_loads_and_allows_it():
     [
         (["files/*/**"], "files/#general", "files/#general/x/y", True),
         (["files/#general/*", "files/*/**"], "files/#general", "files/#general/x/y", True),
+        # The path and the query are matched apart, so a ** at the end
+        # covers the query and what is written under it.
         (
             ["GET https://api.example/*/**"],
             "GET https://api.example/items?page=2",
             "GET https://api.example/items?page=2/x",
-            False,
+            True,
         ),
         (
             ["GET https://api.example/items?page=2/*", "GET https://api.example/*/**"],
             "GET https://api.example/items?page=2",
             "GET https://api.example/items?page=2/x/y",
+            True,
+        ),
+        # A rule with a query, or a * at its end, covers one level.
+        (
+            ["GET https://api.example/items?page=*"],
+            "GET https://api.example/items?page=2",
+            "GET https://api.example/items?page=2/x",
+            False,
+        ),
+        (
+            ["GET https://api.example/items/*"],
+            "GET https://api.example/items",
+            "GET https://api.example/items/x/y",
             False,
         ),
         (
@@ -928,6 +1029,31 @@ def test_covering_everything_under_takes_one_rule(patterns, resource, deep, cove
         rules_problem(rules, DID, "read_file", "filesystem", resource, subtree=True) is None
     ) is covers
     assert rules.check(DID, "read_file", "filesystem", deep).allow is covers
+
+
+@pytest.mark.parametrize(
+    "resource,wide",
+    [
+        ("GET https://a.example/v1/items?page=2", "GET https://a.example/v1/items?**"),
+        ("https://a.example/x#top", "https://a.example/x#**"),
+        ("https://a.example/?y=1", "https://a.example/?**"),
+    ],
+)
+def test_the_advice_for_a_url_with_a_query_says_how_to_allow_any_query(resource, wide):
+    """A rule for a web address with a query allows that query alone, and the
+    advice says how to allow any query there instead."""
+    from vouch.servers._signing_rules import allow_it
+
+    word = "query" if "?" in resource else "fragment"
+    for source in ("/srv/p.json", None):  # a command, then the rule to add
+        advice = allow_it(source, DID, "read_file", "filesystem", resource)
+        assert advice.endswith(f". To allow any {word} there, write {wide} instead"), advice
+    rules = load_rules(doc(rule(resource=wide)))
+    assert rules.check(DID, "read_file", "filesystem", resource).allow
+    assert rules.check(DID, "read_file", "filesystem", wide[:-2] + "x=9").allow
+    assert "To allow any" not in allow_it(
+        "/srv/p.json", DID, "read_file", "filesystem", "reports/a?b"
+    )
 
 
 @pytest.mark.parametrize(

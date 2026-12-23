@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 const repoTests = "../../tests/policy_files"
@@ -352,10 +353,14 @@ func TestCoveringEverythingUnderTakesOneRule(t *testing.T) {
 	}{
 		{"a name with # reads as before", []string{"files/*/**"}, "files/#general", "files/#general/x/y", true},
 		{"two rules for a name with #", []string{"files/#general/*", "files/*/**"}, "files/#general", "files/#general/x/y", true},
-		{"a * cannot take a query and what is under it", []string{"GET https://api.example/*/**"},
+		{"a * then ** covers a query and what is written under it", []string{"GET https://api.example/*/**"},
+			"GET https://api.example/items?page=2", "GET https://api.example/items?page=2/x", true},
+		{"one of two rules covers it alone", []string{"GET https://api.example/items?page=2/*", "GET https://api.example/*/**"},
+			"GET https://api.example/items?page=2", "GET https://api.example/items?page=2/x/y", true},
+		{"a rule with a query covers one level", []string{"GET https://api.example/items?page=*"},
 			"GET https://api.example/items?page=2", "GET https://api.example/items?page=2/x", false},
-		{"two rules cannot share the work", []string{"GET https://api.example/items?page=2/*", "GET https://api.example/*/**"},
-			"GET https://api.example/items?page=2", "GET https://api.example/items?page=2/x/y", false},
+		{"a * at the end covers one level", []string{"GET https://api.example/items/*"},
+			"GET https://api.example/items", "GET https://api.example/items/x/y", false},
 		{"a ** takes the query and what is under it", []string{"GET https://api.example/**"},
 			"GET https://api.example/items?page=2", "GET https://api.example/items?page=2/x/y", true},
 	} {
@@ -619,13 +624,101 @@ func TestAStarInAQueryCoversOneValue(t *testing.T) {
 		{"https://h/s?q=**", "https://h/s?q=a&page=2", true},
 		{"https://h/s?a=/*/b", "https://h/s?a=//b", false},
 		{"https://h/s?a=//b", "https://h/s?a=//b", true},
-		{"https://h/items/*", "https://h/items/5?x=1&y=2", false},
+		{"https://h/items/*", "https://h/items/5?x=1&y=2", true},
 		{"https://h/items/*", "https://h/items/5?x=1", true},
+		{"https://h/s?q=*", "https://h/s?q=a;b=1", false},
+		{"https://h/s?q=*", "https://h/s?q=a%3Bb=1", false},
+		{"https://h/s?q=*;b=*", "https://h/s?q=a;b=1", true},
 	} {
 		p, err := NormalizePattern(c.pattern)
 		r, ok := NormalizeResource(c.resource)
 		if err != nil || !ok || ResourceMatches(p, r) != c.want {
 			t.Errorf("%q on %q: %v %v, want %v", c.pattern, c.resource, err, ok, c.want)
+		}
+	}
+}
+
+func TestThePathAndTheQueryAreMatchedApart(t *testing.T) {
+	for _, c := range []struct {
+		pattern, resource string
+		want              bool
+	}{
+		{"GET https://h/files/*.pdf", "GET https://h/files/a.txt?.pdf", false},
+		{"GET https://h/files/*.pdf", "GET https://h/files/a.txt#.pdf", false},
+		{"GET https://h/files/*.pdf", "GET https://h/files/a.txt?x=.pdf", false},
+		{"GET https://h/files/*.pdf", "GET https://h/files/a.pdf?x=1", false},
+		{"GET https://h/files/*.pdf", "GET https://h/files/a.pdf", true},
+		{"GET https://h/v1/users/*", "GET https://h/v1/users/5?expand=a&fields=b", true},
+		{"GET https://h/v1/users/*", "GET https://h/v1/users/5?a#f", true},
+		{"GET https://h/v1/users/*", "GET https://h/v1/users/5?next=/a/b", true},
+		{"GET https://h/v1/**", "GET https://h/v1?x=1", true},
+		{"GET https://h/report", "GET https://h/report?x=1", false},
+		{"GET https://h/report?**", "GET https://h/report?x=1", true},
+		{"GET https://h/s?q=*", "GET https://h/s", false},
+		{"*:/h/files/*.pdf", "https://h/files/a.txt?.pdf", false},
+		{"GET https://h/api", "GET https://h/api/", false},
+		{"GET https://h/api/", "GET https://h/api", false},
+		{"GET https://h/api/**", "GET https://h/api/", true},
+		{"GET https://h/api/**", "GET https://h/api", true},
+		{"GET https://h/api/*", "GET https://h/api/", false},
+		{"GET https://h/", "GET https://h", true},
+	} {
+		p, err := NormalizePattern(c.pattern)
+		r, ok := NormalizeResource(c.resource)
+		if err != nil || !ok || ResourceMatches(p, r) != c.want {
+			t.Errorf("%q on %q: %v %v, want %v", c.pattern, c.resource, err, ok, c.want)
+		}
+	}
+	if r, _ := NormalizeResource("GET https://h/api/"); r != "GET https://h/api/" {
+		t.Errorf("a slash at the end of a path is kept: %q", r)
+	}
+	for pattern, why := range map[string]string{
+		"GET https://h/**?*":   `"**" already covers any query and fragment, so drop "?*"`,
+		"GET https://h/**?q=1": `or end the rule with "**", which covers any query`,
+		"https://..:443/**":    `its host or user name reads as "." or ".."`,
+		"file://C:/a/**":       "it has a drive where the host goes; write three slashes before the drive",
+		"mongodb://a,b/x":      "it names more than one host; a rule names one host, so write one rule for each",
+		"mysql://u:p%40@a/x":   `its user name or password holds "%"; leave the password out of the rule`,
+	} {
+		if _, err := NormalizePattern(pattern); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%q: %v, want %q", pattern, err, why)
+		}
+	}
+}
+
+func TestMoreLookAlikesEncodedSpacesAndHostsAreRead(t *testing.T) {
+	for _, bad := range []string{
+		"reports/..\u2216..\u2216b", "reports/..\ufe68..\ufe68b", "reports/..\u00a5..\u00a5b", "reports/..\u20a9..\u20a9b",
+		"reports/\ufe30/b", "reports/..%20/b", "reports/..%09/b", "reports/%2e%2e%20/b", "reports/..%C2%A0/b",
+		"reports/..+/b", "https://h/files/..%20/b", "ssh://git@../x", "https://..:443/x", "ssh://..@h/x",
+		"proxy/https://b%2f.a.example/x", "proxy/https://b\uff0f.a.example/x", "proxy/https://b\uff20x.a.example/x",
+		"proxy/https://a%40b.example/x",
+	} {
+		if r, ok := NormalizeResource(bad); ok {
+			t.Errorf("%q reads as %q", bad, r)
+		}
+	}
+	for value, want := range map[string]string{
+		"reports/a%20b":            "reports/a%20b",
+		"reports/\u00a5100":        "reports/\u00a5100",
+		"proxy/http\u017f://a?b/x": "proxy/http\u017f:/a?b/x",
+	} {
+		if r, ok := NormalizeResource(value); !ok || r != want {
+			t.Errorf("%q reads as %q %v, want %q", value, r, ok, want)
+		}
+	}
+}
+
+func TestALongNameIsReadAtOnce(t *testing.T) {
+	for _, value := range []string{
+		strings.Repeat("a", 200000), strings.Repeat("a1", 100000), "x/" + strings.Repeat("a", 200000) + "!:/x?",
+		"reports/" + strings.Repeat(" ", 200000) + "x",
+	} {
+		began := time.Now()
+		NormalizeResource(value)
+		_, _ = NormalizePattern(value)
+		if took := time.Since(began); took > 2*time.Second {
+			t.Errorf("%.20q took %v", value, took)
 		}
 	}
 }

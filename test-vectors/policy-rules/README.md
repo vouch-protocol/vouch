@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 351 calls with their expected decisions. |
+| `cases.json` | 433 calls with their expected decisions. |
 
 ## Running them
 
@@ -68,16 +68,19 @@ case.
   segment of its own, also when it is empty. A `*` there never stands for an
   empty host or reaches across a user name, which must match exactly, and a
   rule's `**` host is a `*` and then a `**`, so `GET https://**/b/**` needs a
-  host before `b`. The address keeps everything from its first `?` or `#` as
-  one piece, on the path segment before it, or as a segment of its own after a
-  `/` or right after the host. A `**` cannot reach into that piece and its text
-  cannot stand in for a segment. Inside it a `*` covers one value: it stops at
-  `/`, `\`, `&`, `#` and their encoded forms, and an empty piece matches only
-  an empty piece. A `**` at the end of a rule's query or fragment covers the
-  rest of it. A segment that is only a query or fragment matches `**`, or a
-  rule segment that starts with the same `?` or `#`, never a bare `*`. A `.` or
-  `..` part in the path or between slashes after the `?` or `#`, plain or
-  encoded, makes the address unusable, and so do a backslash anywhere, a space
+  host before `b`. The path and the tail, everything from the first `?` or
+  `#`, are matched apart: the rule's path segments against the address's, then
+  the rule's tail against the address's. A rule with a tail matches it piece by
+  piece: a `*` covers one value and stops at `/`, `\`, `&`, `;`, `#` and their
+  encoded forms, an empty piece matches only an empty piece, and a `**` at the
+  end covers the rest of it. A rule without a tail whose last segment is `*` or
+  `**` covers any tail; any other rule without one matches only addresses with
+  no tail. A `/` at the end of the path counts: it leaves an empty last segment,
+  which only `**` or an empty rule segment matches, so `/api/**` covers `/api`
+  and `/api/`, and `/api/*` covers neither `/api/` nor `/api`. A path of `/`
+  alone is the same as none. A `.` or `..` part in the path, as the host or a
+  user name, or between slashes after the `?` or `#`, plain or encoded, makes
+  the address unusable, and so do a backslash anywhere, a space
   at the end, any other character in the host (such as `%`, `;` or a space), a
   port that is not a number, and `//`, `%2F`, `%5C`, `%3F` or `%23` in the
   path. `?v=1.2` holds no such part. A rule that ends in `?.../**`, as older
@@ -94,19 +97,25 @@ case.
   or `..` part after the first `?` or `#` (also written `%3F` or `%23`), one
   written with percent-encoding or a backslash anywhere, or a `scheme:/` inside
   the name together with a `.` or `..` part anywhere, makes such a name
-  unusable. So does a `scheme:/` followed by a host that holds a `?`, `#`
-  (plain or encoded), `@` or backslash before the next `/`, and a rule written
-  that way fails to load, as no name could match it.
+  unusable. So does a `scheme:/` followed by a host that holds a `?`, `#`, `@`
+  or backslash, plain or encoded, an encoded `/`, or a look-alike slash or `@`
+  (U+FF20, U+FE6B) before the next `/`, and a rule written that way fails to
+  load, as no name could match it. A scheme there is two or more ASCII letters,
+  digits, `+`, `.` and `-`, starting with a letter.
 - **Dot parts written another way.** Everywhere, a part counts as `.` or `..`
-  when it is one up to its first `;` (also written `%3B`) and without the
-  spaces and tabs at its end, as in `..;` or `.. `. The look-alikes U+FF0E,
-  U+2024 and U+FE52 count as `.`, U+2025 as `..`, and U+FF0F, U+FF3C, U+2215,
-  U+2044 and U+29F8 as `/`.
+  when it is one up to its first `;` (also written `%3B`) and without what some
+  tools drop at its end: spaces, tabs and `+`, and a control character, space
+  or tab written percent-encoded, as in `..;`, `.. ` or `..%20`. The look-alikes
+  U+FF0E, U+2024 and U+FE52 count as `.`, U+2025 and U+FE30 as `..`, and
+  U+FF0F, U+FF3C, U+2215, U+2044, U+29F8, U+2216, U+FE68, U+00A5 and U+20A9 as
+  `/`.
 - **Common rules.** `* https://api/**`, `GET https://*.example.com/**`,
   `GET http://localhost:8000/items/*`, `s3://bucket/**`,
   `postgres://db/public.*`, `file:///srv/**`, `sqlite:///data/**`,
   `unix:///var/run/docker.sock`, `postgresql:///mydb`,
-  `ssh://git@github.com/org/**` and `slack/#general/**` load and match as
+  `ssh://git@github.com/org/**`, `slack/#general/**`,
+  `GET https://api.example.com/items/*` with `?page=2&size=10` and
+  `GET https://api.example.com/oauth?redirect_uri=**` load and match as
   written.
 - **Long names.** A pattern with many `**` or many `*` against a long name. The
   answer has to come at once.

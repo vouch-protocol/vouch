@@ -148,8 +148,8 @@ const urlForm = `A URL is read only as scheme://host/path?query, so ask for it t
 // such as "GET https://api.example/**" for "GET https://api.example/items?page=2".
 // For an address with no path, that is its host.
 func urlFolder(resource string) string {
-	start, host, path, parts, _ := policy.URLParts(resource)
-	if !strings.HasSuffix(path, "/") && len(parts) > 0 {
+	start, host, _, parts, _ := policy.URLParts(resource)
+	if len(parts) > 0 {
 		parts = parts[:len(parts)-1]
 	}
 	folder := start + host
@@ -200,17 +200,24 @@ func allowIt(p *policy.Policy, did, action, target, resource string, subtree boo
 		return "To allow it, the owner adds a rule for " + did + " to " + source
 	}
 	covers, under, named := "for that resource and everything under it", strings.TrimRight(resource, "/")+"/**", resource
-	lead := "To allow it"
+	lead, anyTail := "To allow it", ""
 	if tail := policy.URLTail(resource); !arguments && tail != "" {
-		// A web address's query or fragment is one piece, with nothing under
-		// it. What a grant covers under it, only a rule for its folder can, so
-		// the advice first asks for the address without its query.
+		// A web address's query or fragment is matched apart from its path,
+		// with nothing under it. What a grant covers under it, only a rule for
+		// its folder can, so the advice first asks for the address without its
+		// query. Otherwise it also says how to allow any query.
 		covers, under = "for that resource", resource
 		if subtree {
 			named = urlFolder(resource)
 			covers, under = "for its folder and everything under it", named
 			lead = "Ask for the grant on " + resource[:len(resource)-len(tail)] + ", without its query: a rule for " +
 				"that address and everything under it can allow that. Or, to allow this one"
+		} else {
+			word := "fragment"
+			if tail[0] == '?' {
+				word = "query"
+			}
+			anyTail = ". To allow any " + word + " there, write " + resource[:len(resource)-len(tail)] + tail[:1] + "** instead"
 		}
 	}
 	if arguments {
@@ -219,7 +226,7 @@ func allowIt(p *policy.Policy, did, action, target, resource string, subtree boo
 	if !plain {
 		return lead + ", " + covers + ", the owner adds this rule to " + source + " and starts the sidecar again: " +
 			`{"did":` + asciiJSON(did) + `,"allow":[{"action":` + asciiJSON(action) + `,"target":` + asciiJSON(target) +
-			`,"resource":` + asciiJSON(under) + `}]}`
+			`,"resource":` + asciiJSON(under) + `}]}` + anyTail
 	}
 	const runs = "the owner runs this and starts the sidecar again"
 	command := "vouch policy init " + policy.ShellQuote(source) + " --signer --did " + policy.ShellQuote(did) +
@@ -228,7 +235,7 @@ func allowIt(p *policy.Policy, did, action, target, resource string, subtree boo
 		return "To allow " + action + " on " + target + " " + covers + ", " + runs + ": " + command
 	}
 	return lead + ", " + covers + ", " + runs +
-		" (leave out --resource to allow every resource): " + command + " --resource " + policy.ShellQuote(named)
+		" (leave out --resource to allow every resource): " + command + " --resource " + policy.ShellQuote(named) + anyTail
 }
 
 // asciiJSON is text as a JSON string that shows every character as it is, also
