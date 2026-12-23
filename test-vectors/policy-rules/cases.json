@@ -103,6 +103,10 @@
     { "name": "name: a .. after a # in a name climbs like any other", "action": "deep", "target": "files", "resource": "reports/a#b/../../etc/passwd", "expect": { "allow": false, "reason": "resource outside scope" } },
     { "name": "name: a name that starts with # is one part", "action": "everything", "target": "files", "resource": "#general", "expect": { "allow": true, "reason": "allowed", "rule_id": "everything" } },
     { "name": "name: a name that starts with ? is read as a path", "action": "everything", "target": "files", "resource": "?a/../b", "expect": { "allow": true, "reason": "allowed", "rule_id": "everything" } },
+    { "name": "name: a ? inside a name part is text", "action": "everything", "target": "files", "resource": "docs/a?b/c", "expect": { "allow": true, "reason": "allowed", "rule_id": "everything" } },
+    { "name": "name: an encoded .. part after a # makes a name invalid", "action": "everything", "target": "files", "resource": "files/#a/%2e%2e/%2e%2e/etc/passwd", "expect": { "allow": false, "reason": "invalid resource" } },
+    { "name": "name: a backslash .. part after a # makes a name invalid", "action": "deep", "target": "files", "resource": "reports/a#\\..\\..\\etc", "expect": { "allow": false, "reason": "invalid resource" } },
+    { "name": "name: an encoded .. part after a ? makes a name invalid", "action": "everything", "target": "files", "resource": "?/../%2e%2e/etc", "expect": { "allow": false, "reason": "invalid resource" } },
 
     { "name": "action: an action with no rule at all", "action": "nosuchaction", "target": "files", "resource": "reports/q3.txt", "expect": { "allow": false, "reason": "no matching rule" } },
     { "name": "action: matching is case sensitive", "action": "DEEP", "target": "files", "resource": "reports/q3.txt", "expect": { "allow": false, "reason": "no matching rule" } },

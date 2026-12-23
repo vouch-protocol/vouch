@@ -167,16 +167,17 @@ function segmentsOf(value: string): string[] {
 }
 
 /**
- * True when the path part holds a `.` or `..` segment that only shows once a
- * server decodes it, such as `%2e%2e/`, `..%2f` or `..\`.
+ * True when a `.` or `..` segment only shows once a server decodes it, such as
+ * `%2e%2e/`, `..%2f` or `..\`. In a web address only the path part counts: its
+ * query is not a path. Any other name counts whole, split at every `/`, `?`
+ * and `#`, so a hidden one is found wherever it sits.
  */
 function hidesAClimb(value: string): boolean {
-  return splitTail(value)[0]
-    .split('/')
-    .some((segment) => {
-      const shown = segment.replace(/\\|%2[ef]|%5c/gi, (m) => (m.toLowerCase() === '%2e' ? '.' : '/'));
-      return shown !== segment && shown.split('/').some((piece) => piece === '.' || piece === '..');
-    });
+  const segments = urlStart(value) > 0 ? splitTail(value)[0].split('/') : value.split(/[/?#]/);
+  return segments.some((segment) => {
+    const shown = segment.replace(/\\|%2[ef]|%5c/gi, (m) => (m.toLowerCase() === '%2e' ? '.' : '/'));
+    return shown !== segment && shown.split('/').some((piece) => piece === '.' || piece === '..');
+  });
 }
 
 /**

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Path rules now read the end of a web address, from its first `?` or `#`, as one piece that stays with the last part of the path. For example, in `GET https://api.example/items?page=2`, the `?page=2` stays with `items`, and `**` in a rule cannot reach into it. Names that are not web addresses, such as `slack/#general`, work as before.
 - A web address with a `.` or `..` part is refused, in its path or between slashes after its `?` or `#`. So `https://api.example/a/../b` is refused, while `?v=1.2` and `?x=..&y=.` still work. Browsers and HTTP clients clean the path before they send it, so ordinary requests do not carry such parts.
+- A name that is not a web address is refused when it holds a `.` or `..` part written with percent-encoding or a backslash, anywhere in the name, also after a `?` or `#`. For example, `files/#a/%2e%2e/b` is refused. Names like `slack/#general/msg1` and `docs/a?b/c` work as before.
 - A rule that ends in `?.../**`, such as `GET https://api.example/items?page=2/**`, still loads. The `/**` is dropped, so the rule allows only that exact address, and a one-time warning says so. Older versions of `vouch policy init --resource` wrote rules this way. To stop the warning, remove the `/**` from the rule.
 - When a grant is asked for a web address with a query, the advice now names a rule for its folder, such as `GET https://api.example/**`, because only that can cover what the grant covers.
 

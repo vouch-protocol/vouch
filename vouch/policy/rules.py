@@ -214,10 +214,16 @@ def _segments(value: str) -> List[str]:
 
 
 def _hides_a_climb(value: str) -> bool:
-    """True when the path part holds a ``.`` or ``..`` segment that only shows
-    once a server decodes it, such as ``%2e%2e/``, ``..%2f`` or ``..\\``."""
-    path = _split_tail(value)[0]
-    for segment in path.split("/"):
+    """True when a ``.`` or ``..`` segment only shows once a server decodes
+    it, such as ``%2e%2e/``, ``..%2f`` or ``..\\``. In a web address only the
+    path part counts: its query is not a path. Any other name counts whole,
+    split at every ``/``, ``?`` and ``#``, so a hidden one is found wherever
+    it sits."""
+    if _url_start(value):
+        segments = _split_tail(value)[0].split("/")
+    else:
+        segments = re.split(r"[/?#]", value)
+    for segment in segments:
         shown = _DISGUISED.sub(lambda m: _DISGUISED_AS[m.group(0).lower()], segment)
         if shown != segment and any(piece in (".", "..") for piece in shown.split("/")):
             return True

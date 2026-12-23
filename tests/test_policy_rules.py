@@ -247,9 +247,15 @@ def _flat_normalize(value):
     return "/".join(parts) or None
 
 
-def _flat_hides_a_climb(value):
-    path = re.split(r"[?#]", value, maxsplit=1)[0]
-    for segment in path.split("/"):
+def _flat_hides_a_climb(value, anywhere=False):
+    """The older check looked only before the first '?' or '#'. ``anywhere``
+    looks at the whole name, split at every '/', '?' and '#', as names that
+    are not web addresses are checked now."""
+    if anywhere:
+        segments = re.split(r"[/?#]", value)
+    else:
+        segments = re.split(r"[?#]", value, maxsplit=1)[0].split("/")
+    for segment in segments:
         shown = re.sub(
             r"\\|%2[ef]|%5c",
             lambda m: "." if m.group(0).lower() == "%2e" else "/",
@@ -299,13 +305,14 @@ def _built_from(rng, pattern):
 def test_nothing_is_allowed_that_the_older_reading_refused():
     """Over many made-up rules and names: whatever the rules allow now, the
     older reading allowed too, and a name that is not a web address reads
-    exactly as it did."""
+    exactly as it did, unless it hides a '.' or '..' part anywhere, which is
+    now refused."""
     import random
 
     from vouch.policy.rules import _url_start
 
     rng = random.Random(20261223)
-    checked = same = 0
+    checked = same = hidden = 0
     for turn in range(40000):
         raw_pattern = _made_up(rng, _PATTERN_PIECES, 7)
         # Half are built from the pattern, so that they match often.
@@ -319,7 +326,9 @@ def test_nothing_is_allowed_that_the_older_reading_refused():
         resource = normalize_resource(raw_resource)
         flat_pattern, flat = _flat_pattern(raw_pattern), _flat_normalize(raw_resource)
         if not _url_start(raw_resource):
-            assert resource == flat, raw_resource
+            hides = _flat_hides_a_climb(raw_resource, anywhere=True)
+            hidden += hides and flat is not None
+            assert resource == (None if hides else flat), raw_resource
         if not _url_start(raw_pattern):
             assert pattern == flat_pattern, raw_pattern
         if pattern is None or resource is None:
@@ -332,7 +341,7 @@ def test_nothing_is_allowed_that_the_older_reading_refused():
             checked += 1
             assert flat_pattern is not None and flat is not None, (raw_pattern, raw_resource)
             assert _flat_matches(flat_pattern, flat), (raw_pattern, raw_resource)
-    assert checked > 6000 and same > 4000, (checked, same)
+    assert checked > 6000 and same > 4000 and hidden > 100, (checked, same, hidden)
 
 
 def test_a_slash_in_a_query_never_helps_a_rule_match():
@@ -364,12 +373,12 @@ def test_a_slash_in_a_query_never_helps_a_rule_match():
     assert checked > 200
 
 
-def test_normalising_a_web_address_twice_changes_nothing():
+def test_normalising_twice_changes_nothing():
     import random
 
     rng = random.Random(42)
-    for _ in range(20000):
-        raw = _made_up(rng, _RESOURCE_PIECES, 9, ["GET https://", "https://"])
+    for _ in range(40000):
+        raw = _made_up(rng, _RESOURCE_PIECES, 9)
         once = normalize_resource(raw)
         if once is not None:
             assert normalize_resource(once) == once, raw

@@ -148,11 +148,19 @@ func segmentsOf(value string) []string {
 	return segments
 }
 
-// hidesAClimb is true when the path part holds a "." or ".." segment that only
-// shows once a server decodes it, such as "%2e%2e/", "..%2f" or "..\".
+// hidesAClimb is true when a "." or ".." segment only shows once a server
+// decodes it, such as "%2e%2e/", "..%2f" or "..\". In a web address only the
+// path part counts: its query is not a path. Any other name counts whole,
+// split at every "/", "?" and "#", so a hidden one is found wherever it sits.
 func hidesAClimb(value string) bool {
-	value, _ = splitTail(value)
-	for _, seg := range strings.Split(value, "/") {
+	var segments []string
+	if IsURL(value) {
+		path, _ := splitTail(value)
+		segments = strings.Split(path, "/")
+	} else {
+		segments = strings.FieldsFunc(value, func(c rune) bool { return c == '/' || c == '?' || c == '#' })
+	}
+	for _, seg := range segments {
 		shown := disguised.Replace(seg)
 		if shown == seg {
 			continue

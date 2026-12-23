@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 135 calls with their expected decisions. |
+| `cases.json` | 139 calls with their expected decisions. |
 
 ## Running them
 
@@ -63,7 +63,9 @@ case.
   part. A rule that ends in `?.../**`, as older tools wrote it, loads without
   the `/**`.
 - **Other names.** Outside a web address, `?` and `#` are ordinary characters,
-  so `slack/#general/**` matches `slack/#general/msg1` as it always did.
+  so `slack/#general/**` matches `slack/#general/msg1` as it always did. A `.`
+  or `..` part written with percent-encoding or a backslash makes such a name
+  unusable wherever it sits, also after a `?` or `#`.
 - **Long names.** A pattern with many `**` or many `*` against a long name. The
   answer has to come at once.
 - **Exact matching.** Action, target, and DID are compared exactly and are case
