@@ -10,10 +10,19 @@ import { McpServer } from '@vouch-protocol-official/mcp-guard';
 // was: import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 ```
 
+On the MCP SDK's 2.x line, import it from `/server` instead:
+
+```ts
+import { McpServer } from '@vouch-protocol-official/mcp-guard/server';
+// was: import { McpServer } from '@modelcontextprotocol/server';
+```
+
 Every tool registered on that server is protected. Before a tool body runs, the
 call must arrive with a Vouch Credential that verifies, comes from a trusted
 issuer, authorises *this exact call*, and passes your policy's rules. Any failure
-is refused through the protocol's error path and the body is never entered.
+is refused through the protocol's error path and the body is never entered. The
+check comes before the SDK reads the arguments, so a `refine` or a `transform` in
+the tool's input schema runs only for a call that passed.
 
 Each short-lived credential is accepted once. A call that is refused for the
 wrong issuer, the wrong arguments or your rules leaves the credential usable for
@@ -29,7 +38,45 @@ work happens.
 npm install @vouch-protocol-official/mcp-guard @vouch-protocol-official/sdk @modelcontextprotocol/sdk zod
 ```
 
+Or, on the MCP SDK's 2.x line:
+
+```bash
+npm install @vouch-protocol-official/mcp-guard @vouch-protocol-official/sdk @modelcontextprotocol/server zod
+```
+
 It depends on `@vouch-protocol-official/sdk` 5.4 or newer (the guard engine lives in the SDK, and this package is the MCP adapter over it).
+
+It works with both lines of the MCP TypeScript SDK:
+
+- `@vouch-protocol-official/mcp-guard` runs on `@modelcontextprotocol/sdk` 1.24 and newer on the 1.x line, which speaks MCP up to the 2025-11-25 revision.
+- `@vouch-protocol-official/mcp-guard/server` runs on `@modelcontextprotocol/server` 2.x, which speaks the 2026-07-28 revision as well as the older ones.
+
+Install the one your server uses. Your tools, your policy and your callers stay the same on both. In Python, `vouch.guard.mcp` works with both lines of the MCP SDK too.
+
+## On the 2026-07-28 revision
+
+In this revision a call can come with no handshake before it, and a tool can ask
+the caller something and get the call sent again with the answer. Each of those
+calls is checked on its own, and each needs its own credential, used once. So one
+credential never covers two rounds of the same call. `vouch connect` signs every
+round for you. A client asking `server/discover` gets the same note on what to sign
+as one that sends `initialize`.
+
+A server on `@modelcontextprotocol/server` speaks this revision over stdio when you
+serve it this way:
+
+```ts
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+
+serveStdio(() => server);
+```
+
+Over HTTP, `createMcpHandler(makeServer)` does the same, where `makeServer` is a
+function that builds the server.
+
+Do any work a tool needs in the tool body, where it runs after the call is
+checked. Middleware for `tools/call` (`server.server.use('tools/call', ...)`) would
+run before the check, so a guarded server does not take it.
 
 ## Use
 
@@ -54,7 +101,8 @@ server.registerTool(
 `resource` says what each call acts on, filled in from its arguments, so a grant
 for `reports` covers this tool. Clients read the template in the tool's description,
 and in its `_meta` under `com.vouch-protocol/intent`. A function of the arguments
-works too. Without `resource`, a credential is for exactly one set of arguments.
+works too: it gets them as the client sent them, before the tool's own checks run.
+Without `resource`, a credential is for exactly one set of arguments.
 
 The signature covers what the template names and nothing else, so name every
 argument that matters: `files/{limit}/{path}`, with the one that may hold a `/`
@@ -143,6 +191,21 @@ changing any argument changes what the credential is for.
 `resource` loosens that to a chosen value, which is what lets a rule glob over
 paths or table names. Treat it as a policy decision worth making on purpose.
 
+An argument a call leaves out counts with the tool's default, and the tool gets
+that same value. A default worked out anew for each call, such as a new ID, is
+filled in after the check instead. So give a fixed default to an argument that
+`resource` or `amount` reads, or have callers send it.
+
+When you register the tool, the guard reads its schema. That can run any
+function zod calls to describe the schema (a default, catch or prefault
+function, a lazy schema, or a getter in an object shape). The SDK may run those
+functions too whenever it reads the schema, such as when it lists the tool or,
+on the 2.x SDK over HTTP, before a call. So keep them free of side effects. On
+the 2.x SDK over HTTP, a tool's `scopeChallenge` runs before the check too, even
+for an unsigned call or a tool renamed after the server started. What it returns
+can only end the request, so keep it free of side effects as well. Each round
+of a tool that asks for more input needs its own credential.
+
 ## Opting out
 
 ```ts
@@ -188,7 +251,8 @@ DENY   did:key:z6Mk...  read_file  secrets/keys.txt  resource outside scope
 ## A note on typing
 
 The SDK's `registerTool` is overloaded and generic, so an override that narrowed
-it would not be assignable to the base class. The config object is typed by
+it would not be assignable to the base class. The 2.x line has no `tool()`, so
+the guarded server from `/server` has none either. The config object is typed by
 `VouchToolConfig`, and tool callbacks take their argument type from an
 annotation, as the example shows. Everything else passes through to the SDK
 unchanged.
@@ -197,9 +261,11 @@ unchanged.
 
 If your agents run in workspaces with certificates of their own (SPIFFE), the server can check that each
 call comes from the right one. Give it two files: which agent runs in which workspace, and the authority that
-signs the certificates.
+signs the certificates. `peerCertificate` is for the root entry, `@vouch-protocol-official/mcp-guard`, on
+`@modelcontextprotocol/sdk` 1.x, where each request comes with its TLS connection.
 
 ```ts
+import { McpServer } from '@vouch-protocol-official/mcp-guard';
 import { Guard, PeerSpiffe, SpiffeBindings } from '@vouch-protocol-official/sdk';
 
 const guard = new Guard(undefined, { spiffe: new SpiffeBindings('bindings.json') });
@@ -221,7 +287,8 @@ is refused too. If something is missing in the setup, the log says once what to 
 ## Not using `McpServer`?
 
 `guardServer(server, { guard })` applies the same checks to a server this package did not
-construct. It cannot add a `credential` parameter to a schema it does not own,
+construct: an SDK `McpServer` or a low-level `Server`, from either line (import it from
+`/server` on the 2.x line). It cannot add a `credential` parameter to a schema it does not own,
 so the tool has to accept one already, or the client sends it in `_meta`. Say what its tools act
 on with `guardServer(server, { guard, resource: { read_report: 'reports/{path}' } })`. Prefer `McpServer` where you can: a
 wrapper someone has to remember to apply is a wrapper someone will forget.

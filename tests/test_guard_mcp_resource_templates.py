@@ -531,10 +531,8 @@ def test_a_call_to_an_unprotected_tool_authorises_nothing_it_calls():
 
 
 def sdk_server():
-    try:
-        from mcp.server.fastmcp import FastMCP as SdkServer
-    except ImportError:
-        pytest.skip("guard_server works on the mcp 1.x SDK")
+    from _mcp_kit import SdkServer
+
     server = SdkServer("files")
 
     @server.tool()

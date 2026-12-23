@@ -19,11 +19,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { McpServer as SdkMcpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { McpServer as SdkMcpServer2, Server as Server2 } from '@modelcontextprotocol/server';
 import { Agent, Guard, PeerSpiffe, SpiffeBindings, issueBinding, policyFromObject } from '@vouch-protocol-official/sdk';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import { CREDENTIAL_META_KEY, McpServer, guardServer, type VouchServerOptions } from './index';
+import { McpServer as McpServer2, guardServer as guardServer2 } from './server';
 
 type Obj = Record<string, any>;
 type Pair = { cert: Buffer; key: Buffer };
@@ -399,6 +401,19 @@ async function start(port: number, who: string): Promise<Obj> {
   await post(port, who, { jsonrpc: '2.0', method: 'notifications/initialized' }, session);
   return session;
 }
+
+describe.skipIf(!openssl)('peerCertificate on the MCP SDK 2.x line', () => {
+  it('is refused when a server is built or guarded, and the message says where it works', () => {
+    const where = /use it with @vouch-protocol-official\/mcp-guard on @modelcontextprotocol\/sdk 1\.x/i;
+    expect(() => new McpServer2(info, { guard: newGuard(), peerCertificate })).toThrow(where);
+    for (const server of [new SdkMcpServer2(info), new Server2(info, { capabilities: { tools: {} } })]) {
+      expect(() => guardServer2(server, { guard: newGuard(), peerCertificate })).toThrow(where);
+      // Nothing was guarded, so the server can still be guarded without it.
+      expect(guardServer2(server, { guard: newGuard() })).toBe(server);
+    }
+    expect(new McpServer2(info, { guard: newGuard() }).vouchGuard).toBeDefined();
+  });
+});
 
 describe.skipIf(!openssl)('guardServer called again', () => {
   it('takes the same reader, and refuses another', () => {

@@ -349,9 +349,14 @@ def _say_the_target(
 ) -> str:
     says = _plain(seen.target or seen.name)
     also = f", with the same {' and '.join(secret)}" if secret else ""
-    return (
+    asked = (
         "say which server this is, by the name its owner uses, so that nobody else can use what "
-        f"you sign: --target NAME. This one calls itself {says!r}. If that is right{also}: "
+        "you sign: --target NAME"
+    )
+    if not says:  # a 2026-07-28 server need not give its name
+        return f"{asked}. For example: {_command(args, 'NAME', settings)}"
+    return (
+        f"{asked}. This one calls itself {says!r}. If that is right{also}: "
         f"{_command(args, says, settings)}"
     )
 

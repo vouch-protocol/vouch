@@ -59,7 +59,7 @@ Lead with the one-line path:
 
 Receiving side:
 - One guard engine, `Guard(policy).check(credential, Call(...))`, behind every
-  guard: plain functions, MCP (`from vouch.guard.mcp import FastMCP`), FastAPI
+  guard: plain functions, MCP 1.x or 2.x (`from vouch.guard.mcp import FastMCP`), FastAPI
   (`vouch.guard.fastapi.RouteGuard`), Hasura, A2A cards and OpenAI tool calls.
   Every guard binds a credential to the exact call and accepts it once.
 - One policy file, `vouch-policy.json`: `trust` says who may call, `rules` what
@@ -84,8 +84,8 @@ signature.
 Frameworks: `sign_tools` from `vouch.integrations.<framework>` for LangChain,
 LangGraph, CrewAI, AutoGen, OpenAI, Vertex AI, Microsoft Agent Framework,
 Pydantic AI, AWS Strands, LlamaIndex and the Claude Agent SDK; `signMastraTools`
-and `signAiSdkTools` in TypeScript. They don't run a tool unsigned on their own
-(Python: only the computer's admin account can allow it). Spend caps:
+and `signAiSdkTools` in TypeScript. They don't run a tool unsigned
+(Python: only the computer's admin can allow it). Spend caps:
 `max_spend` on the grant, `amount=` on the wrappers.
 
 Robotics: `vouch.profiles.robotics` (identity, physical scope, black box,

@@ -4443,7 +4443,7 @@ The Python, TypeScript and Go rule matchers are checked against the same shared 
 
 ### A Vouch-protected MCP server
 
-`vouch.guard.mcp.FastMCP` is a drop-in replacement for the MCP SDK's `FastMCP`. Use it to make sure no tool on your MCP server runs without a valid credential.
+`vouch.guard.mcp.FastMCP` is a drop-in replacement for the MCP SDK's own server: `MCPServer` on mcp 2.x, `FastMCP` on mcp 1.x. Use it to make sure no tool on your MCP server runs without a valid credential.
 
 Every tool registered on it is protected by default, whether it's added with `@mcp.tool()`, `mcp.add_tool(fn)` or `FastMCP(tools=[...])`. Before the tool body runs, a call has to arrive with a Vouch Credential that:
 
@@ -4454,8 +4454,13 @@ Every tool registered on it is protected by default, whether it's added with `@m
 
 Install it with `pip install "vouch-protocol[mcp]"`.
 
+It works with both lines of the MCP Python SDK. mcp 2.x speaks the newest revision of MCP (2026-07-28) and needs Python 3.11 or newer. mcp 1.x, from 1.24 on, speaks the revisions before it. pip picks the line that fits your other packages, and your code is the same on both. Settings such as `host=`, `port=` and `stateless_http=True` still go to `FastMCP(...)`. To serve the app under a path on mcp 2.x, mount it there, such as `Mount("/tools", app=mcp.sse_app())`: it finds its own path.
+
+In the newest revision a call can come with no session, and a tool can ask the caller a question. The caller then sends the same call again with the answer. Each of those calls needs a credential of its own, used once, so one credential never covers two rounds. `vouch connect` signs each round. From your own code on mcp 2.x, call with `allow_input_required=True`, then send the answer with `input_responses=` and `request_state=` and a new credential. A later round that reuses a credential is refused, and the refusal says that each round of a call needs a new credential. A credential covers the call: the tool, the target and the arguments. So let the tool itself act on the answer. On mcp 2.x a parameter can be worked out for the tool, such as a question for the user (`Annotated[..., Resolve(...)]`). The SDK does that after the call is checked. Everything else of yours runs after the check too: the tool's own checks on its arguments, the server's middleware and its extensions. A credential covers what the client sent, so a worked-out value isn't part of it. Each server checks every call itself, so a gateway and the server it passes calls on to, in the same program, each check them with their own rules.
+
 ```python
-from vouch.guard.mcp import FastMCP     # replaces: from mcp.server.fastmcp import FastMCP
+from vouch.guard.mcp import FastMCP     # replaces: from mcp.server import MCPServer
+                                        # (or from mcp.server.fastmcp import FastMCP on mcp 1.x)
 
 mcp = FastMCP("files")                   # reads vouch-policy.json
 
@@ -4503,7 +4508,7 @@ By default, a credential authorises one call with one set of arguments. It may b
 - What you wrote stays in charge. After `reports/`, a value can't be a place of its own such as `/etc/passwd` or `https://...`. A value can't have a `.` or `..` part, and can't hold the character that ends its field. So put the argument that may hold a `/` last: `files/{limit}/{path}`.
 - Put a character such as `/` between two fields, so that one text stands for one call.
 - The signature covers what the template names and nothing else. With `pay/{to}` the amount isn't signed for, so add `amount="amount"` (below), or write `pay/{amount}/{to}`. At start the server names each argument a template leaves out.
-- A list, an object, or an argument a call may leave out and that has no default has no place in a template. At start the server names one that does. For a tool that takes one, `resource=` can be a function of the arguments, for example `resource=lambda args: args["path"].lower()`. If your callers don't need a grant, leave `resource=` out: the signature then covers every argument.
+- A list, an object, or an argument a call may leave out and that has no default has no place in a template. At start the server names one that does. For a tool that takes one, `resource=` can be a function of the arguments, for example `resource=lambda args: args["path"].lower()`. A function gets the arguments as JSON values, the way a client sends them, also when your code calls the tool function itself. So for a tool `ship(order: Order)` it reads `args["order"]["id"]`. If your callers don't need a grant, leave `resource=` out: the signature then covers every argument.
 - The server shows the template to every client, in the tool's description and in the tool's `_meta` under `com.vouch-protocol/intent`. A function can't be shown, so tell your clients what it returns.
 - When your policy has `trust.roots`, the server names at start each protected tool with no `resource=`, because a grant for a path can't cover it.
 
@@ -4604,6 +4609,8 @@ server.registerTool(
   async ({ path }: { path: string }) => ({ content: [{ type: 'text', text: read(path) }] }),
 );
 ```
+
+It works with both lines of the MCP TypeScript SDK. On `@modelcontextprotocol/sdk` 1.24 and newer, import `McpServer` from `@vouch-protocol-official/mcp-guard`. On `@modelcontextprotocol/server` 2.x, which speaks the 2026-07-28 revision, import it from `@vouch-protocol-official/mcp-guard/server`. Everything else stays the same, and each call, each round included, needs a credential of its own. A tool's defaults are read when you register it, and the tool gets the value that was counted. A default made anew for each call, such as `() => newId()`, is filled in after the check, so `resource` and `amount` can't read it. When you register the tool, the guard reads its schema. That can run any function zod calls to describe the schema (a default, catch or prefault function, a lazy schema, or a getter in an object shape). The SDK may run those functions too whenever it reads the schema, such as when it lists the tool or, on the 2.x SDK over HTTP, before a call. So keep them free of side effects. On the 2.x SDK over HTTP, a tool's `scopeChallenge` runs before the check too, even for an unsigned call or a tool renamed after the server started. What it returns can only end the request, so keep it free of side effects as well. Each round of a tool that asks for more input needs its own credential. On `@modelcontextprotocol/server`, serve it with `serveStdio(() => server)` from `@modelcontextprotocol/server/stdio` to speak the newest revision over stdio. A tool that an extension registers as the server starts is guarded too.
 
 For a server built another way, `guardServer(server)` from the same package guards it, and a refusal shows up as `VouchRefusedError`. Say what its tools act on with `guardServer(server, { resource: { read_report: 'reports/{path}' } })`. `amount: 'amount'` works there too, in the tool's config or by tool name. The rules are in both SDKs too, and both are checked against the same shared decision vectors.
 
@@ -8112,6 +8119,16 @@ the grant naming it has verified. So:
 - a DID no trusted party named is never fetched
 
 This holds in Python, TypeScript and Go.
+
+#### "No module named 'mcp.server.fastmcp'"
+
+You have mcp 2.x, the newest line of the MCP Python SDK. It renamed `FastMCP` to `MCPServer`. Import the server from Vouch Protocol instead, which works on both lines:
+
+```python
+from vouch.guard.mcp import FastMCP
+```
+
+If a framework you use still needs mcp 1.x, pip installs that line for you. `vouch-protocol[mcp]` accepts either, from mcp 1.24 on.
 
 #### A guard will not start
 
@@ -12838,7 +12855,7 @@ stops only itself, and the log names it. For an agent at a domain (a did:web),
 the binding is checked with the key its call was checked with. A bundle can be the path of a PEM
 file: `{ 'example.org': 'workspaces-ca.pem' }`.
 
-**How `peerCertificate` reads the peer.** It's off unless given. The guard needs
+**How `peerCertificate` reads the peer.** It's off unless given. On an MCP server it's for `@vouch-protocol-official/mcp-guard` on `@modelcontextprotocol/sdk` 1.x, where each request comes with its TLS connection. The `/server` entry refuses it. The guard needs
 `spiffe` as well: with a reader and no bindings there is nothing to check, so
 that is an error that shows what to add.
 
