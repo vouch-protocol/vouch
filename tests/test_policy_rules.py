@@ -7,6 +7,7 @@ says so, and that a rule says only what it appears to say.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -148,25 +149,31 @@ def test_glob_depth_semantics(pattern, resource, expected):
         ("", None),
         ("a\x00b", None),
         ("a\x1fb", None),
-        # A query or fragment is kept as it was written, on the part before it.
-        ("a//b/./c?x=/y//z", "a/b/c?x=/y//z"),
-        ("a/b#sha256:00ff", "a/b#sha256:00ff"),
-        # After a '/', it is a part of its own.
-        ("a//b/?x", "a/b/?x"),
-        ("a/b/../?x", "a/?x"),
-        ("?x", "?x"),
-        ("/#x", "#x"),
-        # A '.' or '..' part in it, or right before it, is refused.
-        ("a/b?x=/../c", None),
-        ("a/b#/./c", None),
-        ("a/b?x=\\..\\c", None),
-        ("a/b/..?x", None),
-        ("a/.#x", None),
-        ("..?x", None),
-        ("?x/../y", None),
+        # A web address keeps its query or fragment as it was written, on the
+        # part before it, or as a part of its own after a '/'.
+        ("GET https://a//b?x=/y//z", "GET https://a/b?x=/y//z"),
+        ("POST https://a/b#sha256:00ff", "POST https://a/b#sha256:00ff"),
+        ("GET https://a//b/?x", "GET https://a/b/?x"),
+        ("https://a?x", "https://a?x"),
+        # A '.' or '..' part in its path, plain or encoded, or between slashes
+        # after its '?' or '#', is refused rather than resolved.
+        ("GET https://a/b/../c", None),
+        ("GET https://a/b/./c", None),
+        ("GET https://a/%2E/c", None),
+        ("GET https://a/b%3F/../c", None),
+        ("GET https://a/b?x=/../c", None),
+        ("GET https://a/b#/./c", None),
+        ("GET https://a/b?x=\\..\\c", None),
+        ("GET https://a/b/..?x", None),
         # Dots that are not a whole part are text.
-        ("a/b?x=..&y=.", "a/b?x=..&y=."),
-        ("a/b?next=%2e%2e%2fc", "a/b?next=%2e%2e%2fc"),
+        ("GET https://a/b?v=1.2", "GET https://a/b?v=1.2"),
+        ("GET https://a/b?x=..&y=.", "GET https://a/b?x=..&y=."),
+        ("GET https://a/b?next=%2e%2e%2fc", "GET https://a/b?next=%2e%2e%2fc"),
+        # Anything else reads as it always did: '?' and '#' are text.
+        ("slack//#general/msg1", "slack/#general/msg1"),
+        ("a/b/../?x", "a/?x"),
+        ("a/b?x=/../c", "a/c"),
+        ("GET https:/a/../b", "GET https:/b"),
     ],
 )
 def test_normalisation(raw, expected):
@@ -176,10 +183,15 @@ def test_normalisation(raw, expected):
 @pytest.mark.parametrize(
     "raw,expected",
     [
-        ("GET https://api.example/items*", "GET https:/api.example/items*"),
-        ("GET https://api.example/search?q=*", "GET https:/api.example/search?q=*"),
-        ("a//b/?x", "a/b/?x"),
-        ("#x", "#x"),
+        ("GET https://api.example/items*", "GET https://api.example/items*"),
+        ("GET https://api.example/search?q=*", "GET https://api.example/search?q=*"),
+        ("GET https://a//b/?x", "GET https://a/b/?x"),
+        ("GET https://a#x", "GET https://a#x"),
+        # As older tools wrote it: the /** goes, which allows less.
+        ("GET https://api.example/items?page=2/**", "GET https://api.example/items?page=2"),
+        # Anything else reads as it always did.
+        ("slack/#general/**", "slack/#general/**"),
+        ("a?x/**", "a?x/**"),
     ],
 )
 def test_pattern_normalisation_keeps_a_query_whole(raw, expected):
@@ -188,22 +200,39 @@ def test_pattern_normalisation_keeps_a_query_whole(raw, expected):
 
 @pytest.mark.parametrize(
     "raw",
-    ["a?x/**", "a?x/../b", "a?x\\..", "a/.?x", "a/..#x", "a#**"],
+    [
+        "GET https://a?x/**/y",
+        "GET https://a?x/../b",
+        "GET https://a?x\\..",
+        "GET https://a/.?x",
+        "GET https://a/..#x",
+        "GET https://a#**",
+        "GET https://a/**?x",
+    ],
 )
 def test_a_pattern_with_a_dot_part_or_double_star_in_its_query_is_refused(raw):
     with pytest.raises(RuleError):
         normalize_pattern(raw)
 
 
-# What a query or fragment may never do, checked over many made-up names.
-# Before, every "/" counted, also inside a query: _flat_normalize and
-# _flat_matches are that reading, kept here only to compare with.
+def test_a_rule_ending_in_a_query_and_double_star_warns_once(caplog):
+    raw = "GET https://warn.example/x?once=1/**"
+    with caplog.at_level("WARNING", logger="vouch.policy.rules"):
+        assert normalize_pattern(raw) == "GET https://warn.example/x?once=1"
+        assert normalize_pattern(raw) == "GET https://warn.example/x?once=1"
+    said = [r.getMessage() for r in caplog.records if "ends in /**" in r.getMessage()]
+    assert len(said) == 1 and "allows only 'GET https://warn.example/x?once=1'" in said[0]
+
+
+# What a web address's query may never do, checked over many made-up names.
+# Before, every "/" counted everywhere: _flat_normalize and _flat_matches are
+# that reading, kept here only to compare with.
 
 
 def _flat_normalize(value):
-    from vouch.policy.rules import _has_control_chars, _hides_a_climb
+    from vouch.policy.rules import _has_control_chars
 
-    if not value or _has_control_chars(value) or _hides_a_climb(value):
+    if not value or _has_control_chars(value) or _flat_hides_a_climb(value):
         return None
     parts = []
     for segment in value.split("/"):
@@ -218,54 +247,104 @@ def _flat_normalize(value):
     return "/".join(parts) or None
 
 
+def _flat_hides_a_climb(value):
+    path = re.split(r"[?#]", value, maxsplit=1)[0]
+    for segment in path.split("/"):
+        shown = re.sub(
+            r"\\|%2[ef]|%5c",
+            lambda m: "." if m.group(0).lower() == "%2e" else "/",
+            segment,
+            flags=re.IGNORECASE,
+        )
+        if shown != segment and any(piece in (".", "..") for piece in shown.split("/")):
+            return True
+    return False
+
+
+def _flat_pattern(value):
+    segments = [s for s in value.split("/") if s]
+    if not segments or any(s in (".", "..") or ("**" in s and s != "**") for s in segments):
+        return None
+    return "/".join(segments)
+
+
 def _flat_matches(pattern, resource):
     from vouch.policy.rules import _match_segments
 
-    segments = [s for s in pattern.split("/") if s]
-    if any(s in (".", "..") or ("**" in s and s != "**") for s in segments):
-        return False
-    return _match_segments(segments, resource.split("/"))
+    return _match_segments(pattern.split("/"), resource.split("/"))
 
 
-def _made_up(rng, pieces, most):
-    return "".join(rng.choice(pieces) for _ in range(rng.randint(1, most)))
+_STARTS = ["", "", "GET https://", "https://", "POST http://h/", "GET https:/"]
+
+
+def _made_up(rng, pieces, most, starts=_STARTS):
+    return rng.choice(starts) + "".join(rng.choice(pieces) for _ in range(rng.randint(1, most)))
 
 
 _PATTERN_PIECES = ["a", "b", "pub", "*", "**", "/", "/", "?", "#", "x="]
-_RESOURCE_PIECES = ["a", "b", "pub", "/", "/", "/", ".", "..", "?", "#", "\\", "x=", "%2e"]
+_RESOURCE_PIECES = ["a", "b", "pub", "/", "/", "/", ".", "..", "?", "#", "\\", "x=", "%2e", "%3F"]
 
 
-def test_a_query_never_lets_a_rule_cover_more_than_when_every_slash_counted():
+def _built_from(rng, pattern):
+    """A name shaped like ``pattern``: each ``**`` becomes a few parts and each
+    ``*`` one part, some of them dots."""
+    parts = ["a", "b", "..", ".", "%2e", "x=1", ""]
+    deep = "/".join(rng.choice(parts) for _ in range(rng.randint(0, 3)))
+    return "".join(
+        rng.choice(parts) if piece == "*" else piece
+        for piece in re.split(r"(\*)", pattern.replace("**", "\0"))
+    ).replace("\0", deep)
+
+
+def test_nothing_is_allowed_that_the_older_reading_refused():
+    """Over many made-up rules and names: whatever the rules allow now, the
+    older reading allowed too, and a name that is not a web address reads
+    exactly as it did."""
     import random
 
+    from vouch.policy.rules import _url_start
+
     rng = random.Random(20261223)
-    checked = 0
-    for _ in range(20000):
+    checked = same = 0
+    for turn in range(40000):
         raw_pattern = _made_up(rng, _PATTERN_PIECES, 7)
-        raw_resource = _made_up(rng, _RESOURCE_PIECES, 9)
+        # Half are built from the pattern, so that they match often.
+        raw_resource = (
+            _made_up(rng, _RESOURCE_PIECES, 9) if turn % 2 else _built_from(rng, raw_pattern)
+        )
         try:
             pattern = normalize_pattern(raw_pattern)
         except RuleError:
-            continue
+            pattern = None
         resource = normalize_resource(raw_resource)
-        if resource is None or not resource_matches(pattern, resource):
+        flat_pattern, flat = _flat_pattern(raw_pattern), _flat_normalize(raw_resource)
+        if not _url_start(raw_resource):
+            assert resource == flat, raw_resource
+        if not _url_start(raw_pattern):
+            assert pattern == flat_pattern, raw_pattern
+        if pattern is None or resource is None:
             continue
-        checked += 1
-        flat = _flat_normalize(raw_resource)
-        assert flat is not None and _flat_matches(raw_pattern, flat), (raw_pattern, raw_resource)
-    assert checked > 500
+        allowed = resource_matches(pattern, resource)
+        if not (_url_start(raw_pattern) or _url_start(raw_resource)):
+            same += 1
+            assert allowed == _flat_matches(flat_pattern, flat), (raw_pattern, raw_resource)
+        if allowed:
+            checked += 1
+            assert flat_pattern is not None and flat is not None, (raw_pattern, raw_resource)
+            assert _flat_matches(flat_pattern, flat), (raw_pattern, raw_resource)
+    assert checked > 6000 and same > 4000, (checked, same)
 
 
 def test_a_slash_in_a_query_never_helps_a_rule_match():
     """A query's own '/' cannot line its text up with a rule's segments: the
-    same name with those '/' left out is covered whenever it is."""
+    same address with those '/' left out is covered whenever it is."""
     import random
 
     rng = random.Random(1223)
     checked = 0
     for _ in range(20000):
-        raw_pattern = _made_up(rng, [p for p in _PATTERN_PIECES if p not in "?#"], 7)
-        raw_resource = _made_up(rng, _RESOURCE_PIECES, 9)
+        raw_pattern = _made_up(rng, [p for p in _PATTERN_PIECES if p not in "?#"], 7, ["GET h://"])
+        raw_resource = _made_up(rng, _RESOURCE_PIECES, 9, ["GET h://"])
         try:
             pattern = normalize_pattern(raw_pattern)
         except RuleError:
@@ -273,11 +352,11 @@ def test_a_slash_in_a_query_never_helps_a_rule_match():
         resource = normalize_resource(raw_resource)
         if resource is None or not resource_matches(pattern, resource):
             continue
-        path, mark, query = resource.partition("?") if "?" in resource else resource.partition("#")
-        if not mark or "#" in path:
+        at = min((resource.find(c) for c in "?#" if c in resource), default=-1)
+        if at < 0:
             continue
         checked += 1
-        flattened = normalize_resource(path + mark + query.replace("/", ""))
+        flattened = normalize_resource(resource[:at] + resource[at:].replace("/", ""))
         assert flattened is not None and resource_matches(pattern, flattened), (
             raw_pattern,
             raw_resource,
@@ -285,12 +364,12 @@ def test_a_slash_in_a_query_never_helps_a_rule_match():
     assert checked > 200
 
 
-def test_normalising_twice_changes_nothing():
+def test_normalising_a_web_address_twice_changes_nothing():
     import random
 
     rng = random.Random(42)
     for _ in range(20000):
-        raw = _made_up(rng, _RESOURCE_PIECES, 9)
+        raw = _made_up(rng, _RESOURCE_PIECES, 9, ["GET https://", "https://"])
         once = normalize_resource(raw)
         if once is not None:
             assert normalize_resource(once) == once, raw
@@ -303,9 +382,12 @@ def test_a_query_cannot_move_a_url_under_a_rule():
     for resource in (
         "GET https://api.example/private/y?q=/../../public/z",
         "GET https://api.example/private/y#/../../public/z",
+        "GET https://api.example/private%3F/../public/z",
+        "GET https://api.example/private/../public/z",
     ):
         assert rules.check(DID, "GET", "api", resource).reason == "invalid resource", resource
     assert rules.check(DID, "GET", "api", "GET https://api.example/public/z?page=2").allow
+    assert rules.check(DID, "GET", "api", "GET https://api.example/public/app.js?v=1.2").allow
 
 
 def test_traversal_cannot_reach_outside_the_glob():
@@ -566,11 +648,13 @@ def test_the_signers_subtree_check_keeps_a_query_whole():
 
 def test_a_rule_written_for_a_resource_loads_and_allows_it():
     """`vouch policy init --resource` writes plain text as itself and what is
-    under it. A query has nothing under it, so that resource stays as it is."""
+    under it. A web address's query has nothing under it, so that resource
+    stays as it is."""
     from vouch.cli import _rule_resource
 
     for resource, written in (
         ("reports", "reports/**"),
+        ("slack/#general", "slack/#general/**"),
         ("GET https://api.example/items?page=2", "GET https://api.example/items?page=2"),
         (
             "POST https://api.example/charge#sha256:00ff",
@@ -579,3 +663,82 @@ def test_a_rule_written_for_a_resource_loads_and_allows_it():
     ):
         assert _rule_resource(resource) == written
         assert resource_matches(normalize_pattern(written), normalize_resource(resource)), resource
+
+
+@pytest.mark.parametrize(
+    "patterns,resource,deep,covers",
+    [
+        (["files/*/**"], "files/#general", "files/#general/x/y", True),
+        (["files/#general/*", "files/*/**"], "files/#general", "files/#general/x/y", True),
+        (
+            ["GET https://api.example/*/**"],
+            "GET https://api.example/items?page=2",
+            "GET https://api.example/items?page=2/x",
+            False,
+        ),
+        (
+            ["GET https://api.example/items?page=2/*", "GET https://api.example/*/**"],
+            "GET https://api.example/items?page=2",
+            "GET https://api.example/items?page=2/x/y",
+            False,
+        ),
+        (
+            ["GET https://api.example/**"],
+            "GET https://api.example/items?page=2",
+            "GET https://api.example/items?page=2/x/y",
+            True,
+        ),
+    ],
+)
+def test_covering_everything_under_takes_one_rule(patterns, resource, deep, covers):
+    """The same cases run in the Go sidecar
+    (TestCoveringEverythingUnderTakesOneRule), so the two agree. A grant is
+    handed on only when what it covers, at every depth, is allowed."""
+    from vouch.servers._signing_rules import _rules_cover_subtree, rules_problem
+
+    rules = load_rules(doc(*(rule(resource=p, id=f"r{i}") for i, p in enumerate(patterns))))
+    assert _rules_cover_subtree(rules, DID, "read_file", "filesystem", resource) is covers
+    assert (
+        rules_problem(rules, DID, "read_file", "filesystem", resource, subtree=True) is None
+    ) is covers
+    assert rules.check(DID, "read_file", "filesystem", deep).allow is covers
+
+
+@pytest.mark.parametrize(
+    "resource,folder,says",
+    [
+        (
+            "https://a.example/x?y=1",
+            "https://a.example/**",
+            "for its folder and everything under it",
+        ),
+        ("GET https://a.example/v1/items?page=2", "GET https://a.example/v1/**", "its folder"),
+        ("https://a.example/x/?y=1", "https://a.example/x/**", "its folder"),
+        ("https://a.example?y=1", None, "only a rule for every address could cover that"),
+        ("slack/#general", None, "for that resource and everything under it"),
+    ],
+)
+def test_the_advice_for_a_grant_on_a_url_with_a_query_names_its_folder(resource, folder, says):
+    """A grant covers everything under its resource. Under a web address with
+    a query, only a rule for its folder can cover that, and the advice names
+    one that does."""
+    import shlex
+
+    from vouch.servers._signing_rules import allow_it, rules_problem
+
+    advice = allow_it("/srv/p.json", DID, "read_file", "filesystem", resource, subtree=True)
+    assert says in advice, advice
+    if folder is not None:
+        named = (f"--resource {shlex.quote(folder)}", f'"resource":"{folder}"')
+        assert any(n in advice for n in named), advice
+        rules = load_rules(doc(rule(resource=folder)))
+        assert rules_problem(rules, DID, "read_file", "filesystem", resource, subtree=True) is None
+
+
+def test_the_advice_for_a_url_with_a_dot_part_says_why():
+    from vouch.servers._signing_rules import allow_it
+
+    for resource in ("https://a.example/x/../y", "GET https://a.example/f?path=a/../b"):
+        advice = allow_it("/srv/p.json", DID, "read_file", "filesystem", resource)
+        assert advice.startswith("A URL can't hold . or .. parts"), advice
+    assert "plain path" in allow_it("/srv/p.json", DID, "read_file", "filesystem", "x/./y")

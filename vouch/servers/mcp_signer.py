@@ -214,6 +214,7 @@ def _rules_fix(
     *,
     own_did: bool = False,
     grant: Optional[str] = None,
+    subtree: bool = False,
 ) -> Optional[str]:
     """What to do about a refusal that comes from the policy setup rather than
     the rules themselves, or None.
@@ -222,7 +223,8 @@ def _rules_fix(
     the command that writes one where the server reads it. A policy that could
     not be loaded gives its cause. With ``own_did`` (the sign tool), it is the
     command that lets the DID this server signs as do it. ``grant`` is what
-    was wrong with the grant it was asked to sign under.
+    was wrong with the grant it was asked to sign under. ``subtree``: it was
+    asked for a grant, which covers everything under the resource too.
     """
     from vouch.policy.rules import (
         ANY,
@@ -239,7 +241,7 @@ def _rules_fix(
         from vouch.policy import cli_policy_path
 
         return "no policy file is loaded, so this server signs nothing. " + allow_it(
-            cli_policy_path(os.environ), did, action, target, resource
+            cli_policy_path(os.environ), did, action, target, resource, subtree=subtree
         )
     if reason == REASON_MALFORMED_RULES:
         cause = _shield().rules.malformed_reason
@@ -249,7 +251,7 @@ def _rules_fix(
     if not own_did or reason not in known:
         return None
     source = _policy().source
-    add = allow_it(source, did, action, target, resource)
+    add = allow_it(source, did, action, target, resource, subtree=subtree)
     if reason != REASON_UNKNOWN_DID:
         return f"the policy ({source}) does not allow this. {add}"
     here = f"the policy ({source}) has no rules for {did}, the DID this server signs as"
@@ -454,7 +456,14 @@ def _signing_refusal(
         "resource": problem.resource,
     }
     fix = _rules_fix(
-        problem.reason, signer_did, action, target, resource, own_did=True, grant=problem.grant
+        problem.reason,
+        signer_did,
+        action,
+        target,
+        resource,
+        own_did=True,
+        grant=problem.grant,
+        subtree=subtree,
     )
     if fix:
         refusal["fix"] = fix
@@ -488,7 +497,7 @@ def _delegatee_refusal(delegatee: str, action: str, target: str, resource: str) 
         "fix": (
             f"the policy ({_policy().source}) does not allow {delegatee}, the delegatee, this "
             "action on this resource and everything under it. "
-            + allow_it(_policy().source, delegatee, action, target, resource)
+            + allow_it(_policy().source, delegatee, action, target, resource, subtree=True)
         ),
     }
     return json.dumps(refusal, separators=(",", ":"))

@@ -298,11 +298,11 @@ func TestRuleMatching(t *testing.T) {
 	if rs.CoversEverythingUnder("did:web:a", "write", "files", "reports") || rs.CoversEverythingUnder("did:web:b", "read", "files", "reports") {
 		t.Error("another action, or another DID's rule")
 	}
-	// A query or fragment is one piece: its text cannot line up with a rule's
-	// segments, and a ".." in it is refused.
+	// In a web address the query or fragment is one piece: its text cannot
+	// line up with a rule's segments, and a ".." in it is refused.
 	urls := &RuleSet{byDID: map[string][]Rule{"did:web:a": {
-		{Action: "GET", Target: "api", Resource: "GET https:/api.example/**/public/**"},
-		{Action: "GET", Target: "api", Resource: "GET https:/api.example/open/**"},
+		{Action: "GET", Target: "api", Resource: "GET https://api.example/**/public/**"},
+		{Action: "GET", Target: "api", Resource: "GET https://api.example/open/**"},
 	}}}
 	for resource, want := range map[string]bool{
 		"GET https://api.example/private/y?x=/public/z":     false,
@@ -316,8 +316,12 @@ func TestRuleMatching(t *testing.T) {
 		}
 	}
 	for pattern, want := range map[string]string{
-		"a//b?q=/x//y": "a/b?q=/x//y", "a/b/?q": "a/b/?q", "#x": "#x",
-		"a?q=/**": "", "a/**?q": "", "a?q=/../b": "", "a/..?q": "", "a?q=\\..": "",
+		"GET https://a//b?q=/x//y": "GET https://a/b?q=/x//y", "GET https://a/b/?q": "GET https://a/b/?q",
+		"GET https://a#x": "GET https://a#x", "https://a/b?q=1/**": "https://a/b?q=1",
+		"GET https://a?q=/**/x": "", "GET https://a/**?q": "", "GET https://a?q=/../b": "",
+		"GET https://a/..?q": "", "GET https://a?q=\\..": "",
+		// Anything else reads as it always did: ? and # are ordinary text.
+		"a//b?q=/x//y": "a/b?q=/x/y", "a?q=/**": "a?q=/**", "slack/#general/**": "slack/#general/**",
 	} {
 		if got, err := NormalizePattern(pattern); got != want || (err == nil) != (want != "") {
 			t.Errorf("pattern %q: got %q, %v", pattern, got, err)
@@ -331,6 +335,44 @@ func TestRuleMatching(t *testing.T) {
 	empty := &RuleSet{byDID: map[string][]Rule{}}
 	if empty.Check("did:web:a", "read", "files", "x").Reason != ReasonUnknownDID {
 		t.Error("no rules: unknown did")
+	}
+}
+
+// One rule must cover a resource and everything under it, at every depth, for
+// a grant to be safe to hand on. The same cases run in
+// tests/test_policy_rules.py, so the sidecar and the MCP signer agree.
+func TestCoveringEverythingUnderTakesOneRule(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		patterns []string
+		resource string
+		deep     string
+		covers   bool
+	}{
+		{"a name with # reads as before", []string{"files/*/**"}, "files/#general", "files/#general/x/y", true},
+		{"two rules for a name with #", []string{"files/#general/*", "files/*/**"}, "files/#general", "files/#general/x/y", true},
+		{"a * cannot take a query and what is under it", []string{"GET https://api.example/*/**"},
+			"GET https://api.example/items?page=2", "GET https://api.example/items?page=2/x", false},
+		{"two rules cannot share the work", []string{"GET https://api.example/items?page=2/*", "GET https://api.example/*/**"},
+			"GET https://api.example/items?page=2", "GET https://api.example/items?page=2/x/y", false},
+		{"a ** takes the query and what is under it", []string{"GET https://api.example/**"},
+			"GET https://api.example/items?page=2", "GET https://api.example/items?page=2/x/y", true},
+	} {
+		var rules []Rule
+		for _, pattern := range c.patterns {
+			normalised, err := NormalizePattern(pattern)
+			if err != nil {
+				t.Fatalf("%s: %s: %v", c.name, pattern, err)
+			}
+			rules = append(rules, Rule{Action: "read", Target: "files", Resource: normalised})
+		}
+		rs := &RuleSet{byDID: map[string][]Rule{"did:web:a": rules}}
+		if got := rs.CoversEverythingUnder("did:web:a", "read", "files", c.resource); got != c.covers {
+			t.Errorf("%s: covers everything under %s: got %v", c.name, c.resource, got)
+		}
+		if deep := rs.Check("did:web:a", "read", "files", c.deep).Allow; deep != c.covers {
+			t.Errorf("%s: %s allowed: %v", c.name, c.deep, deep)
+		}
 	}
 }
 

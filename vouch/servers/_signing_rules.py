@@ -52,6 +52,7 @@ def allow_it(
     resource: str,
     *,
     restart: bool = True,
+    subtree: bool = False,
 ) -> str:
     """What the owner does to allow this: a command to run when the words can
     stand in one, else the rule to add.
@@ -61,7 +62,10 @@ def allow_it(
     more than was asked for. Only a call's arguments, as JSON, are left out: a
     rule for them would allow that one call again. A rule reads ``*`` as "any",
     so a request that holds one gets no command. ``restart``: the policy is read
-    once, at the start."""
+    once, at the start. ``subtree``: the request is for a grant, which covers
+    everything under the resource too."""
+    from vouch.policy.rules import _url_start, _url_tail
+
     arguments = _is_object(resource)
     words = (did, action, target) if arguments else (did, action, target, resource)
     if any("*" in word for word in words):
@@ -72,6 +76,11 @@ def allow_it(
     if not action or not target:
         return "Say what the request is for: its action and its target"
     if not arguments and not _fits_a_rule(resource):
+        if _url_start(resource):
+            return (
+                "A URL can't hold . or .. parts, in its path or between slashes in its query, "
+                "so ask for it without them"
+            )
         return "No rule can name that resource, so ask for it by its plain path"
     if not arguments and re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*:/*", resource):
         return (
@@ -82,11 +91,22 @@ def allow_it(
         len(w) <= 200 and re.fullmatch(r"[\w.:/@%+=,~#?][\w.:/@%+=,~#?-]*", w, re.ASCII)
         for w in words
     )
-    # A query or fragment (from a ? or #) is one piece, with nothing under it.
-    query = not arguments and re.search(r"[?#]", resource) is not None
+    # A web address's query or fragment (from a ? or #) is one piece, with
+    # nothing under it. What a grant covers under it, only a rule for its
+    # folder can.
+    query = not arguments and bool(_url_tail(resource))
+    folder = _url_folder(resource) if query and subtree else None
+    if query and subtree and folder is None:
+        return (
+            "A grant for that address covers everything under it too, and only a rule for every "
+            "address could cover that. The owner decides what to allow and writes that rule"
+        )
+    named = folder or resource
     covers = (
         "for any arguments or resource"
         if arguments
+        else "for its folder and everything under it"
+        if folder
         else "for that resource"
         if query
         else "for that resource and everything under it"
@@ -102,13 +122,24 @@ def allow_it(
             return f"To allow {action} on {target} {covers}, {runs}: {command}"
         return (
             f"To allow it, {covers}, {runs} (leave out --resource to allow every resource): "
-            f"{command} --resource {shlex.quote(resource)}"
+            f"{command} --resource {shlex.quote(named)}"
         )
-    under = "**" if arguments else resource if query else resource.rstrip("/") + "/**"
+    under = "**" if arguments else named if query else resource.rstrip("/") + "/**"
     return (
         f"To allow it, {covers}, the owner adds an entry to the policy; minimal JSON example: "
         + rules_example(did, action, target, under)
     )
+
+
+def _url_folder(resource: str) -> Optional[str]:
+    """The rule for the folder a web address with a query sits in, such as
+    ``GET https://api.example/**`` for ``GET https://api.example/items?page=2``,
+    or None when the address has no folder short of its host."""
+    from vouch.policy.rules import _url_parts
+
+    start, path, parts, _tail = _url_parts(resource)
+    folder = parts if path.endswith("/") else parts[:-1]
+    return start + "/".join(folder) + "/**" if folder else None
 
 
 def _is_object(text: str) -> bool:
@@ -144,20 +175,25 @@ def _rules_cover_subtree(rules: Any, did: str, action: str, target: str, resourc
 
     A grant for ``r`` covers ``r/a``, ``r/a/b`` and so on, so the rules must
     hold a pattern that ends in ``**`` after a part that matches ``r`` or a
-    parent of it. A one-level pattern such as ``r/*`` is not enough, even
-    though it matches the text ``r/**`` as a single segment.
+    parent of it, and the same rule must match ``r/**`` too. A one-level
+    pattern such as ``r/*`` is not enough, even though it matches the text
+    ``r/**`` as a single segment. Nor is a ``*`` that matches the last part of
+    a web address with a query: what is under it joins that part.
     """
-    from vouch.policy.rules import ANY, normalize_resource, resource_matches
+    from vouch.policy.rules import ANY, _segments, normalize_resource, resource_matches
 
     if not rules.ok:
         return False
     normalised = normalize_resource(resource)
-    if normalised is None:
+    under = normalize_resource(_subtree_of(resource))
+    if normalised is None or under is None:
         return False
+    # The same rule must match both: a "**" that can take every part below.
     return any(
         rule.matches_act(action, target)
-        and rule.resource.split("/")[-1] == "**"
+        and _segments(rule.resource)[-1] == "**"
         and resource_matches(rule.resource, normalised)
+        and resource_matches(rule.resource, under)
         for rule in [*rules.by_did.get(did, ()), *rules.by_did.get(ANY, ())]
     )
 

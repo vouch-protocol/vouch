@@ -16,11 +16,20 @@ Glob semantics on ``resource`` are segment-based:
 - everything else is literal, including ``.``;
 - matching is case-sensitive.
 
-A query or fragment, everything from the first ``?`` or ``#``, is one piece.
-It stays on the segment before it (or is a segment of its own after a ``/``),
-so ``**`` never reaches into it and its text never stands in for a segment.
-Inside it ``*`` still stops at a ``/``. A ``.`` or ``..`` part in it, or
-right before it, makes the resource unusable.
+A web address, an optional method word and a space, then a scheme and
+``://`` (``GET https://api.example/items?page=2``, as an HTTP guard writes a
+request), is read as one:
+
+- its query or fragment, everything from the first ``?`` or ``#``, is one
+  piece. It stays on the segment before it (or is a segment of its own after
+  a ``/``), so ``**`` never reaches into it and its text never stands in for a
+  segment. Inside it ``*`` still stops at a ``/``;
+- a ``.`` or ``..`` part in its path, or between slashes in its query or
+  fragment, makes it unusable. Senders and servers clean a path before a
+  request is made, so a real request has none.
+
+Anything else, such as ``slack/#general``, is read as it always was: a ``?``
+or ``#`` is an ordinary character there.
 
 A rule block's ``did`` may be ``"*"``: it then applies to any issuer the
 policy's ``trust`` section accepted. A rule's ``action`` or ``target`` may be
@@ -40,7 +49,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +145,21 @@ _DISGUISED = re.compile(r"\\|%2[ef]|%5c", re.IGNORECASE)
 _DISGUISED_AS = {"%2e": ".", "%2f": "/", "%5c": "/", "\\": "/"}
 
 
+#: The start of a web address: an optional method word and a space, then a
+#: scheme and "://", as an HTTP guard writes the resource of a request.
+_URL_START = re.compile(r"(?:[A-Za-z]+ )?[A-Za-z][A-Za-z0-9+.-]*://")
+
+#: The patterns already warned about, so each warning shows once.
+_WARNED: Set[str] = set()
+
+
+def _url_start(value: str) -> int:
+    """How long the ``METHOD scheme://`` start of a web address is, or 0 when
+    ``value`` is not a web address."""
+    match = _URL_START.match(value)
+    return match.end() if match else 0
+
+
 def _split_tail(value: str) -> Tuple[str, str]:
     """``(path part, tail)``: the tail is everything from the first ``?`` or
     ``#``, the query or fragment, and is empty when there is none."""
@@ -147,32 +171,46 @@ def _split_tail(value: str) -> Tuple[str, str]:
 
 def _tail_has_a_dot_part(tail: str) -> bool:
     """True when a query or fragment holds a ``.`` or ``..`` part between
-    ``/`` or ``\\``, which would move the resource if it were read as a
-    path."""
+    ``/`` or ``\\``. ``?v=1.2`` holds none."""
     return any(piece in (".", "..") for piece in re.split(r"[/\\]", tail))
 
 
-def _segments(value: str) -> List[str]:
-    """The segments of a normalised resource or pattern. The tail is never
-    split: it stays on the segment before it, or is a segment of its own
-    after a ``/`` or when there is no path part."""
-    path, tail = _split_tail(value)
-    segments = path.split("/") if path else []
-    if tail:
-        if segments and segments[-1]:
-            segments[-1] += tail
-        else:
-            segments[-1:] = [tail]
-    return segments
+def _url_tail(value: str) -> str:
+    """The query or fragment of a web address, from its first ``?`` or
+    ``#``. Empty when there is none or ``value`` is not a web address."""
+    return _split_tail(value)[1] if _url_start(value) else ""
 
 
-def _join_tail(path: str, parts: List[str], tail: str) -> str:
-    """The normalised form: the parts, then the tail as it was written, after
-    a ``/`` when one stood before it."""
-    joined = "/".join(parts)
+def _url_parts(value: str) -> Tuple[str, str, List[str], str]:
+    """A web address as ``(start, path, path segments, tail)``."""
+    start = _url_start(value)
+    path, tail = _split_tail(value[start:])
+    return value[:start], path, [s for s in path.split("/") if s], tail
+
+
+def _join_url(start: str, path: str, parts: List[str], tail: str) -> str:
+    """The normalised form of a web address: its start, its path segments,
+    then the tail as it was written, after a ``/`` when one stood before it."""
+    joined = start + "/".join(parts)
     if tail and parts and path.endswith("/"):
         joined += "/"
     return joined + tail
+
+
+def _segments(value: str) -> List[str]:
+    """The segments of a normalised resource or pattern. In a web address the
+    tail is never split: it stays on the segment before it, or is a segment of
+    its own after a ``/``. Anything else splits at every ``/``."""
+    if not _url_start(value):
+        return value.split("/")
+    path, tail = _split_tail(value)
+    segments = [s for s in path.split("/") if s]
+    if tail:
+        if segments and not path.endswith("/"):
+            segments[-1] += tail
+        else:
+            segments.append(tail)
+    return segments
 
 
 def _hides_a_climb(value: str) -> bool:
@@ -194,24 +232,27 @@ def normalize_resource(value: Any) -> Optional[str]:
     onto a real path MUST additionally confine that path to its own root;
     symlinks are outside what this can see.
 
-    Only the path part is normalised. A query or fragment, from the first
-    ``?`` or ``#``, is kept as it was written and never split.
+    A web address keeps its query or fragment, from the first ``?`` or ``#``,
+    as it was written, and its path has no ``.`` or ``..`` part to resolve.
 
     Returns None (meaning "invalid, deny") for a non-string, an empty string,
     control characters, a path that climbs above its root, a ``.`` or ``..``
     segment written so that only a server that decodes it would see it, or a
-    ``.`` or ``..`` part in a query or fragment or right before one.
+    web address with a ``.`` or ``..`` part in its path or between slashes in
+    its query or fragment.
     """
     if not isinstance(value, str) or not value:
         return None
     if _has_control_chars(value) or _hides_a_climb(value):
         return None
-    path, tail = _split_tail(value)
-    if tail and (path.split("/")[-1] in (".", "..") or _tail_has_a_dot_part(tail)):
-        return None
+    if _url_start(value):
+        start, path, parts, tail = _url_parts(value)
+        if any(part in (".", "..") for part in parts) or _tail_has_a_dot_part(tail):
+            return None
+        return _join_url(start, path, parts, tail)
 
     parts: List[str] = []
-    for segment in path.split("/"):
+    for segment in value.split("/"):
         # Empty segments come from a leading '/', a trailing '/', or '//'.
         if segment == "" or segment == ".":
             continue
@@ -225,9 +266,9 @@ def normalize_resource(value: Any) -> Optional[str]:
             continue
         parts.append(segment)
 
-    if not parts and not tail:
+    if not parts:
         return None
-    return _join_tail(path, parts, tail)
+    return "/".join(parts)
 
 
 def normalize_pattern(value: Any) -> str:
@@ -235,35 +276,51 @@ def normalize_pattern(value: Any) -> str:
 
     Deliberately stricter than :func:`normalize_resource`: a pattern containing
     ``.`` or ``..`` segments is a mistake in the rules file, not something to
-    silently resolve, because the author's intent is ambiguous. A query or
-    fragment in a pattern is one piece, as in a resource, so ``**`` cannot
-    stand in one.
+    silently resolve, because the author's intent is ambiguous. In a web
+    address the query or fragment is one piece, as in a resource, so ``**``
+    cannot stand in one. One that ends in ``/**``, as ``vouch policy init``
+    once wrote it, loads without that ``/**``, which allows less, and a
+    warning says so once.
     """
     if not isinstance(value, str) or not value:
         raise RuleError("resource pattern must be a non-empty string")
     if _has_control_chars(value):
         raise RuleError("resource pattern contains control characters")
 
-    path, tail = _split_tail(value)
-    parts = [s for s in path.split("/") if s != ""]
-    normalised = _join_tail(path, parts, tail)
-    segments = _segments(normalised)
+    dropped = False
+    if _url_start(value):
+        start, path, segments, tail = _url_parts(value)
+        if tail.endswith("/**") and "**" not in tail[:-3]:
+            tail, dropped = tail[:-3], True
+        normalised = _join_url(start, path, segments, tail)
+    else:
+        segments, tail = [s for s in value.split("/") if s != ""], ""
+        normalised = "/".join(segments)
     if not normalised:
         raise RuleError(f"resource pattern is empty after normalisation: {value!r}")
-    if len(segments) > _MAX_PATTERN_SEGMENTS:
+    # Counted at every '/', a query's too, as it always was.
+    if len([s for s in normalised.split("/") if s]) > _MAX_PATTERN_SEGMENTS:
         raise RuleError(f"resource pattern has too many segments: {value!r}")
 
-    for segment in parts:
+    for segment in segments:
         if segment in (".", ".."):
             raise RuleError(f"resource pattern must not contain '.' or '..' segments: {value!r}")
         if "**" in segment and segment != "**":
             raise RuleError(f"'**' must be a whole segment, not part of one: {value!r}")
     if _tail_has_a_dot_part(tail):
         raise RuleError(f"resource pattern must not contain '.' or '..' segments: {value!r}")
-    if tail and "**" in segments[-1]:
+    if tail and "**" in _segments(normalised)[-1]:
         # The query or fragment is joined to the segment before it, which
         # can then no longer be a whole '**'.
         raise RuleError(f"'**' must be a whole segment, not part of one: {value!r}")
+    if dropped and value not in _WARNED:
+        _WARNED.add(value)
+        logger.warning(
+            "Vouch Protocol rules: %r ends in /** after a ? or #. A query has nothing under "
+            "it, so this rule now allows only %r. Write it that way to stop this warning.",
+            value,
+            normalised,
+        )
     return normalised
 
 
@@ -276,9 +333,9 @@ def segment_matches(pattern: str, text: str) -> bool:
     """Whether a pattern, where ``*`` stands for any text up to a ``/``, covers
     ``text``. Not a regular expression: some patterns would take one very long.
 
-    Only a segment that holds a query or fragment has a ``/`` in it. Its
-    pieces between ``/`` are matched one by one, as path segments are, so a
-    ``*`` never reaches past a ``/``.
+    Only a segment that holds the query or fragment of a web address has a
+    ``/`` in it. Its pieces between ``/`` are matched one by one, as path
+    segments are, so a ``*`` never reaches past a ``/``.
     """
     if "/" in pattern or "/" in text:
         mine = [piece for piece in pattern.split("/") if piece]

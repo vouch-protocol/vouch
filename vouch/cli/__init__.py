@@ -3653,9 +3653,11 @@ def _policy_option(path: str) -> str:
 def _rule_resource(value: str) -> str:
     """A resource as a rule writes it. Plain text covers itself and anything
     under it at a /, as it does in a grant. A pattern stays as it is, and so
-    does a resource with a query or fragment (from a ? or #), which a rule
+    does a web address with a query or fragment (from a ? or #), which a rule
     reads as one piece with nothing under it."""
-    return value if "*" in value or re.search(r"[?#]", value) else value.rstrip("/") + "/**"
+    from vouch.policy.rules import _url_tail
+
+    return value if "*" in value or _url_tail(value) else value.rstrip("/") + "/**"
 
 
 def _under_pattern(resource: str) -> str:

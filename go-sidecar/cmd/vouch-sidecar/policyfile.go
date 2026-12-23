@@ -120,9 +120,11 @@ func policyRefusal(p *policy.Policy, did, action, target, resource string, under
 		if !underGrant && p.SignerRules(did, true).Check(did, action, target, resource).Allow {
 			why += `: its "*" rule is for callers with a grant from trust.roots. Send the grant as parentCredential`
 		} else if p.Rules.Check(did, action, target, resource).Allow {
-			why += `: its "*" rule is for the callers in trust, and this sidecar is not one. ` + allowIt(p, did, action, target, resource)
+			why += `: its "*" rule is for the callers in trust, and this sidecar is not one. ` + allowIt(p, did, action, target, resource, false)
 		} else if d.Reason != policy.ReasonInvalidResource {
-			why += ". " + allowIt(p, did, action, target, resource)
+			why += ". " + allowIt(p, did, action, target, resource, false)
+		} else if policy.IsURL(resource) {
+			why += ". " + urlDots
 		}
 		return why
 	}
@@ -136,6 +138,23 @@ var plainWord = regexp.MustCompile(`^[\w.:/@%+=,~#?][\w.:/@%+=,~#?-]*$`)
 // schemeAlone is an address that every web address is under, such as https://.
 var schemeAlone = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:/*$`)
 
+// urlDots is why a web address with a "." or ".." part is refused.
+const urlDots = "A URL can't hold . or .. parts, in its path or between slashes in its query, so ask for it without them"
+
+// urlFolder is the rule for the folder a web address with a query sits in,
+// such as "GET https://api.example/**" for "GET https://api.example/items?page=2",
+// or "" when the address has no folder short of its host.
+func urlFolder(resource string) string {
+	start, path, parts, _ := policy.URLParts(resource)
+	if !strings.HasSuffix(path, "/") && len(parts) > 0 {
+		parts = parts[:len(parts)-1]
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return start + strings.Join(parts, "/") + "/**"
+}
+
 // allowIt is what the owner does to allow this: a command to run when the
 // words can stand in one, else the rule to add.
 //
@@ -143,8 +162,9 @@ var schemeAlone = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:/*$`)
 // command names all of them: one that left the target out would allow far more
 // than was asked for. Only a call's arguments, as JSON, are left out: a rule
 // for them would allow that one call again. A rule reads * as "any", so a
-// request that holds one gets no command.
-func allowIt(p *policy.Policy, did, action, target, resource string) string {
+// request that holds one gets no command. subtree says the request is for a
+// grant, which covers everything under the resource too.
+func allowIt(p *policy.Policy, did, action, target, resource string, subtree bool) string {
 	arguments := strings.HasPrefix(resource, "{") && json.Valid([]byte(resource))
 	words := []string{action, target}
 	if !arguments {
@@ -154,6 +174,9 @@ func allowIt(p *policy.Policy, did, action, target, resource string) string {
 		return `The request holds a *, which a rule reads as "any". The owner decides what to allow and writes that rule`
 	}
 	if _, err := policy.NormalizePattern(resource); err != nil && !arguments {
+		if policy.IsURL(resource) {
+			return urlDots
+		}
 		return "No rule can name that resource, so ask for it by its plain path"
 	}
 	if schemeAlone.MatchString(resource) {
@@ -171,10 +194,19 @@ func allowIt(p *policy.Policy, did, action, target, resource string) string {
 	if !short {
 		return "To allow it, the owner adds a rule for " + did + " to " + source
 	}
-	covers, under := "for that resource and everything under it", strings.TrimRight(resource, "/")+"/**"
-	if strings.ContainsAny(resource, "?#") {
-		// A query or fragment is one piece, with nothing under it.
+	covers, under, named := "for that resource and everything under it", strings.TrimRight(resource, "/")+"/**", resource
+	if !arguments && policy.URLTail(resource) != "" {
+		// A web address's query or fragment is one piece, with nothing under
+		// it. What a grant covers under it, only a rule for its folder can.
 		covers, under = "for that resource", resource
+		if subtree {
+			named = urlFolder(resource)
+			if named == "" {
+				return "A grant for that address covers everything under it too, and only a rule for every address " +
+					"could cover that. The owner decides what to allow and writes that rule"
+			}
+			covers, under = "for its folder and everything under it", named
+		}
 	}
 	if arguments {
 		covers, under = "for any arguments or resource", "**"
@@ -191,7 +223,7 @@ func allowIt(p *policy.Policy, did, action, target, resource string) string {
 		return "To allow " + action + " on " + target + " " + covers + ", " + runs + ": " + command
 	}
 	return "To allow it, " + covers + ", " + runs +
-		" (leave out --resource to allow every resource): " + command + " --resource " + policy.ShellQuote(resource)
+		" (leave out --resource to allow every resource): " + command + " --resource " + policy.ShellQuote(named)
 }
 
 // asciiJSON is text as a JSON string that shows every character as it is, also
@@ -217,7 +249,7 @@ func handOnRefusal(p *policy.Policy, did, action, target, resource string, under
 		return ""
 	}
 	return "a grant for " + clip(resource) + " covers everything under it too, and the policy does not allow this sidecar " +
-		"that. " + allowIt(p, did, action, target, resource)
+		"that. " + allowIt(p, did, action, target, resource, true)
 }
 
 // grantRefusal is why the grant a request carries does not let this sidecar

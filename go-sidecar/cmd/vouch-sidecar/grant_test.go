@@ -460,9 +460,53 @@ func TestTheSuggestedCommandAllowsWhatWasRefused(t *testing.T) {
 		{"read", "files", "reports/Q3 é\u202e😀.pdf", rule(`reports/Q3 \u00e9\u202e\ud83d\ude00.pdf`)},
 		{"read", "files", "", "No rule can name that resource"},
 	} {
-		got := allowIt(p, "did:web:a.example", c.action, c.target, c.resource)
+		got := allowIt(p, "did:web:a.example", c.action, c.target, c.resource, false)
 		if !strings.Contains(got, c.want) || (!strings.Contains(c.want, command) && strings.Contains(got, "vouch policy init")) {
 			t.Errorf("%q %q %q: %s", c.action, c.target, c.resource, got)
+		}
+	}
+}
+
+// For a grant, which covers everything under the resource too, a web address
+// with a query needs a rule for its folder. The rule the advice names covers
+// it, and when only a rule for every address could, the advice says so.
+func TestTheAdviceForAGrantOnAURLWithAQueryNamesItsFolder(t *testing.T) {
+	p := &policy.Policy{Source: "/srv/p.json"}
+	const runs = "To allow it, for its folder and everything under it, the owner runs this and starts the sidecar again"
+	for _, c := range []struct{ resource, folder, want string }{
+		{"https://a.example/x?y=1", "https://a.example/**", runs},
+		{"GET https://a.example/v1/items?page=2", "GET https://a.example/v1/**", "for its folder and everything under it"},
+		{"https://a.example/x/?y=1", "https://a.example/x/**", runs},
+		{"https://a.example?y=1", "", "only a rule for every address could cover that"},
+		{"https://a.example/?y=1", "https://a.example/**", runs},
+		// Anything that is not a web address reads as it always did.
+		{"slack/#general", "", "for that resource and everything under it"},
+	} {
+		got := allowIt(p, "did:web:a.example", "read", "files", c.resource, true)
+		if !strings.Contains(got, c.want) {
+			t.Errorf("%s: %s", c.resource, got)
+		}
+		if c.folder == "" {
+			continue
+		}
+		if !strings.Contains(got, policy.ShellQuote(c.folder)) && !strings.Contains(got, `"resource":"`+c.folder+`"`) {
+			t.Errorf("%s: names no rule for %s: %s", c.resource, c.folder, got)
+		}
+		pattern, err := policy.NormalizePattern(c.folder)
+		if err != nil {
+			t.Fatalf("%s: %v", c.folder, err)
+		}
+		rules, err := policy.Parse([]byte(`{"version": 1, "rules": [{"did": "did:web:a.example", "allow": [{"action": "read", "target": "files", "resource": `+asciiJSON(pattern)+`}]}]}`), "p.json", func(string) string { return "" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !rules.Rules.CoversEverythingUnder("did:web:a.example", "read", "files", c.resource) {
+			t.Errorf("%s: the rule it names, %s, does not cover it", c.resource, c.folder)
+		}
+	}
+	for _, resource := range []string{"https://a.example/x/../y", "GET https://a.example/x/./y", "https://a.example/f?path=a/../b"} {
+		if got := allowIt(p, "did:web:a.example", "read", "files", resource, false); got != urlDots {
+			t.Errorf("%s: %s", resource, got)
 		}
 	}
 }

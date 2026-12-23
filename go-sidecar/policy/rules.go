@@ -2,7 +2,10 @@ package policy
 
 import (
 	"errors"
+	"log"
+	"regexp"
 	"strings"
+	"sync"
 )
 
 // Any is the rules wildcard: a block for any issuer, or any action or target.
@@ -53,6 +56,20 @@ func hasControlChars(s string) bool {
 // resource into that character: a backslash and the percent-encoded forms.
 var disguised = strings.NewReplacer("\\", "/", "%2e", ".", "%2E", ".", "%2f", "/", "%2F", "/", "%5c", "/", "%5C", "/")
 
+// urlStart is the start of a web address: an optional method word and a
+// space, then a scheme and "://", as an HTTP guard writes the resource of a
+// request.
+var urlStart = regexp.MustCompile(`^(?:[A-Za-z]+ )?[A-Za-z][A-Za-z0-9+.-]*://`)
+
+// warned holds the patterns already warned about, so each warning shows once.
+var warned sync.Map
+
+// IsURL reports whether a resource or pattern is a web address, read with its
+// query or fragment as one piece.
+func IsURL(value string) bool {
+	return urlStart.MatchString(value)
+}
+
 // splitTail returns the path part and the tail: everything from the first "?"
 // or "#", the query or fragment, or "" when there is none.
 func splitTail(value string) (string, string) {
@@ -62,8 +79,31 @@ func splitTail(value string) (string, string) {
 	return value, ""
 }
 
+// URLTail is the query or fragment of a web address, from its first "?" or
+// "#". It is "" when there is none or the value is not a web address.
+func URLTail(value string) string {
+	if !IsURL(value) {
+		return ""
+	}
+	_, tail := splitTail(value)
+	return tail
+}
+
+// URLParts splits a web address into its "METHOD scheme://" start, its path
+// part, the non-empty segments of that path, and its tail.
+func URLParts(value string) (start, path string, parts []string, tail string) {
+	n := len(urlStart.FindString(value))
+	path, tail = splitTail(value[n:])
+	for _, s := range strings.Split(path, "/") {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return value[:n], path, parts, tail
+}
+
 // tailHasADotPart is true when a query or fragment holds a "." or ".." part
-// between "/" or "\", which would move the resource if it were read as a path.
+// between "/" or "\". "?v=1.2" holds none.
 func tailHasADotPart(tail string) bool {
 	for _, piece := range strings.FieldsFunc(tail, func(c rune) bool { return c == '/' || c == '\\' }) {
 		if piece == "." || piece == ".." {
@@ -73,36 +113,39 @@ func tailHasADotPart(tail string) bool {
 	return false
 }
 
-// segmentsOf returns the segments of a normalised resource or pattern. The tail
-// is never split: it stays on the segment before it, or is a segment of its own
-// after a "/" or when there is no path part.
-func segmentsOf(value string) []string {
-	path, tail := splitTail(value)
-	var segments []string
-	if path != "" {
-		segments = strings.Split(path, "/")
-	}
-	if tail != "" {
-		if n := len(segments); n > 0 && segments[n-1] != "" {
-			segments[n-1] += tail
-		} else {
-			if n > 0 {
-				segments = segments[:n-1]
-			}
-			segments = append(segments, tail)
-		}
-	}
-	return segments
-}
-
-// joinTail returns the normalised form: the parts, then the tail as it was
-// written, after a "/" when one stood before it.
-func joinTail(path string, parts []string, tail string) string {
-	joined := strings.Join(parts, "/")
+// joinURL returns the normalised form of a web address: its start, its path
+// segments, then the tail as it was written, after a "/" when one stood before
+// it.
+func joinURL(start, path string, parts []string, tail string) string {
+	joined := start + strings.Join(parts, "/")
 	if tail != "" && len(parts) > 0 && strings.HasSuffix(path, "/") {
 		joined += "/"
 	}
 	return joined + tail
+}
+
+// segmentsOf returns the segments of a normalised resource or pattern. In a
+// web address the tail is never split: it stays on the segment before it, or
+// is a segment of its own after a "/". Anything else splits at every "/".
+func segmentsOf(value string) []string {
+	if !IsURL(value) {
+		return strings.Split(value, "/")
+	}
+	path, tail := splitTail(value)
+	var segments []string
+	for _, s := range strings.Split(path, "/") {
+		if s != "" {
+			segments = append(segments, s)
+		}
+	}
+	if tail != "" {
+		if n := len(segments); n > 0 && !strings.HasSuffix(path, "/") {
+			segments[n-1] += tail
+		} else {
+			segments = append(segments, tail)
+		}
+	}
+	return segments
 }
 
 // hidesAClimb is true when the path part holds a "." or ".." segment that only
@@ -126,22 +169,27 @@ func hidesAClimb(value string) bool {
 // NormalizeResource normalises a resource for matching, or returns false when
 // it is unusable: empty, control characters, climbing above its root, a "." or
 // ".." segment written so that only a server that decodes it would see it, or a
-// "." or ".." part in a query or fragment or right before one. Only the path
-// part is normalised: a query or fragment, from the first "?" or "#", is kept
-// as it was written and never split.
+// web address with a "." or ".." part in its path or between slashes in its
+// query or fragment. A web address keeps its query or fragment, from the first
+// "?" or "#", as it was written, and its path has no "." or ".." to resolve.
 func NormalizeResource(value string) (string, bool) {
 	if value == "" || hasControlChars(value) || hidesAClimb(value) {
 		return "", false
 	}
-	path, tail := splitTail(value)
-	if tail != "" {
-		before := path[strings.LastIndex(path, "/")+1:]
-		if before == "." || before == ".." || tailHasADotPart(tail) {
+	if IsURL(value) {
+		start, path, parts, tail := URLParts(value)
+		for _, part := range parts {
+			if part == "." || part == ".." {
+				return "", false
+			}
+		}
+		if tailHasADotPart(tail) {
 			return "", false
 		}
+		return joinURL(start, path, parts, tail), true
 	}
 	var parts []string
-	for _, seg := range strings.Split(path, "/") {
+	for _, seg := range strings.Split(value, "/") {
 		switch seg {
 		case "", ".":
 			continue
@@ -154,16 +202,18 @@ func NormalizeResource(value string) (string, bool) {
 		}
 		parts = append(parts, seg)
 	}
-	if len(parts) == 0 && tail == "" {
+	if len(parts) == 0 {
 		return "", false
 	}
-	return joinTail(path, parts, tail), true
+	return strings.Join(parts, "/"), true
 }
 
 // NormalizePattern normalises a rule's resource pattern, refusing "." and
-// ".." segments, "**" inside a segment and more than 64 segments. A query or
-// fragment in a pattern is one piece, as in a resource, so "**" cannot stand
-// in one.
+// ".." segments, "**" inside a segment and more than 64 segments. In a web
+// address the query or fragment is one piece, as in a resource, so "**"
+// cannot stand in one. One that ends in "/**", as `vouch policy init` once
+// wrote it, loads without that "/**", which allows less, and a warning says so
+// once.
 func NormalizePattern(value string) (string, error) {
 	if value == "" {
 		return "", errors.New("resource pattern must be a non-empty string")
@@ -171,19 +221,29 @@ func NormalizePattern(value string) (string, error) {
 	if hasControlChars(value) {
 		return "", errors.New("resource pattern contains control characters")
 	}
-	path, tail := splitTail(value)
 	var parts []string
-	for _, s := range strings.Split(path, "/") {
-		if s != "" {
-			parts = append(parts, s)
+	var normalised, tail string
+	dropped := false
+	if IsURL(value) {
+		var start, path string
+		start, path, parts, tail = URLParts(value)
+		if strings.HasSuffix(tail, "/**") && !strings.Contains(tail[:len(tail)-3], "**") {
+			tail, dropped = tail[:len(tail)-3], true
 		}
+		normalised = joinURL(start, path, parts, tail)
+	} else {
+		for _, s := range strings.Split(value, "/") {
+			if s != "" {
+				parts = append(parts, s)
+			}
+		}
+		normalised = strings.Join(parts, "/")
 	}
-	normalised := joinTail(path, parts, tail)
-	segs := segmentsOf(normalised)
 	if normalised == "" {
 		return "", errors.New("resource pattern is empty after normalisation")
 	}
-	if len(segs) > maxPatternSegments {
+	// Counted at every "/", a query's too, as it always was.
+	if len(strings.FieldsFunc(normalised, func(c rune) bool { return c == '/' })) > maxPatternSegments {
 		return "", errTooManySegments
 	}
 	errDots := errors.New("resource pattern must not contain '.' or '..' segments")
@@ -201,8 +261,14 @@ func NormalizePattern(value string) (string, error) {
 	}
 	// The query or fragment is joined to the segment before it, which can then
 	// no longer be a whole "**".
-	if tail != "" && strings.Contains(segs[len(segs)-1], "**") {
+	if segs := segmentsOf(normalised); tail != "" && strings.Contains(segs[len(segs)-1], "**") {
 		return "", errStars
+	}
+	if dropped {
+		if _, seen := warned.LoadOrStore(value, true); !seen {
+			log.Printf("Vouch Protocol rules: %q ends in /** after a ? or #. A query has nothing under it, "+
+				"so this rule now allows only %q. Write it that way to stop this warning.", value, normalised)
+		}
 	}
 	return normalised, nil
 }
@@ -211,9 +277,9 @@ func NormalizePattern(value string) (string, error) {
 // a "/", covers the text. Not a regular expression: a pattern would be compiled
 // anew at each call.
 //
-// Only a segment that holds a query or fragment has a "/" in it. Its pieces
-// between "/" are matched one by one, as path segments are, so a "*" never
-// reaches past a "/".
+// Only a segment that holds the query or fragment of a web address has a "/"
+// in it. Its pieces between "/" are matched one by one, as path segments are,
+// so a "*" never reaches past a "/".
 func segmentMatches(pattern, text string) bool {
 	if strings.Contains(pattern, "/") || strings.Contains(text, "/") {
 		isSlash := func(c rune) bool { return c == '/' }
@@ -288,13 +354,15 @@ func ResourceMatches(pattern, resource string) bool {
 // CoversEverythingUnder reports whether one rule for the DID (or for "*")
 // allows the resource and everything under it, at any depth. A grant for "r"
 // covers "r/a/b" too, so the pattern must end in "**" after a part that
-// matches r or a parent of it. "r/*" is one level only.
+// matches r or a parent of it, and the same rule must match "r/**". "r/*" is
+// one level only.
 func (rs *RuleSet) CoversEverythingUnder(did, action, target, resource string) bool {
 	normalised, ok := NormalizeResource(resource)
-	if !ok {
+	under, okUnder := NormalizeResource(strings.TrimRight(resource, "/") + "/**")
+	if !ok || !okUnder {
 		return false
 	}
-	segments := segmentsOf(normalised)
+	segments, below := segmentsOf(normalised), segmentsOf(under)
 	rules := append([]Rule{}, rs.byDID[Any]...)
 	if did != Any {
 		rules = append(rules, rs.byDID[did]...)
@@ -304,7 +372,7 @@ func (rs *RuleSet) CoversEverythingUnder(did, action, target, resource string) b
 			continue
 		}
 		pattern := segmentsOf(rule.Resource)
-		if pattern[len(pattern)-1] == "**" && matchSegments(pattern, segments) {
+		if pattern[len(pattern)-1] == "**" && matchSegments(pattern, segments) && matchSegments(pattern, below) {
 			return true
 		}
 	}

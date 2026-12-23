@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 120 calls with their expected decisions. |
+| `cases.json` | 135 calls with their expected decisions. |
 
 ## Running them
 
@@ -53,12 +53,17 @@ case.
   than `resource outside scope`.
 - **Unusable resources.** Empty, slashes only, dot segments only, NUL, a C0
   control character, a newline, and a C1 control character.
-- **Queries and fragments.** Everything from the first `?` or `#` is one piece,
-  kept on the segment before it. A `**` cannot reach into it, its text cannot
-  stand in for a segment, and a `*` inside it stops at a `/`. A `.` or `..`
-  part in it, or right before it, makes the resource unusable. Ordinary
-  queries, body-bound requests (`#sha256:...`) and names that only contain a
-  `?` or `#` still match as before.
+- **Web addresses.** A resource that starts with a scheme and `://`, after an
+  optional method word (`GET https://api.example/items?page=2`, as an HTTP
+  guard writes a request), keeps everything from its first `?` or `#` as one
+  piece, on the segment before it. A `**` cannot reach into that piece, its
+  text cannot stand in for a segment, and a `*` inside it stops at a `/`. A
+  `.` or `..` part in the path, written plainly or encoded, or between slashes
+  after the `?` or `#`, makes the address unusable. `?v=1.2` holds no such
+  part. A rule that ends in `?.../**`, as older tools wrote it, loads without
+  the `/**`.
+- **Other names.** Outside a web address, `?` and `#` are ordinary characters,
+  so `slack/#general/**` matches `slack/#general/msg1` as it always did.
 - **Long names.** A pattern with many `**` or many `*` against a long name. The
   answer has to come at once.
 - **Exact matching.** Action, target, and DID are compared exactly and are case

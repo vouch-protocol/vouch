@@ -27,11 +27,20 @@
  * - everything else is literal, including `.`;
  * - matching is case sensitive.
  *
- * A query or fragment, everything from the first `?` or `#`, is one piece. It
- * stays on the segment before it (or is a segment of its own after a `/`), so
- * `**` never reaches into it and its text never stands in for a segment.
- * Inside it `*` still stops at a `/`. A `.` or `..` part in it, or right
- * before it, makes the resource unusable.
+ * A web address, an optional method word and a space, then a scheme and
+ * `://` (`GET https://api.example/items?page=2`, as an HTTP guard writes a
+ * request), is read as one:
+ *
+ * - its query or fragment, everything from the first `?` or `#`, is one piece.
+ *   It stays on the segment before it (or is a segment of its own after a
+ *   `/`), so `**` never reaches into it and its text never stands in for a
+ *   segment. Inside it `*` still stops at a `/`;
+ * - a `.` or `..` part in its path, or between slashes in its query or
+ *   fragment, makes it unusable. Senders and servers clean a path before a
+ *   request is made, so a real request has none.
+ *
+ * Anything else, such as `slack/#general`, is read as it always was: a `?` or
+ * `#` is an ordinary character there.
  *
  * A resource with no `/` at all is one segment, which is what lets `public.*`
  * match a table name like `public.customers`.
@@ -94,6 +103,21 @@ function hasControlChars(value: string): boolean {
 }
 
 /**
+ * The start of a web address: an optional method word and a space, then a
+ * scheme and `://`, as an HTTP guard writes the resource of a request.
+ */
+const URL_START = /^(?:[A-Za-z]+ )?[A-Za-z][A-Za-z0-9+.-]*:\/\//;
+
+/** The patterns already warned about, so each warning shows once. */
+const warned = new Set<string>();
+
+/** How long the `METHOD scheme://` start of a web address is, or 0 for anything else. */
+function urlStart(value: string): number {
+  const match = URL_START.exec(value);
+  return match ? match[0].length : 0;
+}
+
+/**
  * `[path part, tail]`: the tail is everything from the first `?` or `#`, the
  * query or fragment, and is empty when there is none.
  */
@@ -102,39 +126,44 @@ function splitTail(value: string): [string, string] {
   return at < 0 ? [value, ''] : [value.slice(0, at), value.slice(at)];
 }
 
+/** A web address as `[start, path, path segments, tail]`. */
+function urlParts(value: string): [string, string, string[], string] {
+  const start = urlStart(value);
+  const [path, tail] = splitTail(value.slice(start));
+  return [value.slice(0, start), path, path.split('/').filter((s) => s !== ''), tail];
+}
+
 /**
- * True when a query or fragment holds a `.` or `..` part between `/` or `\`,
- * which would move the resource if it were read as a path.
+ * True when a query or fragment holds a `.` or `..` part between `/` or `\`.
+ * `?v=1.2` holds none.
  */
 function tailHasADotPart(tail: string): boolean {
   return tail.split(/[/\\]/).some((piece) => piece === '.' || piece === '..');
 }
 
 /**
- * The segments of a normalised resource or pattern. The tail is never split:
- * it stays on the segment before it, or is a segment of its own after a `/`
- * or when there is no path part.
+ * The normalised form of a web address: its start, its path segments, then the
+ * tail as it was written, after a `/` when one stood before it.
  */
-function segmentsOf(value: string): string[] {
-  const [path, tail] = splitTail(value);
-  const segments = path === '' ? [] : path.split('/');
-  if (tail !== '') {
-    if (segments.length > 0 && segments[segments.length - 1] !== '') {
-      segments[segments.length - 1] += tail;
-    } else {
-      segments.splice(segments.length - 1, 1, tail);
-    }
-  }
-  return segments;
+function joinUrl(start: string, path: string, parts: string[], tail: string): string {
+  const slash = tail !== '' && parts.length > 0 && path.endsWith('/') ? '/' : '';
+  return start + parts.join('/') + slash + tail;
 }
 
 /**
- * The normalised form: the parts, then the tail as it was written, after a
- * `/` when one stood before it.
+ * The segments of a normalised resource or pattern. In a web address the tail
+ * is never split: it stays on the segment before it, or is a segment of its
+ * own after a `/`. Anything else splits at every `/`.
  */
-function joinTail(path: string, parts: string[], tail: string): string {
-  const slash = tail !== '' && parts.length > 0 && path.endsWith('/') ? '/' : '';
-  return parts.join('/') + slash + tail;
+function segmentsOf(value: string): string[] {
+  if (urlStart(value) === 0) return value.split('/');
+  const [path, tail] = splitTail(value);
+  const segments = path.split('/').filter((s) => s !== '');
+  if (tail !== '') {
+    if (segments.length > 0 && !path.endsWith('/')) segments[segments.length - 1] += tail;
+    else segments.push(tail);
+  }
+  return segments;
 }
 
 /**
@@ -158,25 +187,26 @@ function hidesAClimb(value: string): boolean {
  * onto a real path MUST additionally confine that path to its own root;
  * symlinks are outside what this can see.
  *
- * Only the path part is normalised. A query or fragment, from the first `?`
- * or `#`, is kept as it was written and never split.
+ * A web address keeps its query or fragment, from the first `?` or `#`, as it
+ * was written, and its path has no `.` or `..` part to resolve.
  *
  * Returns null (meaning "invalid, deny") for a non-string, an empty string,
  * control characters, a path that climbs above its root, a `.` or `..`
  * segment written so that only a server that decodes it would see it, or a
- * `.` or `..` part in a query or fragment or right before one.
+ * web address with a `.` or `..` part in its path or between slashes in its
+ * query or fragment.
  */
 export function normalizeResource(value: unknown): string | null {
   if (typeof value !== 'string' || value.length === 0) return null;
   if (hasControlChars(value) || hidesAClimb(value)) return null;
-  const [path, tail] = splitTail(value);
-  if (tail !== '') {
-    const before = path.split('/').pop();
-    if (before === '.' || before === '..' || tailHasADotPart(tail)) return null;
+  if (urlStart(value) > 0) {
+    const [start, path, parts, tail] = urlParts(value);
+    if (parts.some((part) => part === '.' || part === '..') || tailHasADotPart(tail)) return null;
+    return joinUrl(start, path, parts, tail);
   }
 
   const parts: string[] = [];
-  for (const segment of path.split('/')) {
+  for (const segment of value.split('/')) {
     // Empty segments come from a leading '/', a trailing '/', or '//'.
     if (segment === '' || segment === '.') continue;
     if (segment === '..') {
@@ -192,8 +222,8 @@ export function normalizeResource(value: unknown): string | null {
     parts.push(segment);
   }
 
-  if (parts.length === 0 && tail === '') return null;
-  return joinTail(path, parts, tail);
+  if (parts.length === 0) return null;
+  return parts.join('/');
 }
 
 /**
@@ -201,8 +231,10 @@ export function normalizeResource(value: unknown): string | null {
  *
  * Deliberately stricter than normalizeResource: a pattern containing `.` or
  * `..` segments is a mistake in the rules file, not something to silently
- * resolve, because the author's intent is ambiguous. A query or fragment in a
- * pattern is one piece, as in a resource, so `**` cannot stand in one.
+ * resolve, because the author's intent is ambiguous. In a web address the
+ * query or fragment is one piece, as in a resource, so `**` cannot stand in
+ * one. One that ends in `/**`, as `vouch policy init` once wrote it, loads
+ * without that `/**`, which allows less, and a warning says so once.
  */
 export function normalizePattern(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0) {
@@ -212,14 +244,28 @@ export function normalizePattern(value: unknown): string {
     throw new RuleError('resource pattern contains control characters');
   }
 
-  const [path, tail] = splitTail(value);
-  const parts = path.split('/').filter((s) => s !== '');
-  const normalised = joinTail(path, parts, tail);
-  const segments = segmentsOf(normalised);
+  let parts: string[];
+  let tail = '';
+  let normalised: string;
+  let dropped = false;
+  if (urlStart(value) > 0) {
+    let start: string;
+    let path: string;
+    [start, path, parts, tail] = urlParts(value);
+    if (tail.endsWith('/**') && !tail.slice(0, -3).includes('**')) {
+      tail = tail.slice(0, -3);
+      dropped = true;
+    }
+    normalised = joinUrl(start, path, parts, tail);
+  } else {
+    parts = value.split('/').filter((s) => s !== '');
+    normalised = parts.join('/');
+  }
   if (normalised === '') {
     throw new RuleError(`resource pattern is empty after normalisation: ${JSON.stringify(value)}`);
   }
-  if (segments.length > MAX_PATTERN_SEGMENTS) {
+  // Counted at every `/`, a query's too, as it always was.
+  if (normalised.split('/').filter((s) => s !== '').length > MAX_PATTERN_SEGMENTS) {
     throw new RuleError(`resource pattern has too many segments: ${JSON.stringify(value)}`);
   }
 
@@ -232,7 +278,16 @@ export function normalizePattern(value: unknown): string {
   if (tailHasADotPart(tail)) throw new RuleError(dots);
   // The query or fragment is joined to the segment before it, which can then
   // no longer be a whole `**`.
+  const segments = segmentsOf(normalised);
   if (tail !== '' && segments[segments.length - 1].includes('**')) throw new RuleError(stars);
+  if (dropped && !warned.has(value)) {
+    warned.add(value);
+    console.warn(
+      `Vouch Protocol rules: ${JSON.stringify(value)} ends in /** after a ? or #. A query has nothing ` +
+        `under it, so this rule now allows only ${JSON.stringify(normalised)}. Write it that way to ` +
+        'stop this warning.',
+    );
+  }
   return normalised;
 }
 
@@ -244,9 +299,9 @@ export function normalizePattern(value: unknown): string {
  * Whether a pattern, where `*` stands for any text up to a `/`, covers `text`.
  * Not a regular expression: some patterns would take one very long.
  *
- * Only a segment that holds a query or fragment has a `/` in it. Its pieces
- * between `/` are matched one by one, as path segments are, so a `*` never
- * reaches past a `/`.
+ * Only a segment that holds the query or fragment of a web address has a `/`
+ * in it. Its pieces between `/` are matched one by one, as path segments are,
+ * so a `*` never reaches past a `/`.
  */
 function segmentMatches(pattern: string, text: string): boolean {
   if (pattern.includes('/') || text.includes('/')) {
