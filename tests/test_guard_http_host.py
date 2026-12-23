@@ -445,10 +445,7 @@ def test_a_routed_path_with_a_hash_and_dot_pieces_is_refused():
 @pytest.mark.parametrize(
     "sent, signed, rest",
     [
-        ("/a/what%3F", "/a/what%3F", "what?"),
-        ("/a/a%23b", "/a/a%23b", "a#b"),
         ("/a/100%25", "/a/100%25", "100%"),
-        ("/a/x%3Fy%23z%25", "/a/x%3Fy%23z%25", "x?y#z%"),
         ("/a/my%20report", "/a/my report", "my report"),
         ("/a/caf%C3%A9", "/a/caf\u00e9", "caf\u00e9"),
         ("/a/%62%7E", "/a/b~", "b~"),
@@ -471,6 +468,30 @@ def test_the_checked_path_is_the_decoded_path_with_percent_question_and_hash_esc
     )
     assert r.status_code == 200, r.json()
     assert r.json()["rest"] == rest
+
+
+@pytest.mark.parametrize("sent", ["/a/what%3F", "/a/a%23b", "/a/x%3Fy%23z%25", "/a/x%3fy"])
+def test_a_path_with_an_escaped_question_mark_or_hash_is_refused(sent):
+    """A ``?`` or ``#`` written escaped inside the path could be read as the
+    start of the query or fragment, so no rule allows it and the call is
+    refused before the route runs, signed as sent or decoded."""
+    did, signer = identity()
+    ran: List[str] = []
+    client = TestClient(
+        build_app(make_guard(did, "GET http://testserver/a/**"), ran),
+        raise_server_exceptions=False,
+    )
+    decoded = sent.replace("%3F", "?").replace("%3f", "?").replace("%23", "#")
+    as_checked = sent.replace("%3f", "%3F")  # the guard writes its escapes in upper case
+    for signed, why in (
+        (as_checked, "invalid resource"),
+        (decoded, "credential does not match request"),
+    ):
+        r = client.get(
+            sent, headers={"Vouch-Credential": credential(signer, f"GET http://testserver{signed}")}
+        )
+        assert (r.status_code, reason(r.json())) == (403, why), r.json()
+    assert ran == []
 
 
 def test_routes_match_with_case():
@@ -942,7 +963,7 @@ def mounted_app(guard: Guard, ran: List[str]) -> FastAPI:
     guarded ``/x`` and a guarded ``/fn`` whose resource is a function."""
     route_guard = RouteGuard(guard)
     check = route_guard(action="call")
-    by_path = route_guard(action="call", resource=lambda r: "fn:" + r.scope["path"])
+    by_path = route_guard(action="call", resource=lambda r: "route" + r.scope["path"])
     api = FastAPI()
     sub = FastAPI()
 
@@ -969,7 +990,7 @@ def test_a_mounted_app_checks_the_whole_path():
     did, signer = identity()
     ran: List[str] = []
     client = TestClient(
-        mounted_app(make_guard(did, "GET http://testserver/sub/**", "fn:/sub/**"), ran),
+        mounted_app(make_guard(did, "GET http://testserver/sub/**", "route/sub/**"), ran),
         raise_server_exceptions=False,
     )
     r = client.get(
@@ -980,7 +1001,7 @@ def test_a_mounted_app_checks_the_whole_path():
         "/sub/x", headers={"Vouch-Credential": credential(signer, "GET http://testserver/sub/x")}
     )
     assert r.status_code == 200, r.json()
-    r = client.get("/sub/fn", headers={"Vouch-Credential": credential(signer, "fn:/sub/fn")})
+    r = client.get("/sub/fn", headers={"Vouch-Credential": credential(signer, "route/sub/fn")})
     assert r.status_code == 200, r.json()
     assert ran == ["sub x", "sub fn"]
 
@@ -1292,7 +1313,7 @@ def test_a_root_path_from_uvicorn_checks_the_whole_path():
     pytest.importorskip("uvicorn")
     did, signer = identity()
     ran: List[str] = []
-    app = mounted_app(make_guard(did, "GET http://testserver/api/**", "fn:/api/**"), ran)
+    app = mounted_app(make_guard(did, "GET http://testserver/api/**", "route/api/**"), ran)
     with _Loopback(app, root_path="/api") as server:
         status, answer = server.send("/x", signed_headers(signer, "GET http://testserver/x"))
         assert (status, reason(answer)) == (403, "credential does not match request")
@@ -1302,7 +1323,7 @@ def test_a_root_path_from_uvicorn_checks_the_whole_path():
             "/sub/x", signed_headers(signer, "GET http://testserver/api/sub/x")
         )
         assert status == 200, answer
-        status, answer = server.send("/sub/fn", signed_headers(signer, "fn:/api/sub/fn"))
+        status, answer = server.send("/sub/fn", signed_headers(signer, "route/api/sub/fn"))
         assert status == 200, answer
     assert ran == ["top x", "sub x", "sub fn"]
 

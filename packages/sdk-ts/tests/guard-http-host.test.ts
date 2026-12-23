@@ -420,11 +420,14 @@ describe('the checked path and query are the ones the router reads', () => {
     },
   );
 
-  test('an escaped # in the path still passes', async () => {
-    const g = guard();
-    const decision = await check(g, await signedFor('http://testserver/a/x%23y'));
-    expect([decision.allowed, decision.reason]).toEqual([true, undefined]);
-  });
+  test.each(['http://testserver/a/x%23y', 'http://testserver/a/what%3F', 'http://testserver/a/x%3fy'])(
+    'an escaped ? or # in the path, as in %s, is refused',
+    async (url) => {
+      const g = guard();
+      const decision = await check(g, await signedFor(url));
+      expect([decision.allowed, decision.reason]).toEqual([false, INVALID]);
+    },
+  );
 
   test.each([
     'x=/../b',
@@ -495,7 +498,6 @@ describe('the checked path and query are the ones the router reads', () => {
     'http://testserver/a/a..b',
     'http://testserver/a/report.v2..final.pdf',
     'http://testserver/a/my%20report',
-    'http://testserver/a/what%3F',
     'http://testserver/a/caf%C3%A9',
     'http://testserver/a/%21%28x%29',
     'http://testserver/',
@@ -618,11 +620,11 @@ describe('ordinary requests still pass', () => {
     expect([decision.allowed, decision.reason]).toEqual([true, undefined]);
   });
 
-  test('escaped marks in the path stay as the client sent them', async () => {
+  test('an escaped % in the path stays as the client sent it, and an escaped ? or # is refused', async () => {
     const g = guard('GET http://testserver/a/**');
-    for (const path of ['/a/what%3F', '/a/a%23b', '/a/100%25']) {
+    for (const [path, allowed] of [['/a/100%25', true], ['/a/what%3F', false], ['/a/a%23b', false]] as const) {
       const decision = await check(g, await signedFor(`http://testserver${path}`, undefined, { host: 'testserver' }));
-      expect([path, decision.allowed]).toEqual([path, true]);
+      expect([path, decision.allowed]).toEqual([path, allowed]);
     }
   });
 });
