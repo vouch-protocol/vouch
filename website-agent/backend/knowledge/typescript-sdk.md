@@ -423,7 +423,15 @@ const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-a
 
 - A call that can't be signed answers the model with the reason, or throws with
   `onRefused: 'throw'`.
+- The tool runs only with the credential the signer made for that very call. A
+  signer that gives back nothing, a credential for other arguments, or one it
+  gave before (even to a call running at the same time) is refused the same way.
 - The tool gets its credential as `vouchCredential` in its call options.
+- The tool gets one copy of its input that cannot be changed: the one the call
+  was signed from. The input must be plain JSON values: one that holds a class
+  instance, a URL, a `Date`, a `Map` or `Set`, or a typed array is refused, and
+  the tool does not run. A tool that changes its input should change a copy of
+  it.
 - `amount` signs what a call spends.
 
 ## Mastra
@@ -432,6 +440,8 @@ const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-a
 `createTool`) you give an Agent.
 
 - Each tool keeps its class, so Mastra still treats it as a Mastra tool.
+- The tool runs only with the credential the signer made for that very call,
+  checked the way `signAiSdkTools` checks it.
 - Its context carries `vouchCredential`.
 - The options are those of `signAiSdkTools`, and the default target is
   `mastra:tool`.

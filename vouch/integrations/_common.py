@@ -74,6 +74,6 @@ def _key_from_env(did: Optional[str]):
         if spec is None or spec.kind not in ("inline", "file", "keyring"):
             return None, did
         key, file_did = load_private_key(spec, passphrase_from_env())
+        return key, did or file_did or did_key_for(key, spec)
     except KeySourceError as e:
         raise OSError(f"{e}\n\n{_MISSING_ENV_HELP}") from None
-    return key, did or file_did or did_key_for(key)

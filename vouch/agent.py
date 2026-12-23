@@ -282,7 +282,10 @@ class Agent:
         """Sign an intent as a Vouch Credential. Same return as
         :meth:`Signer.sign`; ``parent_credential`` is a grant or a grant chain
         (a list of grants, root first). Left out, it is the grant the
-        environment variable ``VOUCH_GRANT`` names, when there is one.
+        environment variable ``VOUCH_GRANT`` names, when there is one. What
+        comes back is checked as the tool helpers check it: a credential for
+        this very intent, signed with this agent's key, valid now and never
+        given before.
         """
         return signer_grant(self._signer, parent_credential).sign(
             self._signer,

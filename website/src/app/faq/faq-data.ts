@@ -246,7 +246,7 @@ from vouch import sign_tools
 agent.tools = sign_tools([charge_invoice, send_email])
 \`\`\`
 
-Now every tool call is signed before it runs. The identity comes from the keystore \`vouch init\` wrote, or from \`VOUCH_KEY\`, so your agent code holds no keys. With no identity saved, calls still run, unsigned, with a warning.
+Now every tool call is signed before it runs. The identity comes from the keystore \`vouch init\` wrote, or from \`VOUCH_KEY\`, so your agent code holds no keys. With no identity saved, a call does not run. It stops with a message that says to run \`vouch init\`. An agent that is already running picks up the new identity within about two seconds, with no restart. Fixed another problem with the identity (it was locked or damaged, several were saved and none was named, \`VOUCH_DID\` named one that isn't saved, or \`VOUCH_KEY\` was broken)? Restart the agent and it signs. For a locked one, set \`VOUCH_KEY_PASSPHRASE\` first.
 
 \`sign_tools\` works with plain functions and with CrewAI, LangChain, LangGraph, AutoGen, AutoGPT, Vertex AI, Google ADK and OpenAI tools.
 
@@ -575,7 +575,7 @@ So neither the agent nor anyone on the path can invent a newer or older epoch.`,
 
 To sign, Python has integrations for LangChain, LangGraph, CrewAI, AutoGen, AutoGPT, OpenAI (function calling and the Agents SDK), Microsoft Agent Framework, Pydantic AI, AWS Strands Agents, LlamaIndex, the Claude Agent SDK, Google Vertex AI and ADK, A2A agent cards, n8n, Goose, Streamlit, MLflow and safetensors. Each one has a pip extra of the same name. In TypeScript, \`signAiSdkTools\` covers the Vercel AI SDK and \`signMastraTools\` covers Mastra.
 
-The newer wrappers (Agent Framework, Pydantic AI, Strands, LlamaIndex, the Claude Agent SDK and Mastra) never run a tool unsigned. If a call can't be signed, because there's no identity or it reaches outside the agent's grant, the tool doesn't run. The model gets the reason as the tool's answer.
+No wrapper runs a tool unsigned on its own. If a call can't be signed, because there's no identity or it reaches outside the agent's grant, the tool doesn't run. In Python, the computer's admin account can let such calls run (see the next question). The TypeScript wrappers always refuse. The newer wrappers (Agent Framework, Pydantic AI, Strands, LlamaIndex, the Claude Agent SDK and Mastra) and OpenAI Agents SDK tools give the model the reason as the tool's answer. A function you signed yourself with \`@signed\` refuses for itself, inside any of them, and the framework reports that the way it reports any tool error. The others stop with an error that says what to fix, such as "run \`vouch init\`".
 
 To receive, the guard adapters cover MCP servers, FastAPI, Hasura, OpenAI tool calls and A2A. They all run the same guard engine, so one policy file applies everywhere.
 
@@ -583,6 +583,29 @@ Examples for each are in [examples/05_integrations/](https://github.com/vouch-pr
         helpLinks: [
           { label: 'Framework integrations', href: '/help/#integrations' },
           { label: 'Agent Framework, Pydantic AI, Strands, LlamaIndex, Claude Agent SDK, Mastra', href: '/help/#more-agent-frameworks' },
+        ],
+      },
+      {
+        q: "What happens when a signed function can't be signed?",
+        a: `It doesn't run. It's refused, and the message says what to fix, such as "run \`vouch init\`".
+
+Two things change that in Python. (The TypeScript helpers always refuse.)
+
+**It can ask you, once.** If no identity is saved at all and you're running the program yourself at a terminal, the first signed call asks:
+
+\`\`\`text
+No Vouch Protocol identity is saved on this computer, so pay can't be signed. Create one now and carry on? [y/N]
+\`\`\`
+
+Type y and the identity is made right there, the way \`vouch init\` makes it, saved in files only you can read and locked with \`VOUCH_KEY_PASSPHRASE\` when that is set. A short note says which files to back up. The call then signs and runs. Press Enter, say no, or don't answer within 60 seconds, and the call is refused (or runs unsigned, if the computer's admin account turned that on). Press Ctrl-C, and the program stops as usual, so the call never runs. It won't ask again until the program restarts. If you want to type a passphrase, run \`vouch init\` first, and the question never comes.
+
+It never asks in CI, without a terminal, in a container, inside a full-screen program, or under a grant. Anything typed before the question shows up is thrown away. It doesn't ask when an identity is saved but can't be used, because a new one would hide the real problem. And the question goes to your terminal, never to the model, so a model can't answer it.
+
+**The admin account can let such calls run unsigned.** Only your computer's admin account can turn it on: \`vouch unsigned run\` prints the one line to run with \`sudo\`. From then on, for your user on that computer, a call that can't be signed runs without a credential, and the log warns once for each kind of reason. A call under a grant, or one refused for its own arguments (such as a path with a \`..\` part), is still refused. \`vouch unsigned refuse\` prints the line that turns it back.
+
+No code argument and no environment variable turns it on. The choice is a file only the admin account can write, named after your user in \`/etc/vouch/unsigned-calls\`.`,
+        helpLinks: [
+          { label: "When a call can't be signed", href: '/help/#when-a-call-cant-be-signed' },
         ],
       },
       {

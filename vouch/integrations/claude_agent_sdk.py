@@ -145,7 +145,7 @@ def _signed_handler(
 ) -> Callable[[Any], Any]:
     async def signed_handler(args: Any) -> Dict[str, Any]:
         try:
-            signing.sign(name, args if isinstance(args, dict) else {})
+            await signing.asign(name, args if isinstance(args, dict) else {})
         except SigningRefusedError as e:
             # The tool does not run: Claude gets the refusal as an error result.
             text = signing.refused(e)
@@ -236,7 +236,7 @@ def signing_hook(
                 raise SigningRefusedError(
                     f"{tool_name} was not run: its input is not an object, so it cannot be signed"
                 )
-            signing.sign(tool_name, tool_input)
+            await signing.asign(tool_name, tool_input)
         except Exception as e:  # noqa: BLE001 - a hook that raises lets the tool run
             refusal = (
                 e

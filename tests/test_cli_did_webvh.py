@@ -358,3 +358,33 @@ def test_a_log_given_here_is_read_whatever_the_policy_says_about_look_ups(home):
             assert _vouch(home, *checked).returncode == 0
             without = _vouch(away, *checked)
             assert without.returncode == 1 and "nothing is fetched" in without.stdout
+
+
+def test_init_webvh_beside_another_identity_says_to_name_it(home):
+    """The same note as `vouch init` prints with several identities saved:
+    set VOUCH_DID first. With it set, the printed example runs."""
+    assert _vouch(home, "init", "--yes").returncode == 0
+    made = _vouch(home, "init", "--webvh", "example.com", "--yes")
+    assert made.returncode == 0, made.stderr
+    did = _did_of(made.stdout)
+    assert f"set VOUCH_DID={did} first" in made.stdout
+    assert f"vouch whoami --did {did}" in made.stdout
+    assert "no wiring needed" not in made.stdout
+    lines = made.stdout.splitlines()
+    start = next(i for i, line in enumerate(lines) if "from vouch import sign_tools" in line)
+    code = []
+    for line in lines[start:]:
+        if line and not line.startswith("    "):
+            break
+        code.append(line[4:])
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env.update(HOME=str(home), PYTHONPATH=str(ROOT), VOUCH_DID=did)
+    ran = subprocess.run(
+        [sys.executable, "-c", "\n".join(code)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.strip() == did

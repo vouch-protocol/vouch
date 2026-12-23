@@ -17,7 +17,7 @@ LangChain runs each tool in a copy of the caller's context. A tool signed
 here hands its credential back to the code that called ``tool.invoke(...)``,
 ``tool.ainvoke(...)``, ``tool.run(...)`` or ``tool.arun(...)``, so
 :func:`current_credential` read right after that call is the credential
-signed for it (None when the call was not signed). When an agent or a
+signed for it (None when the call was refused). When an agent or a
 LangGraph graph runs the tools, it calls them in contexts of its own, so pass
 ``on_signed=`` to receive each credential there::
 
@@ -42,6 +42,7 @@ from vouch.autosign import (  # noqa: F401
     install_decorator_autosign,
     sign_intent,
     has_options,
+    plain_on_signed,
     sign_function,
     signed,
     to_wrap,
@@ -148,10 +149,13 @@ def _hand_back_to_caller(base: type) -> Tuple[OnSigned, Dict[str, Callable[..., 
 
 
 def _also_recording(record: OnSigned, on_signed: Optional[OnSigned]) -> OnSigned:
-    def both(credential: Dict[str, Any]) -> None:
-        record(credential)
-        if on_signed is not None:
-            on_signed(credential)
+    plain_on_signed(on_signed)
+
+    def both(credential: Dict[str, Any]) -> Any:
+        result = None if on_signed is None else on_signed(credential)
+        if not inspect.iscoroutine(result):  # else the call is refused, and never ran
+            record(credential)  # only once on_signed took it: a call it refused never ran
+        return result
 
     return both
 

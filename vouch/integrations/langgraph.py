@@ -18,23 +18,29 @@ LangGraph runs tools and nodes in contexts of its own, so
 credential. Pass ``on_signed=`` to receive each one. (A protected tool called
 directly with ``tool.invoke(...)`` does publish its credential there.)
 
-A call outside the grant passed as ``parent=`` raises
-:class:`SigningRefusedError`, importable from here.
+A call that cannot be signed (no identity, or a call outside the grant
+passed as ``parent=``) does not run: it raises :class:`SigningRefusedError`,
+importable from here.
 """
 
 from __future__ import annotations
 
 import functools
-from typing import Any, Callable, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from vouch import Signer
+from vouch._person import offer_identity_soon
 from vouch._operator_grant import NO_GRANT
 from vouch.autosign import (
     OnSigned,
     SigningRefusedError,
     _sign_under,
+    cannot_sign,
+    find_signer,
     is_async_callable,
     mark_signed,
+    plain_on_signed,
+    tell_signed,
 )
 from vouch.integrations.langchain import SignEachCall
 from vouch.integrations.langchain import sign_tools as _protect_tools
@@ -79,8 +85,8 @@ def sign_node(
     Use as a decorator on a node callable (``state -> state``). An ``async
     def`` node stays async. The credential records the node running, under the
     node's function name unless ``action`` is given, and is passed to
-    ``on_signed`` when given. The node runs whether or not an identity is
-    resolved; when none is, signing is skipped and the step proceeds unsigned.
+    ``on_signed`` when given. A step that cannot be signed (no identity, or
+    a signer that fails) does not run: ``SigningRefusedError`` is raised.
 
     Example::
 
@@ -91,24 +97,37 @@ def sign_node(
         async def bill(state): ...
     """
 
+    plain_on_signed(on_signed)
+
     def decorate(func: Callable[..., Any]) -> Callable[..., Any]:
         node_action = action or getattr(func, "__name__", "node")
 
-        def sign_step() -> None:
-            credential = _sign_under(
+        def sign(by: Optional[Signer]) -> Optional[Dict[str, Any]]:
+            return _sign_under(
                 NO_GRANT,  # a record that the node ran, which no grant is about
                 node_action,
                 target="langgraph:node",
                 resource="langgraph:node",
-                signer=signer,
+                signer=by,
             )
+
+        def sign_step() -> None:
+            found, _ = find_signer(node_action, signer, under=NO_GRANT)
+            if found is None:  # a person let calls that cannot be signed run unsigned
+                return
+            try:
+                credential = sign(found)
+            except Exception as e:  # noqa: BLE001 - a signer that fails refuses the step
+                cannot_sign(node_action, f"it cannot be signed ({e})", None, e)
+                return
             if credential is not None and on_signed is not None:
-                on_signed(credential)
+                tell_signed(on_signed, credential, node_action)
 
         if is_async_callable(func):
 
             @functools.wraps(func)
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+                await offer_identity_soon(node_action, signer, None)
                 sign_step()
                 return await func(*args, **kwargs)
 

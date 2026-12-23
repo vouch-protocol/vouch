@@ -777,9 +777,56 @@ def test_printed_snippet_with_several_identities_names_the_problem(temp_keystore
     result = subprocess.run(
         [sys.executable, str(script)], env=env, capture_output=True, text=True, timeout=60
     )
-    assert result.returncode == 0, result.stderr
-    assert "Traceback" not in result.stderr
-    assert "VOUCH_DID" in result.stdout
+    # With no VOUCH_DID the call is refused, not run unsigned, and the
+    # refusal names the fix.
+    assert result.returncode != 0
+    assert "SigningRefusedError: search was not run: it could not be signed (" in result.stderr
+    assert "set VOUCH_DID to the one to sign as" in result.stderr
+
+
+def test_printed_snippet_after_a_locked_init_names_the_one_step(
+    temp_keystore, capsys, tmp_path, monkeypatch
+):
+    """`vouch init` saved the identity locked with a passphrase. The note
+    under the snippet says to set VOUCH_KEY_PASSPHRASE, and with it set the
+    snippet runs as printed. Without it, the refusal says the call could not
+    be signed, and why."""
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse")
+    assert _init() == 0
+    monkeypatch.delenv("VOUCH_KEY_PASSPHRASE")
+    out = capsys.readouterr().out
+    did = _only_identity(temp_keystore)[0]["id"]
+    assert "locked with a passphrase, so set VOUCH_KEY_PASSPHRASE first" in out
+    assert "no wiring needed" not in out
+    script = tmp_path / "snippet.py"
+    script.write_text(_printed_snippet(out))
+    keystore_home = tmp_path / "home"
+    (keystore_home / ".vouch").mkdir(parents=True)
+    (keystore_home / ".vouch" / "keys").symlink_to(temp_keystore)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env.update(HOME=str(keystore_home), USERPROFILE=str(keystore_home))
+    env["PYTHONPATH"] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def run(**more):
+        return subprocess.run(
+            [sys.executable, str(script)],
+            env={**env, **more},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    unlocked = run(VOUCH_KEY_PASSPHRASE="correct horse")
+    assert unlocked.returncode == 0, unlocked.stderr
+    assert unlocked.stdout.strip() == did
+    locked = run()
+    assert locked.returncode != 0
+    assert "search was not run: it could not be signed (" in locked.stderr
+    assert "there is no identity" not in locked.stderr
+    assert "VOUCH_KEY_PASSPHRASE" in locked.stderr
 
 
 def test_init_with_several_identities_names_this_one_in_its_commands(temp_keystore, capsys):

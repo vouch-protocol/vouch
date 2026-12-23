@@ -68,28 +68,32 @@ code that called ``tool.invoke(...)`` or ``tool.ainvoke(...)``.
 
 from __future__ import annotations
 
+import copy
 import inspect
 import json
 import logging
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple, Union
 
 from vouch.crypto import jcs
-from vouch._operator_grant import OperatorGrantError, signer_grant
+from vouch._person import offer_identity_soon
 from vouch._template import field_names, fill_template
 from vouch.autosign import (
-    NO_IDENTITY_PROBLEM,
     AmountField,
     IntentField,
     OnSigned,
     SigningRefusedError,
     _current_credential,
     call_amount,
-    identity_problem,
+    cannot_sign,
+    find_signer,
     mark_signed,
-    resolve_signer,
+    plain_on_signed,
+    signing_grant,
+    tell_signed,
     to_wrap,
     with_earlier,
 )
+from vouch._operator_grant import check_credential, checks_so_far, intent_copy
 from vouch.signer import ParentCredential, Signer
 
 logger = logging.getLogger(__name__)
@@ -269,7 +273,7 @@ class SignEachCall:
         self._action = action
         self._valid_seconds = valid_seconds
         self._amount = amount
-        self._on_signed = on_signed
+        self._on_signed = plain_on_signed(on_signed)
         self._published: Optional[Dict[str, Any]] = dict(published) if published else None
 
     async def __call__(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
@@ -281,10 +285,8 @@ class SignEachCall:
         # Nothing signed yet for this call: no earlier credential may stand in for it.
         _current_credential.set(None)
         session, connection = self._route(name, server_name, handler)
-        try:
-            parent, under, _ = signer_grant(self._signer, self._parent)
-        except OperatorGrantError as e:
-            raise SigningRefusedError(f"{name} was not sent: {e}") from e
+        grant = signing_grant(name, self._signer, self._parent, "was not sent")
+        parent, under, _ = grant
         spec = await self._published_intent(name)
         try:
             intent = {
@@ -298,23 +300,30 @@ class SignEachCall:
         except ValueError as e:  # the template, or the amount, does not fit the call
             return _error_result(f"{name} was not sent: {e}")
 
-        signer = resolve_signer(self._signer)
-        if signer is None:
-            raise SigningRefusedError(
-                f"{name} was not sent: there is no identity to sign it "
-                f"({identity_problem() or NO_IDENTITY_PROBLEM})"
-            )
+        cannot = f"{name} was not sent: it cannot be signed{under}"
+        await offer_identity_soon(name, self._signer, parent)
+        signer, _ = find_signer(name, self._signer, not_run="was not sent", under=grant)
+        if signer is None:  # a person let calls that cannot be signed run unsigned
+            return await _send(session, connection, request, {})
+        meant = intent_copy(intent)
+        since = checks_so_far()
         try:
-            credential = signer.sign(
-                intent, parent_credential=parent, valid_seconds=self._valid_seconds
+            made = signer.sign(
+                copy.deepcopy(intent), parent_credential=parent, valid_seconds=self._valid_seconds
             )
         except ValueError as e:
             # Outside the grant: nothing widened is signed, and nothing is sent.
             hint = await self._published_hint(name) if parent is not None else ""
-            return _error_result(f"{name} was not sent: it cannot be signed{under} ({e}){hint}")
+            return _error_result(f"{cannot} ({e}){hint}")
+        except Exception as e:  # noqa: BLE001 - any other signer failure refuses the call
+            return await _unsigned(name, under, parent, e, session, connection, request)
+        try:
+            credential = check_credential(made, meant, signer, parent, since=since)
+        except ValueError as e:  # nothing, or not a credential: as a signer that fails
+            return await _unsigned(name, under, parent, e, session, connection, request)
         _current_credential.set(credential)
         if self._on_signed is not None:
-            self._on_signed(credential)
+            tell_signed(self._on_signed, credential, name, "was not sent")
         return await _send(session, connection, request, {CREDENTIAL_META_KEY: credential})
 
     def _settings(self, server_name: Optional[str]) -> Dict[str, Any]:
@@ -571,6 +580,26 @@ def _adapter_version() -> str:
         return version("langchain-mcp-adapters")
     except PackageNotFoundError:
         return "(version unknown)"
+
+
+async def _unsigned(
+    name: str,
+    under: str,
+    parent: Any,
+    error: BaseException,
+    session: Any,
+    connection: Any,
+    request: Any,
+) -> Any:
+    """A call that cannot be signed (``error`` says why): refused, unless the
+    computer's admin account let such calls run unsigned; then it is sent
+    with no credential (see :func:`vouch.autosign.cannot_sign`).
+
+    Raises:
+        SigningRefusedError: the call is refused, and nothing is sent.
+    """
+    cannot_sign(name, f"it cannot be signed{under} ({error})", parent, error, "was not sent")
+    return await _send(session, connection, request, {})
 
 
 async def _send(

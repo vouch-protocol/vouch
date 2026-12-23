@@ -22,7 +22,7 @@
  */
 
 import { callResource } from '../guard/engine';
-import { Under, grantFor, grantedIntent } from '../operator-grant';
+import { Under, deepFreeze, grantFor, grantedIntent, signChecked } from '../operator-grant';
 import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
 
@@ -132,6 +132,89 @@ function callAmount(
   return checkAmount(input[spec]);
 }
 
+/**
+ * A frozen copy of a tool's input, each value read once. The AI SDK and Mastra
+ * hand a tool plain values parsed from the model's JSON, which copy as they
+ * are.
+ *
+ * @throws Error the input holds a value that is not plain JSON: a function, a
+ *   class instance, a URL, a Date, a Map or Set, a typed array, a number that
+ *   is not finite, or a value inside itself. Freezing would not keep such a
+ *   value from changing, and the call could not be signed as the tool gets it.
+ */
+function inputCopy(input: unknown): unknown {
+  const inside = new Set<object>();
+  const copy = (value: unknown, at: string): unknown => {
+    if (value === null || value === undefined || typeof value === 'string' || typeof value === 'boolean') {
+      return value;
+    }
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) throw notPlain(at, `the number ${value}`);
+      return value;
+    }
+    if (typeof value !== 'object') throw notPlain(at, `a ${typeof value}`);
+    const proto = Object.getPrototypeOf(value);
+    const list = Array.isArray(value);
+    if (list ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) {
+      throw notPlain(at, kindOf(proto), proto === Date.prototype ? DATE_FIX : undefined);
+    }
+    if (inside.has(value)) throw notPlain(at, 'a value it is inside');
+    inside.add(value);
+    let out: unknown;
+    if (list) {
+      const items = value as unknown[];
+      const length = items.length;
+      const copied: unknown[] = [];
+      for (let i = 0; i < length; i += 1) copied.push(copy(items[i], `${at}[${i}]`));
+      out = copied;
+    } else {
+      const fields: Record<string, unknown> = Object.create(proto);
+      for (const key of Object.keys(value)) {
+        const inner = copy((value as Record<string, unknown>)[key], fieldPath(at, key));
+        Object.defineProperty(fields, key, { value: inner, enumerable: true, writable: true, configurable: true });
+      }
+      out = fields;
+    }
+    inside.delete(value);
+    return out;
+  };
+  let copied: unknown;
+  try {
+    copied = copy(input, 'input');
+  } catch (error) {
+    if (error instanceof NotPlainInput) throw error;
+    throw new Error(`the tool input cannot be copied (${(error as Error).message})`);
+  }
+  return deepFreeze(copied);
+}
+
+/** A tool input that is not plain JSON values. */
+class NotPlainInput extends Error {}
+
+/** What to do about a Date in a tool input. */
+const DATE_FIX =
+  'keep that field a string in the schema (such as z.string().datetime()) and make the Date inside the tool';
+
+function notPlain(at: string, what: string, fix?: string): NotPlainInput {
+  const where = at.length > 100 ? `${at.slice(0, 97)}...` : at;
+  return new NotPlainInput(
+    `${where} is ${what}, and a tool input must be plain JSON values` +
+      (fix ? `: ${fix}` : ' (a schema transform that makes a class or a URL cannot be signed as is)'),
+  );
+}
+
+/** What a value with prototype `proto` is, for a message: "a Map object", say. */
+function kindOf(proto: unknown): string {
+  const made = proto ? Object.getOwnPropertyDescriptor(proto, 'constructor')?.value : undefined;
+  const name = typeof made === 'function' && typeof made.name === 'string' ? made.name : '';
+  return /^[A-Za-z_$][\w$]{0,40}$/.test(name) ? `a ${name} object` : 'an object of its own kind';
+}
+
+/** `at` and then the field `key`: `input.id`, or `input["two words"]`. */
+function fieldPath(at: string, key: string): string {
+  return /^[A-Za-z_$][\w$]*$/.test(key) ? `${at}.${key}` : `${at}[${JSON.stringify(key)}]`;
+}
+
 function plainInput(input: unknown): Record<string, unknown> {
   return input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
 }
@@ -140,6 +223,11 @@ function plainInput(input: unknown): Record<string, unknown> {
  * Sign every tool in an AI SDK tool record. Returns a new record; the tools
  * you passed are left as they are. A tool with no `execute` (one the client
  * runs, or a provider tool) is passed through, since nothing runs here.
+ *
+ * Each call is signed from one frozen copy of its input, and the tool gets
+ * that same copy. The input must be plain JSON values: one that holds a class
+ * instance, a URL, a Date, a Map or Set, a typed array or a function is
+ * refused, and the tool does not run.
  *
  * @throws TypeError the record or an entry is not a tool object, or no signer
  *   is given.
@@ -176,10 +264,16 @@ export function signToolRecord<T extends Record<string, unknown>>(
     if ((original as unknown as Record<symbol, unknown>)[SIGNED]) {
       throw new TypeError(`${name} is signed already; pass the tool before it was signed`);
     }
-    const execute = async (input: unknown, callOptions?: Record<string, unknown>): Promise<unknown> => {
+    const execute = async (given: unknown, callOptions?: Record<string, unknown>): Promise<unknown> => {
       let credential: VouchCredential;
       let under: Under | undefined;
+      let input: unknown;
       try {
+        // One frozen copy of the input, read once: the call is signed from
+        // it and the tool gets it, so nothing that changes the input later
+        // (a getter, or code that runs while the signer works) reaches one
+        // and not the other.
+        input = inputCopy(given);
         under = await grantFor(options.signer, options.parent);
         credential = await signCall(name, input, options, under.parent, defaultTarget);
       } catch (error) {
@@ -240,5 +334,8 @@ async function signCall(
   const request: SignOptions = { intent: intent as SignOptions['intent'] };
   if (parent !== undefined) request.parentCredential = parent as SignOptions['parentCredential'];
   if (options.validSeconds !== undefined) request.validSeconds = options.validSeconds;
-  return options.signer.sign(request);
+  // Only a credential for this very call lets the tool run: never nothing,
+  // nor one the signer made for another call or gave before. The tool and
+  // onSigned get the one frozen copy the check read.
+  return deepFreeze(await signChecked(options.signer, request, parent));
 }
