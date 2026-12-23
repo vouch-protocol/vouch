@@ -4,7 +4,8 @@ The same one-line integration as `examples/mcp_server/`, on a resource that is
 not a file path.
 
 ```python
-from vouch.guard.mcp import FastMCP          # was: from mcp.server.fastmcp import FastMCP
+from vouch.guard.mcp import FastMCP          # was: from mcp.server import MCPServer (mcp 2.x)
+                                             # or: from mcp.server.fastmcp import FastMCP (mcp 1.x)
 ```
 
 This example exists to show that `vouch.guard.mcp.FastMCP` does not know or care what

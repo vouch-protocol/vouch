@@ -10,6 +10,7 @@ import * as path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer as BaseMcpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Agent, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -115,6 +116,33 @@ describe('guardServer on an MCP SDK server', () => {
       await server.close();
     }
     expect(ran).toEqual([]);
+  });
+
+  it('keeps the tools/call handler, and a fallback handler serves tools/call only behind the check', async () => {
+    const agent = await Agent.create(undefined, { persist: false });
+    const ran: string[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const low = new Server({ name: 'tools', version: '1.0.0' }, { capabilities: { tools: {} } }) as any;
+    guardServer(low, { guard: guardFor(agent.did) });
+    low.fallbackRequestHandler = async (request: { method: string }) => {
+      ran.push(request.method);
+      return { content: [{ type: 'text', text: 'fallback ran' }] };
+    };
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await low.connect(serverSide);
+    const client = new Client({ name: 'c', version: '1.0.0' });
+    await client.connect(clientSide);
+    const refused = await client.callTool({ name: 'w', arguments: { x: 'a' } });
+    expect(text(refused)).toMatch(/no credential/);
+    const credential = await agent.sign({ action: 'w', target: 'tools', resource: callResource({ x: 'a' }) });
+    expect(text(await client.callTool({ name: 'w', arguments: { x: 'a', credential } }))).toBe('fallback ran');
+    expect(ran).toEqual(['tools/call']);
+    await client.close();
+
+    const server = new BaseMcpServer({ name: 'tools', version: '1.0.0' });
+    server.registerTool('w', { inputSchema: { x: z.string() } }, async () => ({ content: [{ type: 'text' as const, text: 'ran' }] }));
+    guardServer(server, { guard: guardFor(agent.did) });
+    expect(() => server.server.removeRequestHandler('tools/call')).toThrow(TypeError);
   });
 
   it('calling it twice is a no-op', async () => {

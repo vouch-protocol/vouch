@@ -72,8 +72,10 @@ def server_url(text: str) -> str:
 def shown_address(url: str) -> str:
     """An address for the screen and for a log: a key can stand after a ``?``,
     and a password before an ``@``."""
-    address, asks, _query = url.partition("#")[0].partition("?")
-    return re.sub(r"//[^/]*@", "//...@", address) + (asks and "?...")
+    # A user name and password end at the last @ before the path, even where a
+    # # or a ? stands in them.
+    address, asks, _query = re.sub(r"//[^/]*@", "//...@", url).partition("#")[0].partition("?")
+    return address + (asks and "?...")
 
 
 def _problem(document: Any) -> Optional[str]:

@@ -328,7 +328,7 @@ stops only itself, and the log names it. For an agent at a domain (a did:web),
 the binding is checked with the key its call was checked with. A bundle can be the path of a PEM
 file: `{ 'example.org': 'workspaces-ca.pem' }`.
 
-**How `peerCertificate` reads the peer.** It's off unless given. The guard needs
+**How `peerCertificate` reads the peer.** It's off unless given. On an MCP server it's for `@vouch-protocol-official/mcp-guard` on `@modelcontextprotocol/sdk` 1.x, where each request comes with its TLS connection. The `/server` entry refuses it. The guard needs
 `spiffe` as well: with a reader and no bindings there is nothing to check, so
 that is an error that shows what to add.
 

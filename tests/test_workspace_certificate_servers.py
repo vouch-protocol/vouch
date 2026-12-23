@@ -36,7 +36,8 @@ from vouch.identity import spiffe
 uvicorn = pytest.importorskip("uvicorn")
 pytest.importorskip("mcp")
 
-from mcp.server.fastmcp import FastMCP as SdkFastMCP  # noqa: E402
+from _mcp_kit import V2, Context, connect, server_args  # noqa: E402
+from _mcp_kit import SdkFastMCP as _SdkFastMCP  # noqa: E402
 from mcp.server.transport_security import TransportSecuritySettings  # noqa: E402
 
 from vouch.guard.mcp import CREDENTIAL_META_KEY, FastMCP, guard_server  # noqa: E402
@@ -44,6 +45,53 @@ from vouch.integrations.uvicorn_tls import HTTPProtocol  # noqa: E402
 
 HOST = "tools.example.org"
 SECURITY = TransportSecuritySettings(allowed_hosts=[f"{HOST}:*"], allowed_origins=[])
+
+#: What mcp 1.x takes when a server is made and mcp 2.x takes when its web app is made.
+_WEB_SETTINGS = ("host", "port", "transport_security", "stateless_http", "json_response")
+
+
+def _web_settings(settings):
+    """The web settings of a server, to give its web app on mcp 2.x."""
+    kept = {name: settings[name] for name in _WEB_SETTINGS if name in settings and V2}
+    if isinstance(kept.get("transport_security"), dict):
+        kept["transport_security"] = TransportSecuritySettings(**kept["transport_security"])
+    return kept
+
+
+def _made(cls, *args, **settings):
+    """``cls(*args, **settings)``. The web settings go to the server on mcp 1.x,
+    and are kept to be given to its web app on mcp 2.x."""
+    server = cls(*args, **server_args(**settings))
+    server._test_web_settings = _web_settings(settings)
+    return server
+
+
+def SdkFastMCP(*args, **settings):  # noqa: N802 - the SDK's own server class, made as it is
+    return _made(_SdkFastMCP, *args, **settings)
+
+
+def _statuses(app, *calls):
+    """The answers of a web app to calls that each name a host (and a web page)."""
+    from starlette.testclient import TestClient
+
+    listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    answers = []
+    with TestClient(app, base_url="http://localhost:8000") as browser:  # an app runs once
+        for host, origin in calls:
+            head = {
+                "Accept": "application/json, text/event-stream",
+                "Mcp-Protocol-Version": "2025-06-18",
+                "Host": host,
+            }
+            if origin is not None:
+                head["Origin"] = origin
+            answers.append(browser.post("/mcp", json=listing, headers=head).status_code)
+    return answers
+
+
+def _app(server, **more):
+    """The server's streamable HTTP app, with the web settings it was made with."""
+    return server.streamable_http_app(**{**getattr(server, "_test_web_settings", {}), **more})
 
 
 def _pem(cert):
@@ -192,8 +240,13 @@ def serving(app, site, **settings):
 
 
 def _ours(site, reader, guard, **settings):
-    server = FastMCP(
-        "files", guard=guard, peer_certificate=reader, transport_security=SECURITY, **settings
+    server = _made(
+        FastMCP,
+        "files",
+        guard=guard,
+        peer_certificate=reader,
+        transport_security=SECURITY,
+        **settings,
     )
 
     @server.tool()
@@ -226,7 +279,7 @@ def build(request, site):
 
 
 def test_each_workspace_makes_its_own_agents_calls_and_no_others(site, build):
-    with serving(build().streamable_http_app(), site) as port:
+    with serving(_app(build()), site) as port:
         assert call(site, port, "alice", site.alice) == "read q3"
         assert call(site, port, "bob", site.bob) == "read q3"
         # Each sends a call the other signed, that nobody has used yet.
@@ -239,7 +292,7 @@ def test_calls_that_come_in_at_the_same_time_are_kept_apart(site, build):
     wanted = [
         ("alice" if i % 2 else "bob", site.alice if i % 3 else site.bob, f"r{i}") for i in range(24)
     ]
-    with serving(build().streamable_http_app(), site) as port, ThreadPoolExecutor(8) as pool:
+    with serving(_app(build()), site) as port, ThreadPoolExecutor(8) as pool:
         got = list(pool.map(lambda w: call(site, port, *w), wanted))
     for (who, by, doc), text in zip(wanted, got):
         assert (text == f"read {doc}") == ((who == "alice") == (by is site.alice)), (who, doc, text)
@@ -253,7 +306,7 @@ def test_a_session_does_not_lend_its_first_callers_workspace(site, build):
     }
     start = json.dumps({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": hello})
     ready = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"})
-    with serving(build(stateless_http=False).streamable_http_app(), site) as port:
+    with serving(_app(build(stateless_http=False)), site) as port:
         _, headers, _ = send(site, port, "alice", start)
         session = {"mcp_session_id": headers["mcp-session-id"]}
         send(site, port, "alice", ready, **session)
@@ -263,7 +316,7 @@ def test_a_session_does_not_lend_its_first_callers_workspace(site, build):
 
 def test_a_certificate_that_does_not_count_gives_no_workspace(site, build, caplog):
     reader = site.reader()
-    with serving(build(reader).streamable_http_app(), site) as port:
+    with serving(_app(build(reader)), site) as port:
         with caplog.at_level(logging.WARNING, logger="vouch.identity.spiffe"):
             for _ in range(2):
                 assert "no SPIFFE ID" in call(site, port, "elsewhere", site.alice)
@@ -275,7 +328,7 @@ def test_a_certificate_that_does_not_count_gives_no_workspace(site, build, caplo
 
 
 def test_a_client_with_no_certificate_is_turned_away(site, build):
-    with serving(build().streamable_http_app(), site) as port:
+    with serving(_app(build()), site) as port:
         with pytest.raises((ssl.SSLError, OSError, http.client.HTTPException)):
             send(site, port, None, signed_call(site.alice))
 
@@ -293,7 +346,7 @@ def test_a_server_set_up_without_it_refuses_and_says_what_to_add(
     site, build, caplog, settings, who, fix
 ):
     spoofed = {"X_Forwarded_Client_Cert": "URI=spiffe://example.org/alice"}
-    with serving(build(site.reader()).streamable_http_app(), site, **settings) as port:
+    with serving(_app(build(site.reader())), site, **settings) as port:
         with caplog.at_level(logging.WARNING, logger="vouch.identity.spiffe"):
             for _ in range(2):
                 assert "no SPIFFE ID" in call(site, port, who, site.alice, **spoofed)
@@ -302,11 +355,9 @@ def test_a_server_set_up_without_it_refuses_and_says_what_to_add(
 
 
 def test_over_stdio_there_is_no_workspace(site, build, caplog):
-    from mcp.shared.memory import create_connected_server_and_client_session
-
     async def run():
         server = build()
-        async with create_connected_server_and_client_session(server._mcp_server) as client:
+        async with connect(server) as client:
             request = json.loads(signed_call(site.alice))["params"]
             result = await client.call_tool("read", request["arguments"], meta=request["_meta"])
             return result.content[0].text
@@ -317,26 +368,22 @@ def test_over_stdio_there_is_no_workspace(site, build, caplog):
 
 
 def test_a_tool_cannot_lend_its_caller_to_another_server(site, build):
-    from mcp.shared.memory import create_connected_server_and_client_session
-
     inner = build()
     outer = SdkFastMCP("outer", transport_security=SECURITY, stateless_http=True)
 
     @outer.tool()
     async def read(doc: str) -> str:
-        async with create_connected_server_and_client_session(inner._mcp_server) as client:
+        async with connect(inner) as client:
             request = json.loads(signed_call(site.alice))["params"]
             result = await client.call_tool("read", request["arguments"], meta=request["_meta"])
             return result.content[0].text
 
     guard_server(outer, guard=site.guard(), peer_certificate=site.reader())
-    with serving(outer.streamable_http_app(), site) as port:
+    with serving(_app(outer), site) as port:
         assert "no SPIFFE ID" in call(site, port, "alice", site.alice)
 
 
 def test_a_tool_that_takes_the_sdks_context(site):
-    from mcp.server.fastmcp import Context
-
     server = _ours(site, site.reader(), site.guard(), stateless_http=True)
 
     @server.tool(name="show")
@@ -346,7 +393,7 @@ def test_a_tool_that_takes_the_sdks_context(site):
     message = json.loads(signed_call(site.alice))
     credential = site.alice.sign(action="show", target="files", resource='{"doc":"q3"}')
     message["params"].update({"name": "show", "_meta": {CREDENTIAL_META_KEY: credential}})
-    with serving(server.streamable_http_app(), site) as port:
+    with serving(_app(server), site) as port:
         assert "untrusted issuer" in outcome(send(site, port, "bob", json.dumps(message))[2])
         assert outcome(send(site, port, "alice", json.dumps(message))[2]) == "show q3"
 
@@ -399,7 +446,7 @@ def test_every_http_parser_uvicorn_has(site, build, implementation, monkeypatch)
     try:
         protocol = importlib.reload(module).HTTPProtocol
         assert issubclass(protocol, base)
-        with serving(build().streamable_http_app(), site, http=protocol) as port:
+        with serving(_app(build()), site, http=protocol) as port:
             assert call(site, port, "alice", site.alice) == "read q3"
             assert "untrusted issuer" in call(site, port, "bob", site.alice)
     finally:
@@ -505,7 +552,7 @@ def test_a_resumed_connection_keeps_its_workspace(site, build):
     reader = site.reader()
     context = site.client("through")
     session = None
-    with serving(build(reader).streamable_http_app(), site) as port:
+    with serving(_app(build(reader)), site) as port:
         for number in range(3):
             raw = socket.create_connection(("127.0.0.1", port), timeout=20)
             with context.wrap_socket(raw, server_hostname=HOST, session=session) as sock:
@@ -535,15 +582,20 @@ def test_a_resumed_connection_keeps_its_workspace(site, build):
 
 
 def _named(site, made=FastMCP, **settings):
-    server = made(
-        "files", peer_certificate=site.reader(), json_response=True, stateless_http=True, **settings
+    server = _made(
+        made,
+        "files",
+        peer_certificate=site.reader(),
+        json_response=True,
+        stateless_http=True,
+        **settings,
     )
 
     @server.tool()
     def read(doc: str) -> str:
         return f"read {doc}"
 
-    return server.streamable_http_app()
+    return _app(server)
 
 
 def test_hostname_is_the_name_the_server_answers_to(site):
@@ -589,7 +641,7 @@ def test_a_server_that_is_already_built_answers_to_a_name_too(site):
         _built(site, guard=site.guard(), hostname=HOST.upper()),
         _built(site, guard=by_policy),
     ):
-        with serving(made.streamable_http_app(), site) as port:
+        with serving(_app(made), site) as port:
             for host in (HOST, f"{HOST}:{port}", f"localhost:{port}"):
                 assert call(site, port, "alice", site.alice, Host=host) == "read q3"
             assert send(site, port, "alice", signed_call(site.alice), Host="evil.example")[0] == 421
@@ -599,11 +651,12 @@ def test_a_name_that_would_not_count_is_an_error(site):
     from mcp.server.lowlevel import Server
 
     late = SdkFastMCP("files")
-    late.streamable_http_app()
+    _app(late)
     with pytest.raises(ValueError, match="comes too late"):
         guard_server(late, guard=site.guard(), hostname=HOST)
-    with pytest.raises(ValueError, match="where you make its web app"):
-        guard_server(Server("files"), guard=site.guard(), hostname=HOST)
+    if not V2:  # mcp 2.x takes names where the low-level server makes its web app
+        with pytest.raises(ValueError, match="where you make its web app"):
+            guard_server(Server("files"), guard=site.guard(), hostname=HOST)
     twice = _built(site, guard=site.guard(), hostname=HOST)
     assert guard_server(twice, hostname=HOST) is twice
     with pytest.raises(ValueError, match="guarded already"):
@@ -615,9 +668,13 @@ def test_a_policys_names_that_come_too_late_are_said_in_the_log(site, caplog):
 
     policy = resolve_policy({**site.policy, "network": {"allowedHosts": [HOST]}})
     late = SdkFastMCP("files")
-    late.streamable_http_app()
-    before = late.settings.transport_security
+    _app(late)
+    before = None if V2 else late.settings.transport_security
     guard_server(late, guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)))
+    if V2:
+        # mcp 2.x says it for all the policy's network settings together.
+        assert "network settings comes too late" in caplog.text
+        return
     assert late.settings.transport_security is before
     assert "allowedHosts comes too late" in caplog.text
     # Each setting that is lost is named, and no other: with the check of names
@@ -630,7 +687,7 @@ def test_a_policys_names_that_come_too_late_are_said_in_the_log(site, caplog):
         late.settings.transport_security = TransportSecuritySettings(
             enable_dns_rebinding_protection=checks
         )
-        late.streamable_http_app()
+        _app(late)
         guard_server(late, guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)))
         assert set(re.findall(r"network\.(\w+) comes too late", caplog.text)) == lost
 
@@ -645,12 +702,34 @@ def test_a_policys_names_join_the_servers_own_setting(site):
 
     def made(security):
         guard = Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings))
-        yield FastMCP("files", guard=guard, transport_security=security)
-        server = SdkFastMCP("files", transport_security=security)
+        yield _made(
+            FastMCP,
+            "files",
+            guard=guard,
+            transport_security=security,
+            json_response=True,
+            stateless_http=True,
+        )
+        server = SdkFastMCP(
+            "files", transport_security=security, json_response=True, stateless_http=True
+        )
         yield guard_server(server, guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)))
 
     mine = TransportSecuritySettings(allowed_hosts=["mine.example"], allowed_origins=["https://a"])
     for server in made(mine):
+        if V2:
+            # mcp 2.x keeps the names in the web app: ask it.
+            app = _app(server)
+            assert _statuses(
+                app,
+                ("mine.example", None),
+                (HOST, None),
+                ("localhost", None),
+                ("evil.example", None),
+                (HOST, "https://a"),
+                (HOST, "https://evil.example"),
+            ) == [200, 200, 200, 421, 200, 403]
+            continue
         settings = server.settings.transport_security
         assert {"mine.example", HOST} <= set(settings.allowed_hosts)
         assert "https://a" in settings.allowed_origins
@@ -658,6 +737,9 @@ def test_a_policys_names_join_the_servers_own_setting(site):
     # An owner that turned the check off keeps it off.
     off = TransportSecuritySettings(enable_dns_rebinding_protection=False)
     for server in made(off):
+        if V2:
+            assert _statuses(_app(server), ("evil.example", None)) == [200]
+            continue
         assert server.settings.transport_security == off
 
 
@@ -673,7 +755,7 @@ def test_a_name_in_the_code_joins_the_policys(site):
     other = "other.example.org"
     for made in (
         lambda: _named(site, guard=guard(), hostname=other),
-        lambda: _built(site, guard=guard(), hostname=other).streamable_http_app(),
+        lambda: _app(_built(site, guard=guard(), hostname=other)),
         # The server's own setting may be a plain dict.
         lambda: _named(site, guard=guard(), transport_security={"allowed_hosts": [other]}),
     ):
@@ -701,8 +783,10 @@ def test_a_browser_may_call_from_a_listed_page(site):
         return Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings))
 
     class Wrapped(FastMCP):
-        def streamable_http_app(self):
-            inner = super().streamable_http_app()
+        def streamable_http_app(self, transport_security=None, **kwargs):
+            if V2:  # the SDK's web app takes the names; this one passes them on
+                kwargs["transport_security"] = transport_security
+            inner = super().streamable_http_app(**kwargs)
 
             async def app(scope, receive, send):
                 await inner(scope, receive, send)
@@ -719,7 +803,7 @@ def test_a_browser_may_call_from_a_listed_page(site):
         _named(site, guard=guard()),
         _named(site, guard=guard(), host="0.0.0.0"),
         _named(site, guard=guard(), hostname=HOST),
-        _built(site, guard=guard()).streamable_http_app(),
+        _app(_built(site, guard=guard())),
         _named(site, made=Wrapped, guard=guard()),
     ):
         with TestClient(app, base_url="http://localhost:8000") as browser:
@@ -746,8 +830,30 @@ def test_a_policy_that_lists_web_pages_alone(site):
     made = {}
     for host in ("127.0.0.1", "0.0.0.0"):
         guard = Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings))
-        server = FastMCP("files", guard=guard, peer_certificate=site.reader(), host=host)
+        server = _made(
+            FastMCP,
+            "files",
+            guard=guard,
+            peer_certificate=site.reader(),
+            host=host,
+            json_response=True,
+            stateless_http=True,
+        )
+        if V2:
+            app = _app(server)
+            if host == "127.0.0.1":
+                assert _statuses(
+                    app,
+                    ("localhost:8000", "https://app.example"),
+                    ("localhost:8000", "https://evil.example"),
+                    ("evil.example", None),
+                ) == [200, 403, 421]
+            else:  # it answers to every name, and goes on doing so
+                assert _statuses(app, ("evil.example", "https://evil.example")) == [200]
+            continue
         made[host] = server.settings.transport_security
+    if V2:
+        return
     assert "https://app.example" in made["127.0.0.1"].allowed_origins
     assert made["127.0.0.1"].allowed_hosts == ["127.0.0.1:*", "localhost:*", "[::1]:*"]
     assert made["0.0.0.0"] is None
@@ -760,8 +866,18 @@ def test_a_server_that_answers_to_every_name_has_nothing_to_be_told(site, caplog
 
     policy = resolve_policy({**site.policy, "network": {"allowedHosts": [HOST]}})
     off = TransportSecuritySettings(enable_dns_rebinding_protection=False)
-    server = SdkFastMCP("files", transport_security=off)
-    server.streamable_http_app()
+    server = SdkFastMCP("files", transport_security=off, json_response=True, stateless_http=True)
+    if V2:
+        # mcp 2.x is given the names when the web app is made, so it is guarded first.
+        guard_server(
+            server,
+            guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)),
+            peer_certificate=site.reader(),
+        )
+        assert "allowedHosts" not in caplog.text
+        assert _statuses(_app(server), ("evil.example", None)) == [200]
+        return
+    _app(server)
     guard_server(
         server,
         guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)),
@@ -778,6 +894,9 @@ def test_the_low_level_server_says_that_its_names_do_not_count(site, caplog):
 
     policy = resolve_policy({**site.policy, "network": {"allowedHosts": [HOST]}})
     guard_server(Server("files"), guard=Guard(policy, spiffe=spiffe.SpiffeBindings(site.bindings)))
+    if V2:  # mcp 2.x takes the names where the low-level server makes its web app
+        assert "does not reach this kind of server" not in caplog.text
+        return
     assert "allowedHosts does not reach this kind of server" in caplog.text
 
 
@@ -807,8 +926,9 @@ def test_hostname_takes_a_name(site):
     for bad in ("", f"https://{HOST}", f"{HOST}/mcp", "two names", "*.example.org", "*"):
         with pytest.raises(ValueError, match="hostname="):
             _named(site, guard=site.guard(), hostname=bad)
-    with pytest.raises(ValueError, match="not both"):
-        _named(site, guard=site.guard(), hostname=HOST, transport_security=SECURITY)
+    if not V2:  # on mcp 2.x the names given to the web app join the hostname
+        with pytest.raises(ValueError, match="not both"):
+            _named(site, guard=site.guard(), hostname=HOST, transport_security=SECURITY)
 
 
 # -- a reader that nothing uses ----------------------------------------------------------
@@ -877,6 +997,11 @@ def test_the_guide_from_start_to_end(site, tmp_path, workers):
     """Every step as the guide gives it. Only the port, the address behind the
     name, and who gives the grants are the test's own."""
     bind, policy, server, start, client, call_it = _steps()
+    if not V2:  # the two changes the guide gives for mcp 1.x
+        assert client.count("httpx2") == 2 and client.count("as (read, write)") == 1
+        client = client.replace("httpx2", "httpx").replace(
+            "as (read, write)", "as (read, write, _)"
+        )
     here, there = tmp_path / "server", tmp_path / "agent"
     owner = tmp_path / "owner"
     for folder in (here, there, owner):
