@@ -139,8 +139,9 @@ var plainWord = regexp.MustCompile(`^[\w.:/@%+=,~#?][\w.:/@%+=,~#?-]*$`)
 var schemeAlone = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:/*$`)
 
 // urlForm is why a web address that a rule cannot name is refused.
-const urlForm = `A URL is read only as scheme://host/path?query, with no . or .. parts and no backslash or ` +
-	`encoded /, \, ? or # in its path, so ask for it that way`
+const urlForm = `A URL is read only as scheme://host/path?query, so ask for it that way: a host name or ` +
+	`[IPv6] address with an optional :port and no user name, and a path with no //, no . or .. ` +
+	`part, no backslash and no encoded /, \, ? or #`
 
 // urlFolder is the rule for the folder a web address with a query sits in,
 // such as "GET https://api.example/**" for "GET https://api.example/items?page=2".
@@ -178,7 +179,8 @@ func allowIt(p *policy.Policy, did, action, target, resource string, subtree boo
 	if !arguments && schemeAlone.MatchString(resource) {
 		return "Every such address is under that resource. The owner decides what to allow and writes that rule"
 	}
-	if _, err := policy.NormalizePattern(resource); err != nil && !arguments {
+	_, err := policy.NormalizePattern(resource)
+	if _, ok := policy.NormalizeResource(resource); (err != nil || !ok) && !arguments {
 		if policy.LooksLikeURL(resource) {
 			return urlForm
 		}

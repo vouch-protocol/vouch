@@ -316,8 +316,9 @@ func TestRuleMatching(t *testing.T) {
 		}
 	}
 	for pattern, want := range map[string]string{
-		"GET https://a//b?q=/x//y": "GET https://a/b?q=/x//y", "GET https://a/b/?q": "GET https://a/b/?q",
-		"GET https://a#x": "GET https://a#x", "https://a/b?q=1/**": "https://a/b?q=1",
+		"GET https://a/b?q=/x//y": "GET https://a/b?q=/x//y", "GET https://a/b/?q": "GET https://a/b/?q",
+		"GET https://a//b?q": "",
+		"GET https://a#x":    "GET https://a#x", "https://a/b?q=1/**": "https://a/b?q=1",
 		"GET https://a?q=/**/x": "", "GET https://a/**?q": "", "GET https://a?q=/../b": "",
 		"GET https://a/..?q": "", "GET https://a?q=\\..": "",
 		// Anything else reads as it always did: ? and # are ordinary text.
@@ -464,7 +465,7 @@ func TestAWebAddressHasOneForm(t *testing.T) {
 		}
 	}
 	for value, want := range map[string]string{
-		"https://a//?q":     "https://a/?q",
+		"https://a/?q":      "https://a/?q",
 		"file:///etc/x":     "file:///etc/x",
 		"file:///":          "file://",
 		"proxy/https://a/b": "proxy/https:/a/b",
@@ -496,5 +497,69 @@ func TestAWebAddressHasOneForm(t *testing.T) {
 		if got, err := NormalizePattern(bad); err == nil {
 			t.Errorf("%q loads as %q", bad, got)
 		}
+	}
+}
+
+// Any HTTP method word starts a web address, one letter before "://" is a
+// drive, a host has one form, a path holds no "//", and a part is a dot part
+// up to its first ";", as in Python.
+func TestAWebAddressHostAndPathHaveOneForm(t *testing.T) {
+	for _, bad := range []string{
+		"https://a//?q", "GET https://a//b?x", "file:////etc/x", "https://a;b/x", "https://a:80.b/x",
+		"https://a:/x", "https://:80/x", "https://*.a/x", "https://a\uff0fb/x", "https://[::1]x/x",
+		"https://a/b/..;/c", "https://a/b/.;x/c", "reports/..;/x", "reports/..%3B/x", "proxy/https://a?b/x",
+		"jdbc:pg://a#b/x", "git/ssh://me@host/x", "proxy/https:/a%3fb/x",
+	} {
+		if got, ok := NormalizeResource(bad); ok {
+			t.Errorf("%q reads as %q", bad, got)
+		}
+	}
+	for value, want := range map[string]string{
+		"M-SEARCH https://a/b":               "M-SEARCH https://a/b",
+		"* https://a/b?x":                    "* https://a/b?x",
+		"C://a?/b":                           "C:/a?/b",
+		"https://b\u00fccher.example:8443/x": "https://b\u00fccher.example:8443/x",
+		"https://[::1]:8080/x":               "https://[::1]:8080/x",
+		"reports/a;b/x":                      "reports/a;b/x",
+		"proxy/https://a/b?c":                "proxy/https:/a/b?c",
+	} {
+		if got, ok := NormalizeResource(value); !ok || got != want {
+			t.Errorf("%q reads as %q, %v, want %q", value, got, ok, want)
+		}
+	}
+	if got, err := NormalizePattern("* https://*.example:*/**"); err != nil || got != "* https://*.example:*/**" {
+		t.Errorf("a pattern with a * port: %q, %v", got, err)
+	}
+	anyHost, err := NormalizePattern("GET https://**/internal/**")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ResourceMatches(anyHost, "GET https://internal/secrets") || !ResourceMatches(anyHost, "GET https://h/internal/secrets") {
+		t.Error("a ** host must take a host first")
+	}
+	for bad, why := range map[string]string{
+		"GET https://a//b/?x": `its path holds "//"`,
+		"https://a;b/**":      `its host holds ";"`,
+		"https://a:8x/**":     "its port is not a number",
+		"https://u@a/**":      `its host holds "@" and a user name; leave them out`,
+		"https://a b/**":      "its host holds a space",
+		"https://a%2e/**":     `its host holds "%"`,
+		"https://:80/**":      "it has no host",
+	} {
+		_, err := NormalizePattern(bad)
+		if err == nil || err.Error() != urlFormSaid+", but "+why {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	if _, err := NormalizePattern("reports/..;/x"); err == nil || err.Error() != `it has a "." or ".." part before a ";"` {
+		t.Errorf("reports/..;/x: %v", err)
+	}
+	for _, bad := range []string{"** https://a/**", "G**T https://a/x"} {
+		if _, err := NormalizePattern(bad); err == nil || err.Error() != notAWholePart {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	if p, err := NormalizePattern("G*T https://a/**"); err != nil || !ResourceMatches(p, "GET https://a/x") {
+		t.Errorf("G*T https://a/**: %q %v", p, err)
 	}
 }

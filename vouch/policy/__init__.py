@@ -1104,11 +1104,11 @@ class _Reader:
                     try:
                         normalize_pattern(resource)
                     except RuleError as exc:
-                        message = (
-                            "pattern has more than 64 segments"
-                            if "too many segments" in str(exc)
-                            else "pattern is not a valid resource pattern"
-                        )
+                        message = "pattern is not a valid resource pattern"
+                        if "too many segments" in str(exc):
+                            message = "pattern has more than 64 segments"
+                        elif exc.reason:
+                            message += f", because {exc.reason}"
                         self.err(f"{ep}/resource", message)
                 if "id" in entry and (not isinstance(entry["id"], str) or len(entry["id"]) > 256):
                     self.err(f"{ep}/id", "must be a string of at most 256 characters")

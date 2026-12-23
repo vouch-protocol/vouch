@@ -1219,8 +1219,11 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 			default:
 				var err error
 				pattern, err = NormalizePattern(resource)
+				var why patternError
 				if errors.Is(err, errTooManySegments) {
 					r.err(ep+"/resource", "pattern has more than 64 segments")
+				} else if errors.As(err, &why) {
+					r.err(ep+"/resource", "pattern is not a valid resource pattern, because "+string(why))
 				} else if err != nil {
 					r.err(ep+"/resource", "pattern is not a valid resource pattern")
 				}

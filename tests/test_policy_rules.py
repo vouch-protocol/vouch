@@ -151,9 +151,9 @@ def test_glob_depth_semantics(pattern, resource, expected):
         ("a\x1fb", None),
         # A web address keeps its query or fragment as it was written, on the
         # part before it, or as a part of its own after a '/'.
-        ("GET https://a//b?x=/y//z", "GET https://a/b?x=/y//z"),
+        ("GET https://a/b?x=/y//z", "GET https://a/b?x=/y//z"),
         ("POST https://a/b#sha256:00ff", "POST https://a/b#sha256:00ff"),
-        ("GET https://a//b/?x", "GET https://a/b/?x"),
+        ("GET https://a/b/?x", "GET https://a/b/?x"),
         ("https://a?x", "https://a?x"),
         # A '.' or '..' part in its path, plain or encoded, or between slashes
         # after its '?' or '#', is refused rather than resolved.
@@ -188,13 +188,42 @@ def test_glob_depth_semantics(pattern, resource, expected):
         ("https://a/b%2fc", None),
         ("https://a@b/c", None),
         ("https://a?q", "https://a?q"),
-        ("https://a//?q", "https://a/?q"),
+        ("https://a/?q", "https://a/?q"),
+        ("https://a//?q", None),
+        ("GET https://a//b?x", None),
         ("file:///etc/x", "file:///etc/x"),
         ("file:///", "file://"),
+        ("file:////etc/x", None),
         ("proxy/https://a/../b", None),
         ("proxy/https://a/b", "proxy/https:/a/b"),
         ("C:/a/../b", "C:/b"),
         ("secret%3F/../x", None),
+        # Any HTTP method word starts a web address; one letter is a drive.
+        ("M-SEARCH https://a/b", "M-SEARCH https://a/b"),
+        ("* https://a/b?x", "* https://a/b?x"),
+        ("C://a?/b", "C:/a?/b"),
+        # A host is a name or an IPv6 address, then an optional port.
+        ("https://b\u00fccher.example:8443/x", "https://b\u00fccher.example:8443/x"),
+        ("https://[::1]:8080/x", "https://[::1]:8080/x"),
+        ("https://a;b/x", None),
+        ("https://a:80.b/x", None),
+        ("https://a:/x", None),
+        ("https://:80/x", None),
+        ("https://*.a/x", None),
+        ("https://a\uff0fb/x", None),
+        ("https://[::1]x/x", None),
+        # A part is a dot part up to its first ';', plain or encoded.
+        ("https://a/b/..;/c", None),
+        ("https://a/b/.;x/c", None),
+        ("reports/..;/x", None),
+        ("reports/..%3B/x", None),
+        ("reports/a;b/x", "reports/a;b/x"),
+        # A scheme in a name, then a host with '?', '#', '@' or '\\' in it.
+        ("proxy/https://a?b/x", None),
+        ("jdbc:pg://a#b/x", None),
+        ("git/ssh://me@host/x", None),
+        ("proxy/https:/a%3fb/x", None),
+        ("proxy/https://a/b?c", "proxy/https:/a/b?c"),
     ],
 )
 def test_normalisation(raw, expected):
@@ -206,8 +235,10 @@ def test_normalisation(raw, expected):
     [
         ("GET https://api.example/items*", "GET https://api.example/items*"),
         ("GET https://api.example/search?q=*", "GET https://api.example/search?q=*"),
-        ("GET https://a//b/?x", "GET https://a/b/?x"),
+        ("GET https://a/b/?x", "GET https://a/b/?x"),
         ("GET https://a#x", "GET https://a#x"),
+        ("* https://*.example:*/**", "* https://*.example:*/**"),
+        ("GET https://**/a/**", "GET https://**/a/**"),
         # As older tools wrote it: the /** goes, which allows less.
         ("GET https://api.example/items?page=2/**", "GET https://api.example/items?page=2"),
         # Anything else reads as it always did.
@@ -229,6 +260,13 @@ def test_pattern_normalisation_keeps_a_query_whole(raw, expected):
         "GET https://a/..#x",
         "GET https://a#**",
         "GET https://a/**?x",
+        "GET https://a//b/?x",
+        "https://a;b/**",
+        "https://a:8x/**",
+        "https://u@a/**",
+        "reports/..;/x",
+        "** https://a/**",
+        "G**T https://a/x",
     ],
 )
 def test_a_pattern_with_a_dot_part_or_double_star_in_its_query_is_refused(raw):
@@ -268,45 +306,55 @@ def _flat_normalize(value):
     return "/".join(parts) or None
 
 
+def _dotty(piece):
+    """A '.' or '..' part, also when cut at its first ';'."""
+    return piece.split(";", 1)[0] in (".", "..")
+
+
 def _flat_hides_a_climb(value, anywhere=False):
     """The older check looked only before the first '?' or '#'. ``anywhere``
     looks at the whole name, split at every '/', '?' and '#', plain or
-    encoded, as names that are not web addresses are checked now."""
+    encoded, and counts a part cut at its first ';' (plain or '%3b'), as
+    names that are not web addresses are checked now."""
     if anywhere:
         segments = re.split(r"[/?#]|%3f|%23", value, flags=re.IGNORECASE)
     else:
         segments = re.split(r"[?#]", value, maxsplit=1)[0].split("/")
+    found = r"\\|%2[ef]|%5c|%3b" if anywhere else r"\\|%2[ef]|%5c"
     for segment in segments:
         shown = re.sub(
-            r"\\|%2[ef]|%5c",
-            lambda m: "." if m.group(0).lower() == "%2e" else "/",
+            found,
+            lambda m: {"%2e": ".", "%3b": ";"}.get(m.group(0).lower(), "/"),
             segment,
             flags=re.IGNORECASE,
         )
-        if shown != segment and any(piece in (".", "..") for piece in shown.split("/")):
+        dot = _dotty if anywhere else (lambda piece: piece in (".", ".."))
+        if shown != segment and any(dot(piece) for piece in shown.split("/")):
             return True
     return False
 
 
 def _dot_after_mark(value):
-    """True when a '.' or '..' part, plain or encoded, comes after the first
-    '?' or '#', plain or encoded."""
+    """True when a '.' or '..' part, plain or encoded, also before a ';',
+    comes after the first '?' or '#', plain or encoded."""
     mark = re.search(r"[?#]|%3f|%23", value, re.IGNORECASE)
     if mark is None:
         return False
     tail = re.sub(r"%2e", ".", value[mark.start() :], flags=re.IGNORECASE)
-    return any(p in (".", "..") for p in re.split(r"[/\\]|%2f|%5c", tail, flags=re.IGNORECASE))
+    tail = re.sub(r"%3b", ";", tail, flags=re.IGNORECASE)
+    return any(_dotty(p) for p in re.split(r"[/\\]|%2f|%5c", tail, flags=re.IGNORECASE))
 
 
 _SPACE = " \u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff"
+_TOKEN = r"[!#$%&'*+.^_`|~0-9A-Za-z-]+"
 
 
 def _starts_like_a_url(value):
     """Text a URL reader may take for a web address: after slashes or spaces,
-    a method word and spaces maybe, then a scheme of two or more characters,
-    ':' and a '/' or a backslash."""
+    a method word (any HTTP token) and spaces maybe, then a scheme of two or
+    more characters, ':' and a '/' or a backslash."""
     return bool(
-        re.match(rf"[/\\{_SPACE}]*(?:[A-Za-z]+[{_SPACE}]+)?[A-Za-z][A-Za-z0-9+.-]+:[/\\]", value)
+        re.match(rf"[/\\{_SPACE}]*(?:{_TOKEN}[{_SPACE}]+)?[A-Za-z][A-Za-z0-9+.-]+:[/\\]", value)
     )
 
 
@@ -316,21 +364,23 @@ def _now_refused_name(value):
         _starts_like_a_url(value)
         or _flat_hides_a_climb(value, anywhere=True)
         or _dot_after_mark(value)
+        or any(_dotty(p) and p not in (".", "..") for p in value.split("/"))
         or bool(re.search(r"[A-Za-z][A-Za-z0-9+.-]+:[/\\]", value))
-        and any(p in (".", "..") for p in re.split(r"[/\\?#]", value))
+        and any(_dotty(p) for p in re.split(r"[/\\?#]", value))
+        or bool(re.search(r"[A-Za-z][A-Za-z0-9+.-]+:[/\\]+[^/]*?(?:[?#@\\]|%3f|%23)", value, re.I))
     )
 
 
 def _spellings(value):
     """The ways the older reading could be handed one web address: as
-    written, with a '/' before a query right after the host, and with an
-    empty file host written as localhost."""
-    found = re.match(r"((?:[A-Za-z]+ )?[A-Za-z][A-Za-z0-9+.-]*://)([^/?#]*)([^?#]*)(.*)", value)
+    written, with or without a '/' before a query right after the host, and
+    with an empty file host written as localhost."""
+    found = re.match(rf"((?:{_TOKEN} )?[A-Za-z][A-Za-z0-9+.-]+://)([^/?#]*)([^?#]*)(.*)", value)
     if found is None:
         return [value]
     start, host, path, tail = found.groups()
     hosts = [host] + (["localhost"] if not host else [])
-    paths = [path] + (["/"] if tail and not path.strip("/") else [])
+    paths = [path] + (["/", ""] if tail and not path.strip("/") else [])
     return [start + h + p + tail for h in hosts for p in paths]
 
 
@@ -349,6 +399,7 @@ def _flat_matches(pattern, resource):
 
 _STARTS = ["", "", "GET https://", "https://", "POST http://h/", "GET https:/", "file://"]
 _STARTS += ["/https://", "GET  https://", "proxy/https://", "C:/", "https://h"]
+_STARTS += ["M-SEARCH https://", "* https://h:1", "C://", "jdbc:pg://"]
 
 
 def _made_up(rng, pieces, most, starts=_STARTS):
@@ -357,6 +408,7 @@ def _made_up(rng, pieces, most, starts=_STARTS):
 
 _PATTERN_PIECES = ["a", "b", "pub", "*", "**", "/", "/", "?", "#", "x="]
 _RESOURCE_PIECES = ["a", "b", "pub", "/", "/", "/", ".", "..", "?", "#", "\\", "x=", "%2e", "%3F"]
+_RESOURCE_PIECES += [";", "@", "%3b"]
 
 
 def _built_from(rng, pattern):
@@ -427,11 +479,11 @@ def test_a_slash_in_a_query_never_helps_a_rule_match():
 
     rng = random.Random(1223)
     checked = 0
-    for _ in range(20000):
+    for _ in range(40000):
         raw_pattern = _made_up(
-            rng, [p for p in _PATTERN_PIECES if p not in "?#"], 7, ["GET h://h/"]
+            rng, [p for p in _PATTERN_PIECES if p not in "?#"], 7, ["GET hh://h/"]
         )
-        raw_resource = _made_up(rng, _RESOURCE_PIECES, 9, ["GET h://h/"])
+        raw_resource = _made_up(rng, _RESOURCE_PIECES, 9, ["GET hh://h/"])
         try:
             pattern = normalize_pattern(raw_pattern)
         except RuleError:

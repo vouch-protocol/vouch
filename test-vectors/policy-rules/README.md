@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 188 calls with their expected decisions. |
+| `cases.json` | 252 calls with their expected decisions. |
 
 ## Running them
 
@@ -53,10 +53,16 @@ case.
   than `resource outside scope`.
 - **Unusable resources.** Empty, slashes only, dot segments only, NUL, a C0
   control character, a newline, and a C1 control character.
-- **Web addresses.** A web address has one form: an optional method word and
-  one space, then `scheme://host`, then an optional path, query and fragment
-  (`GET https://api.example/items?page=2`, as an HTTP guard writes a request).
-  The host is a segment of its own, also the empty host of `file:///`. The
+- **Web addresses.** A web address has one form: an optional method word (any
+  HTTP method, such as `GET` or `M-SEARCH`) and one space, then a scheme of two
+  or more characters, `://` and a host, then an optional path, query and
+  fragment (`GET https://api.example/items?page=2`, as an HTTP guard writes a
+  request). The host is a name of letters (of any script), digits, `.`, `-`,
+  `_` and `~`, or an IPv6 address in brackets, then an optional `:` and port
+  number; a rule may write `*` in both. The host is a segment of its own, also
+  the empty host of `file:///`, and a rule's `**` host is a `*` and then a
+  `**`, so `GET https://**/internal/**` does not cover
+  `GET https://internal/secrets`. The
   address keeps everything from its first `?` or `#` as one piece, on the path
   segment before it, or as a segment of its own after a `/` or right after the
   host. A `**` cannot reach into that piece, its text cannot stand in for a
@@ -64,21 +70,32 @@ case.
   or fragment matches `**`, or a rule segment that starts with the same `?` or
   `#`, never a bare `*`. A `.` or `..` part in the path or between slashes
   after the `?` or `#`, plain or encoded, makes the address unusable, and so do
-  a backslash anywhere, an empty host outside `file:`, an `@`, `%` or space in
-  the host, and `%2F`, `%5C`, `%3F` or `%23` in the path. `?v=1.2` holds no
-  such part. A rule that ends in `?.../**`, as older tools wrote it, loads
-  without the `/**`.
+  a backslash anywhere, an empty host outside `file:`, any other character in
+  the host (such as `@`, `%`, `;` or a space), a port that is not a number,
+  and `//`, `%2F`, `%5C`, `%3F` or `%23` in the path. `?v=1.2` holds no such
+  part. A rule that ends in `?.../**`, as older tools wrote it, loads without
+  the `/**`.
 - **Look-alike addresses.** Text that starts like a web address but is not in
   its one form is unusable as a call and fails to load as a rule:
   `https:/host`, `https:///x`, `https:\\host`, two spaces or a no-break space
   after the method word, or a `/` or a space before the scheme. One letter
-  before `:/` is a drive, so `C:/reports/q3.txt` is a name.
+  before `:/` is a drive, so `C:/reports/q3.txt` and `C://reports?/x` are
+  names.
 - **Other names.** Outside a web address, `?` and `#` are ordinary characters,
   so `slack/#general/**` matches `slack/#general/msg1` as it always did. A `.`
   or `..` part after the first `?` or `#` (also written `%3F` or `%23`), one
   written with percent-encoding or a backslash anywhere, or a `scheme:/` inside
   the name together with a `.` or `..` part anywhere, makes such a name
-  unusable.
+  unusable. So does a `scheme:/` followed by a host that holds a `?`, `#`
+  (plain or encoded), `@` or backslash before the next `/`, as in
+  `jdbc:postgresql://evil.example?.corp/x`.
+- **Dot parts before a `;`.** Everywhere, a part counts as `.` or `..` when it
+  is one up to its first `;` (also written `%3B`), so `reports/..;/secret` and
+  `https://h.example/public/..;/admin` are unusable.
+- **Common rules.** `* https://api/**`, `GET https://*.example.com/**`,
+  `GET http://localhost:8000/items/*`, `s3://bucket/**`,
+  `postgres://db/public.*`, `file:///srv/**` and `slack/#general/**` load and
+  match as written.
 - **Long names.** A pattern with many `**` or many `*` against a long name. The
   answer has to come at once.
 - **Exact matching.** Action, target, and DID are compared exactly and are case

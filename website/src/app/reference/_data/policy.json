@@ -817,7 +817,19 @@
         },
         {
           "value": null,
-          "message": "pattern is not a valid resource pattern"
+          "message": "pattern is not a valid resource pattern, because it has a \".\" or \"..\" part"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds \"@\" and a user name; leave them out"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not a number"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its path holds \"//\""
         },
         {
           "value": null,

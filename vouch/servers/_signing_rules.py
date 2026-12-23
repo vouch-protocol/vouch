@@ -132,8 +132,9 @@ def allow_it(
 
 #: Why a web address that a rule cannot name is refused.
 URL_FORM = (
-    "A URL is read only as scheme://host/path?query, with no . or .. parts and no backslash or "
-    "encoded /, \\, ? or # in its path, so ask for it that way"
+    "A URL is read only as scheme://host/path?query, so ask for it that way: a host name or "
+    "[IPv6] address with an optional :port and no user name, and a path with no //, no . or .. "
+    "part, no backslash and no encoded /, \\, ? or #"
 )
 
 
@@ -160,14 +161,14 @@ def _is_object(text: str) -> bool:
 
 def _fits_a_rule(resource: str) -> bool:
     """Whether a rule can be written for ``resource``: not for one with a ``.``
-    or ``..`` part."""
-    from vouch.policy.rules import RuleError, normalize_pattern
+    or ``..`` part, nor for one the rules refuse to read."""
+    from vouch.policy.rules import RuleError, normalize_pattern, normalize_resource
 
     try:
         normalize_pattern(resource)
     except RuleError:
         return False
-    return True
+    return normalize_resource(resource) is not None
 
 
 def _subtree_of(resource: str) -> str:

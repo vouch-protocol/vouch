@@ -16,13 +16,19 @@ Glob semantics on ``resource`` are segment-based:
 - everything else is literal, including ``.``;
 - matching is case-sensitive.
 
-A web address has one form: an optional method word and one space, then
-``scheme://host``, then an optional path, query and fragment
+A web address has one form: an optional method word (any HTTP method, such as
+``GET`` or ``M-SEARCH``) and one space, then a scheme of two or more
+characters, ``://`` and a host, then an optional path, query and fragment
 (``GET https://api.example/items?page=2``, as an HTTP guard writes a request).
-Its host is not empty (only ``file:`` may leave it empty) and holds no ``\\``,
-``@``, ``%`` or space. It is read as one:
+Its host is a name of ASCII letters and digits, ``.``, ``-``, ``_``, ``~`` and
+letters of other scripts, or an IPv6 address in brackets, then an optional
+``:`` and port number. A rule may also write ``*`` in the host and port. Only
+``file:`` may leave the host empty. Its path holds no ``//``. It is read as
+one:
 
-- the host is a segment of its own, also when it is empty;
+- the host is a segment of its own, also when it is empty. A rule's ``**`` in
+  the host spot is a ``*`` for the host, then a ``**``, so a host is never
+  read as a path segment;
 - its query or fragment, everything from the first ``?`` or ``#``, is one
   piece. It stays on the path segment before it, or is a segment of its own
   after a ``/`` or right after the host, so ``**`` never reaches into it and
@@ -38,14 +44,20 @@ Its host is not empty (only ``file:`` may leave it empty) and holds no ``\\``,
 Text that starts like a web address but is not in that form, such as
 ``https:/host``, ``https:///x``, ``https:\\\\host``, or a scheme after two
 spaces or a ``/``, is unusable. A single letter before ``:/`` is a drive, as
-in ``C:/reports``, and stays a name.
+in ``C:/reports`` or ``C://reports``, and stays a name.
 
 Anything else, such as ``slack/#general``, is read as it always was: a ``?``
 or ``#`` is an ordinary character there. Such a name is unusable when it has a
 ``.`` or ``..`` part after its first ``?`` or ``#`` (plain or written ``%3f``
 or ``%23``), when it hides one anywhere behind percent-encoding or a
 backslash, or when it holds a ``scheme:/`` anywhere and a ``.`` or ``..`` part
-anywhere.
+anywhere. It is unusable too when a ``scheme:/`` in it is followed by a host
+that holds a ``?``, ``#`` (plain or encoded), ``@`` or backslash before the
+next ``/``, as in ``proxy/https://a?b/x``.
+
+Everywhere, a part counts as ``.`` or ``..`` when it is one up to its first
+``;`` (plain or written ``%3b``), as in ``..;``, because some servers drop
+what follows a ``;``.
 
 A rule block's ``did`` may be ``"*"``: it then applies to any issuer the
 policy's ``trust`` section accepted. A rule's ``action`` or ``target`` may be
@@ -63,6 +75,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
@@ -113,7 +126,12 @@ _RULE_KEYS = {"id", "action", "target", "resource", "tier"}
 
 
 class RuleError(ValueError):
-    """Raised when a rules document cannot be loaded."""
+    """Raised when a rules document cannot be loaded. ``reason``, set when a
+    resource pattern does not load, says why in a few plain words."""
+
+    def __init__(self, message: str, reason: Optional[str] = None) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -155,30 +173,43 @@ def _has_control_chars(value: str) -> bool:
     return any(ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F for c in value)
 
 
-#: What a server may read as a ``/`` or a ``.`` once it has the resource: a
-#: backslash, and the percent-encoded forms.
-_DISGUISED = re.compile(r"\\|%2[ef]|%5c", re.IGNORECASE)
-_DISGUISED_AS = {"%2e": ".", "%2f": "/", "%5c": "/", "\\": "/"}
+#: What a server may read as a ``/``, a ``.`` or a ``;`` once it has the
+#: resource: a backslash, and the percent-encoded forms.
+_DISGUISED = re.compile(r"\\|%2[ef]|%5c|%3b", re.IGNORECASE)
+_DISGUISED_AS = {"%2e": ".", "%2f": "/", "%5c": "/", "%3b": ";", "\\": "/"}
 
 
 #: The characters read as a space: the space, and the Unicode spaces that
 #: look like one.
 _SPACES = " \u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff"
 
+#: One of those spaces.
+_A_SPACE = re.compile(f"[{_SPACES}]")
+
+#: An HTTP method word: any HTTP token, as in ``GET``, ``M-SEARCH`` or ``*``.
+_METHOD = r"[!#$%&'*+.^_`|~0-9A-Za-z-]+"
+
 #: The start of a web address: an optional method word and one space, then a
-#: scheme and "://", as an HTTP guard writes the resource of a request.
-_URL_START = re.compile(r"(?:[A-Za-z]+ )?[A-Za-z][A-Za-z0-9+.-]*://")
+#: scheme of two or more characters and "://", as an HTTP guard writes the
+#: resource of a request. One letter is a drive.
+_URL_START = re.compile(rf"(?:{_METHOD} )?[A-Za-z][A-Za-z0-9+.-]+://")
 
 #: What a URL reader may take for the start of a web address: after any
 #: slashes or spaces, an optional method word and spaces, then a scheme of two
 #: or more characters, ":" and a "/" or "\". One letter is a drive.
-_URL_LIKE = re.compile(rf"[/\\{_SPACES}]*(?:[A-Za-z]+[{_SPACES}]+)?[A-Za-z][A-Za-z0-9+.-]+:[/\\]")
+_URL_LIKE = re.compile(rf"[/\\{_SPACES}]*(?:{_METHOD}[{_SPACES}]+)?[A-Za-z][A-Za-z0-9+.-]+:[/\\]")
 
 #: A scheme anywhere in a name, as in "proxy/https://...".
 _SCHEME_IN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:[/\\]")
 
-#: What a web address's host may not hold.
-_NOT_IN_HOST = re.compile(rf"[\\@%{_SPACES}]")
+#: A scheme in a name followed by a host that holds a "?", "#", "@" or "\"
+#: before the next "/": a URL reader would read less of it as the host.
+_ODD_HOST_IN_NAME = re.compile(
+    r"[A-Za-z][A-Za-z0-9+.-]+:[/\\]+[^/]*?(?:[?#@\\]|%3f|%23)", re.IGNORECASE
+)
+
+#: What a web address's host name holds besides letters of other scripts.
+_HOST_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_~")
 
 #: What a web address's path may not hold: "/", "\", "?" and "#", encoded.
 _ENCODED_IN_PATH = re.compile(r"%(?:2f|5c|3f|23)", re.IGNORECASE)
@@ -214,14 +245,20 @@ def _split_tail(value: str) -> Tuple[str, str]:
 
 def _shown(text: str) -> str:
     """``text`` as a server may read it once it decodes ``%2e``, ``%2f``,
-    ``%5c`` and a backslash."""
+    ``%5c``, ``%3b`` and a backslash."""
     return _DISGUISED.sub(lambda m: _DISGUISED_AS[m.group(0).lower()], text)
+
+
+def _is_dot(piece: str) -> bool:
+    """Whether a part is ``.`` or ``..`` up to its first ``;``, as some
+    servers read ``..;``."""
+    return piece.split(";", 1)[0] in (".", "..")
 
 
 def _tail_has_a_dot_part(tail: str) -> bool:
     """True when a query or fragment holds a ``.`` or ``..`` part between
     ``/`` or ``\\``, plain or encoded. ``?v=1.2`` holds none."""
-    return any(piece in (".", "..") for piece in _shown(tail).split("/"))
+    return any(_is_dot(piece) for piece in _shown(tail).split("/"))
 
 
 def _url_tail(value: str) -> str:
@@ -240,18 +277,67 @@ def _url_parts(value: str) -> Tuple[str, str, str, List[str], str]:
     return value[:start], host, path, [s for s in path.split("/") if s], tail
 
 
-def _url_out_of_form(value: str) -> bool:
-    """Whether a web address breaks its one form: an empty host outside
-    ``file:``, a ``\\``, ``@``, ``%`` or space in the host, a backslash
-    anywhere, or an encoded ``/``, ``\\``, ``?`` or ``#`` in the path."""
+def _in_host_name(character: str, pattern: bool) -> bool:
+    """Whether a host name may hold ``character``: an ASCII letter or digit,
+    ``.``, ``-``, ``_`` or ``~``, a letter or mark of another script, and in a
+    rule a ``*``."""
+    if character in _HOST_CHARACTERS or (pattern and character == "*"):
+        return True
+    return ord(character) >= 0x80 and unicodedata.category(character)[0] in "LM"
+
+
+def _host_problem(host: str, scheme: str, pattern: bool) -> Optional[str]:
+    """What is wrong with a web address's host, in a few words, or None. A
+    host is a name or an IPv6 address in brackets, then an optional ``:`` and
+    port number. A rule may write ``*`` in the name and the port."""
+    if not host:
+        return None if scheme == "file" else "it has no host"
+    for character in host:
+        if character == "@":
+            return 'its host holds "@" and a user name; leave them out'
+        if character == "%":
+            return 'its host holds "%"'
+        if _A_SPACE.match(character):
+            return "its host holds a space"
+    if host[0] == "[":
+        end = host.find("]")
+        inside = host[1:end] if end > 1 else "["
+        bad = next((c for c in inside if c not in "0123456789abcdefABCDEF:."), None)
+        if bad is not None:
+            return f'its host holds "{bad}"'
+        port = host[end + 1 :]
+    else:
+        name, colon, after = host.partition(":")
+        if not name:
+            return "it has no host"
+        bad = next((c for c in name if not _in_host_name(c, pattern)), None)
+        if bad is not None:
+            return f'its host holds "{bad}"'
+        port = colon + after
+    if port and port[0] != ":":
+        return f'its host holds "{port[0]}"'
+    if port and not (
+        port[1:] and all(c in "0123456789" or (pattern and c == "*") for c in port[1:])
+    ):
+        return "its port is not a number"
+    return None
+
+
+def _url_problem(value: str, pattern: bool = False) -> Optional[str]:
+    """What breaks a web address's one form, in a few words, or None: a
+    backslash anywhere, a host out of its form (see :func:`_host_problem`), or
+    a ``//`` or an encoded ``/``, ``\\``, ``?`` or ``#`` in its path."""
     start, host, path, _parts, _tail = _url_parts(value)
-    scheme = start[:-3].rsplit(" ", 1)[-1].lower()
-    return (
-        (not host and scheme != "file")
-        or bool(_NOT_IN_HOST.search(host))
-        or "\\" in value
-        or bool(_ENCODED_IN_PATH.search(path))
-    )
+    if "\\" in value:
+        return "it holds a backslash"
+    problem = _host_problem(host, start[:-3].rsplit(" ", 1)[-1].lower(), pattern)
+    if problem is not None:
+        return problem
+    if "//" in path:
+        return 'its path holds "//"'
+    if _ENCODED_IN_PATH.search(path):
+        return 'its path holds an encoded "/", "\\", "?" or "#"'
+    return None
 
 
 def _join_url(start: str, host: str, path: str, parts: List[str], tail: str) -> str:
@@ -268,11 +354,12 @@ def _segments(value: str) -> List[str]:
     """The segments of a normalised resource or pattern. In a web address the
     host is a segment, also when empty, and the tail is never split: it stays
     on the path segment before it, or is a segment of its own after a ``/`` or
-    right after the host. Anything else splits at every ``/``."""
+    right after the host. A rule's ``**`` host is a ``*`` and a ``**``, so it
+    takes a host first. Anything else splits at every ``/``."""
     if not _url_start(value):
         return value.split("/")
     start, host, path, parts, tail = _url_parts(value)
-    segments = [start[:-2], host, *parts]
+    segments = [start[:-2], *(["*", "**"] if host == "**" else [host]), *parts]
     if tail:
         if parts and not path.endswith("/"):
             segments[-1] += tail
@@ -288,22 +375,26 @@ def _hides_a_climb(value: str) -> bool:
     a hidden one is found wherever it sits."""
     for segment in re.split(r"[/?#]|%3f|%23", value, flags=re.IGNORECASE):
         shown = _shown(segment)
-        if shown != segment and any(piece in (".", "..") for piece in shown.split("/")):
+        if shown != segment and any(_is_dot(piece) for piece in shown.split("/")):
             return True
     return False
 
 
 def _name_out_of_form(value: str) -> bool:
     """Whether a name that is not a web address is unusable: it starts like a
-    web address, hides a ``.`` or ``..`` part, has one after its first ``?`` or
-    ``#``, or holds a ``scheme:/`` and a ``.`` or ``..`` part anywhere."""
-    if _URL_LIKE.match(value) or _hides_a_climb(value):
+    web address, hides a ``.`` or ``..`` part, has one before a ``;`` or after
+    its first ``?`` or ``#``, holds a ``scheme:/`` and a ``.`` or ``..`` part
+    anywhere, or holds a ``scheme:/`` and then a host with a ``?``, ``#``,
+    ``@`` or backslash in it."""
+    if _URL_LIKE.match(value) or _hides_a_climb(value) or _ODD_HOST_IN_NAME.search(value):
+        return True
+    if any(_is_dot(part) and part not in (".", "..") for part in value.split("/")):
         return True
     mark = _MARK.search(value)
     if mark is not None and _tail_has_a_dot_part(value[mark.start() :]):
         return True
     return bool(_SCHEME_IN_NAME.search(value)) and any(
-        piece in (".", "..") for piece in re.split(r"[/\\?#]", value)
+        _is_dot(piece) for piece in re.split(r"[/\\?#]", value)
     )
 
 
@@ -328,12 +419,10 @@ def normalize_resource(value: Any) -> Optional[str]:
     if _has_control_chars(value):
         return None
     if _url_start(value):
-        if _url_out_of_form(value):
+        if _url_problem(value) is not None:
             return None
         start, host, path, parts, tail = _url_parts(value)
-        if any(_shown(part) in (".", "..") for part in [host, *parts]) or _tail_has_a_dot_part(
-            tail
-        ):
+        if any(_is_dot(_shown(part)) for part in [host, *parts]) or _tail_has_a_dot_part(tail):
             return None
         return _join_url(start, host, path, parts, tail)
     if _name_out_of_form(value):
@@ -359,6 +448,17 @@ def normalize_resource(value: Any) -> Optional[str]:
     return "/".join(parts)
 
 
+#: How a web address is written, as the reason a rule does not load says.
+_URL_FORM_SAID = "a web address is written scheme://host/path or METHOD scheme://host/path"
+_A_DOT_PART = 'it has a "." or ".." part'
+_NOT_A_WHOLE_PART = 'it has a "**" that is not a whole part'
+
+
+def _refused(value: str, reason: str) -> RuleError:
+    """The error for a resource pattern that does not load, with its reason."""
+    return RuleError(f"resource pattern {value!r} does not load: {reason}", reason)
+
+
 def normalize_pattern(value: Any) -> str:
     """Normalise a rule's resource pattern. Raises RuleError if unusable.
 
@@ -373,45 +473,44 @@ def normalize_pattern(value: Any) -> str:
     if not isinstance(value, str) or not value:
         raise RuleError("resource pattern must be a non-empty string")
     if _has_control_chars(value):
-        raise RuleError("resource pattern contains control characters")
+        raise _refused(value, "it holds a control character")
 
     dropped = False
     if _url_start(value):
-        if _url_out_of_form(value):
-            raise RuleError(
-                "a web address in a resource pattern is written scheme://host/path, with a host "
-                f"and no backslash or encoded /, \\, ? or # in its path: {value!r}"
-            )
+        problem = _url_problem(value, pattern=True)
+        if problem is not None:
+            raise _refused(value, f"{_URL_FORM_SAID}, but {problem}")
         start, host, path, parts, tail = _url_parts(value)
         if tail.endswith("/**") and "**" not in tail[:-3]:
             tail, dropped = tail[:-3], True
         normalised = _join_url(start, host, path, parts, tail)
-        segments = [host, *parts]
+        # The method word is checked too: a "**" in it is not a whole part.
+        segments = [start, host, *parts]
     elif _URL_LIKE.match(value):
-        raise RuleError(
-            f"a web address in a resource pattern is written scheme://host/path: {value!r}"
-        )
+        raise _refused(value, f"{_URL_FORM_SAID}, but this one does not start that way")
     else:
         segments, tail = [s for s in value.split("/") if s != ""], ""
         normalised = "/".join(segments)
     if not normalised:
-        raise RuleError(f"resource pattern is empty after normalisation: {value!r}")
+        raise _refused(value, "it has nothing but slashes")
     # Counted at every '/', a query's too, as it always was.
     if len([s for s in normalised.split("/") if s]) > _MAX_PATTERN_SEGMENTS:
         raise RuleError(f"resource pattern has too many segments: {value!r}")
 
     for segment in segments:
         if segment in (".", ".."):
-            raise RuleError(f"resource pattern must not contain '.' or '..' segments: {value!r}")
+            raise _refused(value, _A_DOT_PART)
+        if _is_dot(segment):
+            raise _refused(value, f'{_A_DOT_PART} before a ";"')
         if "**" in segment and segment != "**":
-            raise RuleError(f"'**' must be a whole segment, not part of one: {value!r}")
+            raise _refused(value, _NOT_A_WHOLE_PART)
     if _tail_has_a_dot_part(tail):
-        raise RuleError(f"resource pattern must not contain '.' or '..' segments: {value!r}")
+        raise _refused(value, _A_DOT_PART)
     before = normalised[: len(normalised) - len(tail)].rsplit("/", 1)[-1]
     if tail and ("**" in before or "**" in _segments(normalised)[-1]):
         # A '**' in the query or fragment, or written right before it, is not
         # a whole segment.
-        raise RuleError(f"'**' must be a whole segment, not part of one: {value!r}")
+        raise _refused(value, _NOT_A_WHOLE_PART)
     if dropped and value not in _WARNED:
         _WARNED.add(value)
         logger.warning(
