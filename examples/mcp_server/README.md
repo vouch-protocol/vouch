@@ -182,7 +182,8 @@ anyone.
 
 ## Related
 
-- `examples/mcp_server_sqlite/` - the same one-line integration where the
-  resource is a table name rather than a path.
+- `examples/mcp_server_sqlite/` - the same one-line integration over a
+  database. Each call is signed for its table, column and value, and the
+  policy lets the agent read the `public.*` tables and change nothing.
 - `docs/design/shield-v2-and-protected-mcp.md` - the rule schema and the glob
   and normalisation spec.

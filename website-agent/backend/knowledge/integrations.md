@@ -738,7 +738,7 @@ This is the receiving side. The `vouch-mcp-signer` server issues credentials, an
 Working examples:
 
 - `examples/mcp_server/` for the filesystem,
-- `examples/mcp_server_sqlite/` where the resource is a SQL table name,
+- `examples/mcp_server_sqlite/` for a database, where each call is signed for its table, column and value, and the policy lets the agent read the `public.*` tables and change nothing,
 - `examples/mcp_server_ts/` for the TypeScript equivalent.
 
 The same one line works in TypeScript, with `@vouch-protocol-official/mcp-guard` (a thin adapter over the SDK's `Guard`):
