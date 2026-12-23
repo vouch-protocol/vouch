@@ -14,13 +14,25 @@
  * The URL is the request's own `request.url`, the one Hono and other routers of
  * web-standard requests match. Its host must be a plain host and an optional
  * port, such as `api.example.com`, `127.0.0.1:8080` or `[::1]:8080`, and when
- * the request carries a Host header, the URL must name the same host. A Host
- * header that holds anything more is refused for every route. A request that
- * fails one of these is refused as `invalid resource`. Code that turns another
- * framework's request into a `Request` (Express, `node:http`) builds the URL
- * from the Host header and the path the router read (`req.originalUrl`), and
- * passes the request's headers, Host included. A framework that writes another
- * host into the URL than the Host header names needs a `resource` instead.
+ * the request carries a Host header, the URL must name the same host. A
+ * framework that writes another host into the URL than the Host header names
+ * needs a `resource` instead. On every route, a Host header that holds more
+ * than a host and a port is refused, and so is a path with a `.`, `..` or
+ * empty piece, or a query with a `.` or `..` piece: the rules would resolve
+ * those pieces, while a router reads the path as text. Each is refused as
+ * `invalid resource`.
+ *
+ * Code that turns an Express or `node:http` request into a `Request` refuses a
+ * target that the URL parser reads differently, and builds the URL from the
+ * Host header and the target the router read. Express routes `req.url` as
+ * text, while `new URL()` resolves `..`, `%2e%2e` and `\`:
+ *
+ *   const target = new URL(req.originalUrl, 'http://localhost');
+ *   if (target.pathname + target.search !== req.originalUrl) return res.status(400).end();
+ *   const request = new Request(`${req.protocol}://${req.headers.host}${req.originalUrl}`, {
+ *     method: req.method,
+ *     headers: req.headers as Record<string, string>,
+ *   });
  */
 
 import {
@@ -123,6 +135,7 @@ const DETAIL_HOST = "the request's Host header is not a plain host and port";
 const DETAIL_URL_HOST = "the request's URL does not name a plain host and port";
 const DETAIL_HOST_DISAGREES = "the request's URL names another host than its Host header";
 const DETAIL_SCHEME = "the request's scheme is not http or https";
+const DETAIL_TARGET = 'the request target is not a plain path and query';
 
 /** A host name: labels of letters, digits, "-" and "_", split by single dots, with an optional dot at the end. An IPv4 address is one too. */
 const HOST_NAME = /^[A-Za-z0-9_-]{1,63}(?:\.[A-Za-z0-9_-]{1,63})*\.?$/;
@@ -161,6 +174,37 @@ function plainHost(text: string): boolean {
   return rest[0] === ':' && PORT.test(port) && Number(port) <= 65535;
 }
 
+/** What splits a path or a query into pieces, for some reader: "/", "\", and their escaped forms. */
+const PIECE_BREAK = /\/|\\|%2f|%5c/i;
+
+/**
+ * Whether `text` holds a `.` or `..` piece. Pieces are split at `/` and `\` and at their escaped forms `%2f` and
+ * `%5c`, and `%2e` counts as a dot. So `a/../b`, `a%2f..%2fb` and `%2e%2e/b` hold one, and `a..b`, `.well-known`
+ * and `...` do not. Mirrors `has_dot_piece` in vouch/guard/_resource.py.
+ */
+function hasDotPiece(text: string): boolean {
+  return text.split(PIECE_BREAK).some((piece) => {
+    const shown = piece.replace(/%2e/gi, '.');
+    return shown === '.' || shown === '..';
+  });
+}
+
+/**
+ * Whether a URL's path is one every reader splits the same way: no `.`, `..` or empty piece, except one empty
+ * piece at the end for a trailing slash. The URL parser has resolved plain dot pieces already; what it keeps, such
+ * as `//` or `%2F..%2F`, a router reads as text and the rules would resolve. Mirrors `plain_path`.
+ */
+function plainPath(pathname: string): boolean {
+  if (!pathname.startsWith('/')) return false;
+  if (pathname.slice(1).split('/').slice(0, -1).includes('')) return false;
+  return !hasDotPiece(pathname);
+}
+
+/** Why the request's path or query cannot be read as the router reads it, or undefined. */
+function targetProblem(url: URL): string | undefined {
+  return plainPath(url.pathname) && !hasDotPiece(url.search.slice(1)) ? undefined : DETAIL_TARGET;
+}
+
 /** Why the request's Host header cannot be read, or undefined when it can (or there is none). */
 function hostHeaderProblem(request: Request): string | undefined {
   const header = request.headers.get('host');
@@ -176,16 +220,19 @@ function requestAddress(request: Request): { url: URL } | { problem: string } {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return { problem: DETAIL_SCHEME };
   if (!plainHost(url.host)) return { problem: DETAIL_URL_HOST };
   const header = request.headers.get('host');
-  if (header === null) return { url };
-  if (!plainHost(header)) return { problem: DETAIL_HOST };
-  let named: string;
-  try {
-    // The same host, written the way a URL writes it: lower case, without the scheme's own port.
-    named = new URL(`${url.protocol}//${header}/`).host;
-  } catch {
-    return { problem: DETAIL_HOST };
+  if (header !== null) {
+    if (!plainHost(header)) return { problem: DETAIL_HOST };
+    let named: string;
+    try {
+      // The same host, written the way a URL writes it: lower case, without the scheme's own port.
+      named = new URL(`${url.protocol}//${header}/`).host;
+    } catch {
+      return { problem: DETAIL_HOST };
+    }
+    if (named !== url.host) return { problem: DETAIL_HOST_DISAGREES };
   }
-  return named === url.host ? { url } : { problem: DETAIL_HOST_DISAGREES };
+  const problem = targetProblem(url);
+  return problem === undefined ? { url } : { problem };
 }
 
 /** @throws TypeError the request's body is gone. */
@@ -358,10 +405,12 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   }
   const inBody = BODY_BOUND_METHODS.includes(request.method.toUpperCase());
   if (options.resource === undefined && options.bindBody !== false && inBody) unread(request, options.action);
-  // A Host header that is more than a host and a port is refused on every route. The URL is checked when it names
-  // the resource: by default, or for a function of the request, which may read it.
+  // On every route: the Host header, and the path and query. The URL's host is checked when the URL names the
+  // resource: by default, or for a function of the request, which may read it.
   const address: { url?: URL; problem?: string } =
-    typeof options.resource === 'string' ? { problem: hostHeaderProblem(request) } : requestAddress(request);
+    typeof options.resource === 'string'
+      ? { problem: hostHeaderProblem(request) ?? targetProblem(new URL(request.url)) }
+      : requestAddress(request);
   if (address.problem !== undefined) {
     return { allowed: false, reason: REASON_INVALID_RESOURCE, detail: address.problem };
   }

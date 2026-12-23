@@ -28,7 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **The web guards read the address the router uses.** The FastAPI guard takes a request's path and query from the request line, the same ones the router reads. The FastAPI guard and the TypeScript `checkRequest` accept only a plain host and port in the Host header, such as `api.example.com`, `127.0.0.1:8080` or `[::1]:8080`. A request with any other Host header is refused as `invalid resource` before the route runs. In TypeScript, the request's URL must also name the same host as its Host header, unless the route names its resource with a template.
-- **An escaped `%`, `?` or `#` stays in the path.** In FastAPI, a client that sends `/files/a%3Fb` signs `GET https://api.example/files/a%3Fb`, as it sends it, and the guard reads it the same way.
+- **A path or query that could be read two ways is refused.** Both web guards refuse a request whose path has a `.`, `..` or empty piece (`/a/../b`, `/a//b`), or whose query has a `.` or `..` piece (`?next=/../x`), as `invalid resource`. A router reads such a path as text, while the rules would resolve those pieces. Browsers and HTTP libraries remove dot pieces before they send a request, so ordinary requests pass. A query such as `?next=/home` passes too.
+- **The FastAPI guard names the host in one form.** It writes the host in lower case, without the default port (80 for http, 443 for https), as the TypeScript guard does. So `Host: API.Example.com:443` on https is signed as `https://api.example.com/...`.
+- **FastAPI: which path to sign.** The checked path is the one the router reads, with escapes decoded, except `%`, `?` and `#`, which stay escaped as `%25`, `%3F` and `%23`. So a client that sends `/files/a%3Fb` signs `GET https://api.example/files/a%3Fb`, and one that sends `/files/my%20report` signs `GET https://api.example/files/my report`. A route whose `resource=` is a function refuses a request whose `request.url` reads another path or query than the router's, such as one with `%3F` in its path.
 
 ## [4.4.0] - 2026-12-22
 

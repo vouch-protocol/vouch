@@ -167,6 +167,10 @@ _HOST_NAME = re.compile(r"[A-Za-z0-9_-]{1,63}(?:\.[A-Za-z0-9_-]{1,63})*\.?")
 _IPV6_TEXT = re.compile(r"[0-9A-Fa-f:.]{2,45}")
 _PORT = re.compile(r"[0-9]{1,5}")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+#: What splits a path or a query into pieces, for some reader: "/", "\\",
+#: and their escaped forms.
+_PIECE_BREAK = re.compile(r"/|\\|%2f|%5c", re.IGNORECASE)
+_ESCAPED_DOT = re.compile(r"%2e", re.IGNORECASE)
 
 
 def plain_host(text: Any) -> bool:
@@ -200,6 +204,46 @@ def plain_host(text: Any) -> bool:
     return rest[0] == ":" and _PORT.fullmatch(port) is not None and int(port) <= 65535
 
 
+def has_dot_piece(text: str) -> bool:
+    """Whether ``text`` holds a ``.`` or ``..`` piece.
+
+    Pieces are split at ``/`` and ``\\`` and at their escaped forms
+    ``%2f`` and ``%5c``, and ``%2e`` counts as a dot. So ``a/../b``,
+    ``..\\b``, ``a%2f..%2fb`` and ``%2e%2e/b`` hold one, and ``a..b``,
+    ``.well-known`` and ``...`` do not.
+    """
+    return any(_ESCAPED_DOT.sub(".", piece) in (".", "..") for piece in _PIECE_BREAK.split(text))
+
+
+def plain_path(path: Any) -> bool:
+    """Whether ``path`` is a path that every reader splits the same way.
+
+    It starts with ``/``, has no ``.`` or ``..`` piece (:func:`has_dot_piece`),
+    and has no empty piece (``//``), except one at the end for a trailing
+    slash. A router reads the path as text, while the rules and many file
+    and URL readers resolve those pieces, so a path that holds them would be
+    read as two different places.
+    """
+    if not isinstance(path, str) or not path.startswith("/"):
+        return False
+    if "" in path[1:].split("/")[:-1]:
+        return False
+    return not has_dot_piece(path)
+
+
+def _canonical_host(host: str, scheme: str) -> str:
+    """``host`` (a plain host) in lower case, with the port as a plain
+    number and without the scheme's own default port."""
+    if host.startswith("["):
+        end = host.index("]") + 1
+        name, port = host[:end], host[end + 1 :]
+    else:
+        name, _, port = host.partition(":")
+    if port and int(port) != _DEFAULT_PORTS[scheme]:
+        return f"{name.lower()}:{int(port)}"
+    return name.lower()
+
+
 def _path_in_url(path: str) -> str:
     """``path``, as the router reads it, written so that it reads the same
     way inside a URL: ``%``, ``?`` and ``#`` are escaped, and nothing else
@@ -221,9 +265,15 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
 
     The host comes from the one ``Host`` header, which must be a plain host
     and port (:func:`plain_host`). With no Host header it is the server's
-    own address, as Starlette reads it. Two Host headers, a Host header that
-    holds anything more, a path that does not start with ``/``, and a scheme
-    other than ``http`` or ``https`` name no URL.
+    own address, as Starlette reads it. It is written in lower case, without
+    the scheme's own default port (80 for http, 443 for https).
+
+    These name no URL: two Host headers, a Host header that holds anything
+    more, a scheme other than ``http`` or ``https``, a path that is not a
+    plain path (:func:`plain_path`: it must start with ``/`` and hold no
+    ``.``, ``..`` or empty piece), and a query with a ``.`` or ``..`` piece
+    (:func:`has_dot_piece`). The rules resolve such pieces, while the router
+    reads the path as text, so they would read the request as another one.
     """
     scheme = scope.get("scheme", "http")
     if scheme not in _DEFAULT_PORTS:
@@ -243,13 +293,15 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
     if not plain_host(host):
         return None, DETAIL_HOST
     path = scope.get("path")
-    if not isinstance(path, str) or not path.startswith("/"):
+    if not plain_path(path):
         return None, DETAIL_TARGET
     try:
         query = bytes(scope.get("query_string") or b"").decode("utf-8")
     except UnicodeDecodeError:
         return None, DETAIL_TARGET
-    url = f"{scheme}://{host}{_path_in_url(path)}"
+    if has_dot_piece(query):
+        return None, DETAIL_TARGET
+    url = f"{scheme}://{_canonical_host(host, scheme)}{_path_in_url(path)}"
     return (url + "?" + query.replace("#", "%23") if query else url), None
 
 

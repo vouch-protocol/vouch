@@ -25,12 +25,21 @@ the request.
 
 The path and query are the ones the router reads (the ASGI scope's
 ``path`` and ``query_string``), so a credential covers the route that runs.
-Scheme and host come from the ASGI scope, so put the app behind a proxy that
-sets them (as Starlette's ``ProxyHeadersMiddleware`` does). The host is the
-``Host`` header, which must be a plain host and an optional port, such as
-``api.example.com``, ``127.0.0.1:8080`` or ``[::1]:8080``. A request with any
-other Host header, or two of them, is refused as ``invalid resource`` before
-the route runs, whatever the route's ``resource=``.
+The path is the decoded one, with only ``%``, ``?`` and ``#`` escaped again
+(as ``%25``, ``%3F`` and ``%23``): a client that sends ``/files/my%20report``
+signs ``GET https://api.example/files/my report``. The host is the ``Host``
+header, which must be a plain host and an optional port, such as
+``api.example.com``, ``127.0.0.1:8080`` or ``[::1]:8080``. It is written in
+lower case, without the scheme's default port. The scheme comes from the
+ASGI scope. Behind a proxy, have the proxy pass the client's Host header
+through (in nginx, ``proxy_set_header Host $host;``), and run uvicorn with
+``--proxy-headers`` so that the scheme is the client's.
+
+A request is refused as ``invalid resource`` before the route runs, whatever
+the route's ``resource=``, when its Host header holds anything more than a
+host and a port (or it has two), when its path holds a ``.``, ``..`` or
+empty piece, or when its query holds a ``.`` or ``..`` piece. The router
+reads such a path as text, while the rules would resolve those pieces.
 
 A refusal is an ``HTTPException`` with the refusal JSON as ``detail``: 401
 when the caller is not established (no credential, one that cannot be read,
@@ -74,6 +83,7 @@ from vouch.guard._engine import (
 from vouch.guard._peer import check_peer_reader
 from vouch.guard._resource import (
     BODY_BOUND_METHODS,
+    DETAIL_TARGET,
     http_resource,
     request_url,
     resource_problem,
@@ -178,7 +188,12 @@ class RouteGuard:
 
         ``resource`` says what a request acts on, as a template filled from the
         route's path parameters or a function of the request. Leave it out and
-        a credential is for the whole request: method, URL and body.
+        a credential is for the whole request: method, URL and body. A
+        function should read ``request.path_params`` or
+        ``request.scope["path"]``. A request whose ``request.url`` reads
+        another path or query than the router's (Starlette builds it from the
+        decoded path, so an escaped ``?`` or ``#`` in the path moves what
+        follows) is refused on such a route.
         ``amount`` names the path parameter, the query parameter or the member
         of the JSON body that holds what a request spends, so that a spending
         cap (``maxSpend``) in the caller's grant holds for it. The guard reads
@@ -250,10 +265,11 @@ class RouteGuard:
         check_resource(resource, request.path_params, name)
         url, unreadable = request_url(request.scope)
         if url is None:
-            # Starlette builds request.url from the Host header, and a resource
-            # function may read it: a Host header that is more than a host
-            # and a port could make it name another path than the route's.
             return Decision(False, REASON_INVALID_RESOURCE, unreadable), None
+        if callable(resource) and not _url_reads_as_routed(request):
+            # The function may read request.url, which Starlette builds from
+            # the decoded path and reads again.
+            return Decision(False, REASON_INVALID_RESOURCE, DETAIL_TARGET), None
         limit = self.guard.policy.credential.max_bytes
         credential = request.headers.get(self.header)
         if credential is not None and len(credential.encode("utf-8", "surrogateescape")) > limit:
@@ -430,6 +446,22 @@ async def _body(request: Request, limit: int) -> bytes:
     if len(body) > limit:
         raise _TooLarge()
     return body
+
+
+def _url_reads_as_routed(request: Request) -> bool:
+    """Whether ``request.url`` reads the same path and query as the router.
+
+    Starlette builds ``request.url`` by writing the decoded path and the
+    query into one text and reading it again, so a ``?`` or ``#`` that the
+    client sent escaped in the path, or a ``#`` in the query, moves what
+    follows it.
+    """
+    try:
+        url = request.url
+        query = bytes(request.scope.get("query_string") or b"").decode("utf-8")
+        return url.path == request.scope["path"] and url.query == query
+    except (KeyError, ValueError):
+        return False
 
 
 def _endpoint_name(request: Request) -> str:
