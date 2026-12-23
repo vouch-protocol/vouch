@@ -607,6 +607,28 @@ def test_a_resource_function_sees_the_routed_path():
     assert ran == ["a:x"]
 
 
+@pytest.mark.parametrize("path", ["/a/what?", "/a/x#y", "/a/x?/b"])
+def test_a_resource_function_route_refuses_a_path_that_hides_a_query(path):
+    """The server decodes ``%3F`` and ``%23`` before the router reads the path,
+    so ``request.url`` would read a query or fragment the router never saw.
+    The request is refused and the route does not run."""
+    did, signer = identity()
+    ran: List[str] = []
+    api = FastAPI()
+    check = RouteGuard(make_guard(did, "files/**"))(
+        action="call", resource=lambda request: "files" + request.url.path
+    )
+
+    @api.get("/a/{name:path}")
+    async def by_url(name: str, passport=Depends(check)):  # noqa: B008
+        ran.append(name)
+        return {}
+
+    status, answer = asgi_call(api, path, with_host(signer, "files/a/ok"))
+    assert (status, reason(answer), refusal_detail(answer)) == (403, INVALID, NOT_PLAIN_TARGET)
+    assert ran == []
+
+
 @pytest.mark.parametrize(
     "query",
     [

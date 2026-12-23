@@ -349,6 +349,24 @@ describe('one form for each host', () => {
     }
   });
 
+  test('a URL that cannot be read is refused with the answer 403', async () => {
+    const g = guard();
+    const request = await signedFor('http://testserver/reports/q3');
+    Object.defineProperty(request, 'url', { value: 'http://xn--a/reports/q3' });
+    const decision = await check(g, request);
+    expect([decision.allowed, decision.reason, statusFor(decision)]).toEqual([false, INVALID, 403]);
+  });
+
+  // The Python guard accepts these two: right-to-left text that breaks the URL parser's full rules for
+  // international names (the label `אa` and the label `اa`).
+  test.each(['xn--a-zhc', 'xn--a-ymc'])('Host %s, a rare international name the full rules refuse, is refused', async (host) => {
+    expect(parses(`http://${host}/`)).toBe(false);
+    const g = guard();
+    const request = await signedFor('http://testserver/a/x', 'GET http://testserver/a/x', { host });
+    const decision = await check(g, request);
+    expect([decision.allowed, decision.reason, decision.detail, statusFor(decision)]).toEqual([false, INVALID, NOT_PLAIN, 403]);
+  });
+
   test.each(HOST_FORMS)('Host %s is signed as sent', async (host) => {
     const g = guard();
     // As Hono's node server does: the URL is built from the Host header.
