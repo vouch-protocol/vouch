@@ -14,10 +14,7 @@ from _guard_kit import allow_all, identity, policy  # noqa: E402
 from vouch.guard import Guard  # noqa: E402
 from vouch.guard.mcp import FastMCP, credential_instructions, guard_server  # noqa: E402
 
-try:
-    from mcp.server.fastmcp import FastMCP as SdkServer
-except ImportError:  # mcp 2.x, whose own servers guard_server() does not take
-    SdkServer = None
+from _mcp_kit import SdkServer  # noqa: E402
 
 
 def make_guard(target=None):
@@ -63,8 +60,7 @@ def test_a_guarded_server_says_what_a_call_needs_and_which_target_to_sign():
 def servers(own, **kw):
     """The same server made both ways."""
     yield FastMCP("files", instructions=own, guard=make_guard(), **kw)
-    if SdkServer is not None:
-        yield guard_server(SdkServer("files", instructions=own), guard=make_guard(), **kw)
+    yield guard_server(SdkServer("files", instructions=own), guard=make_guard(), **kw)
 
 
 def test_it_comes_after_the_developers_own_text():
@@ -73,7 +69,6 @@ def test_it_comes_after_the_developers_own_text():
         assert told(server) == f"{own}\n\n{credential_instructions('files')}"
 
 
-@pytest.mark.skipif(SdkServer is None, reason="mcp 1.x")
 def test_guard_server_adds_it_once():
     server = guard_server(SdkServer("files"), guard=make_guard())
     assert told(guard_server(server)) == credential_instructions("files")

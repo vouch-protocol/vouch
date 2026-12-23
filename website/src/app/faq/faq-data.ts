@@ -590,7 +590,8 @@ Examples for each are in [examples/05_integrations/](https://github.com/vouch-pr
         a: `Change one import. Every tool on the server then refuses to run without a credential that covers the call.
 
 \`\`\`python
-from vouch.guard.mcp import FastMCP          # replaces: from mcp.server.fastmcp import FastMCP
+from vouch.guard.mcp import FastMCP          # replaces: from mcp.server import MCPServer
+                                             # (or from mcp.server.fastmcp import FastMCP on mcp 1.x)
 \`\`\`
 
 \`\`\`ts
@@ -617,6 +618,22 @@ def read_file(path: str) -> str:
 \`\`\`
 
 The server shows that template to the agents that connect, so they know what to sign. The signature covers what the template names, so name every argument that matters. For a tool that spends, \`amount="amount"\` names the argument that holds the amount.`,
+        helpLinks: [{ label: 'A protected MCP server', href: '/help/#protected-mcp-server' }],
+      },
+      {
+        q: 'Does it work with the newest version of MCP?',
+        a: `Yes. In Python, \`vouch-protocol[mcp]\` works with both lines of the MCP Python SDK:
+
+- **mcp 2.x** speaks the newest revision of MCP, from 2026-07-28. It needs Python 3.11 or newer.
+- **mcp 1.x**, from 1.24 on, speaks the revisions before it. Many agent frameworks still pin it, so it keeps working too.
+
+pip picks the line that fits the rest of your project. You change nothing in your code.
+
+The newest revision changes how a call travels. There is no handshake any more, so a call can come with no session at all. A tool can also ask the caller a question, and the caller then sends the same call again with the answer.
+
+None of that lets a call through unchecked. Each call needs a credential of its own, and each one is used once. So when a call is sent again with an answer, it needs a new credential. \`vouch connect\` signs each one for you. The check comes first, before the tool's own checks on its arguments and before any middleware on the server.
+
+In TypeScript, \`@vouch-protocol-official/mcp-guard\` works with both lines too. On \`@modelcontextprotocol/sdk\` 1.24 and newer, import \`McpServer\` from \`@vouch-protocol-official/mcp-guard\`. On \`@modelcontextprotocol/server\` 2.x, import it from \`@vouch-protocol-official/mcp-guard/server\`.`,
         helpLinks: [{ label: 'A protected MCP server', href: '/help/#protected-mcp-server' }],
       },
       {
@@ -1133,7 +1150,7 @@ The MCP guard and the HTTP guards can also read the caller's SPIFFE ID from the 
         a: `It can read it straight from the TLS connection, so you don't pass the caller's SPIFFE ID by hand. Turn it on, and give it the trust bundle of each trust domain you accept.
 
 - In Python, that's a \`PeerCertificate\`, given as \`peer_certificate=\` to your MCP server or your route guard. An MCP server also needs the name your callers use, \`hostname="tools.example.org"\`. On uvicorn, add \`--http vouch.integrations.uvicorn_tls:HTTPProtocol\` to the command that starts it.
-- In TypeScript, it's the \`peerCertificate\` option on \`McpServer\`, \`guardServer\` and \`checkRequest\`.
+- In TypeScript, it's the \`peerCertificate\` option on \`checkRequest\`, and on \`McpServer\` and \`guardServer\` from \`@vouch-protocol-official/mcp-guard\`, for servers on \`@modelcontextprotocol/sdk\` 1.x. There each request comes with its TLS connection.
 - In Go, it's \`spiffe.NewPeerReader\`.
 
 Each one feeds the SPIFFE bridge.

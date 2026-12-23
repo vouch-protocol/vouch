@@ -37,6 +37,9 @@ pip install vouch-mcp-signer          # or: uvx vouch-mcp-signer
 
 This pulls in `vouch-protocol[mcp-signer]`, including the official MCP SDK. If you
 install `vouch-protocol` itself instead, add the extra: `pip install "vouch-protocol[mcp-signer]"`.
+It works with both lines of the MCP SDK. On Python 3.11 and newer pip installs mcp 2.x,
+which speaks the newest revision of MCP (2026-07-28). Clients that speak an older
+revision can still connect. On Python 3.10 it uses mcp 1.x.
 This package was called `vouch-mcp` before release 4.0.
 The post-quantum profile is bundled, so there is nothing more to install for it.
 

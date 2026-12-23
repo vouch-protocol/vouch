@@ -219,31 +219,30 @@ The same command serves a FastAPI app.
 import asyncio
 import ssl
 
-import httpx
+import httpx2
 from mcp import ClientSession
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client.streamable_http import streamable_http_client
 from vouch import sign_intent
 
 tls = ssl.create_default_context(cafile="server-ca.pem")
 tls.load_cert_chain("alice.pem", "alice.key")
 
 
-def over_tls(headers=None, timeout=None, auth=None):
-    return httpx.AsyncClient(verify=tls, headers=headers, timeout=timeout, auth=auth)
-
-
 async def main():
     signed = sign_intent("read", target="files", resource="reports/q3.md")
     url = "https://tools.example.org:8000/mcp"
-    async with streamablehttp_client(url, httpx_client_factory=over_tls) as (read, write, _):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            meta = {"com.vouch-protocol/credential": signed}
-            print(await session.call_tool("read", {"path": "q3.md"}, meta=meta))
+    async with httpx2.AsyncClient(verify=tls) as over_tls:
+        async with streamable_http_client(url, http_client=over_tls) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                meta = {"com.vouch-protocol/credential": signed}
+                print(await session.call_tool("read", {"path": "q3.md"}, meta=meta))
 
 
 asyncio.run(main())
 ```
+
+This is for mcp 2.x. With mcp 1.x, write `httpx` where it says `httpx2`, and `as (read, write, _)` where it says `as (read, write)`.
 
 Start it with the grant the agent was given:
 

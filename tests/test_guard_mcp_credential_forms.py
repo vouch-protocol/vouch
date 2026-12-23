@@ -12,6 +12,7 @@ import pytest
 pytest.importorskip("mcp")
 
 from _guard_kit import identity, policy  # noqa: E402
+from _mcp_kit import SdkServer, connect, is_error, lowlevel_server  # noqa: E402
 
 from vouch.crypto import jcs  # noqa: E402
 from vouch.guard import Guard  # noqa: E402
@@ -42,24 +43,14 @@ def over_mcp(server, tool, arguments, meta=None):
     """``(refused, text)`` of one call through an in-memory client."""
 
     async def run():
-        try:
-            from mcp.shared.memory import create_connected_server_and_client_session as connect
-
-            client = connect(getattr(server, "_mcp_server", server))
-        except ImportError:  # mcp 2.x
-            from mcp import Client
-
-            client = Client(server)
-        async with client as session:
+        async with connect(server) as session:
             kw = {} if meta is None else {"meta": meta}
             result = await session.call_tool(tool, arguments, **kw)
             schemas = {t.name: t for t in (await session.list_tools()).tools}
             return result, schemas
 
     result, schemas = asyncio.run(run())
-    error = getattr(result, "isError", None)
-    error = getattr(result, "is_error", None) if error is None else error
-    return bool(error), result.content[0].text if result.content else "", schemas
+    return is_error(result), result.content[0].text if result.content else "", schemas
 
 
 def refusal(text):
@@ -165,9 +156,8 @@ def test_a_guarded_tool_cannot_have_a_credential_argument_of_its_own():
 
 
 def _sdk_server():
-    fastmcp = pytest.importorskip("mcp.server.fastmcp", reason="guard_server needs mcp 1.x")
     got = []
-    server = fastmcp.FastMCP("files")
+    server = SdkServer("files")
 
     @server.tool()
     def login(user: str, credential: str = "none") -> str:
@@ -182,14 +172,10 @@ def _sdk_server():
 
 
 def _lowlevel_server():
-    pytest.importorskip("mcp.server.fastmcp", reason="guard_server needs mcp 1.x")
     import mcp.types as types
-    from mcp.server.lowlevel import Server
 
     got = []
-    server = Server("files")
 
-    @server.list_tools()
     async def tools():
         text = {"type": "string"}
         login = {"type": "object", "properties": {"user": text, "credential": text}}
@@ -199,12 +185,11 @@ def _lowlevel_server():
             types.Tool(name="read_file", inputSchema=read),
         ]
 
-    @server.call_tool()
     async def run(name, arguments):
         got.append(arguments.get("credential", "none"))
         return [types.TextContent(type="text", text=json.dumps(arguments))]
 
-    return server, got
+    return lowlevel_server("files", tools=tools, call=run), got
 
 
 @pytest.mark.parametrize("build", [_sdk_server, _lowlevel_server])

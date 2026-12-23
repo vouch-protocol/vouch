@@ -175,6 +175,16 @@ jobs:
           # resolve it from the sibling source via the vitest alias.
           npm install --legacy-peer-deps
           npm test
+      - name: Test on the oldest MCP SDKs it supports
+        working-directory: packages/vouch-mcp-ts
+        run: |
+          # package.json takes @modelcontextprotocol/sdk from 1.24.0 and
+          # @modelcontextprotocol/server from 2.0.0. The guard reaches into
+          # how each SDK serves a call, so run every test on those two
+          # releases as well. --no-save keeps package.json and the lock as
+          # they are.
+          npm install --no-save --legacy-peer-deps @modelcontextprotocol/sdk@1.24.0 @modelcontextprotocol/server@2.0.0
+          npm test
 
   grader-worker:
     name: Web grader worker

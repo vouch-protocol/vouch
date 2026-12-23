@@ -4,7 +4,8 @@
 on mcp 2.x) in which **every registered tool is guarded by default**, however
 it is registered (``@mcp.tool()``, ``mcp.add_tool(fn)``, ``FastMCP(tools=[...])``)::
 
-    from vouch.guard.mcp import FastMCP       # was: from mcp.server.fastmcp import FastMCP
+    from vouch.guard.mcp import FastMCP       # was: from mcp.server import MCPServer
+                                               # (from mcp.server.fastmcp import FastMCP on mcp 1.x)
 
     mcp = FastMCP("crm-tools")                 # reads vouch-policy.json
 
@@ -21,24 +22,46 @@ The credential travels in the request's ``_meta`` under
 cannot set ``_meta`` passes it as the optional ``credential`` argument. A
 SessionVoucher travels in ``_meta`` under ``com.vouch-protocol/session-voucher``.
 
+Each call is checked before anything of the server's own runs: before the SDK
+reads its arguments (and so before a validator of the tool's), before an
+extension that wraps tool calls, and on mcp 2.x before any middleware.
+
 A call binds to the tool name and, by default, the JCS of every argument the
-tool receives (as the client sent them, or with defaults filled in). ``resource=``
+client sent (as sent, or with the defaults the tool lists filled in). A value
+the SDK makes for a call by itself, such as a Pydantic ``default_factory``, is
+not one a client sends, so it is not part of what is signed. ``resource=``
 on a tool says what the call acts on instead, as a path a grant can cover and a
 rule can match: ``@mcp.tool(resource="reports/{path}")``. The server tells agents
 about it.
 
 ``guard_server(server, guard=...)`` guards a server that is already built: an
-SDK low-level ``Server`` or the SDK's own ``FastMCP``, by gating the registered
-``tools/call`` handler (the arguments are bound exactly as the client sent
-them). The handler table is held so that a handler written into it later, a
-whole replacement table, or a handler that only claims to be the gate's
-cannot get past the check.
+SDK low-level ``Server`` or the SDK's own ``FastMCP`` / ``MCPServer``, by gating
+the registered ``tools/call`` handler (the arguments are bound exactly as the
+client sent them). The handler table is held so that a handler written into it
+later, a whole replacement table, or a handler that only claims to be the
+gate's cannot get past the check. Nor can a method or a property put on the
+table or on the server by an ordinary attribute write.
 
-Resources and prompts are not checked. Keep anything that acts in a tool.
+Works with both lines of the MCP SDK: mcp 1.x and mcp 2.x, which speaks the
+2026-07-28 revision (no ``initialize``, ``server/discover``, multi-round-trip
+calls). Each ``tools/call`` is checked on its own, so a call with no handshake
+is checked the same way. A tool that asks the client a question returns, and
+the client sends the call again with the answers: that is a new call, and it
+needs a new credential. A credential covers the call: the tool, the target and
+the arguments. So let the tool itself act on the answers.
+On mcp 2.x this ``FastMCP`` still takes the web settings mcp 1.x took when a
+server was made (``host=``, ``port=``, ``stateless_http=``,
+``transport_security=``...), and uses them where its web app is made or run.
+
+Resources and prompts are not checked. Keep anything that acts in a tool. On
+mcp 2.x a guarded tool takes its values from the call itself: do any work it
+needs, such as looking something up or asking the client a question, in the
+tool body, where it runs after the call is checked.
 """
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import dataclasses
 import functools
@@ -49,16 +72,18 @@ import logging
 import typing
 import unicodedata
 import weakref
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
 
 from vouch import _wrapped
-from vouch._template import FIELD, Resource, check_resource, field_names
+from vouch._template import FIELD, Resource, check_resource, field_names, plain_number
 from vouch.exceptions import PolicyError
 from vouch.policy import Policy, load_policy
 from vouch.verifier import showable_did
 
 from vouch.guard._engine import (
     DETAIL_OWN_CREDENTIAL,
+    REASON_ALREADY_USED,
+    REASON_NO_CREDENTIAL,
     REASON_NOT_PROTECTED,
     Call,
     Decision,
@@ -76,6 +101,7 @@ from vouch.guard._resource import (
     call_resource,
     call_spend,
     check_amount_setting,
+    json_ready,
     resource_problem,
 )
 
@@ -120,20 +146,74 @@ _DISPATCH_CONTEXT: "contextvars.ContextVar[Any]" = contextvars.ContextVar(
 )
 
 
-#: The arguments of the tool call being dispatched, as the client sent them:
-#: ``[(the guarded function it is for, arguments)]``, taken out by that
-#: function's check. Empty when the tool that was called is not guarded, so
-#: nothing it goes on to call can be checked against them.
-_SENT: "contextvars.ContextVar[List[Tuple[Any, Dict[str, Any]]]]" = contextvars.ContextVar(
-    "vouch_mcp_sent_arguments"
+#: For each guarded tool function: the check of a call to it, made on the
+#: arguments as the client sent them, before the SDK reads them.
+_RAW_CHECKS: "weakref.WeakKeyDictionary[Any, Callable[..., Any]]" = weakref.WeakKeyDictionary()
+
+
+#: A call one step of a server has checked, handed on to the next step of the
+#: same server for the same request: ``[(the step that may take it, the
+#: request, what was checked)]``. The steps are the check that runs before all
+#: middleware (mcp 2.x), the server's ``tools/call`` gate, the server's
+#: ``call_tool`` and the guarded tool function. The next step takes the call
+#: once and lets it through without a second check, which would find the
+#: credential used. Anything else is checked where it arrives: a call to
+#: another server (a gateway passing a call on to a backend in the same
+#: process), a call for another request, and a second call alike. The step
+#: that hands a call on clears it when it returns, so it cannot outlive its
+#: request or reach a call made later.
+_HANDED: "contextvars.ContextVar[List[Tuple[Any, Any, Any]]]" = contextvars.ContextVar(
+    "vouch_mcp_handed_on"
 )
 
 
-def _sent_arguments(served: Any) -> Optional[Dict[str, Any]]:
-    held = _SENT.get(None)
-    if held and held[0][0] is served:
-        return held.pop()[1]
-    return None
+def _this_request(context: Any = None) -> Any:
+    """What tells the request being served from any other, or None outside one.
+
+    On mcp 2.x the SDK makes a session object for each request, and every
+    copy of its request context holds it (middleware may pass a copy on). On
+    mcp 1.x the SDK sets a request context of its own for each request.
+
+    Args:
+      context: the request context, or an SDK ``Context``, a step was given;
+        None for the request this step is running in.
+    """
+    held = _DISPATCH_CONTEXT.get() if context is None else context
+    if held is _OUTSIDE or held is None:
+        var = _sdk_request_ctx()
+        return None if var is None else var.get(None)
+    try:
+        inner = getattr(held, "request_context", None)
+        inner = held if inner is None else inner
+        session = getattr(inner, "session", None)
+    except Exception:  # noqa: BLE001 - an SDK Context outside a request
+        return None
+    return inner if session is None else session
+
+
+@contextlib.contextmanager
+def _hand_on(to: Any, request: Any, checked: Any) -> Iterator[None]:
+    """Hand a checked call on to the step ``to``, for as long as the block runs."""
+    held = [(to, request, checked)]
+    token = _HANDED.set(held)
+    try:
+        yield
+    finally:
+        held.clear()  # for a task the step left running
+        _HANDED.reset(token)
+
+
+def _take(to: Any, request: Any, checked: Any) -> bool:
+    """Take the call handed on to ``to``: True once, when it is this call, for
+    this request, handed to this very step."""
+    held = _HANDED.get(None)
+    if not held:
+        return False
+    step, for_request, what = held[0]
+    if step is to and for_request is request and what == checked:
+        held.clear()
+        return True
+    return False
 
 
 def _base_call_tool_takes_context() -> bool:
@@ -194,6 +274,8 @@ def _current_request_meta() -> Any:
     if held is not _OUTSIDE:
         return _meta_of(held)
     request_ctx = _sdk_request_ctx()
+    if request_ctx is None and _CONTEXT_IN_CALL_TOOL:
+        return None  # mcp 2.x, and no request is being dispatched here
     if request_ctx is None:
         raise PolicyError(
             "Vouch Protocol cannot read the MCP request _meta: this mcp release has no "
@@ -218,7 +300,9 @@ def _http_scope(context: Any = None) -> Any:
     """
     try:
         if context is not None:
-            inside = getattr(context, "request_context", None)
+            # An SDK Context holds the request context; on mcp 2.x the gate
+            # has the request context itself.
+            inside = getattr(context, "request_context", None) or context
         elif _DISPATCH_CONTEXT.get() is not _OUTSIDE:
             held = _DISPATCH_CONTEXT.get()
             inside = getattr(held, "request_context", None) or held
@@ -267,7 +351,11 @@ def _tool_error(decision: Decision, name: str) -> Exception:
     """An MCP ToolError carrying the refusal as JSON, which the SDK hands to
     the client with ``isError`` set (any other exception would lose the
     reason on mcp 2.x)."""
-    payload = decision.refusal_text(name)
+    return _refusal_error(decision.refusal_text(name))
+
+
+def _refusal_error(payload: str) -> Exception:
+    """An MCP ToolError carrying ``payload``, a refusal as JSON."""
     try:
         from mcp.server.mcpserver.exceptions import ToolError  # mcp >= 2.0
     except ImportError:
@@ -276,6 +364,51 @@ def _tool_error(decision: Decision, name: str) -> Exception:
         except ImportError:  # pragma: no cover
             return PermissionError(payload)
     return ToolError(payload)
+
+
+def _field(obj: Any, *names: str) -> Any:
+    """The first of ``names`` that ``obj`` has: mcp 1.x models read in
+    camelCase (``inputSchema``), mcp 2.x ones in snake_case (``input_schema``)."""
+    for name in names:
+        value = getattr(obj, name, None)
+        if value is not None:
+            return value
+    return None
+
+
+#: What a refusal adds for a later round of a call that came without a
+#: credential of its own: the round answers a question the tool asked.
+DETAIL_NEW_ROUND = "each round of a call needs a new credential"
+
+
+def _later_round(context: Any) -> bool:
+    """True for a ``tools/call`` that answers a question the tool asked (it
+    carries ``inputResponses`` or ``requestState``, mcp 2.x).
+
+    Args:
+      context: the request context a check was given, or an SDK ``Context``.
+    """
+    try:
+        params = getattr(context, "params", None)
+        if not isinstance(params, Mapping):
+            params = getattr(getattr(context, "request_context", None), "params", None)
+    except Exception:  # noqa: BLE001 - an SDK Context outside a request
+        return False
+    if not isinstance(params, Mapping):
+        return False
+    return any(params.get(key) is not None for key in ("inputResponses", "requestState"))
+
+
+def _round_note(decision: Decision, context: Any) -> Decision:
+    """``decision``, saying after its reason that each round needs a new
+    credential, when a later round of a call was refused for having none of
+    its own. The refusal stays what it is."""
+    if decision.allowed or decision.reason not in (REASON_NO_CREDENTIAL, REASON_ALREADY_USED):
+        return decision
+    if not _later_round(context):
+        return decision
+    detail = f"{decision.detail}; {DETAIL_NEW_ROUND}" if decision.detail else DETAIL_NEW_ROUND
+    return dataclasses.replace(decision, detail=detail)
 
 
 def _not_protected(name: str, detail: Optional[str] = None) -> Decision:
@@ -420,6 +553,8 @@ def _name_server(server: Any, hostname: Optional[str], network: Any) -> None:
         if pages:
             logger.warning("Vouch Protocol: the policy's network.allowedOrigins %s", why)
 
+    if _names_given_to_apps(server):
+        return _name_apps(server, hostname, bool(given), hosts, pages)
     settings = getattr(server, "settings", None)
     had = getattr(settings, "transport_security", None)
     looks = getattr(had, "enable_dns_rebinding_protection", False)
@@ -453,6 +588,151 @@ def _name_server(server: Any, hostname: Optional[str], network: Any) -> None:
             dict.fromkeys([*getattr(had, "allowed_origins", ()), *origins, *pages])
         ),
     )
+
+
+#: The web app makers of a server, which take the names it answers to on mcp 2.x.
+_APP_MAKERS = ("streamable_http_app", "sse_app")
+
+#: The names mcp 2.x answers to by itself when it serves this machine only.
+_SDK_LOCAL_HOSTS = ("127.0.0.1:*", "localhost:*", "[::1]:*")
+_SDK_LOCAL_ORIGINS = ("http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*")
+_SDK_LOCAL_BINDS = ("127.0.0.1", "localhost", "::1")
+
+
+def _names_given_to_apps(server: Any) -> bool:
+    """True on mcp 2.x, where the names a server answers to are given when its
+    web app is made (``transport_security=``), not kept in its settings."""
+    if hasattr(getattr(server, "settings", None), "transport_security"):
+        return False
+    make = getattr(server, "streamable_http_app", None)
+    try:
+        taken = inspect.signature(make).parameters if callable(make) else {}
+    except (TypeError, ValueError):  # pragma: no cover
+        return False
+    # A subclass that passes on what it is given takes the names too.
+    return "transport_security" in taken or any(
+        one.kind is inspect.Parameter.VAR_KEYWORD for one in taken.values()
+    )
+
+
+def _made_already(server: Any) -> bool:
+    """True once the server's streamable HTTP app has been made."""
+    for one in (server, getattr(server, "_lowlevel_server", None)):
+        if one is not None and getattr(one, "_session_manager", None) is not None:
+            return True
+    return False
+
+
+def _name_apps(
+    server: Any, hostname: Optional[str], given: bool, hosts: List[str], pages: Sequence[str]
+) -> None:
+    """:func:`_name_server` on mcp 2.x: each web app the server makes answers
+    to these names. What the maker is given stays, and so do the names the SDK
+    answers to by itself for this machine.
+
+    Raises:
+      ValueError: ``hostname`` comes after the server's web app was made.
+    """
+    if _made_already(server):
+        why = (
+            "comes too late: the server's web app is made already. Call guard_server() before "
+            "streamable_http_app() and sse_app()"
+        )
+        if hostname is not None:
+            raise ValueError(f"hostname= {why}")
+        logger.warning("Vouch Protocol: the policy's network settings %s", why)
+        return
+    if pages:
+        _let_pages_call(server, pages)
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    origins = [f"{scheme}://{host}" for host in hosts for scheme in ("https", "http")]
+
+    def naming(make: Any) -> Any:
+        @functools.wraps(make)
+        def made(*args: Any, **kwargs: Any) -> Any:
+            had = kwargs.get("transport_security")
+            local = kwargs.get("host", "127.0.0.1") in _SDK_LOCAL_BINDS
+            if had is not None and not had.enable_dns_rebinding_protection and hostname is None:
+                # Its owner turned the check of names off: that stays.
+                if given:
+                    logger.warning(
+                        "Vouch Protocol: the policy's network.allowedHosts does not count: this "
+                        "web app is made with the check of names turned off"
+                    )
+                return make(*args, **kwargs)
+            checks = given or (had.enable_dns_rebinding_protection if had is not None else local)
+            if not checks:
+                return make(*args, **kwargs)  # it answers to every name: pages need no more
+            if had is None:
+                had = TransportSecuritySettings(
+                    enable_dns_rebinding_protection=True,
+                    allowed_hosts=list(_SDK_LOCAL_HOSTS) if local else [],
+                    allowed_origins=list(_SDK_LOCAL_ORIGINS) if local else [],
+                )
+            kwargs["transport_security"] = had.model_copy(
+                update={
+                    "enable_dns_rebinding_protection": True,
+                    "allowed_hosts": list(dict.fromkeys([*had.allowed_hosts, *hosts])),
+                    "allowed_origins": list(
+                        dict.fromkeys([*had.allowed_origins, *origins, *pages])
+                    ),
+                }
+            )
+            return make(*args, **kwargs)
+
+        return made
+
+    for name in _APP_MAKERS:
+        if callable(getattr(server, name, None)):
+            setattr(server, name, naming(getattr(server, name)))
+
+
+#: Where a server's web app is made and run, on mcp 2.x.
+_WEB_MAKERS = ("streamable_http_app", "sse_app", "run_streamable_http_async", "run_sse_async")
+
+
+def _web_settings(kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """The web settings in ``kwargs`` that the SDK's server does not take when
+    it is made, taken out of ``kwargs``. On mcp 1.x the server takes them all
+    (``host=``, ``port=``, ``stateless_http=``, ``transport_security=``...); on
+    mcp 2.x they are given where its web app is made or run."""
+    try:
+        made = inspect.signature(_BaseServer.__init__).parameters
+    except (TypeError, ValueError):  # pragma: no cover
+        return {}
+    if any(one.kind is inspect.Parameter.VAR_KEYWORD for one in made.values()):
+        return {}
+    known: Set[str] = set()
+    for name in _WEB_MAKERS:
+        with contextlib.suppress(TypeError, ValueError):
+            known.update(inspect.signature(getattr(_BaseServer, name)).parameters)
+    known -= {"self", *made}
+    if "mount_path" in kwargs and "mount_path" not in known | set(made):
+        raise ValueError(
+            "mount_path= is not a setting on this MCP SDK. Mount the server's web app under "
+            "its path instead, such as Mount('/tools', app=server.sse_app()). The app finds "
+            "its own path there"
+        )
+    return {name: kwargs.pop(name) for name in list(kwargs) if name in known}
+
+
+def _keep_web_settings(server: Any, web: Mapping[str, Any]) -> None:
+    """Each web app the server makes or runs uses the settings it was made
+    with, as on mcp 1.x. What the call itself says wins."""
+    if not web:
+        return
+    for name in _WEB_MAKERS:
+        make = getattr(server, name, None)
+        if not callable(make):
+            continue
+        taken = inspect.signature(make).parameters
+        settled = {key: value for key, value in web.items() if key in taken}
+
+        def made(*args: Any, _make: Any = make, _settled: Any = settled, **kwargs: Any) -> Any:
+            return _make(*args, **{**_settled, **kwargs})
+
+        setattr(server, name, functools.wraps(make)(made))
 
 
 class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
@@ -500,8 +780,13 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         built = _build_guard(guard, policy)
         if hostname is not None and kwargs.get("transport_security") is not None:
             raise ValueError("pass hostname= or transport_security=, not both")
+        # On mcp 2.x the SDK registers an extension's tools while it is being
+        # built, before this server can guard them: they wait in here.
+        self._vouch_early: List[Tuple[Any, Tuple[Any, ...], Dict[str, Any]]] = []
+        web = _web_settings(kwargs)
         super().__init__(*args, **kwargs)
         _name_server(self, hostname, built.policy.network)
+        _keep_web_settings(self, web)
         self._vouch_guard = built
         self._vouch_settings = {"hostname": hostname}
         self._vouch_peer = check_peer_reader(self._vouch_guard, peer_certificate)
@@ -513,16 +798,30 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         self._vouch_hint = credential_hint
         self._vouch_advised: Set[str] = set()
         logger.info("Vouch Protocol: guarding '%s' (%s)", self.name, self._vouch_guard.describe())
-        # Only the SDK's own tools/call handler may serve this server: it
-        # routes every call through call_tool() below, and so through the
-        # tool wrappers. Any other handler written into the table later is
-        # refused, however it is written.
+        # Only the SDK's own tools/call handler may serve this server, and
+        # each call is checked before it: before the SDK reads the arguments,
+        # before an extension sees the call, and (mcp 2.x) before any
+        # middleware. A tools/call handler written into the table later is
+        # refused.
         lowlevel = _lowlevel_server_of(self)
+        self._vouch_lowlevel = lowlevel
         if lowlevel is not None:
-            original = _handlers(lowlevel).get(_call_tool_request_type())
-            _hold_table(lowlevel, _only(original))
+            original = _handlers(lowlevel).get(_call_tool_request_type(lowlevel))
+            check = self._vouch_check_call
+            _hold_table(
+                lowlevel,
+                _gate(check, lowlevel, only=original),
+                first=_check_first(check, lowlevel),
+            )
+            lowlevel.vouch_guard = self._vouch_guard
+            lowlevel._vouch_settings = self._vouch_settings
+            lowlevel._vouch_peer = self._vouch_peer
+            lowlevel._vouch_dispatch_guarded = True
         if credential_hint:
             _tell_agents(self, self._vouch_target, self._vouch_guard.policy)
+        early, self._vouch_early = self._vouch_early, []
+        for fn, more, options in early:
+            self.add_tool(fn, *more, **options)
         for tool in prebuilt or ():
             self._vouch_register_prebuilt(tool)
 
@@ -548,6 +847,8 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         read a template in the tool's listing. ``amount`` names the argument
         that holds what a call spends (or is a function of the arguments), so
         that a spending cap (``maxSpend``) in the caller's grant holds for it.
+        A function gets the arguments as the client sent them (JSON values),
+        since it runs before the SDK reads them.
 
         Put other decorators on the function first, under this one. The
         function your code holds afterwards is guarded too: called directly,
@@ -559,7 +860,8 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
             second check would find the credential used. Or it has a
             ``credential`` argument of its own: the guard reads the caller's
             credential there. Or the ``resource`` template or ``amount`` names
-            something that is not one of its arguments.
+            something that is not one of its arguments. Or one of its
+            arguments is renamed with ``alias=``.
         """
         _needs_a_guard(unprotected, resource=resource, amount=amount)
         base_decorator = super().tool(*args, **kwargs)
@@ -594,6 +896,10 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         Raises:
           ValueError: as for :meth:`tool`.
         """
+        if not hasattr(self, "_vouch_guard"):  # the SDK is still building this server
+            settings = dict(kwargs, unprotected=unprotected, resource=resource, amount=amount)
+            self._vouch_early.append((fn, args, settings))
+            return None
         if any(fn is passing for passing in self._vouch_passing):
             return super().add_tool(fn, *args, **kwargs)
         _needs_a_guard(unprotected, resource=resource, amount=amount)
@@ -745,28 +1051,83 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
                 self._vouch_advised.add(line)
                 logger.warning("Vouch Protocol: %s", line)
 
+    def _vouch_tool(self, name: str) -> Any:
+        """The registered tool called ``name``, or None."""
+        get_tool = getattr(getattr(self, "_tool_manager", None), "get_tool", None)
+        return get_tool(name) if callable(get_tool) else None
+
+    async def _vouch_check_call(
+        self, name: str, arguments: Dict[str, Any], meta: Any, context: Any
+    ) -> Tuple[Optional[str], Dict[str, Any]]:
+        """``(refusal text or None, the arguments to pass on)`` for a call as
+        the client sent it, before the SDK reads its arguments. A call to a
+        tool this server does not list is checked as a call with nothing it
+        acts on, so nothing before the SDK can answer it unchecked."""
+        if meta is None:
+            meta = _meta_of(context) if context is not None else _current_request_meta()
+        tool = self._vouch_tool(name)
+        fn = getattr(tool, "fn", None)
+        if tool is not None and not self._vouch_owns(fn):
+            return _not_protected(name).refusal_text(name), arguments
+        if tool is not None and fn not in _RAW_CHECKS:
+            return None, arguments  # registered with unprotected=True
+        if tool is None:
+            credential = _pick_credential(_meta_value(meta), arguments.get(CREDENTIAL_ARG))
+            payload = {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
+            call = Call(
+                name,
+                call_resource(payload),
+                target=self._vouch_target,
+                transport="mcp",
+                session_voucher=_meta_value(meta, SESSION_VOUCHER_META_KEY),
+                log_resource=_log_resource(None, payload),
+                peer_spiffe_id=_peer_of(self._vouch_peer, context),
+            )
+            decision = await self._vouch_guard.acheck(credential, call)
+        else:
+            defaults = _schema_defaults(getattr(tool, "parameters", None))
+            decision = await _RAW_CHECKS[fn](arguments, meta, context, defaults)
+        if not decision.allowed:
+            return _round_note(decision, context).refusal_text(name), arguments
+        return None, {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
+
     async def call_tool(self, name: str, arguments: Dict[str, Any], *args: Any, **kwargs: Any):  # type: ignore[override]
-        """The SDK's dispatch, refusing any tool that bypassed the guard."""
-        held: List[Tuple[Any, Dict[str, Any]]] = []
-        for tool in self._vouch_tools():
-            if getattr(tool, "name", None) != name:
-                continue
-            fn = getattr(tool, "fn", None)
-            if not self._vouch_owns(fn):
-                raise _tool_error(_not_protected(name), name)
-            held = [(fn, dict(arguments or {}))]
-        sent = _SENT.set(held)
+        """The SDK's dispatch, refusing any tool that bypassed the guard. A
+        call that did not come through the server's ``tools/call`` handler,
+        where it is checked, is checked here, before the SDK reads its
+        arguments."""
+        given = dict(arguments or {})
+        tool = self._vouch_tool(name)
+        fn = getattr(tool, "fn", None)
+        if tool is not None and not self._vouch_owns(fn):
+            raise _tool_error(_not_protected(name), name)
+        context = _dispatch_context(args, kwargs) if _CONTEXT_IN_CALL_TOOL else None
+        guarded = tool is not None and fn in _RAW_CHECKS
+        if guarded and not _take(self._vouch_lowlevel, _this_request(context), (name, given)):
+            refusal, _passed = await self._vouch_check_call(name, given, None, context)
+            if refusal is not None:
+                raise _refusal_error(refusal)
+        dispatch = _DISPATCH_CONTEXT.set(context) if _CONTEXT_IN_CALL_TOOL else None
         try:
-            if not _CONTEXT_IN_CALL_TOOL:
+            # The tool function takes the call as checked, in the request it
+            # will see itself.
+            with _hand_on(fn if guarded else object(), _this_request(), name):
                 return await super().call_tool(name, arguments, *args, **kwargs)
-            token = _DISPATCH_CONTEXT.set(_dispatch_context(args, kwargs))
-            try:
-                return await super().call_tool(name, arguments, *args, **kwargs)
-            finally:
-                _DISPATCH_CONTEXT.reset(token)
         finally:
-            held.clear()  # for a task the tool left running
-            _SENT.reset(sent)
+            if dispatch is not None:
+                _DISPATCH_CONTEXT.reset(dispatch)
+
+
+def _schema_defaults(schema: Any) -> Dict[str, Any]:
+    """The default of each argument a tool's listed input schema gives one."""
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if not isinstance(properties, dict):
+        return {}
+    return {
+        name: field["default"]
+        for name, field in properties.items()
+        if isinstance(field, dict) and field.get("default") is not None
+    }
 
 
 def _checked_entry_point(name: str) -> Callable[..., Any]:
@@ -956,6 +1317,60 @@ def _argument_names(fn: Any) -> Optional[List[str]]:
     return [p.name for p in parameters if p.kind not in kinds and p.name != context]
 
 
+# -- what the SDK makes of a tool function -------------------------------------------------------
+
+
+def _tool_class() -> Any:
+    """The SDK's ``Tool``, which says what a function's tool takes from a client."""
+    for module_name in ("mcp.server.mcpserver.tools", "mcp.server.fastmcp.tools"):
+        try:
+            return importlib.import_module(module_name).Tool
+        except (ImportError, AttributeError):
+            continue
+    return None
+
+
+def _sdk_view(fn: Any, tool_name: str) -> Any:
+    """The SDK's own ``Tool`` for ``fn``, or None when the SDK refuses it (it
+    says why when the tool is added). This is the one time the SDK looks at
+    ``fn`` itself, so any warning it has about ``fn`` shows here, once."""
+    cls = _tool_class()
+    if cls is None:
+        return None
+    try:
+        return cls.from_function(fn, name=tool_name)
+    except Exception:  # noqa: BLE001 - the SDK says why when the tool is added
+        return None
+
+
+def _refuse_renamed(fn: Any, tool_name: str) -> None:
+    """Refuse a guarded tool with a parameter renamed with ``alias=``. A
+    client sends it under the alias, and a guarded tool takes each argument
+    under its own name. The SDK's own ``Tool`` says which those are."""
+    try:
+        parameters = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return
+    tool = _sdk_view(fn, tool_name)
+    if tool is None:
+        return
+    resolved = set(getattr(tool, "resolved_params", None) or ())
+    model = getattr(getattr(tool, "fn_metadata", None), "arg_model", None)
+    fields = getattr(model, "model_fields", None) or {}
+    renamed = []
+    for name in parameters:
+        field = fields.get(name)
+        alias = getattr(field, "alias", None) or getattr(field, "validation_alias", None)
+        if name not in resolved and alias is not None and str(alias) != name:
+            renamed.append(f"{name} (as {alias})")
+    if renamed:
+        raise ValueError(
+            f"tool '{tool_name}': {', '.join(renamed)} is renamed with alias=, and a guarded tool "
+            "takes each argument under its own name. Name the parameter as callers send it, and "
+            "drop alias=."
+        )
+
+
 def _log_resource(value: Optional[str], payload: Dict[str, Any]) -> str:
     """What the log shows a call for: what it acts on, when the tool says, and
     a digest of its arguments."""
@@ -974,23 +1389,64 @@ def _wrap(
 ) -> Tuple[Any, Any]:
     """``(what the SDK runs, what the developer's code holds)``, both guarding
     ``fn``: ``fn``'s signature plus an optional ``credential`` parameter,
-    which never reaches ``fn``. The signed resource covers every argument
-    ``fn`` receives once the SDK has filled in defaults, except the credential
-    and an SDK ``Context`` parameter.
+    which never reaches ``fn``.
+
+    A call the server dispatches is checked before the SDK reads its
+    arguments (see :data:`_RAW_CHECKS`): on the arguments as the client sent
+    them, with the tool's listed defaults for those it leaves out. A call
+    made any other way, such as the developer's own code calling the
+    function, is checked here, on every argument ``fn`` receives, except the
+    credential and an SDK ``Context`` parameter.
 
     They are one function for an async tool. For a plain one the SDK gets an
     async function, so a check that waits never holds up the server's event
     loop, and the developer's code keeps a plain one, so calling it directly
     still returns a value."""
+    _refuse_renamed(fn, tool_name)
     context_name = _context_parameter(fn)
     check_resource(resource_fn, _argument_names(fn), tool_name)
     check_amount_setting(amount, _argument_names(fn), tool_name)
 
+    def call_for(
+        payload: Dict[str, Any],
+        counted: Dict[str, Any],
+        meta: Any,
+        context: Any,
+        as_sent: bool,
+    ) -> Call:
+        try:
+            value = call_resource(counted, resource_fn)
+            sent = call_resource(payload) if as_sent and resource_fn is None else None
+            error = None
+        except Exception as exc:  # noqa: BLE001 - refused as not canonical
+            value, sent, error = "", None, resource_problem(exc)
+        shown = _log_resource(value if resource_fn is not None and not error else None, payload)
+        return Call(
+            tool_name,
+            value,
+            target=target,
+            transport="mcp",
+            session_voucher=_meta_value(meta, SESSION_VOUCHER_META_KEY),
+            log_resource=shown,
+            resource_error=error,
+            resource_as_sent=sent,
+            amount=call_spend(counted, amount),
+            peer_spiffe_id=_peer_of(peer_certificate, context),
+        )
+
+    async def check_sent(
+        arguments: Dict[str, Any], meta: Any, context: Any, defaults: Mapping[str, Any]
+    ) -> Decision:
+        """The check of a call the server dispatches, before the SDK reads
+        its arguments, so no code of the tool's (a validator, a default
+        factory) runs for a call that is refused."""
+        credential = _pick_credential(_meta_value(meta), arguments.get(CREDENTIAL_ARG))
+        payload = {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
+        counted = {**defaults, **payload}
+        return await guard.acheck(credential, call_for(payload, counted, meta, context, True))
+
     def prepare(
-        args: Sequence[Any],
-        kwargs: Dict[str, Any],
-        sent: Optional[Dict[str, Any]] = None,
-        direct: bool = False,
+        args: Sequence[Any], kwargs: Dict[str, Any], direct: bool = False
     ) -> Tuple[Dict[str, Any], Any, Call]:
         bound = _bind(fn, args, kwargs)
         context = bound.get(context_name) if context_name else None
@@ -999,41 +1455,23 @@ def _wrap(
             meta = None  # called from the developer's own code: no request to read
         else:
             meta = _request_meta(context)
-        peer = _peer_of(peer_certificate, context)
         credential = _pick_credential(_meta_value(meta), checked.get(CREDENTIAL_ARG))
-        voucher = _meta_value(meta, SESSION_VOUCHER_META_KEY)
-        payload = {k: v for k, v in checked.items() if k != CREDENTIAL_ARG}
-        as_sent = None
-        try:
-            value = call_resource(payload, resource_fn)
-            if sent is not None and resource_fn is None:
-                as_sent = call_resource(sent)
-            error = None
-        except Exception as exc:  # noqa: BLE001 - refused as not canonical
-            value, error = "", resource_problem(exc)
-        shown = _log_resource(value if resource_fn is not None and not error else None, payload)
-        call = Call(
-            tool_name,
-            value,
-            target=target,
-            transport="mcp",
-            session_voucher=voucher,
-            log_resource=shown,
-            resource_error=error,
-            resource_as_sent=as_sent,
-            amount=call_spend(payload, amount),
-            peer_spiffe_id=peer,
-        )
-        return bound, credential, call
+        # As a client sends them, so a resource= or amount= function sees the
+        # same values here as on a call the server dispatches.
+        payload = {k: _json_value(v) for k, v in checked.items() if k != CREDENTIAL_ARG}
+        return bound, credential, call_for(payload, payload, meta, context, False)
 
     asynchronous = _is_async(fn)
 
     @functools.wraps(fn)
     async def served(*args: Any, **kwargs: Any) -> Any:
-        bound, credential, call = prepare(args, kwargs, _sent_arguments(served))
-        decision = await guard.acheck(credential, call)
-        if not decision.allowed:
-            raise _tool_error(decision, tool_name)
+        if _take(served, _this_request(), tool_name):
+            bound = _bind(fn, args, kwargs)
+        else:
+            bound, credential, call = prepare(args, kwargs)
+            decision = await guard.acheck(credential, call)
+            if not decision.allowed:
+                raise _tool_error(decision, tool_name)
         bound.pop(CREDENTIAL_ARG, None)
         if asynchronous:
             return await fn(**bound)
@@ -1048,6 +1486,7 @@ def _wrap(
         bound.pop(CREDENTIAL_ARG, None)
         return fn(**bound)
 
+    _RAW_CHECKS[served] = check_sent
     held: Any = served if asynchronous else direct
     for wrapper in (served,) if asynchronous else (served, direct):
         _attach_credential_parameter(wrapper, fn)
@@ -1055,6 +1494,14 @@ def _wrap(
             wrapper, _wrapped.REGISTERED, fn, resource=resource_fn, amount=amount, guarded=True
         )
     return served, held
+
+
+def _json_value(value: Any) -> Any:
+    """An argument the tool function was given, as the JSON value a client
+    sends for it: a model as its JSON dump, a datetime as ISO 8601 text, a
+    ``Decimal`` as the number JSON writes for it."""
+    number = plain_number(value)
+    return number if number is not value else json_ready(value)
 
 
 async def _run_plain_tool(fn: Any, arguments: Dict[str, Any]) -> Any:
@@ -1215,11 +1662,31 @@ def _attach_credential_parameter(wrapper: Callable[..., Any], fn: Callable[..., 
 
 
 # -- the tools/call handler table ----------------------------------------------------
+#
+# mcp 1.x keeps a low-level server's handlers in ``request_handlers``, keyed by
+# the request class, each handler ``(request) -> ServerResult``. mcp 2.x keeps
+# them in ``_request_handlers``, keyed by the method name, each a
+# ``HandlerEntry(params_type, handler)`` whose handler is ``(ctx, params)``.
+
+#: The handler table's attribute: mcp 1.x, then mcp 2.x.
+_TABLES = ("request_handlers", "_request_handlers")
+
+
+def _table_name(server: Any) -> Optional[str]:
+    for name in _TABLES:
+        if isinstance(getattr(server, name, None), dict):
+            return name
+    return None
 
 
 def _handlers(server: Any) -> Optional[Dict[Any, Any]]:
-    handlers = getattr(server, "request_handlers", None)
-    return handlers if isinstance(handlers, dict) else None
+    name = _table_name(server)
+    return None if name is None else getattr(server, name)
+
+
+def _by_method(server: Any) -> bool:
+    """True for an mcp 2.x table, keyed by the method name."""
+    return _table_name(server) == "_request_handlers"
 
 
 def _lowlevel_server_of(server: Any) -> Optional[Any]:
@@ -1232,17 +1699,61 @@ def _lowlevel_server_of(server: Any) -> Optional[Any]:
     return None
 
 
-async def _tool_properties(server: Any, lowlevel: Any, name: str) -> Dict[str, Any]:
+def _is_entry(value: Any) -> bool:
+    """True for an mcp 2.x ``HandlerEntry``."""
+    return hasattr(value, "params_type") and hasattr(value, "handler")
+
+
+def _entry(params_type: Any, handler: Any) -> Any:
+    from mcp.server.lowlevel.server import HandlerEntry
+
+    return HandlerEntry(params_type, handler)
+
+
+def _call_params_type() -> Any:
+    import mcp.types as types
+
+    return types.CallToolRequestParams
+
+
+async def _listed_schema(lowlevel: Any, name: str, context: Any) -> Any:
+    """A tool's input schema as an mcp 2.x low-level server lists it, or None."""
+    lookup = getattr(lowlevel, "get_tool_input_schema", None)
+    if callable(lookup):
+        return lookup(name)
+    entry = (_handlers(lowlevel) or {}).get("tools/list")
+    if entry is None or context is None:
+        return None
+    import mcp.types as types
+
+    cursor = None
+    for _ in range(100):
+        listed = await entry.handler(context, types.PaginatedRequestParams(cursor=cursor))
+        for tool in getattr(listed, "tools", None) or ():
+            if getattr(tool, "name", None) == name:
+                return _field(tool, "input_schema", "inputSchema")
+        cursor = _field(listed, "next_cursor", "nextCursor")
+        if not isinstance(cursor, str):
+            return None
+    return None
+
+
+async def _tool_properties(
+    server: Any, lowlevel: Any, name: str, context: Any = None
+) -> Dict[str, Any]:
     """The arguments a tool's published schema lists, by name."""
     get_tool = getattr(getattr(server, "_tool_manager", None), "get_tool", None)
     tool = get_tool(name) if callable(get_tool) else None
     schema = getattr(tool, "parameters", None)
     if tool is None:
-        lookup = getattr(lowlevel, "_get_cached_tool_definition", None)
-        if not callable(lookup):
-            return {}
         try:
-            schema = getattr(await lookup(name), "inputSchema", None)
+            if _by_method(lowlevel):
+                schema = await _listed_schema(lowlevel, name, context)
+            else:
+                lookup = getattr(lowlevel, "_get_cached_tool_definition", None)
+                if not callable(lookup):
+                    return {}
+                schema = getattr(await lookup(name), "inputSchema", None)
         except Exception:  # noqa: BLE001 - the server's own listing failed
             return {}
     properties = schema.get("properties") if isinstance(schema, dict) else None
@@ -1254,143 +1765,290 @@ def _is_sdk_object(obj: Any) -> bool:
     return module == "mcp" or module.startswith("mcp.")
 
 
-def _call_tool_request_type() -> Any:
+def _call_tool_request_type(lowlevel: Any = None) -> Any:
+    """The key of ``tools/call`` in ``lowlevel``'s handler table."""
+    if lowlevel is not None and _by_method(lowlevel):
+        return "tools/call"
     import mcp.types as types
 
     return types.CallToolRequest
 
 
-def _error_result(text: str) -> Any:
+def _error_result(text: str, by_method: bool = False) -> Any:
+    """A tool result with ``isError`` set, as a handler of the table returns it."""
     import mcp.types as types
 
-    return types.ServerResult(
-        types.CallToolResult(content=[types.TextContent(type="text", text=text)], isError=True)
-    )
+    result = types.CallToolResult(content=[types.TextContent(type="text", text=text)], isError=True)
+    return result if by_method else types.ServerResult(result)
 
 
 #: Admits one tools/call handler: returns the handler to keep in its place.
 _Admit = Callable[[Any], Any]
 
 
-class _HeldHandlers(dict):  # type: ignore[type-arg]
-    """A request handler table whose ``tools/call`` entry (and any other kind
-    of request in ``admits``) is always one the gate made or admitted (tracked by identity, never by an attribute a
-    handler could copy). A handler written any way, or found on read, that
-    the gate did not admit is replaced by what the gate gives for it."""
+class _Sealed(type):
+    """The class of a class whose methods an ordinary attribute write on the
+    class cannot replace once it is made."""
 
-    def __init__(self, admits: Dict[Any, _Admit]) -> None:
-        super().__init__()
-        self._vouch_admits = admits
-        self._vouch_admitted: "weakref.WeakSet[Any]" = weakref.WeakSet()
+    def __setattr__(cls, key: str, value: Any) -> None:
+        if cls.__dict__.get("__vouch_sealed__"):
+            raise AttributeError(f"{cls.__name__} cannot be changed")
+        super().__setattr__(key, value)
 
-    def _vouch_hold(self, key: Any, value: Any) -> Any:
-        if value is None:
+    def __delattr__(cls, key: str) -> None:
+        if cls.__dict__.get("__vouch_sealed__"):
+            raise AttributeError(f"{cls.__name__} cannot be changed")
+        super().__delattr__(key)
+
+
+def _sealed(name: str, base: type, body: Dict[str, Any]) -> type:
+    """A subclass of ``base`` with ``body``, sealed by :class:`_Sealed`."""
+    meta = type(base)
+    if not issubclass(meta, _Sealed):
+        meta = _Sealed if meta is type else type("_Sealed", (_Sealed, meta), {})
+    cls = meta(name, (base,), body)
+    type.__setattr__(cls, "__vouch_sealed__", True)
+    return cls
+
+
+def _refuse_attribute(self: Any, key: str, value: Any = None) -> None:
+    raise AttributeError(f"a guarded server's {type(self).__name__} takes no attributes")
+
+
+def _held_handlers(admits: Dict[Any, _Admit]) -> type:
+    """A class of request handler tables whose ``tools/call`` entry (and any
+    other kind of request in ``admits``) is always one the gate made or
+    admitted, tracked by identity, never by an attribute a handler could
+    copy. A handler written any way, or found on read, that the gate did not
+    admit is replaced by what the gate gives for it. What it admitted is held
+    here, so no other object can come to have its identity.
+
+    A table takes no attributes, and its class refuses an ordinary attribute
+    write, so no method of it can be replaced that way."""
+    admitted: Dict[int, Any] = {}
+
+    def hold(key: Any, value: Any) -> Any:
+        if value is None or admitted.get(id(value)) is value:
             return value
-        try:
-            if value in self._vouch_admitted:
-                return value
-        except TypeError:
-            pass
-        held = self._vouch_admits[key](value)
-        self._vouch_admitted.add(held)
-        return held
+        made = admits[key](value)
+        admitted[id(made)] = made
+        return made
 
-    def __setitem__(self, key: Any, value: Any) -> None:
-        if key in self._vouch_admits:
-            value = self._vouch_hold(key, value)
-        dict.__setitem__(self, key, value)
-
-    def __getitem__(self, key: Any) -> Any:
-        value = dict.__getitem__(self, key)
-        if key in self._vouch_admits:
-            held = self._vouch_hold(key, value)
-            if held is not value:
-                dict.__setitem__(self, key, held)
-            return held
+    def read(table: Any, key: Any) -> Any:
+        value = dict.__getitem__(table, key)
+        if key in admits:
+            made = hold(key, value)
+            if made is not value:
+                dict.__setitem__(table, key, made)
+            return made
         return value
 
-    def get(self, key: Any, default: Any = None) -> Any:  # type: ignore[override]
-        if key in self:
-            return self[key]
-        return default
+    def write(table: Any, key: Any, value: Any) -> None:
+        dict.__setitem__(table, key, hold(key, value) if key in admits else value)
 
-    def update(self, *args: Any, **kwargs: Any) -> None:  # type: ignore[override]
+    def update(self: Any, *args: Any, **kwargs: Any) -> None:
         for key, value in dict(*args, **kwargs).items():
-            self[key] = value
+            write(self, key, value)
 
-    def setdefault(self, key: Any, default: Any = None) -> Any:  # type: ignore[override]
-        if key not in self:
-            self[key] = default
-        return self[key]
+    def setdefault(self: Any, key: Any, default: Any = None) -> Any:
+        if not dict.__contains__(self, key):
+            write(self, key, default)
+        return read(self, key)
 
-    def __ior__(self, other: Any) -> "_HeldHandlers":  # type: ignore[override]
-        self.update(other)
+    def merge(self: Any, other: Any) -> Any:
+        update(self, other)
         return self
 
-    def copy(self) -> Dict[Any, Any]:  # type: ignore[override]
-        return {k: self[k] for k in self}
+    return _sealed(
+        "_HeldHandlers",
+        dict,
+        {
+            "__slots__": (),
+            "__setattr__": _refuse_attribute,
+            "__delattr__": _refuse_attribute,
+            "__setitem__": write,
+            "__getitem__": read,
+            "get": lambda self, key, default=None: (
+                read(self, key) if dict.__contains__(self, key) else default
+            ),
+            "update": update,
+            "setdefault": setdefault,
+            "__ior__": merge,
+            "copy": lambda self: {k: read(self, k) for k in dict.__iter__(self)},
+        },
+    )
 
 
-def _hold_table(lowlevel: Any, admit: _Admit, listing: Optional[_Admit] = None) -> None:
-    """Make ``lowlevel``'s handler table a :class:`_HeldHandlers`, and keep
-    it one when the whole table is replaced (the attribute is held by a
-    per-instance class property). ``listing`` goes round the ``tools/list``
-    handler the same way."""
+def _first_in_line(first: Any) -> type:
+    """A class of middleware lists in which ``first`` always runs first. It
+    is put back in front after any change, and whatever the list holds, the
+    SDK reads ``first`` before the rest."""
+
+    def rest(line: List[Any]) -> List[Any]:
+        return [one for one in list.__iter__(line) if one is not first]
+
+    def settled(method: str) -> Any:
+        base = getattr(list, method)
+
+        def change(self: Any, *args: Any, **kwargs: Any) -> Any:
+            out = base(self, *args, **kwargs)
+            list.__setitem__(self, slice(None), [first, *rest(self)])
+            return self if out is self else out
+
+        change.__name__ = method
+        return change
+
+    body: Dict[str, Any] = {
+        name: settled(name)
+        for name in (
+            "append",
+            "extend",
+            "insert",
+            "remove",
+            "pop",
+            "clear",
+            "sort",
+            "reverse",
+            "__setitem__",
+            "__delitem__",
+            "__iadd__",
+            "__imul__",
+        )
+    }
+    body.update(
+        __slots__=(),
+        __iter__=lambda self: iter([first, *rest(self)]),
+        __reversed__=lambda self: reversed([first, *rest(self)]),
+        __setattr__=_refuse_attribute,
+        __delattr__=_refuse_attribute,
+    )
+    return _sealed("_FirstInLine", list, body)
+
+
+def _hold_table(
+    lowlevel: Any, admit: _Admit, listing: Optional[_Admit] = None, first: Optional[Any] = None
+) -> None:
+    """Make ``lowlevel``'s handler table a held one, and keep it one when the
+    whole table is replaced. ``listing`` goes round the ``tools/list``
+    handler the same way. On mcp 2.x, ``first`` is put in front of the
+    server's middleware and kept there, and the SDK finds a request's handler
+    through the held table, whatever attribute is written on the server.
+
+    The server becomes an instance of a class of its own, sealed by
+    :class:`_Sealed`, whose properties hold these. Its own attributes are not
+    read for them, and an ordinary attribute write refuses to set them (or to
+    change its class)."""
     import mcp.types as types
 
-    admits = {_call_tool_request_type(): admit}
+    name = _table_name(lowlevel)
+    if name is None:  # pragma: no cover - callers find the table first
+        raise TypeError("this MCP server has no request handler table")
+    cls = type(lowlevel)
+    if getattr(cls, "__vouch_held_table__", False):
+        raise TypeError("this MCP server's dispatch is guarded already")
+    by_method = name == "_request_handlers"
+    admits = {_call_tool_request_type(lowlevel): admit}
     if listing is not None:
-        admits[types.ListToolsRequest] = listing
+        admits["tools/list" if by_method else types.ListToolsRequest] = listing
+    table_class = _held_handlers(admits)
+    line = _first_in_line(first) if first is not None else None
+    state: Dict[str, Any] = {}
 
-    def held(table: Dict[Any, Any]) -> _HeldHandlers:
-        out = _HeldHandlers(admits)
-        for k, v in table.items():
-            out[k] = v
+    def held_table(value: Any) -> Any:
+        if not isinstance(value, Mapping):
+            raise TypeError("a guarded server's handler table must be a mapping")
+        out = table_class()
+        for k in list(value):
+            out[k] = dict.__getitem__(value, k) if isinstance(value, dict) else value[k]
         return out
 
-    current = lowlevel.__dict__.get("request_handlers", None)
-    if current is None:
-        current = lowlevel.request_handlers
-    lowlevel.__dict__["request_handlers"] = held(dict(current))
+    def held_line(value: Any) -> Any:
+        out = line(list(value))  # type: ignore[misc]
+        out.append(first)  # settles it in front
+        return out
 
-    cls = type(lowlevel)
-    if not getattr(cls, "__vouch_held_table__", False):
+    def keep(key: str, value: Any) -> None:
+        state[key] = value
+        lowlevel.__dict__[key] = value  # what the SDK's own class would read
 
-        def get_table(self: Any) -> Any:
-            return self.__dict__["request_handlers"]
+    def current(key: str, kind: Any, again: Callable[[Any], Any]) -> Any:
+        value = state[key]
+        if type(value) is not kind:  # its class was changed under it
+            keep(key, again(value))
+        return state[key]
 
-        def set_table(self: Any, value: Any) -> None:
-            if isinstance(value, dict):
-                value = held(dict(value))
-            self.__dict__["request_handlers"] = value
-
-        lowlevel.__class__ = type(
-            cls.__name__,
-            (cls,),
-            {
-                "request_handlers": property(get_table, set_table),
-                "__vouch_held_table__": True,
-                "__module__": cls.__module__,
-                "__qualname__": cls.__qualname__,
-            },
+    keep(name, held_table(lowlevel.__dict__.get(name, getattr(lowlevel, name))))
+    body: Dict[str, Any] = {
+        name: property(
+            lambda self: current(name, table_class, held_table),
+            lambda self, value: keep(name, held_table(value)),
+        ),
+        "__vouch_held_table__": True,
+        "__module__": cls.__module__,
+        "__qualname__": cls.__qualname__,
+    }
+    fixed = {name}
+    if line is not None and isinstance(lowlevel.__dict__.get("middleware"), list):
+        keep("middleware", held_line(lowlevel.__dict__["middleware"]))
+        body["middleware"] = property(
+            lambda self: current("middleware", line, held_line),
+            lambda self, value: keep("middleware", held_line(value)),
         )
+        fixed.add("middleware")
+    if by_method and callable(getattr(cls, "get_request_handler", None)):
+
+        def find(method: str) -> Any:
+            table = current(name, table_class, held_table)
+            return table_class.get(table, method)
+
+        body["get_request_handler"] = property(lambda self: find)
+        fixed.add("get_request_handler")
+    if isinstance(lowlevel.__dict__.get("_handler_wrappers"), list):
+        wrappers = lowlevel.__dict__["_handler_wrappers"]
+        body["_handler_wrappers"] = property(lambda self: wrappers)
+        fixed.add("_handler_wrappers")
+
+    def set_attribute(self: Any, key: str, value: Any) -> None:
+        if key == "__class__" or (key in fixed and key not in (name, "middleware")):
+            raise AttributeError(f"a guarded server keeps its {key}")
+        super(new_class, self).__setattr__(key, value)
+
+    def del_attribute(self: Any, key: str) -> None:
+        if key == "__class__" or key in fixed:
+            raise AttributeError(f"a guarded server keeps its {key}")
+        super(new_class, self).__delattr__(key)
+
+    body["__setattr__"] = set_attribute
+    body["__delattr__"] = del_attribute
+    new_class = _sealed(cls.__name__, cls, body)
+    object.__setattr__(lowlevel, "__class__", new_class)
 
 
 def _listing(published: Callable[[Sequence[Any], bool], List[Any]]) -> _Admit:
     """Admit any ``tools/list`` handler, and pass the tools it lists through
     ``published`` (which also hears whether that is all of them)."""
 
+    def changed(result: Any, cursor: Any) -> Any:
+        listed = getattr(result, "root", result)
+        tools = getattr(listed, "tools", None)
+        if not isinstance(tools, list):
+            return result
+        whole = not cursor and not _field(listed, "nextCursor", "next_cursor")
+        out = listed.model_copy(update={"tools": published(tools, whole)})
+        return out if listed is result else type(result)(out)
+
     def admit(original: Any) -> Any:
+        if _is_entry(original):  # mcp 2.x
+
+            async def listing(ctx: Any, params: Any) -> Any:
+                result = await original.handler(ctx, params)
+                return changed(result, getattr(params, "cursor", None))
+
+            return _entry(original.params_type, listing)
+
         async def handler(request: Any) -> Any:
             result = await original(request)
-            listed = getattr(result, "root", result)
-            tools = getattr(listed, "tools", None)
-            if not isinstance(tools, list):
-                return result
-            cursor = getattr(getattr(request, "params", None), "cursor", None)
-            whole = not cursor and not getattr(listed, "nextCursor", None)
-            changed = listed.model_copy(update={"tools": published(tools, whole)})
-            return changed if listed is result else type(result)(changed)
+            return changed(result, getattr(getattr(request, "params", None), "cursor", None))
 
         return handler
 
@@ -1401,41 +2059,139 @@ def _only(original: Any) -> _Admit:
     """Admit only ``original`` (the SDK's own handler); anything else is
     replaced by a handler that refuses every call."""
 
+    def refusal(params: Any) -> str:
+        name = getattr(params, "name", None)
+        name = name if isinstance(name, str) else ""
+        return _not_protected(name).refusal_text(name)
+
     def admit(value: Any) -> Any:
         if value is original:
             return value
+        if _is_entry(original) or _is_entry(value):  # mcp 2.x
+
+            async def refuse_call(ctx: Any, params: Any) -> Any:
+                return _error_result(refusal(params), by_method=True)
+
+            return _entry(_call_params_type(), refuse_call)
 
         async def refuse(request: Any) -> Any:
-            name = getattr(getattr(request, "params", None), "name", None)
-            name = name if isinstance(name, str) else ""
-            return _error_result(_not_protected(name).refusal_text(name))
+            return _error_result(refusal(getattr(request, "params", None)))
 
         return refuse
 
     return admit
 
 
-def _gate(check: Callable[[str, Dict[str, Any], Any], Any]) -> _Admit:
-    """Admit any handler by putting ``check`` in front of it."""
+#: What a gate runs before a call: ``(tool name, arguments, _meta, request
+#: context)`` -> ``(refusal text or None, the arguments to pass on)``.
+_Check = Callable[[str, Dict[str, Any], Any, Any], Any]
+
+
+def _gate(check: _Check, server: Any, only: Any = None) -> _Admit:
+    """Admit a handler of ``server``'s table by putting ``check`` in front of
+    it. With ``only``, the SDK's own handler, any other handler is refused
+    instead (as :func:`_only` does). A call that the check before all of
+    ``server``'s middleware passed (mcp 2.x), for this same request, goes
+    through without a second check."""
+    refusing = _only(only) if only is not None else None
 
     def admit(original: Any) -> Any:
+        if refusing is not None and original is not only:
+            return refusing(original)
+        if _is_entry(original):  # mcp 2.x
+
+            async def gated(ctx: Any, params: Any) -> Any:
+                name = getattr(params, "name", None)
+                name = name if isinstance(name, str) else ""
+                raw = getattr(params, "arguments", None)
+                arguments = dict(raw) if isinstance(raw, dict) else {}
+                if _take(server, _this_request(ctx), (name, arguments)):
+                    passed = arguments
+                else:
+                    meta = getattr(params, "meta", None)
+                    error, passed = await check(name, arguments, meta, ctx)
+                    if error is not None:
+                        return _error_result(error, by_method=True)
+                    if passed != arguments:
+                        params = params.model_copy(update={"arguments": passed})
+                context = _DISPATCH_CONTEXT.set(ctx)
+                try:
+                    with _hand_on(server, _this_request(ctx), (name, passed)):
+                        return await original.handler(ctx, params)
+                finally:
+                    _DISPATCH_CONTEXT.reset(context)
+
+            return _entry(original.params_type, gated)
+
         async def handler(request: Any) -> Any:
             params = getattr(request, "params", None)
             name = getattr(params, "name", None)
+            name = name if isinstance(name, str) else ""
             raw = getattr(params, "arguments", None)
             arguments = dict(raw) if isinstance(raw, dict) else {}
             meta = getattr(params, "meta", None)
-            error, passed = await check(name if isinstance(name, str) else "", arguments, meta)
+            error, passed = await check(name, arguments, meta, None)
             if error is not None:
                 return _error_result(error)
             if passed != arguments:
                 params2 = request.params.model_copy(update={"arguments": passed})
                 request = request.model_copy(update={"params": params2})
-            return await original(request)
+            with _hand_on(server, _this_request(), (name, passed)):
+                return await original(request)
 
         return handler
 
     return admit
+
+
+def _modern_versions() -> Tuple[str, ...]:
+    try:
+        from mcp_types.version import MODERN_PROTOCOL_VERSIONS
+    except ImportError:  # pragma: no cover - mcp 1.x has no middleware
+        return ("2026-07-28",)
+    return tuple(MODERN_PROTOCOL_VERSIONS)
+
+
+def _refusal_answer(ctx: Any, text: str) -> Dict[str, Any]:
+    """A refused ``tools/call``, as the server sends it on the request's
+    protocol version: what middleware that answers a call returns."""
+    data = _error_result(text, by_method=True).model_dump(
+        by_alias=True, exclude_none=True, mode="json"
+    )
+    version = getattr(ctx, "protocol_version", None)
+    if isinstance(version, str):
+        with contextlib.suppress(ImportError):
+            from mcp_types.methods import serialize_server_result
+
+            data = serialize_server_result("tools/call", version, data)
+        if version in _modern_versions() and data.get("resultType") is None:
+            data["resultType"] = "complete"
+    return data
+
+
+def _check_first(check: _Check, server: Any) -> Any:
+    """Middleware (mcp 2.x) that checks each ``tools/call`` to ``server``
+    before any other middleware, an extension or the SDK sees it, on the call
+    as the client sent it. A refused call is answered here. A passed one is
+    handed on to ``server``'s own gate, for this request only."""
+
+    async def vouch_check_first(ctx: Any, call_next: Any) -> Any:
+        if getattr(ctx, "method", None) != "tools/call":
+            return await call_next(ctx)
+        params = ctx.params if isinstance(ctx.params, Mapping) else {}
+        name = params.get("name")
+        name = name if isinstance(name, str) else ""
+        raw = params.get("arguments")
+        arguments = dict(raw) if isinstance(raw, Mapping) else {}
+        error, passed = await check(name, arguments, params.get("_meta"), ctx)
+        if error is not None:
+            return _refusal_answer(ctx, error)
+        if passed != arguments:
+            ctx = dataclasses.replace(ctx, params={**params, "arguments": passed})
+        with _hand_on(server, _this_request(ctx), (name, passed)):
+            return await call_next(ctx)
+
+    return vouch_check_first
 
 
 def guard_server(
@@ -1454,7 +2210,8 @@ def guard_server(
     Works on an MCP SDK low-level ``Server`` and on the SDK's own
     ``FastMCP``: the ``tools/call`` handler is gated, so every call to every
     tool, including tools and handlers added later, is checked before the
-    SDK runs anything. The credential comes from ``_meta`` (or a
+    SDK runs anything: on mcp 2.x, before the server's middleware and its
+    extensions too. The credential comes from ``_meta`` (or a
     ``credential`` argument, removed before the SDK sees the arguments), and
     the call binds to the arguments exactly as the client sent them. A tool
     with a ``credential`` argument of its own would never receive it: a call
@@ -1552,7 +2309,9 @@ def guard_server(
     _name_server(server, hostname, guard.policy.network)
     target = guard.policy.target or getattr(server, "name", None) or "mcp"
 
-    async def with_defaults(name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    async def with_defaults(
+        name: str, payload: Dict[str, Any], context: Any = None
+    ) -> Dict[str, Any]:
         """What the tool runs with: the call's arguments, and the tool's
         default for each one the call leaves out. An argument that ``resource=``
         or ``amount=`` names and the tool does not list is left out: the tool
@@ -1560,7 +2319,7 @@ def guard_server(
         given, spends = resources.get(name), amounts.get(name)
         if given is None and spends is None:
             return payload
-        listed = await _tool_properties(server, lowlevel, name)
+        listed = await _tool_properties(server, lowlevel, name, context)
         defaults = {
             n: listed[n]["default"]
             for n in listed
@@ -1577,7 +2336,7 @@ def guard_server(
         credential = _pick_credential(_meta_value(meta), arguments.get(CREDENTIAL_ARG))
         payload = {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
         given = resources.get(name)
-        counted = await with_defaults(name, payload)
+        counted = await with_defaults(name, payload, context)
         try:
             value, error = call_resource(payload if given is None else counted, given), None
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
@@ -1603,7 +2362,7 @@ def guard_server(
         for tool in tools:
             given = resources.get(getattr(tool, "name", None))  # type: ignore[arg-type]
             spends = amounts.get(tool.name)
-            schema = getattr(tool, "inputSchema", None)
+            schema = _field(tool, "inputSchema", "input_schema")
             seen.append((tool.name, schema, given, spends))
             listed = schema.get("properties") if isinstance(schema, dict) else None
             try:
@@ -1636,30 +2395,38 @@ def guard_server(
                 logger.warning("Vouch Protocol: %s", line)
         return out
 
-    async def own_credential(name: str, arguments: Dict[str, Any], meta: Any) -> Optional[Decision]:
+    async def own_credential(
+        name: str, arguments: Dict[str, Any], meta: Any, context: Any = None
+    ) -> Optional[Decision]:
         """The refusal for a ``credential`` argument that is not the caller's
         (that one came in ``_meta``) and that the tool takes itself: it is
         removed from the arguments, so the tool would run without it."""
         if _meta_value(meta) in (None, "") or arguments.get(CREDENTIAL_ARG) in (None, ""):
             return None
-        if CREDENTIAL_ARG not in await _tool_properties(server, lowlevel, name):
+        if CREDENTIAL_ARG not in await _tool_properties(server, lowlevel, name, context):
             return None
         return _not_protected(name, DETAIL_OWN_CREDENTIAL)
 
-    async def check(name: str, arguments: Dict[str, Any], meta: Any) -> Any:
+    async def check(name: str, arguments: Dict[str, Any], meta: Any, context: Any) -> Any:
         if meta is None:
-            meta = _current_request_meta()
-        refusal = await own_credential(name, arguments, meta)
+            # mcp 2.x hands the gate the request context; mcp 1.x keeps it aside.
+            meta = _meta_of(context) if context is not None else _current_request_meta()
+        refusal = await own_credential(name, arguments, meta, context)
         if refusal is not None:
             return refusal.refusal_text(name), arguments
-        credential, call = await call_for(name, arguments, meta)
+        credential, call = await call_for(name, arguments, meta, context)
         decision = await guard.acheck(credential, call)
         if not decision.allowed:
-            return decision.refusal_text(name), arguments
+            return _round_note(decision, context).refusal_text(name), arguments
         return None, {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
 
     if lowlevel is not None:
-        _hold_table(lowlevel, _gate(check), _listing(published))
+        _hold_table(
+            lowlevel,
+            _gate(check, lowlevel),
+            _listing(published),
+            first=_check_first(check, lowlevel),
+        )
         if credential_hint:
             _tell_agents(lowlevel, target, guard.policy)
         lowlevel.vouch_guard = guard
@@ -1671,9 +2438,15 @@ def guard_server(
 
         async def guarded_call_tool(name: str, arguments: Any = None, *rest: Any, **kw: Any) -> Any:
             args = dict(arguments or {})
+            given = _dispatch_context(rest, kw) if rest or "context" in kw else None
+            if lowlevel is not None and _take(lowlevel, _this_request(given), (name, args)):
+                # The call this server's tools/call gate checked a moment ago,
+                # for this request, on its way through the SDK's own dispatch.
+                result = original(name, args, *rest, **kw)
+                return await result if inspect.isawaitable(result) else result
             meta, context = None, None
             if rest or "context" in kw:
-                context = _dispatch_context(rest, kw)
+                context = given
                 meta = _meta_of(context)
                 if meta is None and _sdk_request_ctx() is None:
                     # a 2.x-style call whose context carries no request
@@ -1688,7 +2461,7 @@ def guard_server(
             credential, call = await call_for(name, args, meta, context)
             decision = await guard.acheck(credential, call)
             if not decision.allowed:
-                raise _tool_error(decision, name)
+                raise _tool_error(_round_note(decision, context), name)
             stripped = {k: v for k, v in args.items() if k != CREDENTIAL_ARG}
             result = original(name, stripped, *rest, **kw)
             if inspect.isawaitable(result):
