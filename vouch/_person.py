@@ -104,7 +104,6 @@ _MOST_NAME = 80
 #: The kinds of reason already warned about, so each one is said once.
 _WARNED: Set[str] = set()
 _MOST_WARNED = 100
-_WARNED_LOCK = threading.Lock()
 #: When the line that more reasons came was last logged (``time.monotonic()``).
 _MORE_SAID: Optional[float] = None
 #: Taken by the one question a process asks, and never given back.
@@ -478,19 +477,22 @@ def unsigned_calls() -> str:
 def _warn_once(line: str, kind: str) -> None:
     """Log ``line`` as a warning, once for each ``kind`` of reason: a fixed
     word, never text that changes from call to call. Past ``_MOST_WARNED``
-    kinds, one line says more reasons came, at most once a minute."""
+    kinds, one line says more reasons came, at most once a minute.
+
+    It takes no lock. On Python 3.9 a Ctrl-C that lands as a ``with lock:``
+    block ends can leave the lock held, and every later call would wait for
+    it. Without one, two threads at worst both log the same kind once."""
     global _MORE_SAID
-    with _WARNED_LOCK:
-        if kind in _WARNED:
+    if kind in _WARNED:
+        return
+    if len(_WARNED) < _MOST_WARNED:
+        _WARNED.add(kind)
+    else:
+        now = time.monotonic()
+        if _MORE_SAID is not None and now - _MORE_SAID < 60:
             return
-        if len(_WARNED) < _MOST_WARNED:
-            _WARNED.add(kind)
-        else:
-            now = time.monotonic()
-            if _MORE_SAID is not None and now - _MORE_SAID < 60:
-                return
-            _MORE_SAID = now
-            line = "more reasons came for refusing or for running calls unsigned; the last: " + line
+        _MORE_SAID = now
+        line = "more reasons came for refusing or for running calls unsigned; the last: " + line
     logger.warning("Vouch Protocol: %s.", line)
 
 

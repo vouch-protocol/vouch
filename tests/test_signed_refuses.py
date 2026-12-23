@@ -3129,12 +3129,14 @@ def test_the_look_flag_is_cleared_however_a_look_ends(monkeypatch, ending):
 
 #: The Ctrl-C loop, run in a fresh Python of its own (see the test below).
 _CTRL_C_LOOP = r"""
-import os, random, signal, sys, time
+import faulthandler, os, random, signal, sys, time
 import vouch
 import vouch.autosign as autosign
 from vouch import _person
 from vouch.autosign import SigningRefusedError
 from vouch.keys import KeyManager
+
+faulthandler.dump_traceback_later(120, exit=True)  # a call that never returns says where
 
 _person.ADMIN_FOLDER = os.environ["TEST_ADMIN_FOLDER"]  # never the real /etc/vouch
 autosign.KeyManager = lambda: KeyManager(key_dir=os.environ["TEST_KEYS"])
@@ -3205,6 +3207,54 @@ def test_ctrl_c_at_any_moment_leaves_the_next_call_signing_at_once(tmp_path):
         said, took = line.rsplit(" ", 1)
         assert said == f"paid {name}" and float(took) < 1, lines
     assert len(lines) == 3, lines
+
+
+#: Ctrl-C while a warning is noted, run in a fresh Python of its own.
+_WARN_LOOP = r"""
+import faulthandler, logging, random, signal, sys
+from vouch import _person
+
+faulthandler.dump_traceback_later(120, exit=True)  # a call that never returns says where
+_person.ADMIN_FOLDER = sys.argv[1]  # never the real /etc/vouch
+logging.disable(logging.CRITICAL)
+signal.signal(signal.SIGALRM, signal.default_int_handler)
+for _ in range(300000):
+    try:
+        signal.setitimer(signal.ITIMER_REAL, random.uniform(0.000001, 0.00003))
+        try:
+            _person._warn_once("a reason", "a kind")
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+    except KeyboardInterrupt:
+        pass
+signal.signal(signal.SIGALRM, signal.SIG_DFL)
+_person._warn_once("another reason", "another kind")
+print("DONE", flush=True)
+"""
+
+
+@_SIGNALS
+@pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="no interval timer")
+def test_a_ctrl_c_while_a_warning_is_noted_never_leaves_the_next_one_waiting(tmp_path):
+    """Ctrl-C lands at random moments while a warning is noted, three hundred
+    thousand times over. The next warning is noted at once: nothing is left held
+    for it to wait on. Before, on Python 3.9, a Ctrl-C as the noting ended
+    could leave its lock held, and the next signed call that warned waited
+    for ever. In a fresh Python, as the test above."""
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in _ENV and not name.startswith(("COV_CORE_", "COVERAGE_"))
+    }
+    env["PYTHONPATH"] = os.pathsep.join(path for path in sys.path if path)
+    done = subprocess.run(
+        [sys.executable, "-c", _WARN_LOOP, str(tmp_path / "etc-vouch")],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert done.returncode == 0 and done.stdout == "DONE\n", done.stdout + done.stderr
 
 
 def test_a_reset_during_a_look_on_its_own_thread_is_not_kept(keystore, monkeypatch):
