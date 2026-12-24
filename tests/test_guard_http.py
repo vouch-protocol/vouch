@@ -358,7 +358,11 @@ def test_a_busy_guard_answers_503(app, monkeypatch):
             "server": ("t", 80),
             "scheme": "http",
         }
-        return Request(scope)
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        return Request(scope, receive)
 
     async def run():
         first = asyncio.ensure_future(route_guard.check_request(request(), action="x"))

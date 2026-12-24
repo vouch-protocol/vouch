@@ -873,6 +873,26 @@
         },
         {
           "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its escapes spell a control character, such as %0A or %00; take it out"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds %252e, %252f or %255c, which a server that decodes twice reads as \".\", \"/\" or \"\\\"; no rule can allow that"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host 127.1 is read as the IP address 127.0.0.1; write 127.0.0.1"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host 0x7f.0.0.1 is read as the IP address 127.0.0.1; write 127.0.0.1"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host ends in a number, so it is read as an IP address, but it is not four numbers from 0 to 255; write the address that way, as in 127.0.0.1"
+        },
+        {
+          "value": null,
           "message": "pattern is not a valid resource pattern, because its percent escapes do not spell UTF-8 text, so no call can match it"
         },
         {

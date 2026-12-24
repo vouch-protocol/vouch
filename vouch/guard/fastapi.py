@@ -47,12 +47,15 @@ with ``--proxy-headers`` so that the scheme is the client's.
 
 A request is refused as ``invalid resource`` before the route runs, whatever
 the route's ``resource=``, when its Host header holds anything more than a
-host and a port (or it has two), when its path holds a ``.``, ``..`` or
-empty piece, or when its query holds a ``.`` or ``..`` piece. On a route
-that signs the body for POST, PUT, PATCH and DELETE (the default), a
-request with another method, such as GET or HEAD, is refused when it
-carries a body (a ``Content-Length`` other than 0, or a
-``Transfer-Encoding``), because its credential covers none.
+host and a port (or it has two), when its path holds an empty piece, or
+when its path or query holds a piece that reads as ``.`` or ``..`` (also
+escaped, with a space or control character around it, or cut at a ``;``).
+On a route that signs the body for POST, PUT, PATCH and DELETE (the
+default), a request with another method, such as GET, HEAD or OPTIONS, is
+refused when it carries a body: its headers say so (a ``Content-Length``
+other than 0, or a ``Transfer-Encoding``), or a byte of it arrives, as an
+HTTP/2 server may send one with neither header. Its credential covers no
+body; an empty one stays readable by the route.
 
 The guard needs FastAPI 0.115.3 or newer (Starlette 0.40 or newer), where
 the ASGI ``path`` is the whole path under a mount too, and a mount hands
@@ -321,7 +324,7 @@ class RouteGuard:
             # the decoded path and reads again.
             return Decision(False, REASON_INVALID_RESOURCE, DETAIL_TARGET), None
         in_body = request.method.upper() in BODY_BOUND_METHODS
-        if resource is None and bind_body and not in_body and _carries_body(request):
+        if resource is None and bind_body and not in_body and await _has_body(request):
             # The credential for this method covers no body, while the route
             # may still read the one that came.
             return Decision(False, REASON_INVALID_RESOURCE, DETAIL_UNSIGNED_BODY), None
@@ -457,6 +460,26 @@ def _carries_body(request: Request) -> bool:
         return True
     lengths = request.headers.getlist("content-length")
     return any(re.fullmatch(r"[ \t]*0+[ \t]*", value) is None for value in lengths)
+
+
+async def _has_body(request: Request) -> bool:
+    """Whether a body came with the request: its headers say so, or a byte of
+    it arrives. An HTTP/2 or HTTP/3 server may hand over a body with neither
+    ``Content-Length`` nor ``Transfer-Encoding``, so it is read until its end
+    or its first byte. An empty one stays readable by the route."""
+    if _carries_body(request):
+        return True
+    body = getattr(request, "_body", None)
+    if body is not None:
+        return bool(body)
+    if getattr(request, "_stream_consumed", False):
+        # Read before the guard, as FastAPI reads a form: what the route sees.
+        return bool(getattr(request, "_form", None))
+    async for chunk in request.stream():
+        if chunk:
+            return True
+    request._body = b""  # the endpoint reads the same, empty body
+    return False
 
 
 def _body_is_gone(request: Request) -> bool:

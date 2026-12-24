@@ -111,20 +111,25 @@ def asgi_call(
     body: bytes = b"",
     scheme: str = "http",
     server: Optional[Tuple[str, Optional[int]]] = ("testserver", 80),
+    http_version: str = "1.1",
+    length: bool = True,
 ) -> Tuple[int, Any]:
     """Run one request through the app with an ASGI scope written by hand, so
-    the path, query and headers are exactly what a server hands over."""
+    the path, query and headers are exactly what a server hands over. With
+    ``length=False`` no Content-Length header is sent, as an HTTP/2 server
+    may hand over a body."""
     scope: Dict[str, Any] = {
         "type": "http",
         "asgi": {"version": "3.0"},
-        "http_version": "1.1",
+        "http_version": http_version,
         "method": method,
         "scheme": scheme,
         "path": path,
         "raw_path": path.encode("utf-8", "surrogateescape"),
         "query_string": query,
         "root_path": "",
-        "headers": list(headers) + [(b"content-length", str(len(body)).encode())],
+        "headers": list(headers)
+        + ([(b"content-length", str(len(body)).encode())] if length else []),
         "client": ("127.0.0.1", 50000),
         "server": server,
     }
@@ -659,6 +664,14 @@ def test_a_resource_function_route_refuses_a_path_that_hides_a_query(path):
         b"next=%252e%252e%252fx",
         b"q=%C3%28",
         b"q=%FF",
+        b"x=..&y=.",
+        b"..",
+        b"dir=..",
+        b"dir=%2e%2e",
+        b"dir=..%0d%0a/etc",
+        b"dir=%20..",
+        b"f=..;x",
+        b"..=x",
     ],
 )
 def test_request_url_refuses_dot_pieces_in_the_query(query):
@@ -687,6 +700,14 @@ def test_request_url_refuses_dot_pieces_in_the_query(query):
         "/a/%2e%2e/b",
         "/a%2f..%2fb",
         "/a%5c.%5cb",
+        "/files/..\n/secret",
+        "/files/..\r\n/secret",
+        "/files/..\x00/secret",
+        "/files/..\x7f/secret",
+        "/files/..\x85/secret",
+        "/files/ ../secret",
+        "/files/..\uff1b/secret",
+        "/files/..%00/secret",
         "",
         "a/b",
         "*",
@@ -711,8 +732,7 @@ def test_request_url_refuses_a_path_that_is_not_plain(path):
         ("/items", b"v=1.2..3&w=...", "http://h/items?v=1.2..3&w=..."),
         ("/items", b"p=/a/.b/c", "http://h/items?p=/a/.b/c"),
         ("/a?b#c%d", b"", "http://h/a%3Fb%23c%25d"),
-        ("/items", b"x=..&y=.", "http://h/items?x=..&y=."),
-        ("/items", b"..", "http://h/items?.."),
+        ("/items", b"range=1..5", "http://h/items?range=1..5"),
         ("/items", b"q='x y'", "http://h/items?q=%27x%20y%27"),
         ("/items", b"q=caf\xc3\xa9&r=%c3%a9&s=%61", "http://h/items?q=caf%C3%A9&r=%C3%A9&s=a"),
     ],
@@ -927,7 +947,7 @@ def test_a_port_written_another_way_is_refused_before_the_route_runs(scheme, hos
         ("/a/a..b", "GET http://testserver/a/a..b"),
         ("/a/report.v2..final.pdf", "GET http://testserver/a/report.v2..final.pdf"),
         ("/a/caf%C3%A9", "GET http://testserver/a/caf%C3%A9"),
-        ("/items?x=..&y=.", "GET http://testserver/items?x=..&y=."),
+        ("/items?v=1.2&range=1..5", "GET http://testserver/items?v=1.2&range=1..5"),
     ],
 )
 def test_ordinary_paths_and_queries_still_pass(target, signed):
@@ -1200,6 +1220,53 @@ def test_a_body_on_a_method_that_signs_none_is_refused(method):
     status, answer = asgi_call(app, "/h/x", chunked, method=method)
     assert (status, refusal_detail(answer)) == (403, UNSIGNED_BODY)
     assert ran == []
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS"])
+def test_a_body_with_no_length_header_is_refused(method):
+    """An HTTP/2 or HTTP/3 server may hand over a body with neither
+    Content-Length nor Transfer-Encoding, so the guard reads the body of a
+    method that signs none, and refuses it when any bytes came."""
+    did, signer = identity()
+    ran: List[str] = []
+    app = methods_app(make_guard(did), ran)
+    signed = f"{method} http://testserver/h/x"
+    for http_version in ("2", "3", "1.1"):
+        status, answer = asgi_call(
+            app,
+            "/h/x",
+            with_host(signer, signed),
+            method=method,
+            body=b'{"note":"a body"}',
+            http_version=http_version,
+            length=False,
+        )
+        assert (status, reason(answer), refusal_detail(answer)) == (403, INVALID, UNSIGNED_BODY)
+    status, _ = asgi_call(
+        app,
+        "/h/y",
+        with_host(signer, f"{method} http://testserver/h/y"),
+        method=method,
+        http_version="2",
+        length=False,
+    )
+    assert status == 200
+    assert ran == [f"{method} y"]
+
+
+def test_the_route_still_reads_the_empty_body_of_a_get():
+    did, signer = identity()
+    api = FastAPI()
+    check = RouteGuard(make_guard(did))(action="call")
+
+    @api.get("/g")
+    async def g(request: Request, passport=Depends(check)):  # noqa: B008
+        return {"body": (await request.body()).decode()}
+
+    status, answer = asgi_call(
+        api, "/g", with_host(signer, "GET http://testserver/g"), http_version="2", length=False
+    )
+    assert (status, answer) == (200, {"body": ""})
 
 
 def test_requests_without_a_body_still_pass_on_every_method():

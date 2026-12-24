@@ -169,9 +169,10 @@ def test_glob_depth_semantics(pattern, resource, expected):
         ("GET https://a/b#/./c", None),
         ("GET https://a/b?x=\\..\\c", None),
         ("GET https://a/b/..?x", None),
-        # Dots that are not a whole part are text.
+        # Dots that are not a whole piece are text; a whole one is refused.
         ("GET https://a/b?v=1.2", "GET https://a/b?v=1.2"),
-        ("GET https://a/b?x=..&y=.", "GET https://a/b?x=..&y=."),
+        ("GET https://a/b?range=1..5", "GET https://a/b?range=1..5"),
+        ("GET https://a/b?x=..&y=.", None),
         ("GET https://a/b?next=%2e%2e%2fc", None),
         # Anything else reads as it always did: '?' and '#' are text.
         ("slack//#general/msg1", "slack/#general/msg1"),
@@ -389,30 +390,30 @@ def _flat_normalize(value):
 
 _SPACE = " \u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff"
 _LOOK_ALIKE = {"\uff0e": ".", "\u2024": ".", "\ufe52": ".", "\u2025": "..", "\ufe30": ".."}
+# The fullwidth ";" and "?", which some tools map to the plain ones.
+_LOOK_ALIKE.update({"\uff1b": ";", "\uff1f": "?"})
 _SLASH_LIKE = "\uff0f\uff3c\u2215\u2044\u29f8\u2216\ufe68\u00a5\u20a9"
 _LOOK_ALIKE.update(dict.fromkeys(_SLASH_LIKE, "/"))
-# What a tool may drop after the dots, written percent-encoded: a control
-# character, a space or a tab, longest first.
-_DROPPED = ["%%%02x" % code for code in range(0x20)] + ["%20", "%7f", "%a0", "%c2%a0"]
-_DROPPED += ["%e1%9a%80", "%e2%81%9f", "%e3%80%80", "%ef%bb%bf", "%e2%80%a8", "%e2%80%a9"]
-_DROPPED += ["%e2%80%af"] + ["%%e2%%80%%8%x" % code for code in range(12)]
-_DROPPED.sort(key=len, reverse=True)
+# What the dot check drops at both ends of a piece: a tab, the spaces, '+',
+# the zero-width space, the byte-order mark and the control characters.
+_ENDS = "\t +\u00a0\u1680" + "".join(map(chr, range(0x2000, 0x200C)))
+_ENDS += "\u2028\u2029\u202f\u205f\u3000\ufeff"
+_ENDS += "".join(map(chr, range(0x20))) + "".join(map(chr, range(0x7F, 0xA0)))
 
 
 def _dotty(piece):
-    """A '.' or '..' part, also when cut at its first ';', '?' or '#',
-    without the spaces, tabs, '+' and encoded spaces or controls at its end,
-    or written with look-alike dots."""
-    cut = re.split(r"[;?#]", piece, maxsplit=1)[0]
-    while True:
-        if cut and (cut[-1] in "\t+" or re.match(f"[{_SPACE}]", cut[-1])):
-            cut = cut[:-1]
-            continue
-        hit = next((e for e in _DROPPED if cut.lower().endswith(e)), None)
-        if hit is None:
-            break
-        cut = cut[: -len(hit)]
-    return "".join(_LOOK_ALIKE.get(c, c) for c in cut) in (".", "..")
+    """A '.' or '..' part: cut at its first ';', '?' or '#' (a fullwidth
+    one too), without what tools drop at both of its ends, with look-alike
+    dots read as dots; or one once its escapes are decoded once more."""
+
+    def plain(text):
+        text = "".join(_LOOK_ALIKE.get(c, c) for c in text)
+        return re.split(r"[;?#]", text, maxsplit=1)[0].strip(_ENDS) in (".", "..")
+
+    if plain(piece):
+        return True
+    seen = _seen(piece) if "%" in piece else None
+    return seen is not None and seen != piece and any(plain(p) for p in seen.split("/"))
 
 
 def _seen(text):
@@ -506,6 +507,7 @@ def _now_refused_name_pattern(value):
         or _seen(value) is None
         or bool(re.search(_ODD_HOST, value))
         or any(_dotty(p) and p not in (".", "..") for p in value.split("/") if p)
+        or _flat_hides_a_climb(value, anywhere=True)
     )
 
 
@@ -701,7 +703,8 @@ def test_a_slash_in_a_query_never_helps_a_rule_match():
 
 def test_a_long_name_is_read_at_once():
     """A long name, plain or in the shapes that slow a regular expression
-    search, takes no longer to read than a short one many times over."""
+    search, is refused at once: a resource or rule longer than 16384
+    characters is unusable."""
     import time
 
     for value in (
@@ -714,12 +717,27 @@ def test_a_long_name_is_read_at_once():
         "GET https://h/" + "/" * 200000 + "x",
     ):
         began = time.monotonic()
-        normalize_resource(value)
-        try:
+        assert normalize_resource(value) is None, value[:20]
+        with pytest.raises(RuleError, match="longer than 16384 characters"):
             normalize_pattern(value)
-        except RuleError:
-            pass
         assert time.monotonic() - began < 2, value[:20]
+
+
+def test_the_longest_resource_is_matched_at_once():
+    """A resource of up to 16384 characters, the longest that is read,
+    against a rule with a ** and 60 * parts, takes no longer than a short
+    one many times over."""
+    import time
+
+    pattern = normalize_pattern("GET https://api.example/**/" + "*/" * 60 + "z")
+    start = "GET https://api.example/"
+    for path, fits in (("a/" * 8170 + "z", True), ("a/" * 8180, False), ("a" * 16300, False)):
+        assert len(start + path) <= 16384
+        resource = normalize_resource(start + path)
+        assert resource is not None
+        began = time.monotonic()
+        assert resource_matches(pattern, resource) is fits
+        assert time.monotonic() - began < 2, path[:20]
 
 
 def test_the_advice_for_a_long_address_is_written_at_once():

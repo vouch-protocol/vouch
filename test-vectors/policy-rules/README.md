@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 636 calls with their expected decisions. |
+| `cases.json` | 714 calls with their expected decisions. |
 | `one-form.json` | Web addresses and the one form each is read in, as a call (`resource`) and as a rule (`pattern`); `null` means it is invalid or does not load. |
 | `host-letters.json` | The letters and marks a host may hold, and the upper-case ones among them. |
 
@@ -56,7 +56,8 @@ case.
   refused outright rather than clamped, and reports `invalid resource` rather
   than `resource outside scope`.
 - **Unusable resources.** Empty, slashes only, dot segments only, NUL, a C0
-  control character, a newline, and a C1 control character.
+  control character, a newline, a C1 control character, and anything longer
+  than 16384 characters (a rule that long fails to load).
 - **Web addresses.** A web address has one form: an optional method word and
   one space, then a scheme of two or more characters, `://` and a host, then an
   optional path, query and fragment (`GET https://api.example/items?page=2`, as
@@ -68,20 +69,26 @@ case.
   port number; a rule may write `*` in both. For http, https, ws, wss, ftp and
   file that is all, and only `file:` may leave the host empty. A port is a
   number from 1 to 65535. A web address, in a call and in a rule, is read in
-  one form: the scheme in lower case and the port without leading zeros, and
+  one form: the method word in upper case, the scheme in lower case and the
+  port without leading zeros, and
   for http, https, ws, wss, ftp and file also the host's ASCII letters in lower
   case, no `:80`, `:443` or `:21` where that is the scheme's own port, and the
   path, query and fragment written as a web guard signs them. So
   `https://API.example:0443/my report` and `https://api.example/my%20report`
   are one address. For those schemes a host with an upper-case letter outside
-  ASCII, such as `Äpi.example`, is refused. Any other
+  ASCII, such as `Äpi.example`, is refused, and so is a host that ends in a
+  number unless it is four numbers from 0 to 255 with no leading zeros: a
+  URL reader takes `127.1` and `0x7f.0.0.1` for `127.0.0.1`, so they are
+  refused (a rule may write `*` for whole numbers, as in `10.0.0.*`). Any other
   scheme may leave it empty, as in `sqlite:///data/app.db`, or put one plain
   user name before it, as in `ssh://git@github.com/org/repo`. The host is a
   segment of its own, also when it is empty. A `*` there never stands for an
   empty host or reaches across a user name, which must match exactly, and a
   rule's `**` host is a `*:*` and then a `**`, so `GET https://**/b/**` needs a
   host before `b`. The host name and the port are matched apart. A host name
-  of `*` alone covers any host name. Otherwise the names are compared label by
+  of `*` alone covers any host name. An IPv6 address in brackets is one whole:
+  only `*` or the same address covers it, so `*.*.*.*` does not cover
+  `[::ffff:10.0.0.7]`. Otherwise the names are compared label by
   label, between the dots, and a `*` in a label covers one or more characters
   of that label, so `*.example.com` covers `a.example.com` and not
   `a.b.example.com` or `.example.com`. A rule with no port covers only an
@@ -90,16 +97,23 @@ case.
   the rule's tail against the address's. A rule with a tail matches it piece by
   piece: a `*` covers one value and stops at `/`, `\`, `&`, `;`, `#` and their
   encoded forms, an empty piece matches only an empty piece, and a `**` at the
-  end covers the rest of it. A rule whose tail is `?**` also covers no tail and
+  end covers the rest of it. A key the rule's query names, with no `*` in it,
+  must come in the address's query as many times as in the rule's, so
+  `?user=alice&**` does not cover `?user=alice&user=bob` or
+  `?user=alice&%75ser=bob`. In the path, a `*` inside a part stops at `;` and
+  `%3B` the same way, so `docs/*.pdf` does not cover `docs/a.txt;.pdf`. A rule
+  whose tail is `?**` also covers no tail and
   a tail that starts with `#`, such as a body hash. A rule without a tail whose last segment is `*` or
   `**` covers any tail; any other rule without one matches only addresses with
   no tail. A `/` at the end of the path counts: it leaves an empty last segment,
   which only `**` or an empty rule segment matches, so `/api/**` covers `/api`
   and `/api/`, and `/api/*` covers neither `/api/` nor `/api`. A path of `/`
   alone is the same as none. A `.` or `..` part in the path, as the host or a
-  user name, or after the `?` or `#` with a `/` or `\` right before or after
-  it, plain or encoded, makes the address unusable (in the tail a part ends at
-  `/`, `&`, `=`, `;`, `#` and `?`, so `?x=..&y=.` is fine), and so do a backslash anywhere, a space
+  user name, or as any piece of the tail, plain or encoded, makes the address
+  unusable (in the tail a piece ends at `/`, `&`, `=`, `;`, `#` and `?`, so
+  `?dir=..` and `?x=..&y=.` are refused and `?range=1..5` is fine), and so do a
+  control character written as an escape, `%252e`, `%252f` or `%255c`, a
+  backslash anywhere, a space
   at the end, any other character in the host (such as `%`, `;` or a space), a
   port that is not a number, and `//`, `%2F`, `%5C`, `%3F` or `%23` in the
   path. `?v=1.2` holds no such part. A rule that ends in `?.../**`, as older
@@ -124,10 +138,13 @@ case.
 - **Dot parts written another way.** Everywhere, every percent escape is
   decoded first, as UTF-8, and text whose escapes are not UTF-8, such as
   `files/%FF`, is unusable (a rule like that fails to load). A part counts as
-  `.` or `..` when it is one up to its first `;`, `?` or `#` and without what
-  some tools drop at its end: spaces, tabs and `+`, and a control character, space
-  or tab written percent-encoded, as in `..;`, `.. ` or `..%20`. The look-alikes
-  U+FF0E, U+2024 and U+FE52 count as `.`, U+2025 and U+FE30 as `..`, and
+  `.` or `..` when it is one up to its first `;`, `?` or `#` once what some
+  tools drop at both of its ends is gone: a tab, a space, `+`, U+00A0, U+1680,
+  U+2000 to U+200B, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF and the
+  control characters, as in `..;`, `.. `, ` ..` or `..%20`. It counts too when
+  it is one once its escapes are decoded again, as in `..%2500`. The
+  look-alikes U+FF0E, U+2024 and U+FE52 count as `.`, U+2025 and U+FE30 as
+  `..`, U+FF1B and U+FF1F as `;` and `?`, and
   U+FF0F, U+FF3C, U+2215, U+2044, U+29F8, U+2216, U+FE68, U+00A5 and U+20A9 as
   `/`.
 - **Common rules.** `* https://api/**`, `GET https://*.example.com/**`,

@@ -717,10 +717,49 @@ func TestALongNameIsReadAtOnce(t *testing.T) {
 		"GET https://h/" + strings.Repeat("a/", 100000), "GET https://h/" + strings.Repeat("/", 200000) + "x",
 	} {
 		began := time.Now()
-		NormalizeResource(value)
-		_, _ = NormalizePattern(value)
+		if _, ok := NormalizeResource(value); ok {
+			t.Errorf("%.20q is read", value)
+		}
+		if _, err := NormalizePattern(value); err == nil || !strings.Contains(err.Error(), "longer than 16384 characters") {
+			t.Errorf("%.20q loads: %v", value, err)
+		}
 		if took := time.Since(began); took > 2*time.Second {
 			t.Errorf("%.20q took %v", value, took)
+		}
+	}
+	// 16384 characters is the longest, counted as Python counts them.
+	if _, ok := NormalizeResource("reports/" + strings.Repeat("\U0001F600", 16376)); !ok {
+		t.Error("16384 characters are refused")
+	}
+	if _, ok := NormalizeResource("reports/" + strings.Repeat("\U0001F600", 16377)); ok {
+		t.Error("16385 characters are read")
+	}
+}
+
+func TestTheLongestResourceIsMatchedAtOnce(t *testing.T) {
+	pattern, err := NormalizePattern("GET https://api.example/**/" + strings.Repeat("*/", 60) + "z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := "GET https://api.example/"
+	for _, c := range []struct {
+		path string
+		fits bool
+	}{
+		{strings.Repeat("a/", 8170) + "z", true},
+		{strings.Repeat("a/", 8180), false},
+		{strings.Repeat("a", 16300), false},
+	} {
+		resource, ok := NormalizeResource(start + c.path)
+		if !ok || len(start+c.path) > 16384 {
+			t.Fatalf("%.20q is not read", c.path)
+		}
+		began := time.Now()
+		if got := ResourceMatches(pattern, resource); got != c.fits {
+			t.Errorf("%.20q: %v", c.path, got)
+		}
+		if took := time.Since(began); took > 2*time.Second {
+			t.Errorf("%.20q took %v", c.path, took)
 		}
 	}
 }
