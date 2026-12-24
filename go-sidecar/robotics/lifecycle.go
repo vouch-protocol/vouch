@@ -316,3 +316,31 @@ func VerifyDecommission(cred map[string]any, keys Keys, opts VerifyDecommissionO
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
+
+// The names every Vouch Protocol SDK shares for who owns a robot. "Custody"
+// also names who holds a task (custody.go) and which relay carries a data
+// bundle (dtn.go), so these say "ownership". Each calls the first name, so
+// both give the same answer.
+
+// BuildOwnershipHeadOptions configures BuildOwnershipHead. It is
+// BuildCustodyHeadOptions under its shared name: one type, two names.
+type BuildOwnershipHeadOptions = BuildCustodyHeadOptions
+
+// VerifyOwnershipChainOptions configures VerifyOwnershipChain. It is
+// VerifyCustodyChainOptions under its shared name: one type, two names.
+type VerifyOwnershipChainOptions = VerifyCustodyChainOptions
+
+// OwnershipChainResult is CustodyChainResult under its shared name.
+type OwnershipChainResult = CustodyChainResult
+
+// BuildOwnershipHead is BuildCustodyHead by its shared name: the robot signs
+// who owns it now and which transfer it follows.
+func BuildOwnershipHead(robotSigner *signer.Signer, opts BuildOwnershipHeadOptions) (map[string]any, error) {
+	return BuildCustodyHead(robotSigner, opts)
+}
+
+// VerifyOwnershipChain is VerifyCustodyChain by its shared name: the sales of
+// a robot, and who owns it now.
+func VerifyOwnershipChain(transfers []map[string]any, publicKeys map[string]ed25519.PublicKey, opts VerifyOwnershipChainOptions) (bool, OwnershipChainResult) {
+	return VerifyCustodyChain(transfers, publicKeys, opts)
+}

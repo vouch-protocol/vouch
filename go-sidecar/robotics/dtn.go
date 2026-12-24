@@ -1535,3 +1535,25 @@ func CustodyChainOk(transfers Evidence, bundleID, originator string) bool {
 	}))
 	return err == nil && ok
 }
+
+// The names every Vouch Protocol SDK shares for a data bundle's custody.
+// "Custody" also names who holds a task (custody.go) and who owns a robot
+// (lifecycle.go), so these say "bundle". Each calls the first name, so both
+// give the same answer.
+
+// BuildBundleCustodyTransfer is BuildCustodyTransfer by its shared name: a
+// relay signs that it holds a bundle now.
+func BuildBundleCustodyTransfer(s *signer.Signer, bundleID string, previousCustodian *string, epoch int64) (map[string]any, error) {
+	return BuildCustodyTransfer(s, bundleID, previousCustodian, epoch)
+}
+
+// VerifyBundleCustodyTransfer is VerifyCustodyTransfer by its shared name.
+func VerifyBundleCustodyTransfer(transfer map[string]any, custodianKeys Keys, now time.Time) map[string]any {
+	return VerifyCustodyTransfer(transfer, custodianKeys, now)
+}
+
+// BundleCustodyChainOk is CustodyChainOk by its shared name: the bundle's
+// relays form one unbroken chain.
+func BundleCustodyChainOk(transfers Evidence, bundleID, originator string) bool {
+	return CustodyChainOk(transfers, bundleID, originator)
+}

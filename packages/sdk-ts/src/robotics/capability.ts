@@ -184,6 +184,71 @@ export function checkPhysicalAction(
 }
 
 /**
+ * The one reason when the scope credential is refused. These are the core's
+ * own words, so every Vouch Protocol SDK gives the same text.
+ */
+export const SCOPE_NOT_VERIFIED = 'scope credential does not verify';
+
+/** Options for {@link checkSignedPhysicalAction}. */
+export interface CheckSignedPhysicalActionOptions {
+  /** When given, the credential must be about this robot. */
+  subjectDid?: string;
+  /** The verifier's clock (default: now). */
+  now?: Date | string;
+}
+
+/**
+ * Check a proposed physical action against a signed scope credential.
+ *
+ * Use this at a border, where the scope comes from someone else. It checks
+ * the signature first. Only a scope whose credential verifies is used. It
+ * answers what {@link verifyPhysicalScopeCredential} and then
+ * {@link checkPhysicalAction} give together, with the credential read once.
+ *
+ * {@link checkPhysicalAction} is different: it takes a plain scope and checks
+ * no signature. Every Vouch Protocol SDK has this function under the same
+ * name.
+ *
+ * An action value that cannot be read gives the same reasons as
+ * {@link checkPhysicalAction}. A credential that does not verify gives
+ * `ok: false` and the one reason {@link SCOPE_NOT_VERIFIED}.
+ *
+ * @param credential The signed PhysicalCapabilityScope credential.
+ * @param action The action the robot wants to take.
+ * @param keys The key of the credential's issuer: a `{did: key}` map, a
+ *   resolver, or the bare key of a did:key issuer.
+ */
+export function checkSignedPhysicalAction(
+  credential: Record<string, unknown>,
+  action: PhysicalAction,
+  keys: Keys,
+  opts: CheckSignedPhysicalActionOptions = {}
+): CheckResult {
+  const own = checkPhysicalAction({}, action);
+  if (!own.ok) return own;
+  const refused: CheckResult = { ok: false, reasons: [SCOPE_NOT_VERIFIED] };
+  const k = keyArgs(credential, keys);
+  if (!k) return refused;
+  let r: { ok?: unknown; reasons?: unknown };
+  try {
+    r = rcall<{ ok?: unknown; reasons?: unknown }>('check_physical_action', {
+      scopeCredential: credential,
+      action,
+      publicKey: k.publicKey,
+      issuerDid: k.issuerDid,
+      robotDid: opts?.subjectDid,
+      now: nowArg(opts?.now),
+    });
+  } catch {
+    return refused;
+  }
+  if (r === null || typeof r !== 'object' || !Array.isArray(r.reasons)) return refused;
+  if (r.ok === true) return { ok: true, reasons: [] };
+  const reasons = r.reasons.filter((x): x is string => typeof x === 'string');
+  return { ok: false, reasons: reasons.length > 0 ? reasons : [SCOPE_NOT_VERIFIED] };
+}
+
+/**
  * Report whether `child` is a valid attenuation of `parent`: never broader on
  * any physical dimension. Both scopes must be well-formed; for every dimension
  * the parent sets, the child must set it too and be no broader (a cap no

@@ -105,6 +105,17 @@ def build_robot_identity(
     return root_of_trust._sign(issuer_signer, credential, created=created)
 
 
+#: :func:`build_robot_identity` by its shared name
+#: (``buildRobotIdentityCredential``), like ``build_agent_identity_credential``.
+#: A maker signs it about a robot. It is a different call from
+#: :func:`vouch.profiles.robotics.identity.mint_robot_identity`, where the robot
+#: signs for itself. The same function under a second name.
+build_robot_identity_credential = build_robot_identity
+
+#: The refusal when the keys you hold are given under both names.
+PINNED_KEYS_TWICE = "give this once, as pinned_keys or trusted_roots, not both"
+
+
 def verify_robot_identity_chain(
     authority_identity: Dict[str, Any],
     recognized_issuer_credential: Dict[str, Any],
@@ -117,6 +128,7 @@ def verify_robot_identity_chain(
     trusted_roots: Optional[Dict[str, str]] = None,
     clock_skew_seconds: int = 30,
     is_revoked: Optional[Callable[[Dict[str, Any]], bool]] = None,
+    pinned_keys: Optional[Dict[str, str]] = None,
 ) -> RobotIdentityChainResult:
     """
     Verify a robot's identity against a single pinned Vouch root, confirming both
@@ -135,14 +147,27 @@ def verify_robot_identity_chain(
        attestation's hardware key must be exactly that key (else
        ``hardware_root_mismatch``), and only then is ``hardware_rooted`` True.
 
+    `pinned_keys` gives keys you already hold: a map from a DID to its key, so
+    nothing is fetched for that DID. Use it for an issuer whose DID is not a
+    did:key. `trusted_roots` is its earlier name and keeps working. Give the
+    map under one of the two names, never both. It is a different thing from
+    `trusted_root`, the one root you trust, so those two go together.
+
     Returns a :class:`RobotIdentityChainResult` with a reason code on any failure,
     matching the anchor-once, reason-code style of the underlying root_of_trust.
+
+    Raises:
+        TypeError: `pinned_keys` and `trusted_roots` are both given.
     """
     import base64
 
     from vouch import timefmt
     from vouch.crypto.ed25519_check import raw_public_key
 
+    # Checked first, before any credential is read.
+    if pinned_keys is not None and trusted_roots is not None:
+        raise TypeError(PINNED_KEYS_TWICE)
+    keys = trusted_roots if pinned_keys is None else pinned_keys
     # A caller error, not a verdict: a skew outside 0..120 is refused outright.
     timefmt.check_clock_skew(clock_skew_seconds)
     resolved = (
@@ -162,7 +187,7 @@ def verify_robot_identity_chain(
             "clockSkewSeconds": clock_skew_seconds,
         },
         credentials={"recognized": recognized_issuer_credential, "identity": authority_identity},
-        trusted_roots=trusted_roots,
+        trusted_roots=keys,
         allow_did_resolution=allow_did_resolution,
         is_revoked=is_revoked,
     )
@@ -181,5 +206,7 @@ __all__ = [
     "ACTION_ISSUE_ROBOT_IDENTITY",
     "RobotIdentityChainResult",
     "build_robot_identity",
+    "build_robot_identity_credential",
     "verify_robot_identity_chain",
+    "PINNED_KEYS_TWICE",
 ]

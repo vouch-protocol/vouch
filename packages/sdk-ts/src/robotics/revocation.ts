@@ -85,6 +85,9 @@ export interface CheckCredentialStatusOptions {
  * be the one an entry references and come from the credential's issuer; with
  * `keys`, its own signature must verify. A mismatch throws RoboticsError. The
  * rules run in the core.
+ *
+ * This reads the bit. It checks the list's own signature only when `keys` is
+ * given. {@link checkRobotCredentialStatus} always checks it.
  */
 export function checkCredentialStatus(
   credential: Record<string, unknown>,
@@ -107,4 +110,48 @@ export function checkCredentialStatus(
     throw new RoboticsError(coreMessage(e));
   }
   return r.result === true;
+}
+
+/** Options for {@link checkRobotCredentialStatus}: `keys` is required. */
+export interface CheckRobotCredentialStatusOptions {
+  /** Which bit to read (revocation by default). */
+  statusPurpose?: StatusPurpose;
+  /** The key of the list's issuer: a `{did: key}` map, a resolver, or the bare key of a did:key issuer. */
+  keys: NonNullable<Keys>;
+  /** The verifier's clock for the list's proof dates (default: now). */
+  now?: Date | string;
+}
+
+/** The refusal when the signed status check is given no key source. */
+export const KEYS_NEEDED =
+  "checkRobotCredentialStatus always checks the status list's signature: give keys, the keys of the list's issuer";
+
+/**
+ * True when the status list marks `credential` for the purpose, after
+ * checking the list's own signature.
+ *
+ * This is {@link checkCredentialStatus} with the signature check always on.
+ * Use it when the list came from somewhere you do not control. Every Vouch
+ * Protocol SDK has this function under the same name.
+ *
+ * False when the credential has no status entry for the purpose, or when
+ * every matching bit is clear. A list that no entry references, a list from
+ * another issuer, and a list whose signature does not verify all throw
+ * RoboticsError. The rules run in the core.
+ *
+ * @throws TypeError `opts.keys` is missing.
+ */
+export function checkRobotCredentialStatus(
+  credential: Record<string, unknown>,
+  statusListCredential: Record<string, unknown>,
+  opts: CheckRobotCredentialStatusOptions
+): boolean {
+  if (opts === undefined || opts === null || opts.keys === undefined || opts.keys === null) {
+    throw new TypeError(KEYS_NEEDED);
+  }
+  return checkCredentialStatus(credential, statusListCredential, {
+    statusPurpose: opts.statusPurpose,
+    keys: opts.keys,
+    now: opts.now,
+  });
 }

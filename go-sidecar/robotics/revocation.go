@@ -72,11 +72,12 @@ func AttachCredentialStatus(cred map[string]any, s *signer.Signer, opts AttachSt
 // supplied status list. An empty statusPurpose defaults to revocation.
 //
 // The caller MUST verify the Data Integrity proof on statusListCredential before
-// calling this. Returns false only when the credential carries no entry for the
-// purpose. When it carries one but none references this list, or the list is
-// not from the credential's issuer, it returns an error: the caller asked the
-// wrong list, which is never the same as "not revoked". Every matching entry
-// is checked; any set bit returns true.
+// calling this, or call CheckRobotCredentialStatus, which checks it. Returns
+// false only when the credential carries no entry for the purpose. When it
+// carries one but none references this list, or the list is not from the
+// credential's issuer, it returns an error: the caller asked the wrong list,
+// which is never the same as "not revoked". Every matching entry is checked;
+// any set bit returns true.
 func CheckCredentialStatus(cred, statusListCredential map[string]any, statusPurpose string) (bool, error) {
 	if statusPurpose == "" {
 		statusPurpose = signer.StatusPurposeRevocation
@@ -89,6 +90,31 @@ func CheckCredentialStatus(cred, statusListCredential map[string]any, statusPurp
 		return false, &StatusError{err.Error()}
 	}
 	return set, nil
+}
+
+// KeysNeeded is the refusal when CheckRobotCredentialStatus is given no key
+// source.
+const KeysNeeded = "CheckRobotCredentialStatus always checks the status list's signature: give keys, the keys of the list's issuer"
+
+// CheckRobotCredentialStatus returns true if the robot credential's status
+// bit for statusPurpose is set in the status list, after checking the list's
+// own signature. An empty statusPurpose defaults to revocation.
+//
+// It is CheckCredentialStatusSigned under the name every Vouch Protocol SDK
+// shares, with one more rule: keys must name a key (a map, a resolver or a
+// bare key), or it returns an error before reading anything. Use it when the
+// list came from somewhere you do not control. CheckCredentialStatus reads the
+// bit only.
+//
+// It returns false, nil when the credential has no entry for the purpose, or
+// when every matching bit is clear. A list that no entry references, a list
+// from another issuer, and a list whose signature does not verify are errors.
+// now is the verifier's clock for the list's proof dates (zero = host clock).
+func CheckRobotCredentialStatus(cred, statusList map[string]any, statusPurpose string, keys Keys, now time.Time) (bool, error) {
+	if NoKeySource(keys) {
+		return false, &StatusError{KeysNeeded}
+	}
+	return CheckCredentialStatusSigned(cred, statusList, statusPurpose, keys, now)
 }
 
 // asAnyList coerces the list shapes credentialStatus may take: a []any (as a
