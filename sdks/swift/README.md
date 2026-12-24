@@ -63,6 +63,10 @@ Binary values are `Data`; credentials and proofs are JSON `String`s. The lower
 level UniFFI functions (`canonicalize(json:)`, `generateEd25519()`, ...) are also
 exported directly if you prefer them over the `Vouch` namespace.
 
+## Help for errors
+
+A `CoreError` has a `help` property that says what to do next, in one or two plain sentences, or `nil` when there is none. The error message is the same as before. `Vouch.help(forReason:detail:)` looks up the help for a reason you already have.
+
 ## Interop
 
 Output is verified byte-for-byte against the shared cross-language vectors in

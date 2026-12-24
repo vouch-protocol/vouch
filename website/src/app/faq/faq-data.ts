@@ -1227,7 +1227,14 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 3. **Outside the validity window**: the credential expired, or isn't valid yet.
 4. **Already used**: the verifier accepted this credential before. Sign a fresh one per call.
 5. **Revoked, or status unavailable**: the status bit is set, or the status list couldn't be fetched and checked.
-6. **Untrusted chain start**: the credential carries a delegation chain, and either no trusted root was given or the chain starts somewhere else. \`vouch trust <DID>\` saves a root in the policy in use.`,
+6. **Untrusted chain start**: the credential carries a delegation chain, and either no trusted root was given or the chain starts somewhere else. If you are the caller, get a chain that starts with someone the server trusts. If you own the server, you decide on purpose whether to trust that start.`,
+      },
+      {
+        q: 'What does the help field on a refusal mean?',
+        a: `When something is refused, the answer can carry a short \`help\` sentence. It tells you what to do next, in plain words. For example, a guard that got no credential says: "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign."
+
+The \`reason\` and \`detail\` are the same as before, so anything that matches on them keeps working. The help is extra. It is a \`help\` key in the JSON, a \`.help\` attribute in code, a \`Vouch-Help\` header from the sidecars, and a \`What to do:\` line at the command line. A refusal with no help line simply has none.`,
+        helpLinks: [{ label: 'Reading a refusal', href: '/help/#reading-a-refusal' }],
       },
       {
         q: 'Vouch Protocol says my key file can be read by other users. What do I do?',

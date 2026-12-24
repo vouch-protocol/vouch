@@ -8,6 +8,10 @@
 namespace vouch_core {
     string version();
 
+    // Refusal help: fixed plain text on what to do next, from one table.
+    string? help_for(string reason, string? detail);
+    string help_for_message(string text, i32? exit_code);
+
     // JCS canonicalization (RFC 8785).
     [Throws=CoreError]
     string canonicalize(string json);

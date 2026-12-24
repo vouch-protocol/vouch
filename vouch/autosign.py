@@ -156,8 +156,17 @@ class SigningRefusedError(PermissionError):
     damaged, ``VOUCH_KEY`` is broken, or the signer fails), and under a
     delegation grant when the call reaches outside the grant (another action,
     target or resource than the grant allows). The message says what to do,
-    for example run ``vouch init``.
+    for example run ``vouch init``. ``help`` says what to do next in one or
+    two plain sentences (None when the help table has nothing for it); it is
+    fixed text, so it never repeats anything from the message.
     """
+
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next, in one or two plain sentences, or None."""
+        from vouch._help import help_for
+
+        return help_for(str(self))
 
 
 def reset_default_signer() -> None:

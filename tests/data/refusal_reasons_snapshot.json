@@ -1,0 +1,199 @@
+{
+  "about": "Today's guard and verifier refusal words, frozen. People match on them, so a change here is a breaking change: tests/test_refusal_help_guard.py fails until this file is updated on purpose.",
+  "guardReasons": [
+    "no credential",
+    "credential not readable",
+    "request body too large",
+    "untrusted issuer",
+    "credential did not verify",
+    "credential does not match request",
+    "credential already used",
+    "credential revoked",
+    "credential suspended",
+    "revocation status unavailable",
+    "grant revoked",
+    "grant suspended",
+    "grant status unavailable",
+    "tool is not protected",
+    "too many credential checks in progress",
+    "too many credential checks in progress for this issuer",
+    "no live session",
+    "trust below threshold",
+    "authority not fresh",
+    "intent not fresh",
+    "unknown did",
+    "no matching rule",
+    "resource outside scope",
+    "invalid resource",
+    "malformed rules"
+  ],
+  "engine": {
+    "DETAIL_AMOUNT": "intent.amount does not match the amount this call spends",
+    "DETAIL_CALL_AMOUNT": "the call's amount is not a finite number the guard can compare",
+    "DETAIL_CHAIN_REQUIRED": "delegation chain required",
+    "DETAIL_CHAIN_UNTRUSTED": "delegation chain is not trusted",
+    "DETAIL_FAILED": "signature, issuer binding, or validity window failed",
+    "DETAIL_GRANT": "a delegation grant is not a call credential",
+    "DETAIL_GRANT_EPOCH": "a delegating grant is not under its delegate's current authority epoch",
+    "DETAIL_GRANT_EXPIRED": "a delegating grant has expired",
+    "DETAIL_GRANT_NOT_YET_VALID": "a delegating grant is not valid yet",
+    "DETAIL_GRANT_WINDOW": "validity window reaches outside the delegating grant's",
+    "DETAIL_LIFETIME": "validity window is longer than this server accepts",
+    "DETAIL_NOT_CANONICAL": "arguments cannot be canonicalized",
+    "DETAIL_NOT_JSON": "not valid JSON",
+    "DETAIL_NOT_OBJECT": "credential must be a JSON object",
+    "DETAIL_NO_ISSUER": "no issuer",
+    "DETAIL_NO_TARGET": "the policy has no target, the name callers sign for",
+    "DETAIL_NO_WORKSPACE_CHECK": "this server does not check which workspace a call comes from",
+    "DETAIL_OWN_CREDENTIAL": "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name",
+    "DETAIL_RESOURCE": "intent.resource does not match these arguments",
+    "DETAIL_REVOKED_AGENT": "this server revoked the agent, or one above it",
+    "DETAIL_REVOKED_GRANT": "this server revoked it",
+    "DETAIL_REVOKED_LIST": "this server's revoked list cannot be used",
+    "DETAIL_SCOPE": "scope exceeds the delegating grant",
+    "DETAIL_STORE_UNAVAILABLE": "replay store unavailable",
+    "DETAIL_TEMPLATE": "an argument does not fit the resource template",
+    "DETAIL_TOO_DEEP": "nested too deeply",
+    "DETAIL_TOO_LARGE": "credential too large",
+    "REASON_ALREADY_USED": "credential already used",
+    "REASON_AUTHORITY": "authority not fresh",
+    "REASON_BODY_TOO_LARGE": "request body too large",
+    "REASON_BUSY": "too many credential checks in progress",
+    "REASON_BUSY_ISSUER": "too many credential checks in progress for this issuer",
+    "REASON_DID_NOT_VERIFY": "credential did not verify",
+    "REASON_GRANT_REVOKED": "grant revoked",
+    "REASON_GRANT_STATUS_UNAVAILABLE": "grant status unavailable",
+    "REASON_GRANT_SUSPENDED": "grant suspended",
+    "REASON_INTENT": "intent not fresh",
+    "REASON_LOW_TRUST": "trust below threshold",
+    "REASON_MISMATCH": "credential does not match request",
+    "REASON_NOT_PROTECTED": "tool is not protected",
+    "REASON_NOT_READABLE": "credential not readable",
+    "REASON_NO_CREDENTIAL": "no credential",
+    "REASON_NO_SESSION": "no live session",
+    "REASON_REVOKED": "credential revoked",
+    "REASON_STATUS_UNAVAILABLE": "revocation status unavailable",
+    "REASON_SUSPENDED": "credential suspended",
+    "REASON_UNTRUSTED_ISSUER": "untrusted issuer"
+  },
+  "rules": {
+    "REASON_INVALID_RESOURCE": "invalid resource",
+    "REASON_MALFORMED_RULES": "malformed rules",
+    "REASON_NO_MATCHING_RULE": "no matching rule",
+    "REASON_RESOURCE_OUTSIDE_SCOPE": "resource outside scope",
+    "REASON_UNKNOWN_DID": "unknown did"
+  },
+  "freshness": {
+    "REASON_AUTHORITY": "authority not fresh",
+    "REASON_INTENT": "intent not fresh",
+    "REASON_LOW_TRUST": "trust below threshold",
+    "REASON_NO_SESSION": "no live session"
+  },
+  "mcp": {
+    "DETAIL_NEW_ROUND": "each round of a call needs a new credential"
+  },
+  "a2a": {
+    "DETAIL_CARD_CHANGED": "the card does not match its credential: it was changed after signing, or the credential was signed for another card"
+  },
+  "spiffeDetails": [
+    "no SPIFFE ID from the mTLS peer",
+    "the mTLS peer SPIFFE ID is malformed",
+    "the mTLS peer trust domain is not accepted",
+    "no SPIFFE binding for this issuer",
+    "the SPIFFE binding did not verify",
+    "the mTLS peer SPIFFE ID does not match the binding"
+  ],
+  "statusRefusals": {
+    "revoked": "credential revoked",
+    "suspended": "credential suspended",
+    "status_unavailable": "revocation status unavailable",
+    "delegation_revoked": "grant revoked",
+    "delegation_suspended": "grant suspended",
+    "delegation_status_unavailable": "grant status unavailable",
+    "revoked_here:agent": "credential revoked",
+    "revoked_here:grant": "grant revoked",
+    "revoked_list_unavailable": "revocation status unavailable",
+    "this credential was already used": "credential already used"
+  },
+  "verifier": {
+    "REASON_BUDGET": "verifier_budget_exceeded",
+    "REASON_CHAIN_REQUIRED": "delegation_chain_required",
+    "REASON_NO_KEY": "no key to check the signature with",
+    "REASON_PARENT_MISMATCH": "delegation_parent_mismatch",
+    "REASON_POLICY_CHAIN_REQUIRED": "delegation chain required",
+    "REASON_POLICY_KEY_NOT_PINNED": "the public key given is not the key the policy pins for this issuer",
+    "REASON_POLICY_LIFETIME": "credential lifetime is longer than the policy's credential.maxLifetime",
+    "REASON_POLICY_NO_RESOURCE": "intent.resource is empty or unspecified (checks.requireResource)",
+    "REASON_POLICY_TOO_LARGE": "credential too large",
+    "REASON_POLICY_UNTRUSTED_ISSUER": "the policy does not trust this issuer",
+    "REASON_REPLAYED": "this credential was already used",
+    "REASON_START_NOT_LISTED": "the chain's starting point is not trusted: run `vouch trust <root DID>` (it is not one of the trusted roots)",
+    "REASON_UNPINNED_DID_KEY": "the issuer is a did:key that was not pinned or listed: pass its key, or list its DID in the trusted roots",
+    "REASON_UNTRUSTED_START": "the chain's starting point is not trusted: run `vouch trust <root DID>`"
+  },
+  "httpStatus": {
+    "no credential": 401,
+    "credential not readable": 401,
+    "request body too large": 413,
+    "untrusted issuer": 401,
+    "credential did not verify": 401,
+    "credential does not match request": 403,
+    "credential already used": 401,
+    "credential revoked": 401,
+    "credential suspended": 401,
+    "revocation status unavailable": 503,
+    "grant revoked": 401,
+    "grant suspended": 401,
+    "grant status unavailable": 503,
+    "tool is not protected": 403,
+    "too many credential checks in progress": 503,
+    "too many credential checks in progress for this issuer": 503,
+    "no live session": 403,
+    "trust below threshold": 403,
+    "authority not fresh": 403,
+    "intent not fresh": 403,
+    "unknown did": 403,
+    "no matching rule": 403,
+    "resource outside scope": 403,
+    "invalid resource": 403,
+    "malformed rules": 403
+  },
+  "httpStatusWithDetail": [
+    [
+      "credential not readable",
+      "credential too large",
+      413
+    ],
+    [
+      "credential did not verify",
+      "replay store unavailable",
+      503
+    ],
+    [
+      "credential did not verify",
+      "signature, issuer binding, or validity window failed",
+      401
+    ]
+  ],
+  "refusalKeys": {
+    "withDetail": [
+      "error",
+      "reason",
+      "tool",
+      "detail"
+    ],
+    "withoutDetail": [
+      "error",
+      "reason",
+      "tool"
+    ]
+  },
+  "refusalText": {
+    "withDetail": "{\"error\":\"refused\",\"reason\":\"credential not readable\",\"tool\":\"t\",\"detail\":\"not valid JSON\"}",
+    "withoutDetail": "{\"error\":\"refused\",\"reason\":\"no credential\",\"tool\":\"t\"}"
+  },
+  "refusedMessage": {
+    "withDetail": "credential not readable (not valid JSON)",
+    "withoutDetail": "no credential"
+  }
+}

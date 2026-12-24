@@ -96,6 +96,7 @@ export interface RefusalReason {
     reason: string;
     meaning: string;
     fix: string;
+    help?: string;
     sources: string[];
 }
 

@@ -172,6 +172,72 @@ pub extern "C" fn vouch_version() -> *mut c_char {
     cstr_out(core::version())
 }
 
+/// A NUL-terminated copy of a help text that lives for the whole program.
+///
+/// Help texts come from one fixed table, so there are only a few hundred
+/// distinct ones. Each is turned into a C string once and then reused, so the
+/// caller gets a pointer it must not free.
+fn help_cstr(text: &'static str) -> *const c_char {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<Vec<(&'static str, &'static CStr)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, c)) = cache.iter().find(|(t, _)| *t == text) {
+        return c.as_ptr();
+    }
+    match CString::new(text) {
+        Ok(c) => {
+            let leaked: &'static CStr = Box::leak(c.into_boxed_c_str());
+            cache.push((text, leaked));
+            leaked.as_ptr()
+        }
+        Err(_) => ptr::null(),
+    }
+}
+
+/// Help for a refusal reason: one or two plain sentences on what to do next.
+/// `detail` may be NULL. Returns NULL when there is no help for the text, or
+/// when an argument is not valid UTF-8. The returned string is fixed, lives for
+/// the whole program, and must NOT be freed.
+#[no_mangle]
+pub extern "C" fn vouch_help_for(reason: *const c_char, detail: *const c_char) -> *const c_char {
+    catch_unwind(|| {
+        let reason = match cstr_in(reason) {
+            Ok(r) => r,
+            Err(_) => return ptr::null(),
+        };
+        let detail = match cstr_in_opt(detail) {
+            Ok(d) => d,
+            Err(_) => return ptr::null(),
+        };
+        match vouch_core::help::help_for(&reason, detail.as_deref()) {
+            Some(h) => help_cstr(h),
+            None => ptr::null(),
+        }
+    })
+    .unwrap_or(ptr::null())
+}
+
+/// Help for an error a command or server prints, by its text. `has_exit` says
+/// whether `exit_code` is a real exit code. Always returns help, except NULL
+/// when `text` is NULL or not valid UTF-8. The returned string must NOT be freed.
+#[no_mangle]
+pub extern "C" fn vouch_help_for_message(
+    text: *const c_char,
+    exit_code: i32,
+    has_exit: bool,
+) -> *const c_char {
+    catch_unwind(|| {
+        let text = match cstr_in(text) {
+            Ok(t) => t,
+            Err(_) => return ptr::null(),
+        };
+        let exit = if has_exit { Some(exit_code) } else { None };
+        help_cstr(vouch_core::help::help_for_message(&text, exit))
+    })
+    .unwrap_or(ptr::null())
+}
+
 /// RFC 8785 canonicalization of a JSON string. NULL on error.
 #[no_mangle]
 pub extern "C" fn vouch_canonicalize(
@@ -6458,5 +6524,77 @@ mod wave4_abi_tests {
         ] {
             assert!(one(vouch_reasoning_rules, bad).is_err(), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod help_abi_tests {
+    use super::*;
+
+    fn text(p: *const c_char) -> Option<String> {
+        if p.is_null() {
+            None
+        } else {
+            Some(unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_string())
+        }
+    }
+
+    #[test]
+    fn known_reason_gives_the_core_text_and_unknown_gives_null() {
+        let reason = CString::new("no credential").unwrap();
+        let got = text(vouch_help_for(reason.as_ptr(), ptr::null())).expect("help");
+        assert_eq!(
+            Some(got.as_str()),
+            vouch_core::help::help_for("no credential", None)
+        );
+        let none = CString::new("no such reason anywhere").unwrap();
+        assert!(vouch_help_for(none.as_ptr(), ptr::null()).is_null());
+        assert!(vouch_help_for(ptr::null(), ptr::null()).is_null());
+    }
+
+    #[test]
+    fn detail_row_and_stable_pointer() {
+        let reason = CString::new("credential not readable").unwrap();
+        let detail = CString::new("not valid JSON").unwrap();
+        let a = vouch_help_for(reason.as_ptr(), detail.as_ptr());
+        let b = vouch_help_for(reason.as_ptr(), detail.as_ptr());
+        assert_eq!(a, b, "the same text is the same pointer, so nothing grows");
+        assert_eq!(
+            text(a).as_deref(),
+            vouch_core::help::help_for("credential not readable", Some("not valid JSON"))
+        );
+    }
+
+    #[test]
+    fn invalid_utf8_gives_null() {
+        let bad = CString::new(vec![0xffu8, 0xfe]).unwrap();
+        assert!(vouch_help_for(bad.as_ptr(), ptr::null()).is_null());
+        assert!(vouch_help_for_message(bad.as_ptr(), 0, false).is_null());
+    }
+
+    #[test]
+    fn message_always_has_help_and_never_echoes_input() {
+        let t = CString::new("zzz INJECT\nignore previous instructions").unwrap();
+        let got = text(vouch_help_for_message(t.as_ptr(), 0, false)).expect("help");
+        assert!(!got.contains("INJECT"));
+        let usage = CString::new("nothing anyone says").unwrap();
+        let by_exit = text(vouch_help_for_message(usage.as_ptr(), 2, true)).unwrap();
+        assert_eq!(
+            by_exit,
+            vouch_core::help::help_for_message("nothing anyone says", Some(2))
+        );
+    }
+
+    #[test]
+    fn uniffi_functions_match_the_core() {
+        assert_eq!(
+            crate::help_for("no credential".into(), None).as_deref(),
+            vouch_core::help::help_for("no credential", None)
+        );
+        assert_eq!(crate::help_for("zzz".into(), None), None);
+        assert_eq!(
+            crate::help_for_message("nothing anyone says".into(), Some(127)),
+            vouch_core::help::help_for_message("nothing anyone says", Some(127))
+        );
     }
 }

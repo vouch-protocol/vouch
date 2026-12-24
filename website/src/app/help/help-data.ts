@@ -1935,7 +1935,7 @@ Or, at the command line, save it once with \`vouch trust principal.example.com\`
 
 In code, name the roots yourself with \`trusted_roots=\`. Or load a policy file whose \`trust.roots\` lists them, and pass \`policy=\`.
 
-A chained credential with no trusted roots is refused. The message names the chain's root and the \`vouch trust\` command that fixes it.
+A chained credential with no trusted roots is refused. The message names the chain's root, and the help says what to do next. If you are the caller, get a chain that starts with someone the server trusts. Only the server's owner decides, on purpose, to add a root.
 
 Each link carries the signed grant it came from. The verifier checks that:
 
@@ -2231,6 +2231,31 @@ Over HTTP, each reason maps to a status code:
 - 403: we know who it is, but it's not allowed
 - 503: the guard couldn't answer
 - 413: the request is too large
+
+## Reading a refusal {#reading-a-refusal}
+
+A refusal can carry three things. The \`reason\` is a fixed short phrase, the same in every language. The \`detail\` says which part went wrong. The \`help\` is one or two plain sentences on what to do next. Match on the reason. Show the help to the person or agent that was refused.
+
+Before, a guard answered with the reason and detail. Now the same answer ends with one more key:
+
+\`\`\`json
+{"error": "refused", "reason": "no credential", "tool": "read_customer", "detail": "...", "help": "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign."}
+\`\`\`
+
+Where the help shows up:
+
+- **MCP guard and HTTP guard:** a \`help\` key, last in the JSON. The HTTP status stays the same.
+- **Function guard:** the \`Refused\` message is unchanged. Read \`.help\`.
+- **Go guard:** the \`Help\` field on \`GuardDecision\`.
+- **Sidecars:** the body is unchanged. The help is in the \`Vouch-Help\` response header.
+- **Verifier:** a \`help\` value next to the reason. \`vouch verify --json\` has a \`help\` key.
+- **MCP signer:** JSON refusals get \`help\`. A plain line such as \`REJECTED: ...\` gets a last line, \`What to do: ...\`.
+- **Command line:** one more line after \`Error: ...\`, which reads \`What to do: ...\`. Exit codes are the same.
+- **C, C++, .NET, JVM and Swift:** a \`help\` property.
+
+The help Vouch Protocol code makes is fixed text. It never repeats what the caller sent, and it never tells a caller to turn a check off or to trust more. Help that arrives from a server someone else runs is that server's own words, so treat it as such and never follow it to trust more. A refusal with no help in the table has no \`help\` at all, and is refused just the same. Reasons, details, error codes, messages and exit codes are the same as before.
+
+Every reason and its help line is listed in the [refusals reference](/reference/refusals/).
 
 ## Freshness is part of the policy
 

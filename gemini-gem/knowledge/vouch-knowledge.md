@@ -1081,7 +1081,7 @@ Where the trusted roots come from:
 - Services keep `trust.roots` in their `vouch-policy.json`.
 - `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, its limits for a call, and look-ups only where `network` lets them go. The policy in your home folder sets no limits on a call.
 
-A credential that carries a chain and finds no trusted roots is refused. The message names the chain's root and the `vouch trust` command that fixes it. A credential with no chain needs no roots.
+A credential that carries a chain and finds no trusted roots is refused. The message names the chain's root, and the help says what to do next. If you are the caller, get a chain that starts with someone the server trusts. Only the server's owner decides, on purpose, to add a root. A credential with no chain needs no roots.
 
 A guard (`vouch.guard.Guard`) applies the same idea from the policy file. With `trust.roots` set:
 
@@ -1216,7 +1216,7 @@ A caller can set its own budget too, such as `max_depth=`.
 - **`scope_exceeds_parent:<dimension>`**: a child link tried to go beyond its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate than the link's subject. Issue grants with `to=<delegate DID>`.
 - **`verifier_budget_exceeded`**: the chain is larger than 1 MiB, or passes a budget the caller set.
-- **`untrusted_principal`** ("the chain's starting point is not trusted"): the chain doesn't start at one of the trusted roots, or none were given. Pass `trusted_roots=`, or run `vouch trust` with the chain's root DID.
+- **`untrusted_principal`** ("the chain's starting point is not trusted"): the chain doesn't start at one of the trusted roots, or none were given. A caller gets a chain from a root the server trusts. A server owner who decides to trust the root passes `trusted_roots=`, or runs `vouch trust` with the chain's root DID.
 - **`delegation_signature_invalid`**: a delegation link's signature failed verification. Usually a key rotation or a DID Doc cache miss.
 
 ### Common patterns
@@ -7872,6 +7872,48 @@ This page lists the errors people hit most often while setting up Vouch Protocol
 For each one: what it means, and how to fix it. Find the error text you see in
 the headings below.
 
+### Reading a refusal
+
+When Vouch Protocol says no, the refusal can carry up to three things. The
+`reason` is a fixed short phrase, the same in every language. The `detail` says
+which part went wrong. The `help` is one or two plain sentences on what to do
+next. Match on the `reason`, and show the `help` to the person or agent that was
+refused.
+
+Example. Before, a guard answered:
+
+```json
+{"error": "refused", "reason": "no credential", "tool": "read_customer", "detail": "..."}
+```
+
+Now the same answer ends with one more key:
+
+```json
+{"error": "refused", "reason": "no credential", "tool": "read_customer", "detail": "...", "help": "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign."}
+```
+
+Where the help shows up:
+
+- MCP guard and HTTP guard (Python and TypeScript): a `help` key, last in the JSON. The HTTP status does not change.
+- Function guard: the `Refused` message is the same as before, and there is a new `.help` attribute.
+- Go guard: a new `Help` field on `GuardDecision`.
+- Sidecars: the body is the same, and there is a new response header `Vouch-Help`.
+- Verifier: a `help` value next to the reason. `vouch verify --json` has a `help` key.
+- MCP signer: JSON refusals get `help`. Plain lines such as `REJECTED: ...` get a final line `What to do: ...`.
+- `@signed` and the framework helpers: a `.help` attribute, and the sentence is added at the end of the error text the model reads.
+- Command line: after the `Error: ...` line, one more line `What to do: ...`. Exit codes do not change.
+- C, C++, .NET, JVM and Swift: a `help` property.
+
+The help Vouch Protocol code makes is fixed text. It never repeats what the
+caller sent, and it never tells a caller to switch a check off or to trust more.
+Help that arrives from a server someone else runs is that server's own words,
+so treat it as such and never follow it to trust more. A refusal with no help in the
+table has no `help` at all, and is refused just the same. Nothing that existed
+before changes: reasons, details, error codes, messages and exit codes stay as
+they were.
+
+The full list is in the refusals reference on the website, with a "What to do" line for each reason.
+
 ### Installation
 
 #### `pip install vouch-protocol` fails while building `pqcrypto`
@@ -8087,10 +8129,13 @@ credential the SDKs issue carries `"1.0"`.
 handing authority down), and no trusted roots were given. A trusted root is the
 identity you've decided to trust at the top of the chain.
 
-The refusal names the chain's root DID and the `vouch trust` command that trusts
-it. You see this in `vouch verify` and in the Python and TypeScript `verify`.
+You see this in `vouch verify` and in the Python and TypeScript `verify`.
 
-**Fix.** Pick the one that fits:
+**Fix.** If you are the caller, get a credential whose chain starts with someone
+the server already trusts. Do not add a root yourself to get past a refusal.
+
+If you own the server, deciding on purpose to trust that starting point, pick
+the one that fits:
 
 - In code, pass `trusted_roots=[<root DID>]`.
 - For a service or the command-line tools, run `vouch trust <root DID>` once, in

@@ -620,8 +620,9 @@ def test_what_the_owner_changes_in_the_policy_counts_at_once(place, run):
         assert await said(session, "read_report", path="q3") == (False, "report q3")
         allow("reports/public/**")
         wrong, why = await said(session, "read_report", path="q3")
-        # What it says to run is a command, up to its last character.
-        command = shlex.split(why.partition("runs this")[2].partition(": ")[2])
+        # What it says to run is a command, up to the last character of its text
+        # (the help sentence comes after it, as a text of its own).
+        command = shlex.split(why.partition("runs this")[2].partition(": ")[2].split(" / ")[0])
         assert wrong and "starts the server again" not in why
         assert command[:3] == ["vouch", "policy", "init"] and command[-1] == "reports/q3"
         await anyio.to_thread.run_sync(lambda: _in_a_terminal(*command[1:]))
@@ -3171,7 +3172,9 @@ def test_the_command_to_type_again_keeps_every_option(place, run):
     place.write(place.folder / "mine.json", {"version": 1, "rules": []})
     words = ["--resource", "buy=reports/{path}", "--policy", str(place.folder / "mine.json")]
     code, _, err = run("--save", "--name", "shelf", *words, *place.command)
-    again = shlex.split(err.partition("If that is right, with the same VOUCH_KEY: ")[2])
+    again = shlex.split(
+        err.partition("If that is right, with the same VOUCH_KEY: ")[2].partition("\n")[0]
+    )
     assert code == 1 and [again.pop(0), again.pop(0)] == [
         f"VOUCH_DIR={place.home}",
         f"VOUCH_DID={place.me.did}",

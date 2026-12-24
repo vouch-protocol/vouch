@@ -2554,6 +2554,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 refusal["iss"] = issuer
             if reason in _NO_STATUS:
                 refusal["status_lists"] = _status_lists_of(credential)
+            _with_help(refusal, shown, reason)
             print(json.dumps(refusal, indent=2))
             return 1
         print("❌ INVALID")
@@ -2608,6 +2609,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 lines.append(f"   {_PARENT_MISMATCH_NOTE}")
         for line in lines + keystore_notes(False):
             print(line)
+        # The same help --json gives: for the reason as shown, else the code.
+        if sub_grant_alone:
+            _say_help(_refusal_help(_SUB_GRANT_ALONE, reason))
+        elif reason == REASON_CHAIN_REQUIRED:
+            _say_help(_refusal_help(_NOT_TRUSTED_NO_GRANT, reason))
+        else:
+            _say_help(_refusal_help(reason or "verification_failed"))
         return 1
 
     except Exception as e:
@@ -2774,11 +2782,13 @@ def _verify_grant_chain(
             refusal = {"valid": False, "reason": reason}
             if root is not None:
                 refusal["delegation_root"] = root
+            _with_help(refusal, reason)
             print(json.dumps(refusal, indent=2))
         else:
             print("❌ INVALID")
             for line in lines:
                 print(line)
+            _say_help(_refusal_help(reason))
         return 1
     holder = (leaf.intent or {}).get("delegatee")
     if as_json:
@@ -2818,13 +2828,47 @@ def _print_refused(
 ) -> int:
     if as_json:
         shown: Dict[str, Any] = {"valid": False, "reason": reason}
-        print(json.dumps({**shown, **({"iss": issuer} if issuer else {})}, indent=2))
+        print(
+            json.dumps(
+                _with_help({**shown, **({"iss": issuer} if issuer else {})}, reason), indent=2
+            )
+        )
     else:
         print("❌ INVALID")
         print(f"   Reason: {reason}")
         for line in more:
             print(line)
+        _say_help(_refusal_help(reason))
     return 1
+
+
+def _refusal_help(*reasons: Optional[str]) -> Optional[str]:
+    """The help for the first of ``reasons`` the help table knows, else None.
+    The help is fixed text, never anything the credential says."""
+    from vouch._help import help_for
+
+    for reason in reasons:
+        found = help_for(reason)
+        if found is not None:
+            return found
+    return None
+
+
+def _with_help(refusal: Dict[str, Any], *reasons: Optional[str]) -> Dict[str, Any]:
+    """``refusal`` with ``help`` added as its last key, when the help table
+    knows one of ``reasons``. The keys before it stay as they were."""
+    found = _refusal_help(*reasons)
+    if found is not None:
+        refusal["help"] = found
+    return refusal
+
+
+def _say_help(found: Optional[str]) -> None:
+    """The "What to do" line on stderr, after the verdict on stdout."""
+    from vouch.cli import _help_line
+
+    sys.stdout.flush()
+    _help_line.say(found)
 
 
 def _cli_policy(path: Optional[str] = None) -> Optional[Any]:
@@ -6251,7 +6295,18 @@ def main(argv: "list[str] | None" = None) -> int:
     ``argv`` defaults to ``sys.argv[1:]`` when None, and may be passed
     explicitly (e.g. from tests) to drive the CLI without touching the process
     arguments.
+
+    When a command fails, one more line follows its error on stderr: "What to
+    do: " and one or two plain sentences on what to do next (see
+    :mod:`vouch.cli._help_line`). The exit code stays as it was.
     """
+    from vouch.cli import _help_line
+
+    return _help_line.run(_main, argv)
+
+
+def _main(argv: "list[str] | None" = None) -> int:
+    """The commands themselves; :func:`main` adds the help line."""
     _console_safe_output()
     parser = argparse.ArgumentParser(
         prog="vouch", description="Vouch Protocol CLI - Identity & Reputation for AI Agents"
