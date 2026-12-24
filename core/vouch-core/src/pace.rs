@@ -75,6 +75,12 @@ const NO_PACE_IN_FORCE: &str = "no_pace_in_force";
 const SCOPE_MISMATCH: &str = "scope_mismatch";
 /// An `accept` candidate is not a record with endorsements that can be read.
 const MALFORMED_CANDIDATE: &str = "malformed_candidate";
+/// `accept` found nothing stored for this keeper, and the request gave no
+/// `floorEpoch`. A keeper's first use says where it starts.
+const FLOOR_NEEDED: &str = "floor_needed";
+
+/// The longest text one `accept` candidate may be.
+const MAX_CANDIDATE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Every fixed reason this file gives. `limits.reasons` lists them.
 pub(crate) const REASONS: &[&str] = &[
@@ -96,6 +102,7 @@ pub(crate) const REASONS: &[&str] = &[
     NO_PACE_IN_FORCE,
     SCOPE_MISMATCH,
     MALFORMED_CANDIDATE,
+    FLOOR_NEEDED,
 ];
 
 const PACE_RULES: &[&str] = &[
@@ -327,11 +334,6 @@ fn array_member<'a>(req: &'a Map<String, Value>, name: &str) -> Result<&'a Vec<V
 // Python's view of JSON values
 // ---------------------------------------------------------------------------
 
-/// Python's truth of a value: empty, zero, false and null are false.
-fn truthy(v: &Value) -> bool {
-    crate::grant_chain::truthy(Some(v))
-}
-
 /// Compare a float with a whole number exactly, as Python does.
 fn cmp_float_whole(x: f64, i: i128) -> Option<Ordering> {
     if x.is_nan() {
@@ -494,7 +496,7 @@ pub(crate) fn pacing_credential(
 /// Python raises (a type that is a number or `true`).
 fn type_list(credential: &Map<String, Value>) -> Result<Vec<Value>> {
     match credential.get("type") {
-        Some(v) if !truthy(v) => Ok(Vec::new()),
+        Some(v) if !crate::grant_chain::truthy(Some(v)) => Ok(Vec::new()),
         None => Ok(Vec::new()),
         Some(Value::String(s)) => Ok(vec![Value::String(s.clone())]),
         Some(Value::Array(items)) => Ok(items.clone()),
@@ -603,7 +605,7 @@ fn endorsement_subject(endorsement: &Value) -> Result<(Map<String, Value>, Value
         return fail("each endorsement must be an object");
     };
     let subject = match members.get("credentialSubject") {
-        Some(v) if !truthy(v) => Map::new(),
+        Some(v) if !crate::grant_chain::truthy(Some(v)) => Map::new(),
         None => Map::new(),
         Some(Value::Object(s)) => s.clone(),
         Some(_) => return fail("an endorsement's credentialSubject must be an object"),
@@ -1143,7 +1145,7 @@ fn thresholds(req: &Map<String, Value>) -> Result<Vec<(String, Num)>> {
             })
             .collect(),
         None => Ok(default_thresholds()),
-        Some(v) if !truthy(v) => Ok(default_thresholds()),
+        Some(v) if !crate::grant_chain::truthy(Some(v)) => Ok(default_thresholds()),
         Some(_) => fail("\"thresholds\" must be an object"),
     }
 }
@@ -1222,16 +1224,19 @@ fn half_life_json(request: &Value) -> Result<Value> {
 // ---------------------------------------------------------------------------
 
 /// The answer of `accept`: the shape every limit uses (`allowed`, `reasons`,
-/// `numbers`), with `pace`, `changed` and `candidates` added. `allowed` is
-/// set in one place, in `limit_record::answer`: true only with no reason.
+/// `numbers`), with `pace`, `storedPace`, `changed` and `candidates` added.
+/// `allowed` is set in one place, in `limit_record::answer`: true only with
+/// no reason.
 fn accept_answer(
     reasons: &[&str],
     pace: Option<&Map<String, Value>>,
+    stored: Option<&Map<String, Value>>,
     changed: bool,
     candidates: &[Vec<&str>],
 ) -> Value {
     let mut answer = limit_record::answer(reasons, None);
     answer["pace"] = json!(pace);
+    answer["storedPace"] = json!(stored);
     answer["changed"] = json!(changed);
     answer["candidates"] = json!(candidates);
     answer
@@ -1267,39 +1272,53 @@ fn covers(record: &Map<String, Value>, keeper: &BTreeSet<String>) -> bool {
     own.is_empty() || (!keeper.is_empty() && keeper.iter().all(|c| own.contains(c.as_str())))
 }
 
-/// The reasons one `accept` candidate is not taken. Each candidate is judged
-/// on its own: one that cannot be read gets `malformed_candidate`, and the
-/// others are still looked at.
-fn candidate_reasons(
+/// One `accept` candidate: the reasons it is not taken, and its record when
+/// there is none. Each candidate is JSON text, read here on its own with the
+/// same strict reader as a request (no name twice in one object, at most
+/// 128 levels deep, whole numbers in 64 bits, no lone surrogate), and at
+/// most 4 MiB long. A candidate that cannot be read gets
+/// `malformed_candidate`, and the others are still looked at.
+fn judge_candidate(
     candidate: &Value,
     policy: &Quorum,
     keys: &Map<String, Value>,
     keeper: &BTreeSet<String>,
-) -> Vec<&'static str> {
-    let Ok(members) = object(candidate, &["record", "endorsements"]) else {
-        return vec![MALFORMED_CANDIDATE];
+) -> (Vec<&'static str>, Option<Value>) {
+    let malformed = || (vec![MALFORMED_CANDIDATE], None);
+    let Some(text) = candidate
+        .as_str()
+        .filter(|t| t.len() <= MAX_CANDIDATE_BYTES)
+    else {
+        return malformed();
+    };
+    let Ok(candidate) = crate::authority_state::parse_json_no_duplicates(text) else {
+        return malformed();
+    };
+    let Ok(members) = object(&candidate, &["record", "endorsements"]) else {
+        return malformed();
     };
     let record = members.get("record").unwrap_or(&Value::Null);
     let (Some(fields), Some(endorsements)) = (
         record.as_object(),
         members.get("endorsements").and_then(Value::as_array),
     ) else {
-        return vec![MALFORMED_CANDIDATE];
+        return malformed();
     };
     // A record with no epoch number or start time that can be read is never
     // in force.
     if !matches!(epoch_number(fields), Ok(Some(_)))
         || record_time(fields.get("effectiveFrom")).is_none()
     {
-        return vec![MALFORMED_CANDIDATE];
+        return malformed();
     }
     let Ok(mut reasons) = verify_epoch(record, endorsements, policy, keys, true) else {
-        return vec![MALFORMED_CANDIDATE];
+        return malformed();
     };
     if !covers(fields, keeper) {
         reasons.push(SCOPE_MISMATCH);
     }
-    reasons
+    let taken = reasons.is_empty().then(|| record.clone());
+    (reasons, taken)
 }
 
 /// True when every rate of a pace record can be read: its base rate, and
@@ -1317,18 +1336,29 @@ fn rates_readable(record: &Map<String, Value>) -> bool {
 /// "floorEpoch"?, "stored"?}`: check each candidate epoch, choose the one in
 /// force against the stored one, and store it when it changed.
 ///
-/// Each candidate is `{"record", "endorsements"}`. Only one that a quorum
-/// signed, and whose scope covers the keeper's scope, is looked at. Each is
-/// judged on its own, so one that cannot be read never stops another. The
-/// stored pace stays in force until a higher epoch replaces it, so an older
-/// or slower pace never comes back, and a clock set back drops nothing. A
-/// pace is stored only when its rates can be read; otherwise the answer
-/// refuses with `invalid_pace_rate`.
+/// Each candidate is the JSON text of `{"record", "endorsements"}`, as the
+/// host received it. The core reads each text on its own, so one that
+/// cannot be read gets `malformed_candidate` and never stops another. An
+/// entry that is not text is never read and gets `malformed_candidate` too.
+/// Only a candidate that a quorum signed, and whose scope covers the
+/// keeper's scope, is looked at. The stored pace stays in force until a
+/// higher epoch replaces it, so an older or slower pace never comes back,
+/// and a clock set back drops nothing. A pace is stored only when its rates
+/// can be read; otherwise the answer refuses with `invalid_pace_rate`.
 ///
-/// The pace is kept under the quorum's holders, its minimum and the scope.
-/// When the quorum changes, pass `floorEpoch` set to the epoch the old
-/// keeper last accepted, so the new keeper starts there and never takes an
-/// older epoch.
+/// The pace is kept under the quorum's holders, its minimum and the
+/// keeper's scope. A change to any of them (a holder replaced, a higher
+/// minimum, a scope with a class more or less) finds nothing stored. So
+/// when nothing is stored, `floorEpoch` is required, and the answer
+/// refuses with `floor_needed` without it. Pass the epoch the old keeper
+/// last accepted, or 0 for a keeper that never had a pace. No epoch below
+/// the floor is taken.
+///
+/// `storedPace` is the pace the store holds as far as this answer knows:
+/// the one read, or the new one once the swap is done. It is null when
+/// nothing was stored or the store could not be read. A refusal never means
+/// "use your default rate": keep the last pace you had, or the stricter of
+/// that and your rate for a stale pace.
 ///
 /// It answers in the loop of `limit_record.rs`: `read` with `ifFailed`,
 /// `swap` with `ifSwapped`, `ifFailed` and `ifBusy`, or `done`. When no pace
@@ -1360,22 +1390,20 @@ fn accept_json(request: &Value) -> Result<Value> {
     let mut verified = Vec::new();
     let mut candidates = Vec::new();
     for candidate in array_member(req, "candidates")? {
-        let reasons = candidate_reasons(candidate, &policy, keys, &scope);
-        if reasons.is_empty() {
-            verified.push(candidate["record"].clone());
-        }
+        let (reasons, record) = judge_candidate(candidate, &policy, keys, &scope);
+        verified.extend(record);
         candidates.push(reasons);
     }
-    let refused = |reason: &str| accept_answer(&[reason], None, false, &candidates);
+    let not_read = |reason: &str| accept_answer(&[reason], None, None, false, &candidates);
 
     let text = match limit_record::stored(request, &key)? {
         Stored::NotRead => {
             return Ok(limit_record::ask_read(
                 &key,
-                refused(limit_record::UNAVAILABLE),
+                not_read(limit_record::UNAVAILABLE),
             ))
         }
-        Stored::NotText => return Ok(limit_record::done(refused(limit_record::UNREADABLE))),
+        Stored::NotText => return Ok(limit_record::done(not_read(limit_record::UNREADABLE))),
         Stored::Nothing => None,
         Stored::Text(text) => Some(text),
     };
@@ -1383,9 +1411,15 @@ fn accept_json(request: &Value) -> Result<Value> {
         None => (0, None),
         Some(text) => match read_pace(text, &key) {
             Some((count, pace)) => (count, Some(pace)),
-            None => return Ok(limit_record::done(refused(limit_record::UNREADABLE))),
+            None => return Ok(limit_record::done(not_read(limit_record::UNREADABLE))),
         },
     };
+    // Nothing stored under this key: the caller must say where the keeper
+    // starts, so a changed quorum or scope never takes an older epoch.
+    if last.is_none() && given(req, "floorEpoch").is_none() {
+        return Ok(limit_record::done(not_read(FLOOR_NEEDED)));
+    }
+    let refused = |reason: &str| accept_answer(&[reason], None, last.as_ref(), false, &candidates);
     let last_value = last.clone().map(Value::Object);
     let Some(chosen) = select_epoch(&verified, moment, floor, last_value.as_ref())? else {
         return Ok(limit_record::done(refused(NO_PACE_IN_FORCE)));
@@ -1398,6 +1432,7 @@ fn accept_json(request: &Value) -> Result<Value> {
     if last.as_ref() == Some(&chosen) {
         return Ok(limit_record::done(accept_answer(
             &[],
+            Some(&chosen),
             Some(&chosen),
             false,
             &candidates,
@@ -1416,7 +1451,7 @@ fn accept_json(request: &Value) -> Result<Value> {
         old: text.map(str::to_owned),
         new,
         keep_until: None,
-        if_swapped: accept_answer(&[], Some(&chosen), true, &candidates),
+        if_swapped: accept_answer(&[], Some(&chosen), Some(&chosen), true, &candidates),
         if_failed: refused(limit_record::UNAVAILABLE),
         if_busy: refused(limit_record::BUSY),
     }))
@@ -1811,7 +1846,7 @@ fn check_load_json(request: &Value) -> Result<Value> {
     }
 
     match record.get("runtimeClasses") {
-        Some(v) if !truthy(v) => {}
+        Some(v) if !crate::grant_chain::truthy(Some(v)) => {}
         None => {}
         // Only a list names runtimes: any other value admits none.
         Some(Value::Array(permitted)) => {

@@ -31,8 +31,6 @@
 use crate::prelude::*;
 
 use alloc::collections::BTreeMap;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine as _;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -169,24 +167,20 @@ pub(crate) fn build_json(request: &Value) -> Result<Value> {
     let valid_seconds = match members.get("validSeconds") {
         None => DEFAULT_VALID_SECONDS,
         Some(v) => v.as_u64().filter(|s| *s > 0).ok_or_else(|| {
-            error("valid_seconds must be a whole number of seconds greater than zero")
+            error("\"validSeconds\" must be a whole number of seconds, above zero")
         })?,
     };
     let currency = match members.get("currency") {
         Some(Value::String(c)) if !c.is_empty() => c.clone(),
-        _ => return Err(error("a budget credential needs a currency")),
+        _ => return Err(error("\"currency\" must be a non-empty string")),
     };
     let mut budget = Map::new();
     budget.insert("currency".into(), json!(currency));
-    for (name, label) in [
-        ("perTransaction", "per_transaction"),
-        ("daily", "daily"),
-        ("monthly", "monthly"),
-    ] {
+    for name in ["perTransaction", "daily", "monthly"] {
         match members.get(name) {
             None | Some(Value::Null) => {}
             Some(value) => {
-                Exact::amount(value).map_err(|why| error(format!("{label} {why}")))?;
+                Exact::amount(value).map_err(|why| error(format!("\"{name}\" {why}")))?;
                 budget.insert(name.into(), value.clone());
             }
         }
@@ -196,18 +190,19 @@ pub(crate) fn build_json(request: &Value) -> Result<Value> {
         Some(Value::Object(caps)) => {
             // The error names no payee, so a payee's name never reaches a log.
             for cap in caps.values() {
-                Exact::amount(cap).map_err(|why| error(format!("a per_counterparty cap {why}")))?;
+                Exact::amount(cap)
+                    .map_err(|why| error(format!("a \"perCounterparty\" cap {why}")))?;
             }
             if !caps.is_empty() {
                 budget.insert("perCounterparty".into(), Value::Object(caps.clone()));
             }
         }
-        Some(_) => return Err(error("per_counterparty must be an object of amounts")),
+        Some(_) => return Err(error("\"perCounterparty\" must be an object of amounts")),
     }
     let scope = match members.get("scope") {
         None | Some(Value::Null) => vec![json!(DEFAULT_SCOPE)],
         Some(Value::String(_)) => {
-            return Err(error("scope must be a list of strings, not a string"))
+            return Err(error("\"scope\" must be a list of strings, not a string"))
         }
         Some(Value::Array(items)) if items.is_empty() => vec![json!(DEFAULT_SCOPE)],
         Some(Value::Array(items))
@@ -217,17 +212,17 @@ pub(crate) fn build_json(request: &Value) -> Result<Value> {
         {
             items.clone()
         }
-        Some(_) => return Err(error("scope must be a list of non-empty strings")),
+        Some(_) => return Err(error("\"scope\" must be a list of non-empty strings")),
     };
     let issuer = text_member(members, "issuer")?;
     let subject = text_member(members, "subjectDid")?;
     let now = members
         .get("now")
         .and_then(Value::as_str)
-        .ok_or_else(|| error("now must be a protocol time"))?;
+        .ok_or_else(|| error("\"now\" must be a protocol time"))?;
     // The error never quotes the caller's text, so it cannot reach a log.
     let from = parse_protocol_time_ns(now)
-        .map_err(|_| error("now must be a protocol time"))?
+        .map_err(|_| error("\"now\" must be a protocol time"))?
         .div_euclid(NS) as i64;
     let until = i64::try_from(valid_seconds)
         .ok()
@@ -384,7 +379,7 @@ impl<'a> Call<'a> {
         let issuer_did = match members.get("issuerDid") {
             None | Some(Value::Null) => None,
             Some(Value::String(did)) if !did.is_empty() => Some(did.as_str()),
-            Some(_) => return Err(error("issuerDid must be a DID, or left out")),
+            Some(_) => return Err(error("\"issuerDid\" must be a DID, or left out")),
         };
         let credential = match member(members, "credential")? {
             // The credential as it was received. Text that is not JSON, or
@@ -396,10 +391,10 @@ impl<'a> Call<'a> {
         };
         let now = member(members, "now")?
             .as_str()
-            .ok_or_else(|| error("now must be a protocol time"))?;
+            .ok_or_else(|| error("\"now\" must be a protocol time"))?;
         // The error never quotes the caller's text, so it cannot reach a log.
         let now_ns =
-            parse_protocol_time_ns(now).map_err(|_| error("now must be a protocol time"))?;
+            parse_protocol_time_ns(now).map_err(|_| error("\"now\" must be a protocol time"))?;
         Ok(Call {
             credential,
             public_key: member(members, "publicKey")?,
@@ -491,8 +486,9 @@ fn limit_rule(request: &Value, mode: Mode) -> Result<Value> {
     if mode == Mode::Check || !judged.reasons.is_empty() {
         return Ok(limit_record::done(judged.answer()));
     }
+    // A yes always comes with the amount it counts. Without one, refuse.
     let Some(amount) = judged.amount.as_ref() else {
-        return Ok(limit_record::done(judged.answer()));
+        return Ok(limit_record::done(not_known(AMOUNT_INVALID)));
     };
     let capped = judged
         .payee
@@ -771,9 +767,9 @@ impl Budget {
         if let Some(members) = unsigned.as_object_mut() {
             members.remove("proof");
         }
-        let mut multihash = vec![0x12, 0x20];
-        multihash.extend_from_slice(&Sha256::digest(crate::jcs::canonicalize(&unsigned)));
-        self.digest = format!("u{}", URL_SAFE_NO_PAD.encode(multihash));
+        self.digest = crate::grant_chain::multihash_text(&Sha256::digest(
+            crate::jcs::canonicalize(&unsigned),
+        ));
     }
 
     /// Where `at` falls against the credential's dates.
@@ -2091,58 +2087,62 @@ mod tests {
             "currency": "USD", "now": DAY1,
         });
         for (name, value, message) in [
-            ("daily", json!("-1"), "daily is not a number"),
-            ("daily", json!(0), "daily must be above zero"),
+            ("daily", json!("-1"), "\"daily\" is not a number"),
+            ("daily", json!(0), "\"daily\" must be above zero"),
             (
                 "monthly",
                 json!(true),
-                "monthly must be a number, not a bool",
+                "\"monthly\" must be a number, not a bool",
             ),
             (
                 "perTransaction",
                 json!(1e30),
-                "per_transaction is out of range",
+                "\"perTransaction\" is out of range",
             ),
             (
                 "perCounterparty",
                 json!({"secret-payee.example": "x"}),
-                "a per_counterparty cap is not a number",
+                "a \"perCounterparty\" cap is not a number",
             ),
             (
                 "currency",
                 json!(""),
-                "a budget credential needs a currency",
+                "\"currency\" must be a non-empty string",
             ),
             (
                 "scope",
                 json!("payments"),
-                "scope must be a list of strings, not a string",
+                "\"scope\" must be a list of strings, not a string",
             ),
             (
                 "scope",
                 json!(["ok", ""]),
-                "scope must be a list of non-empty strings",
+                "\"scope\" must be a list of non-empty strings",
             ),
             (
                 "validSeconds",
                 json!(0),
-                "valid_seconds must be a whole number",
+                "\"validSeconds\" must be a whole number",
             ),
             (
                 "validSeconds",
                 json!(1.0),
-                "valid_seconds must be a whole number",
+                "\"validSeconds\" must be a whole number",
             ),
             (
                 "validSeconds",
                 json!(400_000_000_000u64),
                 "after the year 9999",
             ),
-            ("now", json!("2026-03-05"), "now must be a protocol time"),
+            (
+                "now",
+                json!("2026-03-05"),
+                "\"now\" must be a protocol time",
+            ),
             (
                 "now",
                 json!("secret-payee token=abc"),
-                "now must be a protocol time",
+                "\"now\" must be a protocol time",
             ),
             ("unknown", json!(1), "does not know"),
         ] {
@@ -2163,7 +2163,10 @@ mod tests {
                 "now": "secret-payee token=abc", "payment": {"amount": "1"},
             });
             let err = crate::limits::rules_json(&request).unwrap_err().to_string();
-            assert!(err.contains("now must be a protocol time"), "{name}: {err}");
+            assert!(
+                err.contains("\"now\" must be a protocol time"),
+                "{name}: {err}"
+            );
             assert!(!err.contains("secret-payee"), "{name}: {err}");
         }
     }

@@ -447,14 +447,21 @@ impl Group {
         exponent[1] = (magnitude >> 64) as u64;
         let mut acc = Zeroizing::new(self.one);
         let mut entry = Zeroizing::new([0u64; LIMBS]);
+        // Every step writes into these wiped buffers, so no power of `h` to
+        // a part of the blinding is left in a copy.
+        let mut t = Zeroizing::new([0u64; LIMBS + 2]);
+        let mut spare = Zeroizing::new([0u64; LIMBS]);
         for step in (0..BYTES * 8 / WINDOW).rev() {
             for _ in 0..WINDOW {
-                *acc = self.mul(&acc, &acc);
+                self.product(&acc, &acc, &mut t);
+                self.reduce_into(&mut t, &mut spare, &mut acc);
             }
-            *entry = lookup(&self.g, window(&exponent, step));
-            *acc = self.mul(&acc, &entry);
-            *entry = lookup(&self.h, window(blinding, step));
-            *acc = self.mul(&acc, &entry);
+            lookup_into(&self.g, window(&exponent, step), &mut entry);
+            self.product(&acc, &entry, &mut t);
+            self.reduce_into(&mut t, &mut spare, &mut acc);
+            lookup_into(&self.h, window(blinding, step), &mut entry);
+            self.product(&acc, &entry, &mut t);
+            self.reduce_into(&mut t, &mut spare, &mut acc);
         }
         self.from_mont(&acc)
     }
@@ -473,8 +480,19 @@ impl Group {
     /// below `p`. The answer is below `p`. The same steps run for every
     /// input.
     fn mul(&self, a: &Limbs, b: &Limbs) -> Limbs {
+        let mut t = Zeroizing::new([0u64; LIMBS + 2]);
+        let mut spare = Zeroizing::new([0u64; LIMBS]);
+        let mut out = [0u64; LIMBS];
+        self.product(a, b, &mut t);
+        self.reduce_into(&mut t, &mut spare, &mut out);
+        out
+    }
+
+    /// The first part of [`Group::mul`]: `a * b / 2^2048`, below `2p`, in
+    /// `t`.
+    fn product(&self, a: &Limbs, b: &Limbs, t: &mut [u64; LIMBS + 2]) {
         let p = &self.p;
-        let mut t = [0u64; LIMBS + 2];
+        t.fill(0);
         for &word in b.iter() {
             let mut carry = 0u64;
             for j in 0..LIMBS {
@@ -498,17 +516,18 @@ impl Group {
             t[LIMBS - 1] = s as u64;
             t[LIMBS] = t[LIMBS + 1] + ((s >> 64) as u64);
         }
-        // t is below 2p. Take p away unless that goes below zero.
-        let mut low = [0u64; LIMBS];
-        low.copy_from_slice(&t[..LIMBS]);
-        let mut less_p = [0u64; LIMBS];
-        let borrow = sub_into(&low, p, &mut less_p);
+    }
+
+    /// The second part: `t` is below `2p`. Take `p` away unless that goes
+    /// below zero, and write the answer into `out`. `spare` holds the
+    /// difference. `t` and `spare` are wiped after.
+    fn reduce_into(&self, t: &mut [u64; LIMBS + 2], spare: &mut Limbs, out: &mut Limbs) {
+        let low: &Limbs = t[..LIMBS].try_into().expect("t holds LIMBS + 2 words");
+        let borrow = sub_into(low, &self.p, spare);
         let (_, under) = t[LIMBS].overflowing_sub(borrow);
-        let out = select(mask(under), &low, &less_p);
+        select_into(mask(under), low, spare, out);
         t.zeroize();
-        low.zeroize();
-        less_p.zeroize();
-        out
+        spare.zeroize();
     }
 }
 
@@ -541,8 +560,16 @@ fn select_into(mask: u64, a: &Limbs, b: &Limbs, out: &mut Limbs) {
 
 /// `table[index]`, read by looking at every entry, so the time does not
 /// show which one.
+#[cfg(test)]
 fn lookup(table: &Table, index: u64) -> Limbs {
     let mut out = [0u64; LIMBS];
+    lookup_into(table, index, &mut out);
+    out
+}
+
+/// The same, written into `out`.
+fn lookup_into(table: &Table, index: u64, out: &mut Limbs) {
+    out.fill(0);
     for (i, entry) in table.iter().enumerate() {
         let diff = (i as u64) ^ index;
         let differs = (diff | diff.wrapping_neg()) >> 63;
@@ -551,7 +578,6 @@ fn lookup(table: &Table, index: u64) -> Limbs {
             out[j] |= entry[j] & keep;
         }
     }
-    out
 }
 
 /// The four bits of `exponent` at step `step` (step 0 is the lowest).
@@ -598,9 +624,17 @@ fn sub_into(a: &Limbs, b: &Limbs, out: &mut Limbs) -> u64 {
     borrow
 }
 
-/// True when `a < b`.
+/// True when `a < b`. Only the borrow of `a - b` is kept, never the
+/// difference, so a secret leaves no copy here.
 fn less(a: &Limbs, b: &Limbs) -> bool {
-    sub(a, b).1 == 1
+    let mut borrow = 0u64;
+    for i in 0..LIMBS {
+        let d = u128::from(a[i])
+            .wrapping_sub(u128::from(b[i]))
+            .wrapping_sub(u128::from(borrow));
+        borrow = ((d >> 64) as u64) & 1;
+    }
+    borrow == 1
 }
 
 /// True when `a` is zero.
@@ -692,7 +726,7 @@ fn from_hex(hex: &str) -> Limbs {
 fn encode(value: &Limbs) -> String {
     let bytes = to_be_bytes(value);
     let start = bytes.iter().position(|b| *b != 0).unwrap_or(BYTES - 1);
-    format!("u{}", URL_SAFE_NO_PAD.encode(&bytes[start..]))
+    crate::robotics::mb64(&bytes[start..])
 }
 
 /// A number from its multibase text, in the one form [`encode`] writes.

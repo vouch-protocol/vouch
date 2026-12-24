@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 use vouch_core::data_integrity::{sign, BuildProofOptions};
 use vouch_core::keys::Ed25519KeyPair;
-use vouch_core::limits::rules_json;
+use vouch_core::limits::{rules_json, rules_json_text};
 
 fn call(request: &Value) -> Result<Value, String> {
     rules_json(request).map_err(|e| e.to_string())
@@ -460,6 +460,36 @@ fn standing_fades_from_the_anchor_and_is_zero_before_it() {
     );
 }
 
+/// Standing is the nearest double to the true value, worked out with
+/// Python's `decimal` at 80 digits. Every language that calls the core gets
+/// these same bits, so a threshold set on this exact value says yes.
+#[test]
+fn standing_is_the_nearest_double() {
+    let anchor = "2026-01-01T00:00:00Z";
+    for (rate, at, want) in [
+        (
+            9.132089787394511e-06,
+            "2026-03-17T17:54:33.202097Z",
+            1.1079323440101831e-26,
+        ),
+        (
+            8.348035230481737e-05,
+            "2026-01-11T01:50:36.507312Z",
+            2.7228540573096866e-32,
+        ),
+    ] {
+        let got = standing(anchor, 1.0, rate, at);
+        assert_eq!(got.to_bits(), f64::to_bits(want), "{got:e} {want:e}");
+        let permits = ok(json!({
+            "fn": "pacing.pace.permits",
+            "consequenceClass": "routine",
+            "standing": got,
+            "thresholds": {"routine": want},
+        }));
+        assert_eq!(permits["permits"], json!(true));
+    }
+}
+
 #[test]
 fn silence_makes_the_rate_faster_never_slower() {
     let record = epoch(1, 0.001, "2026-12-01T00:00:00Z");
@@ -539,10 +569,21 @@ struct Store {
 /// from the core: `ifFailed` when the store fails, `ifBusy` after 20 swaps
 /// that said false.
 fn accept(store: &mut Store, request: &Value) -> Value {
+    accept_with(store, request, ok)
+}
+
+/// The same loop, with each request sent as text, as a wrapper sends it.
+fn accept_as_text(store: &mut Store, request: &Value) -> Value {
+    accept_with(store, request, |request| {
+        rules_json_text(request.to_string()).unwrap_or_else(|e| panic!("{request}: {e}"))
+    })
+}
+
+fn accept_with(store: &mut Store, request: &Value, run: fn(Value) -> Value) -> Value {
     let mut request = request.clone();
     let mut lost = 0;
     loop {
-        let step = ok(request.clone());
+        let step = run(request.clone());
         let key = step["key"].as_str().unwrap_or_default().to_string();
         match step["next"].as_str().unwrap() {
             "done" => return step["answer"].clone(),
@@ -587,17 +628,24 @@ fn accept(store: &mut Store, request: &Value) -> Value {
     }
 }
 
+/// One candidate, as the JSON text the host received.
+fn candidate(record: &Value, endorsements: &[Value]) -> Value {
+    json!(json!({"record": record, "endorsements": endorsements}).to_string())
+}
+
+/// A request for a keeper that starts at epoch 0 when nothing is stored.
 fn accept_request(holders: &[&Holder], candidates: Vec<(Value, Vec<Value>)>, at: &str) -> Value {
     json!({
         "fn": "pacing.pace.accept",
         "policy": policy(holders, 2),
         "holderPublicKeys": keys(holders),
         "candidates": candidates
-            .into_iter()
-            .map(|(record, endorsements)| json!({"record": record, "endorsements": endorsements}))
+            .iter()
+            .map(|(record, endorsements)| candidate(record, endorsements))
             .collect::<Vec<_>>(),
         "at": at,
         "scope": ["frontier"],
+        "floorEpoch": 0,
     })
 }
 
@@ -746,7 +794,7 @@ fn a_pace_for_other_activity_is_not_taken() {
     let mut everything = Store::default();
     let mut request = accept_request(&holders, vec![], NOW);
     let (narrow, signed_narrow) = with_scope(7, 0.0, json!(["frontier"]));
-    request["candidates"] = json!([{"record": narrow, "endorsements": signed_narrow}]);
+    request["candidates"] = json!([candidate(&narrow, &signed_narrow)]);
     request["scope"] = json!([]);
     let answer = accept(&mut everything, &request);
     assert_eq!(answer["reasons"], json!(["no_pace_in_force"]));
@@ -809,11 +857,46 @@ fn one_candidate_that_cannot_be_read_never_stops_another() {
     let holders = [&a, &b, &c];
     let five = epoch(5, 0.001, "2026-12-01T00:00:00Z");
     let nine = epoch(9, 0.5, "2026-12-10T00:00:00Z");
-    let good = json!({"record": nine, "endorsements": [endorse(&a, &nine), endorse(&b, &nine)]});
+    let good = candidate(&nine, &[endorse(&a, &nine), endorse(&b, &nine)]);
     let one = epoch(1, 0.0, "2026-12-01T00:00:00Z");
     let mut huge = epoch(1, 0.0, "2026-12-01T00:00:00Z");
     huge["epoch"] = json!(1e19);
-    let junk = [
+    let deep = |inner: &str| format!("{}{inner}{}", "[".repeat(126), "]".repeat(126));
+    let one_text = one.to_string();
+    let raw = [
+        // A statement, or an endorsement, nested 126 deep: too deep to read.
+        format!(
+            r#"{{"record": {{"epoch": 10, "effectiveFrom": "{NOW}", "paceLambda": 0, "statement": {}}}, "endorsements": []}}"#,
+            deep("1")
+        ),
+        format!(
+            r#"{{"record": {one_text}, "endorsements": [{}]}}"#,
+            deep("1")
+        ),
+        // A name twice in one object.
+        r#"{"record": {"epoch": 1, "epoch": 2}, "endorsements": []}"#.to_string(),
+        format!(r#"{{"record": {one_text}, "endorsements": [], "endorsements": []}}"#),
+        // A number no double can hold, and a whole number past 64 bits.
+        format!(r#"{{"record": {one_text}, "endorsements": [1e400]}}"#),
+        format!(r#"{{"record": {one_text}, "endorsements": [123456789012345678901234567890]}}"#),
+        // A lone surrogate.
+        format!(r#"{{"record": {one_text}, "endorsements": ["\ud800"]}}"#),
+        // Not JSON at all, or cut short.
+        "not json".to_string(),
+        r#"{"record": "#.to_string(),
+    ];
+    let mut junk: Vec<(Value, Value)> = raw
+        .iter()
+        .map(|text| (json!(text), json!(["malformed_candidate"])))
+        .collect();
+    // An entry that is not text is never read.
+    junk.push((
+        json!({"record": nine, "endorsements": [endorse(&a, &nine), endorse(&b, &nine)]}),
+        json!(["malformed_candidate"]),
+    ));
+    junk.push((json!(5), json!(["malformed_candidate"])));
+    junk.push((Value::Null, json!(["malformed_candidate"])));
+    for (shape, reasons) in [
         (
             json!({"record": 5, "endorsements": []}),
             json!(["malformed_candidate"]),
@@ -850,7 +933,9 @@ fn one_candidate_that_cannot_be_read_never_stops_another() {
             ]}),
             json!(["invalid_endorsement", "quorum_not_met"]),
         ),
-    ];
+    ] {
+        junk.push((json!(shape.to_string()), reasons));
+    }
     for (bad, reasons) in junk {
         let mut store = Store::default();
         let first = accept(
@@ -865,7 +950,7 @@ fn one_candidate_that_cannot_be_read_never_stops_another() {
         // The junk comes first and last, around the good one.
         let mut request = accept_request(&holders, vec![], NOW);
         request["candidates"] = json!([bad.clone(), good.clone(), bad.clone()]);
-        let answer = accept(&mut store, &request);
+        let answer = accept_as_text(&mut store, &request);
         assert_eq!(answer["allowed"], json!(true), "{bad}");
         assert_eq!(answer["pace"], nine, "{bad}");
         assert_eq!(answer["changed"], json!(true), "{bad}");
@@ -877,9 +962,10 @@ fn one_candidate_that_cannot_be_read_never_stops_another() {
     // record offered on its own is taken.
     let mut store = Store::default();
     let mut request = accept_request(&holders, vec![], NOW);
-    request["candidates"] = json!([{"record": nine, "endorsements": [
+    let mixed = json!({"record": nine, "endorsements": [
         {"credentialSubject": 5}, endorse(&a, &nine), 7, endorse(&b, &nine)
-    ]}, good]);
+    ]});
+    request["candidates"] = json!([mixed.to_string(), good]);
     let answer = accept(&mut store, &request);
     assert_eq!(answer["pace"], nine, "{answer}");
     assert_eq!(
@@ -991,6 +1077,147 @@ fn a_new_quorum_starts_where_the_old_one_stopped() {
     let mut request = accept_request(&new, vec![(nine.clone(), signed_nine)], NOW);
     request["floorEpoch"] = json!(9);
     assert_eq!(accept(&mut store, &request)["pace"], nine);
+}
+
+#[test]
+fn a_keeper_that_finds_nothing_stored_needs_a_floor() {
+    let (h0, h1, h2, h3) = (holder(1), holder(2), holder(3), holder(4));
+    let three = epoch(3, 0.01, "2026-12-01T00:00:00Z");
+    let five = epoch(5, 0.5, "2026-12-10T00:00:00Z");
+    let all = [&h0, &h1, &h2];
+    let signed_three: Vec<Value> = all.iter().map(|h| endorse(h, &three)).collect();
+    let signed_five = vec![endorse(&h0, &five), endorse(&h1, &five)];
+    let mut store = Store::default();
+    let answer = accept(
+        &mut store,
+        &accept_request(&all, vec![(five.clone(), signed_five)], NOW),
+    );
+    assert_eq!(answer["pace"], five);
+
+    // The same keeper offered the older, slower epoch 3 keeps epoch 5.
+    let answer = accept(
+        &mut store,
+        &accept_request(&all, vec![(three.clone(), signed_three.clone())], NOW),
+    );
+    assert_eq!(answer["pace"], five);
+
+    // Each change that moves the key finds nothing stored. With no floor
+    // the answer is no, and nothing is written.
+    let without_floor = |holders: &[&Holder], minimum: usize, scope: Value| {
+        let mut request = accept_request(holders, vec![(three.clone(), signed_three.clone())], NOW);
+        request["policy"] = policy(holders, minimum);
+        request["scope"] = scope;
+        request.as_object_mut().unwrap().remove("floorEpoch");
+        request
+    };
+    for (name, request) in [
+        (
+            "a wider scope",
+            without_floor(&all, 2, json!(["frontier", "inference"])),
+        ),
+        ("all activity", without_floor(&all, 2, json!([]))),
+        (
+            "a higher minimum",
+            without_floor(&all, 3, json!(["frontier"])),
+        ),
+        (
+            "a holder replaced",
+            without_floor(&[&h0, &h1, &h3], 2, json!(["frontier"])),
+        ),
+    ] {
+        let before = store.records.clone();
+        let answer = accept(&mut store, &request);
+        assert_eq!(answer["allowed"], json!(false), "{name}");
+        assert_eq!(answer["reasons"], json!(["floor_needed"]), "{name}");
+        assert_eq!(answer["pace"], Value::Null, "{name}");
+        assert_eq!(answer["storedPace"], Value::Null, "{name}");
+        assert_eq!(store.records, before, "{name}");
+        // A null floor is no floor.
+        let mut null_floor = request.clone();
+        null_floor["floorEpoch"] = Value::Null;
+        assert_eq!(
+            accept(&mut store, &null_floor)["reasons"],
+            json!(["floor_needed"]),
+            "{name}"
+        );
+        // With the old keeper's epoch as the floor, epoch 3 is not taken.
+        let mut floored = request.clone();
+        floored["floorEpoch"] = json!(5);
+        assert_eq!(
+            accept(&mut store, &floored)["reasons"],
+            json!(["no_pace_in_force"]),
+            "{name}"
+        );
+        assert_eq!(store.records, before, "{name}");
+    }
+    // Reordering the holders or naming a class twice keeps the same key, so
+    // no floor is needed there.
+    let mut same = without_floor(&[&h2, &h0, &h1], 2, json!(["frontier", "frontier"]));
+    same["policy"] = policy(&[&h2, &h1, &h0], 2);
+    assert_eq!(accept(&mut store, &same)["pace"], five);
+    // A keeper that never had a pace starts at 0.
+    let mut fresh = Store::default();
+    let mut first = without_floor(&all, 2, json!(["frontier"]));
+    first["floorEpoch"] = json!(0);
+    assert_eq!(accept(&mut fresh, &first)["pace"], three);
+}
+
+#[test]
+fn a_refusal_gives_back_the_stored_pace() {
+    let (a, b) = (holder(1), holder(2));
+    let holders = [&a, &b];
+    let five = epoch(5, 0.5, "2026-12-01T00:00:00Z");
+    let mut store = Store::default();
+    let answer = accept(
+        &mut store,
+        &accept_request(
+            &holders,
+            vec![(five.clone(), vec![endorse(&a, &five), endorse(&b, &five)])],
+            NOW,
+        ),
+    );
+    assert_eq!(answer["storedPace"], five);
+
+    // Epoch 5 again, with a rate nobody can read: refused, and the stored
+    // pace is given back so the caller keeps it.
+    let mut unreadable = five.clone();
+    unreadable["paceLambda"] = json!("fast");
+    unreadable["statement"] = json!("two");
+    let signed = vec![endorse_any(&a, &unreadable), endorse_any(&b, &unreadable)];
+    let answer = accept(
+        &mut store,
+        &accept_request(&holders, vec![(unreadable, signed)], NOW),
+    );
+    assert_eq!(answer["reasons"], json!(["invalid_pace_rate"]), "{answer}");
+    assert_eq!(answer["pace"], Value::Null);
+    assert_eq!(answer["storedPace"], five);
+
+    // A floor above the stored epoch: no pace in force, the stored one given
+    // back.
+    let mut request = accept_request(&holders, vec![], NOW);
+    request["floorEpoch"] = json!(9);
+    let answer = accept(&mut store, &request);
+    assert_eq!(answer["reasons"], json!(["no_pace_in_force"]));
+    assert_eq!(answer["storedPace"], five);
+
+    // A store that fails on the swap: the pace that was read is given back.
+    let six = epoch(6, 0.6, "2026-12-01T00:00:00Z");
+    store.fail_swaps = 1;
+    let answer = accept(
+        &mut store,
+        &accept_request(
+            &holders,
+            vec![(six.clone(), vec![endorse(&a, &six), endorse(&b, &six)])],
+            NOW,
+        ),
+    );
+    assert_eq!(answer["reasons"], json!(["limit_store_unavailable"]));
+    assert_eq!(answer["storedPace"], five);
+    // A store that fails on the read: nothing is known.
+    store.fail_reads = 1;
+    let answer = accept(&mut store, &accept_request(&holders, vec![], NOW));
+    assert_eq!(answer["reasons"], json!(["limit_store_unavailable"]));
+    assert_eq!(answer["storedPace"], Value::Null);
 }
 
 #[test]
