@@ -11,6 +11,7 @@ use vouch_core::delegation::KnownGrantKeys;
 use vouch_core::guard::{rules_json, MAX_ROUNDS};
 use vouch_core::issuance::{issue_credential, IssueRequest};
 use vouch_core::keys::Ed25519KeyPair;
+use vouch_core::time::parse_protocol_time_ns;
 
 fn vector(name: &str) -> Value {
     let path = format!(
@@ -125,6 +126,18 @@ fn compared(decision: &Value, case: &Value) -> Value {
     out
 }
 
+/// The store keeps a key until no guard accepts its credential any more: its
+/// end, and the 120 seconds that are the largest clock skew there is, whatever
+/// the skew of this policy.
+fn kept_long_enough(replay: &Value, decision: &Value) {
+    if replay.is_null() {
+        return;
+    }
+    let end = decision["passport"]["validUntil"].as_str().unwrap();
+    let end = parse_protocol_time_ns(end).unwrap() as f64 / 1e9;
+    assert_eq!(replay["expiresAt"].as_f64(), Some(end + 120.0));
+}
+
 #[test]
 fn every_case_gets_the_decision_of_the_vector() {
     let all = vector("vector.json");
@@ -138,20 +151,19 @@ fn every_case_gets_the_decision_of_the_vector() {
         }
         ran += 1;
         let end = run(case);
-        let mut got = json!({
+        let got = json!({
             "expect": compared(&end.decision, case),
-            "replay": end.replay, "asked": end.asked, "seen": end.seen,
+            "key": end.replay["key"],
+            "asked": end.asked,
+            "seen": end.seen,
         });
-        let mut want = json!({
+        let want = json!({
             "expect": compared(&case["expect"], case),
-            "replay": case["replay"], "asked": case["asked"], "seen": case["seen"],
+            "key": case["replay"]["key"],
+            "asked": case["asked"],
+            "seen": case["seen"],
         });
-        // A time is a number, written 1 or 1.0.
-        for side in [&mut got, &mut want] {
-            if let Some(at) = side["replay"]["expiresAt"].as_f64() {
-                side["replay"]["expiresAt"] = json!(at);
-            }
-        }
+        kept_long_enough(&end.replay, &end.decision);
         if got != want {
             wrong.push(format!("{}\n  got  {got}\n  want {want}", case["name"]));
         }
@@ -174,6 +186,9 @@ fn every_round_gets_the_reply_of_the_vector() {
         let case = case(&all, cut["case"].as_str().unwrap());
         for round in cut["rounds"].as_array().unwrap() {
             let mut got = step(&request(&case, &round["answers"]));
+            if got["next"] == "mark" {
+                kept_long_enough(&got["replay"], &got["ifFirst"]);
+            }
             let mut want = round["reply"].clone();
             for side in [&mut got, &mut want] {
                 for name in ["decision", "ifFirst", "ifUsed", "ifFailed"] {
@@ -181,8 +196,8 @@ fn every_round_gets_the_reply_of_the_vector() {
                         *decision = compared(decision, &case);
                     }
                 }
-                if let Some(at) = side["replay"]["expiresAt"].as_f64() {
-                    side["replay"]["expiresAt"] = json!(at);
+                if let Some(replay) = side.get_mut("replay") {
+                    replay.as_object_mut().unwrap().remove("expiresAt");
                 }
             }
             assert_eq!(got, want, "{}", cut["case"]);
@@ -334,6 +349,35 @@ fn a_member_that_is_missing_or_unknown_is_an_error() {
         request["call"].as_object_mut().unwrap().remove(name);
         assert!(rules_json(&request).is_err(), "call without {name}");
     }
+}
+
+#[test]
+fn guards_with_other_clock_skews_give_the_store_one_answer() {
+    // One store, two guards. What one marks, the other must still find there
+    // for as long as it would accept the credential.
+    let good = case(&vector("vector.json"), "a good credential");
+    let mark = |skew: u64| {
+        let mut policy: Value = serde_json::from_str(good["policy"].as_str().unwrap()).unwrap();
+        policy["credential"] = json!({ "clockSkew": format!("{skew}s") });
+        let mut case = good.clone();
+        case["policy"] = json!(policy.to_string());
+        let accepts = |now: &str| {
+            let mut late = case.clone();
+            late["now"] = json!(now);
+            step(&request(&late, &json!({})))
+        };
+        (
+            accepts("2026-12-01T10:01:00Z"),
+            accepts("2026-12-01T10:06:59Z"),
+        )
+    };
+    let ((strict, strict_late), (loose, loose_late)) = (mark(0), mark(120));
+    assert_eq!(strict["replay"], loose["replay"]);
+    assert_eq!(strict_late["next"], "done");
+    // Two minutes after its end, less a second: the store still has the key.
+    assert_eq!(loose_late["replay"], strict["replay"]);
+    let late = parse_protocol_time_ns("2026-12-01T10:06:59Z").unwrap() as f64 / 1e9;
+    assert!(strict["replay"]["expiresAt"].as_f64().unwrap() > late);
 }
 
 #[test]

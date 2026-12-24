@@ -48,7 +48,7 @@ use crate::rule_request::{object, rule_name, unknown_rule};
 use crate::rules::{self, RuleDecision};
 use crate::session_voucher::{self, key_from_json};
 use crate::status_list;
-use crate::time::parse_protocol_time_ns;
+use crate::time::{parse_protocol_time_ns, MAX_CLOCK_SKEW_SECONDS};
 
 pub use crate::session_voucher::{REASON_AUTHORITY, REASON_LOW_TRUST, REASON_NO_SESSION};
 
@@ -623,8 +623,9 @@ impl From<NotVerified> for Halt {
 ///
 /// `request` is a decision request ([`decision::decide_json_with_clock`]) with
 /// the credential as an object, and without documents or status lists. The
-/// answer is the verifier's, for a credential that is valid. Nothing is marked
-/// used.
+/// answer is the verifier's, for a credential that is valid, with a
+/// `replay.expiresAt` that fits every verifier: `validUntil` plus the largest
+/// clock skew there is. Nothing is marked used.
 pub(crate) fn verify_credential(
     mut request: Value,
     revoked: Option<&str>,
@@ -655,6 +656,23 @@ pub(crate) fn verify_credential(
                 .or_else(|| text("revokedEntry").map(|entry| format!("revoked_list:{entry}")))
                 .or_else(|| text("cause")),
         })
+    };
+
+    // One store may serve verifiers with other clock skews. So it remembers a
+    // credential until none of them accepts it any more, whatever the skew here.
+    let now = request["now"].as_str().unwrap_or_default().to_string();
+    let remembered = |mut answer: Value| {
+        let (skew, window) = (
+            MAX_CLOCK_SKEW_SECONDS,
+            decision::DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+        );
+        let replay = decision::replay_identity(&credential, &now, skew, window);
+        let replay = replay.map_err(|error| NotVerified {
+            reason: error.to_string(),
+            note: None,
+        })?;
+        answer["replay"]["expiresAt"] = json!(replay.expires_at);
+        Ok(answer)
     };
 
     // What needs nothing fetched comes first, and says what to fetch.
@@ -696,21 +714,21 @@ pub(crate) fn verify_credential(
     }
     let verified = ask(decision::decide_json_with_clock, &first)?;
     if request["checkStatus"] == Value::Bool(false) {
-        return Ok(verified);
+        return remembered(verified);
     }
     let lists = with(&request, "phase", json!("statusLists"));
     let plan = ask(decision::fetch_plan_json_with_clock, &lists)?;
     let urls = plan["statusLists"].as_array().into_iter().flatten();
     let urls: Vec<String> = urls.filter_map(|u| u.as_str().map(String::from)).collect();
     if urls.is_empty() {
-        return Ok(verified);
+        return remembered(verified);
     }
     let mut fresh = Vec::new();
     loop {
         let lists = host.status_lists(&urls, &fresh, max_age)?;
         request["statusLists"] = lists.usable;
         let why = match ask(decision::decide_json_with_clock, &request) {
-            Ok(verified) => return Ok(verified),
+            Ok(verified) => return remembered(verified),
             Err(why) => why,
         };
         let reason = why.reason.strip_prefix("delegation_");
@@ -998,7 +1016,8 @@ struct Verified {
     passport: Value,
     /// The Ed25519 key it was checked with, as Multikey text.
     issuer_key: Value,
-    /// `{"key", "expiresAt"}` for the replay store.
+    /// `{"key", "expiresAt"}` for the replay store, which keeps the key until
+    /// then.
     replay: Value,
 }
 
