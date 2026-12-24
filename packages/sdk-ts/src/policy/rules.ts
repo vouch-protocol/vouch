@@ -1296,6 +1296,14 @@ const NOT_PLAIN = /[^\x20-\x7e]|[%\\;]|::|:\$|~[0-9]|[. ](?=[/?#]|$)/;
  * before a digit, and no part (between `/`, `?` and `#`) that ends in a dot or
  * a space. A server may read one name in several ways (an escape, a stream
  * name, a short name, a trailing dot); a plain name it reads in one.
+ *
+ * @example
+ * ```ts
+ * import { isPlain } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(isPlain('reports/q3.txt')); // true
+ * console.log(isPlain('reports/%70rivate/q3.txt')); // false
+ * ```
  */
 export function isPlain(resource: string): boolean {
   return !NOT_PLAIN.test(resource);
@@ -1359,6 +1367,13 @@ export function exceptListProblem(value: unknown): string | null {
  * its own).
  *
  * @throws RuleError in a few plain words, what is wrong with it.
+ *
+ * @example
+ * ```ts
+ * import { normalizeExcept, normalizePattern } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(normalizeExcept('/reports/private/**', normalizePattern('reports/**'))); // reports/private/**
+ * ```
  */
 export function normalizeExcept(value: unknown, resource: string | null): string {
   if (typeof value !== 'string' || value.length === 0) throw new RuleError('must be a non-empty string');
@@ -1373,7 +1388,8 @@ export function normalizeExcept(value: unknown, resource: string | null): string
   if (urlStart(normalised) > 0 && urlParts(normalised)[4] !== '') {
     throw new RuleError('must have no query or fragment, as an except covers a path whatever query a call adds');
   }
-  if (!isPlain(value)) {
+  if (!isPlain(value) || !isPlain(normalised)) {
+    // Also in its one form, which a policy written back out holds.
     throw new RuleError(
       'must be written plain, as a call it covers must be: printable ASCII with no %, backslash or ;, ' +
         'no :: or :$, no ~ before a digit, and no part that ends in a dot or a space',

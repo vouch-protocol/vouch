@@ -4568,6 +4568,35 @@
    ]
   },
   {
+   "name": "rule except web address with a space",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example/**",
+        "except": [
+         "GET https://api.example/my files/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be: printable ASCII with no %, backslash or ;, no :: or :$, no ~ before a digit, and no part that ends in a dot or a space"
+   ]
+  },
+  {
    "name": "rule except beside a one-level entry",
    "document": {
     "version": 1,

@@ -1355,7 +1355,9 @@ def normalize_except(value: Any, resource: Optional[str]) -> str:
         raise RuleError(
             "must have no query or fragment, as an except covers a path whatever query a call adds"
         )
-    if not is_plain(value):
+    if not is_plain(value) or not is_plain(normalised):
+        # Also in its one form: a policy written back out (Policy.to_dict)
+        # holds that form, and must load again.
         raise RuleError(
             "must be written plain, as a call it covers must be: printable ASCII with no %, "
             "backslash or ;, no :: or :$, no ~ before a digit, and no part that ends in a dot "
@@ -1386,6 +1388,11 @@ class RuleSet:
     #: made from part of another (``Policy.rules_naming``) keeps them all, so
     #: a fence holds wherever a check names its block.
     fences: Dict[str, List[Rule]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.fences:
+            fences = {did: [r for r in rules if r.excepts] for did, rules in self.by_did.items()}
+            self.fences = {did: rules for did, rules in fences.items() if rules}
 
     @property
     def ok(self) -> bool:
@@ -1605,8 +1612,7 @@ def _parse_blocks(
                 )
             )
         by_did.setdefault(did, []).extend(parsed)
-    fences = {did: [r for r in rules if r.excepts] for did, rules in by_did.items()}
-    return RuleSet(by_did=by_did, fences={did: rules for did, rules in fences.items() if rules})
+    return RuleSet(by_did=by_did)
 
 
 def load_rules_file(path: Union[str, Path]) -> RuleSet:

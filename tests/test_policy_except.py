@@ -294,6 +294,23 @@ def test_to_dict_keeps_every_except_and_reads_back_the_same():
     )
 
 
+def test_a_web_address_except_written_back_out_loads_again():
+    """A policy written back out holds each except in its one form, which
+    must load again."""
+    entry = {
+        "action": "http",
+        "target": "api",
+        "resource": "GET https://API.example:443/**",
+        "except": ["get https://API.example/Private/**"],
+    }
+    policy = signer_policy({"did": "did:web:me.example", "allow": [entry]})
+    written = policy.to_dict()
+    assert written["rules"][0]["allow"][0]["except"] == ["GET https://api.example/Private/**"]
+    again = Policy.from_dict(written, env={})
+    asked = ("did:web:me.example", "http", "api", "GET https://api.example/private/x")
+    assert not again.rules.check(*asked) and not policy.rules.check(*asked)
+
+
 # -- the command line ---------------------------------------------------------
 
 

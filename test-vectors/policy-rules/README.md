@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 716 calls with their expected decisions. |
+| `cases.json` | 717 calls with their expected decisions. |
 | `one-form.json` | Web addresses and the one form each is read in, as a call (`resource`) and as a rule (`pattern`); `null` means it is invalid or does not load. |
 | `host-letters.json` | The letters and marks a host may hold, and the upper-case ones among them. |
 
@@ -170,9 +170,10 @@ case.
   alone, without its query or fragment and without a `/` at its end, so an
   except has no query or fragment of its own. An except that is not a list, an
   empty list, more than 64, an empty or overlong pattern, a pattern that does
-  not load, one with a query, one outside its entry or one equal to it stops
-  the rules from loading. These cases are named `except:`, and the ones about
-  loading `load:`.
+  not load, one with a query, one that is not plain (as written or in its one
+  form), one outside its entry or one equal to it stops the rules from
+  loading. These cases are named `except:`, and the ones about loading
+  `load:`.
 - **Exact matching.** Action, target, and DID are compared exactly and are case
   sensitive. A DID is never matched by prefix.
 - **Load failures.** A missing or wrong `version`, `deny_default: false`, an

@@ -1194,7 +1194,7 @@
       "path": "policy init",
       "summary": "Write a vouch-policy.json, ready to use when you name a --root",
       "description": "",
-      "usage": "vouch policy init [-h] [--root DOMAIN] [--action ACTION] [--resource RESOURCE] [--signer] [--did DID] [--target TARGET] [--force] [file]",
+      "usage": "vouch policy init [-h] [--root DOMAIN] [--action ACTION] [--resource RESOURCE] [--except PATTERN] [--signer] [--did DID] [--target TARGET] [--force] [file]",
       "group": false,
       "source": "python",
       "options": [
@@ -1242,6 +1242,17 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it when this server should only open one part of what it has, for example reports. Leave it out to let each grant decide."
+        },
+        {
+          "name": "--except PATTERN",
+          "flags": [
+            "--except"
+          ],
+          "positional": false,
+          "help": "Leave this part out of the --resource that holds it, whatever any other rule allows, written as --resource is (reports/private covers reports/private/q3); repeatable",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true
         },
         {
           "name": "--signer",

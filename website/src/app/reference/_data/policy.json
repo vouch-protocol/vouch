@@ -17,7 +17,7 @@
     },
     {
       "name": "rules",
-      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call; nothing else does."
+      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call, unless an except covers it; nothing else does."
     },
     {
       "name": "freshness",
@@ -616,7 +616,7 @@
       "key": "rules",
       "pointer": "/rules",
       "section": "rules",
-      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call; nothing else does.",
+      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call, unless an except covers it; nothing else does.",
       "type": "list of objects",
       "allowed": "at most 10,000 items",
       "refusals": [
@@ -665,7 +665,7 @@
       "key": "rules.[].allow",
       "pointer": "/rules/[]/allow",
       "section": "rules",
-      "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id and a tier.",
+      "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id, a tier and an except list.",
       "type": "list of objects",
       "allowed": "at most 10,000 items",
       "refusals": [
@@ -998,6 +998,52 @@
         {
           "value": "urgent",
           "message": "must be one of routine, sensitive, critical"
+        }
+      ]
+    },
+    {
+      "key": "rules.[].allow.[].except",
+      "pointer": "/rules/[]/allow/[]/except",
+      "section": "rules",
+      "description": "Parts of this entry's resource to leave out, written like resource. What they cover is refused for this entry's action and target, whatever any other entry allows: in this block, in the \"*\" block, and in the block of every DID in the caller's grant. Each must lie inside resource, must not be all of it, must have no query or fragment, and must be written plain (printable ASCII with no %, backslash or ;). A call they could cover must be written plain too. Letters compare in either case.",
+      "type": "list of strings",
+      "allowed": "1 to 64 items",
+      "example": [
+        "invoices/archive/**"
+      ],
+      "snippet": {
+        "version": 1,
+        "target": "billing-api",
+        "trust": {
+          "issuers": [
+            "did:web:agents.acme.com:nightly"
+          ]
+        },
+        "rules": [
+          {
+            "did": "did:web:agents.acme.com:nightly",
+            "allow": [
+              {
+                "action": "charge",
+                "resource": "invoices/**",
+                "except": [
+                  "invoices/archive/**"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "refusals": [
+        {
+          "value": "one",
+          "message": "must be a list of 1 to 64 resource patterns"
+        },
+        {
+          "value": [
+            7
+          ],
+          "message": "must be a non-empty string"
         }
       ]
     },

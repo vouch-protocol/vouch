@@ -231,13 +231,21 @@ ISSUER_DID = "did:web:agent.acme.example"
 # The issuer's public key. Only credentials signed with its private half pass.
 ISSUER_PUBLIC_KEY = '{"kty":"OKP","crv":"Ed25519","x":"<base64url public key>"}'
 POLICY = json.loads(Path("vouch-policy.json").read_text())
-# The actions the policy's rules allow this issuer (or every issuer, "*").
-ALLOWED_ACTIONS = {
-    entry["action"]
+# The policy's rules for this issuer (or every issuer, "*").
+ENTRIES = [
+    entry
     for block in POLICY["rules"]
     if block["did"] in (ISSUER_DID, "*")
     for entry in block["allow"]
-}
+]
+# This gate checks the action alone. A rule that names a resource, or leaves
+# part of one out with "except", needs vouch.Guard, which checks all of it.
+if any(entry.get("resource", "**") != "**" or "except" in entry for entry in ENTRIES):
+    raise SystemExit(
+        "This starter gate checks the action alone, and the policy limits resources. "
+        "Check calls with vouch.Guard, which reads all of the policy"
+    )
+ALLOWED_ACTIONS = {entry["action"] for entry in ENTRIES}
 MAX_TOKEN_BYTES = 256 * 1024
 
 
