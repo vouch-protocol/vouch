@@ -3605,7 +3605,7 @@ Mount the folder and not the file alone. A container that has only the file does
 
 If the identity is locked with a passphrase, pass it in with \`-e VOUCH_KEY_PASSPHRASE\`. The Go sidecar opens a locked identity with that variable, or asks for the passphrase when run in a terminal. If the variable is set but the identity file isn't locked, it refuses to start. That way, if someone swaps a locked file for an unlocked one, you notice.
 
-Inside a container, the sidecar listens on all addresses so the port mapping can reach it. That's why it asks for \`VOUCH_SIDECAR_TOKEN\`. In a Kubernetes pod, where your agent shares localhost with the sidecar, leave \`--host\` and the token out.
+Inside a container, the sidecar listens on all addresses so the port mapping can reach it. That's why it asks for \`VOUCH_SIDECAR_TOKEN\`. In a Kubernetes pod, where your agent shares localhost with the sidecar, leave \`--host\` and the token out. The SDK clients send a token over plain http only to this machine. For a sidecar on another machine, use an https address.
 
 Every published image is signed with cosign and carries a record of how it was built. To check an image came from this repository's release workflow:
 

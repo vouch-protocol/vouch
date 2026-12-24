@@ -1,0 +1,299 @@
+/**
+ * The sidecar client talks to the sidecar and to nobody else: no redirect, a
+ * limit on the answer, and the token over plain http only on this machine.
+ * Every server here is local.
+ */
+
+import * as fs from 'fs';
+import * as http from 'http';
+import type { AddressInfo } from 'net';
+import * as os from 'os';
+import * as path from 'path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { SidecarClient, SidecarError } from '../src';
+import { MAX_ANSWER_BYTES } from '../src/vouch-client';
+
+const TOKEN = 's3cret-token';
+const INTENT = { action: 'read', target: 'reports', resource: 'reports/1' };
+const NAMES = ['VOUCH_SIDECAR_TOKEN', 'VOUCH_SIDECAR_URL', 'HOME'];
+
+interface Local {
+  url: string;
+  seen: { path: string; token: string | undefined; body: string }[];
+}
+
+const running: http.Server[] = [];
+const kept: Record<string, string | undefined> = {};
+const realFetch = globalThis.fetch;
+
+async function serve(answer?: (response: http.ServerResponse) => void): Promise<Local> {
+  const seen: Local['seen'] = [];
+  const server = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', (piece) => (body += piece));
+    request.on('end', () => {
+      seen.push({ path: request.url ?? '', token: request.headers.authorization, body });
+      if (answer) answer(response);
+      else response.end('{"ready": true}');
+    });
+  });
+  running.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen };
+}
+
+async function refusal(call: Promise<unknown>): Promise<SidecarError> {
+  const error = await call.then(
+    () => undefined,
+    (e) => e,
+  );
+  expect(error).toBeInstanceOf(SidecarError);
+  expect(String(error.message)).not.toContain(TOKEN);
+  return error as SidecarError;
+}
+
+/** A fetch that never reaches the network, for addresses on other machines. */
+function noNetwork(status = 200, text = '{"ready": true}') {
+  const mock = vi.fn().mockImplementation(async () => new Response(text, { status }));
+  globalThis.fetch = mock as unknown as typeof fetch;
+  return mock;
+}
+
+beforeEach(() => {
+  for (const name of NAMES) kept[name] = process.env[name];
+  delete process.env.VOUCH_SIDECAR_TOKEN;
+  delete process.env.VOUCH_SIDECAR_URL;
+  process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-client-'));
+});
+
+afterEach(async () => {
+  globalThis.fetch = realFetch;
+  fs.rmSync(process.env.HOME!, { recursive: true, force: true });
+  for (const name of NAMES) {
+    if (kept[name] === undefined) delete process.env[name];
+    else process.env[name] = kept[name];
+  }
+  for (const server of running.splice(0)) {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+describe('a redirect', () => {
+  it.each([301, 302, 303, 307, 308])('is not followed (%i)', async (status) => {
+    const other = await serve();
+    const sidecar = await serve((r) => r.writeHead(status, { Location: `${other.url}/sign` }).end());
+    const client = new SidecarClient({ url: sidecar.url, token: TOKEN });
+    expect((await refusal(client.sign(INTENT))).message).toMatch(/redirect/);
+    expect((await refusal(client.health())).status).toBe(0);
+    expect(other.seen).toEqual([]);
+    expect(sidecar.seen).toHaveLength(2);
+  });
+
+  it('to the same sidecar is not followed', async () => {
+    const sidecar = await serve((r) => r.writeHead(307, { Location: '/other' }).end());
+    await refusal(new SidecarClient({ url: sidecar.url, token: TOKEN }).sign(INTENT));
+    expect(sidecar.seen.map((one) => one.path)).toEqual(['/sign']);
+  });
+});
+
+describe('the size of the answer', () => {
+  const endless = (r: http.ServerResponse, status = 200) => {
+    r.writeHead(status);
+    const piece = Buffer.alloc(65536, 'x');
+    const more = () => {
+      while (!r.destroyed) if (!r.write(piece)) return void r.once('drain', more);
+    };
+    more();
+  };
+
+  it.each([200, 500])('an answer without an end is refused (%i)', async (status) => {
+    const sidecar = await serve((r) => endless(r, status));
+    const error = await refusal(new SidecarClient({ url: sidecar.url, token: TOKEN }).sign(INTENT));
+    expect(error.message).toMatch(/larger than/);
+    expect(error.message.length).toBeLessThan(500);
+  });
+
+  it('is read up to the limit, and refused one byte over it', async () => {
+    const text = (length: number) => `"${'x'.repeat(length - 2)}"`;
+    const whole = await serve((r) => r.end(text(MAX_ANSWER_BYTES)));
+    const answer = (await new SidecarClient({ url: whole.url }).health()) as unknown as string;
+    expect(answer).toHaveLength(MAX_ANSWER_BYTES - 2);
+    const over = await serve((r) => r.end(text(MAX_ANSWER_BYTES + 1)));
+    expect((await refusal(new SidecarClient({ url: over.url }).health())).message).toMatch(/larger than/);
+  });
+
+  it('counts bytes, and joins a character cut between two pieces', async () => {
+    const sidecar = await serve((r) => {
+      const bytes = Buffer.from('{"name": "\u20ac\u{1f600}"}');
+      r.write(bytes.subarray(0, 11));
+      setTimeout(() => r.end(bytes.subarray(11)), 30);
+    });
+    expect(await new SidecarClient({ url: sidecar.url }).health()).toEqual({ name: '\u20ac\u{1f600}' });
+  });
+
+  it('a runtime that gives no stream is held to the same limit', async () => {
+    globalThis.fetch = (async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => `"${'x'.repeat(MAX_ANSWER_BYTES)}"`,
+    })) as unknown as typeof fetch;
+    const error = await refusal(new SidecarClient({ url: 'http://127.0.0.1:8877' }).health());
+    expect(error.message).toMatch(/larger than/);
+  });
+
+  it('an answer that stops halfway ends with the timeout', async () => {
+    const sidecar = await serve((r) => void r.write('{"ready"'));
+    const client = new SidecarClient({ url: sidecar.url, token: TOKEN, timeout: 300 });
+    expect((await refusal(client.health())).status).toBe(0);
+  });
+});
+
+describe('the token over plain http', () => {
+  const elsewhere = [
+    'http://sidecar.example:8877',
+    'HTTP://Sidecar.Example:8877',
+    'http://10.0.0.5:8877',
+    'http://192.168.1.20',
+    'http://0.0.0.0:8877',
+    'http://[::]:8877',
+    'http://[2001:db8::1]:8877',
+    'http://[::ffff:10.0.0.5]:8877',
+    'http://127.0.0.1.example:8877',
+    'http://localhost.example:8877',
+    'http://notlocalhost:8877',
+    'http://169.254.169.254',
+    'http://167772165:8877',
+  ];
+
+  it.each(elsewhere)('is not sent to %s', async (url) => {
+    const mock = noNetwork();
+    const given = new SidecarClient({ url, token: TOKEN });
+    process.env.VOUCH_SIDECAR_TOKEN = TOKEN;
+    const named = new SidecarClient({ url });
+    for (const client of [given, named]) {
+      for (const call of [client.sign(INTENT), client.health(), client.did(), client.publicKeys()]) {
+        const error = await refusal(call);
+        expect(error.status).toBe(0);
+        expect(error.message).toMatch(/plain http.*https/);
+      }
+    }
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it('is not needed for an address on another host without one', async () => {
+    const mock = noNetwork();
+    expect(await new SidecarClient({ url: 'http://sidecar.example:8877' }).sign(INTENT)).toEqual({ ready: true });
+    expect(mock.mock.calls[0][0]).toBe('http://sidecar.example:8877/sign');
+    expect(mock.mock.calls[0][1].headers.Authorization).toBeUndefined();
+  });
+
+  it.each(['http://127.0.0.1:8877', 'http://localhost:8877', 'http://LOCALHOST', 'http://[::1]:8877/', 'http://127.1'])(
+    'goes to this machine at %s',
+    async (url) => {
+      const mock = noNetwork();
+      await new SidecarClient({ url, token: TOKEN }).health();
+      expect(mock.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
+      expect(mock.mock.calls[0][1].redirect).toBe('error');
+    },
+  );
+
+  it('goes to another host over https', async () => {
+    const mock = noNetwork();
+    await new SidecarClient({ url: 'https://sidecar.example', token: TOKEN }).health();
+    expect(mock.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it.runIf(process.platform !== 'win32')('the saved token is for the sidecar on this machine', async () => {
+    const folder = path.join(process.env.HOME!, '.vouch');
+    fs.mkdirSync(folder, { mode: 0o700 });
+    fs.writeFileSync(path.join(folder, 'sidecar-token'), `${TOKEN}\n`, { mode: 0o600 });
+    const here = await serve();
+    await new SidecarClient({ url: here.url }).sign(INTENT);
+    expect(here.seen[0].token).toBe(`Bearer ${TOKEN}`);
+
+    const mock = noNetwork();
+    expect(await new SidecarClient({ url: 'http://sidecar.example:8877' }).sign(INTENT)).toEqual({ ready: true });
+    expect(mock.mock.calls[0][1].headers.Authorization).toBeUndefined();
+
+    noNetwork(401, 'missing bearer token\n');
+    const error = await refusal(new SidecarClient({ url: 'http://sidecar.example:8877' }).sign(INTENT));
+    expect(error.status).toBe(401);
+    expect(error.message).toMatch(/missing bearer token.*sidecar-token.*https/);
+  });
+});
+
+describe('addresses and tokens that cannot be used', () => {
+  it.each(['file:///etc/hostname', 'ftp://127.0.0.1/', '127.0.0.1:8877', 'localhost:8877', 'http://', 'http://127.0.0.1:port'])(
+    '%s is not an address',
+    async (url) => {
+      const mock = noNetwork();
+      expect((await refusal(new SidecarClient({ url, token: TOKEN }).health())).message).toMatch(/address/);
+      expect(mock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['http://user:hunter2@127.0.0.1:8877', 'https://user:hunter2@sidecar.example', 'http://user:hunter2@127.0.0.1:port'])(
+    'an address with a password in it is not shown',
+    async (url) => {
+      const mock = noNetwork();
+      const error = await refusal(new SidecarClient({ url, token: TOKEN }).health());
+      expect(error.message).toMatch(/address/);
+      expect(error.message).not.toContain('hunter2');
+      expect(mock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['bad\r\nX-Extra: 1', 'bad\nline', 'caf\u00e9', 'a\u2028b', 'a\u0000b'])(
+    'a token no header can hold is not shown',
+    async (token) => {
+      const sidecar = await serve();
+      const error = await refusal(new SidecarClient({ url: sidecar.url, token }).sign(INTENT));
+      expect(error.message).toMatch(/token/);
+      expect(error.message).not.toContain(token);
+      expect(sidecar.seen).toEqual([]);
+    },
+  );
+});
+
+describe('what stays as it was', () => {
+  it('a refusal keeps its status and reason', async () => {
+    const sidecar = await serve((r) => r.writeHead(403).end('outside the grant\n'));
+    const error = await refusal(new SidecarClient({ url: sidecar.url, token: TOKEN }).sign(INTENT));
+    expect([error.status, error.reason]).toEqual([403, 'outside the grant']);
+  });
+
+  it('a refusal with no words gets the usual ones', async () => {
+    const sidecar = await serve((r) => r.writeHead(503).end());
+    expect((await refusal(new SidecarClient({ url: sidecar.url }).health())).reason).toBe('Service Unavailable');
+  });
+
+  it('a path in the address is kept', async () => {
+    const sidecar = await serve();
+    await new SidecarClient({ url: `${sidecar.url}/agents/one/`, token: TOKEN }).health();
+    expect(sidecar.seen[0].path).toBe('/agents/one/health');
+  });
+
+  it('an address relative to the page works in a browser page', async () => {
+    const mock = noNetwork();
+    const page = globalThis as unknown as { location?: { href: string }; document?: { baseURI: string } };
+    page.location = { href: 'https://app.example/chat' };
+    try {
+      await new SidecarClient({ url: '/sidecar', token: TOKEN }).health();
+      expect(mock.mock.calls[0][0]).toBe('https://app.example/sidecar/health');
+      page.location = { href: 'http://app.example/chat' };
+      expect((await refusal(new SidecarClient({ url: '/sidecar', token: TOKEN }).health())).message).toMatch(/plain http/);
+      // A page can name another base for its addresses; fetch goes there.
+      page.location = { href: 'https://app.example/chat' };
+      page.document = { baseURI: 'http://other.example/' };
+      expect((await refusal(new SidecarClient({ url: '/sidecar', token: TOKEN }).health())).message).toMatch(/plain http/);
+      expect(mock).toHaveBeenCalledTimes(1);
+    } finally {
+      delete page.location;
+      delete page.document;
+    }
+  });
+});

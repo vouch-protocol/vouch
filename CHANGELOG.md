@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
+- **The sidecar clients send your token straight to the sidecar.** The Python `SidecarClient` uses no proxy, also when `http_proxy` is set. The Python and TypeScript clients follow no redirect. Over plain http they send the token only to a sidecar on this machine (127.0.0.1, ::1 or localhost). Is your sidecar on another machine, or in another container? Give it an https address, or let your app share the sidecar's network. The guide shows how to do that with Docker Compose. A sidecar that needs no token works as before. An answer larger than 4 MiB is not used.
+- The starter files `vouch onboard` writes ask the sidecar directly, with no proxy and no redirect.
+- **A saved identity opens only under its own DID.** When you ask for a DID, the file has to name that DID. If it names another one, you get an error that says so. This holds in Python and TypeScript.
+- **An `Agent` signs post-quantum with the key its identity holds.** So every run signs with the same key. In TypeScript, `Agent.fromStore` and `Agent.create` now use the post-quantum keys `vouch init` saved. When a saved or loaded identity has no post-quantum key, `agent.signer.sign_hybrid` (`signHybrid` in TypeScript) says so and names the command that adds one: `vouch init --did <did> --add-post-quantum-key`. A `Signer` you build yourself works as before.
+- `agent.verify` checks the post-quantum credentials the agent signed itself, with the keys its identity holds.
 
 ### Fixed
 

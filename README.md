@@ -715,6 +715,8 @@ credential = sidecar.sign({"action": "transfer", "target": "payments", "resource
 print(vouch.verify(credential, replay_store=False)[0])
 ```
 
+The client talks to the sidecar itself: it uses no proxy and follows no redirect. Over plain http it sends the token only to this machine, so give a sidecar on another machine an https address.
+
 An agent that holds a grant from a person or another agent passes it as `parent_credential`. The sidecar builds the delegation links itself and refuses anything outside the grant. The browser extension signs page content through the same sidecar, asking the person first when `signing.consent` says so.
 
 ---

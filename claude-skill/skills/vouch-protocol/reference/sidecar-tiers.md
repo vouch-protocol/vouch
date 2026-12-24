@@ -88,4 +88,4 @@ The agent code doesn't change. Two things do:
 - The DID. Production agents use a real did:web rooted on your domain.
 - The key. Production loads it from KMS (a cloud key service).
 
-When the sidecar isn't on the loopback address (your own machine), set `VOUCH_SIDECAR_TOKEN` and send it as `Authorization: Bearer <token>`.
+When the sidecar isn't on the loopback address (your own machine), set `VOUCH_SIDECAR_TOKEN` and send it as `Authorization: Bearer <token>`. The SDK clients send a token to another machine over https only, so give the sidecar an https address.

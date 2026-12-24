@@ -1,0 +1,470 @@
+"""The Python sidecar client talks to the sidecar and to nobody else: no proxy,
+no redirect, a limit on the answer, and the token over plain http only on this
+machine. Every server here is local."""
+
+import http.server
+import json
+import os
+import socket
+import ssl
+import threading
+
+import pytest
+
+from vouch.servers.sidecar import SidecarClient, SidecarError
+from vouch.servers.sidecar import client as client_module
+
+TOKEN = "s3cret-token"
+INTENT = {"action": "read", "target": "reports", "resource": "reports/1"}
+PROXY_NAMES = ("http_proxy", "https_proxy", "all_proxy", "ftp_proxy", "no_proxy")
+
+
+class Recorder:
+    """A local HTTP server that keeps what it was sent."""
+
+    def __init__(self, answer=None, host="127.0.0.1", context=None):
+        self.requests = []
+        recorder = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def _any(self):
+                size = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(size)
+                recorder.requests.append((self.command, self.path, dict(self.headers), body))
+                self.close_connection = True
+                (answer or json_answer)(self)
+
+            do_GET = do_POST = do_CONNECT = _any
+
+            def log_message(self, *args):
+                pass
+
+        class Server(http.server.ThreadingHTTPServer):
+            address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
+            daemon_threads = True
+
+            def handle_error(self, request, client_address):
+                pass  # the client hung up, as some tests want
+
+        self.server = Server((host, 0), Handler)
+        if context is not None:
+            self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
+        self.port = self.server.server_address[1]
+        self.url = f"http://{'[' + host + ']' if ':' in host else host}:{self.port}"
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
+
+    def tokens(self):
+        return [headers.get("Authorization") for _, _, headers, _ in self.requests]
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def json_answer(request, status=200, body=b'{"ready": true}', **headers):
+    request.send_response(status)
+    for name, value in headers.items():
+        request.send_header(name.replace("_", "-"), value)
+    request.send_header("Content-Length", str(len(body)))
+    request.end_headers()
+    request.wfile.write(body)
+
+
+@pytest.fixture(autouse=True)
+def plain_environment(monkeypatch, tmp_path):
+    for name in PROXY_NAMES + ("VOUCH_SIDECAR_TOKEN", "VOUCH_SIDECAR_URL"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+
+@pytest.fixture
+def serve():
+    running = []
+
+    def start(answer=None, **options):
+        running.append(Recorder(answer, **options))
+        return running[-1]
+
+    yield start
+    for server in running:
+        server.close()
+
+
+@pytest.fixture
+def names(monkeypatch):
+    """Send the host names given here to this machine, as a DNS server would,
+    and keep every name that was looked up."""
+    looked_up = []
+    real = socket.getaddrinfo
+
+    def getaddrinfo(host, *args, **kwargs):
+        looked_up.append(host)
+        return real("127.0.0.1" if str(host).endswith(".example") else host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    return looked_up
+
+
+# ---------------------------------------------------------------------------
+# No proxy
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("upper", [False, True])
+def test_a_proxy_in_the_environment_is_never_used(serve, monkeypatch, upper):
+    sidecar, proxy = serve(), serve()
+    for name in ("http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.setenv(name.upper() if upper else name, proxy.url)
+    client = SidecarClient(sidecar.url, TOKEN)
+    assert client.sign(INTENT) == {"ready": True}
+    assert client.health() == {"ready": True}
+    assert proxy.requests == []
+    assert sidecar.tokens() == [f"Bearer {TOKEN}"] * 2
+    assert json.loads(sidecar.requests[0][3]) == {"intent": INTENT}
+
+
+def test_a_proxy_is_not_used_for_another_host_either(serve, monkeypatch, names):
+    sidecar, proxy = serve(), serve()
+    monkeypatch.setenv("http_proxy", proxy.url)
+    monkeypatch.setenv("all_proxy", proxy.url)
+    assert SidecarClient(f"http://sidecar.example:{sidecar.port}", "").health() == {"ready": True}
+    assert proxy.requests == [] and len(sidecar.requests) == 1
+
+
+# ---------------------------------------------------------------------------
+# No redirect
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("status", [300, 301, 302, 303, 304, 307, 308])
+@pytest.mark.parametrize("call", ["sign", "health"])
+def test_a_redirect_is_not_followed(serve, status, call):
+    other = serve()
+    sidecar = serve(lambda r: json_answer(r, status, b"", Location=f"{other.url}/sign"))
+    client = SidecarClient(sidecar.url, TOKEN)
+    with pytest.raises(SidecarError, match="redirect") as refused:
+        client.sign(INTENT) if call == "sign" else client.health()
+    assert refused.value.status == status
+    assert TOKEN not in str(refused.value)
+    assert other.requests == [] and len(sidecar.requests) == 1
+
+
+def test_a_redirect_to_the_same_sidecar_is_not_followed(serve):
+    sidecar = serve(lambda r: json_answer(r, 307, b"", Location="/other"))
+    with pytest.raises(SidecarError, match="redirect"):
+        SidecarClient(sidecar.url, TOKEN).sign(INTENT)
+    assert [path for _, path, _, _ in sidecar.requests] == ["/sign"]
+
+
+# ---------------------------------------------------------------------------
+# The size of the answer
+# ---------------------------------------------------------------------------
+
+
+def _endless(request, status=200):
+    request.send_response(status)
+    request.end_headers()
+    piece = b"x" * 65536
+    for _ in range(4096):  # 256 MiB, far more than anyone should read
+        request.wfile.write(piece)
+
+
+def _endless_chunks(request):
+    request.send_response(200)
+    request.send_header("Transfer-Encoding", "chunked")
+    request.end_headers()
+    piece = b"x" * 65536
+    for _ in range(4096):
+        request.wfile.write(b"%x\r\n%s\r\n" % (len(piece), piece))
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _endless,
+        _endless_chunks,
+        lambda r: _endless(r, 500),
+        lambda r: json_answer(r, 200, b'"' + b"x" * client_module.MAX_ANSWER_BYTES + b'"'),
+    ],
+)
+def test_an_answer_that_is_too_large_is_refused(serve, answer):
+    sidecar = serve(answer)
+    with pytest.raises(SidecarError, match="larger than") as refused:
+        SidecarClient(sidecar.url, TOKEN).sign(INTENT)
+    assert len(str(refused.value)) < 500
+
+
+def test_an_answer_up_to_the_limit_is_read(serve, monkeypatch):
+    monkeypatch.setattr(client_module, "MAX_ANSWER_BYTES", 100_000)
+    whole = b'"' + b"x" * 99_998 + b'"'
+    assert SidecarClient(serve(lambda r: json_answer(r, body=whole)).url).health() == "x" * 99_998
+    over = b'"' + b"x" * 99_999 + b'"'
+    with pytest.raises(SidecarError, match="larger than 100000 bytes"):
+        SidecarClient(serve(lambda r: json_answer(r, body=over)).url).health()
+
+
+def test_a_large_but_real_answer_is_read(serve):
+    """A credential under a full chain (1 MiB is the most a verifier takes)."""
+    body = json.dumps({"proof": ["p" * 1024] * 1500}).encode()
+    answer = SidecarClient(serve(lambda r: json_answer(r, body=body)).url, TOKEN).sign(INTENT)
+    assert len(answer["proof"]) == 1500
+
+
+# ---------------------------------------------------------------------------
+# The token over plain http stays on this machine
+# ---------------------------------------------------------------------------
+
+ELSEWHERE = [
+    "http://sidecar.example:8877",
+    "HTTP://Sidecar.Example:8877",
+    "http://10.0.0.5:8877",
+    "http://192.168.1.20",
+    "http://0.0.0.0:8877",
+    "http://[::]:8877",
+    "http://[2001:db8::1]:8877",
+    "http://127.0.0.1.example:8877",
+    "http://localhost.example:8877",
+    "http://notlocalhost:8877",
+    "http://169.254.169.254",
+    "http://[::ffff:10.0.0.5]:8877",
+    "http://127.0.0.1\t.example:8877",
+    "http://127.1:8877",
+    "http://localhost.:8877",
+]
+
+
+@pytest.mark.parametrize("url", ELSEWHERE)
+@pytest.mark.parametrize("given", ["argument", "environment"])
+def test_the_token_is_not_sent_over_plain_http_to_another_host(names, monkeypatch, url, given):
+    if given == "environment":
+        monkeypatch.setenv("VOUCH_SIDECAR_TOKEN", TOKEN)
+    client = SidecarClient(url, TOKEN if given == "argument" else None)
+    for call in (lambda: client.sign(INTENT), client.health, client.did, client.public_keys):
+        with pytest.raises(SidecarError, match="plain http") as refused:
+            call()
+        assert refused.value.status == 0
+        assert "https" in str(refused.value) and TOKEN not in str(refused.value)
+    assert names == []  # nothing was even looked up
+
+
+def test_another_host_without_a_token_keeps_working(serve, names):
+    sidecar = serve()
+    assert SidecarClient(f"http://sidecar.example:{sidecar.port}").sign(INTENT) == {"ready": True}
+    assert sidecar.tokens() == [None]
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "LOCALHOST"])
+def test_the_token_goes_to_this_machine_over_plain_http(serve, host):
+    sidecar = serve()
+    assert SidecarClient(f"http://{host}:{sidecar.port}/", TOKEN).sign(INTENT) == {"ready": True}
+    assert sidecar.tokens() == [f"Bearer {TOKEN}"]
+
+
+def test_the_token_goes_to_this_machine_over_ipv6(serve):
+    try:
+        sidecar = serve(host="::1")
+    except OSError:
+        pytest.skip("no IPv6 on this machine")
+    assert SidecarClient(sidecar.url, TOKEN).sign(INTENT) == {"ready": True}
+    assert sidecar.tokens() == [f"Bearer {TOKEN}"]
+
+
+def _save_token(tmp_path, token=TOKEN):
+    folder = tmp_path / ".vouch"
+    folder.mkdir(mode=0o700)
+    file = folder / "sidecar-token"
+    file.write_text(token + "\n")
+    file.chmod(0o600)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+def test_the_saved_token_is_for_the_sidecar_on_this_machine(serve, names, tmp_path):
+    """A plain http address on another host works as if no token were saved."""
+    _save_token(tmp_path)
+    here, there = serve(), serve()
+    assert SidecarClient(here.url).sign(INTENT) == {"ready": True}
+    assert SidecarClient(f"http://sidecar.example:{there.port}").sign(INTENT) == {"ready": True}
+    assert here.tokens() == [f"Bearer {TOKEN}"] and there.tokens() == [None]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+def test_a_sidecar_elsewhere_that_wants_the_saved_token_says_why_it_got_none(
+    serve, names, tmp_path
+):
+    _save_token(tmp_path)
+    there = serve(lambda r: json_answer(r, 401, b"missing bearer token"))
+    with pytest.raises(SidecarError, match="missing bearer token.*sidecar-token.*https") as refused:
+        SidecarClient(f"http://sidecar.example:{there.port}").sign(INTENT)
+    assert refused.value.status == 401 and there.tokens() == [None]
+
+
+def _certificate(tmp_path, name):
+    from datetime import datetime, timedelta, timezone
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+    now = datetime.now(timezone.utc)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    path = tmp_path / "server.pem"
+    path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        + certificate.public_bytes(serialization.Encoding.PEM)
+    )
+    return path
+
+
+def test_the_token_goes_to_another_host_over_https(serve, names, monkeypatch, tmp_path):
+    path = _certificate(tmp_path, "sidecar.example")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(path)
+    sidecar, proxy = serve(context=context), serve()
+    monkeypatch.setenv("https_proxy", proxy.url)
+    client = SidecarClient(f"https://sidecar.example:{sidecar.port}", TOKEN)
+    # A certificate nobody trusts: nothing is sent.
+    with pytest.raises(SidecarError, match="cannot reach the sidecar"):
+        client.sign(INTENT)
+    assert sidecar.requests == []
+    monkeypatch.setattr(
+        ssl, "_create_default_https_context", lambda: ssl.create_default_context(cafile=str(path))
+    )
+    assert client.sign(INTENT) == {"ready": True}
+    assert sidecar.tokens() == [f"Bearer {TOKEN}"] and proxy.requests == []
+
+
+# ---------------------------------------------------------------------------
+# Addresses and tokens that cannot be used
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "file:///etc/hostname?",
+        "ftp://127.0.0.1/",
+        "data:application/json,{}#",
+        "127.0.0.1:8877",
+        "localhost:8877",
+        "http://",
+        "http:///sign",
+        "http://127.0.0.1:port",
+        "http://127.0.0.1:99999",
+        "http://[::1",
+        "//127.0.0.1:8877",
+    ],
+)
+def test_an_address_that_is_not_http_is_refused(names, url):
+    with pytest.raises(SidecarError, match="address") as refused:
+        SidecarClient(url, TOKEN).health()
+    assert refused.value.status == 0 and names == []
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:8877", "sidecar.example:8877", "127.0.0.1:port", ""])
+@pytest.mark.parametrize("scheme", ["http", "https", "file"])
+def test_an_address_with_a_password_in_it_is_refused_without_showing_it(names, scheme, host):
+    with pytest.raises(SidecarError, match="address") as refused:
+        SidecarClient(f"{scheme}://user:hunter2@{host}", TOKEN).health()
+    assert "hunter2" not in str(refused.value) and names == []
+
+
+@pytest.mark.parametrize(
+    "token", ["bad\r\nX-Extra: 1", "bad\nline", "caf\u00e9", "\u2028", "a\x00b"]
+)
+def test_a_token_no_header_can_hold_is_refused_without_showing_it(serve, token):
+    sidecar = serve()
+    with pytest.raises(SidecarError, match="token") as refused:
+        SidecarClient(sidecar.url, token).sign(INTENT)
+    assert token not in str(refused.value) and repr(token) not in str(refused.value)
+    assert sidecar.requests == []
+
+
+# ---------------------------------------------------------------------------
+# What stays as it was
+# ---------------------------------------------------------------------------
+
+
+def test_a_refusal_keeps_its_status_and_reason(serve):
+    sidecar = serve(lambda r: json_answer(r, 403, b"outside the grant\n"))
+    with pytest.raises(SidecarError) as refused:
+        SidecarClient(sidecar.url, TOKEN).sign(INTENT)
+    assert (refused.value.status, refused.value.reason) == (403, "outside the grant")
+    assert str(refused.value) == "sidecar answered 403: outside the grant"
+
+
+def test_a_refusal_with_no_words_gets_the_usual_ones(serve):
+    sidecar = serve(lambda r: json_answer(r, 503, b""))
+    with pytest.raises(SidecarError, match="503: Service Unavailable"):
+        SidecarClient(sidecar.url).health()
+
+
+def test_a_path_in_the_address_is_kept(serve):
+    sidecar = serve()
+    SidecarClient(f"{sidecar.url}/agents/@one/", TOKEN).health()
+    assert sidecar.requests[0][1] == "/agents/@one/health"
+
+
+def test_the_address_comes_from_the_environment(serve, monkeypatch):
+    sidecar = serve()
+    monkeypatch.setenv("VOUCH_SIDECAR_URL", sidecar.url)
+    monkeypatch.setenv("VOUCH_SIDECAR_TOKEN", TOKEN)
+    assert SidecarClient().public_keys() == {"ready": True}
+    assert sidecar.tokens() == [f"Bearer {TOKEN}"]
+
+
+def _hang_up(request):
+    request.connection.close()
+
+
+def _not_http(request):
+    request.wfile.write(b"SSH-2.0-OpenSSH_9.6\r\n")
+
+
+@pytest.mark.parametrize("answer", [_hang_up, _not_http])
+def test_a_sidecar_that_does_not_speak_http_cannot_be_reached(serve, answer):
+    with pytest.raises(SidecarError, match="cannot reach the sidecar") as refused:
+        SidecarClient(serve(answer).url, TOKEN).health()
+    assert refused.value.status == 0
+
+
+def test_a_sidecar_that_does_not_answer_in_time_cannot_be_reached(serve):
+    done = threading.Event()
+    try:
+        client = SidecarClient(serve(lambda r: done.wait(20)).url, TOKEN, timeout=0.3)
+        with pytest.raises(SidecarError, match="cannot reach the sidecar"):
+            client.health()
+    finally:
+        done.set()
+
+
+def test_a_host_name_that_cannot_be_looked_up_cannot_be_reached():
+    with pytest.raises(SidecarError, match="cannot reach the sidecar"):
+        SidecarClient(f"http://{'a' * 70}.example:8877").health()
+
+
+def test_nobody_listening_cannot_be_reached():
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    with pytest.raises(SidecarError, match="cannot reach the sidecar at http://127.0.0.1"):
+        SidecarClient(f"http://127.0.0.1:{port}", TOKEN, timeout=2).health()
