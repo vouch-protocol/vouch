@@ -9633,6 +9633,35 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "cl-unrel-a-grant-is-never-the-credential-for-a-call",
+      "source": "CHANGELOG.md",
+      "line": 31,
+      "text": "So a grant is never the credential for a call.",
+      "tests": [
+        "tests/test_verify_refuses_grant_as_call.py::test_a_grant_presented_as_a_call_is_refused",
+        "tests/test_verify_refuses_grant_as_call.py::test_the_guard_refuses_the_same_grant"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-unrel-verify-refuses-a-grant-unless-as-grant",
+      "source": "CHANGELOG.md",
+      "line": 31,
+      "text": "Under a policy, `vouch.verify` refuses a grant unless you pass `as_grant=True`, as a guard reading that policy does.",
+      "tests": [
+        "tests/test_verify_refuses_grant_as_call.py::test_a_grant_presented_as_a_call_is_refused",
+        "tests/test_verify_refuses_grant_as_call.py::test_the_same_grant_checked_as_a_grant_verifies",
+        "tests/test_verify_refuses_grant_as_call.py::test_a_sub_grant_presented_as_a_call_is_refused",
+        "tests/test_verify_refuses_grant_as_call.py::test_any_delegatee_member_counts",
+        "tests/test_verify_refuses_grant_as_call.py::test_the_guard_refuses_the_same_grant"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }

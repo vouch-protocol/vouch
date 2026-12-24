@@ -924,6 +924,9 @@ def verify(
             key_resolver=_own_key_resolver(),
             policy=_verify_policy(),
             status_fetch=_status_fetch,
+            # This tool answers whether a credential is genuine, a grant
+            # included: a grant is checked as a grant.
+            as_grant=is_grant_intent(claimed_intent),
         )
     except Exception as e:
         # The error type only: an error message may carry fetched data.

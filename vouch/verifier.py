@@ -2432,6 +2432,9 @@ def verify(
         code decides which issuers to trust after this call.
       as_grant: check the credential as a delegation grant on its own (a
         grant may leave ``intent.target`` out); see :meth:`Verifier.verify`.
+        With a policy, a grant (a credential whose intent names a
+        ``delegatee``) is accepted only this way: a grant is never the
+        credential for a call, so without ``as_grant`` it is refused.
       revoked_list: the text of a revoked list (the file ``vouch revoke``
         keeps). What it names is refused, and so is everything when the text
         is not such a list. It counts beside the policy's own.
@@ -2481,6 +2484,11 @@ def verify(
         )
         if isinstance(options, str):
             return _refuse(options)
+        if not as_grant and _names_delegatee(credential):
+            # A grant hands authority on to its delegatee, which signs its own
+            # credential for each call: a grant is never the credential for a
+            # call, as a guard reading the same policy says too.
+            return _refuse(REASON_POLICY_GRANT)
         public_key = options["public_key"]
         mldsa44_public_key = options["mldsa44_public_key"]
         slhdsa128_public_key = options["slhdsa128_public_key"]
@@ -2540,6 +2548,18 @@ def verify(
 REASON_POLICY_UNTRUSTED_ISSUER = "the policy does not trust this issuer"
 REASON_POLICY_TOO_LARGE = "credential too large"
 REASON_POLICY_KEY_NOT_PINNED = "the public key given is not the key the policy pins for this issuer"
+REASON_POLICY_GRANT = (
+    "a delegation grant is not a call credential: to check a grant, pass as_grant=True"
+)
+
+
+def _names_delegatee(credential: Any) -> bool:
+    """True when the credential's intent names a delegatee (with any value),
+    so it is a grant. The guard reads it the same way."""
+    cred = _parse_credential(credential)
+    subject = cred.get("credentialSubject") if cred is not None else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    return isinstance(intent, dict) and "delegatee" in intent
 
 
 def _same_ed25519(given: Any, pinned: Any) -> bool:
