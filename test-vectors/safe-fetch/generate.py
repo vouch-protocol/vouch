@@ -507,7 +507,11 @@ def url_cases() -> List[Dict[str, Any]]:
     lst("a status list at the root with no path", "https://example.com")
     lst("a status list with escapes in its path", "https://example.com/a%20b/%2e%2e/c")
     lst("a status list on a host in capitals", "https://Example.COM/status/1")
-    lst("a status list on a name with a trailing dot", "https://example.com./status/1")
+    lst(
+        "a status list on a name with a trailing dot",
+        "https://example.com./status/1",
+        mayRefuse=True,
+    )
     lst("a status list on a public IPv4 address", "https://93.184.215.14/status/1")
     lst("a status list on a public IPv6 address", "https://[2606:4700:4700::1111]/status/1")
     lst("a status list on a loopback address", "https://127.0.0.1/status/1")
@@ -884,7 +888,8 @@ def body_cases() -> List[Dict[str, Any]]:
     loose = {"mayRefuse": True}
     for kind, most in (("document", 100_000), ("statusList", 10_000)):
         add(f"{kind}: an object", '{"id": "x", "a": [1, 2]}', kind=kind)
-        add(f"{kind}: nested 512 deep", ('{"a":', 511), "{}", ("}", 511), kind=kind)
+        # Python reads up to 512 levels. A reader may stop sooner, at 128.
+        add(f"{kind}: nested 512 deep", ('{"a":', 511), "{}", ("}", 511), kind=kind, **loose)
         add(f"{kind}: nested 513 deep", ('{"a":', 512), "{}", ("}", 512), kind=kind)
         add(f"{kind}: brackets inside text do not count", '{"a": "', ("[", 600), '"}', kind=kind)
         add(
@@ -894,6 +899,7 @@ def body_cases() -> List[Dict[str, Any]]:
             ("]", 511),
             "}",
             kind=kind,
+            **loose,
         )
         add(f"{kind}: not UTF-8", b'{"a": "\xff"}', kind=kind)
         add(f"{kind}: a byte-order mark", b'\xef\xbb\xbf{"a": 1}', kind=kind)

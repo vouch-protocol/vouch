@@ -116,18 +116,14 @@ fn text_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a st
         .ok_or_else(|| CoreError::Json(format!("\"{name}\" must be a string")))
 }
 
-/// Standard base64 with padding.
-pub(crate) fn b64(bytes: &[u8]) -> String {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-    STANDARD.encode(bytes)
-}
+pub(crate) use crate::identity::b64;
 
 // =============================================================================
 // fetchUrl
 // =============================================================================
 
 /// Where one fetch goes.
-struct Target {
+pub(crate) struct Target {
     /// The address, as the credential or the DID gives it.
     url: String,
     /// The host to look up and to name in TLS: lower case, an IPv6 address
@@ -183,6 +179,17 @@ pub(crate) fn fetch_url_json(request: &Value) -> Result<Value> {
     };
     let target = match target {
         Ok(target) => target,
+        // With a hosts list, a DID with no host that can be read is on no
+        // host in it, as the reference checks the list first.
+        Err(_)
+            if kind == Kind::Document
+                && !hosts.is_empty()
+                && !text_member(members, "did")?.starts_with("did:webvh:") =>
+        {
+            return Ok(refusal(
+                "the DID document host is not in network.fetchHosts",
+            ))
+        }
         Err(why) => return Ok(refusal(why)),
     };
     // The same check for every kind, before any look-up: a local name or an
@@ -285,7 +292,7 @@ fn did_target(kind: Kind, did: &str) -> core::result::Result<Target, String> {
         return Err("a did:webvh document comes from its log: fetch the log".into());
     }
     if !did.starts_with("did:web:") {
-        return Err("only a did:web document is fetched".into());
+        return Err("not a did:web identifier".into());
     }
     let parsed = crate::did_web::parse_did_web(did).map_err(|e| match e {
         CoreError::InvalidDid(why) => why,
@@ -310,7 +317,7 @@ fn did_target(kind: Kind, did: &str) -> core::result::Result<Target, String> {
 /// Where a status list is. The address is `https://`, then a host that is a
 /// plain name or a public IP address, an optional port, and a path of
 /// visible ASCII characters. A fragment is not sent.
-fn list_target(url: &str) -> core::result::Result<Target, String> {
+pub(crate) fn list_target(url: &str) -> core::result::Result<Target, String> {
     const NOT_PLAIN: &str = "a status list URL is https with no user name or password";
     const NOT_USABLE: &str = "the status list URL is not one that is fetched";
     let rest = match url.get(..8) {
@@ -631,20 +638,18 @@ pub(crate) fn parse_v6(text: &str) -> Option<u128> {
     Some(n)
 }
 
-/// Whether `host` is this machine only: `localhost`, or a loopback address
-/// (an IPv4-mapped one judged by its IPv4 address).
-fn is_loopback_host(host: &str) -> bool {
+/// Whether `host` is this machine: `localhost`, 127.x.x.x written as four
+/// plain decimal numbers, or ::1 in any IPv6 spelling. Every other spelling
+/// of these addresses (IPv4-mapped, IPv4-compatible, a shorthand IPv4 form,
+/// a dot at the end) is another host, as in every SDK's sidecar client.
+fn is_this_machine(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
         return true;
     }
     if let Some(v4) = parse_v4(host) {
         return v4[0] == 127;
     }
-    match parse_v6(host) {
-        Some(n) if in_v6(n, 0xffff << 32, 96) => (n >> 24) as u8 == 127,
-        Some(n) => n == 1,
-        None => false,
-    }
+    parse_v6(host) == Some(1)
 }
 
 // =============================================================================
@@ -733,11 +738,12 @@ fn too_many_values(body: &[u8], most: usize) -> bool {
 /// - `url` is the sidecar's address (`VOUCH_SIDECAR_URL`, else
 ///   `http://127.0.0.1:8877`), `path` one of its paths, `method` GET or POST,
 ///   and `body` the JSON object to send, or null.
-/// - The token goes over https, or over plain http to this machine only
-///   (127.0.0.1, ::1 or localhost). A token for any other plain http address
-///   is refused, unless `savedToken` says it came from
-///   `~/.vouch/sidecar-token`: then the call goes without it, and
-///   `tokenSent` is false.
+/// - This machine is `localhost`, 127.x.x.x as four plain numbers, or ::1.
+/// - A token the caller gave goes over https, or over plain http to this
+///   machine only. For any other plain http address it is refused.
+/// - A token that came from `~/.vouch/sidecar-token` (`savedToken`) goes to
+///   this machine only, over http or https. To any other host the call goes
+///   without it, and `tokenSent` is false.
 /// - When `addresses` is not null, connect only to one of them, with no
 ///   look-up. `localhost` is always 127.0.0.1 or ::1.
 /// - Read the answer with `httpAnswer`, kind `sidecar`.
@@ -791,17 +797,16 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
         Ok(at) => at,
         Err(why) => return Ok(refusal(why)),
     };
-    let mut token = token;
-    if token.is_some() && !at.tls && !is_loopback_host(&at.host) {
-        if !saved {
-            return Ok(refusal(format!(
-                "the token is not sent to {} over plain http: that is for a sidecar on this \
-                 machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or \
-                 leave the token out when it needs none",
-                at.host
-            )));
-        }
-        token = None;
+    let here = is_this_machine(&at.host);
+    // The saved token is for the sidecar on this machine, whatever the scheme.
+    let token = token.filter(|_| here || !saved);
+    if token.is_some() && !at.tls && !here {
+        return Ok(refusal(format!(
+            "the token is not sent to {} over plain http: that is for a sidecar on this \
+             machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or \
+             leave the token out when it needs none",
+            at.host
+        )));
     }
     if token.is_some_and(|t| !t.bytes().all(|b| (0x20..=0x7e).contains(&b))) {
         return Ok(refusal(
@@ -810,11 +815,10 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
     }
 
     // The request, as Python's http.client writes it.
-    let data = body.map(|b| {
-        let mut out = String::new();
-        py_compact_json(b, &mut out);
-        out
-    });
+    let data = match body.map(py_compact_json).transpose() {
+        Ok(data) => data,
+        Err(_) => return Err(crate::nesting::too_deep()),
+    };
     let default_port = if at.tls { 443 } else { 80 };
     let mut bytes = Zeroizing::new(format!(
         "{method} {prefix}{path} HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\n",
@@ -918,64 +922,14 @@ fn sidecar_address(url: &str) -> core::result::Result<SidecarAt, String> {
 
 /// `value` as Python's `json.dumps(value, separators=(",", ":"))` writes it:
 /// members in their order, every character outside printable ASCII escaped.
-fn py_compact_json(value: &Value, out: &mut String) {
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => out.push_str(&i.to_string()),
-            (_, Some(u), _) => out.push_str(&u.to_string()),
-            (_, _, Some(f)) => out.push_str(&crate::grant_chain::py_repr_float(f)),
-            _ => out.push_str("null"),
-        },
-        Value::String(s) => py_string(s, out),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                py_compact_json(item, out);
-            }
-            out.push(']');
-        }
-        Value::Object(members) => {
-            out.push('{');
-            for (i, (name, item)) in members.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                py_string(name, out);
-                out.push(':');
-                py_compact_json(item, out);
-            }
-            out.push('}');
-        }
-    }
-}
-
-/// A JSON string as Python writes it with `ensure_ascii`.
-fn py_string(s: &str, out: &mut String) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            ' '..='~' => out.push(c),
-            _ => {
-                let mut units = [0u16; 2];
-                for unit in c.encode_utf16(&mut units) {
-                    out.push_str(&format!("\\u{unit:04x}"));
-                }
-            }
-        }
-    }
-    out.push('"');
+/// The request was already checked for depth when it was read.
+fn py_compact_json(value: &Value) -> core::result::Result<String, crate::py_json_line::TooDeep> {
+    let style = crate::py_json_line::Style {
+        ascii: true,
+        sort: false,
+        compact: true,
+    };
+    crate::py_json_line::dumps(value, style, usize::MAX)
 }
 
 #[cfg(test)]
@@ -1062,16 +1016,17 @@ mod tests {
     }
 
     #[test]
-    fn loopback_names() {
+    fn this_machine_names() {
         for local in [
             "localhost",
             "LOCALHOST",
             "127.0.0.1",
             "127.9.9.9",
             "::1",
-            "::ffff:127.0.0.1",
+            "0:0:0:0:0:0:0:1",
+            "::0.0.0.1",
         ] {
-            assert!(is_loopback_host(local), "{local}");
+            assert!(is_this_machine(local), "{local}");
         }
         for other in [
             "localhost.",
@@ -1080,18 +1035,26 @@ mod tests {
             "::2",
             "example.com",
             "::ffff:8.8.8.8",
+            "::ffff:127.0.0.1",
+            "::ffff:7f00:1",
+            "::127.0.0.1",
+            "127.1",
+            "127.0.0.01",
+            "127.0.0.1.",
+            "0x7f000001",
+            "2130706433",
         ] {
-            assert!(!is_loopback_host(other), "{other}");
+            assert!(!is_this_machine(other), "{other}");
         }
     }
 
     #[test]
     fn python_json_text() {
-        let mut out = String::new();
-        py_compact_json(
+        let out = py_compact_json(
             &json!({"b": 1, "a": [true, null, 1.5, 1e16, -0.0, "x\u{e9}\u{1f600}\"\\\n\u{7f}"]}),
-            &mut out,
-        );
+        )
+        .ok()
+        .unwrap();
         assert_eq!(
             out,
             r#"{"b":1,"a":[true,null,1.5,1e+16,-0.0,"x\u00e9\ud83d\ude00\"\\\n\u007f"]}"#

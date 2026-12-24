@@ -1934,7 +1934,11 @@ fn host_listed(host: &str, hosts: &[String]) -> bool {
 }
 
 /// Why a status list is not fetched from `url`, or None: it must be https with
-/// no user name or password, and on one of `hosts` when there are any.
+/// no user name or password, on one of `hosts` when there are any, and an
+/// address `fetchUrl` would fetch (no local name, no address that is not
+/// public, a plain host name, a visible path). A host is never asked for a
+/// URL that `fetchUrl` refuses: such a list counts as one that could not be
+/// fetched.
 fn url_problem(url: &str, hosts: &[String]) -> Option<&'static str> {
     let rest = match url.get(..8) {
         Some(scheme) if scheme.eq_ignore_ascii_case("https://") => &url[8..],
@@ -1944,18 +1948,20 @@ fn url_problem(url: &str, hosts: &[String]) -> Option<&'static str> {
     if host.is_empty() || host.contains(|c| c == '@' || c == '\\' || py_space(c)) {
         return Some("a status list URL is https with no user name or password");
     }
-    if hosts.is_empty() {
-        return None;
+    if !hosts.is_empty() {
+        let (name, port) = host.split_once(':').unwrap_or((host, ""));
+        let named = match port.parse::<u16>() {
+            _ if port.is_empty() => Some(name.to_string()),
+            Ok(n) if port.bytes().all(|b| b.is_ascii_digit()) => Some(format!("{name}:{n}")),
+            _ => None,
+        };
+        if !named.is_some_and(|h| host_listed(&h, hosts)) {
+            return Some("the status list host is not in network.fetchHosts");
+        }
     }
-    let (name, port) = host.split_once(':').unwrap_or((host, ""));
-    let named = match port.parse::<u16>() {
-        _ if port.is_empty() => Some(name.to_string()),
-        Ok(n) if port.bytes().all(|b| b.is_ascii_digit()) => Some(format!("{name}:{n}")),
-        _ => None,
-    };
-    match named.is_some_and(|h| host_listed(&h, hosts)) {
-        true => None,
-        false => Some("the status list host is not in network.fetchHosts"),
+    match crate::fetch_rules::list_target(url) {
+        Ok(_) => None,
+        Err(_) => Some("the status list URL is not one that is fetched"),
     }
 }
 
@@ -2099,10 +2105,12 @@ mod tests {
         }
         for (url, fine) in [
             ("https://company.example/list", true),
-            ("HTTPS://COMPANY.example/list", true),
+            // fetchUrl takes "https://" only as written, and a port only
+            // as plain digits with no zero in front.
+            ("HTTPS://COMPANY.example/list", false),
             ("https://company.example:443", true),
-            ("https://company.example:0443/", true),
-            ("https://company.example:/", true),
+            ("https://company.example:0443/", false),
+            ("https://company.example:/", false),
             ("https://company.example?x", true),
             ("https://company.example:8443/", false),
             ("https://company.example:44x/", false),
@@ -2123,6 +2131,19 @@ mod tests {
         }
         assert!(url_problem("https://anywhere.example/", &[]).is_none());
         assert!(url_problem("http://anywhere.example/", &[]).is_some());
+        // What fetchUrl refuses is never named to the host.
+        for inside in [
+            "https://169.254.169.254/latest",
+            "https://127.0.0.1/status/1",
+            "https://[::1]/status/1",
+            "https://[::ffff:10.0.0.1]/status/1",
+            "https://localhost/status/1",
+            "https://status.localhost/status/1",
+            "https://10.0.0.5/status/1",
+            "https://example.com/a\u{e9}",
+        ] {
+            assert!(url_problem(inside, &[]).is_some(), "{inside}");
+        }
     }
 
     #[test]

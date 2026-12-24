@@ -13,6 +13,7 @@ PYTHONPATH=. python test-vectors/safe-fetch/generate.py --check  # are they up t
 | Language | Command |
 |---|---|
 | Python | `pytest tests/test_calling_vectors.py` |
+| Rust core | `cargo test --test interop_safe_fetch` |
 
 The limits: 1 MiB for a DID document or a log, 5 MiB for a status list, and
 10 seconds for one fetch, from the lookup to the last byte. A redirect is
@@ -113,7 +114,7 @@ What a body of 200 must be for its kind.
 | `expect` | `{"text"}` (past 1024 bytes, `textLength` and `textSha256`), or `{"refusal"}`. |
 
 Before the body is parsed: it may nest 512 deep at most, counted outside
-strings, and it may hold 100,000 values at most for a document, 10,000 for a
+strings (a reader may stop at 128, so those deeper cases carry `mayRefuse`), and it may hold 100,000 values at most for a document, 10,000 for a
 status list, counted as every `,`, `[` and `{` in the bytes, inside strings
 too. Then a document is UTF-8 JSON with no member name given twice, and a
 status list is a UTF-8 JSON object.

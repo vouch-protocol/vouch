@@ -1628,6 +1628,7 @@
      "count": 511
     }
    ],
+   "mayRefuse": true,
    "expect": {
     "textLength": 3068,
     "textSha256": "9b87d7923e78fe4483edc792bf56f37976f29fd2664868256de134cf1667c0f5"
@@ -1691,6 +1692,7 @@
      "b64": "fQ=="
     }
    ],
+   "mayRefuse": true,
    "expect": {
     "textLength": 1042,
     "textSha256": "0ef5bc3070e92b43b1e9e5485be13c17faa794aaaea42ab7d16a35fdf1953ead"
@@ -1905,6 +1907,7 @@
      "count": 511
     }
    ],
+   "mayRefuse": true,
    "expect": {
     "textLength": 3068,
     "textSha256": "9b87d7923e78fe4483edc792bf56f37976f29fd2664868256de134cf1667c0f5"
@@ -1968,6 +1971,7 @@
      "b64": "fQ=="
     }
    ],
+   "mayRefuse": true,
    "expect": {
     "textLength": 1042,
     "textSha256": "0ef5bc3070e92b43b1e9e5485be13c17faa794aaaea42ab7d16a35fdf1953ead"

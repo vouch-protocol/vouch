@@ -11,6 +11,7 @@ PYTHONPATH=. python test-vectors/sidecar-client/generate.py --check  # is it up 
 | Language | Command |
 |---|---|
 | Python | `pytest tests/test_calling_vectors.py` |
+| Rust core | `cargo test --test interop_safe_fetch` |
 
 ## requests.json
 
@@ -31,10 +32,14 @@ The rules:
   65535. Slashes at its end are dropped, and the path goes after the rest.
 - An address that holds a user name or a password is refused, and its text is
   not shown.
-- A token goes over https, or over plain http only to this machine:
-  127.x.x.x, `::1`, an IPv4-mapped loopback address, or `localhost`. A token
-  the caller gave is refused for plain http to any other host. A saved token
-  is left out instead, and the request goes without it.
+- This machine is `localhost`, 127.x.x.x written as four plain numbers, or
+  `::1` (any way of writing it). Every other spelling of these addresses,
+  such as `[::ffff:127.0.0.1]`, `127.1` or `127.0.0.1.`, is another host. The
+  cases in `../sidecar-token-hosts/vector.json` pin this rule.
+- A token the caller gave goes over https to any host, and over plain http
+  only to this machine. It is refused for plain http to any other host.
+- A saved token goes only to this machine, over http or https. To any other
+  host the request goes without it.
 - A token must be printable ASCII.
 - The body is compact JSON, with every character outside ASCII escaped.
 - The headers come in this order: `Host` (with the port unless it is the
@@ -45,9 +50,6 @@ The rules:
 
 No proxy is used and no redirect is followed.
 
-A case with `mayRefuse` (an address with a query or a fragment) is sent as
-Python sends it, and a stricter client may refuse it.
-
-`waitingFor` names the cases the client in this tree does not make yet. They
-come from the client on the branch it names, and the Python test expects them
-to fail until that branch is in this tree.
+A case with `mayRefuse` (an address with a query or a fragment, or a loopback
+address written in an unusual way) is sent as Python sends it, and a stricter
+client may refuse it.

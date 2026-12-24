@@ -232,25 +232,42 @@ def test_a_shortened_answer_is_never_taken_for_a_whole_one():
 # -- the sidecar client ------------------------------------------------------------------
 
 _HERE = sidecar.in_tree()
-_WAITING = set(REQUESTS["waitingFor"].get(sidecar.BRANCH, []))
+#: This machine, as the cases write it.
+_THIS_MACHINE = {"127.0.0.1", "127.5.6.7", "::1", "0:0:0:0:0:0:0:1", "localhost"}
 
 
 @pytest.mark.parametrize("name", _by_name(REQUESTS["cases"]))
-def test_a_sidecar_request_is_made_as_the_vector_says(name, request):
+def test_a_sidecar_request_is_made_as_the_vector_says(name):
     case = _by_name(REQUESTS["cases"])[name]
-    if name in _WAITING and not sidecar.has_the_change(_HERE):
-        request.applymarker(pytest.mark.xfail(reason=f"waits for {sidecar.BRANCH}", strict=True))
     assert sidecar.python_request(_HERE, case) == case["expect"]
 
 
 def test_a_token_never_goes_over_plain_http_to_another_machine():
-    loopback = {"127.0.0.1", "127.5.6.7", "::1", "::ffff:127.0.0.1", "localhost"}
     for case in REQUESTS["cases"]:
         said = case["expect"]
-        if "bytesB64" not in said or said["tls"] or said["host"] in loopback:
+        if "bytesB64" not in said or said["tls"] or said["host"] in _THIS_MACHINE:
             continue
         sent = base64.b64decode(said["bytesB64"])
         assert b"\r\nAuthorization:" not in sent, case["name"]
+
+
+def test_a_saved_token_never_leaves_this_machine():
+    for case in REQUESTS["cases"]:
+        said = case["expect"]
+        if not case.get("tokenSaved") or "bytesB64" not in said:
+            continue
+        if said["host"] not in _THIS_MACHINE:
+            sent = base64.b64decode(said["bytesB64"])
+            assert b"\r\nAuthorization:" not in sent, case["name"]
+
+
+def test_the_sidecar_cases_cover_a_saved_token_over_https_to_another_host():
+    assert any(
+        case.get("tokenSaved")
+        and case["expect"].get("tls")
+        and case["expect"]["host"] not in _THIS_MACHINE
+        for case in REQUESTS["cases"]
+    )
 
 
 def test_every_sidecar_request_ends_where_its_length_says():

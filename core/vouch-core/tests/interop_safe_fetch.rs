@@ -803,13 +803,35 @@ fn the_token_stays_on_this_machine_unless_the_address_is_https() {
         "http://127.0.0.1:8877",
         "http://127.9.9.9",
         "http://[::1]:8877",
-        "http://[::ffff:127.0.0.1]:8877",
         "http://localhost",
         "https://sidecar.example",
     ] {
         let got = sidecar(url, json!("s3cret"), "GET", "/did", Value::Null);
         assert_eq!(got["tokenSent"], true, "{url}: {got}");
     }
+    // The saved token stays on this machine, over https too.
+    for url in [
+        "https://partner.example",
+        "https://partner.example:8443",
+        "http://[::ffff:127.0.0.1]:8877",
+        "https://[::ffff:127.0.0.1]:8877",
+    ] {
+        let saved = call(
+            json!({"fn": "sidecarRequest", "url": url, "token": "s3cret", "savedToken": true,
+                                "method": "POST", "path": "/sign", "body": {"a": 1}}),
+        );
+        assert_eq!(saved["tokenSent"], false, "{url}: {saved}");
+        assert!(!unb64(&saved, "bytesB64").contains("s3cret"), "{url}");
+    }
+    // A mapped loopback address is another host.
+    let mapped = sidecar(
+        "http://[::ffff:127.0.0.1]:8877",
+        json!("s3cret"),
+        "GET",
+        "/did",
+        Value::Null,
+    );
+    assert!(refused(&mapped), "{mapped}");
     for token in ["a b\n", "t\u{f6}k", "\u{7f}"] {
         let got = sidecar(
             "http://127.0.0.1:8877",
@@ -869,7 +891,7 @@ fn a_sidecar_address_with_a_password_is_refused_unshown() {
 // =============================================================================
 
 /// Runs every case in the file `VOUCH_FETCH_CASES` names. Make one with
-/// `gen_cases.py OUT SEED COUNT` (kept with the lane's private notes).
+/// `gen_cases.py OUT SEED COUNT`, a script kept outside the repository.
 #[test]
 #[ignore = "needs a file of cases made from the Python reference"]
 fn the_core_answers_as_python_over_random_inputs() {
@@ -952,4 +974,313 @@ fn the_core_answers_as_python_over_random_inputs() {
         "{} cases differ from Python",
         failed.len()
     );
+}
+
+// =============================================================================
+// The shared vectors: test-vectors/safe-fetch, sidecar-client and
+// sidecar-token-hosts
+// =============================================================================
+
+fn vector(path: &str) -> Value {
+    let at = format!("{}/../../test-vectors/{path}", env!("CARGO_MANIFEST_DIR"));
+    serde_json::from_str(&std::fs::read_to_string(&at).unwrap_or_else(|e| panic!("{at}: {e}")))
+        .unwrap()
+}
+
+fn cases<'a>(file: &'a Value, list: &str) -> &'a [Value] {
+    file[list].as_array().unwrap()
+}
+
+fn flag(case: &Value, name: &str) -> bool {
+    case[name].as_bool().unwrap_or(false)
+}
+
+/// The bytes of `parts`: each part's bytes, `count` times over.
+fn bytes_of(parts: &Value) -> Vec<u8> {
+    let mut out = Vec::new();
+    for part in parts.as_array().unwrap() {
+        let once = STANDARD.decode(part["b64"].as_str().unwrap()).unwrap();
+        for _ in 0..part["count"].as_u64().unwrap_or(1) {
+            out.extend_from_slice(&once);
+        }
+    }
+    out
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(bytes))
+}
+
+/// Whether `text` is what `expect` says: the text itself, or its length and
+/// SHA-256 (for a long one). `prefix` is `body` or `text`.
+fn same_text(text: &[u8], expect: &Value, prefix: &str) -> bool {
+    match expect.get(format!("{prefix}B64").as_str()) {
+        Some(b64) => STANDARD.decode(b64.as_str().unwrap()).unwrap() == text,
+        None => match expect.get(prefix) {
+            Some(given) => given.as_str().unwrap().as_bytes() == text,
+            None => {
+                expect[format!("{prefix}Length")].as_u64() == Some(text.len() as u64)
+                    && expect[format!("{prefix}Sha256")].as_str() == Some(&sha256_hex(text))
+            }
+        },
+    }
+}
+
+/// The body of a long answer, which the vector gives by its length and
+/// hash: the last bytes of `raw`, or the ones before a last empty chunk.
+fn long_body<'a>(raw: &'a [u8], expect: &Value) -> Option<&'a [u8]> {
+    let length = usize::try_from(expect["bodyLength"].as_u64()?).ok()?;
+    let hash = expect["bodySha256"].as_str()?;
+    let last_chunk = b"\r\n0\r\n\r\n".len();
+    [0, last_chunk].into_iter().find_map(|tail| {
+        let end = raw.len().checked_sub(tail)?;
+        let body = &raw[end.checked_sub(length)?..end];
+        (sha256_hex(body) == hash).then_some(body)
+    })
+}
+
+/// Checks `cases`, gathering every case the core answers another way.
+fn run(cases: &[Value], mut check: impl FnMut(&Value) -> Result<(), String>) {
+    let failed: Vec<String> = cases
+        .iter()
+        .filter_map(|case| {
+            check(case)
+                .err()
+                .map(|why| format!("{}: {why}", case["name"].as_str().unwrap_or("?")))
+        })
+        .collect();
+    assert!(
+        failed.is_empty(),
+        "{} of {} cases:\n{}",
+        failed.len(),
+        cases.len(),
+        failed.join("\n")
+    );
+}
+
+#[test]
+fn the_shared_address_cases() {
+    let file = vector("safe-fetch/addresses.json");
+    run(cases(&file, "cases"), |case| {
+        let got = call(json!({"fn": "addresses", "ips": case["ips"]}));
+        let allowed = got == json!({"allowed": true});
+        match (case["expect"]["allowed"].as_bool().unwrap(), allowed) {
+            (true, true) | (false, false) => Ok(()),
+            (true, false) if flag(case, "mayRefuse") => Ok(()),
+            _ => Err(format!("{got}")),
+        }
+    });
+}
+
+#[test]
+fn the_shared_url_cases() {
+    let file = vector("safe-fetch/urls.json");
+    run(cases(&file, "cases"), |case| {
+        let mut request = json!({"fn": "fetchUrl", "kind": case["kind"]});
+        for name in ["did", "url", "hosts"] {
+            if let Some(value) = case.get(name) {
+                request[name] = value.clone();
+            }
+        }
+        let got = call(request);
+        let expect = &case["expect"];
+        if let Some(why) = expect.get("refusal") {
+            if !refused(&got) {
+                // Python refused it once the host was looked up. The core may
+                // name the fetch: an address is then refused by `addresses`,
+                // and a name is the host's to look up.
+                let Some(host) = got["host"].as_str().filter(|_| expect["stage"] == "lookup")
+                else {
+                    return Err(format!("taken: {got}"));
+                };
+                let is_address =
+                    host.contains(':') || host.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+                let ok = !is_address || refused(&call(json!({"fn": "addresses", "ips": [host]})));
+                return match ok {
+                    true => Ok(()),
+                    false => Err(format!("an address that is not refused: {got}")),
+                };
+            }
+            let same = flag(case, "freeWords")
+                || expect["stage"] == "lookup"
+                || got.get("refusal") == Some(why);
+            return match same {
+                true => Ok(()),
+                false => Err(format!("other words: {got}")),
+            };
+        }
+        if refused(&got) {
+            return match flag(case, "mayRefuse") {
+                true => Ok(()),
+                false => Err(format!("refused: {got}")),
+            };
+        }
+        let request_text = unb64(&got, "request");
+        let same = got["url"] == expect["url"]
+            && got["host"] == expect["host"]
+            && got["port"] == expect["port"]
+            && got["accept"] == expect["accept"]
+            && got["maxBytes"] == expect["maxBytes"]
+            && expect["request"].as_str() == Some(request_text.as_str());
+        match same {
+            true => Ok(()),
+            false => Err(format!("{got} (request {request_text:?})")),
+        }
+    });
+}
+
+#[test]
+fn the_shared_answer_cases() {
+    let file = vector("safe-fetch/answers.json");
+    run(cases(&file, "answers"), |case| {
+        let kind = case["kind"].as_str().unwrap();
+        let raw = bytes_of(&case["parts"]);
+        let got = answer(kind, &raw, true);
+        let expect = &case["expect"];
+        let framed = match expect["status"].as_u64() {
+            // A whole answer of 200: the core also judges the body by its
+            // kind, as `fetched` does.
+            Some(200) => {
+                let body = match expect.get("bodyB64") {
+                    Some(b64) => STANDARD.decode(b64.as_str().unwrap()).unwrap(),
+                    None => Vec::new(),
+                };
+                match got.get("text").and_then(Value::as_str) {
+                    Some(text) => same_text(text.as_bytes(), expect, "body"),
+                    None if expect.get("bodyB64").is_some() => {
+                        refused(&got) && got.get("refusal") == fetched(kind, &body).get("refusal")
+                    }
+                    // A long body is given by its length and hash: find it at
+                    // the end of the answer, or before the last empty chunk.
+                    None => match long_body(&raw, expect) {
+                        Some(body) => {
+                            refused(&got)
+                                && got.get("refusal") == fetched(kind, body).get("refusal")
+                        }
+                        None => refused(&got) && flag(case, "mayRefuse"),
+                    },
+                }
+            }
+            Some(status) => refused(&got) && got["status"].as_u64() == Some(status),
+            None => {
+                refused(&got)
+                    && (flag(case, "freeWords") || got.get("refusal") == expect.get("refusal"))
+            }
+        };
+        let framed = framed || flag(case, "mayRefuse") && refused(&got);
+        if !framed {
+            return Err(format!("{got}"));
+        }
+        // Before the connection ends: the same answer, or a call for more.
+        let early = answer(kind, &raw, false);
+        match case["beforeEnd"].as_str().unwrap() {
+            "same" if early == got => Ok(()),
+            "more" if early.get("more").is_some() => Ok(()),
+            // The core may know sooner that the answer is no good.
+            _ if refused(&early) && refused(&got) => Ok(()),
+            said => Err(format!("before the end ({said}): {early}")),
+        }
+    });
+}
+
+#[test]
+fn the_shared_body_cases() {
+    let file = vector("safe-fetch/answers.json");
+    run(cases(&file, "bodies"), |case| {
+        let kind = case["kind"].as_str().unwrap();
+        let got = fetched(kind, &bytes_of(&case["parts"]));
+        let expect = &case["expect"];
+        let ok = match (
+            expect.get("refusal"),
+            got.get("text").and_then(Value::as_str),
+        ) {
+            (Some(why), None) => flag(case, "freeWords") || got.get("refusal") == Some(why),
+            (None, Some(text)) => same_text(text.as_bytes(), expect, "text"),
+            (None, None) => flag(case, "mayRefuse") && refused(&got),
+            (Some(_), Some(_)) => false,
+        };
+        match ok {
+            true => Ok(()),
+            false => Err(format!("{got}")),
+        }
+    });
+}
+
+#[test]
+fn the_shared_sidecar_requests() {
+    let file = vector("sidecar-client/requests.json");
+    run(cases(&file, "cases"), |case| {
+        let got = call(json!({
+            "fn": "sidecarRequest",
+            "url": case["url"],
+            "token": case["token"],
+            "savedToken": flag(case, "tokenSaved"),
+            "method": case["method"],
+            "path": case["path"],
+            "body": case["body"],
+        }));
+        let expect = &case["expect"];
+        if expect.get("refusal").is_some() {
+            return match refused(&got) {
+                true => Ok(()),
+                false => Err(format!("taken: {got}")),
+            };
+        }
+        if refused(&got) {
+            return match flag(case, "mayRefuse") {
+                true => Ok(()),
+                false => Err(format!("refused: {got}")),
+            };
+        }
+        let sent = STANDARD.decode(got["bytesB64"].as_str().unwrap()).unwrap();
+        let carries_token = sent.windows(15).any(|w| w == b"\r\nAuthorization");
+        let same = got["host"] == expect["host"]
+            && got["port"] == expect["port"]
+            && got["tls"] == expect["tls"]
+            && got["bytesB64"] == expect["bytesB64"]
+            && got["tokenSent"].as_bool() == Some(carries_token);
+        match same {
+            true => Ok(()),
+            false => Err(format!("{got} (sent {:?})", String::from_utf8_lossy(&sent))),
+        }
+    });
+}
+
+#[test]
+fn the_shared_sidecar_token_hosts() {
+    let file = vector("sidecar-token-hosts/vector.json");
+    let failed: Vec<String> = cases(&file, "cases")
+        .iter()
+        .filter_map(|case| {
+            let url = case["url"].as_str().unwrap();
+            let here = case["thisMachine"].as_bool().unwrap();
+            let ask = |scheme_url: String, saved: bool| {
+                call(
+                    json!({"fn": "sidecarRequest", "url": scheme_url, "token": "tok",
+                            "savedToken": saved, "method": "GET", "path": "/health", "body": null}),
+                )
+            };
+            let https = url.replacen("http://", "https://", 1);
+            // A token given in code: over plain http only to this machine.
+            let given = ask(url.to_string(), false);
+            let given_ok = match here {
+                true => given["tokenSent"] == true,
+                false => refused(&given),
+            };
+            // The saved token: only to this machine, over http or https.
+            let saved_ok = [url.to_string(), https].into_iter().all(|at| {
+                let saved = ask(at, true);
+                match here {
+                    true => saved["tokenSent"] == true,
+                    false => refused(&saved) || saved["tokenSent"] == false,
+                }
+            });
+            match given_ok && saved_ok {
+                true => None,
+                false => Some(format!("{url}: given {given}")),
+            }
+        })
+        .collect();
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }

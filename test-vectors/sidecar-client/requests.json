@@ -1,49 +1,6 @@
 {
  "description": "The bytes the Python sidecar client sends for a request, and where to, or why it sends nothing. See README.md.",
  "answer": "SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiAyDQoNCnt9",
- "waitingFor": {
-  "fix/sidecar-client": [
-   "health, with no token",
-   "health, with a token",
-   "the DID",
-   "the public keys",
-   "sign an intent",
-   "sign with every option",
-   "sign post-quantum",
-   "sign text outside ASCII",
-   "an empty body",
-   "on localhost",
-   "on localhost in capitals",
-   "on IPv6 loopback",
-   "anywhere in 127/8",
-   "on a mapped loopback address",
-   "on port 80",
-   "with a slash at the end of the address",
-   "under a path",
-   "over https with a token",
-   "over https on port 443",
-   "over https to an IPv6 address",
-   "over plain http to another host with no token",
-   "a saved token is left out over plain http to another host",
-   "a saved token goes to this machine",
-   "a token over plain http to another host is refused",
-   "a token over plain http to a private address is refused",
-   "a token over plain http to a name that starts like localhost is refused",
-   "a token over plain http to a name that starts like loopback is refused",
-   "a user name and password in the address are refused",
-   "a user name in the address is refused",
-   "an address that is not http is refused",
-   "an address with no scheme is refused",
-   "port 0 is refused",
-   "a broken IPv6 address is refused",
-   "a port that is not a number is refused",
-   "a token with a line break is refused",
-   "a token outside ASCII is refused",
-   "a token with a space is sent",
-   "a query in the address",
-   "a fragment in the address"
-  ]
- },
  "cases": [
   {
    "name": "health, with no token",
@@ -262,17 +219,17 @@
    }
   },
   {
-   "name": "on a mapped loopback address",
-   "url": "http://[::ffff:127.0.0.1]:8877",
+   "name": "on IPv6 loopback written in full",
+   "url": "http://[0:0:0:0:0:0:0:1]:8877",
    "token": "t0k3n",
    "method": "GET",
    "path": "/health",
    "body": null,
    "expect": {
-    "host": "::ffff:127.0.0.1",
+    "host": "0:0:0:0:0:0:0:1",
     "port": 8877,
     "tls": false,
-    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IFs6OmZmZmY6MTI3LjAuMC4xXTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgdDBrM24NCg0K"
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IFswOjA6MDowOjA6MDowOjFdOjg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCkF1dGhvcml6YXRpb246IEJlYXJlciB0MGszbg0KDQo="
    }
   },
   {
@@ -401,6 +358,243 @@
     "port": 8877,
     "tls": false,
     "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgZnJvbS10aGUtZmlsZQ0KDQo="
+   }
+  },
+  {
+   "name": "a saved token goes to this machine over https",
+   "url": "https://127.0.0.1:8443",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8443,
+    "tls": true,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4NDQzDQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgZnJvbS10aGUtZmlsZQ0KDQo="
+   }
+  },
+  {
+   "name": "a saved token is left out over https to another host",
+   "url": "https://partner.example",
+   "token": "from-the-file",
+   "method": "POST",
+   "path": "/sign",
+   "body": {
+    "intent": {
+     "action": "read",
+     "target": "reports",
+     "resource": "reports/1"
+    }
+   },
+   "tokenSaved": true,
+   "expect": {
+    "host": "partner.example",
+    "port": 443,
+    "tls": true,
+    "bytesB64": "UE9TVCAvc2lnbiBIVFRQLzEuMQ0KSG9zdDogcGFydG5lci5leGFtcGxlDQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpDb250ZW50LUxlbmd0aDogNzANCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vanNvbg0KDQp7ImludGVudCI6eyJhY3Rpb24iOiJyZWFkIiwidGFyZ2V0IjoicmVwb3J0cyIsInJlc291cmNlIjoicmVwb3J0cy8xIn19"
+   }
+  },
+  {
+   "name": "a saved token is left out over https to another port and host",
+   "url": "https://partner.example:8443",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "partner.example",
+    "port": 8443,
+    "tls": true,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHBhcnRuZXIuZXhhbXBsZTo4NDQzDQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  },
+  {
+   "name": "a token over plain http to a mapped loopback address is refused",
+   "url": "http://[::ffff:127.0.0.1]:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to ::ffff:127.0.0.1 over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to a mapped loopback address",
+   "url": "http://[::ffff:127.0.0.1]:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "::ffff:127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IFs6OmZmZmY6MTI3LjAuMC4xXTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  },
+  {
+   "name": "a token over plain http to a mapped loopback address in hex is refused",
+   "url": "http://[::ffff:7f00:1]:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to ::ffff:7f00:1 over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to a mapped loopback address in hex",
+   "url": "http://[::ffff:7f00:1]:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "::ffff:7f00:1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IFs6OmZmZmY6N2YwMDoxXTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  },
+  {
+   "name": "a token over plain http to a compatible loopback address is refused",
+   "url": "http://[::127.0.0.1]:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to ::127.0.0.1 over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to a compatible loopback address",
+   "url": "http://[::127.0.0.1]:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "::127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IFs6OjEyNy4wLjAuMV06ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KDQo="
+   }
+  },
+  {
+   "name": "a token over plain http to a shorthand loopback address is refused",
+   "url": "http://127.1:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to 127.1 over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to a shorthand loopback address",
+   "url": "http://127.1:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "mayRefuse": true,
+   "expect": {
+    "host": "127.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4xOjg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCg0K"
+   }
+  },
+  {
+   "name": "a token over plain http to a loopback address with a leading zero is refused",
+   "url": "http://127.0.0.01:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to 127.0.0.01 over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to a loopback address with a leading zero",
+   "url": "http://127.0.0.01:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "mayRefuse": true,
+   "expect": {
+    "host": "127.0.0.01",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMDE6ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KDQo="
+   }
+  },
+  {
+   "name": "a token over plain http to loopback with a dot at the end is refused",
+   "url": "http://127.0.0.1.:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to 127.0.0.1. over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to loopback with a dot at the end",
+   "url": "http://127.0.0.1.:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "mayRefuse": true,
+   "expect": {
+    "host": "127.0.0.1.",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMS46ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KDQo="
+   }
+  },
+  {
+   "name": "a token over plain http to localhost with a dot at the end is refused",
+   "url": "http://localhost.:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "refusal": "the token is not sent to localhost. over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to localhost with a dot at the end",
+   "url": "http://localhost.:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "mayRefuse": true,
+   "expect": {
+    "host": "localhost.",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IGxvY2FsaG9zdC46ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KDQo="
    }
   },
   {

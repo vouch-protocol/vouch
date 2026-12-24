@@ -5,12 +5,10 @@ request, and where to, or why it sends nothing.
     PYTHONPATH=. python test-vectors/sidecar-client/generate.py           # write it
     PYTHONPATH=. python test-vectors/sidecar-client/generate.py --check   # is it up to date?
 
-The reference is vouch.servers.sidecar.client.SidecarClient as the branch
-fix/sidecar-client leaves it: it talks to the sidecar's own address with
-http.client, uses no proxy, follows no redirect, and sends a token over plain
-http only to this machine. Until that branch is in this tree, this script reads
-the client from it. Each case the client in this tree answers another way is
-listed under ``waitingFor``.
+The reference is vouch.servers.sidecar.client.SidecarClient: it talks to the
+sidecar's own address with http.client, uses no proxy, follows no redirect,
+sends a token over plain http only to this machine, and sends the saved token
+only to this machine.
 
 Nothing is sent anywhere: the connection is a stand-in that keeps the bytes.
 ``python_request`` is also what tests/test_calling_vectors.py runs.
@@ -22,53 +20,22 @@ import base64
 import http.client
 import json
 import os
-import subprocess
 import sys
-import types
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest import mock
 
 OUT = Path(__file__).resolve().parent / "requests.json"
-ROOT = Path(__file__).resolve().parents[2]
-BRANCH = "fix/sidecar-client"
-CLIENT = "vouch/servers/sidecar/client.py"
 
 #: What the stand-in sidecar answers.
 ANSWER = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
 _PROXIES = ("http_proxy", "https_proxy", "all_proxy", "no_proxy")
 
 
-def has_the_change(module: Any) -> bool:
-    """Whether ``module`` is the client the cases are made from."""
-    return hasattr(module, "MAX_ANSWER_BYTES")
-
-
 def in_tree() -> Any:
     from vouch.servers.sidecar import client
 
     return client
-
-
-def reference() -> Optional[Any]:
-    """The client the cases are made from: this tree's, once it has the
-    change, else the one on the branch. None when neither can be read."""
-    module = in_tree()
-    if has_the_change(module):
-        return module
-    try:
-        text = subprocess.run(
-            ["git", "-C", str(ROOT), "show", f"{BRANCH}:{CLIENT}"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    module = types.ModuleType("vouch.servers.sidecar._reference_client")
-    module.__file__ = CLIENT
-    exec(compile(text, CLIENT, "exec"), module.__dict__)  # noqa: S102 - this repository's code
-    return module
 
 
 class _Socket:
@@ -120,7 +87,8 @@ def python_request(module: Any, case: Dict[str, Any]) -> Dict[str, Any]:
         ):
             client = module.SidecarClient(url=case["url"], token=case["token"] or "", timeout=10)
             if case.get("tokenSaved"):
-                client.token = client._saved = case["token"]
+                # As if the token had come from ~/.vouch/sidecar-token.
+                client.token, client._from_file = case["token"], True
             try:
                 client._call(case["method"], case["path"], case["body"])
             except module.SidecarError as e:
@@ -206,7 +174,7 @@ def cases() -> List[Dict[str, Any]]:
     add("on localhost in capitals", url="http://LOCALHOST:8877", token="t0k3n")
     add("on IPv6 loopback", url="http://[::1]:8877", token="t0k3n")
     add("anywhere in 127/8", url="http://127.5.6.7:8877", token="t0k3n")
-    add("on a mapped loopback address", url="http://[::ffff:127.0.0.1]:8877", token="t0k3n")
+    add("on IPv6 loopback written in full", url="http://[0:0:0:0:0:0:0:1]:8877", token="t0k3n")
     add("on port 80", url="http://127.0.0.1", token="t0k3n")
     add("with a slash at the end of the address", url="http://127.0.0.1:8877/", token="t0k3n")
     add("under a path", url="http://127.0.0.1:8877/base", token="t0k3n")
@@ -221,6 +189,47 @@ def cases() -> List[Dict[str, Any]]:
         tokenSaved=True,
     )
     add("a saved token goes to this machine", token="from-the-file", tokenSaved=True)
+    add(
+        "a saved token goes to this machine over https",
+        url="https://127.0.0.1:8443",
+        token="from-the-file",
+        tokenSaved=True,
+    )
+    add(
+        "a saved token is left out over https to another host",
+        url="https://partner.example",
+        token="from-the-file",
+        tokenSaved=True,
+        method="POST",
+        path="/sign",
+        body={"intent": intent},
+    )
+    add(
+        "a saved token is left out over https to another port and host",
+        url="https://partner.example:8443",
+        token="from-the-file",
+        tokenSaved=True,
+    )
+    # The last four spellings are not a plain host, so a stricter client may
+    # refuse the address outright.
+    for spelling, url, odd in (
+        ("a mapped loopback address", "http://[::ffff:127.0.0.1]:8877", False),
+        ("a mapped loopback address in hex", "http://[::ffff:7f00:1]:8877", False),
+        ("a compatible loopback address", "http://[::127.0.0.1]:8877", False),
+        ("a shorthand loopback address", "http://127.1:8877", True),
+        ("a loopback address with a leading zero", "http://127.0.0.01:8877", True),
+        ("loopback with a dot at the end", "http://127.0.0.1.:8877", True),
+        ("localhost with a dot at the end", "http://localhost.:8877", True),
+    ):
+        add(f"a token over plain http to {spelling} is refused", url=url, token="t0k3n")
+        extra = {"mayRefuse": True} if odd else {}
+        add(
+            f"a saved token is left out over plain http to {spelling}",
+            url=url,
+            token="from-the-file",
+            tokenSaved=True,
+            **extra,
+        )
     add(
         "a token over plain http to another host is refused",
         url="http://sidecar.example:8877",
@@ -264,19 +273,14 @@ def build(module: Any) -> Dict[str, Any]:
     made = cases()
     names = [case["name"] for case in made]
     assert len(names) == len(set(names)), "two cases share a name"
-    here = in_tree()
-    waiting = []
     for case in made:
         case["expect"] = python_request(module, case)
-        if python_request(here, case) != case["expect"]:
-            waiting.append(case["name"])
     return {
         "description": (
             "The bytes the Python sidecar client sends for a request, and where to, or why it "
             "sends nothing. See README.md."
         ),
         "answer": base64.b64encode(ANSWER).decode("ascii"),
-        "waitingFor": {BRANCH: waiting} if waiting else {},
         "cases": made,
     }
 
@@ -286,11 +290,7 @@ def text_of(vector: Dict[str, Any]) -> str:
 
 
 def main() -> int:
-    module = reference()
-    if module is None:
-        print(f"the client of {BRANCH} cannot be read, so nothing was made", file=sys.stderr)
-        return 1
-    text = text_of(build(module))
+    text = text_of(build(in_tree()))
     if "--check" in sys.argv:
         if OUT.read_text(encoding="utf-8") != text:
             print(f"{OUT} is out of date: run this script again", file=sys.stderr)

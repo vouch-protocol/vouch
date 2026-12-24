@@ -690,6 +690,7 @@
    "name": "a status list on a name with a trailing dot",
    "kind": "statusList",
    "url": "https://example.com./status/1",
+   "mayRefuse": true,
    "expect": {
     "url": "https://example.com./status/1",
     "host": "example.com.",
