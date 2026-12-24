@@ -2171,7 +2171,9 @@ char *vouch_voucher_authority_problem(const char *subject_json, char **err_out);
  *   subject};
  * - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
  *   intent, justification, validFrom, credentialId, includeReasoning?,
- *   sealedAt?, escrowReceipt?} to the credential;
+ *   sealedAt?, escrowReceipt?} to the credential (the justification's
+ *   "intent" must be this intent, else an error whose message names
+ *   "justification_intent_mismatch");
  * - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
  *   requireEscrow, now?, clockSkewSeconds?} to {reason} (null when it
  *   verifies; with "now" the seal times are also checked against it);

@@ -253,6 +253,31 @@ ok('intent-recheck reseal is a valid action', (core.reasoningCheckReasonedAction
 ok('intent-recheck high tier needs a witnessed seal',
   core.reasoningRecheckIntentFreshness(resealed, 3, '2026-08-02T10:05:00Z', '2026-08-02T10:05:00Z', 30, null) === 'intent_seal_missing:tier=3');
 
+// A justification is signed only for the action it names.
+const justified = rd('../../test-vectors/justification/vector.json');
+for (const c of justified.sign) {
+  const sign = [
+    () => core.reasoningRules(JSON.stringify({
+      fn: 'signReasonedAction', seed: justified.seed_b64, issuerDid: justified.did,
+      verificationMethod: justified.verification_method, intent: c.intent, justification: c.justification,
+      validFrom: justified.signed_at, credentialId: 'urn:uuid:1',
+    })),
+    () => core.reasoningSignReasonedAction(justified.seed_b64, justified.did, justified.verification_method,
+      JSON.stringify(c.intent), JSON.stringify(c.justification), justified.signed_at, 'urn:uuid:1', true),
+  ];
+  for (const one of sign) {
+    let digest = null;
+    let error = '';
+    try {
+      digest = JSON.parse(one()).credentialSubject.justification.commitment.digest;
+    } catch (e) {
+      error = String(e?.message ?? e);
+    }
+    ok(`justification signing matches: ${c.name}`,
+      digest === c.expected_digest && error.includes(c.expected_reason ?? ''));
+  }
+}
+
 // Trusted roots: a credential without a chain needs none; the strict status check.
 const vrr = JSON.parse(core.verifyWithRoots(JSON.stringify(eddsa.signed_credential), pub, '2026-04-26T10:02:00Z', 30, '[]'));
 ok('verifyWithRoots without a chain', vrr.valid === true && vrr.chainValid === true);

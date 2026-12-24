@@ -480,9 +480,10 @@ underneath the reputation engine.
 ### "How do I bound or record what an already-authorized agent does?"
 
 The accountable-autonomy runtime is five Python SDK modules: `vouch.profiles.reasoning`
-(the agent states why before acting and cannot fabricate or rewrite it),
-`vouch.profiles.reasoning.deliberation` (irreversible actions commit an intent, wait out a challenge
-window, and can be vetoed before a verifier accepts them), `vouch.profiles.reasoning.caveats` (live
+(the agent states why before acting, for that very action, and cannot fabricate or
+rewrite it), `vouch.profiles.reasoning.deliberation` (irreversible actions commit an
+intent, wait out a challenge window that the verifier counts from a witness it
+trusts and checks on its own clock, and can be vetoed before a verifier accepts them), `vouch.profiles.reasoning.caveats` (live
 conditions on a delegation link that accumulate down the chain and cannot be
 dropped by a descendant), `vouch.profiles.media.provenance` (bind an output to a fingerprint of
 the model weights and a Merkle root over the context, reproducible by replay), and

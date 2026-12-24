@@ -9554,6 +9554,119 @@
       "languages": [
         "typescript"
       ]
+    },
+    {
+      "id": "cl-delib-an-announcement-below-the-callers-class-rule-is-refused",
+      "source": "CHANGELOG.md",
+      "line": 12,
+      "text": "Pass your own rule as `min_class=`, and an announcement with a safer-looking class is refused (`class_below_minimum`).",
+      "tests": [
+        "tests/test_deliberation_checks.py::test_the_callers_class_rule",
+        "tests/test_deliberation_checks.py::test_a_relabelled_risky_action_is_refused_by_the_callers_rule"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-delib-a-transfer-announced-as-reversible-is-refused-by-the-class-rule",
+      "source": "CHANGELOG.md",
+      "line": 12,
+      "text": "For example, with `min_class=CLASS_IRREVERSIBLE_FINANCIAL` for every money transfer, a transfer announced as `reversible` is refused, whatever else it says.",
+      "tests": [
+        "tests/test_deliberation_checks.py::test_a_relabelled_risky_action_is_refused_by_the_callers_rule",
+        "tests/test_deliberation_checks.py::test_the_callers_class_rule",
+        "tests/test_deliberation_checks.py::test_a_changed_member_is_another_action"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-delib-a-closing-time-of-tomorrow-is-refused-today",
+      "source": "CHANGELOG.md",
+      "line": 17,
+      "text": "An action that says it closed tomorrow is refused today, with `closed_in_future`.",
+      "tests": [
+        "tests/test_deliberation_checks.py::test_a_closing_time_of_tomorrow_is_refused_today",
+        "tests/test_deliberation_checks.py::test_the_closing_time_may_be_ahead_by_the_skew"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-delib-a-wait-counts-from-when-you-saw-the-announcement",
+      "source": "CHANGELOG.md",
+      "line": 21,
+      "text": "For example, an agent announces a one-day wait and you saw it an hour ago: the action is refused until the day is over.",
+      "tests": [
+        "tests/test_deliberation_checks.py::test_the_witness_decides_when_the_wait_began",
+        "tests/test_deliberation_checks.py::test_a_costly_action_with_a_wait_needs_a_witness_when_asked"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-delib-a-risky-or-waited-action-with-no-witness-is-refused",
+      "source": "CHANGELOG.md",
+      "line": 21,
+      "text": "An action that is risky, or that sets a wait, with none of these is refused with `window_not_witnessed`.",
+      "tests": [
+        "tests/test_deliberation_checks.py::test_one_constant_decides_when_the_caller_does_not_say",
+        "tests/test_deliberation_checks.py::test_every_risky_class_needs_a_witness",
+        "tests/test_deliberation_checks.py::test_a_class_nobody_knows_needs_a_witness",
+        "tests/test_deliberation_checks.py::test_a_costly_action_with_a_wait_needs_a_witness_when_asked",
+        "tests/test_deliberation_checks.py::test_a_witness_is_needed_as_shipped"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-delib-with-a-witness-the-wait-is-never-cut-short",
+      "source": "CHANGELOG.md",
+      "line": 22,
+      "text": "**Python: with a witness, the wait is never cut short.** The wait starts at the witness, or at the opening time the agent wrote when that is later.",
+      "tests": [
+        "tests/test_deliberation_checks.py::test_the_witness_decides_when_the_wait_began",
+        "tests/test_deliberation_checks.py::test_with_a_witness_the_wait_ends_on_the_checkers_clock",
+        "tests/test_deliberation_checks.py::test_the_closing_time_may_not_trail_the_witness",
+        "tests/test_deliberation_checks.py::test_the_wait_on_the_checkers_clock_counts_from_a_later_opening_time",
+        "tests/test_deliberation_checks.py::test_the_announced_opening_time_still_counts",
+        "tests/test_deliberation_checks.py::test_the_latest_of_two_witnesses_counts"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-delib-closing-one-wait-after-the-agents-own-opening-time-is-refused",
+      "source": "CHANGELOG.md",
+      "line": 22,
+      "text": "A witness always comes a little after the announcement, so an agent that closes exactly one wait after its own opening time is refused, and executes again a little later.",
+      "tests": [
+        "tests/test_deliberation_checks.py::test_a_witness_a_little_after_the_announcement",
+        "tests/test_deliberation_checks.py::test_a_witness_inside_a_second"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-delib-a-second-announcement-taking-less-care-is-refused",
+      "source": "CHANGELOG.md",
+      "line": 23,
+      "text": "**Python: keep the announcements you saw.** Pass them as `other_intents`, and the exact same action announced again with a safer-looking class, a shorter wait or fewer people who may object is refused (`intent_weakened`).",
+      "tests": [
+        "tests/test_deliberation_checks.py::test_a_second_announcement_cannot_take_less_care",
+        "tests/test_deliberation_checks.py::test_a_kept_announcement_with_a_proof_set",
+        "tests/test_deliberation_checks.py::test_a_kept_announcement_that_cannot_be_read_counts_as_more_care"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }
