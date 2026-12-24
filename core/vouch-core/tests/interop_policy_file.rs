@@ -14,10 +14,16 @@ use vouch_core::policy::{self, ChainCheck, Policy};
 use vouch_core::proof_json::multikey_encode;
 
 const SOURCE: &str = "vouch-policy.json";
-const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+
+/// Where the vectors and the Python reference are: this repository, or the
+/// folder that `VOUCH_RULES_REPO` names, to check against another branch.
+fn repo() -> String {
+    let here = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    std::env::var("VOUCH_RULES_REPO").unwrap_or(here.into())
+}
 
 fn policy_file(name: &str) -> Value {
-    let path = format!("{ROOT}/tests/policy_files/{name}");
+    let path = format!("{}/tests/policy_files/{name}", repo());
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     serde_json::from_str(&text).unwrap()
 }
@@ -71,6 +77,8 @@ fn every_error_vector_gives_the_same_lines() {
     let cases = vectors["cases"].as_array().unwrap();
     assert!(cases.len() >= 118);
     let rules = reads_rules();
+    // A list made before the loader said why a pattern does not load.
+    let says_why = vectors.to_string().contains("resource pattern, because");
     let mut in_part = 0;
     for case in cases {
         let mut want: Vec<String> = serde_json::from_value(case["errors"].clone()).unwrap();
@@ -90,6 +98,11 @@ fn every_error_vector_gives_the_same_lines() {
             let mut got: Vec<String> = serde_json::from_value(answer["errors"].clone()).unwrap();
             assert_eq!(answer["policy"].is_null(), !got.is_empty(), "{case}");
             assert_eq!(answer["text"].is_null(), !got.is_empty(), "{case}");
+            if !says_why {
+                for line in got.iter_mut().filter(|line| about_rules(line)) {
+                    line.truncate(line.find(", because").unwrap_or(line.len()));
+                }
+            }
             if !rules && got.iter().any(|line| about_rules(line)) {
                 got.retain(|line| !about_rules(line));
                 want.retain(|line| !about_rules(line));
@@ -161,7 +174,7 @@ fn the_smallest_policy_gets_every_default() {
 /// come with the guard's; without the file there is nothing to check here.
 #[test]
 fn every_policy_vector_is_filled_in_the_same_way() {
-    let path = format!("{ROOT}/test-vectors/policy-rules/effective.json");
+    let path = format!("{}/test-vectors/policy-rules/effective.json", repo());
     let Ok(text) = fs::read_to_string(&path) else {
         println!("skipped: no {path}");
         return;
@@ -525,7 +538,7 @@ fn damaged_documents_get_the_same_answer_as_in_python() {
     let (rounds, seed) = (number("POLICY_ROUNDS", 5000), number("POLICY_SEED", 1));
     let mut child = Command::new(python)
         .args(["-c", PYTHON])
-        .env("PYTHONPATH", ROOT)
+        .env("PYTHONPATH", repo())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -773,201 +786,40 @@ fn full() -> Value {
     })
 }
 
+/// JSON text that is nearly right, or not right at all, with `|` between.
+const ODD_JSON: &str = r#"null|true|false|0|-0|-0.0|0.0|1|1.0|1e0|-1|2|3|16|17|10|10.0|10.000001\
+|0.5|1.0000000000000002|1e-400|1e-5|1e16|1e22|1e23|2.5|99999999999999991611392\
+|100000000000000000000000|9007199254740993|9007199254740992.0|9223372036854775807\
+|9223372036854775808|-9223372036854775809|18446744073709551616|1e999|-1e999|NaN|Infinity\
+|-Infinity|1023|1024|4194304|4194305|256|257|65536|65537|1000|1001|1000000|1000001|1048575\
+|1073741824|1073741825|50000000|50000001|9999|[]|{}|[[]]|[null]|[1, true]|{"a": 1, "a": 2}\
+|["it's", {"k": [false, 2.0, null]}, "\n\u00ad\ud83d\ude00"]|"\ud800"|"\u212a.com"\
+|"did:web:a.example\u0020"|"\ud83d\ude00"|"a\/b""#;
+
+/// The same for the text of a string.
+const ODD_TEXT: &str = "| |1|a|auto|required|optional|Auto|routine|sensitive|critical|never\
+|first-use|always|memory|redis://|redis://h|rediss://h\nx|unix:///x|http://h|https://|HTTP://h\
+|0s|1s|05s|59s|60s|61s|120s|121s|300s|301s|5m|12h|13h|24h|25h|1d|2d|30d|31d|366d|367d\
+|999999999d|1000000000s|1s\n| 1s|1S|1w|s|-1s|+1s|\u{ff11}s|1.5h\
+|did:web:a.example|did:web:A.example|did:web:a.example%3A443|did:web:a.example:8443|did:web:\
+|did:web:a.example#k|did:x:y|did:X:y|did::y|did:x:|did:example:é|did:example:\u{ad}\
+|did:example:a b|did:example:\u{2028}|DID:web:a.example|Acme.com|ACME.com:8443|acme.com:0\
+|acme.com:99999|acme.com:x|acme.com.|localhost|Localhost:80|localhosts|\u{212a}.com|İ.com|ΑΣ.com\
+|bücher.example|xn--bcher-kva.example|127.0.0.1|[::1]|a.b:1|a.b:|a.b:123456|a_b.c|-|é.com\
+|did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com\
+|https://a.example|https://a.example:443|http://a.example:443|http://a.example:00080\
+|https://a.example:0|https://a.example:99999|https://a.example/|HTTPS://a.example\
+|https://A.example|chrome-extension://abcdefghijklmnopabcdefghijklmnoq\
+|moz-extension://01234567-89AB-cdef-0123-456789abcdef|eddsa-jcs-2022|mldsa44-jcs-2024\
+|slhdsa128-jcs-2024|slhdsa128|\u{7f}|a\u{80}|a\tb|z|z0|u|a/../b|a/**/b|a/b**|/|*\
+|z6MkwSLrSh4gKCCa9ceVpRRe6AMnfU7K35u1fErjVKpiqWyx\
+|z6MkwSLrSh4gKCCa9ceVpRRe6AMnfU7K35u1fErjVKpiqWyy";
+
 /// Values that are nearly right, or not right at all, as JSON text.
 fn odd_values() -> Vec<String> {
-    let mut out: Vec<String> = [
-        "null",
-        "true",
-        "false",
-        "0",
-        "-0",
-        "-0.0",
-        "0.0",
-        "1",
-        "1.0",
-        "1e0",
-        "-1",
-        "2",
-        "3",
-        "16",
-        "17",
-        "10",
-        "10.0",
-        "10.000001",
-        "0.5",
-        "1.0000000000000002",
-        "1e-400",
-        "1e-5",
-        "1e16",
-        "1e22",
-        "1e23",
-        "2.5",
-        "99999999999999991611392",
-        "100000000000000000000000",
-        "9007199254740993",
-        "9007199254740992.0",
-        "9223372036854775807",
-        "9223372036854775808",
-        "-9223372036854775809",
-        "18446744073709551616",
-        "1e999",
-        "-1e999",
-        "NaN",
-        "Infinity",
-        "-Infinity",
-        "1023",
-        "1024",
-        "4194304",
-        "4194305",
-        "256",
-        "257",
-        "65536",
-        "65537",
-        "1000",
-        "1001",
-        "1000000",
-        "1000001",
-        "1048575",
-        "1073741824",
-        "1073741825",
-        "50000000",
-        "50000001",
-        "9999",
-        "[]",
-        "{}",
-        "[[]]",
-        "[null]",
-        "[1, true]",
-        "{\"a\": 1, \"a\": 2}",
-        "[\"it's\", {\"k\": [false, 2.0, null]}, \"\\n\\u00ad\\ud83d\\ude00\"]",
-        "\"\\ud800\"",
-        "\"\\u212a.com\"",
-        "\"did:web:a.example\\u0020\"",
-        "\"\\ud83d\\ude00\"",
-        "\"a\\/b\"",
-    ]
-    .iter()
-    .map(|text| text.to_string())
-    .collect();
-    for text in [
-        "",
-        " ",
-        "1",
-        "a",
-        "auto",
-        "required",
-        "optional",
-        "Auto",
-        "routine",
-        "sensitive",
-        "critical",
-        "never",
-        "first-use",
-        "always",
-        "memory",
-        "redis://",
-        "redis://h",
-        "rediss://h\nx",
-        "unix:///x",
-        "http://h",
-        "https://",
-        "HTTP://h",
-        "0s",
-        "1s",
-        "05s",
-        "59s",
-        "60s",
-        "61s",
-        "120s",
-        "121s",
-        "300s",
-        "301s",
-        "5m",
-        "12h",
-        "13h",
-        "24h",
-        "25h",
-        "1d",
-        "2d",
-        "30d",
-        "31d",
-        "366d",
-        "367d",
-        "999999999d",
-        "1000000000s",
-        "1s\n",
-        " 1s",
-        "1S",
-        "1w",
-        "s",
-        "-1s",
-        "+1s",
-        "１s",
-        "1.5h",
-        "did:web:a.example",
-        "did:web:A.example",
-        "did:web:a.example%3A443",
-        "did:web:a.example:8443",
-        "did:web:",
-        "did:web:a.example#k",
-        "did:x:y",
-        "did:X:y",
-        "did::y",
-        "did:x:",
-        "did:example:é",
-        "did:example:\u{ad}",
-        "did:example:a b",
-        "did:example:\u{2028}",
-        "DID:web:a.example",
-        "Acme.com",
-        "ACME.com:8443",
-        "acme.com:0",
-        "acme.com:99999",
-        "acme.com:x",
-        "acme.com.",
-        "localhost",
-        "Localhost:80",
-        "localhosts",
-        "K.com",
-        "İ.com",
-        "ΑΣ.com",
-        "bücher.example",
-        "xn--bcher-kva.example",
-        "127.0.0.1",
-        "[::1]",
-        "a.b:1",
-        "a.b:",
-        "a.b:123456",
-        "a_b.c",
-        "-",
-        "é.com",
-        "https://a.example",
-        "https://a.example:443",
-        "http://a.example:443",
-        "http://a.example:00080",
-        "https://a.example:0",
-        "https://a.example:99999",
-        "https://a.example/",
-        "HTTPS://a.example",
-        "https://A.example",
-        "chrome-extension://abcdefghijklmnopabcdefghijklmnoq",
-        "moz-extension://01234567-89AB-cdef-0123-456789abcdef",
-        "eddsa-jcs-2022",
-        "mldsa44-jcs-2024",
-        "slhdsa128-jcs-2024",
-        "slhdsa128",
-        "\u{7f}",
-        "a\u{80}",
-        "a\tb",
-        "z",
-        "z0",
-        "u",
-        "z6MkwSLrSh4gKCCa9ceVpRRe6AMnfU7K35u1fErjVKpiqWyx",
-        "z6MkwSLrSh4gKCCa9ceVpRRe6AMnfU7K35u1fErjVKpiqWyy",
-        "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com",
-    ] {
-        out.push(json!(text).to_string());
-    }
+    let odd_json = ODD_JSON.replace("\\\n", "");
+    let mut out: Vec<String> = odd_json.split('|').map(str::to_string).collect();
+    out.extend(ODD_TEXT.split('|').map(|text| json!(text).to_string()));
     for n in [80, 81, 253, 254, 256, 257, 2040, 2048, 2049, 4096, 4097] {
         out.push(json!("a".repeat(n)).to_string());
         out.push(json!("é".repeat(n)).to_string());
@@ -1047,8 +899,13 @@ fn damaged(dice: &mut Dice, parts: &Parts) -> Vec<u8> {
     } = parts;
     let mut tree = Tree::of(dice.pick(documents));
     if dice.below(6) == 0 {
-        let rules =
-            json!([{"did": "*", "allow": [{"action": "read", "target": "t", "resource": "a/**"}]}]);
+        let rules = json!([
+            {"did": "*", "allow": [{"action": "read", "target": "t", "resource": "a/**"}]},
+            {"did": "did:web:a.example", "allow": [
+                {"id": "i", "action": "*", "resource": "/a//*/", "tier": "critical"},
+                {"action": "read", "resource": "**"},
+            ]},
+        ]);
         if let Tree::Object(members) = &mut tree {
             members.push(("\"rules\"".into(), Tree::of(&rules)));
         }
