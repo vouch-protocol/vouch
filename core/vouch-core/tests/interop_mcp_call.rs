@@ -851,6 +851,67 @@ fn a_function_call_that_cannot_be_signed_is_refused_and_says_why() {
     );
 }
 
+fn nested(levels: usize, inner: Value) -> Value {
+    let mut value = inner;
+    for _ in 0..levels {
+        value = json!([value]);
+    }
+    value
+}
+
+#[test]
+fn arguments_nested_too_deep_are_refused() {
+    let mut s = Session::one(json!([tool("read", json!({"arguments": "all"}), &["a"])]));
+    let said = refusal(&s.crm("read", json!({ "a": nested(600, json!(1)) })));
+    assert_eq!(
+        said,
+        "read was not sent: an argument has no JSON form (maximum recursion depth exceeded)"
+    );
+    assert_eq!(s.listed, 0, "refused before the server is listed");
+    let fine = json!({ "a": nested(400, json!(1)) });
+    let sign = signed(&s.crm("read", fine.clone()));
+    assert_eq!(sign["resource"], canonicalize_to_string(&fine));
+
+    for request in [
+        json!({"name": "f", "arguments": {"a": nested(600, json!(1))}}),
+        json!({"name": "f", "arguments": {}, "defaults": {"a": nested(600, json!(1))}}),
+    ] {
+        let said = function(request).unwrap();
+        assert_eq!(
+            said["refusal"],
+            "f was not run: it cannot be signed (its arguments nest more than 512 levels deep)"
+        );
+    }
+    let fine = json!({"a": nested(400, json!(1))});
+    let answer = function(json!({"name": "f", "arguments": fine.clone()})).unwrap();
+    assert_eq!(answer["sign"]["resource"], canonicalize_to_string(&fine));
+}
+
+#[test]
+fn a_deep_grant_target_is_shown_as_python_shows_it() {
+    let grant = |target: Value| json!({"credentialSubject": {"intent": {"target": target}}});
+    let refused = |target: Value| {
+        let answer =
+            function(json!({"name": "f", "resource": "x", "parentCredential": grant(target)}));
+        answer.unwrap()["refusal"].as_str().unwrap().to_string()
+    };
+    let start =
+        "f was not run: it cannot be signed under the grant (its target must be a non-empty \
+                 string or a non-empty list of them, not ";
+    assert_eq!(refused(nested(3, json!("x"))), format!("{start}[[['x']]])"));
+    let cut = format!("{start}{}...)", "[".repeat(57));
+    assert_eq!(refused(nested(70, json!("x"))), cut);
+    assert_eq!(refused(nested(500, json!("x"))), cut);
+    let mut members = json!({"a": "x"});
+    for _ in 0..80 {
+        members = json!({ "k": members });
+    }
+    assert_eq!(
+        refused(members),
+        format!("{start}{{'k': {{'k': {{'k': {{'k': {{'k': {{'k': {{'k': {{'k': {{'k': {{'k...)")
+    );
+}
+
 #[test]
 fn a_function_request_that_does_not_fit_is_an_error() {
     for request in [

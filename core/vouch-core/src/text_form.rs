@@ -93,7 +93,7 @@ fn decompose(c: u32, out: &mut Vec<u32>) {
         let index = c - S_BASE;
         out.push(L_BASE + index / N_COUNT);
         out.push(V_BASE + (index % N_COUNT) / T_COUNT);
-        if index % T_COUNT != 0 {
+        if !index.is_multiple_of(T_COUNT) {
             out.push(T_BASE + index % T_COUNT);
         }
         return;
@@ -150,7 +150,7 @@ fn join(first: u32, second: u32) -> Option<u32> {
     }
     let syllable = first.wrapping_sub(S_BASE);
     let trailing = second > T_BASE && second < T_BASE + T_COUNT;
-    if syllable < S_COUNT && syllable % T_COUNT == 0 && trailing {
+    if syllable < S_COUNT && syllable.is_multiple_of(T_COUNT) && trailing {
         return Some(first + (second - T_BASE));
     }
     COMPOSE

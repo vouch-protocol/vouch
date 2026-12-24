@@ -42,6 +42,7 @@ use crate::call_text::{fill_template, template_problem};
 use crate::error::{CoreError, Result};
 use crate::grant_chain::{py_repr, py_repr_float, py_repr_str, truthy};
 use crate::jcs;
+use crate::nesting::Nested;
 use crate::py_printable::is_printable;
 use crate::rule_request::object;
 use crate::text_form::{text_problem, TextProblem};
@@ -69,6 +70,12 @@ const DEFAULT_TARGET: &str = "agent:tool-call";
 const KNOWN_KEYS: [&str; 5] = ["version", "resource", "arguments", "amount", "target"];
 /// How deep a value may nest for this file to write it out.
 const MAX_WRITE_DEPTH: usize = 512;
+/// How deep the arguments of one call, and a function's own defaults, may
+/// nest. Python cannot write a value much deeper than this as JSON.
+const MAX_ARGUMENT_NESTING: usize = 512;
+/// How many levels of a value a message shows. A message shows at most 60
+/// characters, and each level takes at least one.
+const SHOWN_LEVELS: usize = 64;
 
 const CHANGED: &str = "the server now says something else to sign for this tool than it said \
                        first in this session. Open a new session if the change is expected";
@@ -82,6 +89,7 @@ const SAY_TARGET: &str = "say which server this is, with target= (the name its p
                           calls against, by default the server's own name). It is never read \
                           from the server, so that a credential for one server cannot be used \
                           at another";
+const TOO_DEEP: &str = "an argument has no JSON form (maximum recursion depth exceeded)";
 const CREDENTIAL_GIVEN: &str = "it has an argument named 'credential', which is where a guarded \
                                 server reads a credential. The credential goes in the call's \
                                 _meta by itself";
@@ -412,6 +420,9 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     if given.contains_key(CREDENTIAL_ARG) {
         return Ok(refusal(&not_sent, CREDENTIAL_GIVEN));
     }
+    if given.nests_past(MAX_ARGUMENT_NESTING) {
+        return Ok(refusal(&not_sent, TOO_DEEP));
+    }
     let Some(entry) = seen.tools.get(tool) else {
         if listed_now {
             let why = format!("the server lists no tool named {}", py_repr_str(tool));
@@ -674,7 +685,15 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
             filled.insert(key.clone(), value.clone());
         }
     }
-    match function_intent(&filled, &given, target, resource, amount, parent) {
+    let worked_out =
+        if given.nests_past(MAX_ARGUMENT_NESTING) || defaults.nests_past(MAX_ARGUMENT_NESTING) {
+            Err(format!(
+                "its arguments nest more than {MAX_ARGUMENT_NESTING} levels deep"
+            ))
+        } else {
+            function_intent(&filled, &given, target, resource, amount, parent)
+        };
+    match worked_out {
         Err(why) => {
             let hint = if resource.is_some() {
                 String::new()
@@ -927,7 +946,7 @@ fn names_shown(names: &[&String]) -> String {
 /// Python's `ascii()` of a value, cut to 60 characters: always printable.
 fn shown(value: &Value) -> String {
     let mut text = String::new();
-    for c in py_repr(Some(value)).chars() {
+    for c in py_repr(Some(&shallow(value, SHOWN_LEVELS))).chars() {
         match c as u32 {
             0..=0x7f => text.push(c),
             n @ 0x80..=0xff => text.push_str(&format!("\\x{n:02x}")),
@@ -939,6 +958,23 @@ fn shown(value: &Value) -> String {
         return text;
     }
     format!("{}...", &text[..57])
+}
+
+/// `value` with each list or object deeper than `levels` put as null. The
+/// first 60 characters of its text are the same, since each level takes at
+/// least one of them.
+fn shallow(value: &Value, levels: usize) -> Value {
+    match value {
+        Value::Array(_) | Value::Object(_) if levels == 0 => Value::Null,
+        Value::Array(items) => Value::Array(items.iter().map(|v| shallow(v, levels - 1)).collect()),
+        Value::Object(members) => Value::Object(
+            members
+                .iter()
+                .map(|(k, v)| (k.clone(), shallow(v, levels - 1)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
 }
 
 // ---------------------------------------------------------------------------
