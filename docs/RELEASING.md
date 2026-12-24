@@ -23,6 +23,17 @@ Bump the version in the relevant manifest (Cargo.toml, .csproj, build.gradle.kts
 package.json, pyproject.toml) before tagging. The npm and PyPI workflows skip
 versions that already exist, so re-running is safe.
 
+## Picking a version number
+
+Every package uses three numbers, MAJOR.MINOR.PATCH, like 4.4.1. We move them slowly.
+
+- **The last number (patch)** is the usual one. It covers bug fixes, security fixes, clearer error messages, docs, and support for a newer version of something Vouch Protocol already works with.
+- **The middle number (minor)** goes up only when a release adds something new you can use, such as a new command, function or option. New features wait and ship together.
+- **The first number (major)** goes up only when you would have to change your own code or files to keep working. This is rare, and such changes ship together.
+- There is no fourth number.
+- Each package has its own version. A package that did not change keeps its number, so the Python, npm, Rust and .NET versions do not have to match.
+- When in doubt, we pick the smaller step. The changelog lists every change in behavior, even in a patch release.
+
 ## Sidecar binaries come first
 
 `vouch sidecar` (Python) and `vouch-sidecar-ts` (TypeScript) download the Go

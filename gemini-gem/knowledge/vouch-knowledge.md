@@ -13503,25 +13503,32 @@ A setting or name that a release removed is gone. Don't suggest it.
 
 ### Version numbers
 
-Every Vouch Protocol package has three numbers, like 4.4.0. Read them from the
+Every Vouch Protocol package has three numbers, like 4.4.1. Read them from the
 right:
 
-- Last number (4.4.0 to 4.4.1): bug fixes only. Same features, same output.
-  Safe to take at once.
-- Middle number (4.3 to 4.4): something new, such as a flag, a check, or a
-  change in what signatures look like. It can also tighten a security check on
-  purpose, so a record made the weaker way is refused. The release notes list
-  these under "Security-relevant behaviour", and calls that need a new setting
-  under "Changed".
-- First number (4 to 5): the everyday parts changed shape (how you sign, verify
-  or name keys). Plan the upgrade.
+- Last number (4.4.0 to 4.4.1): fixes. Bug fixes, security fixes, clearer
+  messages, and support for newer versions of tools Vouch Protocol already works
+  with. Nothing you wrote should need to change. A security fix can make a check
+  stricter, and the release notes list every such change.
+- Middle number (4.3 to 4.4): new things to use, such as a new command, function
+  or option. New things wait and ship together, about once a month at most.
+- First number (4 to 5): a change you must act on. Your own code or files need a
+  change to keep working. This is rare. Plan the upgrade.
 
-Each package keeps its own number. A release moves them together on the middle
-number: 4.4 shipped as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
+Each package keeps its own number, and only a package that changed gets a new
+one. 4.4.1 shipped as Python 4.4.1, TypeScript SDK 5.4.1 and mcp-guard 4.4.1.
+4.4 shipped as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
 
-Why 4.4? It adds new commands and makes some checks stricter, so it isn't 4.3.1.
-Signing and verifying work the same way, so it isn't 5.0. The CHANGELOG starts
-with what to look through before you upgrade a server that checks calls.
+What 4.4.1 changed: it works with the newest MCP (the 2.x MCP SDKs for Python
+and TypeScript), and a signed function no longer runs unsigned. When a call
+cannot be signed, it stops with `SigningRefusedError` and says why. At a
+terminal the first such call offers to create an identity. Code that counted on
+running unsigned, such as a test with no identity, needs `vouch init` or
+`VOUCH_KEY`.
+
+Why 4.4? It added new commands, so it isn't 4.3.1. Signing and verifying work
+the same way, so it isn't 5.0. The CHANGELOG starts with what to look through
+before you upgrade a server that checks calls.
 
 4.3 changed signed output: a did:key signer names its key the way the did:key
 method does, and every proof carries a copy of the document's `@context`. It also
