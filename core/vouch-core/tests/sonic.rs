@@ -292,13 +292,21 @@ mod clips {
     /// The mark's exact shape with a random id and check value: the sweep, then
     /// 84 random bits in every band, repeated. Only the check value can refuse it.
     pub fn fake_mark(n: usize, rate: f32, rng: &mut Rng) -> Vec<f32> {
+        let noise = white(n, rng.range(0.0005, 0.05), rng);
+        let bits: Vec<bool> = (0..84).map(|_| rng.below(2) == 1).collect();
+        mark_shape(noise, rate, &bits)
+    }
+
+    /// The mark's shape over a sound: the sweep, then the given bits in every
+    /// band, repeated to the end.
+    pub fn mark_shape(mut out: Vec<f32>, rate: f32, bits: &[bool]) -> Vec<f32> {
         const BANDS: [(f32, f32, f32, f32); 4] = [
             (800.0, 1100.0, 1400.0, 1700.0),
             (2000.0, 2400.0, 2800.0, 3200.0),
             (4500.0, 5200.0, 5900.0, 6600.0),
             (8500.0, 9500.0, 11000.0, 12500.0),
         ];
-        let mut out = white(n, rng.range(0.0005, 0.05), rng);
+        let n = out.len();
         let chirp_n = (0.6 * rate) as usize;
         let dur = chirp_n as f32 / rate;
         let k = 2000.0 / dur;
@@ -307,7 +315,6 @@ mod clips {
             let w = 0.5 - 0.5 * (TAU * i as f32 / (chirp_n as f32 - 1.0)).cos();
             out[i] += 0.05 * w * (TAU * (1500.0 * t + 0.5 * k * t * t)).sin();
         }
-        let bits: Vec<bool> = (0..84).map(|_| rng.below(2) == 1).collect();
         let chip = (0.05 * rate) as usize;
         let mut c = 0usize;
         loop {
@@ -315,7 +322,7 @@ mod clips {
             if start + chip > n {
                 break;
             }
-            let bit = bits[c % 84];
+            let bit = bits[c % bits.len()];
             for &(l0, l1, h0, h1) in &BANDS {
                 if h1 > rate / 2.0 {
                     continue;
@@ -773,6 +780,31 @@ fn unmarked_sounds_are_not_marked() {
     for (name, clip) in &clips {
         assert_eq!(detect(&pcm(clip), RATE), None, "{name}");
     }
+}
+
+#[test]
+fn a_sound_whose_tones_trade_places_once_has_no_mark() {
+    // High tones for 28 bits, then low tones for 56: the code bits of id
+    // ffff0000, whose check value is right. A real mark never carries it.
+    let rate = RATE as f32;
+    let n = seconds(8.0, RATE);
+    let step: Vec<bool> = (0..84).map(|b| b < 28).collect();
+    for seed in 0..3u64 {
+        let sound = clips::mark_shape(white(n, 0.001, 50 + seed), rate, &step);
+        assert_eq!(detect(&pcm(&sound), RATE), None, "{seed}");
+    }
+    // The control: the same shape with the code bits of id 99c72e1f and its
+    // check value d478 is found.
+    let bits: Vec<bool> =
+        "100100110010011110000001110001110010100101111111110001100010011101101000011111110000"
+            .bytes()
+            .map(|b| b == b'1')
+            .collect();
+    let sound = clips::mark_shape(white(n, 0.001, 60), rate, &bits);
+    assert_eq!(
+        detect(&pcm(&sound), RATE),
+        Some(hex(&Sha256::digest([0x99, 0xC7, 0x2E, 0x1F])))
+    );
 }
 
 #[test]

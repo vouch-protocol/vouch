@@ -47,12 +47,14 @@
 //! - `audioHash` is SHA-256 of the sound before it was marked, in hex.
 //! - `valid` is the same as `detected`: a mark whose check value is right was
 //!   found. `reason` says why not, or is null.
+//! - A sound to mark is at least one whole mark long: 0.6 seconds of sweep and
+//!   84 bits of 50 ms, about 4.8 seconds. Any sound is at most 64 MiB.
 //!
 //! # Limits
 //!
-//! - A mark never names a signer. The id is 32 bits, so two marked sounds share
-//!   one id after about 77,000 sounds. Confirm a found id against a stored
-//!   record, and never take it as proof by itself.
+//! - A mark never names a signer. The id is 32 bits, so among about 77,000
+//!   marked sounds two are likely to share one. Confirm a found id against a
+//!   stored record, and never take it as proof by itself.
 //! - Anyone can copy a mark into another sound, or add one. A mark is a hint
 //!   that a record may exist. A signature is what shows who.
 //! - Marking checks its own work: if the mark cannot be found again in the
@@ -98,6 +100,11 @@ const ID_BYTES: usize = 4;
 const CRC_BYTES: usize = 2;
 /// 7 code bits for each half byte of id and check value.
 const CODE_BITS: usize = (ID_BYTES + CRC_BYTES) * 2 * 7;
+/// An id a sound can spell by itself. Its check value is 0000, so its code
+/// bits are 28 ones and then 56 zeros: a sound whose high and low tones trade
+/// places once reads as this id. A real id is a hash and is this one about
+/// once in 4.3 billion, so it is never taken as a mark.
+const STEP_ID: [u8; ID_BYTES] = [0xFF, 0xFF, 0x00, 0x00];
 /// How many likely starts of the sweep are tried.
 const CANDIDATES: usize = 8;
 
@@ -564,9 +571,8 @@ fn find_chirp_candidates(samples: &[f32], chirp: &[f32], k: usize) -> Vec<usize>
         return Vec::new();
     }
     let scale = 1.0 / n as f32;
-    // The running sum of the sound's energy, in 64-bit numbers. After a loud
-    // start, a 32-bit sum stops growing when quiet samples follow, and the
-    // loudness of a later stretch reads as nothing.
+    // The running sum of the sound's energy, in 64-bit numbers, so a quiet
+    // stretch after a loud one is still measured as it is.
     let mut prefix = vec![0.0f64; ls + 1];
     for i in 0..ls {
         let x = samples[i] as f64;
@@ -714,6 +720,11 @@ impl Decoder<'_> {
         let (spc, code_bits_len) = (self.spc, self.code_bits_len);
         let n_layers = self.bands.len();
         let avail_chips = self.samples.len().saturating_sub(pos0) / spc;
+        // Every bit must be in the sound at least once. A start too near the
+        // end is skipped: a bit that is not there is never filled in.
+        if avail_chips < code_bits_len {
+            return None;
+        }
         // Count a last repeat that is at least half there, but fold only
         // whole repeats, so every bit is counted the same number of times.
         let reps_round = ((avail_chips as f32 / code_bits_len as f32).round() as usize).max(1);
@@ -805,7 +816,7 @@ impl Decoder<'_> {
             let score = if mag > 1e-20 { dot / mag } else { 0.0 };
             let id = &frame[..self.payload_len];
             let crc_ok = crc16(id) == [frame[self.payload_len], frame[self.payload_len + 1]];
-            if crc_ok && best.as_ref().is_none_or(|(_, s)| score > *s) {
+            if crc_ok && id != STEP_ID && best.as_ref().is_none_or(|(_, s)| score > *s) {
                 best = Some((id.to_vec(), score));
             }
         }
@@ -882,6 +893,60 @@ mod tests {
         // The standard check value of CRC-16/CCITT-FALSE.
         assert_eq!(crc16(b"123456789"), [0x29, 0xB1]);
         assert_eq!(crc16(b""), [0xFF, 0xFF]);
+    }
+
+    #[test]
+    fn the_step_id_is_one_flip_in_the_code_bits() {
+        let mut frame = STEP_ID.to_vec();
+        frame.extend_from_slice(&crc16(&STEP_ID));
+        assert_eq!(&frame[ID_BYTES..], [0, 0]);
+        let code = hamming_encode_payload(&frame);
+        assert!(code[..28].iter().all(|&b| b == 1));
+        assert!(code[28..].iter().all(|&b| b == 0));
+    }
+
+    /// A mark made by the engine itself, on soft noise, at 44.1 kHz.
+    fn marked_noise(id: &[u8]) -> Vec<f32> {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let noise: Vec<f32> = (0..300_000)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                ((state >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 0.02
+            })
+            .collect();
+        embed_v3(&noise, id, 44_100.0)
+    }
+
+    #[test]
+    fn a_sound_that_spells_the_step_id_has_no_mark() {
+        // The control: the same sound with another id is found.
+        let other = [0x99, 0xC7, 0x2E, 0x1F];
+        assert_eq!(
+            detect_v3(&marked_noise(&other), 44_100.0, ID_BYTES),
+            Some(other.to_vec())
+        );
+        assert_eq!(detect_v3(&marked_noise(&STEP_ID), 44_100.0, ID_BYTES), None);
+    }
+
+    #[test]
+    fn a_mark_cut_short_is_not_filled_in() {
+        // Id 5a1a4f00 has check value 0000, so its last 42 code bits are 0.
+        let id = [0x5A, 0x1A, 0x4F, 0x00];
+        assert_eq!(crc16(&id), [0, 0]);
+        let marked = marked_noise(&id);
+        assert_eq!(detect_v3(&marked, 44_100.0, ID_BYTES), Some(id.to_vec()));
+        // The sweep and only the first 42 bits: the rest would read as 0 and
+        // spell the same id, if a missing bit were ever filled in.
+        let whole = gen_chirp(44_100.0, 1.0).len() + 42 * chip_len(44_100.0);
+        for keep in [whole, whole + 41 * chip_len(44_100.0)] {
+            assert_eq!(
+                detect_v3(&marked[..keep], 44_100.0, ID_BYTES),
+                None,
+                "{keep}"
+            );
+        }
     }
 
     #[test]
