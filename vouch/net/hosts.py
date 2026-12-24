@@ -3,9 +3,24 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from typing import Any, Collection, Container, Optional, Tuple
 from urllib.parse import urlsplit
+
+
+def is_loopback_host(host: str) -> bool:
+    """True when ``host`` only accepts connections from this machine."""
+    if host.lower() == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    # ::ffff:127.0.0.1 is 127.0.0.1. Whether CPython says so on its own
+    # depends on its patch level, so the IPv4 address is checked instead.
+    mapped = getattr(address, "ipv4_mapped", None)
+    return (address if mapped is None else mapped).is_loopback
 
 
 def did_host(did: Any, pinned: Container[str] = ()) -> Optional[str]:

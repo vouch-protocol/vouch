@@ -682,6 +682,29 @@ heartbeat in `scheduler.latest_voucher`.
   lost heartbeat doesn't break the chain.
 - If signing fails (a remote signer that times out), the chain stays where it
   was, and the next tick builds the same interval again.
+- After a pause it recovers by itself. Say the computer slept, and the validator
+  answers that the session lapsed. The scheduler then starts a new session, and
+  the next heartbeat opens it and gets a voucher. Say a clock jumped ahead and was
+  put right. The scheduler dates the waiting heartbeat by the clock again, and the
+  same session goes on.
+- When the agent's program starts again, the scheduler first sends the last
+  session's first heartbeat again if no validator took it yet. So the sessions an
+  agent opens link to the last one a validator took. If they cannot (the program
+  started again many times while no validator took a session), the next session
+  follows that last one directly.
+- One heartbeat reports up to 10,000 actions. The rest go into the next one. A
+  session's first heartbeat stays under 4096 bytes, so it takes the first 60 or so
+  actions. Actions that wait are kept as short hashes, and none is dropped. Past
+  40,000 waiting, the session logs a warning: record fewer actions, or send
+  heartbeats more often.
+- What a heartbeat reported is kept until a validator takes it. When a new session
+  starts first, its actions and counts go into the new session's heartbeats.
+
+**One process, one session.** Make the session in the process that sends the
+heartbeats. If your program forks, make a new `HeartbeatSession` in the child: the
+parent's session refuses to work there, and the error says what to do. When both
+processes go on, give the child an identity of its own
+(`vouch.delegation.replica.issue_replica_identity`).
 
 **Naming the validator.** The scheduler also names the validator for you. When
 the session has no `audience`:
@@ -703,6 +726,14 @@ the session has no `audience`:
   (`heartbeat.validator.requireAudience` in the policy file is on by default). So
   a copy of a heartbeat meant for one validator gets nothing from another.
 - For a quorum, set `audience` to the list of validators yourself.
+- A validator that takes only heartbeats that name it says which names to use
+  when it refuses one that names none (`audience_missing`). For a quorum, that is
+  every member. The scheduler sends the same heartbeat again with those names, and
+  keeps them when the first voucher that comes back is that validator's. For a
+  validator that is not a did:key, also pass `voucher_key_resolver`, so the
+  voucher's signature is checked under its key.
+- An audience you set on a session that is already running goes into the heartbeat
+  that is waiting, at its next send.
 
 **Lapses and broken chains.** A session that misses more than
 `max_missed_intervals` lapses, and a broken canary chain latches the session
@@ -713,12 +744,20 @@ on `vouch validator`), however long the agent keeps resending.
 The one exception is an agent the operator hasn't listed
 (`heartbeat.validator.agents`, or the store's `exempt`). Its latch is let go a day
 after it happened, or sooner when such latches fill their share of the room (see
-the session limits).
+the session limits). With `--session-lineage enforce` and `--lapse-requires-reset`,
+no lapse or broken chain is let go that way. It stays until `POST /reset`, and new
+sessions of unlisted agents are refused while such latches fill their share.
+
+A lapse doesn't stop the agent. The scheduler goes on in a new session that names
+the lapsed one. A broken chain is reported to you instead, because it means a
+second copy of the key is running.
 
 A lapse is caught only while the validator still keeps the session. A session
 that stays quiet past the idle time (10 intervals, 10 minutes with the defaults)
 ends instead. The validator drops it, and the agent's next heartbeat starts a new
-session with a fresh chain.
+session with a fresh chain. With `--session-lineage enforce` and
+`--lapse-requires-reset`, a quiet session is kept as lapsed instead, until
+`POST /reset`.
 
 **What `HeartbeatValidator` checks:**
 
@@ -827,7 +866,7 @@ These are the command-line flags:
 | `--trusted-authority <DID=KEY>` | none | An authority whose AuthorityState the validator takes, as DID=Multikey, or a did:key DID alone. Repeat for each. Give every quorum member the same list |
 | `--max-authority-state-seconds` | 3600 | The longest lifetime of an AuthorityState the validator takes |
 | `--session-lineage` | report | `off`, `report` or `enforce` (see Session lineage below). `report` records and reports, refusing nothing |
-| `--lapse-requires-reset` | off | Refuse a new session that follows a lapsed one until `POST /reset` clears the lapsed session |
+| `--lapse-requires-reset` | off | Refuse a new session that follows a lapsed one until `POST /reset` clears the lapsed session. A session quiet for more than `maxMissed` intervals counts as lapsed. Works only with `--session-lineage enforce`. With another mode the validator starts and prints a warning. A lapsed session is then kept until `POST /reset`, however many other agents come. When there is no room left, new sessions are refused (too_many_sessions). A session an agent replaced in an ordinary restart does not use up that room |
 
 The policy file's `heartbeat.validator` section holds the rest:
 
@@ -1118,7 +1157,8 @@ async def submit(request):
 - A member that missed a heartbeat takes the next one, with the earlier reveals
   it carries (see Canary Commitments).
 - When a member answers that the session lapsed, the scheduler starts a new
-  session, and its next heartbeat opens it at every member.
+  session, and its next heartbeat opens it at every member. One validator on its
+  own works the same way.
 - It does the same when one member has refused more than `max_missed_intervals`
   heartbeats in a row (default 2). Out-of-order and broken-chain answers don't
   count toward that.
@@ -1316,7 +1356,15 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
   reported by the scheduler: another copy of the key is ahead of this one.
 - **`session_lapsed`**: the session missed more than `maxMissed`
   (`heartbeat.validator`) intervals. It stays refused until `POST /reset` (or
-  `reset_session`).
+  `reset_session`). The scheduler goes on in a new session by itself.
+- **`audience_missing`**: the heartbeat names no validator, and this one takes only
+  heartbeats that name it. `vouch validator` puts the names to use in its answer,
+  and the scheduler sends the same heartbeat again with them. Or set `audience` on
+  the session to the validator's DID (`GET /healthz` shows it).
+- **`signature_invalid`**: the heartbeat's proof doesn't verify under the agent's
+  key, or it names the key in another way than the agent publishes it. A did:key
+  agent's key is named `did:key:<key>#<key>` or `did:key:<key>#key-1`. The SDK's
+  signers do this for you.
 - **`voucher_missing`**: the verifier asked for a voucher and the call carried
   none.
 - **`voucher_self_issued`**: the voucher names its own subject as issuer, or its
@@ -1324,7 +1372,11 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
 - **`behavioral_digest_invalid`**: malformed digest. Check it against the schema
   before sending.
 - **`schema_invalid`**: the heartbeat request shape doesn't match §11.3. Check
-  `HeartbeatRequest.from_dict` validation.
+  `HeartbeatRequest.from_dict` validation. A session's first heartbeat carries no
+  canary reveal, and only the first one names the session it follows. It must be
+  plain JSON, nested at most 120 levels, with whole numbers that fit in 64 bits.
+  With `--session-lineage enforce` it must also be at most 4096 bytes.
+  `HeartbeatSession` already builds it this way.
 - **`authority_epoch_stale:seen=N,voucher=M`**: the voucher was minted under an
   older authority epoch than the one in the verified AuthorityState. The agent
   carries the newer state in its next heartbeat.

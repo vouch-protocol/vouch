@@ -186,6 +186,38 @@ class BehavioralCollector:
                 digest["resourcesTotal"] = len(self._resources_seen)
             return digest
 
+    def _snapshot(self) -> Dict[str, Any]:
+        """
+        What was recorded since the last `reset`, to hand to `_restore` when
+        the heartbeat that reported it reached no validator.
+        """
+        with self._lock:
+            return {
+                "api_calls": self._api_calls,
+                "tokens": self._tokens,
+                "resources": list(self._resources),
+                "seen": set(self._resources_seen),
+                "drift": list(self._drift_samples),
+                "samples": list(self._samples),
+            }
+
+    def _restore(self, earlier: Dict[str, Any]) -> None:
+        """
+        Put back what an earlier `_snapshot` held, in front of what was
+        recorded since, so the next digest reports both.
+        """
+        with self._lock:
+            self._api_calls += earlier["api_calls"]
+            self._tokens += earlier["tokens"]
+            listed = list(earlier["resources"])
+            for resource in self._resources:
+                if resource not in listed:
+                    listed.append(resource)
+            self._resources = listed[: self.max_resources]
+            self._resources_seen |= set(earlier["seen"])
+            self._drift_samples[0:0] = earlier["drift"]
+            self._samples[0:0] = earlier["samples"]
+
     def reset(self) -> None:
         """
         Clear all state. Call this after submitting a heartbeat so the

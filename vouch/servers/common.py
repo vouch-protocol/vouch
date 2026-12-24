@@ -9,7 +9,6 @@ the heartbeat validator and the other Python servers use these helpers.
 from __future__ import annotations
 
 import base64
-import ipaddress
 import json
 import os
 import re
@@ -19,6 +18,7 @@ from typing import Any, Callable, Mapping, Optional, Tuple
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from vouch.net.hosts import is_loopback_host  # noqa: F401 - used by the servers
 from vouch.keys import (
     MLDSA44,
     IdentityDamagedError,
@@ -367,20 +367,6 @@ def _resolve_identity(
 # ---------------------------------------------------------------------------
 # Listening address
 # ---------------------------------------------------------------------------
-
-
-def is_loopback_host(host: str) -> bool:
-    """True when ``host`` only accepts connections from this machine."""
-    if host.lower() == "localhost":
-        return True
-    try:
-        address = ipaddress.ip_address(host.strip("[]"))
-    except ValueError:
-        return False
-    # ::ffff:127.0.0.1 is 127.0.0.1. Whether CPython says so on its own
-    # depends on its patch level, so the IPv4 address is checked instead.
-    mapped = getattr(address, "ipv4_mapped", None)
-    return (address if mapped is None else mapped).is_loopback
 
 
 def host_name(host_header: str) -> Optional[str]:

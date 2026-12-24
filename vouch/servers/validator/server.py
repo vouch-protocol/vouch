@@ -281,6 +281,22 @@ def _coordinator_dids(coordinator: Any) -> List[str]:
     return [did] if isinstance(did, str) else []
 
 
+def _names_to_use(coordinator: Any, signer: Any) -> List[str]:
+    """The validator DIDs an agent names in a heartbeat's audience here: every
+    member of a quorum, else this validator."""
+    members = getattr(coordinator, "quorum_members", None)
+    if not members and isinstance(coordinator, HeartbeatQuorum):
+        members = _coordinator_dids(coordinator)
+    return list(members) if members else [signer.did]
+
+
+def _names_no_validator(result: Dict[str, Any]) -> bool:
+    """Whether a refusal says the heartbeat named no validator (for a quorum
+    run in one process, what any of its validators said)."""
+    said = [result.get("reasons")] + list((result.get("rejections") or {}).values())
+    return any("audience_missing" in (reasons or []) for reasons in said)
+
+
 def _coordinator_now(coordinator: Any) -> datetime:
     """The coordinator's clock (injectable in tests), or the system clock."""
     validators = getattr(coordinator, "validators", None)
@@ -644,10 +660,9 @@ def create_validator_app(
     @app.get("/healthz")
     async def healthz() -> Dict[str, Any]:
         answer: Dict[str, Any] = {"ok": True, "validator": signer.get_did()}
-        members = getattr(coordinator, "quorum_members", None)
-        if members:
-            # Quorum mode: an agent names all of these in its audience.
-            answer["quorum"] = list(members)
+        if getattr(coordinator, "quorum_members", None) or isinstance(coordinator, HeartbeatQuorum):
+            # A quorum: an agent names all of these in its audience.
+            answer["quorum"] = _names_to_use(coordinator, signer)
         max_missed = _coordinator_max_missed(coordinator)
         if max_missed is not None:
             # An agent sends at least this many earlier canary reveals.
@@ -706,6 +721,15 @@ def create_validator_app(
         # agent's HTTP client sees it as a failure and resends.
         result = await run_in_threadpool(_validate, body)
         if not result["ok"]:
+            if _names_no_validator(result):
+                names = _names_to_use(coordinator, signer)
+                result["help"] = (
+                    "This validator takes only heartbeats that name it. Put this in the "
+                    f"heartbeat's audience: {', '.join(names)}"
+                )
+                # The same names for a program to read: HeartbeatScheduler
+                # names them in its next heartbeat.
+                result["audience"] = names
             if _session_latch(coordinator, did, session_id) is not None:
                 # The session latched (or already was): its voucher is no
                 # longer current, so it is never served again.
@@ -1647,14 +1671,19 @@ class _SessionStore(MemoryHeartbeatStore):
     session is dropped once `idle_seconds` pass since its last accepted
     heartbeat; a lapsed or broken one of a listed agent is kept until POST
     /reset, and one of an unlisted agent for at most a day, in a quarter of
-    the total room (the oldest goes first when it is full). Each agent may
+    the total room (the oldest goes first when it is full), except with
+    `--lapse-requires-reset` (below). Each agent may
     hold `max_per_agent` sessions (`max_per_other_agent` for an agent not in
     `exempt`, on an open validator), and all agents together `max_total`; a
     heartbeat that would open one more first takes the place of the oldest
     session of an unlisted agent quiet for `evict_idle_seconds`, else it is
     refused. Agents named in `exempt` (the accepted list) count toward the
     total but are never refused by it, so a crowd of other agents cannot lock
-    them out.
+    them out. With `--session-lineage enforce --lapse-requires-reset` the
+    validator has it keep a session that went quiet for `idle_seconds` as a
+    lapsed one, and no lapsed or broken session is then let go but by POST
+    /reset: when they fill the room, a new session is refused. A session an
+    agent replaced (superseded) still runs out after a day.
 
     Session keys are JSON arrays [subject_did, session_id] (see
     `vouch.heartbeat.validator.session_key`), so the agent is read back from the key.
@@ -1701,6 +1730,15 @@ class _AcceptedAgents(HeartbeatValidator):
 
     accepted: Tuple[str, ...] = ()
     accept_any_did_key: bool = False
+
+    def _warn_lapse_needs_enforce(self) -> None:
+        # The one warning for this setting, with the command to use.
+        logger.warning(
+            "vouch validator: --lapse-requires-reset works only with --session-lineage "
+            "enforce, and in %s mode a new session that follows a lapsed one is taken. To use "
+            "it, start with: vouch validator --session-lineage enforce --lapse-requires-reset",
+            self.session_lineage,
+        )
 
     def validate(self, request: Dict[str, Any]) -> Any:
         subject = request.get("subject_did") if isinstance(request, dict) else None
@@ -1994,6 +2032,7 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
         raise ValidatorSetupError(
             f"cannot read the lineage file in {data_dir}: {_short(e)}"
         ) from None
+    mode = getattr(args, "session_lineage", None) or "report"
     try:
         validator = _AcceptedAgents(
             validator_did=did,
@@ -2012,7 +2051,7 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
             require_action_leaf_hashes=settings.require_action_leaf_hashes,
             trusted_authorities=trusted or None,
             max_authority_state_seconds=int(getattr(args, "max_authority_state_seconds", 3600)),
-            session_lineage=getattr(args, "session_lineage", None) or "report",
+            session_lineage=mode,
             lapse_requires_reset=bool(getattr(args, "lapse_requires_reset", False)),
             lineage=lineage,
         )
