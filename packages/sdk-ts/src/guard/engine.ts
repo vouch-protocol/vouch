@@ -46,6 +46,7 @@ import {
 } from '../policy';
 import { RevokedList, listNames } from '../policy/revoked';
 import { urlText } from '../policy/rules';
+import type { RuleDecision } from '../policy/rules';
 import { type ReplayStore } from '../replay';
 import { epochsLeftOut, type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
@@ -440,6 +441,14 @@ export function argsDigest(args: Record<string, unknown>): string {
   }
 }
 
+/**
+ * For the server's log: the entry whose `except` refused the call. The
+ * caller's refusal never names it.
+ */
+function fenceNote(rules: RuleDecision): Partial<Decision> {
+  return rules.fence ? { note: `an except in rule ${rules.fence}` } : {};
+}
+
 function deny(reason: string, detail?: string, extra: Partial<Decision> = {}): Decision {
   const out: Decision = { allowed: false, reason };
   if (detail !== undefined) out.detail = detail;
@@ -674,12 +683,17 @@ export class Guard {
     // on one reading of it.
     const listed = this.revoked?.text();
 
-    // 5. The rules on the claimed values (D4).
-    let rules = p.rules.check(claimed, call.action, target ?? '', call.resource);
+    // 5. The rules on the claimed values (D4). The DIDs a credential claims
+    // for its chain only add the fences of their blocks, so a claimed chain
+    // never allows more.
+    const claimedChain = credentialDids(credential)
+      .slice(1)
+      .filter((did): did is string => typeof did === 'string');
+    let rules = p.rules.check(claimed, call.action, target ?? '', call.resource, claimedChain);
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
       const [failed, passport] = await this.verified(credential, claimed, tier, text, listed);
-      if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown });
+      if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
       return withExtra(failed, { issuer: shown, note: `rules before verification: ${rules.reason}` });
     }
 
@@ -694,8 +708,11 @@ export class Guard {
       this.lifetimeRefusal(passport.validFrom, passport.validUntil, call, true) ??
       this.chainRefusal(passport.issuer as string, ((passport.delegationChain as unknown[]) ?? []).length > 0);
     if (refusal) return withExtra(refusal, { issuer: shown, passport });
-    rules = p.rules.check(passport.issuer as string, call.action, target ?? '', call.resource);
-    if (!rules.allow) return deny(rules.reason, undefined, { passport, issuer: shown });
+    const chain = ((passport.delegationChain as Array<Record<string, unknown>>) ?? [])
+      .flatMap((link) => [link?.issuer, link?.subject])
+      .filter((did): did is string => typeof did === 'string');
+    rules = p.rules.check(passport.issuer as string, call.action, target ?? '', call.resource, chain);
+    if (!rules.allow) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
     tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
 
     // 8. Freshness for the tier.

@@ -16,7 +16,17 @@ import { othersCanWrite, ownedByAnother } from '../file-mode';
 import { b58decode, decode as decodeMultikey } from '../multikey';
 import { shellQuote, vouchDir } from '../readfile';
 import { normalizeRoot } from '../trusted-roots';
-import { ANY, RuleError, RuleSet, TIERS, loadPolicyRules, normalizePattern } from './rules';
+import {
+  ANY,
+  RuleError,
+  RuleSet,
+  TIERS,
+  exceptListProblem,
+  loadPolicyRules,
+  normalizeExcept,
+  normalizePattern,
+  patternProblem,
+} from './rules';
 import {
   JsonSyntaxError,
   JsonTooDeepError,
@@ -561,6 +571,26 @@ function isWeakEd25519(value: string): boolean {
   }
 }
 
+/**
+ * Check an allow entry's `except` list. `resource` is the entry's own pattern,
+ * normalised, or null when it does not load.
+ */
+function readExcepts(r: Reader, value: unknown, p: string, resource: string | null): void {
+  const problem = exceptListProblem(value);
+  if (problem !== null) {
+    r.err(p, problem);
+    return;
+  }
+  (value as unknown[]).forEach((pattern, k) => {
+    try {
+      normalizeExcept(pattern, resource);
+    } catch (error) {
+      if (!(error instanceof RuleError)) throw error;
+      r.err(`${p}/${k}`, error.message);
+    }
+  });
+}
+
 const TOP = ['$schema', 'version', 'description', 'target', 'trust', 'credential', 'checks', 'rules', 'freshness', 'network', 'heartbeat', 'signing', 'robotics'];
 
 function readRules(r: Reader, doc: Obj, target: string | undefined, targetWritten: boolean): RuleSet {
@@ -601,27 +631,27 @@ function readRules(r: Reader, doc: Obj, target: string | undefined, targetWritte
         r.err(ep, 'must be an object');
         return;
       }
-      r.obj(entry, ep, ['id', 'action', 'target', 'resource', 'tier']);
+      r.obj(entry, ep, ['id', 'action', 'target', 'resource', 'tier', 'except']);
       r.name(entry.action, `${ep}/action`);
       if (own(entry, 'target')) r.name(entry.target, `${ep}/target`);
       if (!own(entry, 'target') && target === undefined && !targetWritten) {
         r.err(ep, 'has no target and the policy has no top-level target');
       }
       const resource = entry.resource;
+      let normalised: string | null = null;
       if (typeof resource !== 'string' || resource.length === 0) {
         r.err(`${ep}/resource`, 'must be a non-empty string');
       } else if (resource.length > 4096) {
         r.err(`${ep}/resource`, 'must be at most 4096 characters');
       } else {
         try {
-          normalizePattern(resource);
+          normalised = normalizePattern(resource);
         } catch (error) {
-          const text = error instanceof Error ? error.message : String(error);
-          const why = error instanceof RuleError && error.reason ? `, because ${error.reason}` : '';
-          const tooMany = !why && text.startsWith('resource pattern has too many segments');
-          r.err(`${ep}/resource`, tooMany ? 'pattern has more than 64 segments' : `pattern is not a valid resource pattern${why}`);
+          if (!(error instanceof RuleError)) throw error;
+          r.err(`${ep}/resource`, patternProblem(error));
         }
       }
+      if (own(entry, 'except')) readExcepts(r, entry.except, `${ep}/except`, normalised);
       if (own(entry, 'id') && (typeof entry.id !== 'string' || entry.id.length > 256)) {
         r.err(`${ep}/id`, 'must be a string of at most 256 characters');
       }

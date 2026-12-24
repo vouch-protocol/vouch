@@ -143,13 +143,22 @@ describe('the rules on their own', () => {
   });
 
   test('an except counts its characters as Python does', () => {
+    // 4096 characters outside the 16-bit range: the length holds, and only the
+    // plain-text check refuses it. One more, and the length refuses it first.
     const astral = 'reports/' + '\u{1F600}'.repeat(4088);
-    const policy = (except: string[]) =>
-      policyFromObject(
-        { version: 1, target: TARGET, trust: { issuers: ['did:web:a.example'] }, rules: [{ did: '*', allow: [{ ...READ, except }] }] },
-        { env: {} },
-      );
-    expect(() => policy([astral])).not.toThrow();
-    expect(() => policy([astral + 'x'])).toThrow(PolicyError);
+    const problem = (except: string[]) => {
+      try {
+        policyFromObject(
+          { version: 1, target: TARGET, trust: { issuers: ['did:web:a.example'] }, rules: [{ did: '*', allow: [{ ...READ, except }] }] },
+          { env: {} },
+        );
+        return '';
+      } catch (error) {
+        expect(error).toBeInstanceOf(PolicyError);
+        return (error as Error).message;
+      }
+    };
+    expect(problem([astral])).toContain('must be written plain');
+    expect(problem([astral + 'x'])).toContain('must be at most 4096 characters');
   });
 });

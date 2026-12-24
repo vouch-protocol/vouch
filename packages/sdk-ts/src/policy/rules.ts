@@ -130,7 +130,14 @@ const MAX_PATTERN_SEGMENTS = 64;
  */
 const MAX_LENGTH = 16384;
 
-const RULE_KEYS = new Set(['id', 'action', 'target', 'resource', 'tier']);
+const RULE_KEYS = new Set(['id', 'action', 'target', 'resource', 'tier', 'except']);
+
+/**
+ * An allow entry's `except` list: at most this many patterns, each at most
+ * `MAX_EXCEPT_LENGTH` characters (code points, as Python counts them).
+ */
+const MAX_EXCEPTS = 64;
+const MAX_EXCEPT_LENGTH = 4096;
 
 /** The wildcard a rule block's did, or a rule's action or target, may take. */
 export const ANY = '*';
@@ -158,15 +165,25 @@ export interface RuleDecision {
   reason: string;
   ruleId?: string;
   tier?: string;
+  /**
+   * The id of the entry whose `except` refused the call, for the server's own
+   * log only. A refusal never shows it to the caller.
+   */
+  fence?: string;
 }
 
-/** One allow entry. `action` and `target` match exactly (or `*`); `resource` globs. */
+/**
+ * One allow entry. `action` and `target` match exactly (or `*`); `resource`
+ * globs. `except` holds the entry's except patterns, normalised: what they
+ * cover is refused whatever any rule allows (see `RuleSet.check`).
+ */
 export interface Rule {
   action: string;
   target: string;
   resource: string;
   id: string;
   tier?: string;
+  except?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -1262,6 +1279,116 @@ export function resourceMatches(pattern: string, resource: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Except lists
+// ---------------------------------------------------------------------------
+
+/**
+ * What a resource may not hold where an `except` holds (see `isPlain`): a
+ * character outside printable ASCII, a `%`, a backslash or a `;`, `::` or
+ * `:$`, a `~` right before a digit, or a part (between `/`, `?` and `#`) that
+ * ends in a dot or a space.
+ */
+const NOT_PLAIN = /[^\x20-\x7e]|[%\\;]|::|:\$|~[0-9]|[. ](?=[/?#]|$)/;
+
+/**
+ * Whether a resource is written plain, as an `except` needs a call to be:
+ * printable ASCII with no `%`, backslash or `;`, no `::` or `:$`, no `~` right
+ * before a digit, and no part (between `/`, `?` and `#`) that ends in a dot or
+ * a space. A server may read one name in several ways (an escape, a stream
+ * name, a short name, a trailing dot); a plain name it reads in one.
+ */
+export function isPlain(resource: string): boolean {
+  return !NOT_PLAIN.test(resource);
+}
+
+/** ASCII letters in lower case, and nothing else changed. */
+function asciiLower(text: string): string {
+  return text.replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+
+/**
+ * A normalised resource or `except` as a fence compares them: ASCII letters in
+ * lower case, and a web address without its query or fragment and without a
+ * `/` at the end of its path.
+ */
+function fenceForm(normalised: string): string {
+  const folded = asciiLower(normalised);
+  if (urlStart(folded) === 0) return folded;
+  const [start, host, path, parts] = urlParts(folded);
+  const kept = parts.length > 0 && parts[parts.length - 1] === '' ? parts.slice(0, -1) : parts;
+  return joinUrl(start, host, path, kept, '');
+}
+
+/**
+ * Whether a fence (in `fenceForm`) covers `resource` or anything under it, at
+ * any depth: some first parts of the fence match the resource whole, and what
+ * is left can match what lies below.
+ */
+function reachesUnder(fence: string, resource: string): boolean {
+  const url = urlStart(resource) > 0;
+  if (!url && urlStart(fence) > 0) return false;
+  const [mine] = view(fence, url);
+  const [theirs] = view(resource, url);
+  for (let end = 1; end <= mine.length; end += 1) {
+    if (matchSegments(mine.slice(0, end), theirs, url)) return true;
+  }
+  return false;
+}
+
+/** The words for a resource pattern that does not load, as the policy loader names them. */
+export function patternProblem(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  if (error instanceof RuleError && error.reason) {
+    return `pattern is not a valid resource pattern, because ${error.reason}`;
+  }
+  if (text.startsWith('resource pattern has too many segments')) return 'pattern has more than 64 segments';
+  return 'pattern is not a valid resource pattern';
+}
+
+/** What is wrong with an entry's `except` value as a whole, or null. */
+export function exceptListProblem(value: unknown): string | null {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_EXCEPTS) {
+    return `must be a list of 1 to ${MAX_EXCEPTS} resource patterns`;
+  }
+  return null;
+}
+
+/**
+ * One `except` pattern, normalised. `resource` is the entry's own pattern,
+ * normalised, or null when it does not load (the except is then checked on
+ * its own).
+ *
+ * @throws RuleError in a few plain words, what is wrong with it.
+ */
+export function normalizeExcept(value: unknown, resource: string | null): string {
+  if (typeof value !== 'string' || value.length === 0) throw new RuleError('must be a non-empty string');
+  if ([...value].length > MAX_EXCEPT_LENGTH) throw new RuleError(`must be at most ${MAX_EXCEPT_LENGTH} characters`);
+  let normalised: string;
+  try {
+    normalised = normalizePattern(value);
+  } catch (error) {
+    if (!(error instanceof RuleError)) throw error;
+    throw new RuleError(patternProblem(error));
+  }
+  if (urlStart(normalised) > 0 && urlParts(normalised)[4] !== '') {
+    throw new RuleError('must have no query or fragment, as an except covers a path whatever query a call adds');
+  }
+  if (!isPlain(value)) {
+    throw new RuleError(
+      'must be written plain, as a call it covers must be: printable ASCII with no %, backslash or ;, ' +
+        'no :: or :$, no ~ before a digit, and no part that ends in a dot or a space',
+    );
+  }
+  if (resource !== null) {
+    if (normalised === resource) {
+      throw new RuleError("is the whole of the entry's resource, so the entry would allow nothing");
+    }
+    if (!resourceMatches(resource, normalised)) throw new RuleError("must lie inside the entry's resource");
+  }
+  return normalised;
+}
+
+// ---------------------------------------------------------------------------
 // Rule sets
 // ---------------------------------------------------------------------------
 
@@ -1269,18 +1396,46 @@ export function resourceMatches(pattern: string, resource: string): boolean {
 export class RuleSet {
   readonly byDid: Map<string, Rule[]>;
   readonly malformedReason?: string;
+  /** Every block's entries that have an `except` list, by DID. */
+  readonly fences: Map<string, Rule[]>;
 
-  constructor(byDid?: Map<string, Rule[]>, malformedReason?: string) {
+  constructor(byDid?: Map<string, Rule[]>, malformedReason?: string, fences?: Map<string, Rule[]>) {
     this.byDid = byDid ?? new Map();
     this.malformedReason = malformedReason;
+    this.fences = fences ?? new Map();
+    if (fences === undefined) {
+      for (const [did, rules] of this.byDid) {
+        const fenced = rules.filter((rule) => (rule.except ?? []).length > 0);
+        if (fenced.length > 0) this.fences.set(did, fenced);
+      }
+    }
   }
 
   get ok(): boolean {
     return this.malformedReason === undefined;
   }
 
-  /** Decide one call. See the module comment for glob semantics. */
-  check(did: string, action: string, target: string, resource: string): RuleDecision {
+  /** Whether any entry has an `except` list. */
+  get hasExcepts(): boolean {
+    return this.fences.size > 0;
+  }
+
+  /**
+   * Decide one call. See the module comment for glob semantics. The caller's
+   * own block and the `"*"` block are both consulted; any allow wins, unless
+   * an `except` covers the call.
+   *
+   * An entry's `except` patterns refuse what they cover, whatever any entry
+   * allows. They hold in the caller's block, the `"*"` block and the block of
+   * every DID in `chain` (the DIDs of the caller's delegation chain, root
+   * first), for a call the entry's own action and target cover. Only the
+   * caller's own block and the `"*"` block allow: a DID in the chain adds
+   * fences and nothing else. Where an except holds, the resource as sent must
+   * be plain (see `isPlain`). A fenced call gets `resource outside scope`, as
+   * any call outside what is allowed does; only `fence` on the decision names
+   * the entry. Same as Python's `RuleSet.check`.
+   */
+  check(did: string, action: string, target: string, resource: string, chain: readonly string[] = []): RuleDecision {
     if (this.malformedReason !== undefined) {
       return { allow: false, reason: REASON_MALFORMED_RULES };
     }
@@ -1303,6 +1458,8 @@ export class RuleSet {
       if ((rule.action !== ANY && rule.action !== action) || (rule.target !== ANY && rule.target !== target)) continue;
       actMatched = true;
       if (resourceMatches(rule.resource, normalised)) {
+        const fence = this.fence(did, action, target, resource, normalised, chain, false);
+        if (fence !== null) return { allow: false, reason: REASON_RESOURCE_OUTSIDE_SCOPE, fence };
         return { allow: true, reason: ALLOWED, ruleId: rule.id, tier: rule.tier };
       }
     }
@@ -1311,6 +1468,46 @@ export class RuleSet {
       allow: false,
       reason: actMatched ? REASON_RESOURCE_OUTSIDE_SCOPE : REASON_NO_MATCHING_RULE,
     };
+  }
+
+  /**
+   * The id of an entry whose `except` covers `resource` or anything under it,
+   * for a grant that would cover all of it, else null. The same blocks hold as
+   * in `check`, and a resource that is not plain (see `isPlain`) or not usable
+   * counts as fenced where an except holds.
+   */
+  fenceUnder(did: string, action: string, target: string, resource: string, chain: readonly string[] = []): string | null {
+    return this.fence(did, action, target, resource, normalizeResource(resource), chain, true);
+  }
+
+  private fence(
+    did: string,
+    action: string,
+    target: string,
+    resource: string,
+    normalised: string | null,
+    chain: readonly string[],
+    under: boolean,
+  ): string | null {
+    if (this.fences.size === 0) return null;
+    const entries: Rule[] = [];
+    for (const name of new Set([did, ANY, ...chain])) {
+      for (const rule of this.fences.get(name) ?? []) {
+        if ((rule.action === ANY || rule.action === action) && (rule.target === ANY || rule.target === target)) {
+          entries.push(rule);
+        }
+      }
+    }
+    if (entries.length === 0) return null;
+    if (normalised === null || !isPlain(resource)) return entries[0].id;
+    const form = fenceForm(normalised);
+    for (const rule of entries) {
+      for (const pattern of rule.except ?? []) {
+        const fence = fenceForm(pattern);
+        if (under ? reachesUnder(fence, form) : resourceMatches(fence, form)) return rule.id;
+      }
+    }
+    return null;
   }
 }
 
@@ -1433,13 +1630,27 @@ function parseBlocks(rawRules: unknown[], defaultTarget: string | undefined, str
       if (tier !== undefined && !(TIERS as readonly unknown[]).includes(tier)) {
         throw new RuleError(`${where}.tier must be one of ${TIERS.join(', ')}`);
       }
-      parsed.push({
+      const resource = normalizePattern(entry.resource);
+      const rule: Rule = {
         action: entry.action as string,
         target: entry.target as string,
-        resource: normalizePattern(entry.resource),
+        resource,
         id: (rawId as string) || `${did}#${entryIndex}`,
         tier: tier as string | undefined,
-      });
+      };
+      if (Object.prototype.hasOwnProperty.call(entry, 'except')) {
+        const problem = exceptListProblem(entry.except);
+        if (problem !== null) throw new RuleError(`${where}.except ${problem}`);
+        rule.except = (entry.except as unknown[]).map((pattern, exceptIndex) => {
+          try {
+            return normalizeExcept(pattern, resource);
+          } catch (error) {
+            if (!(error instanceof RuleError)) throw error;
+            throw new RuleError(`${where}.except[${exceptIndex}] ${error.message}`);
+          }
+        });
+      }
+      parsed.push(rule);
     });
 
     const existing = byDid.get(did);

@@ -114,13 +114,22 @@ func TestLongExceptListsAnswerAtOnce(t *testing.T) {
 	}
 }
 
-// The characters of an except are counted as Python counts them.
-func TestAnExceptOf4096CharactersLoads(t *testing.T) {
+// The characters of an except are counted as Python counts them: 4096
+// characters outside the 16-bit range hold the length, and only the plain-text
+// check refuses them. One more, and the length refuses it first.
+func TestAnExceptOf4096CharactersIsCountedInCharacters(t *testing.T) {
 	long := "reports/" + strings.Repeat("\U0001F600", 4088)
-	if _, err := Parse([]byte(`{"version": 1, "target": "t", "trust": {"issuers": ["did:web:a.example"]}, "rules": [{"did": "*", "allow": [{"action": "a", "resource": "reports/**", "except": ["`+long+`"]}]}]}`), "p.json", noEnv); err != nil {
-		t.Fatal(err)
+	problem := func(except string) string {
+		_, err := Parse([]byte(`{"version": 1, "target": "t", "trust": {"issuers": ["did:web:a.example"]}, "rules": [{"did": "*", "allow": [{"action": "a", "resource": "reports/**", "except": ["`+except+`"]}]}]}`), "p.json", noEnv)
+		if err == nil {
+			return ""
+		}
+		return err.Error()
 	}
-	if _, err := Parse([]byte(`{"version": 1, "target": "t", "trust": {"issuers": ["did:web:a.example"]}, "rules": [{"did": "*", "allow": [{"action": "a", "resource": "reports/**", "except": ["`+long+`x"]}]}]}`), "p.json", noEnv); err == nil {
-		t.Fatal("4097 characters loaded")
+	if got := problem(long); !strings.Contains(got, "must be written plain") {
+		t.Errorf("4096 characters: %s", got)
+	}
+	if got := problem(long + "x"); !strings.Contains(got, "must be at most 4096 characters") {
+		t.Errorf("4097 characters: %s", got)
 	}
 }
