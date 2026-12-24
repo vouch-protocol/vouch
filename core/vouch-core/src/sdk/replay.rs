@@ -139,10 +139,15 @@ pub(super) enum Marked {
     First,
     Used,
     Failed,
+    /// It ran out while it was checked.
+    Ended,
 }
 
 /// Mark a credential used, as the last step before a yes. `First` only when
 /// the store clearly says so.
+///
+/// Past `expires_at` a store may have forgotten an earlier use. So the time is
+/// read before the store is asked, and once more after its "first use".
 pub(super) fn mark(
     store: &dyn ReplayStore,
     key: &str,
@@ -152,13 +157,18 @@ pub(super) fn mark(
     if key.is_empty() || !expires_at.is_finite() {
         return Marked::Failed;
     }
-    let first = guarded(|| store.check_and_mark(key, expires_at, seconds(clock())));
-    match first {
-        // Past `expires_at` a store may have forgotten an earlier use, so its
-        // "first use" counts only when the time has not come yet.
-        Some(Ok(true)) if guarded(|| seconds(clock())).is_some_and(|now| now <= expires_at) => {
-            Marked::First
-        }
+    let read = || guarded(|| seconds(clock()));
+    let Some(now) = read() else {
+        return Marked::Failed;
+    };
+    if now > expires_at {
+        return Marked::Ended;
+    }
+    match guarded(|| store.check_and_mark(key, expires_at, now)) {
+        Some(Ok(true)) => match read() {
+            Some(now) if now <= expires_at => Marked::First,
+            _ => Marked::Ended,
+        },
         Some(Ok(false)) => Marked::Used,
         _ => Marked::Failed,
     }
@@ -224,7 +234,7 @@ impl SeenVersions {
     }
 
     /// Remember a version. It is an error when another call has seen a newer
-    /// one since this one began.
+    /// one since this one began, or another one with the same number.
     pub(super) fn keep(&self, did: &str, version: &str) -> Result<(), &'static str> {
         // The number a versionId starts with: 3 in "3-QmYx...".
         let number = |v: &str| v.split_once('-').and_then(|(n, _)| n.parse::<u64>().ok());
@@ -235,8 +245,8 @@ impl SeenVersions {
             Some(version) => version.as_deref(),
             None => held.dids.get(did).map(|(version, _)| version.as_str()),
         };
-        if known.and_then(number).is_some_and(|known| new < known) {
-            return Err("a newer version of the DID was seen");
+        if known.is_some_and(|known| known != version && Some(new) <= number(known)) {
+            return Err("another version of the DID was seen meanwhile");
         }
         if root {
             held.roots.insert(did.into(), Some(version.into()));
@@ -353,7 +363,7 @@ mod tests {
         let store = Says(|| Ok(true));
         assert_eq!(mark(&store, "", 100.0, &clock), Marked::Failed);
         assert_eq!(mark(&store, "k", f64::NAN, &clock), Marked::Failed);
-        assert_eq!(mark(&store, "k", 49.0, &clock), Marked::Failed);
+        assert_eq!(mark(&store, "k", 49.0, &clock), Marked::Ended);
         assert_eq!(
             mark(&store, "k", 100.0, &|| panic!("no clock")),
             Marked::Failed
@@ -361,13 +371,18 @@ mod tests {
     }
 
     #[test]
-    fn a_slow_call_does_not_use_a_credential_the_store_forgot() {
+    fn a_credential_that_ended_is_never_handed_to_the_store() {
         let store = MemoryReplayStore::new();
         assert_eq!(mark(&store, "k", 100.0, &|| at(90)), Marked::First);
         // Another call, later, makes the store drop "k".
         assert_eq!(mark(&store, "other", 200.0, &|| at(101)), Marked::First);
         // The second use of "k" began before it ran out and arrives now.
-        assert_eq!(mark(&store, "k", 100.0, &|| at(101)), Marked::Failed);
+        assert_eq!(mark(&store, "k", 100.0, &|| at(101)), Marked::Ended);
+        assert!(!store.held.lock().unwrap().until.contains_key("k"));
+        // Or it runs out while the store is asked.
+        let times = Mutex::new([at(99), at(101)].into_iter());
+        let clock = || times.lock().unwrap().next().unwrap();
+        assert_eq!(mark(&Says(|| Ok(true)), "k", 100.0, &clock), Marked::Ended);
     }
 
     #[test]
@@ -375,7 +390,10 @@ mod tests {
         let seen = SeenVersions::holding(9);
         assert_eq!(seen.get("a"), Ok(None));
         seen.keep("a", "2-two").unwrap();
-        assert!(seen.keep("a", "1-one").is_err());
+        for older in ["1-one", "2-another"] {
+            assert!(seen.keep("a", older).is_err());
+        }
+        seen.keep("a", "2-two").unwrap();
         assert_eq!(seen.get("a"), Ok(Some("2-two".into())));
         seen.keep("a", "10-ten").unwrap();
         assert_eq!(seen.get("a"), Ok(Some("10-ten".into())));

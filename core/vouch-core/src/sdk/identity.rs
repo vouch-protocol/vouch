@@ -340,6 +340,7 @@ impl AgentIdentity {
                 Marked::First => {}
                 Marked::Used => return VerifyOutcome::refused(ALREADY_USED),
                 Marked::Failed => return VerifyOutcome::refused(STORE_FAILED),
+                Marked::Ended => return VerifyOutcome::refused(NOT_VERIFIED),
             }
         }
         VerifyOutcome {
@@ -500,6 +501,20 @@ mod tests {
             .default_expiry_seconds(0)
             .sign("a", "b", "c")
             .is_err());
+    }
+
+    #[test]
+    fn a_used_credential_gets_no_second_yes_when_it_ends_meanwhile() {
+        let me = alone().default_expiry_seconds(60);
+        let credential = signed(&me);
+        assert!(me.verify(&credential).valid);
+        // The first look at the clock is in time, and the next ones are not.
+        let looks = std::cell::Cell::new(0);
+        let clock = || {
+            looks.set(looks.get() + 1);
+            SystemTime::now() + Duration::from_secs(if looks.get() == 1 { 0 } else { 600 })
+        };
+        assert_eq!(why(me.checked(&credential, &clock)), NOT_VERIFIED);
     }
 
     #[test]

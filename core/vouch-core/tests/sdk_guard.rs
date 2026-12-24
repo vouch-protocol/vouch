@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use serde_json::json;
@@ -327,6 +328,79 @@ fn a_credential_that_has_ended_is_refused() {
         "credential did not verify",
     );
     assert!(later(60).check(&credential, &read(7)).allowed);
+}
+
+#[test]
+fn a_slow_fetch_never_gives_a_second_yes() {
+    let shop = AgentIdentity::create_for_domain("shop.example.com").unwrap();
+    let method = format!("{}#key-1", shop.did());
+    let key = vouch_core::multikey::encode_ed25519_public(&shop.public_key()).unwrap();
+    let document = json!({
+        "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
+        "id": shop.did(),
+        "verificationMethod": [{
+            "id": method, "type": "Multikey", "controller": shop.did(), "publicKeyMultibase": key,
+        }],
+        "assertionMethod": [method],
+    });
+    // How far the server's clock is ahead, and how long the next fetch takes.
+    let (ahead, slow) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let (read_ahead, takes, moves) = (ahead.clone(), slow.clone(), ahead.clone());
+    let clock =
+        move || SystemTime::now() + Duration::from_secs(read_ahead.load(Ordering::SeqCst) as u64);
+    let options = options().clock(clock).fetch_document(move |did| {
+        assert_eq!(did, "did:web:shop.example.com");
+        moves.fetch_add(takes.load(Ordering::SeqCst), Ordering::SeqCst);
+        Ok(document.to_string())
+    });
+    let gate = Guard::with_options(rules(&shop), options).unwrap();
+    let credential = sign(&shop, 7);
+    assert!(gate.check(&credential, &read(7)).allowed);
+    assert_refused(gate.check(&credential, &read(7)), "credential already used");
+    // Well past the five minutes that the credential lasts.
+    slow.store(3600, Ordering::SeqCst);
+    assert_refused(
+        gate.check(&credential, &read(7)),
+        "credential did not verify",
+    );
+    assert_eq!(ahead.load(Ordering::SeqCst), 3600);
+}
+
+#[test]
+fn a_slow_store_that_forgot_never_gives_a_second_yes() {
+    /// A store that others share. It forgets a key that has ended, also while
+    /// it is answering.
+    struct Shared {
+        held: MemoryReplayStore,
+        ahead: Arc<AtomicUsize>,
+        takes: Arc<AtomicUsize>,
+    }
+    impl ReplayStore for Shared {
+        fn check_and_mark(&self, key: &str, until: f64, now: f64) -> Result<bool, BoxError> {
+            let takes = self.takes.load(Ordering::SeqCst);
+            self.ahead.fetch_add(takes, Ordering::SeqCst);
+            self.held.check_and_mark(key, until, now + takes as f64)
+        }
+    }
+    let (ahead, takes) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let store = Shared {
+        held: MemoryReplayStore::new(),
+        ahead: ahead.clone(),
+        takes: takes.clone(),
+    };
+    let clock =
+        move || SystemTime::now() + Duration::from_secs(ahead.load(Ordering::SeqCst) as u64);
+    let boss = agent();
+    let options = GuardOptions::new().replay_store(store).clock(clock);
+    let gate = Guard::with_options(rules(&boss), options).unwrap();
+    let credential = sign(&boss, 7);
+    assert!(gate.check(&credential, &read(7)).allowed);
+    // The store says "first use" here: the key ran out while it answered.
+    takes.store(3600, Ordering::SeqCst);
+    let decision = gate.check(&credential, &read(7));
+    let note = "the credential ended while it was checked";
+    assert_eq!(decision.note.as_deref(), Some(note));
+    assert_refused(decision, "credential did not verify");
 }
 
 #[test]

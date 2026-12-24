@@ -654,6 +654,7 @@ impl Guard {
             Marked::First => first,
             Marked::Used => used,
             Marked::Failed => failed,
+            Marked::Ended => Err("the credential ended while it was checked")?,
         })
     }
 }
@@ -952,6 +953,55 @@ mod tests {
                 assert!(!check(&gate).allowed, "{seen}");
             }
         }
+    }
+
+    #[test]
+    fn a_used_credential_that_ends_during_a_check_gets_no_second_yes() {
+        let time = Arc::new(AtomicUsize::new(90));
+        let (read, moved) = (time.clone(), time.clone());
+        let clock = move || {
+            let seconds = read.load(Ordering::SeqCst) as u64;
+            SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+        };
+        let options = alone().clock(clock).fetch_document(move |_| {
+            moved.store(101, Ordering::SeqCst);
+            Ok("{}".into())
+        });
+        let mut ends = marks();
+        ends["replay"]["expiresAt"] = json!(100);
+        let slow = fetches(json!({"documents": ["did:web:a.example"]}));
+        let (gate, _) = gate(options, vec![ends.clone(), slow, ends]);
+        assert!(check(&gate).allowed);
+        assert_no_answer(check(&gate), "the credential ended while it was checked");
+        assert_eq!(time.load(Ordering::SeqCst), 101);
+    }
+
+    #[test]
+    fn of_two_calls_with_two_versions_of_a_log_the_older_is_refused() {
+        let did = "did:webvh:two.example";
+        let with = |version: &str| {
+            let mut reply = marks();
+            reply["replay"]["key"] = json!(version);
+            reply["seen"] = json!({ did: version });
+            reply
+        };
+        let asks = || fetches(json!({"logs": [did]}));
+        // The quick call begins and ends while the slow one gets its log.
+        let options = alone().fetch_did_log(|_| Ok("the new log".into()));
+        let (quick, _) = gate(options, vec![asks(), with("2-two")]);
+        let quick = Mutex::new(Some(quick));
+        let options = alone().fetch_did_log(move |_| {
+            if let Some(quick) = quick.lock().unwrap().take() {
+                assert!(check(&quick).allowed);
+            }
+            Ok("the old log".into())
+        });
+        let replies = ["1-one", "2-another", "2-two"].map(|v| [asks(), with(v)]);
+        let (slow, _) = gate(options, replies.concat());
+        let note = "another version of the DID was seen meanwhile";
+        assert_no_answer(check(&slow), note);
+        assert_no_answer(check(&slow), note);
+        assert!(check(&slow).allowed);
     }
 
     #[test]
