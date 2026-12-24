@@ -2414,13 +2414,15 @@ def verify(
       status_fetch, max_depth, clock_skew_seconds, mldsa44_key_resolver,
       max_replay_window, fetch_budget_seconds: see :meth:`Verifier.verify`;
       every one is passed through.
-      policy: a :class:`vouch.policy.Policy`, a policy file path or a policy
-        dict. Its ``trust``, ``credential``, ``checks`` and ``network``
-        sections then apply too (see :func:`_policy_options`): the issuer
-        must be one the policy trusts, the credential must fit its size,
-        lifetime, resource and chain rules, and its clock skew, post-quantum,
-        status, DID resolution, fetch budget and replay store settings are
-        used. Arguments given here still apply where they are stricter.
+      policy: a :class:`vouch.policy.Policy`, :class:`vouch.policy.Rules`, a
+        policy file path or a policy dict. Its ``trust``, ``credential``,
+        ``checks``, ``network`` and ``rules`` sections then apply too (see
+        :func:`_policy_options`): the issuer must be one the policy trusts,
+        the credential must fit its size, lifetime, resource and chain rules,
+        its action, target and resource must be allowed by the policy's
+        rules (when it has a rules section; ``Rules()`` with no rule allows
+        nothing), and its clock skew, post-quantum, status, DID resolution,
+        fetch budget and replay store settings are used. Arguments given here still apply where they are stricter.
         Without a policy, ``verify`` uses only its arguments. A policy that
         names the issuer (or sets ``allowAnyIssuer``) pins a did:key issuer.
       require_pinned_did_key: a did:key issuer is accepted only when its key
@@ -2474,6 +2476,7 @@ def verify(
             key_resolver=key_resolver,
             trusted_roots=trusted_roots,
             replay_store=replay_store,
+            as_grant=as_grant,
         )
         if isinstance(options, str):
             return _refuse(options)
@@ -2613,6 +2616,29 @@ def _within_policy(policy: Any, credential: Any) -> Union[str, Dict[str, Any]]:
     return cred
 
 
+#: A credential checked under a policy's rules must say what they check.
+REASON_POLICY_NO_INTENT = (
+    "the credential does not say the action, target and resource the policy's rules check"
+)
+
+
+def _rules_refusal(policy: Any, cred: Dict[str, Any], issuer: str) -> Optional[str]:
+    """Why the policy's rules do not allow this credential's intent for its
+    issuer, or None when they do. The intent is read before any signature
+    is checked; verification then proves it."""
+    subject = cred.get("credentialSubject")
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    said = [intent.get(key) if isinstance(intent, dict) else None for key in _RULE_KEYS]
+    if not all(isinstance(value, str) and value for value in said):
+        return REASON_POLICY_NO_INTENT
+    action, target, resource = said
+    decision = policy.rules.check(issuer, action, target, resource)
+    return None if decision.allow else str(decision.reason)
+
+
+_RULE_KEYS = ("action", "target", "resource")
+
+
 def _policy_options(
     policy: Any,
     credential: Any,
@@ -2623,6 +2649,7 @@ def _policy_options(
     trusted_roots: Optional[Any],
     replay_store: Optional[Any],
     slhdsa128_public_key: Any = None,
+    as_grant: bool = False,
 ) -> Union[str, Dict[str, Any]]:
     """What a policy adds to one ``vouch.verify`` call: the refusal (a
     string) when the credential breaks one of its rules, else the options.
@@ -2645,6 +2672,10 @@ def _policy_options(
       credential without a chain), ``revocation`` (status checks).
     - ``network``: ``didResolution``, ``fetchHosts``, ``fetchBudget``,
       ``replayStore``.
+    - ``rules``: when the policy has a rules section, the credential's
+      action, target and resource must be allowed for its issuer, as a guard
+      reading the same policy checks a call. A grant checked as a grant
+      (``as_grant``) is not a call, so the rules do not apply to it.
     """
     from vouch.policy import replay_store_for, resolve_policy
     from vouch.policy._revoked import RevokedList
@@ -2660,6 +2691,10 @@ def _policy_options(
     listed = issuer in trust.issuers or issuer in trust.keys or issuer in trust.roots
     if not (trust.allow_any_issuer or listed or (chain is not None and trust.delegates_accepted)):
         return REASON_POLICY_UNTRUSTED_ISSUER
+    if policy.rules.written and not as_grant:
+        refusal = _rules_refusal(policy, cred, issuer)
+        if refusal is not None:
+            return refusal
 
     pinned = trust.keys.get(issuer)
     if pinned is not None:

@@ -1179,10 +1179,16 @@ _status_fetch.shares_cache = True  # type: ignore[attr-defined]
 def _verify_policy():
     """The policy the checking tools verify under: the server's policy,
     with this server's own DID trusted as an issuer (the tools accept it,
-    see ``_tool_trusted_issuers``)."""
+    see ``_tool_trusted_issuers``).
+
+    Its rules are left out. In this server's policy they say what this
+    server may sign, and a checking tool answers whether a credential is
+    genuine and still good, whatever it is for."""
     import dataclasses
 
-    policy = _policy()
+    from vouch.policy import RuleSet
+
+    policy = dataclasses.replace(_policy(), rules=RuleSet())
     own = resolve_signer()
     own_did = getattr(own, "did", None) if own is not None else None
     trust = policy.trust
