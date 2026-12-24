@@ -3,9 +3,11 @@
 //! `budget/cases.json` was made by the Python reference over random inputs:
 //! sound and broken credentials, wrong keys and agents, payments in every
 //! shape, records written by earlier payments, records that were changed, and
-//! stores that fail or stay busy. Each case runs through `budget.*` here, with
-//! this test playing the store, and the answer and the text written must be
-//! Python's.
+//! stores that fail or stay busy. Some chosen cases follow: payments in a
+//! budget's last second and a renewal just after it, and payments counted
+//! at the edges of a budget's dates. Each case runs through `budget.*` here,
+//! with this test playing the store, and the answer and the text written must
+//! be Python's.
 //!
 //! Set `VOUCH_BUDGET_CASES` to the path of another case file to run that one
 //! as well.
@@ -13,7 +15,7 @@
 #[path = "budget/runner.rs"]
 mod runner;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use vouch_core::limits::rules_json;
 
 const CASES: &str = include_str!("budget/cases.json");
@@ -22,20 +24,8 @@ fn rules(request: &Value) -> Result<Value, String> {
     rules_json(request).map_err(|e| e.to_string())
 }
 
-/// True when this build reads payee names (`budget.payeeKey`).
-fn names_built() -> bool {
-    rules_json(&json!({"fn": "budget.payeeKey", "counterparty": "acme.com"})).is_ok()
-}
-
 fn check(text: &str, label: &str) {
-    let names = names_built();
-    let run = runner::run_cases(text, &rules, names);
-    if run.skipped > 0 {
-        eprintln!(
-            "{label}: {} cases left out until budget.payeeKey is built",
-            run.skipped
-        );
-    }
+    let run = runner::run_cases(text, &rules);
     assert!(run.ran > 0, "{label}: no case ran");
     assert!(
         run.failures.is_empty(),

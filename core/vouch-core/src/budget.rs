@@ -194,9 +194,9 @@ pub(crate) fn build_json(request: &Value) -> Result<Value> {
     match members.get("perCounterparty") {
         None | Some(Value::Null) => {}
         Some(Value::Object(caps)) => {
-            for (name, cap) in caps {
-                Exact::amount(cap)
-                    .map_err(|why| error(format!("per_counterparty[{name}] {why}")))?;
+            // The error names no payee, so a payee's name never reaches a log.
+            for cap in caps.values() {
+                Exact::amount(cap).map_err(|why| error(format!("a per_counterparty cap {why}")))?;
             }
             if !caps.is_empty() {
                 budget.insert("perCounterparty".into(), Value::Object(caps.clone()));
@@ -514,12 +514,17 @@ fn limit_rule(request: &Value, mode: Mode) -> Result<Value> {
     }))
 }
 
-/// `budget.record`: count a payment that was made.
+/// `budget.record`: count a payment that was made. Its time has to fall
+/// inside the credential's dates, because every budget that shares the totals
+/// counts on from that time.
 fn record(request: &Value, budget: &Budget, payment: &Payment, now_ns: i128) -> Result<Value> {
     let mut reasons = budget.failures.clone();
     let amount = Exact::amount(payment.amount).ok();
     if amount.is_none() {
         reasons.push(AMOUNT_INVALID);
+    }
+    if reasons.is_empty() {
+        reasons.extend(budget.window_failures(now_ns));
     }
     let (Some(amount), true) = (amount, reasons.is_empty()) else {
         return Ok(limit_record::done(limit_record::answer(&reasons, None)));
@@ -844,49 +849,15 @@ fn end_second(valid_until: &Value) -> Option<i64> {
 }
 
 /// The one name a payee has, however it is spelled, or None when the name
-/// cannot be read. The rules are in `payee.rs` (`budget.payeeKey`), which
-/// answers `{"payee": name or null, "key", "reasons"}`.
+/// cannot be read. The rules are in `payee.rs`.
 fn payee_name(name: &str) -> Option<String> {
-    let request = json!({"fn": "budget.payeeKey", "counterparty": name});
-    match crate::payee::payee_key_json(&request) {
-        Ok(answer) => answer
-            .get("payee")
-            .and_then(Value::as_str)
-            .filter(|payee| !payee.is_empty())
-            .map(str::to_owned),
-        Err(error) => payee_name_while_not_built(name, &error),
-    }
-}
-
-/// Without the rules of `payee.rs`, no name can be read.
-#[cfg(not(test))]
-fn payee_name_while_not_built(_name: &str, _error: &CoreError) -> Option<String> {
-    None
-}
-
-/// In this file's own tests, while `payee.rs` is not built: a plain name in
-/// lower case ASCII ("acme.com", "shop-2") is its own key, as the reference
-/// keeps such a name. Anything else cannot be read.
-#[cfg(test)]
-fn payee_name_while_not_built(name: &str, error: &CoreError) -> Option<String> {
-    if !error.to_string().contains("is not in this build") {
-        return None;
-    }
-    let plain = name.len() <= 63
-        && name.split('.').all(|label| {
-            !label.is_empty()
-                && !label.starts_with("xn--")
-                && label
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        });
-    plain.then(|| name.to_owned())
+    crate::payee::normalize(name).filter(|payee| !payee.is_empty())
 }
 
 /// The name a payee is kept under in the record: a digest, so the store
 /// shows no names.
 fn payee_key(name: &str) -> String {
-    URL_SAFE_NO_PAD.encode(Sha256::digest(name.as_bytes()))
+    crate::payee::record_key(name)
 }
 
 /// The payee a mandate names, or the reason it cannot be used.
@@ -1078,14 +1049,16 @@ struct Totals {
 }
 
 impl Totals {
-    /// No record yet.
+    /// No record yet. The time is cut to whole seconds, as the record writes
+    /// it, so what is judged here is what the next reader sees.
     fn fresh(now_ns: i128) -> Totals {
+        let now_ns = now_ns - now_ns.rem_euclid(NS);
         Totals {
             count: 0,
             at_ns: now_ns,
             day: Exact::zero(),
             month: Exact::zero(),
-            keep_until: Some(now_ns.div_euclid(NS) as i64),
+            keep_until: Some(seconds(now_ns)),
             caps: BTreeMap::new(),
         }
     }
@@ -1094,6 +1067,8 @@ impl Totals {
     /// this budget.
     fn load(key: &str, text: Option<&str>, now_ns: i128) -> Option<Totals> {
         let mut totals = Totals::fresh(now_ns);
+        // From here on the host's time is in whole seconds too.
+        let now_ns = totals.at_ns;
         let Some(text) = text else {
             return Some(totals);
         };
@@ -1345,6 +1320,9 @@ mod tests {
                 match step["next"].as_str().unwrap() {
                     "done" => return step["answer"].clone(),
                     "read" => {
+                        // Every read carries its finished answer for a
+                        // store that cannot say.
+                        assert!(!step["ifFailed"]["allowed"].as_bool().unwrap());
                         let key = step["key"].as_str().unwrap();
                         let held = self.records.get(key).cloned();
                         request["stored"] = json!({ key: held });
@@ -1494,6 +1472,99 @@ mod tests {
         let again = crate::limits::rules_json(&second).unwrap();
         assert_eq!(again["next"], json!("done"));
         assert_eq!(reasons(&again["answer"]), ["over_daily"]);
+    }
+
+    #[test]
+    fn a_payee_cap_holds_to_the_last_second_of_a_budget() {
+        let by = issuer(11);
+        // Ends 2026-03-06T00:00:00Z.
+        let first = credential(
+            &by,
+            json!({"perCounterparty": {"acme.com": 50}, "validSeconds": 86_400}),
+        );
+        let renewed = credential(
+            &by,
+            json!({"now": "2026-03-05T12:00:00Z", "validSeconds": 86_400}),
+        );
+        let mut store = Store::default();
+        let to_acme = |now: &str| {
+            pay(
+                "budget.spend",
+                &first,
+                &by,
+                now,
+                json!({"amount": "50", "currency": "USD", "counterparty": "acme.com"}),
+            )
+        };
+        assert_eq!(
+            store.run(to_acme("2026-03-05T23:59:40Z"))["allowed"],
+            json!(true)
+        );
+        for _ in 0..3 {
+            // The renewal pays a fraction of a second after the first ends.
+            let renewal = pay(
+                "budget.spend",
+                &renewed,
+                &by,
+                "2026-03-06T00:00:00.300000Z",
+                json!({"amount": "1", "currency": "USD", "counterparty": "other.com"}),
+            );
+            assert_eq!(store.run(renewal)["allowed"], json!(true));
+            // The first budget's cap is still spent.
+            let again = store.run(to_acme("2026-03-05T23:59:50Z"));
+            assert_eq!(reasons(&again), ["over_counterparty"]);
+        }
+        let record = store.records.values().next().unwrap();
+        assert!(
+            record.contains(r#""latest":"2026-03-06T00:00:00Z""#),
+            "{record}"
+        );
+        // One second later the first budget has ended by the record's time.
+        let late = pay(
+            "budget.spend",
+            &renewed,
+            &by,
+            "2026-03-06T00:00:01Z",
+            json!({"amount": "1", "currency": "USD", "counterparty": "other.com"}),
+        );
+        assert_eq!(store.run(late)["allowed"], json!(true));
+        let ended = store.run(to_acme("2026-03-05T23:59:50Z"));
+        assert!(reasons(&ended).contains(&EXPIRED), "{ended}");
+    }
+
+    #[test]
+    fn a_payment_is_recorded_only_inside_the_budgets_dates() {
+        let by = issuer(12);
+        // From 2026-03-05T00:00:00Z to 2026-03-06T00:00:00Z.
+        let first = credential(&by, json!({"daily": 100, "validSeconds": 86_400}));
+        let renewed = credential(
+            &by,
+            json!({"daily": 100, "now": "2026-03-06T00:00:00Z", "validSeconds": 86_400}),
+        );
+        let mut store = Store::default();
+        let record = |now: &str| pay("budget.record", &first, &by, now, json!({"amount": "1"}));
+        for (now, why) in [
+            ("2099-01-01T00:00:00Z", EXPIRED),
+            ("2026-03-06T00:00:00.000001Z", EXPIRED),
+            ("2026-03-04T23:59:59Z", NOT_YET_VALID),
+        ] {
+            let refused = store.run(record(now));
+            assert_eq!(reasons(&refused), [why], "{now}");
+            assert!(store.records.is_empty(), "{now}: nothing is written");
+        }
+        // The last moment of the budget still counts.
+        let at_end = store.run(record("2026-03-06T00:00:00Z"));
+        assert_eq!(at_end["allowed"], json!(true));
+        // The renewal pays on, and the day it shares holds the 1.
+        let renewal = pay(
+            "budget.spend",
+            &renewed,
+            &by,
+            "2026-03-06T12:00:00Z",
+            json!({"amount": "99", "currency": "USD"}),
+        );
+        assert_eq!(store.run(renewal.clone())["allowed"], json!(true));
+        assert_eq!(reasons(&store.run(renewal)), ["over_daily"]);
     }
 
     #[test]
@@ -2034,8 +2105,8 @@ mod tests {
             ),
             (
                 "perCounterparty",
-                json!({"a.com": "x"}),
-                "per_counterparty[a.com] is not a number",
+                json!({"secret-payee.example": "x"}),
+                "a per_counterparty cap is not a number",
             ),
             (
                 "currency",
@@ -2074,6 +2145,8 @@ mod tests {
             request[name] = value;
             let err = build_json(&request).unwrap_err().to_string();
             assert!(err.contains(message), "{name}: {err}");
+            // An error never repeats a payee's name.
+            assert!(!err.contains("secret-payee"), "{name}: {err}");
         }
     }
 
@@ -2088,9 +2161,8 @@ mod tests {
         crate::limits::rules_json(request).map_err(|e| e.to_string())
     }
 
-    /// Every case the Python reference made, with payee names too: while
-    /// `payee.rs` is not built, they are read by the stand-in above. Set
-    /// `VOUCH_BUDGET_CASES` to a path to run another case file as well.
+    /// Every case the Python reference made. Set `VOUCH_BUDGET_CASES` to a
+    /// path to run another case file as well.
     #[test]
     fn every_case_answers_as_python_does() {
         let mut files =
@@ -2098,7 +2170,7 @@ mod tests {
         files.extend(std::env::var("VOUCH_BUDGET_CASES"));
         for path in files {
             let text = std::fs::read_to_string(&path).unwrap();
-            let run = runner::run_cases(&text, &rules, true);
+            let run = runner::run_cases(&text, &rules);
             assert!(
                 run.failures.is_empty(),
                 "{path}: {} of {} cases differ from Python:\n{}",
@@ -2111,7 +2183,7 @@ mod tests {
                     .collect::<Vec<_>>()
                     .join("\n")
             );
-            assert_eq!(run.skipped, 0);
+            assert!(run.ran > 0, "{path}: no case ran");
         }
     }
 

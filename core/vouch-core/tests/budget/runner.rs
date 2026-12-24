@@ -13,28 +13,19 @@ use serde_json::{json, Value};
 /// What a run found.
 pub struct Run {
     pub ran: usize,
-    /// Cases left out because they need payee names read, and the rules for
-    /// names are not in this build.
-    pub skipped: usize,
     pub failures: Vec<String>,
 }
 
-/// Run every case in `text`. With `names` false, the cases that need a
-/// payee's name read are skipped.
-pub fn run_cases(text: &str, rules: &dyn Fn(&Value) -> Result<Value, String>, names: bool) -> Run {
+/// Run every case in `text`.
+pub fn run_cases(text: &str, rules: &dyn Fn(&Value) -> Result<Value, String>) -> Run {
     let file: Value = serde_json::from_str(text).expect("the case file is JSON");
     let credentials = file["credentials"].as_array().expect("credentials");
     let mut run = Run {
         ran: 0,
-        skipped: 0,
         failures: Vec::new(),
     };
     for (index, case) in file["cases"].as_array().expect("cases").iter().enumerate() {
         let credential = &credentials[case["credential"].as_u64().expect("index") as usize];
-        if !names && needs_names(case, credential) {
-            run.skipped += 1;
-            continue;
-        }
         run.ran += 1;
         if let Err(why) = one(case, credential, rules) {
             run.failures
@@ -42,17 +33,6 @@ pub fn run_cases(text: &str, rules: &dyn Fn(&Value) -> Result<Value, String>, na
         }
     }
     run
-}
-
-/// True when the case reads a payee's name: the credential caps payees, or
-/// the payment or mandate names one.
-fn needs_names(case: &Value, credential: &Value) -> bool {
-    let caps = &credential["credentialSubject"]["budget"]["perCounterparty"];
-    let named = |v: &Value| !v.is_null();
-    caps.as_object().is_some_and(|caps| !caps.is_empty())
-        || named(&case["payment"]["counterparty"])
-        || named(&case["mandate"]["payee"])
-        || named(&case["mandate"]["counterparty"])
 }
 
 fn one(
