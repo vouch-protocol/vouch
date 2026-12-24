@@ -37,14 +37,14 @@ final class SeenVersions: @unchecked Sendable {
         return others[did]?.version
     }
 
-    /// Remember a version. False when a newer one was seen already, which stays,
-    /// or when it is not a version.
+    /// Remember a version. False when a newer one was seen already, or another one
+    /// with the same number: the first one stays. False too when it is no version.
     func see(_ version: String, of did: String) -> Bool {
         guard let number = SeenVersions.number(version) else { return false }
         lock.lock()
         defer { lock.unlock() }
         if let before = named.contains(did) ? kept[did] : others[did]?.version,
-            let newest = SeenVersions.number(before), newest > number
+            let newest = SeenVersions.number(before), newest > number || (newest == number && before != version)
         {
             return false
         }

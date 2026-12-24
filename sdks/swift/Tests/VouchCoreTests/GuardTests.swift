@@ -178,7 +178,7 @@ final class GuardTests: XCTestCase {
     }
 
     func testTheClockIsReadEachRoundAndNeverGoesBackWithinACheck() throws {
-        var times = [100.9, 160, 130].map { Self.noon.addingTimeInterval($0) }
+        var times = [100.9, 160, 130, 140, 150].map { Self.noon.addingTimeInterval($0) }
         let script = ScriptedCore([
             Self.wantsDocument, #"{"next":"fetch","fetch":{"documents":["did:web:b.example"]}}"#, Self.mark(),
         ])
@@ -191,6 +191,54 @@ final class GuardTests: XCTestCase {
             script.asked.map { $0["now"]?.string },
             ["2026-12-01T10:02:40Z", "2026-12-01T10:03:40Z", "2026-12-01T10:03:40Z"])
         XCTAssertEqual(store.marked.first?.now, Self.noon.addingTimeInterval(160))
+    }
+
+    /// A credential that ends while it is checked. The store of a real server forgets
+    /// a key at its end, and would call it new.
+    func testACredentialThatEndsDuringTheCheckGetsNoSecondYes() throws {
+        var now = Self.noon
+        let forgetful = ScriptedStore { true }
+        let slow = Guard.sources({ _ in
+            now = Self.noon.addingTimeInterval(271)
+            return "{}"
+        })
+        let first = try gate([Self.mark()], store: forgetful, clock: { now })
+        XCTAssertTrue(first.check("{}", call).allowed)
+        let second = try gate([Self.wantsDocument, Self.mark()], store: forgetful, sources: slow, clock: { now })
+        let decision = second.check("{}", call)
+        assertNotUsable(decision, "a slow fetch")
+        XCTAssertEqual(decision.note, "the credential ended while it was checked")
+        XCTAssertEqual(forgetful.marked.count, 1, "the store was not asked again")
+
+        // The same between the core's last answer and the mark, by half a second.
+        for (end, allowed) in [(270.0, true), (270.5, false), (100_000, false)] {
+            var times = [269.0, end, end].map { Self.noon.addingTimeInterval($0) }
+            let store = ScriptedStore { true }
+            let gate = try gate([Self.mark()], store: store, clock: { times.removeFirst() })
+            XCTAssertEqual(gate.check("{}", call).allowed, allowed, "\(end)")
+            XCTAssertEqual(store.marked.count, allowed ? 1 : 0, "\(end)")
+        }
+    }
+
+    func testAStoreThatAnswersAfterTheEndGetsNoYes() throws {
+        for (end, allowed) in [(270.0, true), (270.5, false), (271, false)] {
+            var now = Self.noon
+            let slow = ScriptedStore {
+                now = Self.noon.addingTimeInterval(end)
+                return true
+            }
+            let decision = try gate([Self.mark()], store: slow, clock: { now }).check("{}", call)
+            XCTAssertEqual(decision.allowed, allowed, "\(end)")
+            XCTAssertEqual(slow.marked.count, 1, "\(end)")
+            if !allowed { assertNotUsable(decision, "\(end)") }
+        }
+        // A clock that fails after the store has answered is a refusal too.
+        var times = [Self.noon, Self.noon]
+        let failing = try gate([Self.mark()], clock: {
+            guard !times.isEmpty else { throw Boom() }
+            return times.removeFirst()
+        })
+        assertNotUsable(failing.check("{}", call), "no time after the store")
     }
 
     func testAClockThatWentBackIsARefusal() throws {
@@ -257,7 +305,10 @@ final class GuardTests: XCTestCase {
         let gate = try Guard(policy: policy(), core: endless, replayStore: MemoryReplayStore(), sources: sources)
         assertNotUsable(gate.check("{}", call), "ever new names")
         XCTAssertEqual(asked, 64)
-        assertNotUsable(try self.gate([Self.wantsDocument], sources: sources).check("{}", call), "the same name again")
+        let circling = ScriptedCore([Self.wantsDocument])
+        let again = try Guard(policy: policy(), core: circling.core, replayStore: MemoryReplayStore(), sources: sources)
+        assertNotUsable(again.check("{}", call), "the same name again")
+        XCTAssertEqual(circling.asked.count, 2)
         for fetch in [
             #"{"logs":["did:webvh:x"]}"#, #"{"documents":[]}"#, #"{"documents":[7]}"#, #"{"documents":"x"}"#, "{}", "[]",
         ] {
@@ -300,6 +351,22 @@ final class GuardTests: XCTestCase {
         assertNotUsable(try asked("9-QmI", store).0, "an older version")
         XCTAssertEqual(store.marked.count, 0)
         XCTAssertEqual(versions.version(of: Self.history), "12-QmL")
+        // Another one with the same number is another history.
+        assertNotUsable(try asked("12-QmOther", store).0, "the same number")
+        XCTAssertEqual(store.marked.count, 0)
+        XCTAssertTrue(try asked("12-QmL").0.allowed)
+
+        // Two calls at once: the other one reads a newer log while this one waits.
+        let waiting = Guard.sources(nil, { _ in
+            XCTAssertTrue(try asked("14-QmN").0.allowed)
+            return "an older log"
+        }, nil, nil, nil, nil, versions)
+        let gate = try gate(
+            [Self.wantsLog, Self.mark(seen: #"{"\#(Self.history)":"13-QmM"}"#)], store: store, sources: waiting,
+            versions: versions)
+        assertNotUsable(gate.check("{}", call), "overtaken by another call")
+        XCTAssertEqual(store.marked.count, 0)
+        XCTAssertEqual(versions.version(of: Self.history), "14-QmN")
         for version in ["", "x", "0-Qm", "-1-Qm", "01-Qm", "12", "1234567890-Qm"] {
             assertNotUsable(try asked(version).0, version)
         }

@@ -120,6 +120,7 @@ private enum GuardFailure: String, Error {
     case badAnswer = "the core gave no usable answer"
     case tooManyRounds = "the core asked too many times"
     case badTime = "the clock gave no usable time"
+    case ended = "the credential ended while it was checked"
     case oldLog = "a newer version of a DID's log was seen meanwhile"
     case badAmount = "the call's amount is not a finite number"
 }
@@ -484,19 +485,30 @@ public final class Guard: @unchecked Sendable {
 
     /// Mark the credential used, and give the answer the core has ready for what
     /// the store says. Only "first use" may be a yes.
+    ///
+    /// A store may forget a credential once it has ended. So the clock is read again
+    /// before the store is asked and after it answered, and a credential that has
+    /// ended by then is refused.
     private func mark(_ answer: Json, now: Date) throws -> (Decision, line: String) {
         guard let key = answer["replay"]?["key"]?.string, !key.isEmpty,
             case .number(let seconds)? = answer["replay"]?["expiresAt"], let expiry = Double(seconds),
-            expiry.isFinite, expiry >= now.timeIntervalSince1970
+            expiry.isFinite
         else { throw GuardFailure.badAnswer }
+        func timeNow() throws -> Date {
+            let later = max(now, try time())
+            guard later.timeIntervalSince1970 <= expiry else { throw GuardFailure.ended }
+            return later
+        }
+        let asked = try timeNow()
         let firstUse: Bool
         do {
-            firstUse = try store.checkAndMark(key: key, expiresAt: Date(timeIntervalSince1970: expiry), now: now)
+            firstUse = try store.checkAndMark(key: key, expiresAt: Date(timeIntervalSince1970: expiry), now: asked)
         } catch {
             return try finished(answer["ifFailed"], yesMayStand: false)
         }
-        return try firstUse
-            ? finished(answer["ifFirst"], yesMayStand: true) : finished(answer["ifUsed"], yesMayStand: false)
+        guard firstUse else { return try finished(answer["ifUsed"], yesMayStand: false) }
+        _ = try timeNow()
+        return try finished(answer["ifFirst"], yesMayStand: true)
     }
 
     /// Fetch what the core asks for. What cannot be fetched is null, never left
@@ -549,17 +561,18 @@ public final class Guard: @unchecked Sendable {
         return text
     }
 
-    /// The time in whole seconds. The core and the store get the very same one, so
-    /// they agree on the moment a credential expires.
     private func time() throws -> Date {
-        let seconds = try clock().timeIntervalSince1970
-        guard seconds >= 0, seconds < 253_402_300_800 else { throw GuardFailure.badTime }
-        return Date(timeIntervalSince1970: seconds.rounded(.down))
+        let time = try clock()
+        guard (0..<253_402_300_800).contains(time.timeIntervalSince1970) else { throw GuardFailure.badTime }
+        return time
     }
 
+    /// A time as the protocol writes it, in whole seconds. This writer always uses
+    /// the same calendar, whatever the language and calendar of the device.
     private static func protocolTime(_ time: Date) -> String {
         ISO8601DateFormatter.string(
-            from: time, timeZone: TimeZone(secondsFromGMT: 0)!, formatOptions: .withInternetDateTime)
+            from: Date(timeIntervalSince1970: time.timeIntervalSince1970.rounded(.down)),
+            timeZone: TimeZone(secondsFromGMT: 0)!, formatOptions: .withInternetDateTime)
     }
 
     /// A time to the microsecond, never earlier than it is.
