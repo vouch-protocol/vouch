@@ -1,5 +1,5 @@
 {
-  "description": "What a reader answers for a trail's text. ok is true when every line reads, the chain holds and every reason is absent. malformedLine is the first line (counted from 1, empty lines too) that is not exactly the line a writer writes for its own reading, or 0 when the bytes are not UTF-8 text; then nothing else is answered. Empty lines are skipped. brokenAt is the seq of the first entry whose seq, prev_hash or entry_hash is wrong. state is where the chain stands when it holds. reasons: with a signed head, the head check's reasons; without one, chain_broken_at_seq:N when the chain breaks. provenCount is the head's count when everything passes, and 0 otherwise. Every signedHead is given as text, and publicKey is the keeper's Multikey unless a case says otherwise. Reasons come in the order given.",
+  "description": "What a reader answers for a trail's text. ok is true when every line reads, the chain holds and every reason is absent. malformedLine is the first line (counted from 1, empty lines too) that is not exactly the line a writer writes for its own reading, or 0 when the bytes are not UTF-8 text; its one reason is then line_malformed:N, and nothing else is answered. Empty lines are skipped. brokenAt is the seq of the first entry whose seq, prev_hash or entry_hash is wrong. state is where the chain stands when it holds. reasons: with a signed head, the head check's reasons; without one, chain_broken_at_seq:N when the chain breaks. provenCount is the head's count when everything passes, and 0 otherwise. Every signedHead is given as text, and publicKey is the keeper's Multikey unless a case says otherwise. Reasons come in the order given.",
   "writerDescription": "What a writer answers when the file changed since it last wrote. With after (the state it left the file in), text is only what was added since, and must continue that chain; malformedLine counts lines of that text. With mustHold, text is the whole file, which must verify and still hold each state: truncated when it has fewer entries, head_mismatch when the entry at that count has another hash. A writer that gets ok false writes nothing.",
   "keeper": {
     "did": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
@@ -110,7 +110,9 @@
         "ok": false,
         "malformedLine": 5,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:5"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -125,7 +127,9 @@
         "ok": false,
         "malformedLine": 5,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:5"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -260,7 +264,9 @@
         "ok": false,
         "malformedLine": 3,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:3"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -275,7 +281,9 @@
         "ok": false,
         "malformedLine": 2,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:2"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -290,7 +298,9 @@
         "ok": false,
         "malformedLine": 1,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:1"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -305,7 +315,9 @@
         "ok": false,
         "malformedLine": 1,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:1"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -320,7 +332,9 @@
         "ok": false,
         "malformedLine": 4,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:4"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -335,7 +349,9 @@
         "ok": false,
         "malformedLine": 4,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:4"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -350,7 +366,9 @@
         "ok": false,
         "malformedLine": 2,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:2"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -365,7 +383,9 @@
         "ok": false,
         "malformedLine": 1,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:1"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -380,7 +400,9 @@
         "ok": false,
         "malformedLine": 3,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:3"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -413,7 +435,9 @@
         "ok": false,
         "malformedLine": 1,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:1"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -428,7 +452,9 @@
         "ok": false,
         "malformedLine": 3,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:3"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -443,7 +469,9 @@
         "ok": false,
         "malformedLine": 2,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:2"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -458,7 +486,9 @@
         "ok": false,
         "malformedLine": 2,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:2"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -473,7 +503,9 @@
         "ok": false,
         "malformedLine": 1,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:1"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -488,7 +520,9 @@
         "ok": false,
         "malformedLine": 2,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:2"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -503,7 +537,9 @@
         "ok": false,
         "malformedLine": 1,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:1"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -518,7 +554,9 @@
         "ok": false,
         "malformedLine": 1,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:1"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -533,7 +571,9 @@
         "ok": false,
         "malformedLine": 2,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:2"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -548,7 +588,9 @@
         "ok": false,
         "malformedLine": 1,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:1"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -1182,7 +1224,9 @@
         "ok": false,
         "malformedLine": 3,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:3"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -1214,7 +1258,9 @@
         "ok": false,
         "malformedLine": 0,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:0"
+        ],
         "state": null,
         "provenCount": 0
       }
@@ -1334,7 +1380,9 @@
         "ok": false,
         "malformedLine": 2,
         "brokenAt": null,
-        "reasons": [],
+        "reasons": [
+          "line_malformed:2"
+        ],
         "state": null,
         "provenCount": 0
       }

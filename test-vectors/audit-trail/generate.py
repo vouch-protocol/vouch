@@ -598,6 +598,7 @@ def answer(
     except ValueError as exc:
         found = _LINE.match(str(exc))
         out["malformedLine"] = int(found.group(1)) if found else 0
+        out["reasons"] = ["line_malformed:%d" % out["malformedLine"]]
         return out
     if after is not None:
         ok, broken = audit_trail._verify_continuation(entries, after["count"], after["head"])
@@ -920,7 +921,8 @@ def build_checks() -> Dict[str, Any]:
             "What a reader answers for a trail's text. ok is true when every line reads, the "
             "chain holds and every reason is absent. malformedLine is the first line (counted "
             "from 1, empty lines too) that is not exactly the line a writer writes for its own "
-            "reading, or 0 when the bytes are not UTF-8 text; then nothing else is answered. "
+            "reading, or 0 when the bytes are not UTF-8 text; its one reason is then "
+            "line_malformed:N, and nothing else is answered. "
             "Empty lines are skipped. brokenAt is the seq of the first entry "
             "whose seq, prev_hash or entry_hash is wrong. state is where the chain stands when "
             "it holds. reasons: with a signed head, the head check's reasons; without one, "

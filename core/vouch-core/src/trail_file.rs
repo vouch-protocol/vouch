@@ -35,6 +35,14 @@ const FILE_TEXT_VERSION: u64 = 1;
 /// How much of the end of a file is read at a time, to find its last line.
 const TAIL_BLOCK: u64 = 64 * 1024;
 
+/// [`rules_json`] for a request given as JSON text, as every binding sends
+/// it. The text is read strictly: a name given twice or a whole number past
+/// 64 bits is an error, and `-0` is the whole number 0, as Python reads it.
+/// So an entry is written to the file exactly as Python writes it.
+pub fn rules_json_text(request: String) -> Result<Value> {
+    rules_json(&crate::rule_request::read_json_text(&request)?)
+}
+
 /// Every rule that opens a trail file, as one JSON request: `{"fn": "open" |
 /// "append" | "read" | "truncateTornTail", ...}`.
 pub fn rules_json(request: &Value) -> Result<Value> {

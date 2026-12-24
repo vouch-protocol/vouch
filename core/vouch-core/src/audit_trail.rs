@@ -92,8 +92,12 @@ pub struct TrailCheck {
     pub ok: bool,
     /// Why not, in fixed words (see [`check_text`]). Empty when `ok`.
     pub reasons: Vec<String>,
-    /// The `seq` of the first entry that is not a good link, if any.
+    /// The `seq` of the first entry that is not a good link, if any. None
+    /// when a line is malformed: then nothing else is checked.
     pub broken_at: Option<u64>,
+    /// The first line that is not a line a writer writes, counted from 1
+    /// with empty lines too. Its reason is `line_malformed:<line number>`.
+    pub malformed_line: Option<usize>,
     /// Where the chain stands at the end of the text. Only when `ok`.
     pub state: Option<ChainState>,
     /// How many entries a signed head covers: its count when `ok`, else 0.
@@ -212,8 +216,7 @@ fn line_text(content: &Value, entry_hash: &str) -> String {
 }
 
 /// Read one line. None unless it is exactly the line a writer writes for
-/// its entry. One carriage return at its end is allowed, as Windows wrote
-/// lines before.
+/// its entry. One carriage return at its end is allowed.
 fn parse_line(line: &str) -> Option<Line> {
     let line = line.strip_suffix('\r').unwrap_or(line);
     // Every line a writer writes is plain ASCII.
@@ -449,7 +452,8 @@ pub struct HeadToCheck<'a> {
 ///
 /// The reasons, in the reference's order: a line that is not a line a
 /// writer writes is `line_malformed:<line number>` (counted from 1, empty
-/// lines too), and then nothing else is checked. Else, with a head:
+/// lines too), and then nothing else is checked: `brokenAt` is None and
+/// the line number is also in `malformed_line`. Else, with a head:
 /// `head_malformed` alone, or the head's proof reasons
 /// (`head_proof_invalid`, `head_proof_not_by_signer`,
 /// `head_proof_error:<kind>`), `chain_broken_at_seq:<seq>`, and `truncated`
@@ -518,7 +522,8 @@ pub fn check_text(
         return Ok(TrailCheck {
             ok: false,
             reasons: vec![format!("line_malformed:{number}")],
-            broken_at: Some(broken_at.unwrap_or(total)),
+            broken_at: None,
+            malformed_line: Some(number),
             state: None,
             proven_count: 0,
         });
@@ -575,6 +580,7 @@ pub fn check_text(
         ok,
         reasons,
         broken_at,
+        malformed_line: None,
         state: ok.then_some(chain),
         proven_count: if ok { proven } else { 0 },
     })
@@ -899,6 +905,7 @@ pub(crate) fn check_answer(check: &TrailCheck) -> Value {
         "ok": check.ok,
         "reasons": check.reasons,
         "brokenAt": check.broken_at,
+        "malformedLine": check.malformed_line,
         "state": check.state.as_ref().map(state_json),
         "provenCount": check.proven_count,
     })

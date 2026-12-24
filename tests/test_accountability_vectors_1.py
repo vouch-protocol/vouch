@@ -133,7 +133,7 @@ def test_read(case, tmp_path):
             False,
             None,
             None,
-            [],
+            ["line_malformed:%d" % want["malformedLine"]],
         )
     else:
         assert want["malformedLine"] is None

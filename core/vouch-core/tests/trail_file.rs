@@ -510,16 +510,35 @@ fn a_line_not_exactly_as_written_is_refused() {
         let read = call(json!({"fn": "read", "path": text(&path)}));
         assert!(read.map(|r| r["ok"] == false).unwrap_or(true), "{bad}");
     }
-    // Windows line ends, as older trails written on Windows have them: the
-    // same entries and hashes, so the same chain, and nothing more.
+    // One carriage return at a line's end is allowed: the same entries and
+    // hashes, so the same chain, and nothing more.
     fs::write(&path, &good).unwrap();
     let plain = open(&path).unwrap();
-    fs::write(&path, good.replace('\n', "\r\n")).unwrap();
-    let windows = open(&path).unwrap();
-    assert_eq!(windows["state"], plain["state"]);
+    let with_returns = good.replace('\n', "\r\n");
+    fs::write(&path, &with_returns).unwrap();
+    let opened = open(&path).unwrap();
+    assert_eq!(opened["state"], plain["state"]);
     let read = call(json!({"fn": "read", "path": text(&path)})).unwrap();
     assert_eq!(read["ok"], true);
     assert_eq!(read["state"], plain["state"]);
+    // The next entry goes on as a plain line, and every rule agrees after.
+    let appended = append(&file_of(&opened), &entry(7)).unwrap();
+    assert_eq!(count(&appended), count(&plain) + 1);
+    let bytes = fs::read_to_string(&path).unwrap();
+    assert!(
+        bytes.starts_with(&with_returns),
+        "the old lines stay as they were"
+    );
+    let added = &bytes[with_returns.len()..];
+    assert!(added.ends_with('\n') && !added.contains('\r'), "{added:?}");
+    assert_eq!(added.matches('\n').count(), 1);
+    assert_eq!(open(&path).unwrap()["state"], appended["state"]);
+    let read = call(json!({"fn": "read", "path": text(&path)})).unwrap();
+    assert_eq!(read["ok"], true);
+    assert_eq!(read["state"], appended["state"]);
+    let removed = call(json!({"fn": "truncateTornTail", "path": text(&path)})).unwrap();
+    assert_eq!(removed, json!({"removed": 0}));
+    assert_eq!(fs::read_to_string(&path).unwrap(), bytes);
 }
 
 #[test]
@@ -821,6 +840,35 @@ fn a_head_needs_its_key() {
     let fresh = folder.join("fresh.jsonl");
     assert!(call(json!({"fn": "open", "path": text(&fresh), "signedHead": head})).is_err());
     assert!(!fresh.exists());
+    // A key with no head to check is a request that cannot be meant.
+    for rule in ["open", "read"] {
+        let request = json!({"fn": rule, "path": text(&path), "publicKey": key_of(&keeper)});
+        assert!(call(request.clone()).is_err(), "{request}");
+    }
+}
+
+#[test]
+fn a_minus_zero_is_written_as_python_writes_it() {
+    let folder = Folder::new("minus-zero");
+    let path = folder.join("trail.jsonl");
+    let file = file_of(&open(&path).unwrap());
+    let request = format!(
+        r#"{{"fn":"append","file":{},"entry":{{"timestamp":"2026-06-14T00:00:00Z","action":"a","actor":"did:web:agent.example.com","metadata":{{"i":-0,"f":-0.0}}}}}}"#,
+        json!(file)
+    );
+    vouch_core::trail_file::rules_json_text(request).unwrap();
+    // A name given twice is refused, as every rule refuses it.
+    let twice = format!(
+        r#"{{"fn":"open","path":{},"path":{}}}"#,
+        json!(text(&path)),
+        json!(text(&path))
+    );
+    assert!(vouch_core::trail_file::rules_json_text(twice).is_err());
+    let line = &lines(&path)[0];
+    assert!(
+        line.contains(r#""metadata": {"i": 0, "f": -0.0}"#),
+        "{line}"
+    );
 }
 
 // ---------------------------------------------------------------------------

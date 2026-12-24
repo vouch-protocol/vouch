@@ -6144,7 +6144,7 @@ pub extern "C" fn vouch_accountability_rules(
     )
 }
 
-/// The audit trail's file (vouch_core::trail_file::rules_json): {"fn": "open" |
+/// The audit trail's file (vouch_core::trail_file::rules_json_text): {"fn": "open" |
 /// "append" | "read" | "truncateTornTail", ...}. This is the one function of
 /// the library that opens a file. NULL (with *err_out set) means nothing was
 /// written.
@@ -6153,7 +6153,11 @@ pub extern "C" fn vouch_trail_file(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    json_entry(request_json, err_out, vouch_core::trail_file::rules_json)
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::trail_file::rules_json_text,
+    )
 }
 
 #[cfg(test)]

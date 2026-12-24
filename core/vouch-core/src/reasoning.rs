@@ -1245,6 +1245,27 @@ mod tests {
         json!({"action": "transfer_funds", "target": "account:9911", "resource": "https://bank.example/v1/xfer"})
     }
 
+    #[test]
+    fn a_justification_for_another_action_is_refused() {
+        let justification = sample_justification();
+        let digest = justification_digest(&justification).unwrap();
+        let subject = |intent: Value| json!({"intent": intent, "justification": {"commitment": {"digest": digest}}});
+        let artifact = json!({"text": "please move $500 to savings"});
+        let resolve = |_: &str| Some(artifact.clone());
+        assert_eq!(
+            verify_justification(&justification, &subject(sample_intent()), resolve),
+            (true, None)
+        );
+        let mut other = sample_intent();
+        other["target"] = json!("account:0001");
+        for taken in [other, json!(null), json!("transfer_funds")] {
+            assert_eq!(
+                verify_justification(&justification, &subject(taken), resolve),
+                (false, Some(REASON_JUSTIFICATION_INTENT_MISMATCH.into()))
+            );
+        }
+    }
+
     fn sample_justification() -> Value {
         let anchor = evidence_anchor(
             "user approved the transfer",

@@ -1055,6 +1055,55 @@ fn a_justification_is_opened_only_under_the_agents_signature() {
 }
 
 // ---------------------------------------------------------------------------
+// Numbers and names read exactly
+// ---------------------------------------------------------------------------
+
+/// A whole number past 64 bits cannot be signed: a reader would round it,
+/// and the signature would hold for another number.
+#[test]
+fn a_number_no_reader_can_hold_is_refused() {
+    for number in [
+        "18446744073709551616",
+        "100000000000000000001",
+        "-9223372036854775809",
+    ] {
+        let request = format!(
+            r#"{{"fn":"commitIntent","signer":{},"intent":{{"action":"a","target":"b","amount":{number}}},"reversibilityClass":"reversible","minSeconds":0,"vetoAuthorities":[],"opensAt":"{NOW}"}}"#,
+            AGENT.signer()
+        );
+        let error = vouch_core::reasoning_json::rules_json_text(request).unwrap_err();
+        assert!(error.to_string().contains("number"), "{number}: {error}");
+    }
+    // The largest whole numbers still sign.
+    let request = format!(
+        r#"{{"fn":"commitIntent","signer":{},"intent":{{"action":"a","target":"b","amount":18446744073709551615}},"reversibilityClass":"reversible","minSeconds":0,"vetoAuthorities":[],"opensAt":"{NOW}"}}"#,
+        AGENT.signer()
+    );
+    let answer = vouch_core::reasoning_json::rules_json_text(request).unwrap();
+    assert_eq!(answer["signed"], json!(true));
+}
+
+/// A record with a name given twice, or a number past 64 bits, is refused
+/// before any check, even inside a record given as text.
+#[test]
+fn a_record_read_two_ways_is_refused() {
+    let text = announce().to_string();
+    let twice = text.replacen("{", r#"{"id":"urn:x","#, 1);
+    let big = text.replacen("{", r#"{"n":100000000000000000001,"#, 1);
+    for credential in [twice, big] {
+        let request = json!({"fn": "verifyIntent", "credential": credential,
+                             "publicKey": AGENT.key()});
+        assert!(
+            vouch_core::reasoning_json::rules_json_text(request.to_string()).is_err(),
+            "{credential}"
+        );
+    }
+    let request = json!({"fn": "verifyIntent", "credential": text, "publicKey": AGENT.key()});
+    let answer = vouch_core::reasoning_json::rules_json_text(request.to_string()).unwrap();
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+}
+
+// ---------------------------------------------------------------------------
 // The shared vector
 // ---------------------------------------------------------------------------
 
