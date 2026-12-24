@@ -5,10 +5,12 @@
 // meant to be shown many times. If you run more than one server, give them one
 // shared store (WithReplayStore). VerifyWith keeps one in-memory store per
 // process by default; WithoutReplayStore turns it off. The key is
-// ReplayKey(issuer, proofValue of the eddsa-jcs-2022 proof), kept
-// until validUntil plus the clock skew. A credential whose validity window is
-// longer than the replay window (12 hours by default) is neither refused nor
-// tracked, so retention never exceeds it.
+// ReplayKey(issuer, proofValue of the eddsa-jcs-2022 proof), kept until
+// validUntil plus the largest clock skew any verifier may allow (120
+// seconds), whatever skew this verifier uses, so verifiers that share a store
+// agree. A credential whose validity window is longer than the replay window
+// (12 hours by default) is neither refused nor tracked, so retention never
+// exceeds it.
 
 package signer
 
@@ -52,6 +54,16 @@ func checkAndMarkAt(store ReplayStore, key string, expiresAt, now time.Time) (bo
 	return store.CheckAndMark(key, expiresAt)
 }
 
+// keepUntil turns the core's keep-until (seconds since the epoch, a float)
+// into a time, rounded up by one millisecond as TypeScript does. A float
+// this size holds only about a quarter of a microsecond, and the core reads
+// validUntil to the microsecond, so the extra millisecond keeps the entry
+// until the validity window refuses the credential, never shorter.
+func keepUntil(expiresAt float64) time.Time {
+	sec, frac := math.Modf(expiresAt)
+	return time.Unix(int64(sec), int64(math.Round(frac*1e9))).Add(time.Millisecond).UTC()
+}
+
 // rememberOnce marks a credential that has passed every other check as used,
 // for flows that verify it in several steps (a fleet chain, an identity
 // chain). A nil store means DefaultReplayStore. A credential valid for longer
@@ -86,9 +98,7 @@ func rememberOnce(passport *CredentialPassport, store ReplayStore, skew int64, n
 	if !identity.SingleUse {
 		return ""
 	}
-	sec, frac := math.Modf(identity.ExpiresAt)
-	expires := time.Unix(int64(sec), int64(math.Round(frac*1e9))).UTC()
-	fresh, err := checkAndMarkAt(store, identity.Key, expires, now)
+	fresh, err := checkAndMarkAt(store, identity.Key, keepUntil(identity.ExpiresAt), now)
 	if err != nil {
 		return ErrReplayStore.Error()
 	}
@@ -127,6 +137,8 @@ const DefaultReplayCapacity = 1_000_000
 // safe for concurrent use. When it reaches capacity it first drops expired
 // entries (in expiry order, so the purge stays cheap), then refuses new ones
 // rather than evicting live entries (evicting would let a credential replay).
+// The verifier keeps each entry until its credential's validUntil plus 120
+// seconds, so size the capacity for the credentials used in that time.
 type MemoryReplayStore struct {
 	mu       sync.Mutex
 	entries  map[string]time.Time

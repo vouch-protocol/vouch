@@ -366,9 +366,10 @@ func WithRequirePostQuantum() VerifyOption {
 // WithReplayStore sets the store that remembers accepted credentials, for
 // example one shared by several servers. After every other check passes the
 // verifier atomically checks and marks ReplayKey(issuer, proofValue), kept
-// until validUntil plus the skew; a second presentation is refused with
-// ErrCredentialAlreadyUsed. VerifyWith uses DefaultReplayStore when no store
-// is given.
+// until validUntil plus the largest clock skew any verifier may allow (120
+// seconds), so verifiers with different skews can share one store; a second
+// presentation is refused with ErrCredentialAlreadyUsed. VerifyWith uses
+// DefaultReplayStore when no store is given.
 //
 // A nil store (or a typed nil such as a nil *MemoryReplayStore) means the
 // default store; only WithoutReplayStore turns replay protection off.
@@ -1068,9 +1069,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 
 	// 4. Accept each short-lived credential once.
 	if cfg.replay != nil && decision.Replay != nil && decision.Replay.SingleUse {
-		sec, frac := math.Modf(decision.Replay.ExpiresAt)
-		expires := time.Unix(int64(sec), int64(math.Round(frac*1e9))).UTC()
-		fresh, err := checkAndMarkAt(cfg.replay, decision.Replay.Key, expires, now)
+		fresh, err := checkAndMarkAt(cfg.replay, decision.Replay.Key, keepUntil(decision.Replay.ExpiresAt), now)
 		if err != nil {
 			return false, nil, ErrReplayStore.Error(), fmt.Errorf("%w: %v", ErrReplayStore, err)
 		}

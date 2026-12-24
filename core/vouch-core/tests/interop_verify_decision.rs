@@ -199,3 +199,69 @@ fn replay_identity_matches_reference() {
     let ask = serde_json::json!({"credential": refused["request"]["credential"], "now": refused["request"]["now"]});
     assert!(vouch_core::decision::replay_identity_json(&ask).is_err());
 }
+
+/// Every clock skew gives the same keep-until: validUntil plus the largest
+/// skew any verifier may allow. So verifiers that share one replay store,
+/// each with its own skew, all see a used credential as used.
+#[test]
+fn replay_identity_keeps_for_the_largest_skew() {
+    use vouch_core::decision::replay_identity_json;
+    use vouch_core::time::{parse_protocol_time_ns, MAX_CLOCK_SKEW_SECONDS};
+    let v = vector("verify-decision");
+    let mut checked = 0;
+    for case in v["cases"].as_array().unwrap() {
+        let (name, req) = (case["name"].as_str().unwrap(), &case["request"]);
+        if !case["expect"]["replay"].is_object() || !req["credential"].is_object() {
+            continue;
+        }
+        let until = req["credential"]["validUntil"].as_str().unwrap();
+        let micros = parse_protocol_time_ns(until).unwrap().div_euclid(1000);
+        let want = micros as f64 / 1e6 + MAX_CLOCK_SKEW_SECONDS as f64;
+        let own = req
+            .get("clockSkewSeconds")
+            .and_then(|s| s.as_i64())
+            .unwrap_or(30);
+        let mut keys = Vec::new();
+        for skew in [0, 1, 30, 119, 120, own] {
+            let ask = serde_json::json!({
+                "credential": req["credential"],
+                "now": req["now"],
+                "clockSkewSeconds": skew,
+            });
+            // A smaller skew may read a proof as made too far ahead; the
+            // case's own skew always answers.
+            let Ok(got) = replay_identity_json(&ask) else {
+                assert_ne!(skew, own, "{name}: its own skew has no replay identity");
+                continue;
+            };
+            assert_eq!(got["expiresAt"].as_f64(), Some(want), "{name}, skew {skew}");
+            keys.push(got["key"].clone());
+            checked += 1;
+        }
+        assert!(
+            keys.windows(2).all(|w| w[0] == w[1]),
+            "{name}: the key moved"
+        );
+    }
+    assert!(checked > 100);
+    let case = v["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["expect"]["replay"].is_object() && c["request"]["credential"].is_object())
+        .unwrap();
+    for bad in [
+        serde_json::json!(-1),
+        serde_json::json!(121),
+        serde_json::json!(1.5),
+        serde_json::json!(true),
+        serde_json::json!("30"),
+    ] {
+        let ask = serde_json::json!({
+            "credential": case["request"]["credential"],
+            "now": case["request"]["now"],
+            "clockSkewSeconds": bad,
+        });
+        assert!(replay_identity_json(&ask).is_err(), "skew {bad}");
+    }
+}

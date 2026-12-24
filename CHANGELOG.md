@@ -7,9 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading
+
+- **Update every guard and verifier that shares a replay store.** They then all keep each entry for the same time.
+- **Size a memory store for the longer keep time.** Each entry now stays in the store until the credential's end plus 120 seconds. So a memory store with a size limit holds more entries at once. If you build a memory store in your code, give it room for that. A memory store set in a policy file holds one million entries. A busy server should use a shared Redis store instead (`network.replayStore: redis://...`).
+
 ### Changed
 
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
+
+### Fixed
+
+- **A used credential stays used for every guard that shares a store, whatever clock skew each one allows.** You can run several guards or verifiers on one replay store, each with its own clock skew. A credential used at one of them is now refused as already used at all of them, for as long as any of them could still accept it. For example, a guard with no skew and a guard with 120 seconds of skew now agree. The store keeps each credential until its end plus 120 seconds (the largest clock skew allowed), whatever skew the guard uses. This is the same in Python, TypeScript and Go. The C++, .NET, JVM and Swift SDKs get it from the shared core in this release.
+- **`replay_expiry` (Python) and `replayExpiryMs` (TypeScript) give that same time.** They return the credential's end plus 120 seconds for any clock skew you pass. The skew must still be from 0 to 120.
+- **Tools that share a store also share one call count, whatever clock skew each one allows.** The count of calls under a task grant is now kept until the grant's end plus 120 seconds and one more minute.
+- **Heartbeat validators that share one session store agree on how long to keep a quiet session.** In Python, several validators can share one `MemoryHeartbeatStore`, each with its own clock skew. The store now keeps a quiet session for the longest time any of them needs, whatever order you build them in. So a heartbeat sent a second time is refused at every one of them.
 
 ## [4.4.1] - 2026-12-24
 

@@ -40,7 +40,7 @@ import {
   encodeSLHDSA128Public,
 } from './multikey';
 import { nestingTooDeep, parsePyJson } from './pycompat';
-import { MemoryReplayStore, type ReplayStore } from './replay';
+import { MemoryReplayStore, replayExpiryMs, type ReplayStore } from './replay';
 import type { JsonFetcher } from './safe-fetch';
 import {
   MAX_DOCUMENT_VALUES,
@@ -340,12 +340,31 @@ export function replayIdentity(
   });
 }
 
+/**
+ * Milliseconds since the epoch until which a marked credential is kept: the
+ * core's answer, and never before validUntil plus the largest clock skew any
+ * verifier may allow (120 seconds). So the time is the same with every
+ * version of the core this SDK runs on.
+ *
+ * @throws when the credential has no readable validUntil.
+ */
+export function keepUntilMs(replay: ReplayIdentity, credential: Record<string, unknown>): number {
+  const fromCore = Math.floor(replay.expiresAt * 1000) + 1;
+  if (!Number.isFinite(fromCore)) throw new TypeError('the core gave no keep-until time');
+  return Math.max(fromCore, replayExpiryMs(credential.validUntil as string, 0));
+}
+
 /** Mark a key in a store: null when it was the first use, else the refusal. */
-async function markOnce(store: ReplayStore, replay: ReplayIdentity, nowMs: number): Promise<string | null> {
+async function markOnce(
+  store: ReplayStore,
+  replay: ReplayIdentity,
+  credential: Record<string, unknown>,
+  nowMs: number
+): Promise<string | null> {
   if (!replay.singleUse) return null;
   let first: boolean;
   try {
-    first = await store.checkAndMark(replay.key, Math.floor(replay.expiresAt * 1000) + 1, nowMs);
+    first = await store.checkAndMark(replay.key, keepUntilMs(replay, credential), nowMs);
   } catch {
     return 'the replay store could not answer';
   }
@@ -371,7 +390,7 @@ export async function rememberOnce(
   } catch {
     return REASON_WINDOW_MALFORMED;
   }
-  return markOnce(store, replay, Date.now());
+  return markOnce(store, replay, credential, Date.now());
 }
 
 function refuse(error: string, answer?: unknown): CredentialVerificationResult {
@@ -1317,7 +1336,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
 
   // 4. Accept each short-lived credential once.
   if (ctx.replayStore && decision.replay) {
-    const refusal = await markOnce(ctx.replayStore, decision.replay, Number(nowNs / 1_000_000n));
+    const refusal = await markOnce(ctx.replayStore, decision.replay, cred, Number(nowNs / 1_000_000n));
     if (refusal !== null) return refuse(refusal);
   }
   return { isValid: true, passport: toPassport(decision.passport!, cred), issuerKey: decision.issuerKey ?? undefined };

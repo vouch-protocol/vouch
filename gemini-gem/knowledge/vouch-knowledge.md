@@ -8023,7 +8023,9 @@ accepts until it expires, so it can never be used twice. If you run more than on
 server, give them one shared store.
 
 The verifier remembers a credential by its issuer and a SHA-256 of its proof
-value, until `validUntil` plus the skew.
+value, until `validUntil` plus 120 seconds (the largest clock skew a verifier
+may allow). So servers that share a store agree, even when each allows a
+different clock skew.
 
 **Possible causes:**
 

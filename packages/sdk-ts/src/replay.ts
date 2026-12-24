@@ -15,13 +15,15 @@
  *
  * The key is `SHA-256(issuer || 0x00 || SHA-256(proofValue))` in hex (the
  * proofValue of the proof the verifier checked; for a proof set, the Ed25519
- * one), and it is kept until the credential's validUntil plus the clock skew.
- * Mirrors `vouch.nonce.replay_key` and `replay_expiry`.
+ * one), and it is kept until the credential's validUntil plus the largest
+ * clock skew any verifier may allow (120 seconds). So verifiers that share a
+ * store agree, whatever clock skew each one allows.
+ * Mirrors `vouch.replay.replay_key` and `replay_expiry`.
  */
 
 import * as crypto from 'crypto';
 
-import { checkClockSkew, parseProtocolTimeNs } from './timefmt';
+import { MAX_CLOCK_SKEW_SECONDS, checkClockSkew, parseProtocolTimeNs } from './timefmt';
 
 /** A replay store could not answer. The verifier then refuses. */
 export class ReplayStoreError extends Error {
@@ -57,11 +59,17 @@ export function replayKey(issuer: string, proofValue: string): string {
     .digest('hex');
 }
 
-/** Milliseconds since the epoch until which a credential must stay remembered. */
+/**
+ * Milliseconds since the epoch until which a credential must stay remembered:
+ * its validUntil plus the largest clock skew any verifier may allow (120
+ * seconds). The time is the same for every `clockSkewSeconds`, so every
+ * verifier that shares the store sees the credential as used while it could
+ * accept it. `clockSkewSeconds` is still checked (0 to 120).
+ */
 export function replayExpiryMs(validUntil: string, clockSkewSeconds: number): number {
-  const skew = checkClockSkew(clockSkewSeconds);
+  checkClockSkew(clockSkewSeconds);
   const ns = parseProtocolTimeNs(validUntil);
-  return Number(ns / 1_000_000n) + skew * 1000 + 1;
+  return Number(ns / 1_000_000n) + MAX_CLOCK_SKEW_SECONDS * 1000 + 1;
 }
 
 export interface MemoryReplayStoreOptions {
@@ -78,7 +86,9 @@ export const DEFAULT_REPLAY_STORE_ENTRIES = 1_000_000;
  * A replay store in this process's memory. When it is full it first drops the
  * entries that have expired (in expiry order, so this is cheap), and if it is
  * still full it refuses (throws) rather than forget a live entry, since
- * forgetting one would let that credential be presented again.
+ * forgetting one would let that credential be presented again. The verifier
+ * keeps each entry until its credential's validUntil plus 120 seconds, so size
+ * `maxEntries` for the credentials used in that time.
  */
 export class MemoryReplayStore implements ReplayStore {
   private readonly seen = new Map<string, number>();
