@@ -2630,14 +2630,112 @@ pub fn status_list_rules(request_json: String) -> Result<String, CoreError> {
     Ok(vouch_core::status_list::rules_json(&parse(&request_json)?)?.to_string())
 }
 
+/// Run one rule of the core over a JSON request.
+fn json_rule(
+    request_json: String,
+    rule: fn(&Value) -> vouch_core::Result<Value>,
+) -> Result<String, CoreError> {
+    Ok(rule(&parse(&request_json)?)?.to_string())
+}
+
+/// A credential's shape, dates and proof fields, with no signature checked
+/// (see `vouch_check_structure_only`).
+pub fn check_structure_only(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::decision::structure_only_json)
+}
+
+/// Only the delegation chain of a decision request (see
+/// `vouch_verify_delegation_chain_request`).
+pub fn verify_delegation_chain_request(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, |request| {
+        vouch_core::decision::delegation_chain_json_with_clock(
+            request,
+            vouch_core::did_webvh::LogClock::System,
+        )
+    })
+}
+
+/// A trusted root as a DID (see `vouch_normalize_trusted_root`).
+pub fn normalize_trusted_root(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::decision::normalize_root_json)
+}
+
+/// The guard's session check (see `vouch_guard_session_refusal`).
+pub fn guard_session_refusal(request_json: String) -> Result<String, CoreError> {
+    json_rule(
+        request_json,
+        vouch_core::session_voucher::session_refusal_json,
+    )
+}
+
+/// The guard's authority check (see `vouch_guard_authority_refusal`).
+pub fn guard_authority_refusal(request_json: String) -> Result<String, CoreError> {
+    json_rule(
+        request_json,
+        vouch_core::session_voucher::authority_refusal_json,
+    )
+}
+
+/// Verify a SessionVoucher (see `vouch_verify_session_voucher`).
+pub fn verify_session_voucher(request_json: String) -> Result<String, CoreError> {
+    json_rule(
+        request_json,
+        vouch_core::session_voucher::verify_session_voucher_json,
+    )
+}
+
+/// A SessionVoucher's trust at a moment (see `vouch_evaluate_trust`).
+pub fn evaluate_trust(request_json: String) -> Result<String, CoreError> {
+    json_rule(
+        request_json,
+        vouch_core::session_voucher::evaluate_trust_json,
+    )
+}
+
+/// The heartbeat lineage rules (see `vouch_lineage_rules`).
+pub fn lineage_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::lineage::rules_json)
+}
+
+/// The delegation links for signing under a parent grant (see
+/// `vouch_delegation_links`).
+pub fn delegation_links(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::issuance::delegation_links_json)
+}
+
+/// The grant chain rules (see `vouch_grant_chain_rules`).
+pub fn grant_chain_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::grant_chain::rules_json)
+}
+
+/// The capability rules (see `vouch_attenuation_rules`).
+pub fn attenuation_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::attenuation::rules_json)
+}
+
+/// An error when the text is not JSON or names a key twice in one object. Keys
+/// are compared after unescaping.
+pub fn check_json_no_duplicates(text: String) -> Result<(), CoreError> {
+    vouch_core::authority_state::parse_json_no_duplicates(&text)?;
+    Ok(())
+}
+
+/// The 32-byte public key of a saved SLH-DSA-SHA2-128s secret key (64 bytes).
+/// A secret key that does not hold its own public key is an error.
+pub fn slhdsa128_public_key(secret: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+    let secret = zeroize::Zeroizing::new(secret);
+    let kp = vouch_core::slh::SlhDsa128KeyPair::from_secret(&secret)?;
+    Ok(kp.public_key().to_vec())
+}
+
 /// The policy rules (see `vouch_policy_rules`).
 pub fn policy_rules(request_json: String) -> Result<String, CoreError> {
-    Ok(vouch_core::policy::rules_json(&parse(&request_json)?)?.to_string())
+    json_rule(request_json, vouch_core::policy::rules_json)
 }
 
 /// The guard rules (see `vouch_guard_rules`).
 pub fn guard_rules(request_json: String) -> Result<String, CoreError> {
-    Ok(vouch_core::guard::rules_json(&parse(&request_json)?)?.to_string())
+    json_rule(request_json, vouch_core::guard::rules_json)
 }
 
 uniffi::include_scaffolding!("vouch_core");

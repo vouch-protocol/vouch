@@ -687,6 +687,38 @@ namespace vouch_core {
     [Throws=CoreError]
     string robotics_check_control_continuity(string params_json);
 
+    // The steps a verifier or a signer can run on their own (JSON in, JSON
+    // out). None of them is a whole decision: use verify_decision or
+    // guard_rules for that.
+    [Throws=CoreError]
+    string check_structure_only(string request_json);
+    [Throws=CoreError]
+    string verify_delegation_chain_request(string request_json);
+    [Throws=CoreError]
+    string normalize_trusted_root(string request_json);
+    [Throws=CoreError]
+    string guard_session_refusal(string request_json);
+    [Throws=CoreError]
+    string guard_authority_refusal(string request_json);
+    [Throws=CoreError]
+    string verify_session_voucher(string request_json);
+    [Throws=CoreError]
+    string evaluate_trust(string request_json);
+    [Throws=CoreError]
+    string lineage_rules(string request_json);
+    [Throws=CoreError]
+    string delegation_links(string request_json);
+    [Throws=CoreError]
+    string grant_chain_rules(string request_json);
+    [Throws=CoreError]
+    string attenuation_rules(string request_json);
+    // An error when the text is not JSON or names a key twice in one object.
+    [Throws=CoreError]
+    void check_json_no_duplicates(string text);
+    // The public key of a saved SLH-DSA-SHA2-128s secret key.
+    [Throws=CoreError]
+    bytes slhdsa128_public_key(bytes secret);
+
     // The policy and the guard, each one JSON rule entry ({"fn": ...}). An
     // error means refuse.
     [Throws=CoreError]
