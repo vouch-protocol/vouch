@@ -55,7 +55,7 @@ def test_the_guard_decides_as_the_vector_says(name):
     case = CASES[name]
     _for_python(case)
     got = json.loads(json.dumps(made.decide(case)))
-    assert got == {key: case[key] for key in ("expect", "replay", "asked")}
+    assert got == {key: case[key] for key in ("expect", "replay", "seen", "asked")}
 
 
 @pytest.mark.parametrize("case", VECTOR["start"], ids=lambda case: case["name"])

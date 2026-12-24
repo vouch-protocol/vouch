@@ -41,8 +41,13 @@ type guardCase struct {
 		Bindings     []map[string]any `json:"bindings"`
 		TrustDomains []string         `json:"trustDomains"`
 	} `json:"spiffe"`
+	// AuthorityStates are the authorities' own signed words, the same as in
+	// Answers, for an SDK that keeps them itself.
+	AuthorityStates []map[string]any `json:"authorityStates"`
+
 	Expect   map[string]any      `json:"expect"`
 	Replay   *markedOnce         `json:"replay"`
+	Seen     map[string]string   `json:"seen"`
 	Asked    map[string][]string `json:"asked"`
 	FreeNote bool                `json:"freeNote"`
 }
@@ -67,7 +72,22 @@ func readSharedVector(t *testing.T, into any, name ...string) {
 type vectorHost struct {
 	given  *guardCase
 	asked  map[string][]string
+	seen   map[string]string
 	replay *markedOnce
+}
+
+// vectorRecord is the did:webvh version a host has seen, and those it is told
+// to keep.
+type vectorRecord struct {
+	version string
+	kept    map[string]string
+}
+
+func (r vectorRecord) Get(string) (string, bool) { return r.version, r.version != "" }
+
+func (r vectorRecord) Put(did, version string) error {
+	r.kept[did] = version
+	return nil
 }
 
 func (h *vectorHost) can(kind string) bool { return listed(h.given.Can, kind) }
@@ -106,12 +126,15 @@ func (h *vectorHost) key(did string) (ed25519.PublicKey, error) {
 	case !strings.HasPrefix(did, "did:web:") && !strings.HasPrefix(did, "did:webvh:"):
 		return nil, nil // it has no document
 	case strings.HasPrefix(did, "did:webvh:"):
-		log, err := h.get("logs", did)
+		answer, err := h.get("logs", did)
 		if err != nil {
 			return nil, err
 		}
-		fetch := func(string) ([]byte, error) { return []byte(log.(string)), nil }
-		found, err := signer.ResolveDIDWebVH(did, fetch, nil, h.given.Now, signer.DIDWebVHOptions{})
+		log := answer.(map[string]any)
+		version, _ := log["seen"].(string)
+		fetch := func(string) ([]byte, error) { return []byte(log["text"].(string)), nil }
+		record := vectorRecord{version, h.seen}
+		found, err := signer.ResolveDIDWebVH(did, fetch, record, h.given.Now, signer.DIDWebVHOptions{})
 		if err != nil {
 			return nil, err
 		}
@@ -160,8 +183,32 @@ func (h *vectorHost) Epoch(did string) (int64, bool, error) {
 	if err != nil {
 		return 0, false, err
 	}
-	epoch, known := answer.(map[string]any)["epoch"].(float64)
+	said := answer.(map[string]any)
+	epoch, known := said["epoch"].(float64)
+	by, _ := said["by"].(map[string]any)
+	for _, each := range by {
+		epoch, known = math.Max(epoch, each.(float64)), true
+	}
 	return int64(epoch), known, nil
+}
+
+// publishedEpochs are the epochs the authorities said in states.
+func publishedEpochs(t *testing.T, states []map[string]any) *signer.AuthorityEpochs {
+	t.Helper()
+	trusted := map[string]ed25519.PublicKey{}
+	for _, state := range states {
+		trusted[state["issuer"].(string)] = nil // a did:key holds its own key
+	}
+	epochs, err := signer.NewAuthorityEpochs(trusted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range states {
+		if _, err := epochs.Publish(state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return epochs
 }
 
 // vectorList is a revoked list that goes bad after the guard was made.
@@ -244,7 +291,7 @@ func vectorCall(t *testing.T, given map[string]any) signer.GuardCall {
 // it asked the host for.
 func decideCase(t *testing.T, given *guardCase) (map[string]any, *vectorHost) {
 	t.Helper()
-	host := &vectorHost{given: given, asked: map[string][]string{}}
+	host := &vectorHost{given: given, asked: map[string][]string{}, seen: map[string]string{}}
 	p, err := Parse([]byte(given.Policy), "<vector>", func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +314,10 @@ func decideCase(t *testing.T, given *guardCase) (map[string]any, *vectorHost) {
 		// setting.
 		opts = append(opts, signer.WithGuardKeyResolver(host.key))
 	}
-	if host.can("epochs") {
+	if len(given.AuthorityStates) > 0 {
+		// Only the SDK's own epochs can leave out what one authority said.
+		opts = append(opts, signer.WithGuardEpochs(publishedEpochs(t, given.AuthorityStates)))
+	} else if host.can("epochs") {
 		opts = append(opts, signer.WithGuardEpochs(host))
 	}
 	if host.can("lastPulse") {
@@ -384,7 +434,7 @@ var goWords = map[string]map[string]any{
 	"grants: a running copy passes its grant on": {"note": nil, "log": something},
 }
 
-func compareWithVector(t *testing.T, given *guardCase, expect map[string]any, replay *markedOnce, asked map[string][]string) {
+func compareWithVector(t *testing.T, given *guardCase, expect map[string]any, replay *markedOnce, seen map[string]string, asked map[string][]string) {
 	t.Helper()
 	got, host := decideCase(t, given)
 	want := map[string]any{}
@@ -408,7 +458,14 @@ func compareWithVector(t *testing.T, given *guardCase, expect map[string]any, re
 	} else if host.replay.Key != replay.Key || math.Abs(host.replay.ExpiresAt-replay.ExpiresAt) > 0.002 {
 		t.Errorf("replay: got %v, want %v", *host.replay, *replay)
 	}
-	if wantAsked := sortedNames(notPinned(t, given, asked)); !reflect.DeepEqual(sortedNames(host.asked), wantAsked) {
+	if !reflect.DeepEqual(host.seen, seen) {
+		t.Errorf("seen: got %v, want %v", host.seen, seen)
+	}
+	wantAsked := sortedNames(notPinned(t, given, asked))
+	if len(given.AuthorityStates) > 0 {
+		delete(wantAsked, "epochs") // they are known, and nobody is asked
+	}
+	if !reflect.DeepEqual(sortedNames(host.asked), wantAsked) {
 		t.Errorf("asked for %v, want %v", host.asked, wantAsked)
 	}
 }
@@ -462,7 +519,7 @@ func TestGuardDecisionVector(t *testing.T) {
 		names[given.Name] = true
 		t.Run(given.Name, func(t *testing.T) {
 			forGo(t, given.Languages, given.Why)
-			compareWithVector(t, given, given.Expect, given.Replay, given.Asked)
+			compareWithVector(t, given, given.Expect, given.Replay, given.Seen, given.Asked)
 		})
 	}
 	for name := range goWords {
@@ -540,6 +597,7 @@ func TestGuardStepsVector(t *testing.T) {
 		Next     string              `json:"next"`
 		Fetch    map[string][]string `json:"fetch"`
 		Replay   *markedOnce         `json:"replay"`
+		Seen     map[string]string   `json:"seen"`
 		Decision map[string]any      `json:"decision"`
 		IfFirst  map[string]any      `json:"ifFirst"`
 		IfUsed   map[string]any      `json:"ifUsed"`
@@ -578,7 +636,7 @@ func TestGuardStepsVector(t *testing.T) {
 				again.Store = store
 				// The host knows the store's own error, so the note is in its words.
 				again.FreeNote = given.FreeNote || store == "error"
-				compareWithVector(t, &again, decision, last.Reply.Replay, asked)
+				compareWithVector(t, &again, decision, last.Reply.Replay, last.Reply.Seen, asked)
 			}
 		})
 	}

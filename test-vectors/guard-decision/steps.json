@@ -13,6 +13,7 @@
        "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
        "expiresAt": 1796119530.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -109,6 +110,7 @@
        "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
        "expiresAt": 1796119530.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -205,6 +207,7 @@
        "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
        "expiresAt": 1796119530.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -323,7 +326,8 @@
         "delegationChain": [],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -347,7 +351,8 @@
        "log": "DENY   -  read  reports/q3  no credential",
        "code": null,
        "passport": null
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -371,7 +376,8 @@
        "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  untrusted issuer (did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP)",
        "code": null,
        "passport": null
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -419,6 +425,7 @@
        "key": "f79215030ca2ca92cae85a577dfb6735a45d191f69ec9e97cfba725e201e7728",
        "expiresAt": 1796119530.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -538,7 +545,8 @@
        "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
        "code": null,
        "passport": null
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -562,7 +570,8 @@
        "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
        "code": null,
        "passport": null
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -586,13 +595,14 @@
        "log": "DENY   did:web:agent.example  read  reports/q3  untrusted issuer (did:web:agent.example)",
        "code": null,
        "passport": null
-      }
+      },
+      "seen": {}
      }
     }
    ]
   },
   {
-   "case": "logs: the key is in the DID's log",
+   "case": "logs: the key is in the DID's log, which is seen for the first time",
    "rounds": [
     {
      "answers": {},
@@ -600,7 +610,7 @@
       "next": "fetch",
       "fetch": {
        "logs": [
-        "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example"
+        "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example"
        ]
       }
      }
@@ -608,29 +618,35 @@
     {
      "answers": {
       "logs": {
-       "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example": "{\"versionId\":\"1-QmTo7Uj8VDCcjEtw4SgjaXmLQ4nz3osVMrvUhzyHiPp7SG\",\"versionTime\":\"2026-11-30T10:01:00Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy\",\"updateKeys\":[\"z6Mkfmm57fsb6VL7zVusP8zeA9SYkCKdvUhby2G7Yh8vvQ1P\"],\"portable\":false},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example\",\"verificationMethod\":[{\"id\":\"did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example\",\"publicKeyMultibase\":\"z6Mkfmm57fsb6VL7zVusP8zeA9SYkCKdvUhby2G7Yh8vvQ1P\"}],\"authentication\":[\"did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example#key-1\"],\"assertionMethod\":[\"did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6Mkfmm57fsb6VL7zVusP8zeA9SYkCKdvUhby2G7Yh8vvQ1P#z6Mkfmm57fsb6VL7zVusP8zeA9SYkCKdvUhby2G7Yh8vvQ1P\",\"created\":\"2026-11-30T10:01:00Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2ANkfAeo2GrUj8SuWV46udobNSvhRPmzrWNXqsRjtGmXYCXXk7na4G3rA5Kg2zaYuHzGhJBHiVLLKGRrf4VYj9UC\"}]}\n"
+       "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example": {
+        "text": "{\"versionId\":\"1-QmWtw3TbzzkpibJDeJx5pR7kZ9Khp2w7KMXyFxAdVRmz3r\",\"versionTime\":\"2026-11-28T10:01:00Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB\",\"updateKeys\":[\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\"]},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"verificationMethod\":[{\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"publicKeyMultibase\":\"z6Mkfmm57fsb6VL7zVusP8zeA9SYkCKdvUhby2G7Yh8vvQ1P\"}],\"assertionMethod\":[\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG#z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"created\":\"2026-11-28T10:01:00Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2KFKmmFV5uavLf222Vy7DVCF1rcEaR6hKdrLpK3pdhgur4sW32V1nU826Nyysgizr5fYrTBj6sZUYk9wQBqsLVqV\"}]}\n",
+        "seen": null
+       }
       }
      },
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "a4c212abdefabd79ad961e32a7c21661cbaae35ecc204dfb61909dee8ea7af3e",
+       "key": "d5eef642896d986e8d918b978e8c0546ce9f559160f6eeab1d2e2852b031415b",
        "expiresAt": 1796119530.0
+      },
+      "seen": {
+       "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example": "1-QmWtw3TbzzkpibJDeJx5pR7kZ9Khp2w7KMXyFxAdVRmz3r"
       },
       "ifFirst": {
        "allowed": true,
        "reason": null,
        "detail": null,
        "help": null,
-       "issuer": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
+       "issuer": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
        "ruleId": "read-reports",
        "tier": "routine",
        "note": null,
-       "log": "ALLOW  did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example  read  reports/q3",
+       "log": "ALLOW  did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3",
        "code": null,
        "passport": {
-        "sub": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
-        "iss": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
+        "sub": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+        "iss": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000005f",
@@ -649,15 +665,15 @@
        "reason": "credential already used",
        "detail": null,
        "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.",
-       "issuer": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
+       "issuer": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example  read  reports/q3  credential already used",
+       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential already used",
        "code": null,
        "passport": {
-        "sub": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
-        "iss": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
+        "sub": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+        "iss": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000005f",
@@ -676,15 +692,15 @@
        "reason": "credential did not verify",
        "detail": "replay store unavailable",
        "help": "This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.",
-       "issuer": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
+       "issuer": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
-        "sub": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
-        "iss": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
+        "sub": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+        "iss": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
         "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000005f",
@@ -697,6 +713,211 @@
         "delegationChain": [],
         "parentGrantDigest": null
        }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "logs: the log has grown, and holds a new key",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "logs": [
+        "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "logs": {
+       "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example": {
+        "text": "{\"versionId\":\"1-QmWtw3TbzzkpibJDeJx5pR7kZ9Khp2w7KMXyFxAdVRmz3r\",\"versionTime\":\"2026-11-28T10:01:00Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB\",\"updateKeys\":[\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\"]},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"verificationMethod\":[{\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"publicKeyMultibase\":\"z6Mkfmm57fsb6VL7zVusP8zeA9SYkCKdvUhby2G7Yh8vvQ1P\"}],\"assertionMethod\":[\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG#z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"created\":\"2026-11-28T10:01:00Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2KFKmmFV5uavLf222Vy7DVCF1rcEaR6hKdrLpK3pdhgur4sW32V1nU826Nyysgizr5fYrTBj6sZUYk9wQBqsLVqV\"}]}\n{\"versionId\":\"2-QmTuPTFCTj8PpyxAnoXd5FmnLKHxrAdhSVFi1nb3TBW5CG\",\"versionTime\":\"2026-11-29T10:01:00Z\",\"parameters\":{},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"verificationMethod\":[{\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"publicKeyMultibase\":\"z6MkwVDfCg9LbbY6xjH3EZk8YSFQZujV5Y4y1ZWeER9tDiN3\"}],\"assertionMethod\":[\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG#z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"created\":\"2026-11-29T10:01:00Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z39DKhkMtecUbw9gb6Z4ArS83EnWo7NPMC88BHtAHpHwujAuko2gv9dPHSAHMVxfDvzJxBhByKTPcLS1sQpF5Lp6J\"}]}\n",
+        "seen": "1-QmWtw3TbzzkpibJDeJx5pR7kZ9Khp2w7KMXyFxAdVRmz3r"
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "c15ea10f2c6ccc682a657551a8152f3c4003018c51d3977e7cf2e0e96b0226da",
+       "expiresAt": 1796119530.0
+      },
+      "seen": {
+       "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example": "2-QmTuPTFCTj8PpyxAnoXd5FmnLKHxrAdhSVFi1nb3TBW5CG"
+      },
+      "ifFirst": {
+       "allowed": true,
+       "reason": null,
+       "detail": null,
+       "help": null,
+       "issuer": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+       "ruleId": "read-reports",
+       "tier": "routine",
+       "note": null,
+       "log": "ALLOW  did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3",
+       "code": null,
+       "passport": {
+        "sub": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+        "iss": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000060",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       }
+      },
+      "ifUsed": {
+       "allowed": false,
+       "reason": "credential already used",
+       "detail": null,
+       "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.",
+       "issuer": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+       "ruleId": null,
+       "tier": "routine",
+       "note": null,
+       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential already used",
+       "code": null,
+       "passport": {
+        "sub": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+        "iss": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000060",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       }
+      },
+      "ifFailed": {
+       "allowed": false,
+       "reason": "credential did not verify",
+       "detail": "replay store unavailable",
+       "help": "This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.",
+       "issuer": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+       "ruleId": null,
+       "tier": "routine",
+       "note": null,
+       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (replay store unavailable)",
+       "code": null,
+       "passport": {
+        "sub": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+        "iss": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000060",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "logs: the log is older than the one seen, and the old key is still in it",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "logs": [
+        "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "logs": {
+       "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example": {
+        "text": "{\"versionId\":\"1-QmWtw3TbzzkpibJDeJx5pR7kZ9Khp2w7KMXyFxAdVRmz3r\",\"versionTime\":\"2026-11-28T10:01:00Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB\",\"updateKeys\":[\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\"]},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"verificationMethod\":[{\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"publicKeyMultibase\":\"z6Mkfmm57fsb6VL7zVusP8zeA9SYkCKdvUhby2G7Yh8vvQ1P\"}],\"assertionMethod\":[\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG#z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"created\":\"2026-11-28T10:01:00Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2KFKmmFV5uavLf222Vy7DVCF1rcEaR6hKdrLpK3pdhgur4sW32V1nU826Nyysgizr5fYrTBj6sZUYk9wQBqsLVqV\"}]}\n",
+        "seen": "2-QmTuPTFCTj8PpyxAnoXd5FmnLKHxrAdhSVFi1nb3TBW5CG"
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "decision": {
+       "allowed": false,
+       "reason": "credential did not verify",
+       "detail": "signature, issuer binding, or validity window failed",
+       "help": "The credential's signature, signer or time window did not check out. Sign a fresh credential with your current key and send it unchanged.",
+       "issuer": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+       "ruleId": null,
+       "tier": null,
+       "note": null,
+       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+       "code": null,
+       "passport": null
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "logs: the DID was given up",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "logs": [
+        "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "logs": {
+       "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example": {
+        "text": "{\"versionId\":\"1-QmWtw3TbzzkpibJDeJx5pR7kZ9Khp2w7KMXyFxAdVRmz3r\",\"versionTime\":\"2026-11-28T10:01:00Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB\",\"updateKeys\":[\"z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\"]},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"verificationMethod\":[{\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"publicKeyMultibase\":\"z6Mkfmm57fsb6VL7zVusP8zeA9SYkCKdvUhby2G7Yh8vvQ1P\"}],\"assertionMethod\":[\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG#z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"created\":\"2026-11-28T10:01:00Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2KFKmmFV5uavLf222Vy7DVCF1rcEaR6hKdrLpK3pdhgur4sW32V1nU826Nyysgizr5fYrTBj6sZUYk9wQBqsLVqV\"}]}\n{\"versionId\":\"2-QmTuPTFCTj8PpyxAnoXd5FmnLKHxrAdhSVFi1nb3TBW5CG\",\"versionTime\":\"2026-11-29T10:01:00Z\",\"parameters\":{},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"verificationMethod\":[{\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"publicKeyMultibase\":\"z6MkwVDfCg9LbbY6xjH3EZk8YSFQZujV5Y4y1ZWeER9tDiN3\"}],\"assertionMethod\":[\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG#z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"created\":\"2026-11-29T10:01:00Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z39DKhkMtecUbw9gb6Z4ArS83EnWo7NPMC88BHtAHpHwujAuko2gv9dPHSAHMVxfDvzJxBhByKTPcLS1sQpF5Lp6J\"}]}\n{\"versionId\":\"3-QmVrAbZcqGGAM4zuKtGMr17vMyYW26ezchGHbVY9RakQ2P\",\"versionTime\":\"2026-11-30T10:01:00Z\",\"parameters\":{\"updateKeys\":[],\"deactivated\":true},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"verificationMethod\":[{\"id\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example\",\"publicKeyMultibase\":\"z6MkwVDfCg9LbbY6xjH3EZk8YSFQZujV5Y4y1ZWeER9tDiN3\"}],\"assertionMethod\":[\"did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example#key-1\"]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG#z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\",\"created\":\"2026-11-30T10:01:00Z\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2tL4c5RFmP3YvC6YdcUenXVKL7b1sW7UKV5V8TYehX5VrKY7XzmeWWb3N713fxLTDPRFjDVQExH6RcTkAX3hBLJo\"}]}\n",
+        "seen": null
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "decision": {
+       "allowed": false,
+       "reason": "credential did not verify",
+       "detail": "signature, issuer binding, or validity window failed",
+       "help": "The credential's signature, signer or time window did not check out. Sign a fresh credential with your current key and send it unchanged.",
+       "issuer": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
+       "ruleId": null,
+       "tier": null,
+       "note": null,
+       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+       "code": null,
+       "passport": null
+      },
+      "seen": {
+       "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example": "3-QmVrAbZcqGGAM4zuKtGMr17vMyYW26ezchGHbVY9RakQ2P"
       }
      }
     }
@@ -792,9 +1013,10 @@
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "4c459bd6bd0ca83eb79125743cba8adb58a03e77bc03b3f07375bdf51310a7b1",
+       "key": "100de8bb8ad0e754b932dfbf66457ce54f8fd5667613c5e2736c24ccd54f5b64",
        "expiresAt": 1796119530.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -811,7 +1033,7 @@
         "iss": "did:web:agent.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000075",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000076",
         "intent": {
          "action": "read",
          "target": "files",
@@ -830,7 +1052,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "zWKBUQFiXqCPFSAh5C7VrKLWkvhPdVEpnhbK1GK9t1y7Kd3XLHePBy7LnPCJijdg"
+          "parentProofValue": "zc3pM3YHxaajFF87JqmMg1o9VzchViG1xjJZ9BBCuhevGr3UqBy92axyh7U4PNS1"
          }
         ],
         "parentGrantDigest": null
@@ -852,7 +1074,7 @@
         "iss": "did:web:agent.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000075",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000076",
         "intent": {
          "action": "read",
          "target": "files",
@@ -871,7 +1093,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "zWKBUQFiXqCPFSAh5C7VrKLWkvhPdVEpnhbK1GK9t1y7Kd3XLHePBy7LnPCJijdg"
+          "parentProofValue": "zc3pM3YHxaajFF87JqmMg1o9VzchViG1xjJZ9BBCuhevGr3UqBy92axyh7U4PNS1"
          }
         ],
         "parentGrantDigest": null
@@ -893,7 +1115,7 @@
         "iss": "did:web:agent.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000075",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000076",
         "intent": {
          "action": "read",
          "target": "files",
@@ -912,7 +1134,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "zWKBUQFiXqCPFSAh5C7VrKLWkvhPdVEpnhbK1GK9t1y7Kd3XLHePBy7LnPCJijdg"
+          "parentProofValue": "zc3pM3YHxaajFF87JqmMg1o9VzchViG1xjJZ9BBCuhevGr3UqBy92axyh7U4PNS1"
          }
         ],
         "parentGrantDigest": null
@@ -956,7 +1178,8 @@
        "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [a proof whose key is not known]",
        "code": null,
        "passport": null
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1012,7 +1235,8 @@
        "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
        "code": null,
        "passport": null
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1069,9 +1293,10 @@
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "07b758210ef5084fe342ce6d6fb30ca8922ca6aa2b55a7ef9589f62c7cf43a43",
+       "key": "3bfa8eba0e870a1c49f98f297dd57e74988dc57b9cf1366b2c46fa402d6a0763",
        "expiresAt": 1796119530.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -1088,7 +1313,7 @@
         "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000076",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1115,7 +1340,7 @@
         "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000076",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1142,7 +1367,7 @@
         "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000076",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1220,7 +1445,8 @@
        "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential revoked",
        "code": null,
        "passport": null
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1259,6 +1485,1051 @@
        "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list could not be fetched]",
        "code": null,
        "passport": null
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "kept list: it is still good, so it is not fetched again",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://company.example/status/agents"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://company.example/status/agents": {
+        "kept": true,
+        "list": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "id": "https://company.example/status/agents",
+         "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+         ],
+         "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "validFrom": "2026-12-01T10:00:00Z",
+         "validUntil": "2026-12-31T10:00:00Z",
+         "credentialSubject": {
+          "id": "https://company.example/status/agents#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+         },
+         "proof": {
+          "@context": [
+           "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T10:01:00Z",
+          "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3ZYY3gMJBVFo9G4LGVvzgUerfQTwkE54kpZRziVxiyxeNnSgUmd5FCtXRZAvaF28ZvFe1fN5b9vneLcaLYREf6ZR"
+         }
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "3bfa8eba0e870a1c49f98f297dd57e74988dc57b9cf1366b2c46fa402d6a0763",
+       "expiresAt": 1796119530.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "allowed": true,
+       "reason": null,
+       "detail": null,
+       "help": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "ruleId": "read-reports",
+       "tier": "routine",
+       "note": null,
+       "log": "ALLOW  did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       }
+      },
+      "ifUsed": {
+       "allowed": false,
+       "reason": "credential already used",
+       "detail": null,
+       "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.",
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "ruleId": null,
+       "tier": "routine",
+       "note": null,
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential already used",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       }
+      },
+      "ifFailed": {
+       "allowed": false,
+       "reason": "credential did not verify",
+       "detail": "replay store unavailable",
+       "help": "This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.",
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "ruleId": null,
+       "tier": "routine",
+       "note": null,
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential did not verify (replay store unavailable)",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "kept list: it is too old, and the new one is good",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://company.example/status/agents"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://company.example/status/agents": {
+        "kept": true,
+        "list": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "id": "https://company.example/status/agents",
+         "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+         ],
+         "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "validFrom": "2026-10-31T10:01:00Z",
+         "validUntil": "2026-12-01T10:02:00Z",
+         "credentialSubject": {
+          "id": "https://company.example/status/agents#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+         },
+         "proof": {
+          "@context": [
+           "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T10:01:00Z",
+          "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4d2jJ69yiJHJHdH7mj5iZ6bZoHvhTx84KqUFX2hoGb4LLHRf36dLyhCioTGgdH92HGazkmKwRMdzLSsEuF4g5tQw"
+         }
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "freshStatusLists": [
+        "https://company.example/status/agents"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://company.example/status/agents": {
+        "kept": true,
+        "list": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "id": "https://company.example/status/agents",
+         "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+         ],
+         "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "validFrom": "2026-10-31T10:01:00Z",
+         "validUntil": "2026-12-01T10:02:00Z",
+         "credentialSubject": {
+          "id": "https://company.example/status/agents#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+         },
+         "proof": {
+          "@context": [
+           "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T10:01:00Z",
+          "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4d2jJ69yiJHJHdH7mj5iZ6bZoHvhTx84KqUFX2hoGb4LLHRf36dLyhCioTGgdH92HGazkmKwRMdzLSsEuF4g5tQw"
+         }
+        }
+       }
+      },
+      "freshStatusLists": {
+       "https://company.example/status/agents": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://company.example/status/agents",
+        "type": [
+         "VerifiableCredential",
+         "BitstringStatusListCredential"
+        ],
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-31T10:00:00Z",
+        "credentialSubject": {
+         "id": "https://company.example/status/agents#list",
+         "type": "BitstringStatusList",
+         "statusPurpose": "revocation",
+         "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+        },
+        "proof": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "type": "DataIntegrityProof",
+         "cryptosuite": "eddsa-jcs-2022",
+         "created": "2026-12-01T10:01:00Z",
+         "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "proofPurpose": "assertionMethod",
+         "proofValue": "z3ZYY3gMJBVFo9G4LGVvzgUerfQTwkE54kpZRziVxiyxeNnSgUmd5FCtXRZAvaF28ZvFe1fN5b9vneLcaLYREf6ZR"
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "3bfa8eba0e870a1c49f98f297dd57e74988dc57b9cf1366b2c46fa402d6a0763",
+       "expiresAt": 1796119530.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "allowed": true,
+       "reason": null,
+       "detail": null,
+       "help": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "ruleId": "read-reports",
+       "tier": "routine",
+       "note": null,
+       "log": "ALLOW  did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       }
+      },
+      "ifUsed": {
+       "allowed": false,
+       "reason": "credential already used",
+       "detail": null,
+       "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.",
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "ruleId": null,
+       "tier": "routine",
+       "note": null,
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential already used",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       }
+      },
+      "ifFailed": {
+       "allowed": false,
+       "reason": "credential did not verify",
+       "detail": "replay store unavailable",
+       "help": "This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.",
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "ruleId": null,
+       "tier": "routine",
+       "note": null,
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential did not verify (replay store unavailable)",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "kept list: it is too old, and no new one can be fetched",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://company.example/status/agents"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://company.example/status/agents": {
+        "kept": true,
+        "list": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "id": "https://company.example/status/agents",
+         "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+         ],
+         "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "validFrom": "2026-10-31T10:01:00Z",
+         "validUntil": "2026-12-01T10:02:00Z",
+         "credentialSubject": {
+          "id": "https://company.example/status/agents#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+         },
+         "proof": {
+          "@context": [
+           "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T10:01:00Z",
+          "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4d2jJ69yiJHJHdH7mj5iZ6bZoHvhTx84KqUFX2hoGb4LLHRf36dLyhCioTGgdH92HGazkmKwRMdzLSsEuF4g5tQw"
+         }
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "freshStatusLists": [
+        "https://company.example/status/agents"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://company.example/status/agents": {
+        "kept": true,
+        "list": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "id": "https://company.example/status/agents",
+         "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+         ],
+         "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "validFrom": "2026-10-31T10:01:00Z",
+         "validUntil": "2026-12-01T10:02:00Z",
+         "credentialSubject": {
+          "id": "https://company.example/status/agents#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+         },
+         "proof": {
+          "@context": [
+           "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T10:01:00Z",
+          "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4d2jJ69yiJHJHdH7mj5iZ6bZoHvhTx84KqUFX2hoGb4LLHRf36dLyhCioTGgdH92HGazkmKwRMdzLSsEuF4g5tQw"
+         }
+        }
+       }
+      },
+      "freshStatusLists": {
+       "https://company.example/status/agents": null
+      }
+     },
+     "reply": {
+      "next": "done",
+      "decision": {
+       "allowed": false,
+       "reason": "revocation status unavailable",
+       "detail": null,
+       "help": "This server could not check whether the credential was revoked, so it refused the call. Try again later, and if it keeps happening, ask the credential's issuer whether its status list is online.",
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "ruleId": null,
+       "tier": null,
+       "note": "the status list could not be fetched",
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list could not be fetched]",
+       "code": null,
+       "passport": null
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "kept list: another key signed it, and the new one is good",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://company.example/status/agents"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://company.example/status/agents": {
+        "kept": true,
+        "list": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "id": "https://company.example/status/agents",
+         "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+         ],
+         "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+         "validFrom": "2026-12-01T10:00:00Z",
+         "validUntil": "2026-12-31T10:00:00Z",
+         "credentialSubject": {
+          "id": "https://company.example/status/agents#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+         },
+         "proof": {
+          "@context": [
+           "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T10:01:00Z",
+          "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z31MapPW55hHrJiDRTx97WKYBJyWsJyjxpN5sFNAfBPBUsZwJmM8dvLoAu62t46mU6Gdwz6sKpuHXn1taty8YToSE"
+         }
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "freshStatusLists": [
+        "https://company.example/status/agents"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://company.example/status/agents": {
+        "kept": true,
+        "list": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "id": "https://company.example/status/agents",
+         "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+         ],
+         "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+         "validFrom": "2026-12-01T10:00:00Z",
+         "validUntil": "2026-12-31T10:00:00Z",
+         "credentialSubject": {
+          "id": "https://company.example/status/agents#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+         },
+         "proof": {
+          "@context": [
+           "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T10:01:00Z",
+          "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z31MapPW55hHrJiDRTx97WKYBJyWsJyjxpN5sFNAfBPBUsZwJmM8dvLoAu62t46mU6Gdwz6sKpuHXn1taty8YToSE"
+         }
+        }
+       }
+      },
+      "freshStatusLists": {
+       "https://company.example/status/agents": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://company.example/status/agents",
+        "type": [
+         "VerifiableCredential",
+         "BitstringStatusListCredential"
+        ],
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-31T10:00:00Z",
+        "credentialSubject": {
+         "id": "https://company.example/status/agents#list",
+         "type": "BitstringStatusList",
+         "statusPurpose": "revocation",
+         "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+        },
+        "proof": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "type": "DataIntegrityProof",
+         "cryptosuite": "eddsa-jcs-2022",
+         "created": "2026-12-01T10:01:00Z",
+         "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "proofPurpose": "assertionMethod",
+         "proofValue": "z3ZYY3gMJBVFo9G4LGVvzgUerfQTwkE54kpZRziVxiyxeNnSgUmd5FCtXRZAvaF28ZvFe1fN5b9vneLcaLYREf6ZR"
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "3bfa8eba0e870a1c49f98f297dd57e74988dc57b9cf1366b2c46fa402d6a0763",
+       "expiresAt": 1796119530.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "allowed": true,
+       "reason": null,
+       "detail": null,
+       "help": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "ruleId": "read-reports",
+       "tier": "routine",
+       "note": null,
+       "log": "ALLOW  did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       }
+      },
+      "ifUsed": {
+       "allowed": false,
+       "reason": "credential already used",
+       "detail": null,
+       "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.",
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "ruleId": null,
+       "tier": "routine",
+       "note": null,
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential already used",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       }
+      },
+      "ifFailed": {
+       "allowed": false,
+       "reason": "credential did not verify",
+       "detail": "replay store unavailable",
+       "help": "This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.",
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "ruleId": null,
+       "tier": "routine",
+       "note": null,
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential did not verify (replay store unavailable)",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "kept list: of two, only the one that is too old is fetched again",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "statusLists": [
+        "https://agent.example/status/calls",
+        "https://company.example/status/grants"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://agent.example/status/calls": {
+        "kept": true,
+        "list": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "id": "https://agent.example/status/calls",
+         "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+         ],
+         "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+         "validFrom": "2026-12-01T10:00:00Z",
+         "validUntil": "2026-12-31T10:00:00Z",
+         "credentialSubject": {
+          "id": "https://agent.example/status/calls#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+         },
+         "proof": {
+          "@context": [
+           "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T10:01:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3JMASMSeJETAsS5JVYykfjV9rFzAX9rnVifQKdMDdj8zQUcyaqgTfp1xf6jeHeB67AsRgV3dDBkUqHy83MyapA2e"
+         }
+        }
+       },
+       "https://company.example/status/grants": {
+        "kept": true,
+        "list": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "id": "https://company.example/status/grants",
+         "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+         ],
+         "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "validFrom": "2026-10-31T10:01:00Z",
+         "validUntil": "2026-12-01T10:02:00Z",
+         "credentialSubject": {
+          "id": "https://company.example/status/grants#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+         },
+         "proof": {
+          "@context": [
+           "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T10:01:00Z",
+          "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2iaFHbaz6U5bYXku47ufHryE82xx4vKPaXGdwU6y25PkcVSWJ1QFn8WaJeN8y6b5YMCBDxWkFZE7YK7aaspMWWtx"
+         }
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "freshStatusLists": [
+        "https://company.example/status/grants"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "statusLists": {
+       "https://agent.example/status/calls": {
+        "kept": true,
+        "list": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "id": "https://agent.example/status/calls",
+         "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+         ],
+         "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+         "validFrom": "2026-12-01T10:00:00Z",
+         "validUntil": "2026-12-31T10:00:00Z",
+         "credentialSubject": {
+          "id": "https://agent.example/status/calls#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+         },
+         "proof": {
+          "@context": [
+           "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T10:01:00Z",
+          "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3JMASMSeJETAsS5JVYykfjV9rFzAX9rnVifQKdMDdj8zQUcyaqgTfp1xf6jeHeB67AsRgV3dDBkUqHy83MyapA2e"
+         }
+        }
+       },
+       "https://company.example/status/grants": {
+        "kept": true,
+        "list": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "id": "https://company.example/status/grants",
+         "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+         ],
+         "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "validFrom": "2026-10-31T10:01:00Z",
+         "validUntil": "2026-12-01T10:02:00Z",
+         "credentialSubject": {
+          "id": "https://company.example/status/grants#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+         },
+         "proof": {
+          "@context": [
+           "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T10:01:00Z",
+          "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2iaFHbaz6U5bYXku47ufHryE82xx4vKPaXGdwU6y25PkcVSWJ1QFn8WaJeN8y6b5YMCBDxWkFZE7YK7aaspMWWtx"
+         }
+        }
+       }
+      },
+      "freshStatusLists": {
+       "https://company.example/status/grants": {
+        "@context": [
+         "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://company.example/status/grants",
+        "type": [
+         "VerifiableCredential",
+         "BitstringStatusListCredential"
+        ],
+        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-31T10:00:00Z",
+        "credentialSubject": {
+         "id": "https://company.example/status/grants#list",
+         "type": "BitstringStatusList",
+         "statusPurpose": "revocation",
+         "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+        },
+        "proof": {
+         "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+         ],
+         "type": "DataIntegrityProof",
+         "cryptosuite": "eddsa-jcs-2022",
+         "created": "2026-12-01T10:01:00Z",
+         "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+         "proofPurpose": "assertionMethod",
+         "proofValue": "z5WE9vKBuSrYAChXN7CxvXJmhNbZLkYGhJbLpBApFcsvo1ccZLXDsspe5XZHEj35cF9t5YxdSKXx5km5QJQDudoDu"
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "5370450057231979e2312bade88c42efb45831db485b4c1a08540118e9768586",
+       "expiresAt": 1796119530.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "allowed": true,
+       "reason": null,
+       "detail": null,
+       "help": null,
+       "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+       "ruleId": "read-reports",
+       "tier": "routine",
+       "note": null,
+       "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000007f",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "intent": {
+           "action": "read",
+           "target": "files",
+           "resource": "reports",
+           "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+          },
+          "validFrom": "2026-12-01T10:00:00Z",
+          "validUntil": "2026-12-01T11:00:00Z",
+          "parentProofValue": "z4pRBFeG8Pj38viRjViZERvokBHKVePgSVySVWwHBzRqrfDYuqtUuykbYr3eaSMk"
+         }
+        ],
+        "parentGrantDigest": null
+       }
+      },
+      "ifUsed": {
+       "allowed": false,
+       "reason": "credential already used",
+       "detail": null,
+       "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.",
+       "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+       "ruleId": null,
+       "tier": "routine",
+       "note": null,
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000007f",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "intent": {
+           "action": "read",
+           "target": "files",
+           "resource": "reports",
+           "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+          },
+          "validFrom": "2026-12-01T10:00:00Z",
+          "validUntil": "2026-12-01T11:00:00Z",
+          "parentProofValue": "z4pRBFeG8Pj38viRjViZERvokBHKVePgSVySVWwHBzRqrfDYuqtUuykbYr3eaSMk"
+         }
+        ],
+        "parentGrantDigest": null
+       }
+      },
+      "ifFailed": {
+       "allowed": false,
+       "reason": "credential did not verify",
+       "detail": "replay store unavailable",
+       "help": "This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.",
+       "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+       "ruleId": null,
+       "tier": "routine",
+       "note": null,
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000007f",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "intent": {
+           "action": "read",
+           "target": "files",
+           "resource": "reports",
+           "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+          },
+          "validFrom": "2026-12-01T10:00:00Z",
+          "validUntil": "2026-12-01T11:00:00Z",
+          "parentProofValue": "z4pRBFeG8Pj38viRjViZERvokBHKVePgSVySVWwHBzRqrfDYuqtUuykbYr3eaSMk"
+         }
+        ],
+        "parentGrantDigest": null
+       }
       }
      }
     }
@@ -1358,7 +2629,8 @@
        "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked",
        "code": null,
        "passport": null
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1392,6 +2664,7 @@
        "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
        "expiresAt": 1796119530.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -1525,7 +2798,8 @@
         "delegationChain": [],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1555,9 +2829,10 @@
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "f459e5620ada9e2b075b254668c0a807f77abeb2d9cfe73c79efc416e8b5bfe9",
+       "key": "87c0039fd836f73a66d4050636931763b9ae993e8746b71cd4cc07d1d10d0ae5",
        "expiresAt": 1796119585.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -1574,7 +2849,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:55Z",
         "validUntil": "2026-12-01T10:05:55Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000087",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000088",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1601,7 +2876,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:55Z",
         "validUntil": "2026-12-01T10:05:55Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000087",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000088",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1628,7 +2903,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:55Z",
         "validUntil": "2026-12-01T10:05:55Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000087",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000088",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1661,16 +2936,19 @@
      "answers": {
       "epochs": {
        "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH": {
-        "epoch": 3
+        "by": {
+         "did:key:z6Mkv9WMHQD8qwxombLiBsJDJbGiH5WiUpR5jGZrPMy7sB7Q": 3
+        }
        }
       }
      },
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "95c6a097e009f4ecc6f2f7120e4ad9e6ebfed35d12e16460a5c4960740eb2b8d",
+       "key": "601e597f4856f26d9fe200eaa912319a8edb6585c1a3aa86d803b9829c04e5fe",
        "expiresAt": 1796119530.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -1687,7 +2965,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000008d",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000008e",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1707,7 +2985,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z2SbJEQWRoCaarvADvWbWdiboHG1Jwcp77nC75if2TbqQDZXvjtsvVXV1wMbnENn"
+          "parentProofValue": "z3jbK2hHuvwtwRZJ9FSwjVztBzLKxvriyv1wYSGMUy2cjdwyqiXX9oxdDmLMKhzH"
          }
         ],
         "parentGrantDigest": null
@@ -1729,7 +3007,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000008d",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000008e",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1749,7 +3027,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z2SbJEQWRoCaarvADvWbWdiboHG1Jwcp77nC75if2TbqQDZXvjtsvVXV1wMbnENn"
+          "parentProofValue": "z3jbK2hHuvwtwRZJ9FSwjVztBzLKxvriyv1wYSGMUy2cjdwyqiXX9oxdDmLMKhzH"
          }
         ],
         "parentGrantDigest": null
@@ -1771,7 +3049,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000008d",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000008e",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1791,7 +3069,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z2SbJEQWRoCaarvADvWbWdiboHG1Jwcp77nC75if2TbqQDZXvjtsvVXV1wMbnENn"
+          "parentProofValue": "z3jbK2hHuvwtwRZJ9FSwjVztBzLKxvriyv1wYSGMUy2cjdwyqiXX9oxdDmLMKhzH"
          }
         ],
         "parentGrantDigest": null
@@ -1819,7 +3097,9 @@
      "answers": {
       "epochs": {
        "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH": {
-        "epoch": 3
+        "by": {
+         "did:key:z6Mkv9WMHQD8qwxombLiBsJDJbGiH5WiUpR5jGZrPMy7sB7Q": 3
+        }
        }
       }
      },
@@ -1841,7 +3121,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000008f",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000090",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1861,12 +3141,13 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z63oHje19ZLTvmm6LFFvciZNjmwrCvsGUMY4SqUGy4LvcYWnXNGWRP8zjgtWSucD"
+          "parentProofValue": "z36sZMFkBKbEoX8HoUT3u4qqCDfWPk8JA63dM4oFtWk5k59AyXfhC21YrHRZdnb1"
          }
         ],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1909,7 +3190,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000099",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000a2",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1929,12 +3210,160 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z4B66BugUwHvewU1H7KoQhj9cJ1zniRgJbAgT2ojVxdFvujfkRHAswAbbAsTBpaQ"
+          "parentProofValue": "zkMxnhsVLTTwFtA7tqh4H9zQMr3RTBsnVvcq2inQcw6LzS4daK8rD7m1MYAZyCCN"
          }
         ],
         "parentGrantDigest": null
        }
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "epoch: only an authority this server revoked spoke of it",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "epochs": [
+        "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+       ]
       }
+     }
+    },
+    {
+     "answers": {
+      "epochs": {
+       "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH": {
+        "by": {
+         "did:key:z6MkwJFpvJVFe15ygGgYLTYuiPwfhkkDRkMG4eKQFT8g65yE": 3
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "decision": {
+       "allowed": false,
+       "reason": "authority not fresh",
+       "detail": "a delegating grant is not under its delegate's current authority epoch",
+       "help": "A grant in the chain was issued under an older authority state of its holder. Ask whoever gave the grant for one issued under the holder's current state.",
+       "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+       "ruleId": null,
+       "tier": "routine",
+       "note": "authority_epoch_unknown",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [authority_epoch_unknown]",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000a4",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "intent": {
+           "action": "read",
+           "target": "files",
+           "resource": "reports",
+           "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+           "delegateeEpoch": 3
+          },
+          "validFrom": "2026-12-01T10:00:00Z",
+          "validUntil": "2026-12-01T11:00:00Z",
+          "parentProofValue": "zbpz7MEJrhQ7MabuTo65XUHhD4hKB3rmn4rgoeRmUMVTaducj8KXgvyRjJKGX5VZ"
+         }
+        ],
+        "parentGrantDigest": null
+       }
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "epoch: two authorities disagree, and the higher one does not fit",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "epochs": [
+        "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "epochs": {
+       "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH": {
+        "by": {
+         "did:key:z6Mkv9WMHQD8qwxombLiBsJDJbGiH5WiUpR5jGZrPMy7sB7Q": 3,
+         "did:key:z6MkwJFpvJVFe15ygGgYLTYuiPwfhkkDRkMG4eKQFT8g65yE": 4
+        }
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "decision": {
+       "allowed": false,
+       "reason": "authority not fresh",
+       "detail": "a delegating grant is not under its delegate's current authority epoch",
+       "help": "A grant in the chain was issued under an older authority state of its holder. Ask whoever gave the grant for one issued under the holder's current state.",
+       "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+       "ruleId": null,
+       "tier": "routine",
+       "note": "grant_epoch_stale:grant=3,current=4",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=3,current=4]",
+       "code": null,
+       "passport": {
+        "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "validFrom": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-01T10:05:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000a0",
+        "intent": {
+         "action": "read",
+         "target": "files",
+         "resource": "reports/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+          "intent": {
+           "action": "read",
+           "target": "files",
+           "resource": "reports",
+           "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+           "delegateeEpoch": 3
+          },
+          "validFrom": "2026-12-01T10:00:00Z",
+          "validUntil": "2026-12-01T11:00:00Z",
+          "parentProofValue": "z4sJBq1YpzPCCDcnzcXwLgoJAawKqXGcxMa7kYPEtAUN8stEGzukChsJXQuaqBdC"
+         }
+        ],
+        "parentGrantDigest": null
+       }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1979,7 +3408,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000009d",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000aa",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1999,12 +3428,13 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z2juHkbfgBqt2kyqxGpGvzBNkkrDyQs9JG2uMxey4gXq9u1X246xJv6YMZ4c6E7S"
+          "parentProofValue": "z47fB4nbCffBquiqCLytV8qaVQcVCorQXEtq2e59PFmxNSPkWc4p87vCdT83maDM"
          }
         ],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -2278,19 +3708,24 @@
       },
       "epochs": {
        "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": {
-        "epoch": 3
+        "by": {
+         "did:key:z6Mkv9WMHQD8qwxombLiBsJDJbGiH5WiUpR5jGZrPMy7sB7Q": 3
+        }
        },
        "did:web:agent.example": {
-        "epoch": 1
+        "by": {
+         "did:key:z6Mkv9WMHQD8qwxombLiBsJDJbGiH5WiUpR5jGZrPMy7sB7Q": 1
+        }
        }
       }
      },
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "64f0bdf55ac6fcb8d73ddefb507557a66483e171f1dd8aeed44c9722e1cdb60b",
+       "key": "167b950932b333e35eec04c18ee1fe6415b43117abf3d233680ffa608f1b9b8b",
        "expiresAt": 1796119585.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -2307,7 +3742,7 @@
         "iss": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
         "validFrom": "2026-12-01T10:00:55Z",
         "validUntil": "2026-12-01T10:05:55Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000a1",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000ae",
         "intent": {
          "action": "read",
          "target": "files",
@@ -2327,7 +3762,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "zYVtwEdUYqszYXdoSvqB1FMJHzhjhhv69DG6Yc91mB4qw6K3e5pZ4U4RdayqbpzB"
+          "parentProofValue": "z2ouspomTFW9iFxKABMTs3Qn39HxSkRhBsbuxoK6aw4nRJRS8589e5CPcCRcAS18"
          },
          {
           "issuer": "did:web:agent.example",
@@ -2341,7 +3776,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T10:30:00Z",
-          "parentProofValue": "z2WBCX2vXuAe2faBokTaGkNQjppCnM1zvvLbg5Uh8FBGYSjwE1eU3zC2Tqcffknh"
+          "parentProofValue": "zQkhmMJ1RDy1nPUFydJhF4SA813gqehjd7MeLWnGdwKhfG5HNmxvS9bgq2Z4YagX"
          }
         ],
         "parentGrantDigest": null
@@ -2363,7 +3798,7 @@
         "iss": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
         "validFrom": "2026-12-01T10:00:55Z",
         "validUntil": "2026-12-01T10:05:55Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000a1",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000ae",
         "intent": {
          "action": "read",
          "target": "files",
@@ -2383,7 +3818,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "zYVtwEdUYqszYXdoSvqB1FMJHzhjhhv69DG6Yc91mB4qw6K3e5pZ4U4RdayqbpzB"
+          "parentProofValue": "z2ouspomTFW9iFxKABMTs3Qn39HxSkRhBsbuxoK6aw4nRJRS8589e5CPcCRcAS18"
          },
          {
           "issuer": "did:web:agent.example",
@@ -2397,7 +3832,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T10:30:00Z",
-          "parentProofValue": "z2WBCX2vXuAe2faBokTaGkNQjppCnM1zvvLbg5Uh8FBGYSjwE1eU3zC2Tqcffknh"
+          "parentProofValue": "zQkhmMJ1RDy1nPUFydJhF4SA813gqehjd7MeLWnGdwKhfG5HNmxvS9bgq2Z4YagX"
          }
         ],
         "parentGrantDigest": null
@@ -2419,7 +3854,7 @@
         "iss": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
         "validFrom": "2026-12-01T10:00:55Z",
         "validUntil": "2026-12-01T10:05:55Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000a1",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000ae",
         "intent": {
          "action": "read",
          "target": "files",
@@ -2439,7 +3874,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "zYVtwEdUYqszYXdoSvqB1FMJHzhjhhv69DG6Yc91mB4qw6K3e5pZ4U4RdayqbpzB"
+          "parentProofValue": "z2ouspomTFW9iFxKABMTs3Qn39HxSkRhBsbuxoK6aw4nRJRS8589e5CPcCRcAS18"
          },
          {
           "issuer": "did:web:agent.example",
@@ -2453,7 +3888,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T10:30:00Z",
-          "parentProofValue": "z2WBCX2vXuAe2faBokTaGkNQjppCnM1zvvLbg5Uh8FBGYSjwE1eU3zC2Tqcffknh"
+          "parentProofValue": "zQkhmMJ1RDy1nPUFydJhF4SA813gqehjd7MeLWnGdwKhfG5HNmxvS9bgq2Z4YagX"
          }
         ],
         "parentGrantDigest": null
@@ -2529,19 +3964,19 @@
   },
   {
    "name": "mark, with no decision for the first use",
-   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6\",\"expiresAt\":1796119530.0},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
+   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6\",\"expiresAt\":1796119530.0},\"seen\":{},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
   },
   {
    "name": "mark, with no key",
-   "reply": "{\"next\":\"mark\",\"replay\":{\"expiresAt\":1},\"ifFirst\":{\"allowed\":true,\"reason\":null,\"detail\":null,\"help\":null,\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":\"read-reports\",\"tier\":\"routine\",\"note\":null,\"log\":\"ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
+   "reply": "{\"next\":\"mark\",\"replay\":{\"expiresAt\":1},\"seen\":{},\"ifFirst\":{\"allowed\":true,\"reason\":null,\"detail\":null,\"help\":null,\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":\"read-reports\",\"tier\":\"routine\",\"note\":null,\"log\":\"ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
   },
   {
    "name": "mark, with no time",
-   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"a\"},\"ifFirst\":{\"allowed\":true,\"reason\":null,\"detail\":null,\"help\":null,\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":\"read-reports\",\"tier\":\"routine\",\"note\":null,\"log\":\"ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
+   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"a\"},\"seen\":{},\"ifFirst\":{\"allowed\":true,\"reason\":null,\"detail\":null,\"help\":null,\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":\"read-reports\",\"tier\":\"routine\",\"note\":null,\"log\":\"ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
   },
   {
    "name": "mark, with nothing to mark",
-   "reply": "{\"next\":\"mark\",\"replay\":null,\"ifFirst\":{\"allowed\":true,\"reason\":null,\"detail\":null,\"help\":null,\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":\"read-reports\",\"tier\":\"routine\",\"note\":null,\"log\":\"ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
+   "reply": "{\"next\":\"mark\",\"replay\":null,\"seen\":{},\"ifFirst\":{\"allowed\":true,\"reason\":null,\"detail\":null,\"help\":null,\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":\"read-reports\",\"tier\":\"routine\",\"note\":null,\"log\":\"ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
   },
   {
    "name": "fetch, with nothing to fetch",

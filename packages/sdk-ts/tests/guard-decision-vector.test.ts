@@ -8,6 +8,7 @@ import * as path from 'path';
 
 import { describe, expect, test, vi } from 'vitest';
 
+import { AuthorityEpochs } from '../src/authority-epochs';
 import { DEFAULT_WEBVH_RECORD, WEBVH_STATES } from '../src/did-webvh';
 import { Guard, type Call, type Decision, type GuardOptions } from '../src/guard';
 import * as engine from '../src/guard/engine';
@@ -32,10 +33,14 @@ const read = (...file: string[]): Obj => JSON.parse(fs.readFileSync(path.join(VE
 const vector = read('guard-decision', 'vector.json');
 const steps = read('guard-decision', 'steps.json');
 const cases: Obj[] = vector.cases;
+/** AuthorityEpochs wants to know an authority. What it said is set by hand. */
+const SOME_AUTHORITY = 'did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG';
 
 /** What the host is asked for in one check, and what it says. */
 class Host {
   readonly asked: Record<string, string[]> = {};
+  /** The did:webvh versions the SDK told its record to keep. */
+  readonly seen: Record<string, string> = {};
   replay: Obj | null = null;
 
   constructor(private readonly given: Obj) {}
@@ -73,9 +78,24 @@ vi.mock('../src/safe-fetch', async (original) => ({
   safeFetchBytes: async (url: string) => {
     const did = logs.dids.find((each) => each.endsWith(`:${new URL(url).host}`));
     if (!did || !logs.host) throw new Error(`the case has no log for ${url}`);
-    return new TextEncoder().encode(logs.host.get('logs', did));
+    return new TextEncoder().encode(logs.host.get('logs', did).text);
   },
 }));
+
+/** Epochs as a server keeps them: what each authority said of each DID. */
+class Epochs extends AuthorityEpochs {
+  constructor(private readonly answer: (did: string) => Obj) {
+    super([SOME_AUTHORITY]);
+  }
+
+  override epoch(did: string): number | undefined {
+    const said = this.answer(did);
+    if (!said.by) return said.epoch ?? undefined;
+    const kept = (this as unknown as { highest: Map<string, Map<string, number>> }).highest;
+    kept.set(did, new Map(Object.entries(said.by)));
+    return super.epoch(did);
+  }
+}
 
 function guardFor(given: Obj, host: Host, sink: (line: string, decision: Decision) => void = () => {}): Guard {
   const { document, problems } = parsePolicyText(Buffer.from(given.policy, 'utf8'), '<vector>');
@@ -86,8 +106,14 @@ function guardFor(given: Obj, host: Host, sink: (line: string, decision: Decisio
     didFetch: async (url: string) => host.get('documents', host.didAt(url)),
     statusFetch: async (url: string) => host.get('statusLists', url),
   };
-  if (host.can('authority')) options.authoritySource = (did) => host.get('authority', did);
-  if (host.can('epochs')) options.epochs = { epoch: (did) => host.get('epochs', did).epoch };
+  if (host.can('authority')) {
+    options.authoritySource = (did) => {
+      const facts = host.get('authority', did);
+      if (facts.lastSeenEpoch?.by) facts.lastSeenEpoch = new Epochs(() => facts.lastSeenEpoch).epoch(did) ?? null;
+      return facts;
+    };
+  }
+  if (host.can('epochs')) options.epochs = new Epochs((did) => host.get('epochs', did));
   if (host.can('lastPulse')) options.lastPulse = (did) => host.get('lastPulse', did).at ?? undefined;
   if (given.escrowKey) options.escrowKey = given.escrowKey;
   if (given.spiffe) {
@@ -123,9 +149,17 @@ async function decide(given: Obj): Promise<Obj> {
   const host = new Host(given);
   logs.host = host;
   logs.dids = Object.keys(given.answers.logs ?? {});
+  for (const did of logs.dids) {
+    const version = given.answers.logs[did]?.seen;
+    if (version) DEFAULT_WEBVH_RECORD.put(did, version);
+  }
+  const put = vi.spyOn(DEFAULT_WEBVH_RECORD, 'put').mockImplementation((did, version) => {
+    host.seen[did] = version;
+  });
   const lines: string[] = [];
   const guard = guardFor(given, host, (line) => lines.push(line));
   const decision = await guard.check(given.credential ?? undefined, given.call as Call);
+  put.mockRestore();
   return {
     decision: {
       allowed: decision.allowed,
@@ -144,6 +178,7 @@ async function decide(given: Obj): Promise<Obj> {
       // The store keeps milliseconds, rounded up.
       expiresAt: Math.floor(host.replay.expiresAtMs - 1) / 1000,
     },
+    seen: host.seen,
     asked: host.asked,
   };
 }
@@ -151,7 +186,7 @@ async function decide(given: Obj): Promise<Obj> {
 /** The decision a case wants, without what this SDK's decisions do not have. */
 function wanted(given: Obj): Obj {
   const { tier: _tier, ...decision } = given.expect;
-  return { decision, replay: given.replay, asked: given.asked };
+  return { decision, replay: given.replay, seen: given.seen, asked: given.asked };
 }
 
 const inAnyOrder = (asked: Record<string, string[]>): Obj =>
@@ -271,6 +306,10 @@ describe('the rounds of steps.json', () => {
   const named = new Map(cases.map((given) => [given.name, given]));
   for (const { case: name, rounds } of steps.cases as Obj[]) {
     const given = named.get(name)!;
+    if (!forTypeScript(given)) {
+      test.skip(`${name} (${given.why})`, () => {});
+      continue;
+    }
     test(name, async () => {
       const last = rounds[rounds.length - 1];
       const asked: Record<string, string[]> = {};
@@ -285,7 +324,7 @@ describe('the rounds of steps.json', () => {
           : { first: last.reply.ifFirst, used: last.reply.ifUsed, error: last.reply.ifFailed };
       for (const [store, decision] of Object.entries(ends) as Array<[string, Obj]>) {
         const got = await decide({ ...given, answers: last.answers, store });
-        const want: Obj = wanted({ ...given, expect: decision, replay: last.reply.replay ?? null, asked });
+        const want: Obj = wanted({ ...given, expect: decision, replay: last.reply.replay ?? null, seen: last.reply.seen, asked });
         // The host knows the store's own error, so the note is in its words.
         for (const each of given.freeNote || store === 'error' ? [got, want] : []) {
           delete each.decision.note;

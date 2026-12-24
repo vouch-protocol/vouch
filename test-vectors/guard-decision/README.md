@@ -36,9 +36,11 @@ Each entry of `cases` stands alone.
 | `answers` | What the host says when it is asked. See below. |
 | `store` | What the replay store says: `first` (not used before), `used`, or `error` (it does not answer). |
 | `escrowKey` | The key this guard checks seals with, when it has one. |
+| `authorityStates` | The authorities' own signed words, the same as in `answers.epochs`, for an SDK that keeps them itself. |
 | `spiffe` | The SPIFFE bindings this guard has, when it checks them. |
 | `expect` | The whole decision. See below. |
 | `replay` | What the replay store was asked to mark, or null when it was not asked. A refusal before step 9 never asks it. |
+| `seen` | The `did:webvh` versions the host is told to keep, by DID, for the life of the process. Empty when no log was accepted. A log that says its DID was given up is refused, and its version is kept all the same. |
 | `asked` | Everything the host was asked for, by kind, in the order the Python guard asks. |
 | `freeNote` | True when `note` is in the words of the language itself. Do not compare `note` and `log` then. |
 
@@ -47,11 +49,12 @@ Each entry of `cases` stands alone.
 | Kind | By | The answer |
 |---|---|---|
 | `documents` | DID | the DID document of a `did:web` |
-| `logs` | DID | the text of a `did:webvh` log |
-| `statusLists` | URL | the signed status list |
-| `authority` | DID | the authority facts: `lastSeenEpoch`, `currentStatus`, `liveCosignOk`, `state`, `trustedAuthorities`, `voucherEpoch`, `equivocations`, `equivocationKeys` |
+| `logs` | DID | `{"text": the did:webvh log, "seen": version}`. `seen` is the newest version of this DID that the host has accepted before, or null |
+| `statusLists` | URL | the signed status list, or `{"kept": true, "list": the list}` for one the host had kept from before |
+| `freshStatusLists` | URL | a kept list, fetched again. It is asked for when the kept one cannot be used, and `can` does not name it |
+| `authority` | DID | the authority facts: `lastSeenEpoch`, `currentStatus`, `liveCosignOk`, `state`, `trustedAuthorities`, `voucherEpoch`, `equivocations`, `equivocationKeys`. `lastSeenEpoch` is a number, or `{"by": {...}}` as in `epochs` |
 | `lastPulse` | DID | `{"at": time}`, and `{"at": null}` when there was no pulse |
-| `epochs` | DID | `{"epoch": number}`, and `{"epoch": null}` when it is not known |
+| `epochs` | DID | `{"by": {authority DID: number}}`: what each authority said. The highest one counts, without those from an authority on this server's own revoked list. A host that names no authority says `{"epoch": number}`, and `{"epoch": null}` when it knows none |
 
 `expect` has these members.
 
@@ -85,17 +88,20 @@ For a guard that is asked again and again, and says each time what it needs next
 is all that the host has so far, and `reply` is what the guard says to it:
 
 - `{"next":"fetch","fetch":{kind: [names]}}`: ask the host for these, then come again.
-- `{"next":"mark","replay":{"key","expiresAt"},"ifFirst":D,"ifUsed":D,"ifFailed":D}`:
+- `{"next":"mark","replay":{"key","expiresAt"},"seen":{},"ifFirst":D,"ifUsed":D,"ifFailed":D}`:
   ask the replay store, and take the decision that fits its answer.
-- `{"next":"done","decision":D}`: this is the decision.
+- `{"next":"done","decision":D,"seen":{}}`: this is the decision.
+
+`seen` is always there: keep each version in it, also when the call is refused.
 
 Keys are asked for one after another, from the root down: a DID is not looked up
 before the grant that names it has verified. Then all status lists are asked for
-in one round. Then `authority`, `lastPulse` and `epochs` are asked for in one
-round, and `lastPulse` only for a tier that sets `intentSealMaxAge`.
+in one round, and in the next one those kept lists that cannot be used. Then
+`authority`, `lastPulse` and `epochs` are asked for in one round, and `lastPulse`
+only for a tier that sets `intentSealMaxAge`.
 
 A long chain of grants takes many rounds: one for each key that is fetched, and
-then up to two more.
+then up to three more. Nothing is asked for twice.
 
 `ifFailed` has no note, since only the host knows what went wrong.
 

@@ -19,6 +19,7 @@ runs, so the stored files are checked against the guard on every test run.
 
 import base64
 import copy
+import importlib.util
 import json
 import logging
 import sys
@@ -35,6 +36,8 @@ CONTEXTS = ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/
 
 #: What a host can be asked for, in the order the guard asks.
 KINDS = ("documents", "logs", "statusLists", "authority", "lastPulse", "epochs")
+#: A status list the host had kept, fetched again. Nobody names it in ``can``.
+AGAIN = "freshStatusLists"
 
 #: The steps of the guard, as vouch/guard/_engine.py numbers them.
 STEPS = {
@@ -68,6 +71,8 @@ NO_TEMPLATE_IN_GO = "The Go guard takes the finished resource, so nothing there 
 NO_DOCUMENT_IN_GO = "The Go guard asks its host for a key, and does not see the DID document."
 ALL = ("python", "typescript", "go", "rust", "cpp", "dotnet", "java", "swift")
 NOT_GO = [name for name in ALL if name != "go"]
+KEEPS_LISTS = [name for name in ALL if name not in ("typescript", "go")]
+KEEPS_NONE = "The TypeScript and Go guards ask their host for a status list one time only."
 
 
 def text_of(moment: datetime) -> str:
@@ -100,11 +105,12 @@ class Host:
         self.store = store
         self.asked: Dict[str, List[str]] = {}
         self.missing: Dict[str, List[str]] = {}
+        self.seen: Dict[str, str] = {}
         self.replay: Optional[Dict[str, Any]] = None
 
     def get(self, kind: str, name: str) -> Any:
         """The answer for ``name``, or an error when there is none."""
-        if kind not in self.can:
+        if kind not in self.can and kind != AGAIN:
             raise LookupError(f"{kind} cannot be asked for here")
         asked = self.asked.setdefault(kind, [])
         if name not in asked:
@@ -119,13 +125,30 @@ class Host:
             raise LookupError(f"{name} could not be fetched")
         return copy.deepcopy(given[name])
 
+    def keeps_lists(self) -> bool:
+        lists = self.answers.get("statusLists", {}).values()
+        return any("kept" in given for given in lists if given is not None)
+
+    def status_list(self, url: str, usable: Any = None, **options: Any) -> Any:
+        """The status list at ``url``, as the SDK's own fetcher gives it: a list
+        it had kept is used while ``usable`` says so, and else fetched again."""
+        given = self.get("statusLists", url)
+        if "kept" not in given:
+            return given
+        if usable is None or usable(given["list"]):
+            return given["list"]
+        return self.get(AGAIN, url)
+
     def document(self, did: str) -> Any:
         from vouch.did import web, webvh
 
         if did.startswith("did:webvh:"):
-            log = self.get("logs", did).encode("utf-8")
+            log = self.get("logs", did)
             resolved = webvh._resolve_for_verifier(
-                did, timeout=5, record=None, fetch=lambda url: log
+                did,
+                timeout=5,
+                record=Record(log["seen"], self.seen),
+                fetch=lambda url: log["text"].encode("utf-8"),
             )
             return resolved.document
         return web.DIDDocument.from_json(self.get("documents", did))
@@ -149,16 +172,46 @@ class Listed:
         return self._text
 
 
+class Record:
+    """The did:webvh versions a host has seen: one of them, and those it is
+    told to keep."""
+
+    def __init__(self, seen: Optional[str], kept: Dict[str, str]) -> None:
+        self._seen = seen
+        self._kept = kept
+
+    def get(self, did: str) -> Optional[str]:
+        return self._seen
+
+    def put(self, did: str, version: str) -> None:
+        self._kept[did] = version
+
+
+def epoch_from(did: str, given: Dict[str, Any]) -> Any:
+    """The epoch that counts, of what each authority said. The guard says which
+    authorities do not count while it asks."""
+    from vouch.status.authority import AuthorityEpochs
+
+    if "by" not in given:
+        return given["epoch"]
+    said = AuthorityEpochs({Party(40).did: None})
+    said._highest[did] = dict(given["by"])
+    return said.epoch(did)
+
+
 class EpochSource:
     def __init__(self, host: Host) -> None:
         self._host = host
 
     def epoch(self, did: str) -> Any:
-        return self._host.get("epochs", did)["epoch"]
+        return epoch_from(did, self._host.get("epochs", did))
 
 
-def facts_of(given: Dict[str, Any]) -> Any:
+def facts_of(did: str, given: Dict[str, Any]) -> Any:
     from vouch.guard import AuthorityFacts
+
+    if isinstance(given.get("lastSeenEpoch"), dict):
+        given = dict(given, lastSeenEpoch=epoch_from(did, given["lastSeenEpoch"]))
 
     names = {
         "lastSeenEpoch": "last_seen_epoch",
@@ -187,7 +240,7 @@ def guard_for(case: Dict[str, Any], host: Host) -> Any:
 
     options: Dict[str, Any] = {}
     if "authority" in host.can:
-        options["authority_source"] = lambda did, voucher: facts_of(host.get("authority", did))
+        options["authority_source"] = lambda did, voucher: facts_of(did, host.get("authority", did))
     if "epochs" in host.can:
         options["epochs"] = EpochSource(host)
     if "lastPulse" in host.can:
@@ -205,7 +258,9 @@ def guard_for(case: Dict[str, Any], host: Host) -> Any:
     guard = Guard(
         policy_from(case["policy"]),
         replay_store=host,
-        status_fetch=lambda url: host.get("statusLists", url),
+        # Without one, the guard uses the SDK's own fetcher, which keeps lists.
+        # ``run`` puts the host in its place.
+        status_fetch=None if host.keeps_lists() else host.status_list,
         clock=lambda: parse_protocol_time(case["now"]),
         **options,
     )
@@ -297,6 +352,7 @@ def run(case: Dict[str, Any], store: Optional[str] = None) -> Any:
             mock.patch.object(
                 _engine.DidDocumentCache, "load", lambda self, did, timeout: host.document(did)
             ),
+            mock.patch("vouch.status.list._default_fetch", host.status_list),
             mock.patch.object(
                 verifier, "_fetch_document", lambda did, *given, **named: host.document(did)
             ),
@@ -328,7 +384,12 @@ def decide(case: Dict[str, Any]) -> Dict[str, Any]:
     decision, host = run(case)
     if host.missing:
         raise AssertionError(f"{case['name']}: no answer in the case for {host.missing}")
-    return {"expect": decision, "replay": host.replay, "asked": host.asked}
+    return {
+        "expect": decision,
+        "replay": host.replay,
+        "seen": host.seen,
+        "asked": host.asked,
+    }
 
 
 #: These three are asked for in one round, the last one.
@@ -344,10 +405,11 @@ def step(case: Dict[str, Any], answers: Dict[str, Any]) -> Dict[str, Any]:
     if host.missing:
         return {"next": "fetch", "fetch": host.missing}
     if host.replay is None:
-        return {"next": "done", "decision": decision}
+        return {"next": "done", "decision": decision, "seen": host.seen}
     return {
         "next": "mark",
         "replay": host.replay,
+        "seen": host.seen,
         "ifFirst": decision,
         "ifUsed": run(given, "used")[0],
         "ifFailed": without_error_name(run(given, "error")[0]),
@@ -693,6 +755,68 @@ class Cases:
             other["expect"]["detail"],
         ):
             raise AssertionError(f"{name}: both failures read the same")
+
+
+class History:
+    """A did:webvh DID whose key was changed once, and that was then given up."""
+
+    def __init__(self) -> None:
+        script = VECTORS / "did-webvh" / "generate.py"
+        spec = importlib.util.spec_from_file_location("vectors_did_webvh_logs", script)
+        logs = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(logs)
+
+        place = "history.example"
+        first = Party(8, f"did:webvh:{{SCID}}:{place}")
+        log = logs.Log(place).create([1], at(-3 * 86400), logs.genesis([1]), first.document())
+        self.did = log.did
+        self.old, self.new = Party(8, self.did), Party(9, self.did)
+        # The same first entry, and another second one.
+        other = copy.deepcopy(log).update([1], at(-2 * 86400), {}, Party(7, self.did).document())
+        self.other = other.entries[-1]["versionId"]
+        log.update([1], at(-2 * 86400), {}, self.new.document())
+        log.update([1], at(-86400), {"updateKeys": [], "deactivated": True})
+        self.versions = [entry["versionId"] for entry in log.entries]
+        self._log = log
+
+    def text(self, entries: int) -> str:
+        return self._log.truncated(entries).decode("utf-8")
+
+
+def add_logs(add: Any) -> None:
+    """The cases about did:webvh logs, and the version a host has seen."""
+    history = History()
+    trusted = policy({"issuers": [history.did]})
+    v1, v2, v3 = history.versions
+    old, new = (credential(party, intent()) for party in (history.old, history.new))
+    for name, shown, entries, seen, step in (
+        ("the key is in the DID's log, which is seen for the first time", old, 1, None, 10),
+        ("the log is the one seen before", old, 1, v1, 10),
+        ("the log has grown, and holds a new key", new, 2, v1, 10),
+        ("the log has grown, and the old key signed the credential", old, 2, v1, 6),
+        ("the log is older than the one seen, and the old key is still in it", old, 1, v2, 6),
+        ("the version seen is not in the log", new, 2, history.other, 6),
+        ("the DID was given up", new, 3, None, 6),
+        ("the DID was given up since its log was seen", new, 3, v2, 6),
+        ("the log is from before the DID was given up", new, 2, v3, 6),
+    ):
+        answer = {"text": history.text(entries), "seen": seen}
+        add(f"logs: {name}", step, trusted, shown, answers={"logs": {history.did: answer}})
+    changed = history.text(1).replace("history.example", "other.example")
+    for name, answer in (
+        ("could not be fetched", None),
+        ("has a changed line", {"text": changed, "seen": None}),
+        ("is empty", {"text": "", "seen": None}),
+    ):
+        add(f"logs: the DID's log {name}", 6, trusted, old, answers={"logs": {history.did: answer}})
+    first_seen = {"text": history.text(1), "seen": None}
+    add(
+        "logs: an issuer that is not trusted is not looked up",
+        2,
+        policy({"issuers": [Party(2).did]}),
+        old,
+        answers={"logs": {history.did: first_seen}},
+    )
 
 
 def build_cases() -> List[Dict[str, Any]]:
@@ -1275,32 +1399,7 @@ def build_cases() -> List[Dict[str, Any]]:
         only_agent,
         by_web,
     )
-    from vouch.did import webvh
-
-    history = Party(8)
-    history_did, log = webvh.create_log(
-        history.key, "history.example", now=CLOCK - timedelta(days=1)
-    )
-    history = Party(8, history_did)
-    by_history = credential(history, intent())
-    add(
-        "logs: the key is in the DID's log",
-        10,
-        policy({"issuers": [history_did]}),
-        by_history,
-        answers={"logs": {history_did: log.decode("utf-8")}},
-    )
-    for name, answer in (
-        ("could not be fetched", None),
-        ("has a changed line", log.decode("utf-8").replace("history.example", "other.example")),
-    ):
-        add(
-            f"logs: the DID's log {name}",
-            6,
-            policy({"issuers": [history_did]}),
-            by_history,
-            answers={"logs": {history_did: answer}},
-        )
+    add_logs(add)
 
     # -- grants
     def acting(
@@ -1493,6 +1592,38 @@ def build_cases() -> List[Dict[str, Any]]:
             {"action": "read", "resource": "reports/q3", "tier": tier},
             **told(hour_old),
         )
+
+    # -- a list this host had kept
+    def had_kept(published: Any) -> Dict[str, Any]:
+        return {"kept": True, "list": published}
+
+    once_more = {"languages": KEEPS_LISTS, "why": KEEPS_NONE}
+    month_old = status_list(company, CARDS, NONE_SET, start=-31 * 86400, validUntil=at(60))
+    not_its_own = status_list(stranger, CARDS, NONE_SET)
+    for name, old_one, new_one, step in (
+        ("it is still good, so it is not fetched again", none_set, ..., 10),
+        ("it says revoked, so it is not fetched again", first_set, ..., 6),
+        ("it is too old, and the new one is good", month_old, none_set, 10),
+        ("it is too old, and the new one says revoked", month_old, first_set, 6),
+        ("it is too old, and no new one can be fetched", month_old, None, 6),
+        ("it is too old, and so is the new one", month_old, month_old, 6),
+        ("another key signed it, and the new one is good", not_its_own, none_set, 10),
+        ("another key signed both", not_its_own, not_its_own, 6),
+    ):
+        lists = {"statusLists": {CARDS: had_kept(old_one)}}
+        if new_one is not ...:
+            lists[AGAIN] = {CARDS: new_one}
+        add(f"kept list: {name}", step, trust_co, listed_card, answers=lists, **once_more)
+    add(
+        "kept list: it is too old for a critical call only, and the new one is good",
+        10,
+        trust_co,
+        listed_card,
+        {"action": "read", "resource": "reports/q3", "tier": "critical"},
+        answers={"statusLists": {CARDS: had_kept(hour_old)}, AGAIN: {CARDS: none_set}},
+        **once_more,
+    )
+
     listed_grant = credential(
         company,
         intent(resource="reports", delegatee=agent.did),
@@ -1543,6 +1674,22 @@ def build_cases() -> List[Dict[str, Any]]:
                 }
             }
         ),
+    )
+
+    old_grants = status_list(company, GRANTS, NONE_SET, start=-31 * 86400, validUntil=at(60))
+    add(
+        "kept list: of two, only the one that is too old is fetched again",
+        10,
+        roots,
+        both_listed,
+        answers={
+            "statusLists": {
+                agent_list: had_kept(status_list(agent, agent_list, NONE_SET)),
+                GRANTS: had_kept(old_grants),
+            },
+            AGAIN: {GRANTS: grants_none},
+        },
+        **once_more,
     )
 
     # -- this server's own revoked list
@@ -1953,13 +2100,24 @@ def build_cases() -> List[Dict[str, Any]]:
         )
 
     counting = [*FETCHES, "epochs"]
+    first_authority, second_authority = Party(40), Party(41)
+
+    def said(*by: Any) -> Dict[str, Any]:
+        """What the first authority said, and the second one."""
+        both = (first_authority.did, second_authority.did)
+        return {"by": {did: epoch for did, epoch in zip(both, by) if epoch is not None}}
+
     for name, recorded, answer, step in (
-        ("the current one", 3, {"epoch": 3}, 10),
-        ("an old one", 2, {"epoch": 3}, 8),
-        ("one this guard has not seen", 4, {"epoch": 3}, 8),
-        ("not written down", ..., {"epoch": 3}, 8),
-        ("written as text", "3", {"epoch": 3}, 8),
-        ("one this guard knows nothing of", 3, {"epoch": None}, 8),
+        ("the current one", 3, said(3), 10),
+        ("an old one", 2, said(3), 8),
+        ("one this guard has not seen", 4, said(3), 8),
+        ("not written down", ..., said(3), 8),
+        ("written as text", "3", said(3), 8),
+        ("one no authority spoke of", 3, said(), 8),
+        ("the current one, from a host that names no authority", 3, {"epoch": 3}, 10),
+        ("one a host that names no authority knows nothing of", 3, {"epoch": None}, 8),
+        ("two authorities disagree, and the higher one fits", 3, said(3, 2), 10),
+        ("two authorities disagree, and the higher one does not fit", 3, said(3, 4), 8),
     ):
         asked = {} if recorded in (..., "3") else {"epochs": {agent.did: answer}}
         add(f"epoch: {name}", step, roots, in_epoch(recorded), can=counting, answers=asked)
@@ -1972,6 +2130,55 @@ def build_cases() -> List[Dict[str, Any]]:
         answers={"epochs": {agent.did: None}},
         free_note=True,
     )
+
+    def state(party: Party, about: Party, epoch: int) -> Dict[str, Any]:
+        """An authority's own signed word, for an SDK that keeps these itself."""
+        return party.sign(
+            {
+                "@context": CONTEXTS,
+                "id": f"urn:uuid:00000000-0000-4000-b000-{epoch:012x}",
+                "type": ["VerifiableCredential", "AuthorityState"],
+                "issuer": party.did,
+                "validFrom": NOW,
+                "validUntil": "2126-12-01T10:01:00Z",
+                "credentialSubject": {
+                    "id": about.did,
+                    "authorityEpoch": epoch,
+                    "status": "active",
+                },
+            }
+        )
+
+    off = {"revokedList": revoked({"did": second_authority.did})}
+    for name, by, step in (
+        ("only an authority this server revoked spoke of it", (None, 3), 8),
+        ("the current one, and an authority this server revoked says a later one", (3, 9), 10),
+    ):
+        both = zip((first_authority, second_authority), by)
+        add(
+            f"epoch: {name}",
+            step,
+            roots,
+            in_epoch(3),
+            can=counting,
+            answers={"epochs": {agent.did: said(*by)}},
+            authorityStates=[state(who, agent, epoch) for who, epoch in both if epoch is not None],
+            **off,
+        )
+    for name, by, list_of, step in (
+        ("the higher of two epochs counts", (4, 9), {}, 8),
+        ("an epoch from an authority this server revoked does not count", (4, 9), off, 10),
+        ("only an authority this server revoked said an epoch", (None, 4), off, 8),
+    ):
+        add(
+            f"authority: {name}",
+            step,
+            only_agent,
+            good,
+            dict(plain, tier="sensitive"),
+            **authority({"lastSeenEpoch": said(*by), "voucherEpoch": 4}),
+            **list_of,
+        )
     add("epoch: a call under no grant is not asked about", 10, only_agent, good, can=counting)
 
     by_epoch = policy(
@@ -2070,7 +2277,7 @@ def build_cases() -> List[Dict[str, Any]]:
             "documents": {web_company.did: web_company.document(), web.did: web.document()},
             "statusLists": {GRANTS: status_list(web_company, GRANTS, NONE_SET)},
             "lastPulse": {helper.did: {"at": at(-30)}},
-            "epochs": {helper.did: {"epoch": 3}, web.did: {"epoch": 1}},
+            "epochs": {helper.did: said(3), web.did: said(1)},
         },
         **with_key,
     )
@@ -2128,7 +2335,7 @@ def build_cases() -> List[Dict[str, Any]]:
         8,
         8,
         dict(policy_text=seal_and_roots, shown=in_epoch(2), can=counting),
-        dict(policy_text=roots, answers={"epochs": {agent.did: {"epoch": 3}}}),
+        dict(policy_text=roots, answers={"epochs": {agent.did: said(3)}}),
     )
     first(
         "a grant from an old epoch, and a workspace nobody checks",
@@ -2139,9 +2346,9 @@ def build_cases() -> List[Dict[str, Any]]:
             shown=in_epoch(2),
             call=dict(plain, peerSpiffeId=home),
             can=counting,
-            answers={"epochs": {agent.did: {"epoch": 3}}},
+            answers={"epochs": {agent.did: said(3)}},
         ),
-        dict(answers={"epochs": {agent.did: {"epoch": 2}}}),
+        dict(answers={"epochs": {agent.did: said(2)}}),
     )
     first(
         "no session, for a credential used before",
@@ -2240,13 +2447,21 @@ IN_ROUNDS = (
     "documents: the DID document could not be fetched",
     "documents: this host fetches none",
     "documents: an issuer that is not trusted is not looked up",
-    "logs: the key is in the DID's log",
+    "logs: the key is in the DID's log, which is seen for the first time",
+    "logs: the log has grown, and holds a new key",
+    "logs: the log is older than the one seen, and the old key is still in it",
+    "logs: the DID was given up",
     "grants: both keys are fetched, the root's first",
     "grants: the root's key cannot be fetched, so the agent's is not asked for",
     "grants: the grant is not genuine, so the agent's key is not asked for",
     "status: not revoked",
     "status: revoked",
     "status: the list could not be fetched",
+    "kept list: it is still good, so it is not fetched again",
+    "kept list: it is too old, and the new one is good",
+    "kept list: it is too old, and no new one can be fetched",
+    "kept list: another key signed it, and the new one is good",
+    "kept list: of two, only the one that is too old is fetched again",
     "order: the credential and its grant are both revoked",
     "authority: the epoch is the current one",
     "authority: it could not be asked",
@@ -2254,6 +2469,8 @@ IN_ROUNDS = (
     "epoch: the current one",
     "epoch: an old one",
     "epoch: it could not be asked",
+    "epoch: only an authority this server revoked spoke of it",
+    "epoch: two authorities disagree, and the higher one does not fit",
     "epoch: an old one, as the authority says, since a tier of this policy checks it",
     "everything a host can be asked for",
 )
