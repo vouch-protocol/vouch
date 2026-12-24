@@ -485,6 +485,18 @@ fn an_edited_entry_is_refused_by_everyone() {
 }
 
 #[test]
+fn a_file_that_is_not_a_trail_is_never_handed_back() {
+    let folder = Folder::new("not-a-trail");
+    let path = folder.join("secrets.txt");
+    fs::write(&path, "api_key=SECRET-VALUE-123\nline2\n").unwrap();
+    let read = call(json!({"fn": "read", "path": text(&path)})).unwrap();
+    assert_eq!(read["ok"], false);
+    assert_eq!(read["reasons"], json!(["line_malformed:1"]));
+    assert_eq!(read["text"], Value::Null);
+    assert!(!read.to_string().contains("SECRET"));
+}
+
+#[test]
 fn a_line_not_exactly_as_written_is_refused() {
     let folder = Folder::new("not-exact");
     let path = folder.join("trail.jsonl");

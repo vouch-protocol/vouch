@@ -15,8 +15,9 @@
 //! network drive may ignore the lock, and only the last part of the path is
 //! checked for a link.
 
-use std::fs::{File, Metadata, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions, TryLockError};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -179,7 +180,8 @@ fn append_json(request: &Value) -> Result<Value> {
 }
 
 /// `{"path", "signedHead"?, "publicKey"?}` to the answer of `trailRead` and
-/// the text.
+/// the text. The text is null when a line is not a trail line. The path is
+/// the caller's own, never text from outside.
 ///
 /// For someone who checks a trail they did not write: it refuses a link at
 /// the path and anything that is not a regular file, and it reads under a
@@ -189,7 +191,7 @@ fn read_json(request: &Value) -> Result<Value> {
     let path = path_member(members)?;
     head_member(members)?;
     let file = open_existing(&path, false)?
-        .ok_or_else(|| refusal(format!("there is no trail file at {path}")))?;
+        .ok_or_else(|| refusal(format!("there is no trail file at {path}", path = shown(&path))))?;
     let held = Held::shared(&file)?;
     let mut bytes = Vec::new();
     (&file)
@@ -200,8 +202,13 @@ fn read_json(request: &Value) -> Result<Value> {
         .map_err(|_| refusal("entry_malformed: the trail file is not UTF-8 text"))?;
     let head = audit_trail::head_member(members)?;
     let check = audit_trail::check_text(&text, None, &[], head.as_ref())?;
+    // Only a file whose every line is a trail line is handed back.
+    let text = match check.malformed_line {
+        None => Value::String(text),
+        Some(_) => Value::Null,
+    };
     let mut answer = audit_trail::check_answer(&check);
-    answer["text"] = Value::String(text);
+    answer["text"] = text;
     Ok(answer)
 }
 
@@ -217,7 +224,7 @@ fn truncate_torn_tail_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "path"])?;
     let path = path_member(members)?;
     let file = open_existing(&path, true)?
-        .ok_or_else(|| refusal(format!("there is no trail file at {path}")))?;
+        .ok_or_else(|| refusal(format!("there is no trail file at {path}", path = shown(&path))))?;
     let held = Held::exclusive(&file)?;
     let meta = file
         .metadata()
@@ -513,16 +520,14 @@ fn append_locked(tracked: &mut Tracked, file: &File, entry: &Value) -> Result<(S
     if tracked.exists && tracked.identity.is_some() && tracked.identity != id {
         return refuse(format!(
             "the trail file {path} was replaced: the path no longer names the file this \
-             writer opened"
-        ));
+             writer opened", path = shown(&path)));
     }
     if !unchanged(tracked, file, &meta)? {
         read_again(tracked, file)?;
     }
     if look(file)?.len() != tracked.size {
         return refuse(format!(
-            "another program wrote to {path} without taking its lock, so nothing was written"
-        ));
+            "another program wrote to {path} without taking its lock, so nothing was written", path = shown(&path)));
     }
 
     let (line, next) = build_line(&tracked.chain, entry)?;
@@ -539,8 +544,7 @@ fn append_locked(tracked: &mut Tracked, file: &File, entry: &Value) -> Result<(S
         return refuse(format!(
             "another program wrote to {path} at the same moment without taking its lock. \
              This entry may be out of place, so it is not counted as recorded. Open the \
-             trail again to see where it stands"
-        ));
+             trail again to see where it stands", path = shown(&path)));
     }
     tracked.size += bytes.len() as u64;
     tracked.ends_newline = true;
@@ -663,7 +667,7 @@ fn write_and_sync(file: &File, size: u64, bytes: &[u8], path: &str) -> Result<()
              call truncateTornTail"
         }
     };
-    refuse(format!("could not {what} {path} ({}). {after}", e.kind()))
+    refuse(format!("could not {what} {path} ({}). {after}", e.kind(), path = shown(&path)))
 }
 
 // ---------------------------------------------------------------------------
@@ -923,25 +927,44 @@ fn entry_shape(value: &Value) -> Tail {
 /// The lock on an open file, let go when this is dropped.
 struct Held<'a>(&'a File);
 
+/// How long a reader or a writer waits for the lock before it gives up.
+const LOCK_WAIT: Duration = Duration::from_secs(60);
+
+/// The pause between two tries for the lock.
+const LOCK_PAUSE: Duration = Duration::from_millis(50);
+
+type TryLock = fn(&File) -> core::result::Result<(), TryLockError>;
+
 impl<'a> Held<'a> {
     /// The writer's lock. It waits while another program holds the file.
     fn exclusive(file: &'a File) -> Result<Self> {
-        Self::take(file, File::lock)
+        Self::take(file, File::try_lock, LOCK_WAIT)
     }
 
     /// A reader's lock. It waits while a writer is part way through a line.
     fn shared(file: &'a File) -> Result<Self> {
-        Self::take(file, File::lock_shared)
+        Self::take(file, File::try_lock_shared, LOCK_WAIT)
     }
 
-    /// Wait for the lock, again when a signal cuts the wait short.
-    fn take(file: &'a File, lock: fn(&File) -> io::Result<()>) -> Result<Self> {
+    /// Try for the lock until `wait` is over, then give up with an error.
+    fn take(file: &'a File, lock: TryLock, wait: Duration) -> Result<Self> {
+        let start = Instant::now();
         loop {
             match lock(file) {
                 Ok(()) => return Ok(Held(file)),
-                Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                Err(e) => return refuse(format!("could not lock the trail file ({})", e.kind())),
+                Err(TryLockError::WouldBlock) => {}
+                Err(TryLockError::Error(e)) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(TryLockError::Error(e)) => {
+                    return refuse(format!("could not lock the trail file ({})", e.kind()))
+                }
             }
+            if start.elapsed() >= wait {
+                return refuse(format!(
+                    "another program holds the trail file; gave up after {} seconds",
+                    wait.as_secs()
+                ));
+            }
+            std::thread::sleep(LOCK_PAUSE);
         }
     }
 }
@@ -964,11 +987,10 @@ fn open_existing(path: &str, write: bool) -> Result<Option<File>> {
     };
     if before.file_type().is_symlink() {
         return refuse(format!(
-            "the audit trail path {path} is a symbolic link; refusing to follow it"
-        ));
+            "the audit trail path {path} is a symbolic link; refusing to follow it", path = shown(&path)));
     }
     if !before.is_file() {
-        return refuse(format!("the audit trail path {path} is not a regular file"));
+        return refuse(format!("the audit trail path {path} is not a regular file", path = shown(&path)));
     }
     let mut options = OpenOptions::new();
     options.read(true);
@@ -986,8 +1008,7 @@ fn open_existing(path: &str, write: bool) -> Result<Option<File>> {
         .map_err(|e| io_refusal("look at", path, &e))?;
     if after.file_type().is_symlink() || !after.is_file() || !same_file(&before, &after) {
         return refuse(format!(
-            "the audit trail path {path} changed while it was being opened; refusing it"
-        ));
+            "the audit trail path {path} changed while it was being opened; refusing it", path = shown(&path)));
     }
     Ok(Some(file))
 }
@@ -1010,20 +1031,18 @@ fn create_new(path: &str) -> Result<Option<File>> {
 /// the file, or another owner, could change it behind the writer's back.
 fn check_writable(meta: &Metadata, path: &str) -> Result<()> {
     if !meta.is_file() {
-        return refuse(format!("the audit trail path {path} is not a regular file"));
+        return refuse(format!("the audit trail path {path} is not a regular file", path = shown(&path)));
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         if meta.nlink() != 1 {
             return refuse(format!(
-                "the audit trail file {path} has more than one hard link; refusing it"
-            ));
+                "the audit trail file {path} has more than one hard link; refusing it", path = shown(&path)));
         }
         if meta.uid() != effective_user() {
             return refuse(format!(
-                "the audit trail file {path} is owned by another user; refusing it"
-            ));
+                "the audit trail file {path} is owned by another user; refusing it", path = shown(&path)));
         }
     }
     Ok(())
@@ -1126,16 +1145,57 @@ fn refuse<T>(text: impl Into<String>) -> Result<T> {
     Err(refusal(text))
 }
 
+/// The longest part of a path that goes into a message.
+const MAX_PATH_SHOWN: usize = 200;
+
+/// A path as a message shows it: quoted, with control characters escaped, and
+/// cut at [`MAX_PATH_SHOWN`] characters.
+fn shown(path: impl AsRef<str>) -> String {
+    let path = path.as_ref();
+    match path.char_indices().nth(MAX_PATH_SHOWN) {
+        Some((end, _)) => format!("{:?}...", &path[..end]),
+        None => format!("{path:?}"),
+    }
+}
+
 fn io_refusal(what: &str, path: &str, e: &io::Error) -> CoreError {
     refusal(format!(
         "could not {what} the trail file {path} ({})",
-        e.kind()
-    ))
+        e.kind(), path = shown(&path)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_lock_makes_the_wait_give_up() {
+        let dir = std::env::temp_dir().join(format!("vouch-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("trail.jsonl");
+        std::fs::write(&path, b"").unwrap();
+        // A second open of the file, even for reading only, may hold the lock.
+        let holder = File::open(&path).unwrap();
+        holder.lock().unwrap();
+        let other = File::open(&path).unwrap();
+        let short = Duration::from_millis(200);
+        for lock in [File::try_lock as TryLock, File::try_lock_shared] {
+            let started = Instant::now();
+            let error = Held::take(&other, lock, short).err().unwrap().to_string();
+            assert!(error.contains("another program holds the trail file"), "{error}");
+            assert!(started.elapsed() >= short);
+        }
+        holder.unlock().unwrap();
+        assert!(Held::take(&other, File::try_lock, short).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_path_in_a_message_is_quoted_and_cut() {
+        assert_eq!(shown("/x/trail\nFAKE: ok"), "\"/x/trail\\nFAKE: ok\"");
+        let long = "a".repeat(5_000);
+        assert_eq!(shown(&long).len(), MAX_PATH_SHOWN + 5);
+    }
 
     #[test]
     fn a_cut_line_is_removed_and_a_whole_entry_stays() {
