@@ -22,16 +22,19 @@
  * https). The guard signs it as it was sent. A framework that writes another
  * host into the URL than the Host header names needs a `resource` instead. On
  * every route, a Host header that holds more than a host and a port is
- * refused, and so is a URL that holds a `#`, a path with a `.`, `..` or empty
- * piece, a path that escapes a letter, digit, `-`, `.`, `_` or `~` (such as
- * `%61` for `a`), or a query with a `.` or `..` piece. Each is refused as
- * `invalid resource`. No client sends a `#` or needs those escapes, and some
- * routers read them otherwise than the rules do.
+ * refused, and so is a URL that holds a `#`, a path with an empty piece, or
+ * a path or query with a piece that reads as `.` or `..` (also escaped, with
+ * a space or control character around it, or cut at a `;`). Each is refused
+ * as `invalid resource`. A path that escapes a letter, digit, `-`, `.`, `_` or
+ * `~` (such as `%61` for `a`) is signed in its one form, with the character
+ * itself, as the rules read it.
  *
  * On a route that signs the body for POST, PUT, PATCH and DELETE (the
- * default), a request with another method, such as GET or HEAD, is refused
- * when its headers say it carries a body (a `Content-Length` other than 0, or
- * a `Transfer-Encoding`), because its credential covers none. A POST, PUT,
+ * default), a request with another method, such as GET, HEAD or OPTIONS, is
+ * refused when it carries a body: its headers say so (a `Content-Length`
+ * other than 0, or a `Transfer-Encoding`), or a byte of it arrives, as an
+ * HTTP/2 server may send one with neither header. Its credential covers no
+ * body. A POST, PUT,
  * PATCH or DELETE whose headers say it carries a body, while the `Request`
  * holds none, is refused too: the body did not reach the guard.
  *
@@ -390,6 +393,29 @@ function announcesBody(request: Request): boolean {
   return length !== null && !/^[ \t]*0+[ \t]*$/.test(length);
 }
 
+/**
+ * Whether a byte of the request's body arrives. An HTTP/2 or HTTP/3 server may
+ * hand over a body with neither `Content-Length` nor `Transfer-Encoding`, so a
+ * copy is read until its end or its first byte; the route still reads the body.
+ */
+async function bodyArrives(request: Request): Promise<boolean> {
+  if (request.body === null) return false;
+  // Read before the guard, while the route may have seen it.
+  if (request.bodyUsed) return true;
+  const copy = request.clone();
+  const reader = copy.body?.getReader?.();
+  if (!reader) return (await copy.arrayBuffer()).byteLength > 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return false;
+    if (value.byteLength > 0) {
+      // Not awaited: it settles only when the handler's copy is dropped too.
+      reader.cancel().catch(() => undefined);
+      return true;
+    }
+  }
+}
+
 /** @throws TypeError the request's body is gone. */
 function unread(request: Request, action: string): void {
   if (!request.bodyUsed) return;
@@ -593,7 +619,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
       // The path and query in the one form both guards sign, the form httpResource writes.
       const query = url.search === '' ? '' : `?${urlText(url.search.slice(1), true)}`;
       const base = `${url.protocol}//${url.host}${urlText(url.pathname)}${query}`;
-      if (options.bindBody !== false && !inBody && announcesBody(request)) {
+      if (options.bindBody !== false && !inBody && (announcesBody(request) || (await bodyArrives(request)))) {
         // The credential for this method covers no body, while the route may still read the one that came.
         return { allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_UNSIGNED_BODY };
       }

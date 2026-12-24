@@ -156,8 +156,9 @@ describe('Shield primitives', () => {
     expect(normalizeResource('GET https://a/b/?x')).toBe('GET https://a/b/?x');
     expect(normalizeResource('https://a?x')).toBe('https://a?x');
     expect(normalizeResource('GET https://a/b?v=1.2')).toBe('GET https://a/b?v=1.2');
-    expect(normalizeResource('GET https://a/b?x=..&y=.')).toBe('GET https://a/b?x=..&y=.');
+    expect(normalizeResource('GET https://a/b?range=1..5')).toBe('GET https://a/b?range=1..5');
     for (const bad of [
+      'GET https://a/b?x=..&y=.',
       'GET https://a/b/../c',
       'GET https://a/b/./c',
       'GET https://a/%2E/c',
@@ -378,7 +379,7 @@ describe('Shield primitives', () => {
     expect(() => normalizePattern('https://..:8443/**')).toThrow('its host or user name reads as "." or ".."');
   });
 
-  it('reads a long name at once', () => {
+  it('refuses a long name at once', () => {
     for (const value of [
       'a'.repeat(200000),
       'a1'.repeat(100000),
@@ -388,8 +389,29 @@ describe('Shield primitives', () => {
       `GET https://h/${'/'.repeat(200000)}x`,
     ]) {
       const began = Date.now();
-      normalizeResource(value);
-      expect(() => normalizePattern(value)).not.toThrow(/never/);
+      expect(normalizeResource(value)).toBeNull();
+      expect(() => normalizePattern(value)).toThrow('longer than 16384 characters');
+      expect(Date.now() - began).toBeLessThan(2000);
+    }
+    // 16384 characters is the longest, counted as Python counts them: one emoji is one.
+    expect(normalizeResource(`reports/${'\u{1F600}'.repeat(8193)}`)).not.toBeNull();
+    expect(normalizeResource(`reports/${'\u{1F600}'.repeat(16376)}`)).not.toBeNull();
+    expect(normalizeResource(`reports/${'\u{1F600}'.repeat(16377)}`)).toBeNull();
+  });
+
+  it('matches the longest resource against many * parts at once', () => {
+    const pattern = normalizePattern(`GET https://api.example/**/${'*/'.repeat(60)}z`);
+    const start = 'GET https://api.example/';
+    for (const [path, fits] of [
+      [`${'a/'.repeat(8170)}z`, true],
+      ['a/'.repeat(8180), false],
+      ['a'.repeat(16300), false],
+    ] as const) {
+      expect((start + path).length).toBeLessThanOrEqual(16384);
+      const resource = normalizeResource(start + path);
+      expect(resource).not.toBeNull();
+      const began = Date.now();
+      expect(resourceMatches(pattern, resource as string)).toBe(fits);
       expect(Date.now() - began).toBeLessThan(2000);
     }
   });

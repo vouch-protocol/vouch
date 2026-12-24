@@ -289,10 +289,11 @@ def has_dot_piece(text: str, query: bool = False) -> bool:
     backslash and the look-alike slashes as ``/`` and the look-alike dots as
     dots; an escape that is not UTF-8 text counts too. In a path, a piece
     lies between ``/``. In a query, it lies between ``/``, ``&``, ``=``,
-    ``;``, ``#`` or ``?``, and counts when a ``/`` stands right before or
-    after it. So ``a/../b``, ``a%2f..%2fb``, ``%252e%252e/b`` and, in a
-    query, ``next=/..&a=1`` hold one, and ``a..b``, ``.well-known``,
-    ``...`` and the query ``x=..&y=.`` do not.
+    ``;``, ``#`` or ``?``. A piece counts with the spaces and control
+    characters around its dots dropped. So ``a/../b``, ``a%2f..%2fb``,
+    ``%252e%252e/b``, ``..\n`` and, in a query, ``next=/..&a=1`` and
+    ``dir=..`` hold one, and ``a..b``, ``.well-known``, ``...`` and the
+    query ``range=1..5`` do not.
     """
     from vouch.policy.rules import _has_a_dot_part, _tail_has_a_dot_part
 

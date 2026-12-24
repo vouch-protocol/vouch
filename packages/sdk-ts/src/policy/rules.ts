@@ -25,7 +25,8 @@
  * - `*` matches exactly one segment and never crosses a `/`;
  * - `**` matches zero or more segments and does cross `/`;
  * - everything else is literal, including `.`;
- * - matching is case sensitive.
+ * - matching is case sensitive;
+ * - a resource or rule longer than 16384 characters is unusable.
  *
  * A web address has one form: an optional method word and one space, then a
  * scheme of two or more characters, `://` and a host, then an optional path,
@@ -54,12 +55,26 @@
  *   with a query or fragment matches it piece by piece: there `*` covers one
  *   value and stops at `/`, `\`, `&`, `;`, `#` and their encoded forms, an
  *   empty piece matches only an empty piece, and a `**` that ends it stands
- *   for the rest. A rule without one allows any query and fragment when its
- *   last part is `*` or `**`, and none otherwise; `?**` at its end allows any
- *   query;
- * - a `.` or `..` part in its host name, user name or path, or between slashes
- *   in its query or fragment, also when written `%2e`, `%2f` or `%5c`, makes it
- *   unusable. So
+ *   for the rest. A key the rule's query names, with no `*` in it, must come
+ *   in the call's query as many times as in the rule's, so `?user=alice&**`
+ *   does not cover `?user=alice&user=bob`. A rule without one allows any query
+ *   and fragment when its last part is `*` or `**`, and none otherwise; `?**`
+ *   at its end allows any query;
+ * - in its path a `*` stops at `;` and `%3b`, as in a query, so `docs/*.pdf`
+ *   does not cover `docs/a.txt;.pdf`. A host name written in labels never
+ *   covers an IPv6 address in brackets; one in brackets covers only itself,
+ *   and a host of `*` alone covers any one host;
+ * - it is read in one form, a rule and a call alike: the method word in upper
+ *   case, the scheme in lower case and the port without leading zeros (see
+ *   oneForm). For http, https, ws, wss, ftp and file a host that ends in a
+ *   number is read as an IPv4 address by a URL reader, so it is unusable
+ *   unless it is four numbers from 0 to 255 with no leading zeros (a rule may
+ *   write `*` for whole numbers): `127.1` and `0x7f.0.0.1` are unusable, as
+ *   both are read as `127.0.0.1`;
+ * - a `.` or `..` part in its host name, user name or path, or as any piece
+ *   of its query or fragment, also when written `%2e`, `%2f` or `%5c`, makes it
+ *   unusable, and so does a control character written as an escape, or
+ *   `%252e`, `%252f` or `%255c`. So
  *   does a backslash anywhere, or `%2f`, `%5c`, `%3f` or `%23` in its path.
  *   Senders and servers clean a path before a request is made, so a real
  *   request has none of these.
@@ -82,13 +97,15 @@
  * could match it. A scheme there is two or more ASCII letters, digits, `+`,
  * `.` and `-`, starting with a letter.
  *
- * Everywhere, a part counts as `.` or `..` when it is one up to its first `;`
- * (plain or written `%3b`) and without what some tools drop at its end: spaces,
- * tabs and `+`, and a control character, space or tab written percent-encoded,
- * as in `..;`, `.. ` or `..%20`. The look-alikes U+FF0E, U+2024 and U+FE52 count
- * as `.`, U+2025 and U+FE30 as `..`, and U+FF0F, U+FF3C, U+2215, U+2044,
- * U+29F8, U+2216, U+FE68, U+00A5 and U+20A9 as `/`, because some tools turn them
- * into those characters.
+ * Everywhere, a part counts as `.` or `..` when it is one up to its first `;`,
+ * `?` or `#` (plain or written `%3b`) once what some tools drop at both of its
+ * ends is gone: a tab, a space, `+`, U+00A0, U+1680, U+2000 to U+200B, U+2028,
+ * U+2029, U+202F, U+205F, U+3000, U+FEFF and the control characters, as in
+ * `..;`, `.. `, ` ..` or `..%20`. It counts too when it is one once its escapes
+ * are decoded again, as in `..%2500`. The look-alikes U+FF0E, U+2024 and U+FE52
+ * count as `.`, U+2025 and U+FE30 as `..`, U+FF1B and U+FF1F as `;` and `?`,
+ * and U+FF0F, U+FF3C, U+2215, U+2044, U+29F8, U+2216, U+FE68, U+00A5 and
+ * U+20A9 as `/`, because some tools turn them into those characters.
  *
  * A resource with no `/` at all is one segment, which is what lets `public.*`
  * match a table name like `public.customers`.
@@ -106,6 +123,12 @@ export const REASON_MALFORMED_RULES = 'malformed rules';
 
 /** A pattern deeper than this is past legible. */
 const MAX_PATTERN_SEGMENTS = 64;
+
+/**
+ * The longest resource or rule that is read, in characters (code points, as
+ * Python counts them). A longer one is unusable, so no input takes long to read.
+ */
+const MAX_LENGTH = 16384;
 
 const RULE_KEYS = new Set(['id', 'action', 'target', 'resource', 'tier']);
 
@@ -191,15 +214,32 @@ const START_PIECES = new RegExp(
 const A_SPACE = new RegExp(`^[${SPACES}]$`);
 
 /**
- * What some tools drop at the end of a part: spaces, tabs and `+` (a space in a
- * query), and a control character, space or tab written percent-encoded.
- * Matched whole, from where the dots end.
+ * What the dot check drops at both ends of a piece before it decides whether
+ * the piece is `.` or `..`: a tab, a space, `+` (a space in a query), the
+ * Unicode spaces, the zero-width space and the byte-order mark, as some tools
+ * drop them, and the control characters, which a name may hold written as
+ * escapes. Written out the same in every language; never a library's own idea
+ * of white space.
  */
-const ONLY_DROPPED = new RegExp(
-  `^(?:[\\t+${SPACES}]|%(?:[01][0-9a-f]|20|7f|a0|c2%a0|e1%9a%80|e2%80%8[0-9ab]` +
-    '|e2%80%a[89f]|e2%81%9f|e3%80%80|ef%bb%bf))*$',
-  'i',
-);
+const DROPPED_AT_ENDS = new Set<number>([
+  0x09, 0x20, 0x2b, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009,
+  0x200a, 0x200b, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff,
+  ...Array.from({ length: 0x20 }, (_, code) => code),
+  ...Array.from({ length: 0x21 }, (_, at) => 0x7f + at),
+]);
+
+/** An escaped `%` before the escape of a `.`, `/` or `\`, which a server that decodes twice reads as that character. */
+const TWICE_ESCAPED = /%25(?:2e|2f|5c)/i;
+
+/** A host name's last label that a URL reader takes for a number: digits, or `0x` and hex digits. */
+const NUMBER_LABEL = /^(?:[0-9]+|0[xX][0-9A-Fa-f]*)$/;
+/** An IPv4 address the one way every reader writes it: four numbers from 0 to 255, with no leading zeros. */
+const OCTET = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])';
+const DOTTED_QUAD = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}$`);
+const AN_OCTET = new RegExp(`^${OCTET}$`);
+
+/** In a web address's path, where a part splits for a `*`: at `;` and its escape. */
+const IN_A_PART = /(;|%3b)/i;
 
 /** What a scheme holds: ASCII letters first, then also digits, `+`, `.` and `-`. */
 const LETTERS = new Set('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ');
@@ -207,7 +247,8 @@ const SCHEME_CHARACTERS = new Set([...LETTERS, ...'0123456789+.-']);
 
 /**
  * The dots that some tools turn into plain ones: fullwidth, one dot leader,
- * small full stop, two dot leader and its vertical form.
+ * small full stop, two dot leader and its vertical form. And the fullwidth `;`
+ * and `?`, which end a part for some servers once mapped.
  */
 const LOOK_ALIKE_DOTS_AS: Record<string, string> = {
   '\uff0e': '.',
@@ -215,6 +256,8 @@ const LOOK_ALIKE_DOTS_AS: Record<string, string> = {
   '\ufe52': '.',
   '\u2025': '..',
   '\ufe30': '..',
+  '\uff1b': ';',
+  '\uff1f': '?',
 };
 
 /**
@@ -372,15 +415,36 @@ function shown(text: string): string | null {
   return plain === null ? null : plain.replace(DISGUISED, (m) => DISGUISED_AS[m]);
 }
 
+/** `text` without what the dot check drops at both of its ends (see DROPPED_AT_ENDS). */
+function bare(text: string): string {
+  let start = 0;
+  let end = text.length;
+  // Every character dropped is one UTF-16 unit, so no pair is cut.
+  while (start < end && DROPPED_AT_ENDS.has(text.charCodeAt(start))) start += 1;
+  while (end > start && DROPPED_AT_ENDS.has(text.charCodeAt(end - 1))) end -= 1;
+  return text.slice(start, end);
+}
+
 /**
- * Whether a part is `.` or `..` up to its first `;`, `?` or `#` and without
- * what some tools drop at its end (see ONLY_DROPPED), as some servers read
- * `..;`, `.. ` and `..%20`, and a reader that takes a `?` or `#` for the end of
- * a path reads `..?x`. A look-alike dot counts as a dot.
+ * Whether a piece is `.` or `..` up to its first `;`, `?` or `#`, once what
+ * some tools drop at both ends is gone (see DROPPED_AT_ENDS). A look-alike dot
+ * counts as a dot, and a fullwidth `;` or `?` as the plain one.
+ */
+function readsAsDots(piece: string): boolean {
+  const cut = bare(piece.replace(LOOK_ALIKE_DOTS, (m) => LOOK_ALIKE_DOTS_AS[m]).split(PART_END, 1)[0]);
+  return cut === '.' || cut === '..';
+}
+
+/**
+ * Whether a part reads as `.` or `..`, as some servers read `..;`, `.. `,
+ * ` ..`, `..%20` and `..%00`, and a reader that takes a `?` or `#` for the end
+ * of a path reads `..?x`. So it does when its escapes are decoded once more, as
+ * a server that decodes twice reads it.
  */
 function isDot(piece: string): boolean {
-  const cut = piece.split(PART_END, 1)[0].replace(LOOK_ALIKE_DOTS, (m) => LOOK_ALIKE_DOTS_AS[m]);
-  return ['..', '.'].some((dots) => cut.startsWith(dots) && ONLY_DROPPED.test(cut.slice(dots.length)));
+  if (readsAsDots(piece)) return true;
+  const again = piece.includes('%') ? shown(piece) : null;
+  return again !== null && again !== piece && again.split('/').some(readsAsDots);
 }
 
 /**
@@ -430,20 +494,17 @@ export function hasADotPart(text: string): boolean {
 }
 
 /**
- * True when a web address's query or fragment holds a `.` or `..` piece with a
- * `/` or `\` right before or after it, plain, encoded or written with
- * look-alikes, or an escape that does not spell UTF-8 text. Pieces split at
- * `/`, `&`, `=`, `;`, `#` and `?`. So `?file=../b`, `?next=/..&a=1` and
- * `?next=..%2F..` hold one, and `?x=..&y=.` and `?v=1.2` do not.
+ * True when a web address's query or fragment holds a `.` or `..` piece,
+ * plain, encoded or written with look-alikes, or an escape that does not spell
+ * UTF-8 text. Pieces split at `/`, `&`, `=`, `;`, `#` and `?`. So
+ * `?file=../b`, `?dir=..`, `?x=..&y=.` and `?next=..%2F..` hold one, and
+ * `?v=1.2` and `?range=1..5` do not.
  */
 export function tailHasADotPart(tail: string): boolean {
   const seen = shown(tail);
   if (seen === null) return true;
   const pieces = seen.split(TAIL_BREAK); // piece, mark, piece, mark, ..., piece
-  for (let at = 0; at < pieces.length; at += 2) {
-    if (isDot(pieces[at]) && (pieces[at - 1] === '/' || pieces[at + 1] === '/')) return true;
-  }
-  return false;
+  return pieces.some((piece, at) => at % 2 === 0 && isDot(piece));
 }
 
 /**
@@ -588,8 +649,69 @@ function hostProblem(authority: string, scheme: string, pattern: boolean): strin
   if (fetched) {
     const bad = [...host.slice(0, host.length - port.length)].find((c) => isUpperLetter(c.codePointAt(0) as number));
     if (bad !== undefined) return `its host holds the upper-case letter "${bad}"; write the host in lower case`;
+    if (host[0] !== '[') return numberHostProblem(host.slice(0, host.length - port.length), pattern);
   }
   return null;
+}
+
+/**
+ * What is wrong with a host name that a URL reader takes for an IPv4 address,
+ * as its last label is a number, or null. It must be one written as four
+ * numbers from 0 to 255 with no leading zeros, as the web guards sign it; a
+ * rule may write `*` for whole numbers, as in `10.0.0.*`. `127.1`,
+ * `0x7f.0.0.1` and `010.0.0.1` are read as `127.0.0.1` and `8.0.0.1`, so the
+ * reason names that form.
+ */
+function numberHostProblem(name: string, pattern: boolean): string | null {
+  const labels = name.split('.');
+  const last = labels.length > 1 && labels[labels.length - 1] === '' ? labels[labels.length - 2] : labels[labels.length - 1];
+  if (!NUMBER_LABEL.test(last) || DOTTED_QUAD.test(name)) return null;
+  let address: string | null = null;
+  if (pattern && name.includes('*')) {
+    if (labels.length === 4 && labels.every((label) => label.includes('*') || AN_OCTET.test(label))) return null;
+  } else {
+    address = ipv4(labels);
+  }
+  if (address !== null) return `its host ${name} is read as the IP address ${address}; write ${address}`;
+  return (
+    'its host ends in a number, so it is read as an IP address, but it is not four numbers ' +
+    'from 0 to 255; write the address that way, as in 127.0.0.1'
+  );
+}
+
+/**
+ * The IPv4 address a URL reader takes a host's labels for, as four numbers, or
+ * null when it takes none (the WHATWG URL rules: a label is a decimal number,
+ * an octal one after a "0", or a hex one after "0x"; the last stands for the
+ * bytes the others leave). Same as Python's `_ipv4`.
+ */
+function ipv4(labels: string[]): string | null {
+  if (labels.length > 1 && labels[labels.length - 1] === '') labels = labels.slice(0, -1);
+  if (labels.length > 4) return null;
+  const numbers: number[] = [];
+  for (const label of labels) {
+    let digits = label;
+    let base = 10;
+    if (label.startsWith('0x') || label.startsWith('0X')) {
+      digits = label.slice(2);
+      base = 16;
+    } else if (label.length > 1 && label[0] === '0') {
+      digits = label.slice(1);
+      base = 8;
+    }
+    const allowed = '0123456789abcdefABCDEF'.slice(0, base < 16 ? base : 22);
+    if ((digits === '' && base !== 16) || digits.length > 12 || [...digits].some((c) => !allowed.includes(c))) {
+      return null;
+    }
+    numbers.push(digits === '' ? 0 : parseInt(digits, base));
+  }
+  const lastNumber = numbers[numbers.length - 1];
+  if (numbers.slice(0, -1).some((n) => n > 255) || lastNumber >= 256 ** (5 - numbers.length)) return null;
+  let value = lastNumber;
+  numbers.slice(0, -1).forEach((n, at) => {
+    value += n * 256 ** (3 - at);
+  });
+  return [3, 2, 1, 0].map((k) => Math.floor(value / 256 ** k) % 256).join('.');
 }
 
 /** The method word (or "") and the scheme, in lower case, of a web address's start. */
@@ -600,15 +722,26 @@ function methodAndScheme(start: string): [string, string] {
 
 /**
  * What breaks a web address's one form, in a few words, or null: a `*` for its
- * method in a call, a backslash anywhere, a space at its end or before a last
- * `/`, a host out of its form (see hostProblem), or a `//` or an encoded `/`,
- * `\`, `?` or `#` in its path.
+ * method in a call, a control character written as an escape, an escaped
+ * escape of a `.`, `/` or `\`, a backslash anywhere, a space at its end or
+ * before a last `/`, a host out of its form (see hostProblem), or a `//` or an
+ * encoded `/`, `\`, `?` or `#` in its path.
  */
 function urlProblem(value: string, pattern = false): string | null {
   const [start, host, path, , tail] = urlParts(value);
   const [method, scheme] = methodAndScheme(start);
   if (!pattern && method.startsWith('*')) return 'a call names its method';
   if (LONE_SURROGATE.test(value)) return 'it holds half of a UTF-16 pair on its own, which is not text';
+  const plain = decoded(value);
+  if (plain !== null && hasControlChars(plain)) {
+    return 'its escapes spell a control character, such as %0A or %00; take it out';
+  }
+  if (TWICE_ESCAPED.test(value)) {
+    return (
+      'it holds %252e, %252f or %255c, which a server that decodes twice reads as ".", "/" ' +
+      'or "\\"; no rule can allow that'
+    );
+  }
   if (value.includes('\\')) return 'it holds a backslash; write "/" instead';
   let cut = value.length;
   while (tail === '' && cut > 0 && value[cut - 1] === '/') cut -= 1;
@@ -651,8 +784,9 @@ function joinUrl(start: string, host: string, path: string, parts: string[], tai
 }
 
 /**
- * A web address in its one form, as a rule and a call are read: the scheme in
- * lower case and the port without leading zeros. For http, https, ws, wss, ftp
+ * A web address in its one form, as a rule and a call are read: the method
+ * word in upper case, the scheme in lower case and the port without leading
+ * zeros. For http, https, ws, wss, ftp
  * and file also the host's ASCII letters in lower case, no port when it is the
  * scheme's own, and the path, query and fragment as urlText writes them.
  * Another scheme keeps its host, path and tail as written, as its reader may
@@ -688,7 +822,8 @@ function oneForm(start: string, host: string, path: string, parts: string[], tai
       tail = '#' + urlText(tail.slice(1), true);
     }
   }
-  return joinUrl((method !== '' ? method + ' ' : '') + scheme + '://', user + name + port, path, parts, tail);
+  // The method word is ASCII (see METHOD), so upper case keeps its length.
+  return joinUrl((method !== '' ? method.toUpperCase() + ' ' : '') + scheme + '://', user + name + port, path, parts, tail);
 }
 
 /**
@@ -739,6 +874,23 @@ function nameOutOfForm(value: string): boolean {
   return schemesIn(value).length > 0 && value.split(/[/\\?#]/).some(isDot);
 }
 
+/** Whether a resource or rule is longer than MAX_LENGTH code points, counted cheaply. */
+function tooLong(value: string): boolean {
+  if (value.length <= MAX_LENGTH) return false;
+  if (value.length > 2 * MAX_LENGTH) return true;
+  let count = 0;
+  for (let at = 0; at < value.length; at += 1) {
+    const code = value.charCodeAt(at);
+    // A high half followed by a low half is one code point.
+    if (code >= 0xd800 && code <= 0xdbff && at + 1 < value.length) {
+      const next = value.charCodeAt(at + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) at += 1;
+    }
+    count += 1;
+  }
+  return count > MAX_LENGTH;
+}
+
 /**
  * Normalise a resource string for matching, or return null if unusable.
  *
@@ -757,7 +909,7 @@ function nameOutOfForm(value: string): boolean {
  * part, or a name that is unusable as the module comment says.
  */
 export function normalizeResource(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length === 0) return null;
+  if (typeof value !== 'string' || value.length === 0 || tooLong(value)) return null;
   if (hasControlChars(value)) return null;
   if (urlStart(value) > 0) {
     if (urlProblem(value) !== null) return null;
@@ -820,6 +972,12 @@ export function normalizePattern(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0) {
     throw new RuleError('resource pattern must be a non-empty string');
   }
+  if (tooLong(value)) {
+    throw refused(
+      `${value.slice(0, 40)}...`,
+      `it is longer than ${MAX_LENGTH} characters; write a shorter rule, with * or ** for the long parts`,
+    );
+  }
   if (hasControlChars(value)) throw refused(value, 'it holds a control character');
   if (decoded(value) === null) throw refused(value, NOT_UTF8);
 
@@ -853,6 +1011,8 @@ export function normalizePattern(value: unknown): string {
     if (odd !== null) {
       throw refused(value, `the host after "${odd[0]}" holds "${odd[1]}" before the next "/", so no call can match it`);
     }
+    // As a call's name is read: once more decoded, no call can match.
+    if (hidesAClimb(value)) throw refused(value, READS_AS_A_DOT);
     segments = value.split('/').filter((s) => s !== '');
     parts = [];
     normalised = shown = segments.join('/');
@@ -930,6 +1090,30 @@ function queryFits(pattern: string, tail: string): boolean {
   });
 }
 
+/** The keys of a web address's query, from its `?` to its `#`: the text before the first `=` of each piece between `&` and `;`. */
+function queryKeys(tail: string): string[] {
+  if (tail[0] !== '?') return [];
+  const query = tail.slice(1).split('#', 1)[0];
+  return query.split(/[&;]/).map((piece) => piece.split('=', 1)[0]);
+}
+
+/**
+ * Whether each key a rule's query names (one with no `*`) comes as many times
+ * in the address's query as in the rule's, keys compared in the one form. A
+ * server that reads one value per key may read the other one, so
+ * `?user=alice&**` does not cover `?user=alice&user=bob`.
+ */
+function keysFit(pattern: string, tail: string): boolean {
+  const named = new Map<string, number>();
+  for (const key of queryKeys(pattern)) {
+    if (key !== '' && !key.includes('*')) named.set(key, (named.get(key) ?? 0) + 1);
+  }
+  if (named.size === 0) return true;
+  const theirs = new Map<string, number>();
+  for (const key of queryKeys(tail)) theirs.set(key, (theirs.get(key) ?? 0) + 1);
+  return [...named].every(([key, count]) => theirs.get(key) === count);
+}
+
 /**
  * Whether a pattern's host covers a web address's host. A `*` never stands for
  * an empty host and never reaches across an `@`, and the user name before an
@@ -971,6 +1155,8 @@ function nameAndPortFit(pattern: string, host: string): boolean {
   if (port === null && theirPort !== null) return false;
   if (port !== null && port !== '*' && (theirPort === null || !labelFits(port, theirPort))) return false;
   if (name === '*') return theirName !== '';
+  // An IPv6 address is one whole, never labels.
+  if (name[0] === '[' || theirName[0] === '[') return name === theirName;
   const mine = name.split('.');
   const theirs = theirName.split('.');
   return mine.length === theirs.length && mine.every((label, at) => labelFits(label, theirs[at]));
@@ -1016,6 +1202,15 @@ function pieceMatches(pattern: string, text: string): boolean {
 function fits(pattern: string, segment: string, url: boolean, place: number): boolean {
   if (url && place === 1) return hostFits(pattern, segment);
   if (url && segment === '') return pattern === '';
+  if (url && place > 1 && (segment.includes(';') || segment.includes('%'))) {
+    // A `*` in a path part stops at `;` and its escape, as in a query.
+    const mine = pattern.split(IN_A_PART);
+    const theirs = segment.split(IN_A_PART);
+    return (
+      mine.length === theirs.length &&
+      mine.every((piece, at) => (at % 2 === 1 ? piece === theirs[at] : pieceMatches(piece, theirs[at])))
+    );
+  }
   return pieceMatches(pattern, segment);
 }
 
@@ -1061,7 +1256,7 @@ export function resourceMatches(pattern: string, resource: string): boolean {
   const [theirs, theirTail] = view(resource, url);
   if (!matchSegments(segments, theirs, url)) return false;
   if (tail === '?**' && theirTail[0] !== '?') return true;
-  if (tail !== '') return queryFits(tail, theirTail);
+  if (tail !== '') return queryFits(tail, theirTail) && keysFit(tail, theirTail);
   const last = segments[segments.length - 1];
   return theirTail === '' || last === '*' || last === '**';
 }

@@ -471,6 +471,14 @@ describe('the checked path and query are the ones the router reads', () => {
     'next=%252e%252e%252fx',
     'q=%C3%28',
     'q=%FF',
+    'x=..&y=.',
+    '..',
+    'dir=..',
+    'dir=%2e%2e',
+    'dir=..%0d%0a/etc',
+    'dir=%20..',
+    'f=..;x',
+    '..=x',
   ])('the query %j is refused', async (query) => {
     const g = guard();
     const decision = await check(g, await signedFor(`http://testserver/items?${query}`));
@@ -493,6 +501,14 @@ describe('the checked path and query are the ones the router reads', () => {
     'http://testserver/files/%FF',
     'http://testserver/files/%C3x',
     'http://testserver/files/..%3Fx',
+    'http://testserver/files/..%0a/secret',
+    'http://testserver/files/..%0d%0a/secret',
+    'http://testserver/files/..%00/secret',
+    'http://testserver/files/..%7f/secret',
+    'http://testserver/files/..%c2%85/secret',
+    'http://testserver/files/%20../secret',
+    'http://testserver/files/..%EF%BC%9B/secret',
+    'http://testserver/files/..%2500/secret',
   ])('the path of %s is refused', async (url) => {
     const g = guard();
     const decision = await check(g, await signedFor(url));
@@ -536,8 +552,7 @@ describe('the checked path and query are the ones the router reads', () => {
     'http://testserver/items?v=1.2..3&w=...',
     'http://testserver/items?p=/a/.b/c',
     'http://testserver/items?path=a/b&redirect=/home',
-    'http://testserver/items?x=..&y=.',
-    'http://testserver/items?..',
+    'http://testserver/items?v=1.2&range=1..5',
     'http://testserver/a/',
     'http://testserver/a/.well-known/x',
     'http://testserver/a/a..b',
@@ -632,6 +647,23 @@ describe('the glue for Express and node:http', () => {
     expect((await check(g, plain as Request)).allowed).toBe(true);
     const bare = nodeRequest('testserver', '/b/y', { 'Vouch-Credential': await credential(signed) }, method);
     expect((await check(g, bare as Request)).allowed).toBe(true);
+  });
+
+  test('a GET or HEAD cannot carry a body, and an OPTIONS body with no length header is read and refused', async () => {
+    // HTTP/2 and HTTP/3 servers may hand over a body with neither Content-Length nor Transfer-Encoding.
+    expect(() => new Request('http://testserver/b/y', { method: 'GET', body: 'x' })).toThrow(TypeError);
+    expect(() => new Request('http://testserver/b/y', { method: 'HEAD', body: 'x' })).toThrow(TypeError);
+    const g = guard();
+    const signed = 'OPTIONS http://testserver/b/y';
+    const body = new TextEncoder().encode('{"note":"a body"}');
+    const request = nodeRequest('testserver', '/b/y', { 'Vouch-Credential': await credential(signed) }, 'OPTIONS', body) as Request;
+    expect([request.headers.has('content-length'), request.headers.has('transfer-encoding')]).toEqual([false, false]);
+    const decision = await check(g, request);
+    expect([decision.allowed, decision.reason, decision.detail, statusFor(decision)]).toEqual([false, INVALID, UNSIGNED_BODY, 403]);
+    // An empty body still passes, and the route can read it.
+    const empty = nodeRequest('testserver', '/b/y', { 'Vouch-Credential': await credential(signed) }, 'OPTIONS', new Uint8Array()) as Request;
+    expect((await check(g, empty)).allowed).toBe(true);
+    expect(await empty.text()).toBe('');
   });
 
   test('a route that names its own resource does not read the body', async () => {
