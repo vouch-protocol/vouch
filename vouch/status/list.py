@@ -684,7 +684,11 @@ def default_key_resolver(issuer: str, verification_method: str) -> Any:
             return Ed25519PublicKey.from_public_bytes(ed25519_public_from_did_key(issuer))
         except (ValueError, TypeError):
             return None
-    doc = _issuer_document(issuer)
+    return _key_in(_issuer_document(issuer), issuer, verification_method)
+
+
+def _key_in(doc: Any, issuer: str, verification_method: str) -> Any:
+    """:func:`_document_key`, or None when there is no usable document."""
     if doc is None:
         return None
     try:
@@ -714,21 +718,34 @@ def _issuer_document(issuer: str) -> Any:
     return doc if getattr(doc, "id", None) == issuer else None
 
 
-def _published_requirements(
+def _from_the_issuer(
     issuer: str, require_post_quantum: bool, require_suites: List[str]
-) -> Tuple[bool, List[str]]:
-    """The proofs a list must carry, with the post-quantum keys the issuer's
-    DID document publishes added: a published ML-DSA-44 key requires the
-    ML-DSA-44 proof, a published SLH-DSA key the SLH-DSA proof."""
+) -> Tuple[KeyResolver, Tuple[bool, List[str]]]:
+    """What a check uses when no ``key_resolver`` is given: the resolver for
+    the issuer's keys (as :func:`default_key_resolver` finds them), and the
+    proofs a list must carry, with the post-quantum keys the issuer's DID
+    document publishes added: a published ML-DSA-44 key requires the ML-DSA-44
+    proof, a published SLH-DSA key the SLH-DSA proof. The document is read
+    once, so the keys and the proofs asked for come from the same one."""
     from vouch.crypto import data_integrity_hybrid as hybrid
 
+    if issuer.startswith("did:key:"):
+        return default_key_resolver, (require_post_quantum, require_suites)
     doc = _issuer_document(issuer)
+
+    def resolver(did: str, verification_method: str) -> Any:
+        return _key_in(doc if did == issuer else None, did, verification_method)
+
     if doc is None:
-        return require_post_quantum, require_suites
+        return resolver, (require_post_quantum, require_suites)
+    # Each published key asks for its own proof, by name: a proof of the other
+    # suite does not stand in for it.
     suites = list(require_suites)
+    if doc.publishes_mldsa44_assertion_key(issuer) and hybrid.CRYPTOSUITE_MLDSA44 not in suites:
+        suites.append(hybrid.CRYPTOSUITE_MLDSA44)
     if doc.publishes_slhdsa128_assertion_key(issuer) and hybrid.CRYPTOSUITE_SLHDSA128 not in suites:
         suites.append(hybrid.CRYPTOSUITE_SLHDSA128)
-    return require_post_quantum or doc.publishes_mldsa44_assertion_key(issuer), suites
+    return resolver, (require_post_quantum, suites)
 
 
 def _resolve(key_resolver: KeyResolver, issuer: str, vm: str) -> Any:
@@ -866,9 +883,11 @@ def verify_status_list_signature(
     issuer is a DID (string or ``{id}``), that no validity bound is null, and
     every proof as :func:`check_credential_status` does (assertionMethod, a
     method of the issuer's DID, created and expires, the signature, with the
-    key from ``key_resolver``, by default :func:`default_key_resolver`). It
-    does not judge the list's validity window; callers that weigh a snapshot's
-    age (:func:`evaluate_freshness`) do that themselves.
+    key from ``key_resolver``, by default :func:`default_key_resolver`). With
+    no ``key_resolver``, the list must also carry a proof for each post-quantum
+    key the issuer's DID document lists. It does not judge the list's validity
+    window; callers that weigh a snapshot's age (:func:`evaluate_freshness`) do
+    that themselves.
     """
     from vouch import _corecall
     from vouch._limits import too_deep
@@ -881,8 +900,11 @@ def verify_status_list_signature(
     except timefmt.ProtocolTimeError:
         return False
     issuer = _issuer_id(status_list_credential.get("issuer"))
+    required: Tuple[bool, List[str]] = (False, [])
+    if key_resolver is None:
+        key_resolver, required = _from_the_issuer(issuer or "", *required)
     try:
-        keys = _list_keys(status_list_credential, issuer, key_resolver or default_key_resolver)
+        keys = _list_keys(status_list_credential, issuer, key_resolver)
     except _Unavailable:
         return False
     if keys.missing:
@@ -892,6 +914,8 @@ def verify_status_list_signature(
         "list": status_list_credential,
         "now": _time_text(moment),
         "clockSkewSeconds": clock_skew_seconds,
+        "requirePostQuantum": required[0],
+        "requireSuites": required[1] or None,
         **keys.request(),
     }
     try:
@@ -943,6 +967,8 @@ def check_credential_status(
        must use ``proofPurpose: assertionMethod`` with a verificationMethod of
        the issuer's DID and must verify with the key ``key_resolver(issuer,
        verificationMethod)`` returns (by default :func:`default_key_resolver`).
+       With no ``key_resolver``, the list must also carry a proof for each
+       post-quantum key the issuer's DID document lists.
     4. The strict profile of :func:`verify_status` is applied and the bit read.
        A set ``revocation`` bit gives ``revoked``, a set ``suspension`` bit
        gives ``suspended``; a ``message`` bit does not refuse.
@@ -994,17 +1020,17 @@ def check_credential_status(
     if issuer is None:
         return StatusCheckResult(False, STATUS_UNAVAILABLE, "credential has no issuer")
 
-    resolver = key_resolver or default_key_resolver
     if require_suites is not None and (
         isinstance(require_suites, str)
         or not all(isinstance(suite, str) for suite in require_suites)
     ):
         raise TypeError("require_suites must be a list of cryptosuite names")
     required = (require_post_quantum is True, list(require_suites or []))
-    if key_resolver is None:
+    resolver = key_resolver
+    if resolver is None:
         # Keys come from the issuer's DID document, so the post-quantum keys
         # it publishes are required on its lists.
-        required = _published_requirements(issuer, *required)
+        resolver, required = _from_the_issuer(issuer, *required)
     if fetch is not None:
         get = fetch
     else:

@@ -190,6 +190,19 @@ func (p GuardPolicy) postQuantumRequired(issuer string) bool {
 	return false
 }
 
+// carriesPostQuantumProof reports whether the credential carries a proof of a
+// suite other than eddsa-jcs-2022, as the core counts its proofs
+// (ProofSuites). Proofs the core counts none of are read as one that does.
+func carriesPostQuantumProof(credential map[string]any) bool {
+	suites := ProofSuites(credential)
+	for _, suite := range suites {
+		if suite != CryptosuiteEddsaJcs2022 {
+			return true
+		}
+	}
+	return len(suites) == 0
+}
+
 // GuardPolicy is what a Guard decides by. A loaded policy file gives one
 // (policy.Policy.GuardPolicy), or a caller fills it in.
 type GuardPolicy struct {
@@ -211,7 +224,16 @@ type GuardPolicy struct {
 	// document is looked up, and a status list fetched, only from a listed
 	// host (lower case, with its port when it has one; a name with no port
 	// and the same name on port 443 are one host). Empty means no limit.
-	FetchHosts        []string
+	FetchHosts []string
+	// NoDIDResolution is network.didResolution false: no DID document or
+	// did:webvh log is fetched, whatever fetchers the guard was given.
+	NoDIDResolution bool
+	// FetchBudget is network.fetchBudget, in seconds (default 20, at most
+	// 300). No fetch is started once this much time has passed in a check,
+	// so a DID document or a status list not asked for by then counts as one
+	// that could not be fetched. A fetch already started runs to its end and
+	// its answer is used: your fetch function sets its own time limit.
+	FetchBudget       int64
 	DefaultTier       string
 	Tiers             map[string]GuardTier
 	TrustedValidators []string
@@ -303,8 +325,60 @@ func WithGuardClock(now func() time.Time) GuardOption {
 // example a did:web the host resolves itself). It is asked only after the
 // credential's delegation chain, if any, has verified. Return nil, nil for a
 // DID it does not know; an error refuses the DID (see KeyResolver).
+//
+// It gives the guard one key, so the guard checks one signature with it. An
+// agent can publish a post-quantum key in its DID document as well. Use
+// WithGuardDIDDocumentFetcher, and the guard reads that document and checks both
+// signatures.
+//
+// A guard with both options asks this one only for a DID of a method it has no
+// fetcher for. With WithGuardDIDDocumentFetcher that is never a did:web DID,
+// and with WithGuardDIDLogFetcher never a did:webvh DID: those keys come from
+// the document alone. So a did:web agent that is not pinned is refused when
+// its document cannot be fetched, and when the policy sets
+// network.didResolution to false.
 func WithGuardKeyResolver(resolver KeyResolver) GuardOption {
 	return func(g *Guard) { g.resolver = resolver }
+}
+
+// WithGuardDIDDocumentFetcher lets the guard read an agent's DID document: fetch
+// returns the JSON object at a URL, and the guard works out the URL from the
+// did:web DID (DIDWebDocumentURL). The agent's keys then come from its document,
+// so did:web agents and grant issuers need no key resolver. When a document
+// lists a post-quantum key for signing, the guard asks for that signature too,
+// on the credential and on every grant. A pinned DID's document is read for
+// that as well.
+//
+//	g, err := signer.NewGuard(p, signer.WithGuardDIDDocumentFetcher(getJSON), signer.WithGuardStatusFetcher(getJSON))
+//
+// The guard asks fetch only for the document of a DID the policy accepts, only
+// for a URL on a host in FetchHosts, and never with NoDIDResolution. The fetch
+// itself is yours, and so are its rules: use HTTPS only, follow no redirects,
+// reach public addresses only, set a time limit and a size limit, and refuse a
+// document that names a member twice (see DIDDocumentFetcher). The guard
+// starts no fetch once the policy's FetchBudget is spent; a fetch already
+// started is bounded only by your own time limit.
+//
+// fetch is asked once for each DID in a call, so keep a document for a short
+// while when calls come often, and for at most 300 seconds, as the other
+// guards do: a key removed from a document is then refused within five
+// minutes. A DID is refused when its document is not its
+// own: one with another id, or with none. When a document cannot be fetched, a
+// DID that is not pinned is refused, and a pinned one is checked with the keys
+// that are pinned: pin its post-quantum key too (GuardKey) to ask for that
+// signature every time.
+func WithGuardDIDDocumentFetcher(fetch DIDDocumentFetcher) GuardOption {
+	return func(g *Guard) { g.didDocs = fetch }
+}
+
+// WithGuardDIDLogFetcher does for did:webvh what WithGuardDIDDocumentFetcher
+// does for did:web: fetch returns the bytes of the log at a URL
+// (DIDWebVHLogURL), and the guard checks the log and reads the agent's keys from
+// its latest state (see WithDIDLogFetcher). The fetch keeps the same rules:
+// HTTPS only, no redirects, public addresses only, a time limit and a size
+// limit (see DIDLogFetcher).
+func WithGuardDIDLogFetcher(fetch DIDLogFetcher) GuardOption {
+	return func(g *Guard) { g.didLogs = fetch }
 }
 
 // WithGuardStatusFetcher fetches status lists when the policy checks
@@ -352,9 +426,14 @@ type Guard struct {
 	now      func() time.Time
 	resolver KeyResolver
 	status   StatusListFetcher
+	didDocs  DIDDocumentFetcher
+	didLogs  DIDLogFetcher
 	logf     func(string, GuardDecision)
 	logSet   bool
 	peer     PeerCheck
+	// wall is the clock the fetch budget runs on. It is the real one, also
+	// when now is a clock of the host's own.
+	wall func() time.Time
 
 	escrowKey ed25519.PublicKey
 	lastPulse func(issuer string) string
@@ -413,6 +492,12 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	if p.MaxBytes == 0 {
 		p.MaxBytes = 262144
 	}
+	if p.FetchBudget == 0 {
+		p.FetchBudget = 20
+	}
+	if p.FetchBudget < 1 || p.FetchBudget > 300 {
+		return nil, fmt.Errorf("%w: network.fetchBudget must be between 1s and 5m", ErrGuardPolicy)
+	}
 	if p.Quorum == 0 {
 		p.Quorum = 1
 	}
@@ -459,7 +544,7 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 			return nil, fmt.Errorf("%w: freshness tier %q requires a session but heartbeat.trustedValidators is empty", ErrGuardPolicy, name)
 		}
 	}
-	g := &Guard{policy: p, skew: skew, now: time.Now}
+	g := &Guard{policy: p, skew: skew, now: time.Now, wall: time.Now}
 	for _, opt := range opts {
 		opt(g)
 	}
@@ -591,7 +676,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 
 	// 8. Freshness for the tier: a session voucher when the tier needs one
 	// (or one came), and its decayed trust, decided by the core.
-	if reason, note := g.sessionRefusal(tier, call, passport.Issuer, listed); reason != "" {
+	if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
 		return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
 	}
 	if note := g.sealRefusal(tier, credential, passport.Issuer, listed); note != "" {
@@ -612,10 +697,10 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		// credentials must carry a post-quantum proof (pinned post-quantum
 		// key, requirePostQuantum, or a required suite other than
 		// eddsa-jcs-2022), only a configured binding counts, never one that
-		// came with the call. (A call with a post-quantum proof whose key is
-		// not pinned did not verify above.)
+		// came with the call. The same holds when the credential carries such
+		// a proof: its issuer signs with that key too.
 		presented := call.SpiffeBinding
-		if presented != nil && p.postQuantumRequired(passport.Issuer) {
+		if presented != nil && (p.postQuantumRequired(passport.Issuer) || carriesPostQuantumProof(credential)) {
 			presented = notCounted{}
 		}
 		if detail := g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, g.now().UTC()); detail != "" {
@@ -867,21 +952,26 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 				}
 				return key, nil
 			}
-			if g.resolver != nil {
+			if g.resolver != nil && !g.hasFetcherFor(did) {
 				if !g.mayFetchDID(did) {
 					return nil, errors.New("the DID's host is not in network.fetchHosts")
 				}
 				return g.resolver(did)
 			}
-			// Not known here: a did:key uses its own key, anything else
-			// has no key and is refused.
+			// Not known here: a did:key uses its own key, a DID whose method
+			// has a fetcher the keys its document lists, and anything else has
+			// no key and is refused.
 			return nil, nil
 		}),
 	}
-	// The claimed issuer's key comes from a pin, or through the key resolver
-	// above, which VerifyWithReason asks only after the delegation chain has
-	// verified from its trusted root down: a DID no trusted party named is
-	// never looked up.
+	// One time budget for every fetch of this check (network.fetchBudget).
+	ends := g.wall().Add(time.Duration(p.FetchBudget) * time.Second)
+	spent := func() bool { return !g.wall().Before(ends) }
+	opts = append(opts, g.didFetchers(spent)...)
+	// The claimed issuer's key comes from a pin, through the key resolver
+	// above, or from its DID document. VerifyWithReason asks for the last two
+	// only after the delegation chain has verified from its trusted root down:
+	// a DID no trusted party named is never looked up.
 	if key, named := g.pinnedKey(claimed); named && key != nil {
 		opts = append(opts, WithPublicKey(key))
 	}
@@ -926,15 +1016,17 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		settings, _ := p.tierSettings(tier)
 		maxAge := time.Duration(*settings.StatusMaxAge) * time.Second
 		base := fetch
+		asks := g.status != nil
 		fetch = func(url string) (map[string]any, error) {
+			if asks && spent() {
+				// No time left in this check: the list is not asked for.
+				return refuse("the status list could not be fetched")
+			}
 			if !plainHTTPSURL(url) {
 				return refuse("a status list URL is https with no user name or password")
 			}
-			if len(p.FetchHosts) > 0 {
-				host, ok := urlHost(url)
-				if !ok || !hostListed(host, p.FetchHosts) {
-					return refuse("the status list host is not in network.fetchHosts")
-				}
+			if !g.mayFetchURL(url) {
+				return refuse("the status list host is not in network.fetchHosts")
 			}
 			list, err := base(url)
 			if err != nil || list == nil {
@@ -966,7 +1058,12 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	ok, passport, reason := outcome.Valid, outcome.Passport, outcome.Reason
 	if err != nil && reason == "" {
 		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
-		d.Note = "error"
+		// A post-quantum proof of a pinned issuer with no key to check it is a
+		// credential that did not verify, as it is for an issuer that is not
+		// pinned. Anything else is a fault of the check itself.
+		if !errors.Is(err, ErrMissingMLDSA44Key) {
+			d.Note = "error"
+		}
 		return &d, nil, nil
 	}
 	if !ok || passport == nil {
@@ -997,6 +1094,52 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	return nil, passport, key
 }
 
+// hasFetcherFor reports whether the guard was given a fetcher for did's
+// method. The DID document is then the one place the keys of a DID that is not
+// pinned come from, and the key resolver is never asked for it: not when the
+// document cannot be fetched, and not when the policy turns lookups off (the
+// DID then has no key, and is refused).
+func (g *Guard) hasFetcherFor(did string) bool {
+	return fetcherFor(did, g.didDocs, g.didLogs)
+}
+
+// didFetchers is the DID document and did:webvh log fetchers for one check,
+// kept to network.fetchHosts (a pinned DID's document too, which the check of
+// the credential's hosts leaves out) and to the check's fetch budget: once
+// spent reports true, nothing more is asked for.
+func (g *Guard) didFetchers(spent func() bool) []VerifyOption {
+	if g.policy.NoDIDResolution {
+		return nil
+	}
+	listed := func(url string) error {
+		if spent() {
+			return errors.New("the fetch time of this check is used up")
+		}
+		if !g.mayFetchURL(url) {
+			return errors.New("the DID document host is not in network.fetchHosts")
+		}
+		return nil
+	}
+	var opts []VerifyOption
+	if g.didDocs != nil {
+		opts = append(opts, WithDIDDocumentFetcher(func(url string) (map[string]any, error) {
+			if err := listed(url); err != nil {
+				return nil, err
+			}
+			return g.didDocs(url)
+		}))
+	}
+	if g.didLogs != nil {
+		opts = append(opts, WithDIDLogFetcher(func(url string) ([]byte, error) {
+			if err := listed(url); err != nil {
+				return nil, err
+			}
+			return g.didLogs(url)
+		}))
+	}
+	return opts
+}
+
 // mayFetchDID reports whether did's document may be looked up under
 // network.fetchHosts: always for a DID that is not did:web or did:webvh, and
 // for one of those only when its host is listed. A did:web or did:webvh DID
@@ -1010,6 +1153,19 @@ func (g *Guard) mayFetchDID(did string) bool {
 		return true
 	}
 	host, ok := didWebHost(did)
+	return ok && hostListed(host, hosts)
+}
+
+// mayFetchURL reports whether url may be fetched under network.fetchHosts:
+// always when the policy lists no hosts, and otherwise only when the URL's
+// host is listed. DID documents, did:webvh logs and status lists all go by
+// this one rule.
+func (g *Guard) mayFetchURL(url string) bool {
+	hosts := g.policy.FetchHosts
+	if len(hosts) == 0 {
+		return true
+	}
+	host, ok := urlHost(url)
 	return ok && hostListed(host, hosts)
 }
 
@@ -1035,7 +1191,8 @@ func didWebHost(did string) (string, bool) {
 
 // guardWebHosts is every did:web or did:webvh host a check of credential
 // may fetch from, once each: the claimed issuer's, and each delegation
-// link's issuer and subject. A pinned DID is never fetched.
+// link's issuer and subject. A pinned DID is left out here: its document is
+// kept to the listed hosts where it is fetched (didFetchers).
 func guardWebHosts(claimed string, credential map[string]any, pinned map[string]GuardKey) []string {
 	dids := []any{claimed}
 	subject, _ := credential["credentialSubject"].(map[string]any)
@@ -1138,7 +1295,8 @@ func guardVerifyRefusal(reason string) GuardDecision {
 
 // sessionRefusal is step 8's session part, decided by the core
 // (vouch_guard_session_refusal): ("", "") when the call may go on.
-func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, listed revokedReading) (string, string) {
+// verifiedKey is the key the credential was checked with.
+func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading) (string, string) {
 	p := g.policy
 	settings, _ := p.tierSettings(tier)
 	validators := map[string]any{}
@@ -1150,10 +1308,8 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, liste
 		}
 	}
 	var issuerKey any
-	if key, named := p.Keys[issuer]; named {
-		issuerKey = key.Ed25519
-	} else if strings.HasPrefix(issuer, "did:key:") {
-		issuerKey = issuer
+	if text := keyText(verifiedKey); text != "" {
+		issuerKey = text
 	}
 	request := map[string]any{
 		"requireSession":   settings.RequireSession,
