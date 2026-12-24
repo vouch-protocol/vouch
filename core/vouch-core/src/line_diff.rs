@@ -214,7 +214,7 @@ mod tests {
 
     type Step = (&'static str, usize, usize, usize, usize);
 
-    fn codes(a: &str, b: &str) -> Vec<Step> {
+    fn codes(a: &'static str, b: &'static str) -> Vec<Step> {
         let words = |t: &'static str| -> Vec<&'static str> {
             if t.is_empty() {
                 Vec::new()

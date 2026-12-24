@@ -98,7 +98,12 @@ fn reasons(answer: &Value) -> String {
 
 /// The AI writes two lines, the person adds one: a manifest that holds.
 fn honest() -> (Value, Value, Value) {
-    let (_, state) = record(Value::Null, "app.py", Some("a\nb\n"), "a\nai one\nai two\nb\n");
+    let (_, state) = record(
+        Value::Null,
+        "app.py",
+        Some("a\nb\n"),
+        "a\nai one\nai two\nb\n",
+    );
     let files = json!({"app.py": "a\nai one\nai two\nb\nmine\n"});
     let manifest = finalize(&state, files.clone());
     (state, manifest, files)
@@ -128,7 +133,10 @@ fn an_honest_manifest_holds_and_names_each_writer() {
     let jwk_answer = verify_with(&manifest, json!(jwk(&pair(AI))), None);
     assert_eq!(jwk_answer["valid"], json!(true));
     let mk = pair(AI).public_multikey();
-    assert_eq!(verify_with(&manifest, json!(mk), None)["valid"], json!(true));
+    assert_eq!(
+        verify_with(&manifest, json!(mk), None)["valid"],
+        json!(true)
+    );
 
     let blame = call(json!({
         "fn": "attributionBlame", "manifest": manifest.to_string(),
@@ -213,8 +221,10 @@ fn the_ai_lines_cannot_be_taken_while_the_attestation_is_there() {
     let answer = verify(&resign(one, &person, &method));
     assert_eq!(
         answer["reasons"],
-        json!(["app.py: the manifest does not give line 3 to the AI, and the AI attested \
-                writing it in this very text"])
+        json!([
+            "app.py: the manifest does not give line 3 to the AI, and the AI attested \
+                writing it in this very text"
+        ])
     );
 
     // Given to a third person.
@@ -241,7 +251,10 @@ fn the_ai_lines_cannot_be_taken_while_the_attestation_is_there() {
     let mut word = manifest.clone();
     word["files"][0]["regions"][0]["source"] = json!("robot");
     let answer = verify(&resign(word, &person, &method));
-    assert_eq!(answer["reasons"], json!(["app.py: lines 1-1 have an unknown source"]));
+    assert_eq!(
+        answer["reasons"],
+        json!(["app.py: lines 1-1 have an unknown source"])
+    );
     let mut kind = manifest.clone();
     kind["type"] = json!("VouchAuthorshipAttestation");
     let answer = verify(&resign(kind, &person, &method));
@@ -408,7 +421,10 @@ fn the_person_lines_and_the_ai_lines_follow_each_edit() {
         .iter()
         .map(|t| t["source"].clone())
         .collect();
-    assert_eq!(tags, [json!("ai-assistant"), json!("human"), json!("ai-assistant")]);
+    assert_eq!(
+        tags,
+        [json!("ai-assistant"), json!("human"), json!("ai-assistant")]
+    );
     // A file the AI never touched is all the person's.
     let manifest = finalize(&s3, json!({"f.txt": "one\nTWO\nthree\n", "new.md": "hi\n"}));
     assert_eq!(manifest["files"][1]["regions"][0]["source"], json!("human"));
@@ -455,7 +471,9 @@ fn bad_requests_are_refused() {
         refused(request);
     }
     refused(json!({"fn": "attributionVerify", "manifest": "{}"}));
-    refused(json!({"fn": "attributionVerify", "manifest": "{}", "humanKey": "k", "files": {"a": 1}}));
+    refused(
+        json!({"fn": "attributionVerify", "manifest": "{}", "humanKey": "k", "files": {"a": 1}}),
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -483,10 +501,22 @@ fn check(credential: &Value, key: Value) -> Value {
 fn digests_match_the_reference() {
     // From vouch/profiles/media/provenance.py.
     for (request, want) in [
-        (json!({"output": "the answer"}), "up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs"),
-        (json!({"output": {"z": 1, "a": true}}), "ukDWWEj74WW0TLrcPrkwXHwEz7Xzb6ePmpn0BwIxcaZI"),
-        (json!({"outputB64": "AAE="}), "utBP0fRPuL-bIRbLuFBr4HehY307FSaWLeXC7lmRbyNI"),
-        (json!({"output": ""}), "u47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU"),
+        (
+            json!({"output": "the answer"}),
+            "up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs",
+        ),
+        (
+            json!({"output": {"z": 1, "a": true}}),
+            "ukDWWEj74WW0TLrcPrkwXHwEz7Xzb6ePmpn0BwIxcaZI",
+        ),
+        (
+            json!({"outputB64": "AAE="}),
+            "utBP0fRPuL-bIRbLuFBr4HehY307FSaWLeXC7lmRbyNI",
+        ),
+        (
+            json!({"output": ""}),
+            "u47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU",
+        ),
     ] {
         let mut request = request;
         request["fn"] = json!("outputDigest");
@@ -526,11 +556,20 @@ fn a_statement_verifies_only_for_its_issuer_and_key() {
     // Signed by the key given, but naming another issuer.
     let mut other = credential.clone();
     other["issuer"] = json!(stranger.did_key());
-    let method = credential["proof"]["verificationMethod"].as_str().unwrap().to_string();
-    assert_eq!(check(&resign(other, &agent, &method), json!(agent.did_key())), no);
+    let method = credential["proof"]["verificationMethod"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        check(&resign(other, &agent, &method), json!(agent.did_key())),
+        no
+    );
     // A did:web issuer signed by this key passes only for its own method.
     let web = signed(json!({"did": "did:web:agent.example"}));
-    assert_eq!(web["proof"]["verificationMethod"], json!("did:web:agent.example#key-1"));
+    assert_eq!(
+        web["proof"]["verificationMethod"],
+        json!("did:web:agent.example#key-1")
+    );
     assert_eq!(check(&web, json!(agent.did_key()))["valid"], json!(true));
     let mut elsewhere = web.clone();
     elsewhere["proof"]["verificationMethod"] = json!("did:web:other.example#key-1");
@@ -542,17 +581,88 @@ fn a_statement_verifies_only_for_its_issuer_and_key() {
     assert_eq!(check(&changed, json!(agent.did_key())), no);
     let mut kind = credential.clone();
     kind["type"] = json!(["VerifiableCredential"]);
-    assert_eq!(check(&resign(kind, &agent, &method), json!(agent.did_key())), no);
+    assert_eq!(
+        check(&resign(kind, &agent, &method), json!(agent.did_key())),
+        no
+    );
     let mut empty = credential.clone();
     empty["credentialSubject"]["provenance"] = json!({});
-    assert_eq!(check(&resign(empty, &agent, &method), json!(agent.did_key())), no);
+    assert_eq!(
+        check(&resign(empty, &agent, &method), json!(agent.did_key())),
+        no
+    );
     let mut number = credential.clone();
     number["credentialSubject"]["provenance"]["modelWeightsHash"] = json!(5);
-    assert_eq!(check(&resign(number, &agent, &method), json!(agent.did_key())), no);
+    assert_eq!(
+        check(&resign(number, &agent, &method), json!(agent.did_key())),
+        no
+    );
     // Text that is not JSON.
     let answer = call(json!({"fn": "provenanceVerify", "credential": "{",
                              "publicKey": agent.did_key()}));
     assert_eq!(answer, no);
+}
+
+#[test]
+fn the_context_root_matches_the_reference_and_catches_a_swap() {
+    // From vouch/profiles/media/provenance.py.
+    let root = |request: Value| {
+        let mut request = request;
+        request["fn"] = json!("contextRoot");
+        call(request)["root"].clone()
+    };
+    assert_eq!(
+        root(json!({"chunks": ["a"]})),
+        json!("uAippeebat6pa5MPl5F9-l3ESp-Y1k4INvsHsc4ok-Tw")
+    );
+    assert_eq!(
+        root(json!({"chunks": ["a", "b", "c"]})),
+        json!("uNmQuc8JUCrEh46a_lUWwokmCzYMOsT080Z3jzmwCHsE")
+    );
+    // An object is its JCS text; bytes come in base64. The reference's
+    // [{"k": "v"}, b"x"].
+    let mixed = json!("uPh_DuJklXiaTIhmRdUeWO5I_KSMUTk8gxZTcI45xkE4");
+    let jcs = STANDARD.encode(br#"{"k":"v"}"#);
+    assert_eq!(root(json!({"chunksB64": [jcs, "eA=="]})), mixed);
+    for bad in [
+        json!({"fn": "contextRoot", "chunks": []}),
+        json!({"fn": "contextRoot", "chunks": [1]}),
+        json!({"fn": "contextRoot", "chunks": "a"}),
+        json!({"fn": "contextRoot", "chunks": ["a"], "chunksB64": ["YQ=="]}),
+        json!({"fn": "contextRoot"}),
+    ] {
+        refused(bad);
+    }
+
+    let agent = pair(AGENT);
+    let credential = signed(json!({"modelWeightsHash": null, "chunks": ["doc one", {"id": 2}]}));
+    assert_eq!(
+        credential["credentialSubject"]["provenance"]["contextRoot"]["algorithm"],
+        json!("merkle-sha-256")
+    );
+    let context = |chunks: Value| {
+        call(
+            json!({"fn": "provenanceVerify", "credential": credential.to_string(),
+                    "publicKey": agent.did_key(), "chunks": chunks}),
+        )
+    };
+    assert_eq!(context(json!(["doc one", {"id": 2}]))["valid"], json!(true));
+    assert_eq!(
+        context(json!([{"id": 2}, "doc one"]))["reason"],
+        json!("context_root_mismatch")
+    );
+    assert_eq!(
+        context(json!(["doc one"]))["reason"],
+        json!("context_root_mismatch")
+    );
+    assert_eq!(context(json!([]))["reason"], json!("context_root_mismatch"));
+    // A statement with no context root cannot fit any context.
+    let weights_only = signed(json!({}));
+    let answer = call(
+        json!({"fn": "provenanceVerify", "credential": weights_only.to_string(),
+                             "publicKey": agent.did_key(), "chunks": ["doc one"]}),
+    );
+    assert_eq!(answer["reason"], json!("missing_binding"));
 }
 
 #[test]
@@ -568,24 +678,34 @@ fn a_run_again_must_fit() {
         }
         call(request)
     };
-    assert_eq!(replay(json!({"output": "the answer"}))["valid"], json!(true));
+    assert_eq!(
+        replay(json!({"output": "the answer"}))["valid"],
+        json!(true)
+    );
     assert_eq!(
         replay(json!({"output": "the answer", "modelWeightsHash": "uWeights"}))["reason"],
         Value::Null
     );
-    assert_eq!(replay(json!({"output": "other"}))["reason"], json!("output_mismatch"));
+    assert_eq!(
+        replay(json!({"output": "other"}))["reason"],
+        json!("output_mismatch")
+    );
     assert_eq!(
         replay(json!({"modelWeightsHash": "uOther"}))["reason"],
         json!("weights_mismatch")
     );
     // Asking nothing is no yes.
-    refused(json!({"fn": "replayCheck", "credential": credential.to_string(),
-                   "publicKey": agent.did_key()}));
+    refused(
+        json!({"fn": "replayCheck", "credential": credential.to_string(),
+                   "publicKey": agent.did_key()}),
+    );
     // A forged statement fits nothing.
     let mut forged = credential.clone();
     forged["credentialSubject"]["outputDigest"]["digest"] = json!("uForged");
-    let answer = call(json!({"fn": "replayCheck", "credential": forged.to_string(),
-                             "publicKey": agent.did_key(), "output": "x"}));
+    let answer = call(
+        json!({"fn": "replayCheck", "credential": forged.to_string(),
+                             "publicKey": agent.did_key(), "output": "x"}),
+    );
     assert_eq!(answer["reason"], json!("invalid_proof"));
 }
 
@@ -674,5 +794,9 @@ fn the_core_gives_the_references_answers() {
     }
     assert!(count > 0, "no cases in {path}");
     eprintln!("{count} steps, {} differ", wrong.len());
-    assert!(wrong.is_empty(), "{}", wrong[..wrong.len().min(20)].join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{}",
+        wrong[..wrong.len().min(20)].join("\n")
+    );
 }

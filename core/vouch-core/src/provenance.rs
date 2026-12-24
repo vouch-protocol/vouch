@@ -24,7 +24,7 @@
 //! text). The two checks look at the signature first: `subject` is there only
 //! when the statement is signed by the key given and that key is the issuer's.
 
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -145,11 +145,6 @@ pub(crate) fn document_text(value: &Value) -> Result<String> {
     serde_json::to_string(value).map_err(|e| CoreError::Json(e.to_string()))
 }
 
-/// Multibase base64url (no padding), the form the reference writes digests in.
-fn multibase(bytes: &[u8]) -> String {
-    format!("u{}", URL_SAFE_NO_PAD.encode(bytes))
-}
-
 // ---------------------------------------------------------------------------
 // Outputs and context
 // ---------------------------------------------------------------------------
@@ -214,7 +209,7 @@ fn chunk_bytes(request: &Map<String, Value>) -> Result<Option<Vec<Vec<u8>>>> {
 
 /// The multibase SHA-256 of an output.
 fn output_digest(bytes: &[u8]) -> String {
-    multibase(&Sha256::digest(bytes))
+    crate::merkle::encode_multibase(&Sha256::digest(bytes))
 }
 
 /// The multibase root of the hash tree over the context chunks, in order.
@@ -223,8 +218,7 @@ fn context_root(chunks: &[Vec<u8>]) -> Result<String> {
     if chunks.is_empty() {
         return refuse("the context root needs at least one chunk");
     }
-    let _ = crate::merkle::hash_leaf;
-    crate::rule_request::not_built("contextRoot")
+    Ok(crate::merkle::compute_action_merkle_root(chunks))
 }
 
 /// The digest of an output (also of model weights).
@@ -383,7 +377,8 @@ pub(crate) fn provenance_sign_json(request: &Value) -> Result<Value> {
         crate::verification_method::ed25519_method(&did),
         now,
     );
-    let signed = crate::data_integrity::sign(&credential, &pair.seed()[..], &options)?;
+    let seed = Zeroizing::new(pair.seed());
+    let signed = crate::data_integrity::sign(&credential, &seed[..], &options)?;
     Ok(json!({ "credential": document_text(&signed)? }))
 }
 

@@ -288,12 +288,19 @@ fn write_state(files: &Files, pair: &Ed25519KeyPair, session: &str, now: &str) -
         "session": session,
         "files": files,
     });
-    document_text(&sign_as(&state, pair, &format!("{session}#attribution"), now)?)
+    document_text(&sign_as(
+        &state,
+        pair,
+        &format!("{session}#attribution"),
+        now,
+    )?)
 }
 
 fn sign_as(document: &Value, pair: &Ed25519KeyPair, method: &str, now: &str) -> Result<Value> {
     let options = crate::data_integrity::BuildProofOptions::new(method, now);
-    crate::data_integrity::sign(document, &pair.seed()[..], &options)
+    // The copy of the seed is wiped when it goes.
+    let seed = zeroize::Zeroizing::new(pair.seed());
+    crate::data_integrity::sign(document, &seed[..], &options)
 }
 
 /// The AI session's key, its DID, and its state, from a request that holds
@@ -320,7 +327,10 @@ fn file_path<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a str>
 /// first time counts as there from the start.
 pub(crate) fn attribution_observe_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let request = object(request, &["fn", "seedB64", "state", "path", "content", "now"])?;
+    let request = object(
+        request,
+        &["fn", "seedB64", "state", "path", "content", "now"],
+    )?;
     let now = whole_second(request, "now")?;
     let path = file_path(request, "path")?;
     let content = text(request, "content")?;
@@ -553,7 +563,9 @@ pub(crate) fn attribution_finalize_json(request: &Value) -> Result<Value> {
             Some(file) => retag(&file.snapshot, final_text, &file.authorship, None),
         };
         if let Some(attested) = state.and_then(|f| f.attestation.as_ref()) {
-            if attested.get("sha256").and_then(Value::as_str) == Some(sha256_hex(final_text).as_str()) {
+            if attested.get("sha256").and_then(Value::as_str)
+                == Some(sha256_hex(final_text).as_str())
+            {
                 // Exactly the text the AI attested, so its lines are the
                 // AI's, also one changed and typed back since.
                 let model = model_of(attested.get("model")).ok_or_else(|| {
@@ -708,7 +720,10 @@ fn shape_problem(manifest: &Value) -> Option<String> {
     if !created_by.is_some_and(|c| !c.is_empty() && c.starts_with("did:")) {
         return Some("createdBy is not a DID".into());
     }
-    if !matches!(m.get("aiSession"), None | Some(Value::Null | Value::Object(_))) {
+    if !matches!(
+        m.get("aiSession"),
+        None | Some(Value::Null | Value::Object(_))
+    ) {
         return Some("aiSession is not an object".into());
     }
     match m.get("aiAttestations") {
@@ -755,11 +770,15 @@ fn shape_problem(manifest: &Value) -> Option<String> {
                 .and_then(Value::as_str)
                 .is_some_and(|s| Source::from_word(s).is_some())
             {
-                return Some(format!("{path}: lines {start}-{end} have an unknown source"));
+                return Some(format!(
+                    "{path}: lines {start}-{end} have an unknown source"
+                ));
             }
             if let Some(digests) = region.get("lineDigests").filter(|d| !d.is_null()) {
                 if !are_digests(digests) {
-                    return Some(format!("{path}: lines {start}-{end} have no usable lineDigests"));
+                    return Some(format!(
+                        "{path}: lines {start}-{end} have no usable lineDigests"
+                    ));
                 }
             }
         }
@@ -935,10 +954,18 @@ fn ai_region_problems(
             ));
         }
         if let Some(lines) = disk_lines {
-            let from = usize::try_from(r.start - 1).unwrap_or(usize::MAX).min(lines.len());
-            let to = usize::try_from(r.end).unwrap_or(usize::MAX).min(lines.len());
+            let from = usize::try_from(r.start - 1)
+                .unwrap_or(usize::MAX)
+                .min(lines.len());
+            let to = usize::try_from(r.end)
+                .unwrap_or(usize::MAX)
+                .min(lines.len());
             let actual = line_digests(&lines[from.min(to)..to]);
-            if actual.iter().map(String::as_str).ne(digests.iter().copied()) {
+            if actual
+                .iter()
+                .map(String::as_str)
+                .ne(digests.iter().copied())
+            {
                 problems.push(format!(
                     "{path}: AI region {span} does not match the file's lines"
                 ));
@@ -980,10 +1007,7 @@ fn normpath(path: &str) -> String {
         if part.is_empty() || part == "." {
             continue;
         }
-        if part != ".."
-            || (initial.is_empty() && parts.is_empty())
-            || parts.last() == Some(&"..")
-        {
+        if part != ".." || (initial.is_empty() && parts.is_empty()) || parts.last() == Some(&"..") {
             parts.push(part);
         } else if !parts.is_empty() {
             parts.pop();
@@ -1035,7 +1059,9 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
 
     // The person's proof, and who made it.
     match check.human_key {
-        None => reasons.push("human proof error: the human key is not an Ed25519 public key".into()),
+        None => {
+            reasons.push("human proof error: the human key is not an Ed25519 public key".into())
+        }
         Some(key) => match crate::proof_json::verify_eddsa(manifest, &key) {
             Err(e) => reasons.push(format!("human proof error: {}", py_message(&e))),
             Ok(signed) => {
@@ -1067,7 +1093,9 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
     // The AI session's key: the one the caller pins.
     let session = manifest.get("aiSession").and_then(Value::as_object);
     let mut given = check.ai_key;
-    let from_manifest = session.and_then(|s| s.get("publicKeyJwk")).filter(|k| truthy(k));
+    let from_manifest = session
+        .and_then(|s| s.get("publicKeyJwk"))
+        .filter(|k| truthy(k));
     if given.is_none() && check.trust_manifest_ai_key {
         given = from_manifest;
     }
@@ -1089,7 +1117,10 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
     }
     let ai_did = ai_key.and_then(|k| did_key_of(&k).ok());
 
-    let files = manifest["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let files = manifest["files"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     let has_ai_regions = files.iter().any(|f| {
         f["regions"]
             .as_array()
@@ -1111,7 +1142,9 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
         match session.and_then(|s| s.get("did")) {
             None | Some(Value::Null) => {}
             Some(Value::String(did)) if did == ai_did => {}
-            Some(_) => reasons.push("the manifest names another AI session than the pinned AI key".into()),
+            Some(_) => {
+                reasons.push("the manifest names another AI session than the pinned AI key".into())
+            }
         }
     }
 
@@ -1127,12 +1160,17 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
                     continue;
                 }
                 Err(e) => {
-                    reasons.push(format!("AI attestation error for {path}: {}", py_message(&e)));
+                    reasons.push(format!(
+                        "AI attestation error for {path}: {}",
+                        py_message(&e)
+                    ));
                     continue;
                 }
             }
             if att.get("session").and_then(Value::as_str) != Some(ai_did.as_str()) {
-                reasons.push(format!("AI attestation for {path} is from another AI session"));
+                reasons.push(format!(
+                    "AI attestation for {path} is from another AI session"
+                ));
                 continue;
             }
             let att = att.as_object().expect("the shape check saw an object");
@@ -1175,7 +1213,9 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
         let path = entry["path"].as_str().unwrap_or_default();
         let name = normpath(&path.replace('\\', "/"));
         if seen.contains(&name) {
-            reasons.push(format!("{path}: the manifest lists this file more than once"));
+            reasons.push(format!(
+                "{path}: the manifest lists this file more than once"
+            ));
         } else {
             seen.push(name);
         }
@@ -1225,7 +1265,13 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
         let disk_lines = disk.map(split_lines);
         let sha = entry["sha256"].as_str().unwrap_or_default();
         let att = attested.iter().find(|(p, _)| *p == path).map(|(_, a)| a);
-        reasons.extend(ai_region_problems(path, sha, &regions, att, disk_lines.as_deref()));
+        reasons.extend(ai_region_problems(
+            path,
+            sha,
+            &regions,
+            att,
+            disk_lines.as_deref(),
+        ));
         if let Some(disk) = disk {
             if sha256_hex(disk) != sha {
                 reasons.push(format!("{path}: content hash does not match current file"));
@@ -1271,7 +1317,10 @@ fn checked_manifest(request: &Map<String, Value>) -> Result<(Option<Value>, Vec<
         Err(e) => {
             return Ok((
                 None,
-                vec![format!("the manifest is not JSON text that can be read: {}", py_message(&e))],
+                vec![format!(
+                    "the manifest is not JSON text that can be read: {}",
+                    py_message(&e)
+                )],
             ))
         }
     };
@@ -1332,11 +1381,17 @@ pub(crate) fn attribution_blame_json(request: &Value) -> Result<Value> {
     let Some(manifest) = manifest.filter(|_| reasons.is_empty()) else {
         return Ok(json!({"valid": false, "reasons": reasons, "lines": null, "summary": null}));
     };
-    let files = manifest["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let files = manifest["files"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     let mut lines = Vec::new();
     let (mut ai, mut human, mut preexisting) = (0u64, 0u64, 0u64);
     for file in files {
-        let regions = file["regions"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let regions = file["regions"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         let wanted = path.is_some_and(|p| file["path"] == p);
         for region in regions {
             let r = Region::read(region);
