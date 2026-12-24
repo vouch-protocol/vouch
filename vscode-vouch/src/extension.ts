@@ -55,12 +55,12 @@ decision = guard.check(credential, Call("submit_claim", "https://insurance.examp
 print("allowed:", decision.allowed, decision.reason or "")
 `;
 
-const QUICKSTART_TYPESCRIPT = `import { Agent, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
+const QUICKSTART_TYPESCRIPT = `import { AgentIdentity, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
 
 async function main() {
   // An identity that lasts for this run (persist: false). Run \`vouch init\`
   // for one that is saved.
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
 
   // The agent signs one action.
   const credential = await agent.sign({
