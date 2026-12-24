@@ -44,9 +44,8 @@ DID = "did:web:python.example"
 SLH_DID = "did:web:slh.python.example"
 BOTH_DID = "did:web:both.python.example"
 
-#: Python's words for a file that names another DID than the one asked for.
-#: The reference on this branch does not check it yet; fix/sidecar-client adds
-#: the check, with these words, right after the file is read as JSON.
+#: The words for a file that names another DID than the one asked for. The
+#: check comes right after the file is read as JSON, as in fix/sidecar-client.
 OTHER_DID = "the keystore file for {did} names a different identity"
 
 
@@ -249,7 +248,11 @@ def new_bases() -> Dict[str, Dict[str, Any]]:
             "passphrase": WIDE_PASSPHRASE,
         },
         "unlocked-both": {"text": _saved(both, None), "did": BOTH_DID, "passphrase": None},
-        "locked-both": {"text": _saved(both, PASSPHRASE), "did": BOTH_DID, "passphrase": PASSPHRASE},
+        "locked-both": {
+            "text": _saved(both, PASSPHRASE),
+            "did": BOTH_DID,
+            "passphrase": PASSPHRASE,
+        },
         "other-slh-public": {"text": new_slhdsa128_key().public_key, "did": None},
     }
 
@@ -267,7 +270,11 @@ def fixed_bases() -> Dict[str, Dict[str, Any]]:
 
     return {
         "unlocked": {"text": read(FIXTURES, "python-unlocked.json"), "did": DID},
-        "locked": {"text": read(FIXTURES, "python-locked.json"), "did": DID, "passphrase": PASSPHRASE},
+        "locked": {
+            "text": read(FIXTURES, "python-locked.json"),
+            "did": DID,
+            "passphrase": PASSPHRASE,
+        },
         "locked-unicode": {
             "text": read(FIXTURES, "python-locked-unicode.json"),
             "did": unicode_did,
@@ -289,7 +296,10 @@ def fixed_bases() -> Dict[str, Dict[str, Any]]:
             "did": legacy["did"],
             "passphrase": LEGACY_PASSPHRASE,
         },
-        "legacy-ts-unlocked": {"text": read(FIXTURES, "legacy-ts-unlocked.json"), "did": legacy["did"]},
+        "legacy-ts-unlocked": {
+            "text": read(FIXTURES, "legacy-ts-unlocked.json"),
+            "did": legacy["did"],
+        },
         **{
             f"go-{name[:-5]}": {
                 "text": read(GO_FIXTURES, name),
@@ -376,9 +386,18 @@ def slh_unlocked_ops() -> List[Tuple[str, List[Any]]]:
         # each. Only SK.prf does not make the public key.
         ("SK.seed flipped, digest fixed", [["flip_byte", k0 + ["private_key"], 3], ["fix_digest"]]),
         ("SK.prf flipped, digest fixed", [["flip_byte", k0 + ["private_key"], 20], ["fix_digest"]]),
-        ("PK.seed flipped, digest fixed", [["flip_byte", k0 + ["private_key"], 40], ["fix_digest"]]),
-        ("PK.root flipped, digest fixed", [["flip_byte", k0 + ["private_key"], 60], ["fix_digest"]]),
-        ("private key short, digest fixed", [["drop_bytes", k0 + ["private_key"], 1], ["fix_digest"]]),
+        (
+            "PK.seed flipped, digest fixed",
+            [["flip_byte", k0 + ["private_key"], 40], ["fix_digest"]],
+        ),
+        (
+            "PK.root flipped, digest fixed",
+            [["flip_byte", k0 + ["private_key"], 60], ["fix_digest"]],
+        ),
+        (
+            "private key short, digest fixed",
+            [["drop_bytes", k0 + ["private_key"], 1], ["fix_digest"]],
+        ),
         ("digest removed", [["delete", k0 + ["private_key_sha256"]]]),
         ("cipher added", [["set", k0 + ["cipher"], {"nonce": "AAAA", "ciphertext": "AAAA"}]]),
     ]
@@ -439,13 +458,20 @@ def build_open_cases(bases: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[
         for name, ops in slh_ops(other_slh) + extra:
             add(f"{base}: {name}", base, file=splice(text, _changed(tamper, text, ops)))
     add("locked-slh: no passphrase", "locked-slh", None)
-    add("locked-slh: the passphrase in another Unicode form", "locked-slh", "pa\u0308sswo\u0308rd ☃ 🔑")
+    add(
+        "locked-slh: the passphrase in another Unicode form",
+        "locked-slh",
+        "pa\u0308sswo\u0308rd ☃ 🔑",
+    )
     add("locked-slh: the passphrase in another letter case", "locked-slh", WIDE_PASSPHRASE.upper())
     for base in ("unlocked-both", "locked-both"):
         text = bases[base]["text"]
         for name, ops in (
             ("unchanged", []),
-            ("rows in the other order", [["insert", ["keys"], 0, json.loads(text)["keys"][1]], ["delete", ["keys", 2]]]),
+            (
+                "rows in the other order",
+                [["insert", ["keys"], 0, json.loads(text)["keys"][1]], ["delete", ["keys", 2]]],
+            ),
             ("two SLH-DSA rows", [["append_copy", ["keys"], 1]]),
             ("SLH-DSA row removed", [["delete", ["keys", 1]]]),
             ("ML-DSA-44 row removed", [["delete", ["keys", 0]]]),
@@ -455,7 +481,9 @@ def build_open_cases(bases: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[
     # A file that names another DID than the one asked for.
     for base in ("unlocked", "locked", "locked-slh"):
         add(f"{base}: asked for another DID", base, did="did:web:other.example")
-        add(f"{base}: asked for another DID, no passphrase", base, None, did="did:web:other.example")
+        add(
+            f"{base}: asked for another DID, no passphrase", base, None, did="did:web:other.example"
+        )
     add("unlocked: asked for the DID in capitals", "unlocked", did=DID.upper())
     add("unlocked: asked for the DID with a slash at its end", "unlocked", did=DID + "/")
     text = bases["unlocked"]["text"]
@@ -475,13 +503,21 @@ def build_open_cases(bases: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[
     limit = 1 << 20
     for name, size in (("exactly 1 MiB", limit), ("one byte over 1 MiB", limit + 1)):
         fill = size - len(text.encode("utf-8"))
-        add(f"unlocked: {name}", "unlocked", file={"at": len(text), "cut": 0, "put": " ", "putTimes": fill})
+        add(
+            f"unlocked: {name}",
+            "unlocked",
+            file={"at": len(text), "cut": 0, "put": " ", "putTimes": fill},
+        )
     at = text.index('"v"')
     for depth in (64, 65):
         add(
             f"unlocked: a member nested {depth} deep",
             "unlocked",
-            file={"at": at, "cut": 0, "put": '"deep": ' + "[" * (depth - 1) + "]" * (depth - 1) + ", "},
+            file={
+                "at": at,
+                "cut": 0,
+                "put": '"deep": ' + "[" * (depth - 1) + "]" * (depth - 1) + ", ",
+            },
         )
 
     # The files other languages saved.
@@ -539,7 +575,10 @@ def _key_file_texts(keys: Dict[str, Any]) -> List[Tuple[str, str]]:
     out = [
         ("as written", good),
         ("compact", json.dumps(data, separators=(",", ":"))),
-        ("with an @context", changed(lambda d: d.update({"@context": ["https://www.w3.org/ns/cid/v1"]}))),
+        (
+            "with an @context",
+            changed(lambda d: d.update({"@context": ["https://www.w3.org/ns/cid/v1"]})),
+        ),
         ("an unknown member", changed(lambda d: d.update({"note": 1}))),
         ("no id", changed(lambda d: d.pop("id"))),
         ("an id that is not a DID", changed(lambda d: d.update({"id": "agent.example"}))),
@@ -547,15 +586,40 @@ def _key_file_texts(keys: Dict[str, Any]) -> List[Tuple[str, str]]:
         ("an empty verificationMethod", changed(lambda d: d.update({"verificationMethod": []}))),
         ("verificationMethod an object", changed(lambda d: d.update({"verificationMethod": {}}))),
         ("a method that is a string", changed(lambda d: d["verificationMethod"].insert(0, "x"))),
-        ("the Ed25519 key twice", changed(lambda d: d["verificationMethod"].append(copy.deepcopy(d["verificationMethod"][0])))),
+        (
+            "the Ed25519 key twice",
+            changed(
+                lambda d: d["verificationMethod"].append(copy.deepcopy(d["verificationMethod"][0]))
+            ),
+        ),
         ("no Ed25519 key", changed(lambda d: d["verificationMethod"].pop(0))),
         ("the Ed25519 key in #key-2", changed(first(lambda m: m.update({"id": f"{did}#key-2"})))),
         ("a type other than Multikey", changed(first(lambda m: m.update({"type": "JsonWebKey"})))),
-        ("another controller", changed(first(lambda m: m.update({"controller": "did:web:evil.example"})))),
+        (
+            "another controller",
+            changed(first(lambda m: m.update({"controller": "did:web:evil.example"}))),
+        ),
         ("an unknown member in a method", changed(first(lambda m: m.update({"x": 1})))),
-        ("the Ed25519 public key of another key", changed(first(lambda m: m.update({"publicKeyMultibase": "z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp"})))),
-        ("the Ed25519 secret key cut short", changed(first(lambda m: m.update({"secretKeyMultibase": m["secretKeyMultibase"][:-2]})))),
-        ("the Ed25519 secret key not multibase", changed(first(lambda m: m.update({"secretKeyMultibase": "abc"})))),
+        (
+            "the Ed25519 public key of another key",
+            changed(
+                first(
+                    lambda m: m.update(
+                        {"publicKeyMultibase": "z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp"}
+                    )
+                )
+            ),
+        ),
+        (
+            "the Ed25519 secret key cut short",
+            changed(
+                first(lambda m: m.update({"secretKeyMultibase": m["secretKeyMultibase"][:-2]}))
+            ),
+        ),
+        (
+            "the Ed25519 secret key not multibase",
+            changed(first(lambda m: m.update({"secretKeyMultibase": "abc"}))),
+        ),
         ("an older key file: a JWK", json.dumps({"kty": "OKP", "crv": "Ed25519", "d": "AAAA"})),
         ("an identity file", json.dumps({"id": did, "public_key": "{}", "private_key": "{}"})),
         ("not JSON", "{"),
@@ -567,16 +631,63 @@ def _key_file_texts(keys: Dict[str, Any]) -> List[Tuple[str, str]]:
     if len(data["verificationMethod"]) > 1:
         second = method(1)
         out += [
-            ("the second key in #key-3", changed(second(lambda m: m.update({"id": f"{did}#key-3"})))),
-            ("the second public key swapped", changed(second(lambda m: m.update({"publicKeyMultibase": data["verificationMethod"][0]["publicKeyMultibase"]})))),
-            ("the second key twice", changed(lambda d: d["verificationMethod"].append(copy.deepcopy(d["verificationMethod"][1])))),
+            (
+                "the second key in #key-3",
+                changed(second(lambda m: m.update({"id": f"{did}#key-3"}))),
+            ),
+            (
+                "the second public key swapped",
+                changed(
+                    second(
+                        lambda m: m.update(
+                            {
+                                "publicKeyMultibase": data["verificationMethod"][0][
+                                    "publicKeyMultibase"
+                                ]
+                            }
+                        )
+                    )
+                ),
+            ),
+            (
+                "the second key twice",
+                changed(
+                    lambda d: d["verificationMethod"].append(
+                        copy.deepcopy(d["verificationMethod"][1])
+                    )
+                ),
+            ),
         ]
     if len(data["verificationMethod"]) > 2:
         third = method(2)
         out += [
-            ("the SLH-DSA key in #key-2", changed(third(lambda m: m.update({"id": f"{did}#key-2"})))),
-            ("the SLH-DSA public key of another key", changed(third(lambda m: m.update({"publicKeyMultibase": data["verificationMethod"][2]["publicKeyMultibase"][:-4] + "AAAA"})))),
-            ("the SLH-DSA key twice", changed(lambda d: d["verificationMethod"].append(copy.deepcopy(d["verificationMethod"][2])))),
+            (
+                "the SLH-DSA key in #key-2",
+                changed(third(lambda m: m.update({"id": f"{did}#key-2"}))),
+            ),
+            (
+                "the SLH-DSA public key of another key",
+                changed(
+                    third(
+                        lambda m: m.update(
+                            {
+                                "publicKeyMultibase": data["verificationMethod"][2][
+                                    "publicKeyMultibase"
+                                ][:-4]
+                                + "AAAA"
+                            }
+                        )
+                    )
+                ),
+            ),
+            (
+                "the SLH-DSA key twice",
+                changed(
+                    lambda d: d["verificationMethod"].append(
+                        copy.deepcopy(d["verificationMethod"][2])
+                    )
+                ),
+            ),
         ]
     return out
 
@@ -601,7 +712,9 @@ def identities_from(bases: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     slh = open_file(bases["unlocked-slh"]["text"].encode(), SLH_DID, None)["keys"]
     ml = open_file(bases["unlocked"]["text"].encode(), DID, None)["keys"]
     plain = {k: v for k, v in ml.items() if not k.startswith("mldsa44")}
-    did_key = dict(plain, did="did:key:" + _ed25519_multikey(base64.b64decode(plain["ed25519PublicKey"])))
+    did_key = dict(
+        plain, did="did:key:" + _ed25519_multikey(base64.b64decode(plain["ed25519PublicKey"]))
+    )
     return {
         "ed25519 only": plain,
         "a did:key": did_key,
@@ -699,8 +812,9 @@ def build(new_keys: bool) -> Dict[str, Any]:
         "waiting": {
             "cases": waiting,
             "why": (
-                "Python opens a file that names another DID until fix/sidecar-client is merged. "
-                "The vector holds the refusal that branch gives."
+                "Here the vector refuses a file whose id is not the DID asked for, as "
+                "fix/sidecar-client does. Python's KeyManager.load_identity gives another answer "
+                "today. Take a case out of this list once it gives the vector's answer."
             ),
         },
         "openFile": opened,

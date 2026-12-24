@@ -9,7 +9,7 @@
   "slhdsa128PublicKey": "yJFe8ugIMswGanuimJDHDGuTOLq65ht11TDm2dchris="
  },
  "waiting": {
-  "why": "Python signs an amount that is not a number of zero to 2^53 - 1 when no grant caps spending. The vector refuses it, as a cap would.",
+  "why": "Here the vector refuses an amount that is not a number from 0 to 2^53 - 1, as a cap would. Python's Agent.sign gives another answer today. Take a case out of this list once it gives the vector's answer.",
   "cases": [
    "a negative amount is refused",
    "an amount as text is refused",

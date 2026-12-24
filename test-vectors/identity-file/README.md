@@ -58,9 +58,10 @@ with no change of Unicode form or letter case.
 What the host does stays with the host: finding the file, refusing a link, and
 the owner-only rule. The core sees bytes.
 
-`waiting` names the cases where Python's own `KeyManager.load_identity` still
-opens a file that names another DID. The vector holds the refusal, which
-fix/sidecar-client brings to Python.
+`waiting` names the cases where Python's `KeyManager.load_identity` gives
+another answer today. The vector refuses a file whose id is not the DID asked
+for, as fix/sidecar-client does. Take a case out of the list once Python gives
+the vector's answer.
 
 Bases: `unlocked`, `locked` and `locked-unicode` are the Python files of
 packages/sdk-ts/tests/fixtures/keystore. `*-slh` hold an Ed25519 and an

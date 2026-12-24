@@ -52,7 +52,8 @@ proof. The call's answer must equal `expect` once those are set to null, its
 `id` must be `urn:uuid:` and a version 4 UUID, and every proof must verify
 under K's keys.
 
-`waiting` names the cases where Python signs what the vector refuses.
+`waiting` names the cases where Python's `Agent.sign` gives another answer
+today. Take a case out of the list once it gives the vector's answer.
 
 ## prepare and attach
 

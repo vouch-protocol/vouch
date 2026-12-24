@@ -94,7 +94,7 @@
    "unlocked: its id is null",
    "unlocked: its id is another DID"
   ],
-  "why": "Python opens a file that names another DID until fix/sidecar-client is merged. The vector holds the refusal that branch gives."
+  "why": "Here the vector refuses a file whose id is not the DID asked for, as fix/sidecar-client does. Python's KeyManager.load_identity gives another answer today. Take a case out of this list once it gives the vector's answer."
  },
  "openFile": [
   {

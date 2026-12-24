@@ -40,10 +40,10 @@ NOW = "2026-05-01T12:00:00Z"
 ML = "mldsa44-jcs-2024"
 SLH = "slhdsa128-jcs-2024"
 
-#: What Python says to an identity that holds no ML-DSA-44 key when it is
-#: asked for a post-quantum proof, up to the advice on how to add one, which
-#: is each language's own. On this branch Python makes a key up instead;
-#: fix/sidecar-client refuses with these words.
+#: The first words of the refusal when an identity that holds no ML-DSA-44
+#: key is asked for a post-quantum proof. The advice on how to add a key comes
+#: after them and is each language's own. These are the words of
+#: fix/sidecar-client.
 NO_PQ_KEY = "{did} holds no post-quantum key, so it cannot sign with one"
 
 
@@ -158,8 +158,9 @@ def _post_quantum(signer: Any, keys: Dict[str, Any], asked: Any) -> None:
     signer.sign = functools.partial(signer.sign_hybrid, suites=list(chosen))
 
 
-def sign(request: Dict[str, Any]) -> Dict[str, Any]:
-    """``{"fn": "sign", "keys", "now", "sign", "postQuantum"}``."""
+def sign(request: Dict[str, Any], raw: bool = False) -> Dict[str, Any]:
+    """``{"fn": "sign", "keys", "now", "sign", "postQuantum"}``. With ``raw``,
+    the credential keeps its id and proof values."""
     from vouch._lifetime import check_valid_seconds
     from vouch.agent import Agent
 
@@ -181,18 +182,18 @@ def sign(request: Dict[str, Any]) -> Dict[str, Any]:
         except (ValueError, TypeError) as e:
             text = str(e)
             if text.startswith(NO_PQ_KEY.format(did=keys["did"])):
-                return {"errorStarts": text}
+                return {"errorStarts": NO_PQ_KEY.format(did=keys["did"])}
             if text.startswith("max_spend must be"):
                 return {"refused": True}
             return {"error": text}
     if "amount" in given and not _good_amount(given["amount"]):
         return {"refused": True}
-    return {"credential": blank(made)}
+    return {"credential": made if raw else blank(made)}
 
 
 def _good_amount(amount: Any) -> bool:
-    """Whether an amount is one a cap could be held to. Python signs any
-    amount when no grant caps it; the vector refuses the others."""
+    """Whether an amount is one a cap could be held to. The vector refuses
+    the others, with or without a grant."""
     from vouch.autosign import check_amount
 
     try:
@@ -202,11 +203,12 @@ def _good_amount(amount: Any) -> bool:
     return True
 
 
-#: The cases where Python signs what the vector refuses.
+#: The cases where Python's Agent.sign gives another answer today.
 WAITING = {
     "why": (
-        "Python signs an amount that is not a number of zero to 2^53 - 1 when no grant caps "
-        "spending. The vector refuses it, as a cap would."
+        "Here the vector refuses an amount that is not a number from 0 to 2^53 - 1, as a cap "
+        "would. Python's Agent.sign gives another answer today. Take a case out of this list "
+        "once it gives the vector's answer."
     ),
     "cases": [],
 }
@@ -342,7 +344,11 @@ class Party:
         self.did = did or "did:key:" + multikey.encode_ed25519_public(self.public)
 
     def keys(self, pq: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
-        out = {"did": self.did, "ed25519Seed": _b64(self.seed), "ed25519PublicKey": _b64(self.public)}
+        out = {
+            "did": self.did,
+            "ed25519Seed": _b64(self.seed),
+            "ed25519PublicKey": _b64(self.public),
+        }
         out.update(pq or {})
         return out
 
@@ -369,7 +375,13 @@ def post_quantum_keys(new: bool) -> Dict[str, str]:
 S = {"action": "read", "target": "did:web:files.example", "resource": "https://files.example/q3"}
 
 
-def grant_by(party: Party, to: str, valid_from: str = "2026-05-01T11:30:00Z", seconds: int = 3600, **more: Any) -> Dict[str, Any]:
+def grant_by(
+    party: Party,
+    to: str,
+    valid_from: str = "2026-05-01T11:30:00Z",
+    seconds: int = 3600,
+    **more: Any,
+) -> Dict[str, Any]:
     """A grant from ``party`` to ``to``, with a fixed id."""
     intent = {
         "action": "read",
@@ -384,7 +396,9 @@ def grant_by(party: Party, to: str, valid_from: str = "2026-05-01T11:30:00Z", se
             "intent": intent,
             "now": NOW,
             "credentialId": "urn:uuid:00000000-0000-4000-8000-"
-            + hashlib.sha256(json.dumps([party.did, intent, valid_from, seconds]).encode()).hexdigest()[:12],
+            + hashlib.sha256(
+                json.dumps([party.did, intent, valid_from, seconds]).encode()
+            ).hexdigest()[:12],
             "ed25519Seed": _b64(party.seed),
             "validFrom": valid_from,
             "validSeconds": seconds,
@@ -463,13 +477,35 @@ def build_sign(pq: Dict[str, str]) -> List[Dict[str, Any]]:
 
     # Under a grant.
     add("under a grant", plain, parentCredential=grant)
-    add("under a grant, outside its resource", plain, parentCredential=grant, resource="https://other.example/x")
+    add(
+        "under a grant, outside its resource",
+        plain,
+        parentCredential=grant,
+        resource="https://other.example/x",
+    )
     add("under a grant, another action", plain, parentCredential=grant, action="write")
     add("under a grant for somebody else", Party(5).keys(), parentCredential=grant)
-    add("under a grant that ended", plain, parentCredential=grant_by(boss, agent.did, "2026-05-01T10:00:00Z", 600))
-    add("under a grant that starts later", plain, parentCredential=grant_by(boss, agent.did, "2026-05-01T13:00:00Z", 600))
-    add("under a grant, a long lifetime is cut to the grant's end", plain, parentCredential=grant, validSeconds=86400)
-    add("under a grant that is not signed", plain, parentCredential={k: v for k, v in grant.items() if k != "proof"})
+    add(
+        "under a grant that ended",
+        plain,
+        parentCredential=grant_by(boss, agent.did, "2026-05-01T10:00:00Z", 600),
+    )
+    add(
+        "under a grant that starts later",
+        plain,
+        parentCredential=grant_by(boss, agent.did, "2026-05-01T13:00:00Z", 600),
+    )
+    add(
+        "under a grant, a long lifetime is cut to the grant's end",
+        plain,
+        parentCredential=grant,
+        validSeconds=86400,
+    )
+    add(
+        "under a grant that is not signed",
+        plain,
+        parentCredential={k: v for k, v in grant.items() if k != "proof"},
+    )
     changed = copy.deepcopy(grant)
     changed["credentialSubject"]["intent"]["resource"] = "https://"
     add("under a grant that was changed", plain, parentCredential=changed)
@@ -486,7 +522,12 @@ def build_sign(pq: Dict[str, str]) -> List[Dict[str, Any]]:
         {
             "keys": mid.keys(),
             "now": NOW,
-            "sign": {**S, "resource": "https://files.example/q3", "delegatee": agent.did, "parentCredential": first},
+            "sign": {
+                **S,
+                "resource": "https://files.example/q3",
+                "delegatee": agent.did,
+                "parentCredential": first,
+            },
         }
     )
     assert "credential" in second, second
@@ -495,9 +536,26 @@ def build_sign(pq: Dict[str, str]) -> List[Dict[str, Any]]:
     add("under a chain of two grants", plain, parentCredential=chain)
     add("under the second grant alone", plain, parentCredential=chain[-1])
     add("under a chain in the wrong order", plain, parentCredential=chain[::-1])
-    add("a grant under a grant comes back as the chain", plain, parentCredential=grant, delegatee=Party(6).did)
-    add("a grant under a chain comes back as the longer chain", plain, parentCredential=chain, delegatee=Party(6).did, resource="https://files.example/q3")
-    add("a grant under a grant, wider than it", plain, parentCredential=grant, delegatee=Party(6).did, resource="https://other.example/")
+    add(
+        "a grant under a grant comes back as the chain",
+        plain,
+        parentCredential=grant,
+        delegatee=Party(6).did,
+    )
+    add(
+        "a grant under a chain comes back as the longer chain",
+        plain,
+        parentCredential=chain,
+        delegatee=Party(6).did,
+        resource="https://files.example/q3",
+    )
+    add(
+        "a grant under a grant, wider than it",
+        plain,
+        parentCredential=grant,
+        delegatee=Party(6).did,
+        resource="https://other.example/",
+    )
 
     # Post-quantum.
     add("post-quantum with all three keys", full, True)
@@ -548,7 +606,11 @@ def build_prepare() -> List[Dict[str, Any]]:
         ("a lifetime and a score", agent, dict(S, validSeconds=60, reputationScore=7)),
         ("a grant", agent, dict(S, delegatee=boss.did, maxSpend=5)),
         ("under a grant", agent, dict(S, parentCredential=grant)),
-        ("under a grant, outside it", agent, dict(S, parentCredential=grant, resource="https://x.example/")),
+        (
+            "under a grant, outside it",
+            agent,
+            dict(S, parentCredential=grant, resource="https://x.example/"),
+        ),
         ("no resource", agent, {k: v for k, v in S.items() if k != "resource"}),
         ("a did:key of another key", Party(9, did=agent.did), S),
     ):
@@ -585,10 +647,30 @@ def build_attach() -> List[Dict[str, Any]]:
         good = party.sign_bytes(signing_input)
         kind = party.did.split(":")[1]
         add(f"{kind}: a good signature", prepared, party.public, good)
-        add(f"{kind}: signed by another key", prepared, party.public, other.sign_bytes(signing_input))
-        add(f"{kind}: another key, and its own signature", prepared, other.public, other.sign_bytes(signing_input))
-        add(f"{kind}: a signature of other bytes", prepared, party.public, party.sign_bytes(signing_input[::-1]))
-        add(f"{kind}: a signature of the credential alone", prepared, party.public, party.sign_bytes(signing_input[32:]))
+        add(
+            f"{kind}: signed by another key",
+            prepared,
+            party.public,
+            other.sign_bytes(signing_input),
+        )
+        add(
+            f"{kind}: another key, and its own signature",
+            prepared,
+            other.public,
+            other.sign_bytes(signing_input),
+        )
+        add(
+            f"{kind}: a signature of other bytes",
+            prepared,
+            party.public,
+            party.sign_bytes(signing_input[::-1]),
+        )
+        add(
+            f"{kind}: a signature of the credential alone",
+            prepared,
+            party.public,
+            party.sign_bytes(signing_input[32:]),
+        )
         add(f"{kind}: 63 bytes", prepared, party.public, good[:63])
         add(f"{kind}: 65 bytes", prepared, party.public, good + b"\x00")
         add(f"{kind}: no bytes", prepared, party.public, b"")
@@ -600,7 +682,9 @@ def build_attach() -> List[Dict[str, Any]]:
         later = copy.deepcopy(prepared)
         later["proof"]["created"] = "2026-05-01T12:00:01Z"
         add(f"{kind}: the proof changed after it was signed", later, party.public, good)
-        resigned = party.sign_bytes(data_integrity.hash_data(changed["credential"], changed["proof"]))
+        resigned = party.sign_bytes(
+            data_integrity.hash_data(changed["credential"], changed["proof"])
+        )
         add(f"{kind}: a changed credential, signed as changed", changed, party.public, resigned)
     return out
 
@@ -610,7 +694,13 @@ def build_operator_grant() -> List[Dict[str, Any]]:
     grant = grant_by(boss, agent.did)
     to_mid = grant_by(boss, mid.did)
     plain = issuance.issue(
-        {"issuer": boss.did, "intent": S, "now": NOW, "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000beef", "ed25519Seed": _b64(boss.seed)}
+        {
+            "issuer": boss.did,
+            "intent": S,
+            "now": NOW,
+            "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000beef",
+            "ed25519Seed": _b64(boss.seed),
+        }
     )["credential"]
 
     def text(value: Any) -> bytes:
@@ -650,7 +740,12 @@ def build_load(pq: Dict[str, str]) -> List[Dict[str, Any]]:
         ("a seed of 33 bytes", dict(agent.keys(), ed25519Seed=_b64(agent.seed + b"\x00"))),
         ("a seed that is not base64", dict(agent.keys(), ed25519Seed="not base64!")),
         ("an ML-DSA-44 key cut short", dict(full, mldsa44SecretKey=pq["mldsa44SecretKey"][:-4])),
-        ("the ML-DSA-44 halves of two keys", dict(full, mldsa44PublicKey=_b64(base64.b64decode(pq["mldsa44PublicKey"])[:-1] + b"\x00"))),
+        (
+            "the ML-DSA-44 halves of two keys",
+            dict(
+                full, mldsa44PublicKey=_b64(base64.b64decode(pq["mldsa44PublicKey"])[:-1] + b"\x00")
+            ),
+        ),
         ("the SLH-DSA halves of two keys", dict(full, slhdsa128PublicKey=_b64(bytes(32)))),
     ):
         request = {"keys": keys}
@@ -687,7 +782,12 @@ def main() -> None:
         print(f"{OUT}: up to date")
         return
     OUT.write_text(text, encoding="utf-8")
-    print(f"wrote {OUT}: " + ", ".join(f"{len(made[k])} {k}" for k in ("sign", "prepare", "attach", "operatorGrant", "load")))
+    print(
+        f"wrote {OUT}: "
+        + ", ".join(
+            f"{len(made[k])} {k}" for k in ("sign", "prepare", "attach", "operatorGrant", "load")
+        )
+    )
 
 
 if __name__ == "__main__":
