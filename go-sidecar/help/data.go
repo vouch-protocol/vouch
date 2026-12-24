@@ -31,9 +31,9 @@ type wrapper struct {
 }
 
 type group struct {
-	name, help        string
+	name, help         string
 	prefixes, contains []string
-	exits             []int
+	exits              []int
 }
 
 var reasonRows = []pair{
