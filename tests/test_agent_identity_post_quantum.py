@@ -365,6 +365,31 @@ def test_under_a_grant():
         agent.sign_post_quantum(intent("q3"), parent_credential=for_other)
 
 
+def test_a_root_checks_work_under_its_own_post_quantum_grant():
+    owner = AgentIdentity.from_keypair(keys(ML, domain=None))
+    agent = AgentIdentity.from_keypair(keys(domain=None))
+    grant = owner.signer.sign_hybrid(
+        dict(action="read", target="files", resource="reports/", delegatee=agent.did),
+        valid_seconds=3600,
+        suites=[ML],
+    )
+    assert suites_of(grant) == [ED, ML]
+    done = agent.sign(intent("g1"), parent_credential=grant)
+    # The owner uses the ML-DSA-44 key it holds for the grant it made.
+    assert owner.verify(done, trusted_roots=[owner.did]).valid
+    # A changed ML-DSA-44 proof on the grant is refused.
+    changed = copy.deepcopy(grant)
+    value = changed["proof"][1]["proofValue"]
+    changed["proof"][1]["proofValue"] = value[:-2] + ("AA" if value[-2:] != "AA" else "BB")
+    under_changed = agent.sign(intent("g2"), parent_credential=changed)
+    assert not owner.verify(under_changed, trusted_roots=[owner.did]).valid
+    # An identity that holds no ML-DSA-44 key of its own has none to give.
+    stranger = AgentIdentity.from_keypair(keys(domain=None))
+    assert not stranger.verify(
+        agent.sign(intent("g3"), parent_credential=grant), trusted_roots=[owner.did]
+    ).valid
+
+
 def test_under_the_grant_vouch_grant_names(monkeypatch, tmp_path):
     owner = AgentIdentity(persist=False)
     agent = AgentIdentity.from_keypair(keys(ML, domain=None))

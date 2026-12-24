@@ -612,6 +612,69 @@
    ]
   },
   {
+   "case": "a did:key nobody named, its proof twice",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the issuer is not one of the trusted keys",
+       "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a did:key nobody named, with a proof of a suite nobody takes",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the issuer is not one of the trusted keys",
+       "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "a did:key nobody named, with no proof",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the issuer is not one of the trusted keys",
+       "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
    "case": "a stranger's credential without a resource: its shape is judged first",
    "rounds": [
     {
@@ -1751,7 +1814,7 @@
       "next": "done",
       "outcome": {
        "valid": false,
-       "reason": "the chain's starting point is not trusted: run `vouch trust did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH` (it is not one of the trusted roots)",
+       "reason": "the chain's starting point is not trusted: run `vouch trust <root DID>` (it is not one of the trusted roots)",
        "help": "The grant chain starts with an identity that is not one of this verifier's trusted starting points. Get a credential whose chain starts with one of them, or ask the verifier's owner to decide whether to trust this one.",
        "code": null,
        "issuer": null,
@@ -1772,7 +1835,7 @@
       "next": "done",
       "outcome": {
        "valid": false,
-       "reason": "the chain's starting point is not trusted: run `vouch trust did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH`",
+       "reason": "the chain's starting point is not trusted: run `vouch trust <root DID>`",
        "help": "The grant chain starts with an identity this verifier has not been told to trust. Get a credential whose chain starts with someone it already trusts, or ask its owner to decide whether to trust this starting point.",
        "code": null,
        "issuer": null,
@@ -5642,6 +5705,332 @@
        "keep": []
       },
       "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds ML-DSA-44, its credential carries ML-DSA-44 under its older name",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "b1afb5af546afff7a4684d26f9d15e6ceb82350f75a6886007653f5c6403f2f4",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "help": null,
+       "code": null,
+       "issuer": "did:web:agent.example",
+       "passport": {
+        "sub": "did:web:agent.example",
+        "iss": "did:web:agent.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: it holds ML-DSA-44, its credential's proof is given the older name",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": {
+        "@context": [
+         "https://www.w3.org/ns/did/v1",
+         "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:agent.example",
+        "verificationMethod": [
+         {
+          "id": "did:web:agent.example#key-1",
+          "type": "Multikey",
+          "controller": "did:web:agent.example",
+          "publicKeyMultibase": "z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP"
+         }
+        ],
+        "assertionMethod": [
+         "did:web:agent.example#key-1"
+        ]
+       }
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the signature does not verify",
+       "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "under its own post-quantum grant, holding ML-DSA-44",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "9325bd2c702f777e2e4fc31652c5d013dedacacb4ac10d6932b38b681149b8c5",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "help": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mkj1MDZKcfx9AX5CeXHdysiGkRLzBbALyFuShD6wNeY1E3",
+          "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "intent": {
+           "action": "read",
+           "target": "did:web:files.example",
+           "resource": "https://files.example/",
+           "delegatee": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          },
+          "validFrom": "2026-05-01T11:58:00Z",
+          "validUntil": "2026-05-01T12:58:00Z",
+          "parentProofValue": "zt8HEURzp5qsDRxHAjpmJNCVyY1pRPMTzBPxgfD9WvTaQiLKraumccPzayZr4bE5"
+         }
+        ],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "case": "under its own post-quantum grant, holding no ML-DSA-44 key",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "delegation_signature_invalid",
+       "help": "A grant's signature does not match the grant. Use each grant exactly as it was issued.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "under its own post-quantum grant, its ML-DSA-44 proof changed",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "delegation_signature_invalid",
+       "help": "A grant's signature does not match the grant. Use each grant exactly as it was issued.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "under its own post-quantum grant, its ML-DSA-44 proof cut off",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "mark",
+      "replay": {
+       "key": "8b7d6cf75d139875fad8996550de59ecd9efde719e600c3229f9b65ebf357235",
+       "expiresAt": 1777637160.0
+      },
+      "seen": {},
+      "ifFirst": {
+       "valid": true,
+       "reason": null,
+       "help": null,
+       "code": null,
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "passport": {
+        "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2026-05-01T12:04:00Z",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+        "intent": {
+         "action": "read",
+         "target": "did:web:files.example",
+         "resource": "https://files.example/q3"
+        },
+        "reputationScore": null,
+        "delegationChain": [
+         {
+          "issuer": "did:key:z6Mkj1MDZKcfx9AX5CeXHdysiGkRLzBbALyFuShD6wNeY1E3",
+          "subject": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+          "intent": {
+           "action": "read",
+           "target": "did:web:files.example",
+           "resource": "https://files.example/",
+           "delegatee": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+          },
+          "validFrom": "2026-05-01T11:58:00Z",
+          "validUntil": "2026-05-01T12:58:00Z",
+          "parentProofValue": "zt8HEURzp5qsDRxHAjpmJNCVyY1pRPMTzBPxgfD9WvTaQiLKraumccPzayZr4bE5"
+         }
+        ],
+        "parentGrantDigest": null
+       },
+       "keep": []
+      },
+      "ifUsed": {
+       "valid": false,
+       "reason": "this credential was already used",
+       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "ifFailed": {
+       "valid": false,
+       "reason": "the replay store could not answer",
+       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      }
      }
     }
    ]

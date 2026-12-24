@@ -43,6 +43,7 @@ KINDS = ("documents", "statusLists")
 #: is kept in the shared store until it ends and this long after.
 LARGEST_SKEW = 120
 ML = "mldsa44-jcs-2024"
+ML_OLD = "mldsa44-jcs-2026"  # the older name of the same suite
 SLH = "slhdsa128-jcs-2024"
 
 
@@ -201,11 +202,22 @@ def run(case: Dict[str, Any], store: str) -> Tuple[Any, Host]:
         assert reason is not None, case["name"]
         return verifier._refuse(reason), host
 
-    def held(suite: str, member: str) -> Any:
+    # The credentials the identity itself made here: the credential when it
+    # is the issuer, else the grants in the chain that it issued.
+    if own is None or not cred:
+        made: List[Dict[str, Any]] = []
+    elif issuer == own["did"]:
+        made = [cred]
+    else:
+        links = verifier._chain_of(cred) or []
+        grants = [link.get("parentCredential") for link in links if isinstance(link, dict)]
+        made = [g for g in grants if isinstance(g, dict) and verifier._issuer_did(g) == own["did"]]
+
+    def held(suites: Tuple[str, ...], member: str) -> Any:
         def lookup(did: str) -> Any:
             if own is not None and did == own["did"]:
-                # The identity's own key, only for a proof its own credential carries.
-                carries = issuer == did and suite in _suites(cred)
+                # The identity's own key, only for a proof it made here.
+                carries = any(s in suites for c in made for s in _suites(c))
                 key = own.get(member)
                 return base64.b64decode(key) if carries and key else None
             key = trusted.get(did, {}).get(member.replace("PublicKey", ""))
@@ -215,8 +227,8 @@ def run(case: Dict[str, Any], store: str) -> Tuple[Any, Host]:
 
     source = verifier._KeySource(
         trusted_keys=keys,
-        mldsa44_key_resolver=held(ML, "mldsa44PublicKey"),
-        slhdsa128_key_resolver=held(SLH, "slhdsa128PublicKey"),
+        mldsa44_key_resolver=held((ML, ML_OLD), "mldsa44PublicKey"),
+        slhdsa128_key_resolver=held((SLH,), "slhdsa128PublicKey"),
         allow_did_resolution=True,
         document_loader=host.document,
         fetch_hosts=case.get("fetchHosts", ()),
@@ -243,12 +255,25 @@ def run(case: Dict[str, Any], store: str) -> Tuple[Any, Host]:
     return outcome, host
 
 
+def _start_hidden(reason: Optional[str]) -> Optional[str]:
+    """The refusal for a chain from an unknown starting point, with
+    ``<root DID>`` in place of the DID: the sender of the credential chose
+    that DID, so it is not handed on as a command to run."""
+    from vouch import verifier
+
+    if reason is None or not reason.startswith("the chain's starting point is not trusted"):
+        return reason
+    if reason.endswith("(it is not one of the trusted roots)"):
+        return verifier.REASON_START_NOT_LISTED
+    return verifier.REASON_UNTRUSTED_START
+
+
 def outcome_of(outcome: Any, kept: List[str]) -> Dict[str, Any]:
     """An outcome in the shape ``verifyStep`` answers with."""
     passport = decision._passport(outcome.passport)
     return {
         "valid": outcome.valid,
-        "reason": outcome.reason,
+        "reason": _start_hidden(outcome.reason),
         "help": outcome.help,
         "code": None,
         "issuer": passport["iss"] if outcome.valid else None,
@@ -512,6 +537,30 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
         sign(web_stranger),
         own=me,
         answers={"documents": {web_stranger.did: web_stranger.document()}},
+    )
+    # A stranger's credential whose proofs are not a set anyone takes: the
+    # issuer is judged before the proofs are.
+    from_stranger = sign(stranger)
+    add(
+        "a did:key nobody named, its proof twice",
+        dict(from_stranger, proof=[from_stranger["proof"], from_stranger["proof"]]),
+        own=me,
+    )
+    add(
+        "a did:key nobody named, with a proof of a suite nobody takes",
+        dict(
+            from_stranger,
+            proof=[
+                from_stranger["proof"],
+                dict(from_stranger["proof"], cryptosuite="ecdsa-rdfc-2019"),
+            ],
+        ),
+        own=me,
+    )
+    add(
+        "a did:key nobody named, with no proof",
+        {k: v for k, v in from_stranger.items() if k != "proof"},
+        own=me,
     )
     no_resource = copy.deepcopy(sign(stranger))
     no_resource["credentialSubject"]["intent"].pop("resource")
@@ -853,7 +902,86 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
         own=own_of(web, True, True),
         answers={"documents": {web.did: web.document(with_slh=False)}},
     )
+
+    # The older name of the ML-DSA-44 suite: the identity's key checks it too.
+    if "own carries ML-DSA-44 under its older name" not in stored:
+        stored["own carries ML-DSA-44 under its older name"] = text(
+            older_name(json.loads(carrying(True, False)), web)
+        )
+    add(
+        "post-quantum: it holds ML-DSA-44, its credential carries ML-DSA-44 under its older name",
+        stored["own carries ML-DSA-44 under its older name"],
+        own=own_of(web, True, False),
+        answers={"documents": {web.did: web_doc}},
+    )
+    relabelled = json.loads(carrying(True, False))
+    relabelled["proof"][1]["cryptosuite"] = ML_OLD
+    add(
+        "post-quantum: it holds ML-DSA-44, its credential's proof is given the older name",
+        relabelled,
+        own=own_of(web, True, False),
+        answers={"documents": {web.did: web_doc}},
+    )
+
+    # A root that holds ML-DSA-44 checks work done under its own
+    # post-quantum grant with the key it holds.
+    pq_root = Party(10, ml=pair("otherMl"))
+    root_grant = json.loads(
+        pq_sign(
+            "a root's post-quantum grant",
+            pq_root,
+            intent=dict(decision.INTENT, resource="https://files.example/", delegatee=agent.did),
+            seconds=3600,
+            offset=-60,
+            suites=[ML],
+        )
+    )
+    add(
+        "under its own post-quantum grant, holding ML-DSA-44",
+        sign(agent, parent_credential=root_grant),
+        own=own_of(pq_root, True),
+    )
+    add(
+        "under its own post-quantum grant, holding no ML-DSA-44 key",
+        sign(agent, parent_credential=root_grant),
+        own=own_of(pq_root),
+    )
+    changed_grant = copy.deepcopy(root_grant)
+    value = changed_grant["proof"][1]["proofValue"]
+    changed_grant["proof"][1]["proofValue"] = value[:-2] + ("AA" if value[-2:] != "AA" else "BB")
+    add(
+        "under its own post-quantum grant, its ML-DSA-44 proof changed",
+        sign(agent, parent_credential=changed_grant),
+        own=own_of(pq_root, True),
+    )
+    add(
+        "under its own post-quantum grant, its ML-DSA-44 proof cut off",
+        sign(agent, parent_credential=dict(root_grant, proof=root_grant["proof"][0])),
+        own=own_of(pq_root, True),
+    )
     return cases
+
+
+def older_name(cred: Dict[str, Any], party: Any) -> Dict[str, Any]:
+    """``cred`` with its ML-DSA-44 proof made again under the suite's older
+    name, ``mldsa44-jcs-2026``, which verifiers still take."""
+    import hashlib
+
+    from vouch.crypto import data_integrity
+    from vouch.crypto import data_integrity_hybrid as hybrid
+    from vouch.crypto.jcs import canonicalize
+
+    ed_proof, ml_proof = cred["proof"]
+    base = data_integrity.unsecured_document(cred)
+    unsigned = {k: v for k, v in ml_proof.items() if k != "proofValue"}
+    unsigned["cryptosuite"] = ML_OLD
+    config = dict(unsigned, **{"@context": base["@context"]})
+    signing_input = (
+        hashlib.sha256(canonicalize(config)).digest() + hashlib.sha256(canonicalize(base)).digest()
+    )
+    signature = hybrid._import_pqcrypto().sign(party.ml[1], signing_input)
+    made = dict(unsigned, proofValue="u" + hybrid._b64u_encode(signature))
+    return dict(base, proof=[ed_proof, made])
 
 
 def bad_replies(good: Dict[str, Any]) -> List[Dict[str, Any]]:

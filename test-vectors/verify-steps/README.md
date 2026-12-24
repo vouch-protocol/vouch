@@ -22,12 +22,23 @@ Only these get as far as anything being fetched: the identity itself (`own`),
 an issuer named in `trusted`, a trusted root, or a credential that carries a
 delegation chain (its chain must then start at a trusted root). Anyone else
 hears `the issuer is not one of the trusted keys`, after the checks of the
-credential's own shape. With no `trustedRoot`, the DIDs of `own` and `trusted`
+credential's own shape. The proofs are judged after that, so a stranger's
+credential with two proofs, a proof of an unknown suite or no proof at all
+hears the same words. With no `trustedRoot`, the DIDs of `own` and `trusted`
 are the trusted roots.
 
-The identity's own post-quantum keys are used only for proofs its own
-credential carries, so its plain credentials verify too. A post-quantum key
-given in `trusted` is always required.
+The identity's own post-quantum keys are used only for proofs that it made
+here and that carry that suite: its own credential's, or those of a grant in
+the chain that it issued. So its plain credentials verify too, and a root
+checks work done under its own post-quantum grant. Both names of the
+ML-DSA-44 suite count (`mldsa44-jcs-2024` and the older `mldsa44-jcs-2026`).
+A post-quantum key given in `trusted` is always required.
+
+A chain that starts somewhere nobody trusts is refused with the words
+`` the chain's starting point is not trusted: run `vouch trust <root DID>` ``
+(and `(it is not one of the trusted roots)` after them when roots were named).
+`<root DID>` stays as it is: whoever sent the credential chose the starting
+point, so it is never made into a command to run.
 
 ## vector.json
 

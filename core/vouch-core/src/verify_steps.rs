@@ -538,11 +538,18 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
         .collect();
     // The suites of the proofs this identity made in the credential: its own
     // post-quantum keys go only to those, so that what it signed with the
-    // Ed25519 key alone verifies.
+    // Ed25519 key alone verifies. For its own credential that is the
+    // credential's proofs. For another issuer's, it is the proofs of the
+    // grants in the chain that this identity issued.
     let carried: Vec<String> = match &own {
         None => Vec::new(),
-        Some(own) => core::iter::once(&credential)
-            .chain(chain_of(&credential).iter().map(|l| &l["parentCredential"]))
+        Some(own) if claimed.as_deref() == Some(own.did.as_str()) => suites_of(&credential)
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        Some(own) => chain_of(&credential)
+            .iter()
+            .map(|l| &l["parentCredential"])
             .filter(|c| decision::issuer_did(c) == Some(own.did.as_str()))
             .flat_map(suites_of)
             .map(String::from)
@@ -613,28 +620,41 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
         verify[name.as_str()] = value.clone();
     }
 
-    // Every check that needs nothing fetched.
     let clock = LogClock::At(now_ns);
-    // A chain is required later, in step 3: the issuer is judged first.
-    let mut plan_request = verify.clone();
-    plan_request["phase"] = json!("documents");
-    plan_request["chainRequiredOutsideRoots"] = json!(false);
-    let plan = decision::fetch_plan_json_with_clock(&plan_request, clock)?;
-    if let Some(reason) = plan["refusal"].as_str() {
-        return Ok(done(refused(reason, Vec::new()), Map::new()));
-    }
 
-    // 2. Nothing is fetched for an issuer this identity does not accept.
+    // 2. Nothing is fetched for an issuer this identity does not accept. It
+    // hears what the reference says to a stranger: the checks of the
+    // credential's own shape first, then that the issuer is not trusted.
     let accepted = |did: &str| {
         own.as_ref().is_some_and(|o| o.did == did)
             || trusted.contains_key(did)
             || roots.dids.iter().any(|r| r == did)
     };
     if !claimed.as_deref().is_some_and(accepted) && !chained {
-        return Ok(done(
-            refused(REASON_UNTRUSTED_ISSUER, Vec::new()),
-            Map::new(),
-        ));
+        let mut stranger = json!({
+            "credential": verify["credential"].clone(),
+            "now": verify["now"].clone(),
+            "checkStatus": check_status,
+            "phase": "documents",
+            "trustedKeys": {},
+            "requireTrustedIssuer": true,
+        });
+        for (name, value) in &settings {
+            stranger[name.as_str()] = value.clone();
+        }
+        let plan = decision::fetch_plan_json_with_clock(&stranger, clock)?;
+        let reason = plan["refusal"].as_str().unwrap_or(REASON_UNTRUSTED_ISSUER);
+        return Ok(done(refused(reason, Vec::new()), Map::new()));
+    }
+
+    // Every check that needs nothing fetched.
+    // A chain is required later, in step 3: the issuer is judged first.
+    let mut plan_request = verify.clone();
+    plan_request["phase"] = json!("documents");
+    plan_request["chainRequiredOutsideRoots"] = json!(false);
+    let plan = decision::fetch_plan_json_with_clock(&plan_request, clock)?;
+    if let Some(reason) = plan["refusal"].as_str() {
+        return Ok(done(refused(&start_hidden(reason), Vec::new()), Map::new()));
     }
 
     // What the status lists fetched are judged with, for `keep`.
@@ -726,6 +746,9 @@ fn done(outcome: Value, seen: Map<String, Value>) -> Value {
 /// proof this identity holds no key for is said plainly. An error of the
 /// core is never shown as a reason: it did not verify.
 fn refusal_text(reason: &str) -> String {
+    if reason.starts_with(UNTRUSTED_START) {
+        return start_hidden(reason);
+    }
     if reason.starts_with(ERROR_TEXT) && reason.contains(decision::MISSING_MLDSA44_KEY) {
         return REASON_NO_MLDSA44_KEY.into();
     }
@@ -739,6 +762,24 @@ fn refusal_text(reason: &str) -> String {
         "" => REASON_DID_NOT_VERIFY.into(),
         r if error.iter().any(|e| r.starts_with(e)) => REASON_DID_NOT_VERIFY.into(),
         r => r.into(),
+    }
+}
+
+/// How the refusal for a chain from an unknown starting point begins.
+const UNTRUSTED_START: &str = "the chain's starting point is not trusted";
+
+/// The refusal for a chain from an unknown starting point, with
+/// `<root DID>` in place of the DID: that DID was chosen by whoever sent the
+/// credential, so it is not handed on as a command to run. Any other reason
+/// is kept as it is.
+fn start_hidden(reason: &str) -> String {
+    if !reason.starts_with(UNTRUSTED_START) {
+        return reason.into();
+    }
+    if reason.ends_with("(it is not one of the trusted roots)") {
+        decision::REASON_START_NOT_LISTED.into()
+    } else {
+        decision::REASON_UNTRUSTED_START.into()
     }
 }
 

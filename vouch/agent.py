@@ -777,9 +777,10 @@ class Agent:
         verified offline against this agent's own public key, and a
         post-quantum proof it carries against the post-quantum key this agent
         holds. Otherwise the issuer key is resolved by DID (``did:web`` /
-        ``did:key`` / trusted roots), exactly like :func:`vouch.verify`. An
-        explicit ``public_key`` always overrides and forces offline
-        verification.
+        ``did:key`` / trusted roots), exactly like :func:`vouch.verify`. A
+        grant in its chain that this agent issued has its post-quantum proofs
+        checked against the keys this agent holds. An explicit ``public_key``
+        always overrides and forces offline verification.
 
         A post-quantum proof the credential carries is checked when its key
         is known. To refuse a credential whose post-quantum proofs were cut
@@ -820,6 +821,7 @@ class Agent:
                 public_key=public_key,
                 allow_did_resolution=allow_did_resolution,
                 trusted_roots=trusted_roots,
+                **(self._own_grant_keys(credential) if public_key is None else {}),
                 **given,
                 **required,
             )
@@ -832,9 +834,44 @@ class Agent:
         """This agent's own post-quantum public keys, for the proofs
         ``credential`` carries. A key that is handed over makes its proof
         required, so a credential signed with the Ed25519 key alone gets none."""
+        return self._own_keys_carried(_suites_of(credential))
+
+    def _own_grant_keys(self, credential: Any) -> Dict[str, Callable[[str], Optional[bytes]]]:
+        """Look-ups that give this agent's own post-quantum public keys for
+        the grants in the credential's chain that this agent issued, for the
+        proofs those grants carry. So a root checks work done under its own
+        post-quantum grant with the keys it holds."""
+        try:
+            cred = _parsed(credential)
+        except (ValueError, TypeError, RecursionError):
+            return {}
+        subject = cred.get("credentialSubject") if isinstance(cred, dict) else None
+        chain = subject.get("delegationChain") if isinstance(subject, dict) else None
+        if not isinstance(chain, list):
+            return {}
+        mine = [
+            link.get("parentCredential")
+            for link in chain
+            if isinstance(link, dict) and _issuer_of(link.get("parentCredential")) == self.did
+        ]
+        carried: Set[str] = set()
+        for grant in mine:
+            carried |= _suites_of(grant)
+        did = self.did
+
+        def answer(key: bytes) -> Callable[[str], Optional[bytes]]:
+            return lambda asked: key if asked == did else None
+
+        return {
+            name.replace("_public_key", "_key_resolver"): answer(key)
+            for name, key in self._own_keys_carried(carried).items()
+        }
+
+    def _own_keys_carried(self, carried: Set[str]) -> Dict[str, bytes]:
+        """This agent's own post-quantum public keys, for the suites named in
+        ``carried``."""
         from vouch.crypto import data_integrity_hybrid as hybrid
 
-        carried = _suites_of(credential)
         held: Dict[str, Optional[Tuple[bytes, bytes]]] = {}
         if carried & {hybrid.CRYPTOSUITE_MLDSA44, hybrid.CRYPTOSUITE_MLDSA44_LEGACY}:
             held["mldsa44_public_key"] = self._keypair.mldsa44_keypair()
