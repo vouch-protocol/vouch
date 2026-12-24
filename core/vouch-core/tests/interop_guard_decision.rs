@@ -1098,6 +1098,37 @@ fn a_status_list_the_host_kept_is_asked_for_again_once() {
     }
 }
 
+#[test]
+fn only_the_kept_list_at_fault_is_asked_for_again() {
+    let all = vector("vector.json");
+    let both = case(
+        &all,
+        "kept list: of two, only the one that is too old is fetched again",
+    );
+    let again = both["answers"]["freshStatusLists"].as_object().unwrap();
+    let (of_the_grant, fresh) = again.iter().next().unwrap();
+    let forged = {
+        let mut list = fresh.clone();
+        list["validUntil"] = json!("2026-12-30T10:00:00Z");
+        list
+    };
+    let judge = |kept: Option<&Value>, fresh: &Value| {
+        let mut case = both.clone();
+        if let Some(list) = kept {
+            case["answers"]["statusLists"][of_the_grant]["list"] = list.clone();
+        }
+        case["answers"]["freshStatusLists"] = json!({ of_the_grant: fresh });
+        // `run` stops when anything else is asked for.
+        run(&case).decision["reason"].clone()
+    };
+    for kept in [None, Some(&forged)] {
+        assert_eq!(judge(kept, fresh), Value::Null);
+        for bad in [&Value::Null, &forged] {
+            assert_eq!(judge(kept, bad), "grant status unavailable");
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // A long chain
 // ---------------------------------------------------------------------------
