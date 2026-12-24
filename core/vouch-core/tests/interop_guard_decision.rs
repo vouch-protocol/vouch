@@ -1066,6 +1066,43 @@ fn a_last_seen_epoch_only_a_revoked_authority_said_does_not_count() {
 }
 
 #[test]
+fn authority_facts_that_cannot_be_read_are_no_answer() {
+    let good = case(
+        &vector("vector.json"),
+        "authority: the epoch is the current one",
+    );
+    let facts = good["answers"]["authority"].as_object().unwrap();
+    let (did, facts) = facts.iter().next().unwrap();
+    let judge = |facts: Value| {
+        let mut case = good.clone();
+        case["answers"]["authority"][did] = facts;
+        run(&case).decision
+    };
+    let with = |name: &str, value: Value| {
+        let mut facts = facts.clone();
+        facts[name] = value;
+        judge(facts)
+    };
+    assert_eq!(judge(facts.clone())["allowed"], true);
+    assert_eq!(with("currentStatus", Value::Null)["allowed"], true);
+    for decision in [
+        // A name the core does not know may be a no that was spelled wrong.
+        with("currentstatus", json!("revoked")),
+        with("status", json!("revoked")),
+        with("currentStatus", json!(["revoked"])),
+        with("liveCosignOk", json!("false")),
+        with("equivocationKeys", json!([])),
+        judge(json!([])),
+        judge(json!("active")),
+        judge(Value::Null),
+    ] {
+        assert_eq!(decision["allowed"], false, "{decision}");
+        assert_eq!(decision["reason"], "authority not fresh", "{decision}");
+        assert_eq!(decision["note"], "the authority source gave no answer");
+    }
+}
+
+#[test]
 fn a_status_list_the_host_kept_is_asked_for_again_once() {
     let all = vector("vector.json");
     let good = case(&all, "status: not revoked");
