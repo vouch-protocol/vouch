@@ -30,7 +30,7 @@ from typing import List, Optional, Sequence
 
 from vouch import _help_data as _d
 
-__all__ = ["help_for", "help_for_message", "help_for_group"]
+__all__ = ["help_for", "help_for_message", "help_for_group", "is_table_text"]
 
 
 def _utf8_len(text: str) -> int:
@@ -168,3 +168,23 @@ def help_for_group(name: str) -> Optional[str]:
     """The help for a message group, for code that knows its group already
     (for example from the type of the error it caught)."""
     return _d.GROUP_HELP.get(name)
+
+
+_TEXTS: Optional[frozenset] = None
+
+
+def is_table_text(text: object) -> bool:
+    """True when ``text`` is, word for word, one of the help table's texts.
+
+    Code that passes on a ``help`` it was handed (an error's attribute, a
+    header) checks it here first, so only the table's fixed text is ever
+    repeated, never words from somewhere else.
+    """
+    global _TEXTS
+    if _TEXTS is None:
+        texts = set(_d.REASONS.values()) | set(_d.GROUP_HELP.values())
+        for exact, templates in _d.DETAILS.values():
+            texts.update(exact.values())
+            texts.update(found for _parts, found in templates)
+        _TEXTS = frozenset(texts)
+    return isinstance(text, str) and text in _TEXTS

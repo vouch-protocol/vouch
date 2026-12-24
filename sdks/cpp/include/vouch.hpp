@@ -34,7 +34,10 @@ class VouchError : public std::runtime_error {
   explicit VouchError(const std::string& msg) : std::runtime_error(msg) {
     // One lookup in the core's help table. The text is fixed and never repeats
     // what the caller sent. The message itself is unchanged.
-    const char* found = vouch_help_for(msg.c_str(), nullptr);
+    // The core reads text up to a zero byte. A message holding one gets no
+    // help, as in every other language, so a cut-off prefix is never looked up.
+    const char* found =
+        msg.find('\0') == std::string::npos ? vouch_help_for(msg.c_str(), nullptr) : nullptr;
     if (found != nullptr) {
       help_ = found;
       has_help_ = true;
@@ -52,6 +55,9 @@ class VouchError : public std::runtime_error {
 // Help for a refusal reason (and its detail) from the core's table. Returns an
 // empty string when there is none.
 inline std::string help_for(const std::string& reason, const std::string& detail = std::string()) {
+  if (reason.find('\0') != std::string::npos || detail.find('\0') != std::string::npos) {
+    return std::string();
+  }
   const char* found = vouch_help_for(reason.c_str(), detail.empty() ? nullptr : detail.c_str());
   return found != nullptr ? std::string(found) : std::string();
 }

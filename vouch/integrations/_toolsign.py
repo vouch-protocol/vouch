@@ -24,7 +24,7 @@ from __future__ import annotations
 import functools
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple, Union
 
-from vouch._help import help_for
+from vouch._help import help_for, is_table_text
 from vouch._person import offer_identity_soon
 from vouch._wrapped import settings_of, signed_outside
 from vouch.autosign import (
@@ -83,12 +83,12 @@ def refusal_help(error: BaseException) -> Optional[str]:
     """What to do next about a refused call, in one or two plain sentences,
     or None when the help table has nothing for it.
 
-    It is the error's own ``help`` when it has one, else the help the table
-    gives its text. Either way it is fixed text from the table, so it never
-    repeats an argument, a key or a path.
+    It is the error's own ``help`` when that is one of the table's texts,
+    else the help the table gives the error's text. Either way it is fixed
+    text from the table, so it never repeats an argument, a key or a path.
     """
     found = getattr(error, "help", None)
-    if isinstance(found, str) and found:
+    if is_table_text(found):
         return found
     return help_for(str(error))
 

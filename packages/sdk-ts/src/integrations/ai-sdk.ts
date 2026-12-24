@@ -21,7 +21,7 @@
  * SDK stays an optional peer dependency.
  */
 
-import { helpFor } from '../help';
+import { helpFor, isTableText } from '../help';
 import { callResource } from '../guard/engine';
 import { Under, deepFreeze, grantFor, grantedIntent, signChecked } from '../operator-grant';
 import { fillTemplate } from '../template';
@@ -92,8 +92,9 @@ export class AiSdkSigningRefused extends Error {
 /** The text a refused call answers the model with. */
 export function aiSdkRefusalText(error: Error): string {
   const said = `Refused by Vouch Protocol, so the tool did not run: ${error.message}`;
+  // An error's own help is repeated only when it is the table's fixed text.
   const known = (error as { help?: unknown }).help;
-  const help = typeof known === 'string' ? known : helpFor(error.message);
+  const help = isTableText(known) ? (known as string) : helpFor(error.message);
   // The help sentence goes last, so the model reads what to do next.
   return help === undefined ? said : `${said} ${help}`;
 }

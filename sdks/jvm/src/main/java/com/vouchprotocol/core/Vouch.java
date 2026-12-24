@@ -107,6 +107,9 @@ public final class Vouch {
      */
     public static String helpFor(String reason, String detail) {
         if (reason == null || reason.isEmpty()) return null;
+        // The core reads text up to a zero byte. Text holding one gets no help,
+        // as in every other language, so a cut-off prefix is never looked up.
+        if (reason.indexOf('\0') >= 0 || (detail != null && detail.indexOf('\0') >= 0)) return null;
         Pointer p;
         try {
             p = LIB.vouch_help_for(reason, (detail == null || detail.isEmpty()) ? null : detail);

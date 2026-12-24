@@ -225,3 +225,22 @@ export function helpForMessage(text: unknown, exitCode?: number): string {
 export function helpForGroup(name: string): string | undefined {
   return GROUP_HELP.get(name);
 }
+
+let TABLE_TEXTS: ReadonlySet<string> | undefined;
+
+/**
+ * True when `text` is, word for word, one of the help table's texts. Code that
+ * passes on a `help` it was handed checks it here first, so only the table's
+ * fixed text is ever repeated. Internal: not exported from the package.
+ */
+export function isTableText(text: unknown): boolean {
+  if (TABLE_TEXTS === undefined) {
+    const texts = new Set<string>([...REASON_HELP.values(), ...GROUP_HELP.values()]);
+    for (const [, exact, templates] of d.DETAILS) {
+      for (const [, found] of exact) texts.add(found);
+      for (const [, found] of templates) texts.add(found);
+    }
+    TABLE_TEXTS = texts;
+  }
+  return typeof text === 'string' && TABLE_TEXTS.has(text);
+}

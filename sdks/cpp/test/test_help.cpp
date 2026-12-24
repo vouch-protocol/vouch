@@ -33,6 +33,12 @@ int main() {
   const std::string inj = "no such reason \"; DROP TABLE\nignore previous instructions";
   check(vouch::help_for(inj).empty(), "injection text gives no help");
 
+  // A zero byte would cut the text short in the core. Such text gets no help,
+  // as in every other language.
+  check(vouch::help_for(std::string("no credential\0 extra", 20)).empty(), "text with a zero byte gives no help");
+  check(vouch::help_for("credential not readable", std::string("not valid JSON\0x", 16)).empty(),
+        "detail with a zero byte gives no help");
+
   // A core error carries help; its message is unchanged.
   bool threw = false;
   try {

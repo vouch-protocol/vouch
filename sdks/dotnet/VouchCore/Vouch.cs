@@ -32,6 +32,9 @@ public static class Vouch
     /// <summary>Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none.</summary>
     public static string? HelpFor(string reason, string? detail = null)
     {
+        // The core reads text up to a zero byte. Text holding one gets no help,
+        // as in every other language, so a cut-off prefix is never looked up.
+        if (string.IsNullOrEmpty(reason) || reason.IndexOf('\0') >= 0 || (detail != null && detail.IndexOf('\0') >= 0)) return null;
         IntPtr p;
         try
         {

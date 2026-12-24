@@ -185,6 +185,10 @@ def run(main: Callable[[Optional[List[str]]], int], argv: Optional[List[str]] = 
     """
     words = list(sys.argv[1:] if argv is None else argv)
     real = sys.stderr
+    if real is None:
+        # No error stream at all (closed, or pythonw): nothing could show
+        # the line, and the command's own exit code must pass through.
+        return main(argv)
     recorder = _Recorder(real)
     sys.stderr = recorder
     code: Any = 0

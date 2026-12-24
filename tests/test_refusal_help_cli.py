@@ -323,3 +323,13 @@ def test_a_connection_that_cannot_be_used_gets_the_connect_help(home, monkeypatc
     assert code == 1 and out == ""
     assert lines[0].startswith("Error: the address must start with https://")
     assert lines[1:] == [PREFIX + help_for_group("connect")]
+
+
+def test_a_command_with_no_error_stream_keeps_its_exit_code(monkeypatch):
+    import sys
+
+    from vouch.cli import _help_line
+
+    monkeypatch.setattr(sys, "stderr", None)
+    assert _help_line.run(lambda argv: 3, []) == 3
+    assert _help_line.run(lambda argv: 0, []) == 0

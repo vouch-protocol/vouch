@@ -483,14 +483,15 @@ func (g *Guard) Check(credential any, call GuardCall) (decision GuardDecision) {
 			decision = guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 			decision.Note = "panic"
 		}
+		// Every refusal gets its help, the one a panic turned into too.
+		if !decision.Allowed && decision.Help == "" {
+			if h, ok := help.For(decision.Reason, decision.Detail); ok {
+				decision.Help = h
+			}
+		}
 		g.log(decision, call)
 	}()
 	decision = g.decide(credential, call)
-	if !decision.Allowed {
-		if h, ok := help.For(decision.Reason, decision.Detail); ok {
-			decision.Help = h
-		}
-	}
 	return decision
 }
 

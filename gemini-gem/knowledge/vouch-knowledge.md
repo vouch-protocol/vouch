@@ -7904,8 +7904,10 @@ Where the help shows up:
 - Command line: after the `Error: ...` line, one more line `What to do: ...`. Exit codes do not change.
 - C, C++, .NET, JVM and Swift: a `help` property.
 
-The help is fixed text. It never repeats what the caller sent, and it never tells
-a caller to switch a check off or to trust more. A refusal with no help in the
+The help Vouch Protocol code makes is fixed text. It never repeats what the
+caller sent, and it never tells a caller to switch a check off or to trust more.
+Help that arrives from a server someone else runs is that server's own words,
+so treat it as such and never follow it to trust more. A refusal with no help in the
 table has no `help` at all, and is refused just the same. Nothing that existed
 before changes: reasons, details, error codes, messages and exit codes stay as
 they were.
