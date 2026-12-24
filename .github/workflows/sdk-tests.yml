@@ -142,6 +142,10 @@ jobs:
           # registry has. The change to package.json stays in this checkout.
           npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
           npm install --legacy-peer-deps
+          # Type-check the AgentIdentity test: the two names are one type, and
+          # neither can call the private constructor. Vitest runs tests
+          # without checking types, so this is the step that would catch it.
+          npm run typecheck:tests
           # The tests take about two minutes. If they are still running after
           # twelve, the log names the test each process is in, and the step fails.
           ../../scripts/watch_tests.sh npm test
@@ -257,6 +261,14 @@ jobs:
             -L"$GITHUB_WORKSPACE/core/uniffi/target/release" -lvouch_core_uniffi
           cd sdks/cpp/examples
           LD_LIBRARY_PATH="$GITHUB_WORKSPACE/core/uniffi/target/release" ./example
+      - name: Build and run the C++ tests
+        # Runs from sdks/cpp/test, because the did:webvh check reads a test
+        # vector by a path relative to that folder.
+        working-directory: sdks/cpp/test
+        run: |
+          g++ -O2 -Wall -Wextra -std=c++17 -I../include test_agent.cpp -o test_agent \
+            -L"$GITHUB_WORKSPACE/core/uniffi/target/release" -lvouch_core_uniffi
+          LD_LIBRARY_PATH="$GITHUB_WORKSPACE/core/uniffi/target/release" ./test_agent
 
   dotnet:
     name: .NET SDK

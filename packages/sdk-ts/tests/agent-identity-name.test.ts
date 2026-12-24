@@ -35,6 +35,21 @@ describe('AgentIdentity, the clearer name for Agent', () => {
     expect(AgentIdentity.name).toBe('Agent');
   });
 
+  test('the constructor is private under both names', () => {
+    // Compile-time: `new` is refused under both names, so an identity is made
+    // only with create(), load() or fromStore(). The arguments have the type
+    // `never`, which fits any parameter, so the only error left is the private
+    // constructor. The type check of this file (tsconfig.tests.json) fails if
+    // either `new` line compiles.
+    const tryNew = (identity: never, signer: never): unknown[] => [
+      // @ts-expect-error the constructor of Agent is private
+      new AgentIdentity(identity, signer, false),
+      // @ts-expect-error the constructor of Agent is private
+      new Agent(identity, signer, false),
+    ];
+    expect(typeof tryNew).toBe('function');
+  });
+
   test('both names are exported from the package', () => {
     const names = Object.keys(sdk);
     expect(names).toContain('Agent');
