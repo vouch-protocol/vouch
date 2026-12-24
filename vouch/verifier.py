@@ -2422,7 +2422,8 @@ def verify(
         its action, target and resource must be allowed by the policy's
         rules (when it has a rules section; ``Rules()`` with no rule allows
         nothing), and its clock skew, post-quantum, status, DID resolution,
-        fetch budget and replay store settings are used. Arguments given here still apply where they are stricter.
+        fetch budget and replay store settings are used. Arguments given
+        here still apply where they are stricter.
         Without a policy, ``verify`` uses only its arguments. A policy that
         names the issuer (or sets ``allowAnyIssuer``) pins a did:key issuer.
       require_pinned_did_key: a did:key issuer is accepted only when its key
