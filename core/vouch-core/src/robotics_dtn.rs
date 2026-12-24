@@ -699,9 +699,40 @@ pub fn verify_presence_attestation(
 // PAD-109: ephemeris-scoped delegation authority
 // ===========================================================================
 
-/// True if `position` lies inside the region predicate (sphere / box / altitudeBand).
+/// The members a region of each type may carry.
+fn region_members(kind: &str) -> Option<&'static [&'static str]> {
+    match kind {
+        "sphere" => Some(&["type", "centerM", "radiusM"]),
+        "box" | "altitudeBand" => Some(&["type", "minM", "maxM"]),
+        _ => None,
+    }
+}
+
+/// Refuse a region with a member its type does not define: a misspelt or
+/// extra bound would limit nothing if it were skipped.
+fn region_member_check(region: &Value) -> Result<()> {
+    let allowed = match region
+        .get("type")
+        .and_then(|v| v.as_str())
+        .and_then(region_members)
+    {
+        Some(a) => a,
+        None => return Ok(()),
+    };
+    let unknown = region
+        .as_object()
+        .and_then(|o| o.keys().filter(|k| !allowed.contains(&k.as_str())).min());
+    match unknown {
+        Some(k) => Err(CoreError::Json(format!("unknown region member {k:?}"))),
+        None => Ok(()),
+    }
+}
+
+/// True if `position` lies inside the region predicate (sphere / box /
+/// altitudeBand). A region with a member its type does not define is refused.
 pub fn region_contains(region: &Value, position: [f64; 3]) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); region);
+    region_member_check(region)?;
     let kind = region.get("type").and_then(|v| v.as_str());
     match kind {
         Some("sphere") => {
@@ -747,9 +778,12 @@ pub fn region_contains(region: &Value, position: [f64; 3]) -> Result<bool> {
 }
 
 /// True if `child` is fully contained in `parent` (a valid shrink-only sub-region).
-/// A type mismatch is not a valid attenuation and returns false.
+/// A type mismatch is not a valid attenuation and returns false. A region with
+/// a member its type does not define is refused.
 pub fn region_attenuates(parent: &Value, child: &Value) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); parent, child);
+    region_member_check(parent)?;
+    region_member_check(child)?;
     let pk = parent.get("type").and_then(|v| v.as_str());
     let ck = child.get("type").and_then(|v| v.as_str());
     if pk != ck {
@@ -832,6 +866,12 @@ pub fn build_geoscoped_grant(
     }
     // Validate the region shape.
     region_contains(region, [0.0, 0.0, 0.0])?;
+    if let Some(ps) = physical_scope {
+        let problems = crate::robotics::scope_problems(ps);
+        if !problems.is_empty() {
+            return Err(CoreError::Json(problems.join("; ")));
+        }
+    }
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(holder_did));
@@ -859,8 +899,10 @@ pub fn build_geoscoped_grant(
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
-/// Verify a geoscoped grant: proof and (when `parent_region` is given) that this
-/// grant's region attenuates the parent. Does not evaluate holder position.
+/// Verify a geoscoped grant: proof, a region that can be read in full, any
+/// physicalScope readable in full, and (when `parent_region` is given) that
+/// this grant's region attenuates the parent. Does not evaluate holder
+/// position.
 pub fn verify_geoscoped_grant(
     credential: &Value,
     public_key: Keys<'_>,
@@ -885,9 +927,12 @@ pub fn verify_geoscoped_grant(
         _ => return Ok(None),
     };
     let region = match subject.get("region") {
-        Some(r) => r,
-        None => return Ok(None),
+        Some(r) if region_contains(r, [0.0, 0.0, 0.0]).is_ok() => r,
+        _ => return Ok(None),
     };
+    if !geoscope_scope_ok(&subject) {
+        return Ok(None);
+    }
     if let Some(parent) = parent_region {
         if !region_attenuates(parent, region).unwrap_or(false) {
             return Ok(None);
@@ -896,9 +941,21 @@ pub fn verify_geoscoped_grant(
     Ok(Some(subject))
 }
 
-/// Whether a verified geoscoped grant permits action at `position`.
+/// A grant's optional physicalScope, when present, must be a scope the plain
+/// check can read in full (see [`crate::robotics::scope_problems`]).
+fn geoscope_scope_ok(subject: &Value) -> bool {
+    subject
+        .get("physicalScope")
+        .is_none_or(|ps| crate::robotics::scope_problems(ps).is_empty())
+}
+
+/// Whether a verified geoscoped grant permits action at `position`: inside
+/// its region, and any physicalScope it carries can be read in full.
 pub fn geoscope_permits(subject: &Value, position: [f64; 3]) -> bool {
     crate::nesting::deep_guard!(false; subject);
+    if !geoscope_scope_ok(subject) {
+        return false;
+    }
     match subject.get("region") {
         Some(region) => region_contains(region, position).unwrap_or(false),
         None => false,
@@ -1061,9 +1118,53 @@ pub fn reachable_two_body(
     Ok(d <= max_delta_v_mps * elapsed_seconds + tolerance_m)
 }
 
+/// Why a kinematic envelope cannot be read, or `None`. The envelope is one of
+/// surface `{"maxSpeedMps": v}`, orbital ball `{"maxDeltaVMps": dv}`, or
+/// two-body `{"model": "two-body", "maxDeltaVMps": dv?, "muM3S2": mu?}`. A
+/// member the envelope's form does not define, another model, a ball or
+/// surface envelope with no limit or with both limits, and a limit that is
+/// not a finite non-negative number (mu: positive) are refused: a misspelt
+/// limit would otherwise be skipped.
+fn envelope_problem(envelope: &Value) -> Option<String> {
+    let o = match envelope.as_object() {
+        Some(o) => o,
+        None => return Some("envelope must be an object".into()),
+    };
+    let two_body = match o.get("model") {
+        None => false,
+        Some(Value::String(m)) if m == "two-body" => true,
+        Some(m) => return Some(format!("unknown envelope model {m}")),
+    };
+    let allowed: &[&str] = if two_body {
+        &["model", "maxDeltaVMps", "muM3S2"]
+    } else {
+        &["maxSpeedMps", "maxDeltaVMps"]
+    };
+    if let Some(k) = o.keys().filter(|k| !allowed.contains(&k.as_str())).min() {
+        return Some(format!("unknown envelope member {k:?}"));
+    }
+    for k in ["maxSpeedMps", "maxDeltaVMps"] {
+        if o.get(k)
+            .is_some_and(|v| !rv::finite_number(Some(v)).is_some_and(|n| n >= 0.0))
+        {
+            return Some(format!("{k} must be a finite non-negative number"));
+        }
+    }
+    if o.get("muM3S2")
+        .is_some_and(|v| !rv::finite_number(Some(v)).is_some_and(|n| n > 0.0))
+    {
+        return Some("muM3S2 must be a finite positive number".into());
+    }
+    if !two_body && o.contains_key("maxSpeedMps") == o.contains_key("maxDeltaVMps") {
+        return Some("the envelope must set exactly one of maxSpeedMps and maxDeltaVMps".into());
+    }
+    None
+}
+
 /// Kinematic reachability dispatching on the `envelope` JSON:
 /// surface `{"maxSpeedMps": v}`; orbital ball `{"maxDeltaVMps": dv}` with velocity;
 /// two-body `{"model": "two-body", "maxDeltaVMps": dv, "muM3S2": mu?}` with velocity.
+/// An envelope that cannot be read in full is refused (see the rules above).
 pub fn kinematically_reachable(
     prior_position: [f64; 3],
     claimed_position: [f64; 3],
@@ -1077,6 +1178,9 @@ pub fn kinematically_reachable(
         return Err(CoreError::Json(
             "elapsed_seconds must be non-negative".into(),
         ));
+    }
+    if let Some(problem) = envelope_problem(envelope) {
+        return Err(CoreError::Json(problem));
     }
     if envelope.get("model").and_then(|v| v.as_str()) == Some("two-body") {
         let v0 = prior_velocity

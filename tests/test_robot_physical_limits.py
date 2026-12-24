@@ -232,8 +232,11 @@ def test_odd_missing_observation_is_out_of_domain():
     att = build_odd_conformance(
         robot, robot_did=robot.did, domain={}, observed={"maxSpeedMps": 1.0}, interval_index=0
     )
-    assert att["credentialSubject"]["inDomain"] is True  # the robot judged against nothing
-    assert verify_odd_conformance(att, kp.public_key_jwk, domain=domain)[0] is False
+    # Judged against a domain that limits nothing, the robot is never in domain,
+    # and the verifier's own domain agrees.
+    assert att["credentialSubject"]["inDomain"] is False
+    ok, subject = verify_odd_conformance(att, kp.public_key_jwk, domain=domain)
+    assert ok is True and subject["inDomain"] is False
 
 
 # --------------------------------------------------------------------------- #

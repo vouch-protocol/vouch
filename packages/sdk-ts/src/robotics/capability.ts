@@ -88,6 +88,8 @@ export function validCap(v: unknown): boolean {
 export function parseWindow(w: unknown): [number, number] | null {
   if (w === null || typeof w !== 'object' || Array.isArray(w)) return null;
   const o = w as Record<string, unknown>;
+  // Any other member is malformed: an extra limit would be skipped if read past.
+  if (Object.keys(o).some((k) => k !== 'start' && k !== 'end')) return null;
   const start = parseHm(o.start);
   const end = parseHm(o.end);
   return start !== null && end !== null && start <= end ? [start, end] : null;
@@ -120,7 +122,11 @@ function jsonable(v: unknown): boolean {
   }
 }
 
-/** Reasons the scope itself cannot be read; empty when every set dimension is well-formed. The core checks. */
+/**
+ * Reasons the scope itself cannot be read; empty when the scope is a plain
+ * object that sets at least one limit, has only the five scope members, and
+ * every set dimension is well-formed. The core checks.
+ */
 export function scopeProblems(scope: unknown): string[] {
   if (scope === null || typeof scope !== 'object' || Array.isArray(scope)) {
     return ['scope_malformed: not an object'];
@@ -163,11 +169,12 @@ export function verifyPhysicalScopeCredential(
 
 /**
  * Check a proposed physical action against a physical scope object, returning ok
- * plus a reason for each violation. A scope dimension that is set but
- * malformed, and an action value that is not a finite non-negative number or
- * not a strict HH:MM, are violations. An empty zone or shift-window list
- * allows nothing. Near humans, the speed cap is the lower of maxSpeedMps and
- * maxSpeedNearHumansMps. The rules run in the core.
+ * plus a reason for each violation. A scope the check cannot read in full (not
+ * a plain object, a member it does not know, no limit at all, or a dimension
+ * that is set but malformed) allows nothing, and so does an action value that
+ * is not a finite non-negative number or not a strict HH:MM. An empty zone or
+ * shift-window list allows nothing. Near humans, the speed cap is the lower of
+ * maxSpeedMps and maxSpeedNearHumansMps. The rules run in the core.
  */
 export function checkPhysicalAction(
   scope: Record<string, unknown>,

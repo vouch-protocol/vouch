@@ -24,6 +24,11 @@ non-negative number (never a boolean, a string or NaN). Zones must be a list of
 strings. A shift window must have both "start" and "end" in strict 24-hour
 "HH:MM" form with start <= end. A dimension the scope sets but cannot be read is
 a violation, never "no limit". An empty zone or window list allows nothing.
+
+A scope must be a plain object with only the members above, and it must set
+at least one of them. A scope with a member the check does not know (a
+misspelt cap, or a whole signed credential handed in where the scope goes),
+or with no limit at all, allows nothing.
 """
 
 from __future__ import annotations
@@ -120,8 +125,12 @@ def valid_cap(value: Any) -> bool:
 
 
 def parse_window(window: Any) -> "Optional[tuple[int, int]]":
-    """(start, end) minutes for a well-formed {"start","end"} window with start <= end."""
-    if not isinstance(window, dict):
+    """(start, end) minutes for a well-formed {"start","end"} window with start <= end.
+
+    A window with any other member is malformed: an extra limit would be
+    skipped if it were read past.
+    """
+    if not isinstance(window, dict) or set(window) - {"start", "end"}:
         return None
     start = parse_hm(window.get("start"))
     end = parse_hm(window.get("end"))
@@ -151,7 +160,12 @@ def parse_zones(zones: Any) -> "Optional[List[str]]":
 
 
 def scope_problems(scope: Any) -> List[str]:
-    """Reasons the scope itself cannot be read. Empty when every set dimension is well-formed."""
+    """Reasons the scope itself cannot be read.
+
+    Empty when the scope is a plain object that sets at least one limit, has
+    no member outside :data:`SCOPE_KEYS`, and every set dimension is
+    well-formed.
+    """
     if not isinstance(scope, dict):
         return ["scope_malformed: not an object"]
     try:
@@ -216,9 +230,11 @@ def _action_problems(action: PhysicalAction) -> List[str]:
 def check_physical_action(scope: Dict[str, Any], action: PhysicalAction) -> CheckResult:
     """Check a proposed physical action against a physical scope object.
 
-    A scope dimension that is set but malformed, and an action value that is
-    not a finite number (NaN, infinity, a string) or not a strict "HH:MM",
-    are violations. An empty zone or shift-window list allows nothing.
+    A scope that :func:`scope_problems` refuses (not a plain object, a member
+    the check does not know, no limit at all, or a dimension that is set but
+    malformed) allows nothing. So does an action value that is not a finite
+    number (NaN, infinity, a string) or not a strict "HH:MM". An empty zone
+    or shift-window list allows nothing.
     """
     reasons: List[str] = scope_problems(scope)
     if reasons:

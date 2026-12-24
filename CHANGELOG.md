@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
+- **A robot moves only inside limits it can read in full.** The robot scope check now refuses a scope with a member it does not know, a scope that sets no limit, and anything that is not a plain scope, such as a whole signed credential. For example, `check_physical_action({"maxForceNN": 20}, action)` now gives `ok=False` with the reason `scope_malformed: unknown member "maxForceNN"`. This is the same in every language.
+- **Every other robot check reads its limits the same way.** Leases, geoscoped grants and their regions, shift and time windows, the handover envelope, the kinematic envelope, autonomy schedules, wear and the conformance profiles all refuse a limit they cannot read in full. An operating domain must limit at least one thing.
+- **Building a scope, a lease or a geoscoped grant with such a scope stops with the reason**, so you find out when you build it.
 
 ## [4.4.1] - 2026-12-24
 

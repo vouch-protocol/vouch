@@ -728,10 +728,17 @@ pub fn build_physical_scope_credential(
             .collect();
         scope.insert("shiftWindows".into(), Value::Array(arr));
     }
+    // A scope that sets no limit, or a cap that is not a usable number, would
+    // never verify; refuse it here so the signer hears why.
+    let scope = Value::Object(scope);
+    let problems = scope_problems(&scope);
+    if !problems.is_empty() {
+        return Err(CoreError::Json(problems.join("; ")));
+    }
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(params.subject_did));
-    subject.insert("physicalScope".into(), Value::Object(scope));
+    subject.insert("physicalScope".into(), scope);
 
     let mut cred = Map::new();
     cred.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
@@ -790,8 +797,13 @@ pub fn valid_cap(v: &Value) -> bool {
 }
 
 /// `(start, end)` minutes of a `{"start", "end"}` window with start <= end.
+/// A window with any other member is malformed: an extra limit (a day list, a
+/// misspelt end) would be skipped if it were read past.
 pub fn parse_window(w: &Value) -> Option<(u32, u32)> {
     let o = w.as_object()?;
+    if o.keys().any(|k| k != "start" && k != "end") {
+        return None;
+    }
     let start = parse_hm(o.get("start")?.as_str()?)?;
     let end = parse_hm(o.get("end")?.as_str()?)?;
     (start <= end).then_some((start, end))
@@ -807,8 +819,12 @@ pub fn parse_zones(v: &Value) -> Option<Vec<&str>> {
     v.as_array()?.iter().map(|z| z.as_str()).collect()
 }
 
-/// Reasons the scope itself cannot be read; empty when every set dimension is
-/// well-formed.
+/// Reasons the scope itself cannot be read; empty when the scope is a plain
+/// object that sets at least one limit, every member is one of
+/// [`SCOPE_KEYS`], and every set dimension is well-formed. A member the
+/// check does not know (a misspelt cap, or a whole credential handed in where
+/// the scope goes) would limit nothing if it were skipped, so it is a
+/// problem. So is a scope with no limit at all.
 pub fn scope_problems(scope: &Value) -> Vec<String> {
     crate::nesting::deep_guard!(vec![crate::nesting::TOO_DEEP.into()]; scope);
     let o = match scope.as_object() {
@@ -816,6 +832,17 @@ pub fn scope_problems(scope: &Value) -> Vec<String> {
         None => return vec!["scope_malformed: not an object".into()],
     };
     let mut problems = Vec::new();
+    let mut unknown: Vec<&String> = o
+        .keys()
+        .filter(|k| !SCOPE_KEYS.contains(&k.as_str()))
+        .collect();
+    unknown.sort();
+    for k in unknown {
+        problems.push(format!("scope_malformed: unknown member {k:?}"));
+    }
+    if !SCOPE_KEYS.iter().any(|k| o.contains_key(*k)) {
+        problems.push("scope_malformed: the scope sets no limit".into());
+    }
     for key in CAP_KEYS {
         if o.get(key).is_some_and(|v| !valid_cap(v)) {
             problems.push(format!(
@@ -860,22 +887,19 @@ pub fn verify_physical_scope_credential(
     if subject_did.is_some_and(|d| v.subject.get("id").and_then(|x| x.as_str()) != Some(d)) {
         return Ok(None);
     }
-    let scope = match v.subject.get("physicalScope") {
-        Some(sc @ Value::Object(o)) if o.keys().all(|k| SCOPE_KEYS.contains(&k.as_str())) => sc,
-        _ => return Ok(None),
-    };
-    if !scope_problems(scope).is_empty() {
-        return Ok(None);
+    match v.subject.get("physicalScope") {
+        Some(sc) if scope_problems(sc).is_empty() => Ok(Some(sc.clone())),
+        _ => Ok(None),
     }
-    Ok(Some(scope.clone()))
 }
 
 /// Check a proposed physical action against a physical scope object, returning
-/// ok plus a reason for each violation. A scope dimension that is set but
-/// malformed, and an action value that is not a finite non-negative number or
-/// not a strict `HH:MM`, are violations. An empty zone or shift-window list
-/// allows nothing. Near humans, the speed cap is the lower of `maxSpeedMps`
-/// and `maxSpeedNearHumansMps`.
+/// ok plus a reason for each violation. A scope that [`scope_problems`]
+/// refuses (not a plain object, a member it does not know, no limit at all,
+/// or a dimension that is set but malformed) allows nothing, and so does an
+/// action value that is not a finite non-negative number or not a strict
+/// `HH:MM`. An empty zone or shift-window list allows nothing. Near humans,
+/// the speed cap is the lower of `maxSpeedMps` and `maxSpeedNearHumansMps`.
 pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckResult {
     crate::nesting::deep_guard!(CheckResult { ok: false, reasons: vec![crate::nesting::TOO_DEEP.into()] }; scope);
     let mut reasons = scope_problems(scope);
@@ -3642,6 +3666,11 @@ pub fn build_delegation_lease(signer_seed: &[u8], params: &BuildDelegationLease)
             "scope must be a physicalScope object".into(),
         ));
     }
+    // A lease whose scope would not verify is refused here, with the reason.
+    let problems = scope_problems(&params.scope);
+    if !problems.is_empty() {
+        return Err(CoreError::Json(problems.join("; ")));
+    }
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(params.robot_did));
@@ -5107,6 +5136,16 @@ fn credential_satisfies(credential: &Value, requirement: &ProfileRequirement) ->
     }
     let empty = Value::Object(Map::new());
     let subject = credential.get("credentialSubject").unwrap_or(&empty);
+    // A limit only counts as evidence when the whole scope can be read: a
+    // scope with a member the check does not know, or a cap that is not a
+    // usable number, limits less than it seems to.
+    if requirement.credential == PHYSICAL_SCOPE_TYPE
+        && !subject
+            .get("physicalScope")
+            .is_some_and(|sc| scope_problems(sc).is_empty())
+    {
+        return false;
+    }
     for path in requirement.fields {
         match path_value(subject, path) {
             Some(v) if value_present(v) => {}

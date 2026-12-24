@@ -1,0 +1,2120 @@
+{
+ "description": "Robotics scope vector: how the plain robotics checks read the limits they are given. A limit that cannot be read in full never allows a motion.",
+ "now": "2026-01-01T00:02:00Z",
+ "cases": [
+  {
+   "name": "plain check: a real scope refuses a fast motion",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25
+    },
+    "action": {
+     "forceN": 80.0,
+     "speedMps": 2.0,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "force_exceeded: 80N > 20N",
+     "near_humans speed_exceeded: 2 m/s > 0.25 m/s"
+    ]
+   }
+  },
+  {
+   "name": "plain check: a real scope allows a gentle motion",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25
+    },
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": true,
+    "reasons": []
+   }
+  },
+  {
+   "name": "plain check: misspelt limits are refused",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "maxForceNN": 20,
+     "maxSpeedMsp": 0.5
+    },
+    "action": {
+     "forceN": 80.0,
+     "speedMps": 2.0,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "scope_malformed: unknown member \"maxForceNN\"",
+     "scope_malformed: unknown member \"maxSpeedMsp\"",
+     "scope_malformed: the scope sets no limit"
+    ]
+   }
+  },
+  {
+   "name": "plain check: misspelt limits refuse even a gentle motion",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "maxForceNN": 20
+    },
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "scope_malformed: unknown member \"maxForceNN\"",
+     "scope_malformed: the scope sets no limit"
+    ]
+   }
+  },
+  {
+   "name": "plain check: one unknown member beside real limits is refused",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25,
+     "maxSpeedNearHuman": 0.1
+    },
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "scope_malformed: unknown member \"maxSpeedNearHuman\""
+    ]
+   }
+  },
+  {
+   "name": "plain check: an empty scope is refused",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {},
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "scope_malformed: the scope sets no limit"
+    ]
+   }
+  },
+  {
+   "name": "plain check: a signed credential in place of a scope is refused",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "PhysicalCapabilityScope"
+     ],
+     "issuer": "did:web:scope-authority.example.com",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z",
+     "credentialSubject": {
+      "id": "did:web:scope-robot.example.com",
+      "physicalScope": {
+       "maxForceN": 20.0,
+       "maxSpeedMps": 0.5,
+       "maxSpeedNearHumansMps": 0.25
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:scope-authority.example.com#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4h7QpBFrGF5S43t67r5WX8CH71mW2BsxhiabRme6Mcj1fL72WUMMzRyseqgRWPSSHQCdRQXuSPHcXdVyNW6qABL7"
+     }
+    },
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "scope_malformed: unknown member \"@context\"",
+     "scope_malformed: unknown member \"credentialSubject\"",
+     "scope_malformed: unknown member \"issuer\"",
+     "scope_malformed: unknown member \"proof\"",
+     "scope_malformed: unknown member \"type\"",
+     "scope_malformed: unknown member \"validFrom\"",
+     "scope_malformed: unknown member \"validUntil\"",
+     "scope_malformed: the scope sets no limit"
+    ]
+   }
+  },
+  {
+   "name": "plain check: a list in place of a scope is refused",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": [
+     {
+      "maxForceN": 20.0,
+      "maxSpeedMps": 0.5,
+      "maxSpeedNearHumansMps": 0.25
+     }
+    ],
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "scope_malformed: not an object"
+    ]
+   }
+  },
+  {
+   "name": "plain check: a string in place of a scope is refused",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": "maxForceN",
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "scope_malformed: not an object"
+    ]
+   }
+  },
+  {
+   "name": "plain check: a number in place of a scope is refused",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": 20,
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "scope_malformed: not an object"
+    ]
+   }
+  },
+  {
+   "name": "plain check: a scope that limits only zones allows its zone",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "allowedZones": [
+      "cell-1"
+     ]
+    },
+    "action": {
+     "zone": "cell-1"
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": true,
+    "reasons": []
+   }
+  },
+  {
+   "name": "plain check: a scope with an empty zone list allows nothing",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "allowedZones": []
+    },
+    "action": {
+     "zone": "cell-1"
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "zone_not_allowed: cell-1"
+    ]
+   }
+  },
+  {
+   "name": "plain check: a shift window inside its hours allows",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "shiftWindows": [
+      {
+       "start": "06:00",
+       "end": "18:00"
+      }
+     ]
+    },
+    "action": {
+     "timeHm": "09:00"
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": true,
+    "reasons": []
+   }
+  },
+  {
+   "name": "plain check: a shift window with an extra member is refused",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "shiftWindows": [
+      {
+       "start": "06:00",
+       "end": "18:00",
+       "days": [
+        "mon"
+       ]
+      }
+     ]
+    },
+    "action": {
+     "timeHm": "09:00"
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "scope_malformed: shiftWindows is not a list of HH:MM windows"
+    ]
+   }
+  },
+  {
+   "name": "scope problems: a real scope",
+   "fn": "scope_problems",
+   "request": {
+    "params": {
+     "scope": {
+      "maxForceN": 20.0,
+      "maxSpeedMps": 0.5,
+      "maxSpeedNearHumansMps": 0.25
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": []
+  },
+  {
+   "name": "scope problems: misspelt limits",
+   "fn": "scope_problems",
+   "request": {
+    "params": {
+     "scope": {
+      "maxForceNN": 20,
+      "maxSpeedMsp": 0.5
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": [
+    "scope_malformed: unknown member \"maxForceNN\"",
+    "scope_malformed: unknown member \"maxSpeedMsp\"",
+    "scope_malformed: the scope sets no limit"
+   ]
+  },
+  {
+   "name": "scope problems: an empty scope",
+   "fn": "scope_problems",
+   "request": {
+    "params": {
+     "scope": {}
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": [
+    "scope_malformed: the scope sets no limit"
+   ]
+  },
+  {
+   "name": "scope problems: a signed credential",
+   "fn": "scope_problems",
+   "request": {
+    "params": {
+     "scope": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "PhysicalCapabilityScope"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "physicalScope": {
+        "maxForceN": 20.0,
+        "maxSpeedMps": 0.5,
+        "maxSpeedNearHumansMps": 0.25
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z4h7QpBFrGF5S43t67r5WX8CH71mW2BsxhiabRme6Mcj1fL72WUMMzRyseqgRWPSSHQCdRQXuSPHcXdVyNW6qABL7"
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": [
+    "scope_malformed: unknown member \"@context\"",
+    "scope_malformed: unknown member \"credentialSubject\"",
+    "scope_malformed: unknown member \"issuer\"",
+    "scope_malformed: unknown member \"proof\"",
+    "scope_malformed: unknown member \"type\"",
+    "scope_malformed: unknown member \"validFrom\"",
+    "scope_malformed: unknown member \"validUntil\"",
+    "scope_malformed: the scope sets no limit"
+   ]
+  },
+  {
+   "name": "scope problems: a list",
+   "fn": "scope_problems",
+   "request": {
+    "params": {
+     "scope": [
+      {
+       "maxForceN": 20.0,
+       "maxSpeedMps": 0.5,
+       "maxSpeedNearHumansMps": 0.25
+      }
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": [
+    "scope_malformed: not an object"
+   ]
+  },
+  {
+   "name": "signed check: a signed real scope allows a gentle motion",
+   "fn": "check_physical_action",
+   "request": {
+    "scopeCredential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "PhysicalCapabilityScope"
+     ],
+     "issuer": "did:web:scope-authority.example.com",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z",
+     "credentialSubject": {
+      "id": "did:web:scope-robot.example.com",
+      "physicalScope": {
+       "maxForceN": 20.0,
+       "maxSpeedMps": 0.5,
+       "maxSpeedNearHumansMps": 0.25
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:scope-authority.example.com#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4h7QpBFrGF5S43t67r5WX8CH71mW2BsxhiabRme6Mcj1fL72WUMMzRyseqgRWPSSHQCdRQXuSPHcXdVyNW6qABL7"
+     }
+    },
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
+    "issuerDid": "did:web:scope-authority.example.com",
+    "robotDid": "did:web:scope-robot.example.com",
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": true,
+    "reasons": []
+   }
+  },
+  {
+   "name": "signed check: a signed empty scope is refused",
+   "fn": "check_physical_action",
+   "request": {
+    "scopeCredential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "PhysicalCapabilityScope"
+     ],
+     "issuer": "did:web:scope-authority.example.com",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z",
+     "credentialSubject": {
+      "id": "did:web:scope-robot.example.com",
+      "physicalScope": {}
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:scope-authority.example.com#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zsRfijs5CRGEexndS9KQw8hLKJvDwf71NGxw3JJbkcpCRWCnxXozfUUF4cqydKWVttatedkyZq3nep6KF8SDMLPU"
+     }
+    },
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
+    "issuerDid": "did:web:scope-authority.example.com",
+    "robotDid": "did:web:scope-robot.example.com",
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "scope credential does not verify"
+    ]
+   }
+  },
+  {
+   "name": "signed check: a signed misspelt scope is refused",
+   "fn": "check_physical_action",
+   "request": {
+    "scopeCredential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "PhysicalCapabilityScope"
+     ],
+     "issuer": "did:web:scope-authority.example.com",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z",
+     "credentialSubject": {
+      "id": "did:web:scope-robot.example.com",
+      "physicalScope": {
+       "maxForceNN": 20
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:scope-authority.example.com#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zitH1EJgj3t9eqdjnBhPqb92t3FxJix2bQ8AUtRry3Gi4GR2A515znYGk1K5Xw4MbR8ociN5ecVrZhiMD8uP2GhF"
+     }
+    },
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
+    "issuerDid": "did:web:scope-authority.example.com",
+    "robotDid": "did:web:scope-robot.example.com",
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "scope credential does not verify"
+    ]
+   }
+  },
+  {
+   "name": "build: a scope credential with no limit is refused",
+   "fn": "build_physical_scope_credential",
+   "request": {
+    "signerSeed": "cXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXE=",
+    "params": {
+     "issuerDid": "did:web:scope-authority.example.com",
+     "subjectDid": "did:web:scope-robot.example.com",
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "attenuates: a narrower child attenuates",
+   "fn": "attenuates",
+   "request": {
+    "parent": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25
+    },
+    "child": {
+     "maxForceN": 10.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
+   "name": "attenuates: a child with an unknown member does not",
+   "fn": "attenuates",
+   "request": {
+    "parent": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25
+    },
+    "child": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25,
+     "maxForceNX": 1
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "attenuates: a parent with an unknown member does not",
+   "fn": "attenuates",
+   "request": {
+    "parent": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25,
+     "maxForceNX": 1
+    },
+    "child": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "attenuates: an empty parent does not",
+   "fn": "attenuates",
+   "request": {
+    "parent": {},
+    "child": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "attenuates: an empty child does not",
+   "fn": "attenuates",
+   "request": {
+    "parent": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25
+    },
+    "child": {},
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "lease: a real lease verifies",
+   "fn": "verify_delegation_lease",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "DelegationLeaseCredential"
+     ],
+     "issuer": "did:web:scope-authority.example.com",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z",
+     "credentialSubject": {
+      "id": "did:web:scope-robot.example.com",
+      "leaseId": "lease-1",
+      "physicalScope": {
+       "maxForceN": 20.0,
+       "maxSpeedMps": 0.5,
+       "maxSpeedNearHumansMps": 0.25
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:scope-authority.example.com#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4DLGsiiqrrZgeojkdzPgMVdmzo1gE8Crafd4ARcbMf5GKvpCXFGQbtK1KQtKXTTKEXjDHq9kYbiz9L8Xy4tWZP7V"
+     }
+    },
+    "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
+    "issuerDid": "did:web:scope-authority.example.com",
+    "expectedRobot": "did:web:scope-robot.example.com",
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "id": "did:web:scope-robot.example.com",
+    "leaseId": "lease-1",
+    "physicalScope": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25
+    }
+   }
+  },
+  {
+   "name": "lease: a lease with a misspelt limit does not verify",
+   "fn": "verify_delegation_lease",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "DelegationLeaseCredential"
+     ],
+     "issuer": "did:web:scope-authority.example.com",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z",
+     "credentialSubject": {
+      "id": "did:web:scope-robot.example.com",
+      "leaseId": "lease-1",
+      "physicalScope": {
+       "maxForceNN": 20
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:scope-authority.example.com#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5uLWh1dZb8zR3VW2aMdgZUJJaGi1Zu2agSwGg4dcdVN4dZoSTULSfUidbJcpqmEMTcPNZH6fakRQ2b3z5sH26nLD"
+     }
+    },
+    "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
+    "issuerDid": "did:web:scope-authority.example.com",
+    "expectedRobot": "did:web:scope-robot.example.com",
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": null
+  },
+  {
+   "name": "lease: a lease with an empty scope does not verify",
+   "fn": "verify_delegation_lease",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "DelegationLeaseCredential"
+     ],
+     "issuer": "did:web:scope-authority.example.com",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z",
+     "credentialSubject": {
+      "id": "did:web:scope-robot.example.com",
+      "leaseId": "lease-1",
+      "physicalScope": {}
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:scope-authority.example.com#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zDN16sXhPkgsnZoRQmeThNkxzyYEkKNFr96Zs1K5tfcNu3tfEK4BzZrjNdZevXEhSsDTkGvQ3GvShruGMnjhT1kw"
+     }
+    },
+    "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
+    "issuerDid": "did:web:scope-authority.example.com",
+    "expectedRobot": "did:web:scope-robot.example.com",
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": null
+  },
+  {
+   "name": "lease permits: a real lease permits a gentle motion",
+   "fn": "lease_permits",
+   "request": {
+    "params": {
+     "subject": {
+      "id": "did:web:scope-robot.example.com",
+      "leaseId": "lease-1",
+      "physicalScope": {
+       "maxForceN": 20.0,
+       "maxSpeedMps": 0.5,
+       "maxSpeedNearHumansMps": 0.25
+      }
+     },
+     "action": {
+      "forceN": 10.0,
+      "speedMps": 0.2,
+      "nearHumans": true
+     },
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "DelegationLeaseCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "leaseId": "lease-1",
+       "physicalScope": {
+        "maxForceN": 20.0,
+        "maxSpeedMps": 0.5,
+        "maxSpeedNearHumansMps": 0.25
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z4DLGsiiqrrZgeojkdzPgMVdmzo1gE8Crafd4ARcbMf5GKvpCXFGQbtK1KQtKXTTKEXjDHq9kYbiz9L8Xy4tWZP7V"
+      }
+     },
+     "publicKeys": {
+      "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
+   "name": "lease permits: a real lease refuses a fast motion",
+   "fn": "lease_permits",
+   "request": {
+    "params": {
+     "subject": {
+      "id": "did:web:scope-robot.example.com",
+      "leaseId": "lease-1",
+      "physicalScope": {
+       "maxForceN": 20.0,
+       "maxSpeedMps": 0.5,
+       "maxSpeedNearHumansMps": 0.25
+      }
+     },
+     "action": {
+      "forceN": 80.0,
+      "speedMps": 2.0,
+      "nearHumans": true
+     },
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "DelegationLeaseCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "leaseId": "lease-1",
+       "physicalScope": {
+        "maxForceN": 20.0,
+        "maxSpeedMps": 0.5,
+        "maxSpeedNearHumansMps": 0.25
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z4DLGsiiqrrZgeojkdzPgMVdmzo1gE8Crafd4ARcbMf5GKvpCXFGQbtK1KQtKXTTKEXjDHq9kYbiz9L8Xy4tWZP7V"
+      }
+     },
+     "publicKeys": {
+      "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "lease permits: a misspelt lease refuses a gentle motion",
+   "fn": "lease_permits",
+   "request": {
+    "params": {
+     "subject": {
+      "id": "did:web:scope-robot.example.com",
+      "leaseId": "lease-1",
+      "physicalScope": {
+       "maxForceNN": 20
+      }
+     },
+     "action": {
+      "forceN": 10.0,
+      "speedMps": 0.2,
+      "nearHumans": true
+     },
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "DelegationLeaseCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "leaseId": "lease-1",
+       "physicalScope": {
+        "maxForceNN": 20
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5uLWh1dZb8zR3VW2aMdgZUJJaGi1Zu2agSwGg4dcdVN4dZoSTULSfUidbJcpqmEMTcPNZH6fakRQ2b3z5sH26nLD"
+      }
+     },
+     "publicKeys": {
+      "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "lease permits: an empty lease refuses a gentle motion",
+   "fn": "lease_permits",
+   "request": {
+    "params": {
+     "subject": {
+      "id": "did:web:scope-robot.example.com",
+      "leaseId": "lease-1",
+      "physicalScope": {}
+     },
+     "action": {
+      "forceN": 10.0,
+      "speedMps": 0.2,
+      "nearHumans": true
+     },
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "DelegationLeaseCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "leaseId": "lease-1",
+       "physicalScope": {}
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zDN16sXhPkgsnZoRQmeThNkxzyYEkKNFr96Zs1K5tfcNu3tfEK4BzZrjNdZevXEhSsDTkGvQ3GvShruGMnjhT1kw"
+      }
+     },
+     "publicKeys": {
+      "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "build: a lease with a misspelt limit is refused",
+   "fn": "build_delegation_lease",
+   "request": {
+    "signerSeed": "cXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXE=",
+    "params": {
+     "issuerDid": "did:web:scope-authority.example.com",
+     "robotDid": "did:web:scope-robot.example.com",
+     "leaseId": "lease-2",
+     "scope": {
+      "maxForceNN": 20
+     },
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z"
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "handover: a real scope holds a gentle handover",
+   "fn": "handover_in_envelope",
+   "request": {
+    "params": {
+     "forceN": 5.0,
+     "speedMps": 0.1,
+     "scope": {
+      "maxForceN": 20.0,
+      "maxSpeedMps": 0.5,
+      "maxSpeedNearHumansMps": 0.25
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
+   "name": "handover: an empty scope holds nothing",
+   "fn": "handover_in_envelope",
+   "request": {
+    "params": {
+     "forceN": 5.0,
+     "speedMps": 0.1,
+     "scope": {}
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "handover: a misspelt scope holds nothing",
+   "fn": "handover_in_envelope",
+   "request": {
+    "params": {
+     "forceN": 5.0,
+     "speedMps": 0.1,
+     "scope": {
+      "maxForceNN": 20
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "handover: a scope that limits only zones holds nothing",
+   "fn": "handover_in_envelope",
+   "request": {
+    "params": {
+     "forceN": 5.0,
+     "speedMps": 0.1,
+     "scope": {
+      "allowedZones": [
+       "cell-1"
+      ]
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "handover: a signed credential holds nothing",
+   "fn": "handover_in_envelope",
+   "request": {
+    "params": {
+     "forceN": 5.0,
+     "speedMps": 0.1,
+     "scope": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "PhysicalCapabilityScope"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "physicalScope": {
+        "maxForceN": 20.0,
+        "maxSpeedMps": 0.5,
+        "maxSpeedNearHumansMps": 0.25
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z4h7QpBFrGF5S43t67r5WX8CH71mW2BsxhiabRme6Mcj1fL72WUMMzRyseqgRWPSSHQCdRQXuSPHcXdVyNW6qABL7"
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "region: a real sphere holds a near point",
+   "fn": "region_contains",
+   "request": {
+    "params": {
+     "region": {
+      "type": "sphere",
+      "centerM": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "radiusM": 50.0
+     },
+     "position": [
+      1.0,
+      1.0,
+      0.0
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
+   "name": "region: a sphere with a misspelt radius is refused",
+   "fn": "region_contains",
+   "request": {
+    "params": {
+     "region": {
+      "type": "sphere",
+      "centerM": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "radiusM": 50.0,
+      "radiusMax": 5.0
+     },
+     "position": [
+      1.0,
+      1.0,
+      0.0
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "region: a box with an extra bound is refused",
+   "fn": "region_contains",
+   "request": {
+    "params": {
+     "region": {
+      "type": "box",
+      "minM": [
+       0,
+       0,
+       0
+      ],
+      "maxM": [
+       9,
+       9,
+       9
+      ],
+      "maxAltM": 1
+     },
+     "position": [
+      1.0,
+      1.0,
+      0.0
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "region: an altitude band with an extra bound is refused",
+   "fn": "region_contains",
+   "request": {
+    "params": {
+     "region": {
+      "type": "altitudeBand",
+      "minM": 0,
+      "maxM": 100,
+      "radiusM": 1
+     },
+     "position": [
+      1.0,
+      1.0,
+      0.0
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "region: an unknown region type is refused",
+   "fn": "region_contains",
+   "request": {
+    "params": {
+     "region": {
+      "type": "cone",
+      "radiusM": 5.0
+     },
+     "position": [
+      1.0,
+      1.0,
+      0.0
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "region: a child with an extra bound is refused",
+   "fn": "region_attenuates",
+   "request": {
+    "params": {
+     "parent": {
+      "type": "sphere",
+      "centerM": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "radiusM": 50.0
+     },
+     "child": {
+      "type": "sphere",
+      "centerM": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "radiusM": 10.0,
+      "maxAltM": 3
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "geoscope permits: a real grant permits inside",
+   "fn": "geoscope_permits",
+   "request": {
+    "params": {
+     "subject": {
+      "id": "did:web:scope-robot.example.com",
+      "region": {
+       "type": "sphere",
+       "centerM": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "radiusM": 50.0
+      }
+     },
+     "position": [
+      1.0,
+      1.0,
+      0.0
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
+   "name": "geoscope permits: a grant with a misspelt region does not permit",
+   "fn": "geoscope_permits",
+   "request": {
+    "params": {
+     "subject": {
+      "id": "did:web:scope-robot.example.com",
+      "region": {
+       "type": "sphere",
+       "centerM": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "radiusM": 50.0,
+       "radiusMax": 5.0
+      }
+     },
+     "position": [
+      1.0,
+      1.0,
+      0.0
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "geoscope permits: a grant with a misspelt scope does not permit",
+   "fn": "geoscope_permits",
+   "request": {
+    "params": {
+     "subject": {
+      "id": "did:web:scope-robot.example.com",
+      "region": {
+       "type": "sphere",
+       "centerM": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "radiusM": 50.0
+      },
+      "physicalScope": {
+       "maxForceNN": 20
+      }
+     },
+     "position": [
+      1.0,
+      1.0,
+      0.0
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "geoscope permits: a grant with an empty scope does not permit",
+   "fn": "geoscope_permits",
+   "request": {
+    "params": {
+     "subject": {
+      "id": "did:web:scope-robot.example.com",
+      "region": {
+       "type": "sphere",
+       "centerM": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "radiusM": 50.0
+      },
+      "physicalScope": {}
+     },
+     "position": [
+      1.0,
+      1.0,
+      0.0
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "geoscope permits: a grant with a real scope permits inside",
+   "fn": "geoscope_permits",
+   "request": {
+    "params": {
+     "subject": {
+      "id": "did:web:scope-robot.example.com",
+      "region": {
+       "type": "sphere",
+       "centerM": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "radiusM": 50.0
+      },
+      "physicalScope": {
+       "maxForceN": 20.0,
+       "maxSpeedMps": 0.5,
+       "maxSpeedNearHumansMps": 0.25
+      }
+     },
+     "position": [
+      1.0,
+      1.0,
+      0.0
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
+   "name": "build: a geoscoped grant with a misspelt scope is refused",
+   "fn": "build_geoscoped_grant",
+   "request": {
+    "seed": "cXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXE=",
+    "params": {
+     "issuerDid": "did:web:scope-authority.example.com",
+     "holderDid": "did:web:scope-robot.example.com",
+     "grantId": "g-1",
+     "region": {
+      "type": "sphere",
+      "centerM": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "radiusM": 50.0
+     },
+     "physicalScope": {
+      "maxForceNN": 20
+     },
+     "created": "2026-01-01T00:00:00Z",
+     "validSeconds": 3600
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "kinematics: a real surface envelope reaches",
+   "fn": "kinematically_reachable",
+   "request": {
+    "params": {
+     "priorPosition": [
+      7000000.0,
+      0.0,
+      0.0
+     ],
+     "claimedPosition": [
+      7000000.0,
+      10.0,
+      0.0
+     ],
+     "elapsedSeconds": 10.0,
+     "envelope": {
+      "maxSpeedMps": 2.0
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
+   "name": "kinematics: a real surface envelope stops short",
+   "fn": "kinematically_reachable",
+   "request": {
+    "params": {
+     "priorPosition": [
+      7000000.0,
+      0.0,
+      0.0
+     ],
+     "claimedPosition": [
+      7000000.0,
+      10.0,
+      0.0
+     ],
+     "elapsedSeconds": 10.0,
+     "envelope": {
+      "maxSpeedMps": 0.5
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "kinematics: an empty envelope is refused",
+   "fn": "kinematically_reachable",
+   "request": {
+    "params": {
+     "priorPosition": [
+      7000000.0,
+      0.0,
+      0.0
+     ],
+     "claimedPosition": [
+      7000000.0,
+      10.0,
+      0.0
+     ],
+     "elapsedSeconds": 10.0,
+     "envelope": {}
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "kinematics: a misspelt speed is refused",
+   "fn": "kinematically_reachable",
+   "request": {
+    "params": {
+     "priorPosition": [
+      7000000.0,
+      0.0,
+      0.0
+     ],
+     "claimedPosition": [
+      7000000.0,
+      10.0,
+      0.0
+     ],
+     "elapsedSeconds": 10.0,
+     "envelope": {
+      "maxSpeedMPS": 1000.0
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "kinematics: an extra member is refused",
+   "fn": "kinematically_reachable",
+   "request": {
+    "params": {
+     "priorPosition": [
+      7000000.0,
+      0.0,
+      0.0
+     ],
+     "claimedPosition": [
+      7000000.0,
+      10.0,
+      0.0
+     ],
+     "elapsedSeconds": 10.0,
+     "envelope": {
+      "maxSpeedMps": 2.0,
+      "note": "x"
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "kinematics: both limits at once are refused",
+   "fn": "kinematically_reachable",
+   "request": {
+    "params": {
+     "priorPosition": [
+      7000000.0,
+      0.0,
+      0.0
+     ],
+     "claimedPosition": [
+      7000000.0,
+      10.0,
+      0.0
+     ],
+     "elapsedSeconds": 10.0,
+     "envelope": {
+      "maxSpeedMps": 2.0,
+      "maxDeltaVMps": 1.0
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "kinematics: a negative speed is refused",
+   "fn": "kinematically_reachable",
+   "request": {
+    "params": {
+     "priorPosition": [
+      7000000.0,
+      0.0,
+      0.0
+     ],
+     "claimedPosition": [
+      7000000.0,
+      10.0,
+      0.0
+     ],
+     "elapsedSeconds": 10.0,
+     "envelope": {
+      "maxSpeedMps": -1.0
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "kinematics: a speed given as text is refused",
+   "fn": "kinematically_reachable",
+   "request": {
+    "params": {
+     "priorPosition": [
+      7000000.0,
+      0.0,
+      0.0
+     ],
+     "claimedPosition": [
+      7000000.0,
+      10.0,
+      0.0
+     ],
+     "elapsedSeconds": 10.0,
+     "envelope": {
+      "maxSpeedMps": "2"
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "kinematics: an unknown model is refused",
+   "fn": "kinematically_reachable",
+   "request": {
+    "params": {
+     "priorPosition": [
+      7000000.0,
+      0.0,
+      0.0
+     ],
+     "claimedPosition": [
+      7000000.0,
+      10.0,
+      0.0
+     ],
+     "elapsedSeconds": 10.0,
+     "envelope": {
+      "model": "j2",
+      "maxDeltaVMps": 1.0
+     },
+     "priorVelocity": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "kinematics: a two-body envelope with a misspelt delta-v is refused",
+   "fn": "kinematically_reachable",
+   "request": {
+    "params": {
+     "priorPosition": [
+      7000000.0,
+      0.0,
+      0.0
+     ],
+     "claimedPosition": [
+      7000000.0,
+      10.0,
+      0.0
+     ],
+     "elapsedSeconds": 10.0,
+     "envelope": {
+      "model": "two-body",
+      "maxDeltaVMPS": 1.0
+     },
+     "priorVelocity": [
+      0.0,
+      7600.0,
+      0.0
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "schedule: a step with a real scope is fine",
+   "fn": "schedule_problem",
+   "request": {
+    "params": {
+     "steps": [
+      {
+       "maxStalenessEpochs": 5,
+       "physicalScope": {
+        "maxSpeedMps": 2.0
+       }
+      }
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": null
+  },
+  {
+   "name": "schedule: a step with a misspelt limit is refused",
+   "fn": "schedule_problem",
+   "request": {
+    "params": {
+     "steps": [
+      {
+       "maxStalenessEpochs": 5,
+       "physicalScope": {
+        "maxSpeedMsp": 2.0
+       }
+      }
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": "each step needs a well-formed physicalScope object"
+  },
+  {
+   "name": "schedule: a step with an empty scope is refused",
+   "fn": "schedule_problem",
+   "request": {
+    "params": {
+     "steps": [
+      {
+       "maxStalenessEpochs": 5,
+       "physicalScope": {}
+      }
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": "each step needs a well-formed physicalScope object"
+  },
+  {
+   "name": "autonomy: a misspelt step permits nothing",
+   "fn": "autonomy_permits",
+   "request": {
+    "params": {
+     "subject": {
+      "steps": [
+       {
+        "maxStalenessEpochs": 5,
+        "physicalScope": {
+         "maxSpeedMsp": 2.0
+        }
+       }
+      ]
+     },
+     "stalenessEpochs": 1,
+     "action": {
+      "speedMps": 0.1
+     },
+     "holdLast": false
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "wear: a misspelt scope is refused",
+   "fn": "attenuate_for_wear",
+   "request": {
+    "params": {
+     "scope": {
+      "maxForceNN": 20
+     },
+     "wearLevel": 0.5
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "wear: an empty scope is refused",
+   "fn": "attenuate_for_wear",
+   "request": {
+    "params": {
+     "scope": {},
+     "wearLevel": 0.5
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "conformance: a real scope meets the limits requirement",
+   "fn": "check_conformance",
+   "request": {
+    "credentials": {
+     "credentials": [
+      {
+       "type": [
+        "VerifiableCredential",
+        "PhysicalCapabilityScope"
+       ],
+       "credentialSubject": {
+        "id": "did:web:scope-robot.example.com",
+        "physicalScope": {
+         "maxForceN": 20.0,
+         "maxSpeedMps": 0.5,
+         "maxSpeedNearHumansMps": 0.25,
+         "allowedZones": [
+          "a"
+         ]
+        }
+       }
+      }
+     ],
+     "robotDid": "did:web:scope-robot.example.com"
+    },
+    "profileId": "ul-3300",
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "profileId": "ul-3300",
+    "regime": "UL 3300 service, communication, and mobile robots",
+    "version": "2022 (see ANSI/CAN/UL 3300:2024)",
+    "conforms": false,
+    "satisfiedCount": 1,
+    "totalCount": 4,
+    "citations": {
+     "verified-primary": 0,
+     "unverified-secondary": 0,
+     "descriptive": 4
+    },
+    "requirements": [
+     {
+      "id": "ul3300-identity",
+      "clause": "UL 3300, identification",
+      "title": "Robot identity bound to its hardware",
+      "satisfied": false,
+      "citation": "descriptive",
+      "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     },
+     {
+      "id": "ul3300-operating-limits",
+      "clause": "UL 3300, operating limits",
+      "title": "Enforced speed and zone limits",
+      "satisfied": true,
+      "citation": "descriptive",
+      "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     },
+     {
+      "id": "ul3300-perception-integrity",
+      "clause": "UL 3300, sensing integrity",
+      "title": "Integrity of perception used for safe operation",
+      "satisfied": false,
+      "citation": "descriptive",
+      "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     },
+     {
+      "id": "ul3300-records",
+      "clause": "UL 3300, incident records",
+      "title": "Records of safety-relevant incidents",
+      "satisfied": false,
+      "citation": "descriptive",
+      "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     }
+    ],
+    "robotDid": "did:web:scope-robot.example.com"
+   }
+  },
+  {
+   "name": "conformance: a scope with an unknown member does not",
+   "fn": "check_conformance",
+   "request": {
+    "credentials": {
+     "credentials": [
+      {
+       "type": [
+        "VerifiableCredential",
+        "PhysicalCapabilityScope"
+       ],
+       "credentialSubject": {
+        "id": "did:web:scope-robot.example.com",
+        "physicalScope": {
+         "maxForceN": 20.0,
+         "maxSpeedMps": 0.5,
+         "maxSpeedNearHumansMps": 0.25,
+         "allowedZones": [
+          "a"
+         ],
+         "maxForceNX": 1
+        }
+       }
+      }
+     ],
+     "robotDid": "did:web:scope-robot.example.com"
+    },
+    "profileId": "ul-3300",
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "profileId": "ul-3300",
+    "regime": "UL 3300 service, communication, and mobile robots",
+    "version": "2022 (see ANSI/CAN/UL 3300:2024)",
+    "conforms": false,
+    "satisfiedCount": 0,
+    "totalCount": 4,
+    "citations": {
+     "verified-primary": 0,
+     "unverified-secondary": 0,
+     "descriptive": 4
+    },
+    "requirements": [
+     {
+      "id": "ul3300-identity",
+      "clause": "UL 3300, identification",
+      "title": "Robot identity bound to its hardware",
+      "satisfied": false,
+      "citation": "descriptive",
+      "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     },
+     {
+      "id": "ul3300-operating-limits",
+      "clause": "UL 3300, operating limits",
+      "title": "Enforced speed and zone limits",
+      "satisfied": false,
+      "citation": "descriptive",
+      "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     },
+     {
+      "id": "ul3300-perception-integrity",
+      "clause": "UL 3300, sensing integrity",
+      "title": "Integrity of perception used for safe operation",
+      "satisfied": false,
+      "citation": "descriptive",
+      "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     },
+     {
+      "id": "ul3300-records",
+      "clause": "UL 3300, incident records",
+      "title": "Records of safety-relevant incidents",
+      "satisfied": false,
+      "citation": "descriptive",
+      "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     }
+    ],
+    "robotDid": "did:web:scope-robot.example.com"
+   }
+  },
+  {
+   "name": "conformance: a scope with a cap given as text does not",
+   "fn": "check_conformance",
+   "request": {
+    "credentials": {
+     "credentials": [
+      {
+       "type": [
+        "VerifiableCredential",
+        "PhysicalCapabilityScope"
+       ],
+       "credentialSubject": {
+        "id": "did:web:scope-robot.example.com",
+        "physicalScope": {
+         "maxSpeedMps": "fast",
+         "allowedZones": [
+          "a"
+         ]
+        }
+       }
+      }
+     ],
+     "robotDid": "did:web:scope-robot.example.com"
+    },
+    "profileId": "ul-3300",
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "profileId": "ul-3300",
+    "regime": "UL 3300 service, communication, and mobile robots",
+    "version": "2022 (see ANSI/CAN/UL 3300:2024)",
+    "conforms": false,
+    "satisfiedCount": 0,
+    "totalCount": 4,
+    "citations": {
+     "verified-primary": 0,
+     "unverified-secondary": 0,
+     "descriptive": 4
+    },
+    "requirements": [
+     {
+      "id": "ul3300-identity",
+      "clause": "UL 3300, identification",
+      "title": "Robot identity bound to its hardware",
+      "satisfied": false,
+      "citation": "descriptive",
+      "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     },
+     {
+      "id": "ul3300-operating-limits",
+      "clause": "UL 3300, operating limits",
+      "title": "Enforced speed and zone limits",
+      "satisfied": false,
+      "citation": "descriptive",
+      "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     },
+     {
+      "id": "ul3300-perception-integrity",
+      "clause": "UL 3300, sensing integrity",
+      "title": "Integrity of perception used for safe operation",
+      "satisfied": false,
+      "citation": "descriptive",
+      "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     },
+     {
+      "id": "ul3300-records",
+      "clause": "UL 3300, incident records",
+      "title": "Records of safety-relevant incidents",
+      "satisfied": false,
+      "citation": "descriptive",
+      "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     }
+    ],
+    "robotDid": "did:web:scope-robot.example.com"
+   }
+  }
+ ]
+}

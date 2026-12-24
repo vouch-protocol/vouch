@@ -5,6 +5,7 @@ package robotics
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -179,7 +180,9 @@ func TestR2ControlShapes(t *testing.T) {
 // L4: unknown ODD dimension.
 func TestR2UnknownODDDimension(t *testing.T) {
 	r := CheckInDomain(map[string]any{"maxPayloadKg": 1.0}, map[string]any{"maxPayloadKg": 500.0})
-	if r.OK || len(r.Reasons) != 1 || r.Reasons[0] != "unknown_dimension: maxPayloadKg" {
+	// Its only member is unknown, so it also sets no limit the check can read.
+	want := []string{"unknown_dimension: maxPayloadKg", "domain_malformed: the domain sets no limit"}
+	if r.OK || !reflect.DeepEqual(r.Reasons, want) {
 		t.Fatalf("got %+v", r)
 	}
 }

@@ -19,6 +19,11 @@ Region schema (credentialSubject.region):
   {"type": "box",    "minM": [x, y, z], "maxM": [x, y, z]}
   {"type": "altitudeBand", "minM": <number>, "maxM": <number>}   # altitude = z
 
+A region with a member its type does not define is refused: a misspelt bound
+would otherwise limit nothing. A grant's physicalScope, when present, follows
+the physical scope rules: a member the check does not know, or no limit at
+all, means the grant permits nothing.
+
 Positions are in one shared metric frame (meters); the caller is responsible for
 using a consistent frame across the grant and the navigation solution.
 """
@@ -151,7 +156,9 @@ def verify_geoscoped_grant(
 def geoscope_permits(subject: Dict[str, Any], position: Vec3) -> bool:
     """
     Decide whether a verified geoscoped grant permits action at `position`: the
-    holder's navigation state must satisfy the grant's region.
+    holder's navigation state must satisfy the grant's region, and any
+    physicalScope the grant carries must be one the scope check can read in
+    full.
     """
     if not isinstance(subject, dict) or not isinstance(position, (list, tuple)):
         return False

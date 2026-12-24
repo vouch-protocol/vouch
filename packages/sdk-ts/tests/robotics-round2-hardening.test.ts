@@ -278,7 +278,8 @@ describe('L4: unknown ODD dimensions', () => {
   it('puts an unknown dimension out of domain', () => {
     const r = checkInDomain({ maxPayloadKg: 1 }, { maxPayloadKg: 500 });
     expect(r.ok).toBe(false);
-    expect(r.reasons).toEqual(['unknown_dimension: maxPayloadKg']);
+    // Its only member is unknown, so it also sets no limit the check can read.
+    expect(r.reasons).toEqual(['unknown_dimension: maxPayloadKg', 'domain_malformed: the domain sets no limit']);
     expect(checkInDomain({ maxSpeedMps: 2 }, { maxSpeedMps: 1 }).ok).toBe(true);
   });
 });

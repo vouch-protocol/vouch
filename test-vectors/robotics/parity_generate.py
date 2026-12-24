@@ -181,7 +181,17 @@ def main():
         good,
     )
     in_domain("an empty time-window list allows nothing", {"timeWindows": []}, {"timeHm": "10:00"})
-    in_domain("an unconstrained domain allows anything", {}, {})
+    in_domain("a domain that limits nothing is out of domain", {}, {})
+    in_domain(
+        "a time window with an extra member is out of domain",
+        {"timeWindows": [{"start": "06:00", "end": "18:00", "days": ["mon"]}]},
+        {"timeHm": "10:00"},
+    )
+    in_domain(
+        "a domain with only an empty conditions object is out of domain",
+        {"conditions": {}},
+        {"conditions": {}},
+    )
     in_domain("a boolean is not a speed", {"maxSpeedMps": 2.0}, {"maxSpeedMps": True})
 
     # --- ODD: conformance attestation -----------------------------------------
@@ -302,6 +312,14 @@ def main():
     lie["credentialSubject"]["inEnvelope"] = True
     ho_case("a false in-envelope claim is refused", resign(lie, robot), rkeys, scope)
     ho_case("a malformed verifier scope fails closed", ho, rkeys, {"maxForceN": "20"})
+    ho_case("a misspelt verifier scope fails closed", ho, rkeys, {"maxForceNN": 20.0})
+    ho_case("an empty verifier scope fails closed", ho, rkeys, {})
+    ho_case(
+        "a verifier scope with no force or speed limit fails closed",
+        ho,
+        rkeys,
+        {"allowedZones": ["cell-1"]},
+    )
 
     def ack_case(name, ack, keys, ho_):
         ok, _ = handover.verify_handover_ack(ack, xs(keys), handover=ho_, now=NOW_DT)

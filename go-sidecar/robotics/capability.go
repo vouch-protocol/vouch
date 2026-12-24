@@ -109,7 +109,8 @@ func ValidCap(v any) bool {
 	return ok && n >= 0
 }
 
-// ScopeProblems lists why the scope itself cannot be read; empty when every
+// ScopeProblems lists why the scope itself cannot be read; empty when the
+// scope sets at least one limit, has only the five scope members, and every
 // set dimension is well-formed.
 func ScopeProblems(scope map[string]any) []string {
 	if scope == nil {
@@ -153,11 +154,12 @@ func VerifyPhysicalScopeCredential(cred map[string]any, keys Keys, subjectDID st
 }
 
 // CheckPhysicalAction checks a proposed physical action against a physical
-// scope object, returning ok plus a reason for each violation. A scope
-// dimension that is set but malformed, and an action value that is not a
-// finite non-negative number or not a strict HH:MM, are violations. An empty
-// zone or shift-window list allows nothing. Near humans, the speed cap is the
-// lower of maxSpeedMps and maxSpeedNearHumansMps.
+// scope object, returning ok plus a reason for each violation. A scope the
+// check cannot read in full (a member it does not know, no limit at all, or a
+// dimension that is set but malformed) allows nothing, and so does an action
+// value that is not a finite non-negative number or not a strict HH:MM. An
+// empty zone or shift-window list allows nothing. Near humans, the speed cap
+// is the lower of maxSpeedMps and maxSpeedNearHumansMps.
 func CheckPhysicalAction(scope map[string]any, action PhysicalAction) CheckResult {
 	a, reasons := actionJSON(action)
 	if len(reasons) > 0 {

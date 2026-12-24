@@ -80,6 +80,14 @@ decision = check_physical_action(scope, PhysicalAction(force_n=50, speed_mps=1.5
 assert attenuates(parent_scope, child_scope)
 ```
 
+Pass the `physicalScope` object itself, as above. The check reads every member,
+so a scope must set at least one limit and use only the five names shown
+(`maxForceN`, `maxSpeedMps`, `maxSpeedNearHumansMps`, `allowedZones`,
+`shiftWindows`). Anything else allows nothing: a misspelt name such as
+`maxForceNN`, an empty scope `{}`, or a whole credential handed in where the
+scope goes. The result then says why, for example
+`scope_malformed: unknown member "maxForceNN"`.
+
 ## 5.4 Robot-to-robot trust handshake (`vouch.profiles.robotics.handshake`)
 
 Two robots in different trust domains authenticate and establish a bounded-trust

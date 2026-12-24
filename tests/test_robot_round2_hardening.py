@@ -484,7 +484,11 @@ def test_l3_teleop_malformed_shapes_do_not_raise():
 def test_l4_unknown_odd_dimension_is_out_of_domain():
     res = check_in_domain({"maxPayloadKg": 1}, {"maxPayloadKg": 500})
     assert res.ok is False
-    assert res.reasons == ["unknown_dimension: maxPayloadKg"]
+    # Its only member is unknown, so it also sets no limit the check can read.
+    assert res.reasons == [
+        "unknown_dimension: maxPayloadKg",
+        "domain_malformed: the domain sets no limit",
+    ]
     assert check_in_domain({"maxSpeedMps": 2.0}, {"maxSpeedMps": 1.0}).ok is True
 
 
