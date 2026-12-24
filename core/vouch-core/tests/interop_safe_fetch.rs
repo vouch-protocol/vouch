@@ -7,6 +7,8 @@
 //! from a file of cases made by a Python script, when one is named in
 //! `VOUCH_FETCH_CASES`.
 
+#![cfg(feature = "std")]
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
@@ -336,6 +338,9 @@ fn only_a_web_did_is_fetched_and_each_from_its_own_kind() {
             "did:webvh:QmfGEUAcMpzo25kF2Rhn8L5FAXysfGnkzjwdKoNPi615XQ:example.com",
         ),
         ("document", "did:web:127.0.0.1"),
+        ("document", "did:web:localhost"),
+        ("document", "did:web:LocalHost%3A8443"),
+        ("document", "did:web:a.localhost:users:alice"),
         ("document", "did:web:example.com:.."),
         ("document", "did:web:example.com%3A0"),
         ("log", "did:web:example.com"),

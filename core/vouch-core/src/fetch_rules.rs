@@ -185,6 +185,16 @@ pub(crate) fn fetch_url_json(request: &Value) -> Result<Value> {
         Ok(target) => target,
         Err(why) => return Ok(refusal(why)),
     };
+    // The same check for every kind, before any look-up: a local name or an
+    // address that is not public is never fetched.
+    if is_local_name(&target.host) {
+        return Ok(refusal("a local address is not fetched"));
+    }
+    if (target.host.contains(':') || parse_v4(&target.host).is_some())
+        && !is_public_address(&target.host)
+    {
+        return Ok(refusal("a non-public address is not fetched"));
+    }
     if !hosts.is_empty() && !host_listed(&target.listed_name(), &hosts) {
         return Ok(refusal(match kind {
             Kind::StatusList => "the status list host is not in network.fetchHosts",
@@ -398,8 +408,10 @@ fn port_number(digits: &str) -> Option<u16> {
     }
 }
 
-/// `localhost`, or a name under it.
+/// `localhost`, or a name under it, in any case and with or without a dot at
+/// the end.
 fn is_local_name(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
     host == "localhost" || host.ends_with(".localhost")
 }
 
