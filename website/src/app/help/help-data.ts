@@ -588,7 +588,7 @@ bool ok = Vouch.VerifyProof(signed, publicB64);
 
 On an error, the wrapper throws a \`VouchException\` and frees the native memory for you. .NET checks exactly the same bytes as every other SDK.
 
-\`VouchAgent.Verify\` makes its decision on the Rust core. It accepts the agent's own credentials, and those of issuers it trusts. Name a trusted issuer with \`agent.Trust(did, publicKey)\`. The same call is \`trust\` on the JVM, \`trust(did:publicKey:)\` in Swift and \`Agent::trust\` in C++.
+\`VouchAgent.Verify\` makes its decision on the Rust core. It accepts the agent's own credentials, and those of issuers it trusts. Name a trusted issuer with \`agent.Trust(did, publicKey)\`. The same call is \`trust\` on the JVM, \`trust(did:publicKey:)\` in Swift and \`AgentIdentity::trust\` in C++ (\`vouch::AgentIdentity\` is the same class as \`vouch::Agent\`).
 
 Two more rules: a did:key is accepted only after you've named it there, and a short-lived credential is accepted only once.
 
