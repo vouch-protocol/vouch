@@ -497,7 +497,6 @@ fn a_line_not_exactly_as_written_is_refused() {
         format!("{}\n", l[1]),
         format!("{}\n{}\n", l[1], l[0]),
         good.replace(", \"", ",\""),
-        good.replace("\n", "\r\n"),
         good.replacen("{\"seq\"", "{\"extra\": 1, \"seq\"", 1),
         good.replacen("{\"seq\": 0", "{\"seq\": 0, \"seq\": 0", 1),
         good.replacen("\"seq\": 1", "\"seq\": 1.0", 1),
@@ -511,6 +510,16 @@ fn a_line_not_exactly_as_written_is_refused() {
         let read = call(json!({"fn": "read", "path": text(&path)}));
         assert!(read.map(|r| r["ok"] == false).unwrap_or(true), "{bad}");
     }
+    // Windows line ends, as older trails written on Windows have them: the
+    // same entries and hashes, so the same chain, and nothing more.
+    fs::write(&path, &good).unwrap();
+    let plain = open(&path).unwrap();
+    fs::write(&path, good.replace('\n', "\r\n")).unwrap();
+    let windows = open(&path).unwrap();
+    assert_eq!(windows["state"], plain["state"]);
+    let read = call(json!({"fn": "read", "path": text(&path)})).unwrap();
+    assert_eq!(read["ok"], true);
+    assert_eq!(read["state"], plain["state"]);
 }
 
 #[test]
