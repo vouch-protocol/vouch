@@ -667,6 +667,70 @@ fn a_folder_or_a_pipe_is_refused_at_once() {
     );
 }
 
+#[test]
+fn a_file_others_may_write_is_refused_for_writing() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new("mode");
+    let path = folder.join("trail.jsonl");
+    let file = write_trail(&path, 2);
+    let before = fs::read(&path).unwrap();
+    for mode in [0o666, 0o620, 0o602] {
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        refused_with(append(&file, &entry(9)), &["can be written by other users"]);
+        refused_with(open(&path), &["can be written by other users"]);
+        refused_with(
+            call(json!({"fn": "truncateTornTail", "path": text(&path)})),
+            &["can be written by other users"],
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+    // Someone who only reads it may.
+    let read = call(json!({"fn": "read", "path": text(&path)})).unwrap();
+    assert_eq!(read["ok"], true);
+    // Readable by others is fine for the writer.
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(count(&append(&file, &entry(2)).unwrap()), 3);
+}
+
+#[test]
+fn the_first_append_makes_the_file_and_it_stays() {
+    let folder = Folder::new("first");
+    let path = folder.join("trail.jsonl");
+    let file = file_of(&open(&path).unwrap());
+    assert!(!path.exists());
+    let answer = append(&file, &entry(0)).unwrap();
+    assert_eq!(count(&answer), 1);
+    assert_eq!(lines(&path).len(), 1);
+    assert_eq!(count(&open(&path).unwrap()), 1);
+}
+
+#[test]
+fn a_file_too_large_is_refused_before_it_is_read() {
+    let limit = vouch_core::trail_file::MAX_TRAIL_BYTES;
+    let folder = Folder::new("large");
+    // A sparse file: no disk space is used, and no byte in it is a newline.
+    let path = folder.join("trail.jsonl");
+    fs::File::create(&path).unwrap().set_len(limit + 1).unwrap();
+    refused_with(
+        call(json!({"fn": "read", "path": text(&path)})),
+        &["larger than"],
+    );
+    // One line with no end is refused once it passes the limit.
+    refused_with(open(&path), &["longer than"]);
+    refused_with(
+        call(json!({"fn": "truncateTornTail", "path": text(&path)})),
+        &["longer than"],
+    );
+    assert_eq!(fs::metadata(&path).unwrap().len(), limit + 1);
+    // A file at the limit is read; it is not a trail, so it is refused as one.
+    let at = folder.join("at.jsonl");
+    fs::File::create(&at).unwrap().set_len(limit).unwrap();
+    let read = call(json!({"fn": "read", "path": text(&at)}));
+    assert!(!read.unwrap_or(json!({"ok": false}))["ok"]
+        .as_bool()
+        .unwrap_or(false));
+}
+
 // ---------------------------------------------------------------------------
 // A crash part way through a line
 // ---------------------------------------------------------------------------

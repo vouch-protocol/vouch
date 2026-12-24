@@ -24,15 +24,26 @@ use sha2::{Digest, Sha256};
 
 use crate::audit_trail::{self, ChainState, LineProblem};
 use crate::error::{CoreError, Result};
-use crate::rule_request::{object, refuse, refused as refusal, rule_name, unknown_rule};
+use crate::rule_request::{object, refuse, refused, rule_from, Rule};
 
-const RULES: &[&str] = &["open", "append", "read", "truncateTornTail"];
+/// Every rule here, by its name in `fn`. This is the one list of them.
+const RULES: &[(&str, Rule)] = &[
+    ("open", open_json),
+    ("append", append_json),
+    ("read", read_json),
+    ("truncateTornTail", truncate_torn_tail_json),
+];
 
 /// The form of the `"file"` text. Any other number is refused.
 const FILE_TEXT_VERSION: u64 = 1;
 
 /// How much of the end of a file is read at a time, to find its last line.
 const TAIL_BLOCK: u64 = 64 * 1024;
+
+/// The largest trail file `read` hands back, and the longest line, its
+/// newline included, that any rule here reads or writes: 64 MiB. A larger
+/// one is refused before it is read into memory.
+pub const MAX_TRAIL_BYTES: u64 = 64 * 1024 * 1024;
 
 /// [`rules_json`] for a request given as JSON text, as every binding sends
 /// it. The text is read strictly: a name given twice or a whole number past
@@ -50,13 +61,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             "this system has no file lock the library can use, so it writes no trail file",
         );
     }
-    match rule_name(request)? {
-        "open" => open_json(request),
-        "append" => append_json(request),
-        "read" => read_json(request),
-        "truncateTornTail" => truncate_torn_tail_json(request),
-        _ => unknown_rule(RULES),
-    }
+    rule_from(RULES, request)?(request)
 }
 
 // ---------------------------------------------------------------------------
@@ -150,27 +155,32 @@ fn open_json(request: &Value) -> Result<Value> {
 /// this user as owner, check it is the file that was opened, check nothing
 /// changed since this writer left it (or read it all again and find this
 /// writer's chain at its start), write one line, sync, and check the size.
-/// Only then does it say yes. Any doubt refuses, and the entry is not
+/// When this append made the file, the folder that holds it is synced too,
+/// so the file is still there after a power cut. Only then does it say yes. Any doubt refuses, and the entry is not
 /// recorded.
 fn append_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "file", "entry"])?;
-    let text = members.get("file").and_then(Value::as_str).ok_or_else(|| {
-        refusal("\"file\" must be the text that open or the last append gave back")
-    })?;
+    let text = members
+        .get("file")
+        .and_then(Value::as_str)
+        .ok_or_else(|| refused("file must be the text that open or the last append gave back"))?;
     let entry = members
         .get("entry")
-        .ok_or_else(|| refusal("\"entry\" is required"))?;
+        .ok_or_else(|| refused("entry is required"))?;
     let mut tracked = Tracked::from_text(text)?;
 
     // Build the line once before the disk is touched, so an entry that is
     // refused leaves nothing behind.
     build_line(&tracked.chain, entry)?;
 
-    let file = open_for_append(&tracked)?;
+    let (file, made) = open_for_append(&tracked)?;
     let held = Held::exclusive(&file)?;
     let written = append_locked(&mut tracked, &file, entry);
     drop(held);
     let (line, entry_hash) = written?;
+    if made {
+        sync_folder(&tracked.path)?;
+    }
     Ok(json!({
         "file": tracked.to_text(),
         "line": line,
@@ -185,26 +195,43 @@ fn append_json(request: &Value) -> Result<Value> {
 ///
 /// For someone who checks a trail they did not write: it refuses a link at
 /// the path and anything that is not a regular file, and it reads under a
-/// shared lock, so it never sees half of a line being written.
+/// shared lock, so it never sees half of a line being written. A file larger
+/// than [`MAX_TRAIL_BYTES`] is refused before it is read.
 fn read_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "path", "signedHead", "publicKey"])?;
     let path = path_member(members)?;
-    audit_trail::head_member(members)?;
+    let head = audit_trail::head_member(members)?;
     let file = open_existing(&path, false)?.ok_or_else(|| {
-        refusal(format!(
+        refused(format!(
             "there is no trail file at {path}",
             path = shown(&path)
         ))
     })?;
     let held = Held::shared(&file)?;
+    let too_large = || {
+        refused(format!(
+            "the trail file {path} is larger than {MAX_TRAIL_BYTES} bytes; refusing to read it",
+            path = shown(&path)
+        ))
+    };
+    let size = file
+        .metadata()
+        .map_err(|e| io_refusal("look at", &path, &e))?
+        .len();
+    if size > MAX_TRAIL_BYTES {
+        return Err(too_large());
+    }
     let mut bytes = Vec::new();
     (&file)
+        .take(MAX_TRAIL_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| io_refusal("read", &path, &e))?;
     drop(held);
+    if bytes.len() as u64 > MAX_TRAIL_BYTES {
+        return Err(too_large());
+    }
     let text = String::from_utf8(bytes)
-        .map_err(|_| refusal("entry_malformed: the trail file is not UTF-8 text"))?;
-    let head = audit_trail::head_member(members)?;
+        .map_err(|_| refused("entry_malformed: the trail file is not UTF-8 text"))?;
     let check = audit_trail::check_text(&text, None, &[], head.as_ref())?;
     // Only a file whose every line is a trail line is handed back.
     let text = match check.malformed_line {
@@ -228,7 +255,7 @@ fn truncate_torn_tail_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "path"])?;
     let path = path_member(members)?;
     let file = open_existing(&path, true)?.ok_or_else(|| {
-        refusal(format!(
+        refused(format!(
             "there is no trail file at {path}",
             path = shown(&path)
         ))
@@ -239,7 +266,7 @@ fn truncate_torn_tail_json(request: &Value) -> Result<Value> {
         .map_err(|e| io_refusal("look at", &path, &e))?;
     check_writable(&meta, &path)?;
     let size = meta.len();
-    let (cut, fragment) = last_fragment(&file, size).map_err(|e| io_refusal("read", &path, &e))?;
+    let (cut, fragment) = last_fragment(&file, size, &path)?;
     if fragment.is_empty() {
         return Ok(json!({ "removed": 0 }));
     }
@@ -354,7 +381,7 @@ impl Tracked {
     /// Read the `"file"` text back. Anything that is not what
     /// [`Tracked::to_text`] writes, or that does not fit together, is refused.
     fn from_text(text: &str) -> Result<Self> {
-        let bad = || refusal("\"file\" is not the text that open or the last append gave back");
+        let bad = || refused("file is not the text that open or the last append gave back");
         let value = crate::authority_state::parse_json_no_duplicates(text).map_err(|_| bad())?;
         let members = object(&value, FILE_TEXT_MEMBERS).map_err(|_| bad())?;
         if members.len() != FILE_TEXT_MEMBERS.len() {
@@ -426,6 +453,7 @@ impl Tracked {
             && self.opened.count <= self.chain.count
             && (self.opened.count != self.chain.count || self.opened.head == self.chain.head)
             && self.last.len <= self.size
+            && self.last.len <= MAX_TRAIL_BYTES
             && (self.chain.count == 0 || self.size > 0)
             && (self.exists || not_made_yet)
             && self.seen.is_none_or(|s| s[2] == self.size)
@@ -444,7 +472,7 @@ fn usable_path(path: &str) -> bool {
 fn path_member(members: &Map<String, Value>) -> Result<String> {
     match members.get("path") {
         Some(Value::String(path)) if usable_path(path) => Ok(path.clone()),
-        _ => refuse("\"path\" must be the trail file's path, as text"),
+        _ => refuse("path must be the trail file's path, as text"),
     }
 }
 
@@ -453,7 +481,7 @@ fn path_member(members: &Map<String, Value>) -> Result<String> {
 fn checked_head(head: &audit_trail::HeadToCheck) -> Result<ChainState> {
     let key = head.key.as_ref().map_or(&[][..], |k| &k[..]);
     let head = audit_trail::check_head(head.document, key).map_err(|reasons| {
-        refusal(format!(
+        refused(format!(
             "the audit trail does not match its signed head: {}",
             reasons.join(", ")
         ))
@@ -469,11 +497,13 @@ fn checked_head(head: &audit_trail::HeadToCheck) -> Result<ChainState> {
 // ---------------------------------------------------------------------------
 
 /// The line for `entry` after `chain`, and where the chain stands after it.
-/// The line must read back as exactly that next entry, so a line that no
-/// reader takes is never written.
+/// The line must read back as exactly that next entry, and with its newline
+/// it must fit in [`MAX_TRAIL_BYTES`], so a line that no reader takes is
+/// never written.
 fn build_line(chain: &ChainState, entry: &Value) -> Result<(String, ChainState)> {
     let (line, next) = audit_trail::append(chain, audit_trail::new_entry(Some(entry))?)?;
     let reads_back = !line.is_empty()
+        && (line.len() as u64) < MAX_TRAIL_BYTES
         && !line.contains(['\n', '\r'])
         && next.count == chain.count + 1
         && audit_trail::read_line(chain, &line).as_ref() == Ok(&next);
@@ -483,25 +513,26 @@ fn build_line(chain: &ChainState, entry: &Value) -> Result<(String, ChainState)>
     Ok((line, next))
 }
 
-/// Open the trail file to append to it. It is made only when it was not there
-/// at open and nobody has made it since.
-fn open_for_append(tracked: &Tracked) -> Result<File> {
+/// Open the trail file to append to it, and say whether this call made it.
+/// It is made only when it was not there at open and nobody has made it
+/// since.
+fn open_for_append(tracked: &Tracked) -> Result<(File, bool)> {
     if !tracked.exists {
         if let Some(file) = create_new(&tracked.path)? {
-            return Ok(file);
+            return Ok((file, true));
         }
     }
     match open_existing(&tracked.path, true)? {
-        Some(file) => Ok(file),
+        Some(file) => Ok((file, false)),
         None if tracked.exists => refuse(format!(
             "the trail file {} is gone. It was there when this trail was opened, so nothing \
              was written",
-            tracked.path
+            shown(&tracked.path)
         )),
         None => refuse(format!(
             "the trail file {} was made and taken away again while it was opened, so nothing \
              was written",
-            tracked.path
+            shown(&tracked.path)
         )),
     }
 }
@@ -712,12 +743,13 @@ impl Scan {
 }
 
 /// Read a trail from its start, one line at a time, so a trail of any size
-/// is checked without holding it all. Each line must continue the chain.
+/// is checked without holding it all. A line longer than [`MAX_TRAIL_BYTES`]
+/// is refused before all of it is read. Each line must continue the chain.
 /// Empty lines are passed over. `marks` are entry counts whose head the
 /// caller wants to know.
 fn scan(file: &File, marks: &[u64]) -> Result<Scan> {
     let unreadable =
-        |e: io::Error| refusal(format!("could not read the trail file ({})", e.kind()));
+        |e: io::Error| refused(format!("could not read the trail file ({})", e.kind()));
     let mut found = Scan::empty(marks.len());
     let mut reader = BufReader::new(file);
     reader.seek(SeekFrom::Start(0)).map_err(unreadable)?;
@@ -725,9 +757,18 @@ fn scan(file: &File, marks: &[u64]) -> Result<Scan> {
     let mut line_number = 0u64;
     loop {
         buf.clear();
-        let n = reader.read_until(b'\n', &mut buf).map_err(unreadable)?;
+        let n = (&mut reader)
+            .take(MAX_TRAIL_BYTES + 1)
+            .read_until(b'\n', &mut buf)
+            .map_err(unreadable)?;
         if n == 0 {
             break;
+        }
+        if n as u64 > MAX_TRAIL_BYTES {
+            return refuse(format!(
+                "line {}: entry_malformed: the line is longer than {MAX_TRAIL_BYTES} bytes",
+                line_number + 1
+            ));
         }
         found.size += n as u64;
         line_number += 1;
@@ -738,7 +779,7 @@ fn scan(file: &File, marks: &[u64]) -> Result<Scan> {
             continue;
         }
         let text = std::str::from_utf8(body).map_err(|_| {
-            refusal(format!(
+            refused(format!(
                 "line {line_number}: entry_malformed: the line is not UTF-8 text"
             ))
         })?;
@@ -772,20 +813,33 @@ fn scan(file: &File, marks: &[u64]) -> Result<Scan> {
 }
 
 /// Where the last whole line ends, and the bytes after it. With a newline at
-/// the end of the file there are none.
-fn last_fragment(file: &File, size: u64) -> io::Result<(u64, Vec<u8>)> {
+/// the end of the file there are none. A last line longer than
+/// [`MAX_TRAIL_BYTES`] is refused before all of it is read.
+fn last_fragment(file: &File, size: u64, path: &str) -> Result<(u64, Vec<u8>)> {
+    let too_long = || {
+        refuse(format!(
+            "the last line of the trail file {path} is longer than {MAX_TRAIL_BYTES} bytes. \
+             Nothing was removed: look at the file and fix it by hand",
+            path = shown(path)
+        ))
+    };
     let mut tail: Vec<u8> = Vec::new();
     let mut end = size;
     while end > 0 {
         let start = end.saturating_sub(TAIL_BLOCK);
         let mut block = vec![0u8; (end - start) as usize];
-        read_at(file, start, &mut block)?;
-        if let Some(at) = block.iter().rposition(|&b| b == b'\n') {
+        read_at(file, start, &mut block).map_err(|e| io_refusal("read", path, &e))?;
+        let cut = block.iter().rposition(|&b| b == b'\n');
+        if let Some(at) = cut {
             block.drain(..=at);
-            block.extend_from_slice(&tail);
-            return Ok((start + at as u64 + 1, block));
         }
         block.extend_from_slice(&tail);
+        if block.len() as u64 > MAX_TRAIL_BYTES {
+            return too_long();
+        }
+        if let Some(at) = cut {
+            return Ok((start + at as u64 + 1, block));
+        }
         tail = block;
         end = start;
     }
@@ -988,7 +1042,9 @@ impl Drop for Held<'_> {
 /// Open a file that is there, without following a link at the last part of
 /// the path. None when nothing is at the path. A link, a folder, a pipe or
 /// anything else that is not a regular file is refused before it is opened,
-/// because opening a pipe can wait for ever.
+/// because opening a pipe can wait for ever. Where the system's flags are
+/// known, the open itself does not follow a link and does not wait, so a
+/// path swapped between the look and the open is refused too.
 fn open_existing(path: &str, write: bool) -> Result<Option<File>> {
     let before = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,
@@ -1013,6 +1069,7 @@ fn open_existing(path: &str, write: bool) -> Result<Option<File>> {
         options.append(true);
     }
     platform_options(&mut options);
+    no_follow(&mut options);
     let file = match options.open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -1044,8 +1101,9 @@ fn create_new(path: &str) -> Result<Option<File>> {
 }
 
 /// The checks a writer makes on the file it holds: a regular file, and on
-/// Linux and macOS one link only and this user as its owner. Another name for
-/// the file, or another owner, could change it behind the writer's back.
+/// Linux and macOS one link only, this user as its owner, and no write for the
+/// group or for others. Another name for the file, another owner or another
+/// user who may write could change it behind the writer's back.
 fn check_writable(meta: &Metadata, path: &str) -> Result<()> {
     if !meta.is_file() {
         return refuse(format!(
@@ -1068,7 +1126,38 @@ fn check_writable(meta: &Metadata, path: &str) -> Result<()> {
                 path = shown(path)
             ));
         }
+        if meta.mode() & 0o022 != 0 {
+            return refuse(format!(
+                "the audit trail file {path} can be written by other users; refusing it. \
+                 Take away write for the group and for others (chmod go-w) and try again",
+                path = shown(path)
+            ));
+        }
     }
+    Ok(())
+}
+
+/// Save the folder entry of a file this writer just made, so the file is
+/// still there after a power cut. On systems other than Linux and macOS the
+/// file system keeps the entry itself.
+fn sync_folder(path: &str) -> Result<()> {
+    #[cfg(unix)]
+    {
+        let folder = match std::path::Path::new(path).parent() {
+            Some(p) if !p.as_os_str().is_empty() => p,
+            _ => std::path::Path::new("."),
+        };
+        File::open(folder).and_then(|f| f.sync_all()).map_err(|e| {
+            refused(format!(
+                "could not save the folder of the new trail file {path} to disk ({}). The \
+                 entry is not counted as recorded. Open the trail again to see where it stands",
+                e.kind(),
+                path = shown(path)
+            ))
+        })?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 
@@ -1093,6 +1182,55 @@ fn platform_options(options: &mut OpenOptions) {
     use std::os::unix::fs::OpenOptionsExt;
     options.mode(0o600);
 }
+
+/// O_NOFOLLOW and O_NONBLOCK on the systems where this file knows their
+/// values. Elsewhere it is None, and the look before the open and the compare
+/// after it still refuse a link.
+#[cfg(unix)]
+fn no_follow_flags() -> Option<i32> {
+    let bsd = cfg!(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly"
+    ));
+    let linux = cfg!(any(target_os = "linux", target_os = "android"));
+    let common = cfg!(any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "riscv64",
+        target_arch = "s390x",
+        target_arch = "loongarch64"
+    ));
+    let arm_or_power = cfg!(any(
+        target_arch = "arm",
+        target_arch = "aarch64",
+        target_arch = "powerpc",
+        target_arch = "powerpc64"
+    ));
+    match (bsd, linux, common, arm_or_power) {
+        (true, ..) => Some(0x0100 | 0x0004),
+        (false, true, true, _) => Some(0o400_000 | 0o4_000),
+        (false, true, false, true) => Some(0o100_000 | 0o4_000),
+        _ => None,
+    }
+}
+
+/// Open without following a link at the last part of the path, and without
+/// waiting on a pipe or a device.
+#[cfg(unix)]
+fn no_follow(options: &mut OpenOptions) {
+    use std::os::unix::fs::OpenOptionsExt;
+    if let Some(flags) = no_follow_flags() {
+        options.custom_flags(flags);
+    }
+}
+
+/// On Windows [`platform_options`] already opens a link as itself.
+#[cfg(not(unix))]
+fn no_follow(_options: &mut OpenOptions) {}
 
 #[cfg(unix)]
 fn same_file(a: &Metadata, b: &Metadata) -> bool {
@@ -1175,7 +1313,7 @@ fn shown(path: impl AsRef<str>) -> String {
 }
 
 fn io_refusal(what: &str, path: &str, e: &io::Error) -> CoreError {
-    refusal(format!(
+    refused(format!(
         "could not {what} the trail file {path} ({})",
         e.kind(),
         path = shown(path)
@@ -1185,6 +1323,44 @@ fn io_refusal(what: &str, path: &str, e: &io::Error) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The open does not follow a link and does not wait on a pipe, in one
+    /// step. This checks the flag values for this system.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_open_itself_refuses_a_link_and_does_not_wait() {
+        assert!(no_follow_flags().is_some());
+        let dir = std::env::temp_dir().join(format!("vouch-nofollow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let real = dir.join("real.jsonl");
+        std::fs::write(&real, b"").unwrap();
+        let link = dir.join("link.jsonl");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let mut options = OpenOptions::new();
+        options.read(true);
+        no_follow(&mut options);
+        assert!(options.open(&real).is_ok());
+        assert!(options.open(&link).is_err(), "a link was followed");
+        let pipe = dir.join("pipe.jsonl");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        if made.map(|s| s.success()).unwrap_or(false) {
+            // With no writer, a plain open to read would wait here for ever.
+            let opened = options.open(&pipe).unwrap();
+            assert!(!opened.metadata().unwrap().is_file());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_folder_of_a_bare_name_is_the_working_folder() {
+        assert!(sync_folder("trail.jsonl").is_ok());
+        assert!(sync_folder("/").is_ok());
+        let error = sync_folder("/no/such/folder/trail.jsonl")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("not counted as recorded"), "{error}");
+    }
 
     #[test]
     fn a_held_lock_makes_the_wait_give_up() {
