@@ -1066,3 +1066,7 @@ export type { IntentFreshnessOptions, IntentTier } from './intent-freshness';
 // Replica identities: one DID per running copy of an agent.
 export { issueReplicaIdentity } from './replica';
 export type { ReplicaOptions, ReplicaParent } from './replica';
+
+// Policy rules written in code, and one signed call to a guarded MCP server.
+export { Rules, type RuleOptions, type RulesOptions } from './policy/builder';
+export { CallNotSent, callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
