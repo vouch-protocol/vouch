@@ -1,24 +1,1305 @@
 //! What an MCP server publishes about its tools, and what to sign for a call
-//! to one.
+//! to one of them, or to a plain function.
+//!
+//! A call to an MCP tool is signed for exactly what the server publishes for
+//! that tool, in `_meta["com.vouch-protocol/intent"]` of its `tools/list`
+//! entry:
+//!
+//! - `{"resource": "customers/{id}"}`: the template, filled from the call's
+//!   arguments the way the guard fills it.
+//! - `{"arguments": "all"}`: the canonical JSON (JCS) of every argument, which
+//!   is what a guarded tool checks by default.
+//!
+//! Either may say `"amount": "<argument>"`, the argument that holds what the
+//! call spends. Nothing is guessed. When the server says nothing for the tool,
+//! or something unclear, or the call does not fit it, the call is refused.
+//! The target is the caller's, or the one its grant is for. It is never read
+//! from the server, so a server cannot ask for a credential that another
+//! server accepts.
+//!
+//! The host asks in this order:
+//!
+//! 1. `toolCall`. When `seen` holds nothing for the tool, the answer is
+//!    `{"list": true}`.
+//! 2. `readListing` for each page of `tools/list`, in order, until the page
+//!    with no next cursor (an empty cursor counts as none). Each page but the
+//!    last gives `listing`, which goes in with the next page. The last page
+//!    gives the new `seen`, which the host keeps for the session.
+//! 3. `toolCall` again, with `"listed": true`.
+//!
+//! The first entry read for a tool stays for the session. A server that later
+//! says something else for it gets nothing more for that tool.
+//!
+//! The messages are those of the Python reference (`vouch/_mcp_sign.py`,
+//! `vouch/_mcp_call.py` and `vouch/autosign.py`), word for word.
 
-use serde_json::Value;
+use std::collections::BTreeMap;
 
-use crate::error::Result;
-use crate::rule_request::not_built;
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 
-/// `{"seen", "tools", "last"}` to `{"seen"}`. The first entry for a tool
-/// stays.
-pub(crate) fn read_listing_json(_request: &Value) -> Result<Value> {
-    not_built("readListing")
+use crate::call_text::{fill_template, template_problem};
+use crate::error::{CoreError, Result};
+use crate::grant_chain::{py_repr, py_repr_float, py_repr_str, truthy};
+use crate::jcs;
+use crate::py_printable::is_printable;
+use crate::rule_request::object;
+use crate::text_form::{text_problem, TextProblem};
+
+/// Where a listed tool says what to sign for a call to it.
+const INTENT_META_KEY: &str = "com.vouch-protocol/intent";
+/// Where a guarded server reads a credential sent as an argument.
+const CREDENTIAL_ARG: &str = "credential";
+/// The most pages of tools, and tools, one listing reads.
+const MAX_PAGES: u64 = 200;
+const MAX_TOOLS: usize = 10_000;
+/// The longest resource template a listing signs for, in characters.
+const MAX_TEMPLATE: usize = 4096;
+/// The most rounds one call may take, and the most of them that answer
+/// nothing, on MCP 2.x.
+const MAX_ROUNDS: u64 = 3;
+const MAX_STATE_ONLY_ROUNDS: u64 = 1;
+/// How long each credential for one MCP call stays valid.
+const VALID_SECONDS: u64 = 60;
+/// The largest amount: the largest whole number every language reads exactly.
+const MAX_AMOUNT: u64 = (1 << 53) - 1;
+/// The target of a function call when nothing else names one.
+const DEFAULT_TARGET: &str = "agent:tool-call";
+/// The keys a published intent may hold. `target` is compared, never used.
+const KNOWN_KEYS: [&str; 5] = ["version", "resource", "arguments", "amount", "target"];
+/// How deep a value may nest for this file to write it out.
+const MAX_WRITE_DEPTH: usize = 512;
+
+const CHANGED: &str = "the server now says something else to sign for this tool than it said \
+                       first in this session. Open a new session if the change is expected";
+const TWICE: &str = "the server lists this tool twice, and says two different things about it";
+const NOTHING: &str = "the server publishes nothing about what to sign for this tool, so it \
+                       cannot be signed. Ask its owner to update the server's guard to the \
+                       current Vouch Protocol, which publishes it for each guarded tool, and to \
+                       give the tool's resource and amount as a template and an argument name, \
+                       which a client can read, in place of a function";
+const SAY_TARGET: &str = "say which server this is, with target= (the name its policy checks \
+                          calls against, by default the server's own name). It is never read \
+                          from the server, so that a credential for one server cannot be used \
+                          at another";
+const CREDENTIAL_GIVEN: &str = "it has an argument named 'credential', which is where a guarded \
+                                server reads a credential. The credential goes in the call's \
+                                _meta by itself";
+
+// ---------------------------------------------------------------------------
+// readListing
+// ---------------------------------------------------------------------------
+
+/// One page of the server's `tools/list`.
+///
+/// `{"fn": "readListing", "seen": text | null, "listing": text | null,
+/// "tools": [the page's tools, as the server wrote them], "last": bool,
+/// "tool": the name of the tool the call is for}` to `{"listing": text}`
+/// (a page with a next cursor), `{"seen": text}` (the last page), or
+/// `{"refusal": text}` (the server lists more than 10,000 tools, or more than
+/// 200 pages). `listing` is null for the first page. A refusal leaves `seen`
+/// as it was.
+pub(crate) fn read_listing_json(request: &Value) -> Result<Value> {
+    let members = object(request, &["fn", "seen", "listing", "tools", "last", "tool"])?;
+    let tool = tool_name(members)?;
+    let Some(Value::Array(tools)) = members.get("tools") else {
+        return Err(bad(
+            "\"tools\" must be the list of tools on one page of tools/list",
+        ));
+    };
+    let Some(Value::Bool(last)) = members.get("last") else {
+        return Err(bad(
+            "\"last\" must be true or false: true for the page with no next cursor",
+        ));
+    };
+    let mut seen = Seen::read(members.get("seen"))?;
+    let mut listing = Listing::read(members.get("listing"))?;
+    let not_sent = format!("{tool} was not sent");
+    listing.pages += 1;
+    for listed in tools {
+        let Some(listed) = listed.as_object() else {
+            continue;
+        };
+        let Some(Value::String(name)) = listed.get("name") else {
+            continue;
+        };
+        let said = listed
+            .get("_meta")
+            .and_then(Value::as_object)
+            .and_then(|meta| meta.get(INTENT_META_KEY))
+            .unwrap_or(&Value::Null);
+        let schema = listed.get("inputSchema").unwrap_or(&Value::Null);
+        let shown = digest(&format!("[{}, {}]", canonical(said)?, canonical(schema)?));
+        match listing.shown.get(name) {
+            Some(first) if *first != shown => {
+                if let Some(entry) = listing.tools.get_mut(name) {
+                    entry.kind = Kind::Unclear(TWICE.into());
+                }
+            }
+            Some(_) => {}
+            None => {
+                let entry = Entry {
+                    said: digest(&canonical(said)?),
+                    kind: read_entry(listed, said)?,
+                };
+                listing.tools.insert(name.clone(), entry);
+                listing.shown.insert(name.clone(), shown);
+            }
+        }
+        if listing.tools.len() > MAX_TOOLS {
+            return Ok(refusal(
+                &not_sent,
+                &format!("the server lists more than {MAX_TOOLS} tools"),
+            ));
+        }
+    }
+    if !last {
+        if listing.pages >= MAX_PAGES {
+            return Ok(refusal(
+                &not_sent,
+                &format!("the server lists its tools on more than {MAX_PAGES} pages"),
+            ));
+        }
+        return Ok(json!({ "listing": listing.write() }));
+    }
+    // The first entry read for a tool stays for the session.
+    for (name, entry) in listing.tools {
+        match seen.tools.get_mut(&name) {
+            None => {
+                seen.tools.insert(name, entry);
+            }
+            Some(first) if first.said != entry.said => first.kind = Kind::Unclear(CHANGED.into()),
+            Some(_) => {}
+        }
+    }
+    Ok(json!({ "seen": seen.write() }))
 }
 
-/// `{"seen", "tool", "arguments", "target", "parentCredential"?}` to
-/// `{"sign", "arguments"}` or `{"refusal"}`.
-pub(crate) fn tool_call_json(_request: &Value) -> Result<Value> {
-    not_built("toolCall")
+/// What a listed tool publishes, read as Python's `_read_entry` reads it: what
+/// to sign for it, or why that is unclear.
+fn read_entry(listed: &Map<String, Value>, said: &Value) -> Result<Kind> {
+    fn unclear(why: String) -> Result<Kind> {
+        Ok(Kind::Unclear(why))
+    }
+    let said = match said {
+        Value::Null => return unclear(NOTHING.into()),
+        Value::Object(said) => said,
+        _ => return unclear("what the server publishes for this tool is not a JSON object".into()),
+    };
+    let mut unknown: Vec<&String> = said
+        .keys()
+        .filter(|key| !KNOWN_KEYS.contains(&key.as_str()))
+        .collect();
+    unknown.sort();
+    if !unknown.is_empty() {
+        let shown: Vec<String> = unknown.iter().map(|key| py_repr_str(key)).collect();
+        return unclear(format!(
+            "the server publishes {} for this tool, which this release does not know. Update \
+             vouch-protocol",
+            shown.join(", ")
+        ));
+    }
+    if let Some(version) = said.get("version") {
+        // JSON has one kind of number, so 1.0 is version 1.
+        if version.as_f64() != Some(1.0) {
+            return unclear(format!(
+                "the server publishes version {} of what to sign, and this release reads only \
+                 version 1. If the server is newer, update vouch-protocol",
+                dumps(version, true)?
+            ));
+        }
+    }
+    let schema = listed.get("inputSchema").and_then(Value::as_object);
+    let properties = schema
+        .and_then(|s| s.get("properties"))
+        .and_then(Value::as_object);
+    let mut names: Vec<String> = properties
+        .into_iter()
+        .flatten()
+        .map(|(n, _)| n.clone())
+        .collect();
+    if guard_credential(schema) {
+        names.retain(|name| name != CREDENTIAL_ARG);
+    }
+    names.sort();
+    let required: Vec<String> = schema
+        .and_then(|s| s.get("required"))
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default();
+    let resource = match (said.get("resource"), said.get("arguments")) {
+        (Some(_), Some(_)) | (None, None) => {
+            let which = if said.contains_key("resource") {
+                "both"
+            } else {
+                "neither"
+            };
+            return unclear(format!(
+                "the server should publish either a resource template or that all the \
+                 arguments are signed, and it publishes {which}"
+            ));
+        }
+        (None, Some(all)) => {
+            if all.as_str() != Some("all") {
+                return unclear(format!(
+                    "the server publishes arguments = {}, and only \"all\" is known",
+                    dumps(all, true)?
+                ));
+            }
+            None
+        }
+        (Some(template), None) => {
+            let fits = template
+                .as_str()
+                .filter(|t| !t.is_empty() && t.chars().count() <= MAX_TEMPLATE);
+            let Some(template) = fits else {
+                return unclear(format!(
+                    "the server's resource template for this tool is not text of 1 to \
+                     {MAX_TEMPLATE} characters"
+                ));
+            };
+            if let Some(why) = unclear_template(template, &names) {
+                return unclear(format!("the server's resource template is unclear: {why}"));
+            }
+            Some(template.to_string())
+        }
+    };
+    let amount = match said.get("amount") {
+        None => None,
+        Some(Value::String(amount)) if names.contains(amount) => Some(amount.clone()),
+        Some(other) => {
+            return unclear(format!(
+                "the server says what a call spends is in {}, which is not one of the tool's \
+                 arguments",
+                dumps(other, true)?
+            ))
+        }
+    };
+    let target = match said.get("target") {
+        None => None,
+        Some(Value::String(target)) if !target.is_empty() => Some(target.clone()),
+        Some(_) => {
+            return unclear("the server publishes a target for this tool that is not text".into())
+        }
+    };
+    Ok(Kind::Listed(Listed {
+        resource,
+        amount,
+        target,
+        defaults: defaults(properties),
+        names,
+        required,
+    }))
 }
 
-/// What to sign for a call to a plain function.
-pub(crate) fn function_call_json(_request: &Value) -> Result<Value> {
-    not_built("functionCall")
+/// Why a template the server publishes cannot be used for this tool, in the
+/// words of Python's `check_resource` with the tool's name left out.
+fn unclear_template(template: &str, names: &[String]) -> Option<String> {
+    if let Some(problem) = template_problem(template) {
+        return Some(problem.replacen("the resource template ", "the template ", 1));
+    }
+    let unknown = field_names(template)
+        .into_iter()
+        .find(|field| !names.iter().any(|name| name == field))?;
+    Some(format!(
+        "the template {} names {{{unknown}}}, which is not one of its arguments",
+        py_repr_str(template)
+    ))
+}
+
+/// Whether the `credential` argument of a tool's schema is the caller's
+/// credential: a guard adds it as text that may be left out.
+fn guard_credential(schema: Option<&Map<String, Value>>) -> bool {
+    let Some(schema) = schema else {
+        return false;
+    };
+    let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
+        return false;
+    };
+    let text = properties
+        .get(CREDENTIAL_ARG)
+        .and_then(Value::as_object)
+        .is_some_and(|field| field.get("type").and_then(Value::as_str) == Some("string"));
+    let required = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .is_some_and(|list| {
+            list.iter()
+                .any(|name| name.as_str() == Some(CREDENTIAL_ARG))
+        });
+    text && !required
+}
+
+/// The default of each argument the schema gives one that is not null.
+fn defaults(properties: Option<&Map<String, Value>>) -> Map<String, Value> {
+    let mut out = Map::new();
+    for (name, field) in properties.into_iter().flatten() {
+        if let Some(default) = field.get("default").filter(|v| !v.is_null()) {
+            out.insert(name.clone(), default.clone());
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// toolCall
+// ---------------------------------------------------------------------------
+
+/// What to sign for one call to an MCP tool.
+///
+/// `{"fn": "toolCall", "seen": text | null, "tool": text, "arguments": {...} |
+/// null, "target": text | null, "parentCredential"?: grant or grant chain,
+/// "listed"?: bool}` to one of:
+///
+/// - `{"list": true}`: `seen` holds nothing for the tool. Read the listing
+///   with `readListing`, then ask again with `"listed": true`.
+/// - `{"refusal": text}`: the call is not sent, and the text says why.
+/// - `{"sign": {"action", "target", "resource", "amount"?, "validSeconds",
+///   "parentCredential"?}, "arguments": {...}, "rounds": {...}}`: hand `sign`
+///   to the `sign` rule and send the call with exactly these `arguments`.
+///   `rounds` holds the limits for the rounds of one call on MCP 2.x and the
+///   words for a later round that is not sent.
+///
+/// `target` null takes the target of the grant. A call to `tool` with a
+/// target the server publishes too must name the same one.
+pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
+    let members = object(
+        request,
+        &[
+            "fn",
+            "seen",
+            "tool",
+            "arguments",
+            "target",
+            "parentCredential",
+            "listed",
+        ],
+    )?;
+    let tool = tool_name(members)?;
+    let given = arguments(members, "call() takes the arguments as a dict, or by name")?;
+    let target = match members.get("target") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(target)) if !target.is_empty() => Some(target.clone()),
+        Some(_) => {
+            return Err(bad(
+                "target= must be the target's name as text, such as \"crm\"",
+            ))
+        }
+    };
+    let listed_now = match members.get("listed") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(listed)) => *listed,
+        Some(_) => return Err(bad("\"listed\" must be true or false")),
+    };
+    let seen = Seen::read(members.get("seen"))?;
+    let parent = members.get("parentCredential").filter(|v| !v.is_null());
+    let not_sent = format!("{tool} was not sent");
+
+    let target = match target {
+        Some(target) => target,
+        None => match granted_intent(parent).and_then(|intent| intent.get("target")) {
+            Some(Value::String(granted)) if !granted.is_empty() && !granted.contains('*') => {
+                granted.clone()
+            }
+            _ => return Ok(refusal(&not_sent, SAY_TARGET)),
+        },
+    };
+    if given.contains_key(CREDENTIAL_ARG) {
+        return Ok(refusal(&not_sent, CREDENTIAL_GIVEN));
+    }
+    let Some(entry) = seen.tools.get(tool) else {
+        if listed_now {
+            let why = format!("the server lists no tool named {}", py_repr_str(tool));
+            return Ok(refusal(&not_sent, &why));
+        }
+        return Ok(json!({ "list": true }));
+    };
+    let listed = match &entry.kind {
+        Kind::Unclear(why) => return Ok(refusal(&not_sent, why)),
+        Kind::Listed(listed) => listed,
+    };
+    if let Some(published) = listed.target.as_deref().filter(|t| *t != target) {
+        let why = format!(
+            "the server says it checks calls for the target {}, and this call is for {}. Check \
+             target=",
+            quote(published, false),
+            quote(&target, false)
+        );
+        return Ok(refusal(&not_sent, &why));
+    }
+    match strict_intent(listed, &given, parent) {
+        Err(why) => Ok(refusal(&not_sent, &why)),
+        Ok((resource, amount)) => {
+            let mut sign = json!({
+                "action": tool,
+                "target": target,
+                "resource": resource,
+                "validSeconds": VALID_SECONDS,
+            });
+            if let Some(amount) = amount {
+                sign["amount"] = amount;
+            }
+            if let Some(parent) = parent {
+                sign["parentCredential"] = parent.clone();
+            }
+            let too_many = format!(
+                "the next round of {tool} was not sent: the server asked for more rounds than \
+                 one call may take ({MAX_ROUNDS} in all, and at most {MAX_STATE_ONLY_ROUNDS} \
+                 with nothing to answer), so it gets no more credentials. The rounds before \
+                 were sent"
+            );
+            Ok(json!({
+                "sign": sign,
+                "arguments": given,
+                "rounds": {
+                    "most": MAX_ROUNDS,
+                    "mostWithoutAnswers": MAX_STATE_ONLY_ROUNDS,
+                    "tooMany": too_many,
+                    "notSent": format!("the next round of {tool} was not sent"),
+                },
+            }))
+        }
+    }
+}
+
+/// The checks of Python's `check_strictly`, then the resource and the amount
+/// of the call, or why the call does not fit what the server publishes.
+fn strict_intent(
+    listed: &Listed,
+    given: &Map<String, Value>,
+    parent: Option<&Value>,
+) -> core::result::Result<(String, Option<Value>), String> {
+    let missing: Vec<&String> = listed
+        .required
+        .iter()
+        .filter(|r| !given.contains_key(*r))
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "the tool needs {}, which this call leaves out",
+            names_shown(&missing)
+        ));
+    }
+    let mut values = listed.defaults.clone();
+    values.extend(given.iter().map(|(k, v)| (k.clone(), v.clone())));
+    if let Some(template) = &listed.resource {
+        let mut extra: Vec<&String> = given
+            .keys()
+            .filter(|name| listed.names.binary_search(name).is_err())
+            .collect();
+        extra.sort();
+        if !extra.is_empty() {
+            return Err(format!(
+                "the tool does not take {}. With a resource template, every argument must be \
+                 one the tool lists",
+                names_shown(&extra)
+            ));
+        }
+        let fields = field_names(template);
+        if !given.is_empty() && fields.is_empty() {
+            return Err(
+                "the server's resource template for this tool names none of the call's \
+                        arguments, so a credential for it would cover any arguments"
+                    .into(),
+            );
+        }
+        for field in fields {
+            let Some(value) = values.get(field).filter(|v| !v.is_null()) else {
+                return Err(format!(
+                    "the server's resource template {} needs the argument {}; pass it",
+                    quote(template, false),
+                    py_repr_str(field)
+                ));
+            };
+            let text = field_text(value, field)?;
+            match text_problem(&text) {
+                None => {}
+                Some(TextProblem::Unseen) => {
+                    return Err(format!(
+                        "{{{field}}} holds a character that cannot be seen (a control \
+                         character, a line break or an invisible mark), so it may not be read \
+                         as it looks"
+                    ))
+                }
+                Some(TextProblem::TwoForms) => {
+                    return Err(format!(
+                        "{{{field}}} holds a letter and its accent written as two characters \
+                         (such as e and a separate accent mark), which Unicode also writes as \
+                         one, so the same word could be two different texts. Write each \
+                         accented letter as one character (Unicode NFC)"
+                    ))
+                }
+                Some(TextProblem::ReadAsAnother) => {
+                    return Err(format!(
+                        "{{{field}}} holds a character that Unicode reads as another one (such \
+                         as a full-width / or . or a ligature), so it may be read as something \
+                         else. Write it with the usual characters"
+                    ))
+                }
+            }
+        }
+    }
+    if let Some(amount) = &listed.amount {
+        if !given.contains_key(amount) && !listed.defaults.contains_key(amount) {
+            return Err(format!(
+                "the server says what a call spends is in {}; pass it",
+                py_repr_str(amount)
+            ));
+        }
+    } else if granted_max_spend(parent) {
+        return Err(
+            "the grant caps what each call spends, and the server does not say which \
+                    argument of this tool holds the amount"
+                .into(),
+        );
+    }
+    let resource = match &listed.resource {
+        Some(template) => fill_template(template, &values)?,
+        None => jcs::canonicalize_to_string(&Value::Object(given.clone())),
+    };
+    // The argument that holds the amount, and the tool's default for it when
+    // the call leaves it out.
+    let named = listed.amount.as_ref().filter(|name| !name.is_empty());
+    let mut filled = given.clone();
+    if let Some(name) = named {
+        if !filled.contains_key(name) {
+            if let Some(default) = listed.defaults.get(name) {
+                filled.insert(name.clone(), default.clone());
+            }
+        }
+    }
+    let amount = call_amount(named.map(String::as_str), &filled, parent)?;
+    Ok((resource, amount))
+}
+
+/// One argument as a template shows it: text as it is, a number or true or
+/// false as JSON writes them.
+fn field_text(value: &Value, field: &str) -> core::result::Result<String, String> {
+    let what = match value {
+        Value::String(text) => return Ok(text.clone()),
+        Value::Array(_) => "a list",
+        Value::Object(_) => "an object",
+        other => return Ok(jcs::canonicalize_to_string(other)),
+    };
+    Err(format!(
+        "{{{field}}} is {what}, and a template takes text, a number, or true or false"
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// functionCall
+// ---------------------------------------------------------------------------
+
+/// What to sign for one call to a plain function that an agent runs as a tool.
+///
+/// `{"fn": "functionCall", "name": text, "arguments": {...} | null, "target":
+/// template | null, "resource": template | null, "amount": argument name |
+/// null, "defaults"?: {...}, "parentCredential"?: grant or grant chain,
+/// "grantFromEnvironment"?: bool, "validSeconds"?: number}` to
+/// `{"sign": {"action", "target", "resource", "amount"?, "parentCredential"?,
+/// "validSeconds"?}, "arguments": {...}}` or `{"refusal": text}`.
+///
+/// - The target is `target` filled from the arguments, else the grant's
+///   target, else `agent:tool-call`.
+/// - The resource is `resource` filled from the arguments, else the canonical
+///   JSON (JCS) of all the arguments, which is what a guard checks by default.
+/// - `defaults` are the function's own defaults: a template or the amount may
+///   read them. The resource of all the arguments does not.
+/// - `grantFromEnvironment` says the grant is the one `VOUCH_GRANT` names, for
+///   the words of a refusal.
+pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
+    let members = object(
+        request,
+        &[
+            "fn",
+            "name",
+            "arguments",
+            "target",
+            "resource",
+            "amount",
+            "defaults",
+            "parentCredential",
+            "grantFromEnvironment",
+            "validSeconds",
+        ],
+    )?;
+    let name = match members.get("name") {
+        Some(Value::String(name)) if !name.is_empty() => name.as_str(),
+        _ => return Err(bad("\"name\" must be the function's name as text")),
+    };
+    let given = arguments(
+        members,
+        "\"arguments\" must be an object of the call's arguments",
+    )?;
+    let target = template_member(members, "target")?;
+    let resource = template_member(members, "resource")?;
+    let amount = match members.get("amount") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(amount)) => Some(amount.as_str()),
+        Some(_) => {
+            return Err(bad(
+                "\"amount\" must be the name of the argument that holds it",
+            ))
+        }
+    };
+    let defaults = match members.get("defaults") {
+        None | Some(Value::Null) => Map::new(),
+        Some(Value::Object(defaults)) => defaults.clone(),
+        Some(_) => return Err(bad("\"defaults\" must be an object")),
+    };
+    let from_environment = match members.get("grantFromEnvironment") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(yes)) => *yes,
+        Some(_) => return Err(bad("\"grantFromEnvironment\" must be true or false")),
+    };
+    let valid_seconds = match members.get("validSeconds") {
+        None | Some(Value::Null) => None,
+        Some(seconds @ Value::Number(_)) => Some(seconds.clone()),
+        Some(_) => return Err(bad("\"validSeconds\" must be a number")),
+    };
+    let parent = members.get("parentCredential").filter(|v| !v.is_null());
+    let under = match (parent, from_environment) {
+        (None, _) => "",
+        (Some(_), false) => " under the grant",
+        (Some(_), true) => " under the grant VOUCH_GRANT names",
+    };
+    let mut filled = given.clone();
+    for (key, value) in &defaults {
+        if !filled.contains_key(key) {
+            filled.insert(key.clone(), value.clone());
+        }
+    }
+    match function_intent(&filled, &given, target, resource, amount, parent) {
+        Err(why) => {
+            let hint = if resource.is_some() {
+                String::new()
+            } else {
+                resource_hint(parent, &given)
+            };
+            let text = format!("{name} was not run: it cannot be signed{under} ({why}){hint}");
+            Ok(json!({ "refusal": text }))
+        }
+        Ok((target, resource, spend)) => {
+            let mut sign = json!({ "action": name, "target": target, "resource": resource });
+            if let Some(spend) = spend {
+                sign["amount"] = spend;
+            }
+            if let Some(parent) = parent {
+                sign["parentCredential"] = parent.clone();
+            }
+            if let Some(seconds) = valid_seconds {
+                sign["validSeconds"] = seconds;
+            }
+            Ok(json!({ "sign": sign, "arguments": given }))
+        }
+    }
+}
+
+/// The target, resource and amount of one function call, or why it cannot be
+/// signed.
+fn function_intent(
+    filled: &Map<String, Value>,
+    given: &Map<String, Value>,
+    target: Option<&str>,
+    resource: Option<&str>,
+    amount: Option<&str>,
+    parent: Option<&Value>,
+) -> core::result::Result<(Value, String, Option<Value>), String> {
+    let target = match target.map(|t| fill_template(t, filled)).transpose()? {
+        Some(text) if !text.is_empty() => Value::String(text),
+        _ => match granted_intent(parent).and_then(|intent| intent.get("target")) {
+            Some(granted) if truthy(Some(granted)) => granted.clone(),
+            _ => Value::String(DEFAULT_TARGET.into()),
+        },
+    };
+    let resource = match resource.map(|r| fill_template(r, filled)).transpose()? {
+        Some(text) if !text.is_empty() => text,
+        _ => jcs::canonicalize_to_string(&Value::Object(given.clone())),
+    };
+    let spend = call_amount(amount, filled, parent)?;
+    if !scope_value(&target) {
+        return Err(format!(
+            "its target must be a non-empty string or a non-empty list of them, not {}",
+            shown(&target)
+        ));
+    }
+    Ok((target, resource, spend))
+}
+
+/// A non-empty string, or a non-empty list of non-empty strings: what a target
+/// must be.
+fn scope_value(value: &Value) -> bool {
+    match value {
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => {
+            !items.is_empty()
+                && items
+                    .iter()
+                    .all(|i| i.as_str().is_some_and(|t| !t.is_empty()))
+        }
+        _ => false,
+    }
+}
+
+/// For a refusal under a grant of a function that does not say what it acts
+/// on: what to write, from the granted resource and the call's own arguments.
+fn resource_hint(parent: Option<&Value>, given: &Map<String, Value>) -> String {
+    if parent.is_none() {
+        return String::new();
+    }
+    let granted = granted_intent(parent).and_then(|intent| intent.get("resource"));
+    // Text first, then whole numbers (true and false count as whole numbers
+    // in Python).
+    let texts = given.iter().filter(|(_, v)| v.is_string());
+    let wholes = given
+        .iter()
+        .filter(|(_, v)| v.is_boolean() || v.is_i64() || v.is_u64());
+    let plain: Vec<(&String, &Value)> = texts.chain(wholes).collect();
+    let mut example = "'invoices/{invoice_id}'".to_string();
+    if let Some(Value::String(granted)) = granted {
+        if granted.chars().all(is_printable) && !granted.contains('{') && !plain.is_empty() {
+            let base = granted.trim_end_matches('/');
+            let under = format!("{base}/");
+            let whole = plain
+                .iter()
+                .find(|(_, v)| plain_text(v).starts_with(&under));
+            example = match whole {
+                Some((name, _)) => format!("'{{{name}}}'"),
+                None => format!("'{base}/{{{}}}'", plain[0].0),
+            };
+        }
+    }
+    format!(". Pass resource= (for example {example}) to say which resource this call acts on")
+}
+
+/// Python's `str()` of a text, a whole number, or true or false.
+fn plain_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Bool(true) => "True".into(),
+        Value::Bool(false) => "False".into(),
+        other => other.to_string(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shared by both kinds of call
+// ---------------------------------------------------------------------------
+
+/// The amount of one call, as Python's `call_amount` finds it: the argument
+/// `name` holds, which must be a number from 0 to 2**53 - 1. Under a grant that
+/// caps what each call spends, a call must state one.
+fn call_amount(
+    name: Option<&str>,
+    arguments: &Map<String, Value>,
+    parent: Option<&Value>,
+) -> core::result::Result<Option<Value>, String> {
+    let Some(name) = name else {
+        if granted_max_spend(parent) {
+            return Err(
+                "the grant caps spend (maxSpend), so each call must state its amount: \
+                        pass amount= (the argument that holds it, or a function of the \
+                        arguments)"
+                    .into(),
+            );
+        }
+        return Ok(None);
+    };
+    let Some(value) = arguments.get(name) else {
+        return Err(format!(
+            "amount={} names an argument this call does not pass",
+            py_repr_str(name)
+        ));
+    };
+    let negative = match value {
+        Value::Number(n) => n.as_f64().is_some_and(|f| f < 0.0),
+        _ => true,
+    };
+    if negative {
+        return Err(format!(
+            "amount must be a finite number of zero or more, not {}",
+            py_repr(Some(value))
+        ));
+    }
+    let over = match value.as_u64() {
+        Some(whole) => whole > MAX_AMOUNT,
+        None => value.as_f64().is_some_and(|f| f > MAX_AMOUNT as f64),
+    };
+    if over {
+        return Err(format!(
+            "amount must be at most {MAX_AMOUNT}, not {}",
+            py_repr(Some(value))
+        ));
+    }
+    Ok(Some(value.clone()))
+}
+
+/// The intent a grant (or the last grant of a grant chain) grants, when it
+/// has one.
+fn granted_intent(parent: Option<&Value>) -> Option<&Map<String, Value>> {
+    let grant = match parent? {
+        Value::Array(chain) => chain.last()?,
+        grant => grant,
+    };
+    grant.get("credentialSubject")?.get("intent")?.as_object()
+}
+
+/// Whether the grant caps what each call under it spends (`maxSpend`).
+fn granted_max_spend(parent: Option<&Value>) -> bool {
+    granted_intent(parent)
+        .and_then(|intent| intent.get("policy"))
+        .and_then(Value::as_object)
+        .and_then(|policy| policy.get("maxSpend"))
+        .is_some_and(|cap| !cap.is_null())
+}
+
+/// The names `template` fills, in order: each `{name}` whose name is ASCII
+/// letters, digits and `_`, not starting with a digit.
+fn field_names(template: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(open) = template[at..].find('{').map(|i| at + i) {
+        at = open + 1;
+        let rest = &template[at..];
+        let long = rest
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            .count();
+        if long > 0 && !rest.as_bytes()[0].is_ascii_digit() && rest[long..].starts_with('}') {
+            out.push(&rest[..long]);
+            at += long + 1;
+        }
+    }
+    out
+}
+
+/// The name of the tool a request is about.
+fn tool_name(members: &Map<String, Value>) -> Result<&str> {
+    match members.get("tool") {
+        Some(Value::String(tool)) if !tool.is_empty() => Ok(tool),
+        _ => Err(bad(
+            "call() takes the tool's name as text, such as \"read_customer\"",
+        )),
+    }
+}
+
+/// The call's arguments: an object, and none when it is null or missing.
+fn arguments(members: &Map<String, Value>, wrong: &str) -> Result<Map<String, Value>> {
+    match members.get("arguments") {
+        None | Some(Value::Null) => Ok(Map::new()),
+        Some(Value::Object(given)) => Ok(given.clone()),
+        Some(_) => Err(bad(wrong)),
+    }
+}
+
+/// A template given for a function: text that is a usable template, or none.
+fn template_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>> {
+    match members.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(template)) => match template_problem(template) {
+            None => Ok(Some(template)),
+            Some(problem) => Err(bad(&format!("\"{name}\": {problem}"))),
+        },
+        Some(_) => Err(bad(&format!("\"{name}\" must be a template, or null"))),
+    }
+}
+
+/// `{"refusal": "<tool> was not sent: <why>"}`.
+fn refusal(not_sent: &str, why: &str) -> Value {
+    json!({ "refusal": format!("{not_sent}: {why}") })
+}
+
+fn bad(text: &str) -> CoreError {
+    CoreError::Json(text.into())
+}
+
+/// Names as Python lists them in a message: `'a', 'b'`.
+fn names_shown(names: &[&String]) -> String {
+    let shown: Vec<String> = names.iter().map(|name| py_repr_str(name)).collect();
+    shown.join(", ")
+}
+
+/// Python's `ascii()` of a value, cut to 60 characters: always printable.
+fn shown(value: &Value) -> String {
+    let mut text = String::new();
+    for c in py_repr(Some(value)).chars() {
+        match c as u32 {
+            0..=0x7f => text.push(c),
+            n @ 0x80..=0xff => text.push_str(&format!("\\x{n:02x}")),
+            n @ 0x100..=0xffff => text.push_str(&format!("\\u{n:04x}")),
+            n => text.push_str(&format!("\\U{n:08x}")),
+        }
+    }
+    if text.len() <= 60 {
+        return text;
+    }
+    format!("{}...", &text[..57])
+}
+
+// ---------------------------------------------------------------------------
+// JSON written as Python's json.dumps writes it
+// ---------------------------------------------------------------------------
+
+/// `json.dumps(value)` in Python: `ensure_ascii` as given, keys in the order
+/// they came.
+fn dumps(value: &Value, ascii: bool) -> Result<String> {
+    let mut out = String::new();
+    write_json(value, ascii, false, 0, &mut out)?;
+    Ok(out)
+}
+
+/// `json.dumps(value, sort_keys=True, ensure_ascii=False)`: one text for one
+/// value, to see whether a server changed what it says.
+fn canonical(value: &Value) -> Result<String> {
+    let mut out = String::new();
+    write_json(value, false, true, 0, &mut out)?;
+    Ok(out)
+}
+
+fn write_json(
+    value: &Value,
+    ascii: bool,
+    sort: bool,
+    depth: usize,
+    out: &mut String,
+) -> Result<()> {
+    if depth > MAX_WRITE_DEPTH {
+        return Err(bad("what the server lists nests too deeply"));
+    }
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(yes) => out.push_str(if *yes { "true" } else { "false" }),
+        Value::Number(n) => match n.as_f64() {
+            Some(f) if n.is_f64() => out.push_str(&py_repr_float(f)),
+            _ => out.push_str(&n.to_string()),
+        },
+        Value::String(text) => out.push_str(&quote(text, ascii)),
+        Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_json(item, ascii, sort, depth + 1, out)?;
+            }
+            out.push(']');
+        }
+        Value::Object(members) => {
+            let mut keys: Vec<&String> = members.keys().collect();
+            if sort {
+                keys.sort();
+            }
+            out.push('{');
+            for (i, key) in keys.into_iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&quote(key, ascii));
+                out.push_str(": ");
+                write_json(&members[key], ascii, sort, depth + 1, out)?;
+            }
+            out.push('}');
+        }
+    }
+    Ok(())
+}
+
+/// A JSON string as Python's `json.dumps` writes it. With `ascii`, every
+/// character outside the printable ASCII range is written as `\uXXXX`.
+fn quote(text: &str, ascii: bool) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c if ascii && !(' '..='~').contains(&c) => {
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    out.push_str(&format!("\\u{unit:04x}"));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The SHA-256 of a text, in hex.
+fn digest(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// What the host keeps: `seen` for a session, `listing` between pages
+// ---------------------------------------------------------------------------
+
+/// What a session has read: the first entry for each tool.
+#[derive(Default)]
+struct Seen {
+    tools: BTreeMap<String, Entry>,
+}
+
+/// A listing being read, page by page.
+#[derive(Default)]
+struct Listing {
+    pages: u64,
+    tools: BTreeMap<String, Entry>,
+    /// What the first entry for each tool showed, with its schema, to see a
+    /// tool listed twice with two different entries.
+    shown: BTreeMap<String, String>,
+}
+
+/// What the server published for one tool: a digest of it, to see a change,
+/// and what it says to sign.
+struct Entry {
+    said: String,
+    kind: Kind,
+}
+
+enum Kind {
+    Unclear(String),
+    Listed(Listed),
+}
+
+/// What a listing says to sign for one tool, once it is clear.
+struct Listed {
+    /// The template, or None when every argument is signed.
+    resource: Option<String>,
+    amount: Option<String>,
+    /// A target the server publishes: compared, never used.
+    target: Option<String>,
+    defaults: Map<String, Value>,
+    /// The arguments the tool's schema lists, sorted.
+    names: Vec<String>,
+    required: Vec<String>,
+}
+
+fn damaged(name: &str) -> CoreError {
+    bad(&format!("\"{name}\" is not a text that readListing gave"))
+}
+
+/// Parse a text the host kept, given back as `name`.
+fn kept(given: Option<&Value>, name: &str) -> Result<Option<Value>> {
+    match given {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => crate::authority_state::parse_json_no_duplicates(text)
+            .map(Some)
+            .map_err(|_| damaged(name)),
+        Some(_) => Err(damaged(name)),
+    }
+}
+
+impl Seen {
+    fn read(given: Option<&Value>) -> Result<Self> {
+        let Some(value) = kept(given, "seen")? else {
+            return Ok(Seen::default());
+        };
+        let members = object(&value, &["session"]).map_err(|_| damaged("seen"))?;
+        let tools = members.get("session").ok_or_else(|| damaged("seen"))?;
+        Ok(Seen {
+            tools: read_entries(tools).ok_or_else(|| damaged("seen"))?,
+        })
+    }
+
+    fn write(&self) -> String {
+        json!({ "session": write_entries(&self.tools) }).to_string()
+    }
+}
+
+impl Listing {
+    fn read(given: Option<&Value>) -> Result<Self> {
+        let Some(value) = kept(given, "listing")? else {
+            return Ok(Listing::default());
+        };
+        let read = || -> Option<Listing> {
+            let members = object(&value, &["pages", "tools", "shown"]).ok()?;
+            let pages = members.get("pages")?.as_u64()?;
+            let tools = read_entries(members.get("tools")?)?;
+            let mut shown = BTreeMap::new();
+            for (name, digest) in members.get("shown")?.as_object()? {
+                shown.insert(name.clone(), digest.as_str()?.to_string());
+            }
+            // Each tool has an entry and what it showed.
+            let same = tools.len() == shown.len() && tools.keys().all(|n| shown.contains_key(n));
+            (same && pages > 0).then_some(Listing {
+                pages,
+                tools,
+                shown,
+            })
+        };
+        read().ok_or_else(|| damaged("listing"))
+    }
+
+    fn write(&self) -> String {
+        json!({
+            "pages": self.pages,
+            "tools": write_entries(&self.tools),
+            "shown": self.shown,
+        })
+        .to_string()
+    }
+}
+
+fn write_entries(entries: &BTreeMap<String, Entry>) -> Value {
+    let mut out = Map::new();
+    for (name, entry) in entries {
+        let kind = match &entry.kind {
+            Kind::Unclear(why) => json!({ "said": entry.said, "unclear": why }),
+            Kind::Listed(listed) => json!({
+                "said": entry.said,
+                "listed": {
+                    "resource": listed.resource,
+                    "amount": listed.amount,
+                    "target": listed.target,
+                    "defaults": listed.defaults,
+                    "names": listed.names,
+                    "required": listed.required,
+                },
+            }),
+        };
+        out.insert(name.clone(), kind);
+    }
+    Value::Object(out)
+}
+
+fn read_entries(value: &Value) -> Option<BTreeMap<String, Entry>> {
+    let mut out = BTreeMap::new();
+    for (name, entry) in value.as_object()? {
+        let members = entry.as_object()?;
+        let said = members.get("said")?.as_str()?.to_string();
+        let kind = match (members.get("unclear"), members.get("listed")) {
+            (Some(Value::String(why)), None) if members.len() == 2 => Kind::Unclear(why.clone()),
+            (None, Some(listed)) if members.len() == 2 => Kind::Listed(read_listed(listed)?),
+            _ => return None,
+        };
+        out.insert(name.clone(), Entry { said, kind });
+    }
+    Some(out)
+}
+
+fn read_listed(value: &Value) -> Option<Listed> {
+    let members = object(
+        value,
+        &[
+            "resource", "amount", "target", "defaults", "names", "required",
+        ],
+    )
+    .ok()?;
+    let text = |name: &str| -> Option<Option<String>> {
+        match members.get(name)? {
+            Value::Null => Some(None),
+            Value::String(text) => Some(Some(text.clone())),
+            _ => None,
+        }
+    };
+    let texts = |name: &str| -> Option<Vec<String>> {
+        let list = members.get(name)?.as_array()?;
+        list.iter().map(|v| v.as_str().map(String::from)).collect()
+    };
+    let names = texts("names")?;
+    if !names.windows(2).all(|w| w[0] < w[1]) {
+        return None;
+    }
+    Some(Listed {
+        resource: text("resource")?,
+        amount: text("amount")?,
+        target: text("target")?,
+        defaults: members.get("defaults")?.as_object()?.clone(),
+        names,
+        required: texts("required")?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_is_written_as_python_writes_it() {
+        let value = json!({"b": [1, 2.0, -0.0, 1e16, true, null], "a": "é\u{1F600}\n\u{7f}\""});
+        assert_eq!(
+            dumps(&value, true).unwrap(),
+            r#"{"b": [1, 2.0, -0.0, 1e+16, true, null], "a": "\u00e9\ud83d\ude00\n\u007f\""}"#
+        );
+        assert_eq!(
+            canonical(&value).unwrap(),
+            "{\"a\": \"é\u{1F600}\\n\u{7f}\\\"\", \"b\": [1, 2.0, -0.0, 1e+16, true, null]}"
+        );
+        assert_eq!(
+            dumps(&json!("\u{1}\u{8}\u{c}"), false).unwrap(),
+            r#""\u0001\b\f""#
+        );
+    }
+
+    #[test]
+    fn fields_are_found_as_python_finds_them() {
+        assert_eq!(
+            field_names("a/{x}/{_y2}/{2z}/{{w}}/{q"),
+            vec!["x", "_y2", "w"]
+        );
+        assert_eq!(field_names("{é}{a.b}{a}"), vec!["a"]);
+        assert!(field_names("").is_empty());
+    }
+
+    #[test]
+    fn a_value_is_shown_as_python_ascii_shows_it() {
+        assert_eq!(shown(&json!("")), "''");
+        assert_eq!(shown(&json!(5)), "5");
+        assert_eq!(shown(&json!({"é": [1.5]})), "{'\\xe9': [1.5]}");
+        let long = shown(&json!("x".repeat(100)));
+        assert_eq!(long.len(), 60);
+        assert!(long.ends_with("..."));
+    }
+
+    #[test]
+    fn an_amount_is_a_number_from_zero_to_the_largest_exact_one() {
+        let args = |v: Value| json!({ "cost": v }).as_object().unwrap().clone();
+        let at = |v: Value| call_amount(Some("cost"), &args(v), None);
+        assert_eq!(at(json!(5)), Ok(Some(json!(5))));
+        assert_eq!(at(json!(0.5)), Ok(Some(json!(0.5))));
+        assert_eq!(at(json!(-0.0)), Ok(Some(json!(-0.0))));
+        assert_eq!(
+            at(json!(9007199254740991u64)),
+            Ok(Some(json!(9007199254740991u64)))
+        );
+        let over = at(json!(9007199254740992u64)).unwrap_err();
+        assert_eq!(
+            over,
+            "amount must be at most 9007199254740991, not 9007199254740992"
+        );
+        let over = at(json!(1e300)).unwrap_err();
+        assert_eq!(over, "amount must be at most 9007199254740991, not 1e+300");
+        for (bad, shown) in [
+            (json!(-1), "-1"),
+            (json!(-0.5), "-0.5"),
+            (json!("5"), "'5'"),
+            (json!(true), "True"),
+            (json!(null), "None"),
+            (json!([1]), "[1]"),
+        ] {
+            let why = at(bad).unwrap_err();
+            assert_eq!(
+                why,
+                format!("amount must be a finite number of zero or more, not {shown}")
+            );
+        }
+        let none = call_amount(Some("x"), &args(json!(1)), None).unwrap_err();
+        assert_eq!(none, "amount='x' names an argument this call does not pass");
+    }
 }
