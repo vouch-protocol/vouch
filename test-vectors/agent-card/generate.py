@@ -382,11 +382,9 @@ def cases() -> List[Dict[str, Any]]:
         ("with an escaped backslash", "..%5Cadmin"),
     ):
         url = f"https://agents.acme.example/team/{path}"
-        add(
-            f"whose: a path that leads out, {name}",
-            on({**CARD, "url": url}, TEAM),
-            soon=not_its_own,
-        )
+        given = on({**CARD, "url": url}, TEAM)
+        # For the card's own address the detail names the signer.
+        add(f"whose: a path that leads out, {name}", given, soon=("untrusted issuer", TEAM.did))
 
     # -- an address that every program reads alike
     not_plain = ("credential not readable", "an address in the card is not a plain https address")

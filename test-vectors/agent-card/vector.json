@@ -4686,7 +4686,7 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "did:web:agents.acme.example:team"
    },
    "replay": null,
    "asked": {
@@ -4734,7 +4734,7 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "did:web:agents.acme.example:team"
    },
    "replay": null,
    "asked": {
@@ -4782,7 +4782,7 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "did:web:agents.acme.example:team"
    },
    "replay": null,
    "asked": {
