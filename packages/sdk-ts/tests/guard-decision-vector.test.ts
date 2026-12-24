@@ -10,7 +10,16 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { AuthorityEpochs } from '../src/authority-epochs';
 import { DEFAULT_WEBVH_RECORD, WEBVH_STATES } from '../src/did-webvh';
-import { Guard, type Call, type Decision, type GuardOptions } from '../src/guard';
+import {
+  CREDENTIAL_META_KEY,
+  Guard,
+  SESSION_VOUCHER_META_KEY,
+  callResource,
+  callSpend,
+  type Call,
+  type Decision,
+  type GuardOptions,
+} from '../src/guard';
 import * as engine from '../src/guard/engine';
 import {
   PolicyError,
@@ -24,6 +33,7 @@ import {
 } from '../src/policy';
 import { DEFAULT_REPLAY_STORE_ENTRIES, MemoryReplayStore, ReplayStoreError } from '../src/replay';
 import * as spiffeModule from '../src/spiffe';
+import { resourceProblem } from '../src/template';
 
 type Obj = Record<string, any>;
 
@@ -447,6 +457,10 @@ describe('the replay store in memory', () => {
   }
 
   for (const given of vector.cases as Obj[]) {
+    if (!forTypeScript(given)) {
+      test.skip(`${given.name} (${given.why})`, () => {});
+      continue;
+    }
     test(given.name, () => {
       const store = new MemoryReplayStore({ maxEntries: given.entries });
       expect(given.steps.map((step: Obj) => ask(store, step))).toEqual(given.steps.map((step: Obj) => step.says));
@@ -471,4 +485,50 @@ describe('the replay store in memory', () => {
   test('it holds as many keys as the vector says when nobody says', () => {
     expect(DEFAULT_REPLAY_STORE_ENTRIES).toBe(vector.defaultEntries);
   });
+});
+
+/**
+ * An MCP tools/call as the guarded server reads it (packages/vouch-mcp-ts), with
+ * the parts of this SDK that server is made of.
+ */
+function readToolCall(given: Obj): Obj {
+  const { name, arguments: sent, _meta: meta } = JSON.parse(given.params);
+  const there = (value: unknown) => value !== undefined && value !== null && value !== '';
+  const { credential: argument, ...asSent } = (sent ?? {}) as Obj;
+  const defaults = Object.fromEntries(Object.entries(given.schemaDefaults).filter(([, value]) => value !== null));
+  const args = { ...defaults, ...asSent };
+  const credential = [meta?.[CREDENTIAL_META_KEY], argument].find(there) ?? null;
+  const call: Obj = { action: name, resource: null };
+  const digest = engine.argsDigest(asSent);
+  call.logResource = digest;
+  try {
+    call.resource = callResource(args, given.resource ?? undefined);
+    const plain = call.resource.length <= 128 && /^[\x20-\x7e]*$/.test(call.resource);
+    if (given.resource !== null && plain) call.logResource = `${call.resource} ${digest}`;
+    const text = given.resource === null ? callResource(asSent) : call.resource;
+    if (text !== call.resource) call.resourceAsSent = text;
+  } catch (error) {
+    call.resourceError = resourceProblem(error);
+  }
+  const spends = callSpend(args, given.amount ?? undefined);
+  if (spends !== undefined) call.amount = Number.isNaN(spends) ? 'not a number' : spends;
+  if (there(meta?.[SESSION_VOUCHER_META_KEY])) call.sessionVoucher = meta[SESSION_VOUCHER_META_KEY];
+  return {
+    credential: credential === null || typeof credential === 'string' ? credential : JSON.stringify(credential),
+    call,
+    arguments: args,
+  };
+}
+
+describe('an MCP tools/call', () => {
+  for (const given of read('resource-template', 'tool-call.json').cases as Obj[]) {
+    if (!forTypeScript(given)) {
+      test.skip(`${given.name} (${given.why})`, () => {});
+      continue;
+    }
+    test(given.name, () => {
+      // Through JSON, as a request is, so that minus zero is zero.
+      expect(JSON.parse(JSON.stringify(readToolCall(given)))).toEqual(JSON.parse(JSON.stringify(given.expect)));
+    });
+  }
 });

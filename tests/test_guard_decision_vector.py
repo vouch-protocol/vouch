@@ -144,3 +144,21 @@ def test_the_replay_store_from_many_threads(case):
 
 def test_the_store_cases_come_out_the_same_again():
     assert json.loads(json.dumps(store.build())) == STORE
+
+
+# -- an MCP tools/call -------------------------------------------------------------------
+
+tool_calls = _load("resource-template", "tool_call_generate.py")
+TOOL_CALLS = _read("resource-template", "tool-call.json")
+
+
+@pytest.mark.parametrize("case", TOOL_CALLS["cases"], ids=lambda case: case["name"])
+def test_a_tool_call_becomes_the_call_the_vector_says(case):
+    pytest.importorskip("mcp", reason="the guarded MCP server needs the MCP SDK")
+    _for_python(case)
+    assert json.loads(json.dumps(tool_calls.read_call(case))) == case["expect"]
+
+
+def test_the_tool_calls_come_out_the_same_again():
+    pytest.importorskip("mcp", reason="the guarded MCP server needs the MCP SDK")
+    assert json.loads(json.dumps(tool_calls.build())) == TOOL_CALLS

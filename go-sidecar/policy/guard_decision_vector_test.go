@@ -874,3 +874,9 @@ func TestReplayStoreVector(t *testing.T) {
 		})
 	}
 }
+
+// The Go guard here takes a finished call. What reads an MCP tools/call
+// (signer.CheckToolCall) runs these cases next to it.
+func TestToolCallVector(t *testing.T) {
+	t.Skip("this package reads no tools/call: test-vectors/resource-template/tool-call.json is for signer.CheckToolCall")
+}

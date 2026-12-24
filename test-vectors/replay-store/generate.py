@@ -163,6 +163,17 @@ def questions() -> List[Any]:
             ],
         ),
         (
+            "the clock goes back, and nothing had ended",
+            10,
+            [
+                ("a", 100, 0, "first"),
+                ("b", 900, 50, "first"),
+                ("a", 100, 10, "used"),
+                ("b", 900, 10, "used"),
+                ("c", 900, 10, "first"),
+            ],
+        ),
+        (
             "a key marked again keeps its place when the store is full",
             2,
             [
@@ -175,6 +186,43 @@ def questions() -> List[Any]:
             ],
         ),
     ]
+
+
+#: The clock jumps ahead, and the store drops what has ended to make room. Then
+#: the clock goes back. The store cannot say any more whether a dropped key was
+#: used, so it gives an error, and never "first".
+CLOCK_WENT_BACK = [
+    (
+        "the clock jumps ahead and goes back, and a dropped key comes again",
+        3,
+        [
+            ("a", 100, 0, "first"),
+            ("a2", 100, 0, "first"),
+            ("b", 900, 0, "first"),
+            ("c", 900, 101, "first"),
+            ("a", 100, 50, "error"),
+            ("a2", 100, 99, "error"),
+            ("b", 900, 99, "used"),
+            ("c", 900, 99, "used"),
+        ],
+    ),
+    (
+        "the clock jumps far ahead and goes back to the start",
+        2,
+        [
+            ("a", 100, 0, "first"),
+            ("b", 200, 0, "first"),
+            ("c", 90_000, 86_400, "first"),
+            ("a", 100, 0, "error"),
+            ("b", 200, 0, "error"),
+            ("c", 90_000, 0, "used"),
+        ],
+    ),
+]
+WAITING = {
+    "languages": ["rust", "cpp", "dotnet", "java", "swift"],
+    "why": "Python, TypeScript and Go wait for the branch fix/policy-path-and-store.",
+}
 
 
 def build() -> Dict[str, Any]:
@@ -192,6 +240,19 @@ def build() -> Dict[str, Any]:
         }
         if answers(case) != [step["says"] for step in case["steps"]]:
             raise AssertionError(f"{name}: the store says {answers(case)}")
+        cases.append(case)
+    for name, entries, steps in CLOCK_WENT_BACK:
+        case = {
+            "name": name,
+            **WAITING,
+            "entries": entries,
+            "steps": [
+                {"key": key(who), "expiresAt": START + until, "now": START + now, "says": says}
+                for who, until, now, says in steps
+            ],
+        }
+        if answers(case) == [step["says"] for step in case["steps"]]:
+            raise AssertionError(f"{name}: Python gives these answers now, so take WAITING away")
         cases.append(case)
     empty = {
         "name": "an empty key is no key",
