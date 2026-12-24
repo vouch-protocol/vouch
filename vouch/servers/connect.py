@@ -29,6 +29,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import functools
+import hashlib
 import itertools
 import json
 import logging
@@ -755,9 +756,11 @@ class Relay:
           NotSentError: the server asked for more rounds than one call may take.
         """
         try:
-            key = name + "\0" + json.dumps(given, sort_keys=True, ensure_ascii=False)
+            said = name + "\0" + json.dumps(given, sort_keys=True, ensure_ascii=True)
         except (TypeError, ValueError):
-            key = name
+            said = name
+        # A digest, so that a call with large arguments is not kept whole.
+        key = hashlib.sha256(said.encode("utf-8")).hexdigest()
         if "requestState" not in params and "inputResponses" not in params:
             self._rounds.pop(key, None)
             self._rounds[key] = [1, 0]
