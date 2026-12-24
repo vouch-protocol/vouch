@@ -15,7 +15,8 @@ must match:
 `--check` makes nothing. It fails when the file differs from what this Python
 would write.
 
-`--cases N --out FILE` writes N random payee names, one JSON line each, with
+`--cases N --out FILE` writes N random payee names (`--every` writes every
+code point three ways instead), one JSON line each, with
 what Python makes of them: `{"name": ..., "payee": ... or null, "key": ...}`.
 The Rust test `core/vouch-core/tests/interop_payee.rs` reads such a file when
 `VOUCH_PAYEE_CASES` names it, and checks that the core gives the same answer
@@ -33,7 +34,7 @@ import stringprep
 import sys
 import unicodedata
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from vouch.profiles.budgets import _MARK_REFUSED_BASES, _norm_cp, _refused_char
 
@@ -522,13 +523,24 @@ class NameMaker:
         return shape
 
 
-def write_cases(count: int, seed: int, out: Path) -> None:
-    maker = NameMaker(seed)
-    taken = 0
+def every_letter() -> Iterator[str]:
+    """Each code point three ways: alone, inside a domain name, and as the
+    Punycode label of a domain name, so every table is read for every letter."""
+    for c in code_points():
+        if is_surrogate(c):
+            continue
+        ch = chr(c)
+        yield ch
+        yield f"a{ch}.com"
+        yield "xn--" + ch.encode("punycode").decode("ascii") + ".com"
+
+
+def write_cases(names: Iterable[str], out: Path) -> None:
+    count = taken = 0
     with out.open("w", encoding="utf-8") as f:
-        for _ in range(count):
-            name = maker.name()
+        for name in names:
             payee: Optional[str] = _norm_cp(name)
+            count += 1
             taken += payee is not None
             line = {
                 "name": name,
@@ -544,12 +556,19 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="fail when the file is out of date")
     parser.add_argument("--cases", type=int, help="write this many random names instead")
     parser.add_argument("--seed", type=int, default=1, help="seed for --cases")
-    parser.add_argument("--out", type=Path, help="file for --cases")
+    parser.add_argument(
+        "--every", action="store_true", help="write every code point three ways instead"
+    )
+    parser.add_argument("--out", type=Path, help="file for --cases and --every")
     args = parser.parse_args()
-    if args.cases is not None:
+    if args.cases is not None or args.every:
         if args.out is None:
-            parser.error("--cases needs --out")
-        write_cases(args.cases, args.seed, args.out)
+            parser.error("--cases and --every need --out")
+        if args.every:
+            write_cases(every_letter(), args.out)
+        else:
+            maker = NameMaker(args.seed)
+            write_cases((maker.name() for _ in range(args.cases)), args.out)
         return 0
     text = build()
     if args.check:

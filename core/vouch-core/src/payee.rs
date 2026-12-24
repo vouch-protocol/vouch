@@ -75,8 +75,11 @@ pub(crate) fn record_key(payee: &str) -> String {
 /// web address, a host with a port or an email address is read for its host,
 /// and a domain name is written in its ASCII form, one label at a time.
 pub(crate) fn normalize(name: &str) -> Option<String> {
+    if name.chars().nth(MAX_PAYEE_LENGTH).is_some() {
+        return None;
+    }
     let given: Vec<char> = name.chars().collect();
-    if given.len() > MAX_PAYEE_LENGTH || misplaced_mark(&given) {
+    if misplaced_mark(&given) {
         return None;
     }
     let text = nfkc(&given, Version::Now);
@@ -754,6 +757,12 @@ fn to_ascii(label: &[char]) -> Option<String> {
             .map(char::to_ascii_lowercase)
             .eq("xn--".chars())
     {
+        return None;
+    }
+    // Punycode writes at least one letter for each character, so a label of
+    // 60 or more can never fit in 63. Python finds that out after the work;
+    // the answer is the same.
+    if label.len() >= 60 {
         return None;
     }
     let ace = format!("xn--{}", punycode_encode(&label)?);
