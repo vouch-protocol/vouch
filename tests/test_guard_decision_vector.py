@@ -14,9 +14,10 @@ from vouch.guard import _engine
 VECTORS = Path(__file__).resolve().parents[1] / "test-vectors"
 
 
-def _load(folder: str):
-    path = VECTORS / folder / "generate.py"
-    spec = importlib.util.spec_from_file_location(f"vectors_{folder.replace('-', '_')}", path)
+def _load(folder: str, script: str = "generate.py"):
+    path = VECTORS / folder / script
+    name = f"vectors_{folder}_{path.stem}".replace("-", "_")
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -103,3 +104,22 @@ def test_a_case_that_is_left_out_somewhere_says_why():
     for case in [*VECTOR["cases"], *VECTOR["start"]]:
         assert ("languages" in case) == ("why" in case), case["name"]
         assert set(case.get("languages", made.ALL)) <= set(made.ALL), case["name"]
+
+
+# -- a policy with its defaults filled in ----------------------------------------
+
+filled_in = _load("policy-rules", "effective_generate.py")
+EFFECTIVE = _read("policy-rules", "effective.json")
+
+
+@pytest.mark.parametrize("case", EFFECTIVE["cases"], ids=lambda case: case["name"])
+def test_a_policy_has_the_defaults_the_vector_says(case):
+    got = filled_in.effective_of(case["policy"], case["replayStoreEnv"])
+    assert json.loads(json.dumps(got)) == case["effective"]
+    if case["effective"]["network"]["replayStore"] == "memory":
+        again = filled_in.effective_of(json.dumps(got), None)
+        assert again == got, "the whole policy is a policy too"
+
+
+def test_the_filled_in_policies_come_out_the_same_again():
+    assert json.loads(json.dumps(filled_in.build())) == EFFECTIVE

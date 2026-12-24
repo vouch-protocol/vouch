@@ -10,7 +10,16 @@ import { describe, expect, test, vi } from 'vitest';
 import { DEFAULT_WEBVH_RECORD, WEBVH_STATES } from '../src/did-webvh';
 import { Guard, type Call, type Decision, type GuardOptions } from '../src/guard';
 import * as engine from '../src/guard/engine';
-import { PolicyError, parsePolicyText, policyFromObject } from '../src/policy';
+import {
+  PolicyError,
+  authorityRule,
+  delegatesAccepted,
+  humanDuration,
+  parsePolicyText,
+  policyFromObject,
+  tierOf,
+  type Policy,
+} from '../src/policy';
 import * as spiffeModule from '../src/spiffe';
 
 type Obj = Record<string, any>;
@@ -168,7 +177,18 @@ const OWN_WORDS: Record<string, Obj> = {
     detail: "intent.action is 'a\tb', called 'read'",
     log: SOMETHING,
   },
+  'call: an action with spaces that do not show': {
+    detail: "intent.action is 'a\u00a0b\u200bc', called 'read'",
+    log: SOMETHING,
+  },
   'call: a long action of letters with accents': { log: SOMETHING },
+  'call: a long action of pictures': { detail: SOMETHING, log: SOMETHING },
+  'call: an action that is 1.0': { detail: "intent.action is 1, called 'read'", log: SOMETHING },
+  'call: an action that is a very small number': { detail: "intent.action is 1e-7, called 'read'", log: SOMETHING },
+  'call: an action that is more than a double can hold exactly': {
+    detail: "intent.action is 9007199254740992, called 'read'",
+    log: SOMETHING,
+  },
   'seal: the last pulse could not be asked': {
     reason: 'intent not fresh',
     detail: null,
@@ -271,6 +291,102 @@ describe('the rounds of steps.json', () => {
         }
         expect({ ...got, asked: inAnyOrder(got.asked) }).toEqual({ ...want, asked: inAnyOrder(want.asked) });
       }
+    });
+  }
+});
+
+/** The whole policy as a document, with every default filled in. */
+function effectiveOf(p: Policy): Obj {
+  const validator = p.heartbeat.validator;
+  const tier = (name: string): Obj => {
+    const t = tierOf(p, name);
+    return {
+      statusMaxAge: humanDuration(t.statusMaxAge),
+      requireSession: t.requireSession,
+      trustThreshold: t.trustThreshold,
+      authority: { ...authorityRule(t) },
+      intentSealMaxAge: t.intentSealMaxAge === undefined ? null : humanDuration(t.intentSealMaxAge),
+    };
+  };
+  const rules = [...p.rules.byDid].map(([did, allow]) => ({
+    did,
+    allow: allow.map((r) => ({
+      id: r.id,
+      action: r.action,
+      target: r.target,
+      resource: r.resource,
+      ...(r.tier ? { tier: r.tier } : {}),
+    })),
+  }));
+  return {
+    version: p.version,
+    ...(p.target === undefined ? {} : { target: p.target }),
+    trust: {
+      issuers: p.trust.issuers,
+      keys: Object.fromEntries(
+        [...p.trust.keys].map(([did, key]) => [did, key.mldsa44 || key.slhdsa128 ? { ...key } : key.ed25519]),
+      ),
+      roots: p.trust.roots,
+      acceptDelegates: delegatesAccepted(p.trust),
+      allowAnyIssuer: p.trust.allowAnyIssuer,
+    },
+    credential: {
+      maxLifetime: humanDuration(p.credential.maxLifetime),
+      maxPresentationLifetime: humanDuration(p.credential.maxPresentationLifetime),
+      clockSkew: humanDuration(p.credential.clockSkew),
+      requirePostQuantum: p.credential.requirePostQuantum,
+      ...(p.credential.requireSuites.length > 0 ? { requireSuites: p.credential.requireSuites } : {}),
+      maxBytes: p.credential.maxBytes,
+    },
+    checks: { ...p.checks },
+    ...(rules.length > 0 ? { rules } : {}),
+    freshness: {
+      defaultTier: p.freshness.defaultTier,
+      authorityEpochMaxStep: p.freshness.authorityEpochMaxStep,
+      tiers: { routine: tier('routine'), sensitive: tier('sensitive'), critical: tier('critical') },
+    },
+    network: {
+      ...p.network,
+      replayStore: p.network.replayStore === 'memory' ? 'memory' : '<url>',
+      fetchBudget: humanDuration(p.network.fetchBudget),
+      maxPendingPerHost: p.network.maxPendingPerHost ?? Math.max(1, Math.floor(p.network.workers / 2)),
+    },
+    heartbeat: {
+      trustedValidators: p.heartbeat.trustedValidators,
+      quorum: p.heartbeat.quorum,
+      client: {
+        ...(p.heartbeat.client.validator ? { validator: p.heartbeat.client.validator } : {}),
+        interval: humanDuration(p.heartbeat.client.interval),
+      },
+      ...(validator && {
+        validator: {
+          ...validator,
+          interval: humanDuration(validator.interval),
+          voucherValidity: humanDuration(validator.voucherValidity),
+          maxTtl: humanDuration(validator.maxTtl),
+          maxRequestAge: humanDuration(validator.maxRequestAge),
+        },
+      }),
+    },
+    signing: {
+      ...p.signing,
+      defaultValidity: humanDuration(p.signing.defaultValidity),
+      maxValidity: humanDuration(p.signing.maxValidity),
+    },
+    robotics: { ...p.robotics },
+  };
+}
+
+describe('a policy with its defaults filled in', () => {
+  for (const given of read('policy-rules', 'effective.json').cases as Obj[]) {
+    test(given.name, () => {
+      const { document, problems } = parsePolicyText(Buffer.from(given.policy, 'utf8'), '<vector>');
+      const env = given.replayStoreEnv === null ? {} : { VOUCH_REPLAY_STORE: given.replayStoreEnv };
+      const got = effectiveOf(policyFromObject(document, { source: '<vector>', env, problems }));
+      const want = structuredClone(given.effective);
+      // This SDK does not tell a list with no rules from no list.
+      if (want.rules?.length === 0) delete want.rules;
+      expect(got).toEqual(want);
     });
   }
 });

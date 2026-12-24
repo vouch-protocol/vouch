@@ -416,7 +416,7 @@
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "db895fea189ab0f8d7c8d68373c5aea65c7124183644fc72c89dbd5bee13d8e3",
+       "key": "f79215030ca2ca92cae85a577dfb6735a45d191f69ec9e97cfba725e201e7728",
        "expiresAt": 1796119530.0
       },
       "ifFirst": {
@@ -435,7 +435,7 @@
         "iss": "did:web:agent.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000047",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000004e",
         "intent": {
          "action": "read",
          "target": "files",
@@ -462,7 +462,7 @@
         "iss": "did:web:agent.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000047",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000004e",
         "intent": {
          "action": "read",
          "target": "files",
@@ -489,7 +489,7 @@
         "iss": "did:web:agent.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000047",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000004e",
         "intent": {
          "action": "read",
          "target": "files",
@@ -614,7 +614,7 @@
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "012d3efa267ed5ef7a3d279ce04f9b2b7e8e85b475b47f168aaab6ea671db072",
+       "key": "a4c212abdefabd79ad961e32a7c21661cbaae35ecc204dfb61909dee8ea7af3e",
        "expiresAt": 1796119530.0
       },
       "ifFirst": {
@@ -633,7 +633,7 @@
         "iss": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000058",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000005f",
         "intent": {
          "action": "read",
          "target": "files",
@@ -660,7 +660,7 @@
         "iss": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000058",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000005f",
         "intent": {
          "action": "read",
          "target": "files",
@@ -687,7 +687,7 @@
         "iss": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000058",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000005f",
         "intent": {
          "action": "read",
          "target": "files",
@@ -792,7 +792,7 @@
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "b3ff5ea8aae71653027fc1922a9ff93bf8a0924b517e9436768da5140b7ac053",
+       "key": "4c459bd6bd0ca83eb79125743cba8adb58a03e77bc03b3f07375bdf51310a7b1",
        "expiresAt": 1796119530.0
       },
       "ifFirst": {
@@ -811,7 +811,7 @@
         "iss": "did:web:agent.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000006e",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000075",
         "intent": {
          "action": "read",
          "target": "files",
@@ -830,7 +830,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z5gQSavybs4mosRXEa52uL5Vqke5xrxV8RCRsEuM2SkXAZM9rS2eAMkRo2VVxgFD"
+          "parentProofValue": "zWKBUQFiXqCPFSAh5C7VrKLWkvhPdVEpnhbK1GK9t1y7Kd3XLHePBy7LnPCJijdg"
          }
         ],
         "parentGrantDigest": null
@@ -852,7 +852,7 @@
         "iss": "did:web:agent.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000006e",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000075",
         "intent": {
          "action": "read",
          "target": "files",
@@ -871,7 +871,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z5gQSavybs4mosRXEa52uL5Vqke5xrxV8RCRsEuM2SkXAZM9rS2eAMkRo2VVxgFD"
+          "parentProofValue": "zWKBUQFiXqCPFSAh5C7VrKLWkvhPdVEpnhbK1GK9t1y7Kd3XLHePBy7LnPCJijdg"
          }
         ],
         "parentGrantDigest": null
@@ -893,7 +893,7 @@
         "iss": "did:web:agent.example",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000006e",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000075",
         "intent": {
          "action": "read",
          "target": "files",
@@ -912,7 +912,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z5gQSavybs4mosRXEa52uL5Vqke5xrxV8RCRsEuM2SkXAZM9rS2eAMkRo2VVxgFD"
+          "parentProofValue": "zWKBUQFiXqCPFSAh5C7VrKLWkvhPdVEpnhbK1GK9t1y7Kd3XLHePBy7LnPCJijdg"
          }
         ],
         "parentGrantDigest": null
@@ -1069,7 +1069,7 @@
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "a813a6f6526cd7e138288dfce8c2576812c98e882f8ba1324f70d7f77ea79aa9",
+       "key": "07b758210ef5084fe342ce6d6fb30ca8922ca6aa2b55a7ef9589f62c7cf43a43",
        "expiresAt": 1796119530.0
       },
       "ifFirst": {
@@ -1088,7 +1088,7 @@
         "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000006f",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000076",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1115,7 +1115,7 @@
         "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000006f",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000076",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1142,7 +1142,7 @@
         "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000006f",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000076",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1555,7 +1555,7 @@
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "0f883727f36067e6bb6c80bae1e240df9bf77430382a518b853de812c86897fd",
+       "key": "f459e5620ada9e2b075b254668c0a807f77abeb2d9cfe73c79efc416e8b5bfe9",
        "expiresAt": 1796119585.0
       },
       "ifFirst": {
@@ -1574,7 +1574,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:55Z",
         "validUntil": "2026-12-01T10:05:55Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000080",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000087",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1601,7 +1601,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:55Z",
         "validUntil": "2026-12-01T10:05:55Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000080",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000087",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1628,7 +1628,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:55Z",
         "validUntil": "2026-12-01T10:05:55Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000080",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000087",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1668,7 +1668,7 @@
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "ab3b652c9264550d107eec7c69ea1825334a09ecff1337fac5e0da641021b0b8",
+       "key": "95c6a097e009f4ecc6f2f7120e4ad9e6ebfed35d12e16460a5c4960740eb2b8d",
        "expiresAt": 1796119530.0
       },
       "ifFirst": {
@@ -1687,7 +1687,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000086",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000008d",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1707,7 +1707,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z4hmvjyyKfXTvSzUTZFhKem13686xXPzfN7BSPmS3dNdfrPfPeReby9FVzikC4NQ"
+          "parentProofValue": "z2SbJEQWRoCaarvADvWbWdiboHG1Jwcp77nC75if2TbqQDZXvjtsvVXV1wMbnENn"
          }
         ],
         "parentGrantDigest": null
@@ -1729,7 +1729,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000086",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000008d",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1749,7 +1749,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z4hmvjyyKfXTvSzUTZFhKem13686xXPzfN7BSPmS3dNdfrPfPeReby9FVzikC4NQ"
+          "parentProofValue": "z2SbJEQWRoCaarvADvWbWdiboHG1Jwcp77nC75if2TbqQDZXvjtsvVXV1wMbnENn"
          }
         ],
         "parentGrantDigest": null
@@ -1771,7 +1771,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000086",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000008d",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1791,7 +1791,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z4hmvjyyKfXTvSzUTZFhKem13686xXPzfN7BSPmS3dNdfrPfPeReby9FVzikC4NQ"
+          "parentProofValue": "z2SbJEQWRoCaarvADvWbWdiboHG1Jwcp77nC75if2TbqQDZXvjtsvVXV1wMbnENn"
          }
         ],
         "parentGrantDigest": null
@@ -1841,7 +1841,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000088",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000008f",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1861,7 +1861,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z4HgFmS933mJvp2hQ9goJ2S3V7arsEfMqe5NUei85S6nBfL4MBZibnEvpQgWreqZ"
+          "parentProofValue": "z63oHje19ZLTvmm6LFFvciZNjmwrCvsGUMY4SqUGy4LvcYWnXNGWRP8zjgtWSucD"
          }
         ],
         "parentGrantDigest": null
@@ -1909,7 +1909,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000092",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000099",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1929,7 +1929,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z3cQjU5LvCMosbAeTfu7MWrQm2dqo3eAgJ4bBmeyLKdKbpSnzwdho7d1vsLkC4Eg"
+          "parentProofValue": "z4B66BugUwHvewU1H7KoQhj9cJ1zniRgJbAgT2ojVxdFvujfkRHAswAbbAsTBpaQ"
          }
         ],
         "parentGrantDigest": null
@@ -1979,7 +1979,7 @@
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "validFrom": "2026-12-01T10:00:00Z",
         "validUntil": "2026-12-01T10:05:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000096",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000009d",
         "intent": {
          "action": "read",
          "target": "files",
@@ -1999,7 +1999,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "z5masN1hoVKZWDkFEMbWoFrSZsX8a3tvmB8oFr9pfmSKYA4vskhgB8schdxgQj7e"
+          "parentProofValue": "z2juHkbfgBqt2kyqxGpGvzBNkkrDyQs9JG2uMxey4gXq9u1X246xJv6YMZ4c6E7S"
          }
         ],
         "parentGrantDigest": null
@@ -2288,7 +2288,7 @@
      "reply": {
       "next": "mark",
       "replay": {
-       "key": "d281f5996852fea8c74339a8c6d873213f6f6ab7e1fa894088cd2ba608dfbbeb",
+       "key": "64f0bdf55ac6fcb8d73ddefb507557a66483e171f1dd8aeed44c9722e1cdb60b",
        "expiresAt": 1796119585.0
       },
       "ifFirst": {
@@ -2307,7 +2307,7 @@
         "iss": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
         "validFrom": "2026-12-01T10:00:55Z",
         "validUntil": "2026-12-01T10:05:55Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000009a",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000a1",
         "intent": {
          "action": "read",
          "target": "files",
@@ -2327,7 +2327,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "zdmRxcq241FjVhtK6X3oX3ki2zfqpmJf9x2CixPv2D1SA86r92NnvYo9sAs83Eze"
+          "parentProofValue": "zYVtwEdUYqszYXdoSvqB1FMJHzhjhhv69DG6Yc91mB4qw6K3e5pZ4U4RdayqbpzB"
          },
          {
           "issuer": "did:web:agent.example",
@@ -2341,7 +2341,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T10:30:00Z",
-          "parentProofValue": "z4gwabWSDKLKjSqwRW2LVLBFd3RU2qc6zpyjGx3vfnLSsdyn4qyScMFzpPSL74kW"
+          "parentProofValue": "z2WBCX2vXuAe2faBokTaGkNQjppCnM1zvvLbg5Uh8FBGYSjwE1eU3zC2Tqcffknh"
          }
         ],
         "parentGrantDigest": null
@@ -2363,7 +2363,7 @@
         "iss": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
         "validFrom": "2026-12-01T10:00:55Z",
         "validUntil": "2026-12-01T10:05:55Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000009a",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000a1",
         "intent": {
          "action": "read",
          "target": "files",
@@ -2383,7 +2383,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "zdmRxcq241FjVhtK6X3oX3ki2zfqpmJf9x2CixPv2D1SA86r92NnvYo9sAs83Eze"
+          "parentProofValue": "zYVtwEdUYqszYXdoSvqB1FMJHzhjhhv69DG6Yc91mB4qw6K3e5pZ4U4RdayqbpzB"
          },
          {
           "issuer": "did:web:agent.example",
@@ -2397,7 +2397,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T10:30:00Z",
-          "parentProofValue": "z4gwabWSDKLKjSqwRW2LVLBFd3RU2qc6zpyjGx3vfnLSsdyn4qyScMFzpPSL74kW"
+          "parentProofValue": "z2WBCX2vXuAe2faBokTaGkNQjppCnM1zvvLbg5Uh8FBGYSjwE1eU3zC2Tqcffknh"
          }
         ],
         "parentGrantDigest": null
@@ -2419,7 +2419,7 @@
         "iss": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
         "validFrom": "2026-12-01T10:00:55Z",
         "validUntil": "2026-12-01T10:05:55Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000009a",
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000a1",
         "intent": {
          "action": "read",
          "target": "files",
@@ -2439,7 +2439,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T11:00:00Z",
-          "parentProofValue": "zdmRxcq241FjVhtK6X3oX3ki2zfqpmJf9x2CixPv2D1SA86r92NnvYo9sAs83Eze"
+          "parentProofValue": "zYVtwEdUYqszYXdoSvqB1FMJHzhjhhv69DG6Yc91mB4qw6K3e5pZ4U4RdayqbpzB"
          },
          {
           "issuer": "did:web:agent.example",
@@ -2453,7 +2453,7 @@
           },
           "validFrom": "2026-12-01T10:00:00Z",
           "validUntil": "2026-12-01T10:30:00Z",
-          "parentProofValue": "z4gwabWSDKLKjSqwRW2LVLBFd3RU2qc6zpyjGx3vfnLSsdyn4qyScMFzpPSL74kW"
+          "parentProofValue": "z2WBCX2vXuAe2faBokTaGkNQjppCnM1zvvLbg5Uh8FBGYSjwE1eU3zC2Tqcffknh"
          }
         ],
         "parentGrantDigest": null
@@ -2464,6 +2464,7 @@
    ]
   }
  ],
+ "maxRounds": 64,
  "notUsable": {
   "allowed": false,
   "reason": "credential did not verify",

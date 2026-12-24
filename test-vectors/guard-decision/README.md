@@ -105,4 +105,5 @@ decision in `vector.json`.
 
 `badReplies` are texts that a guard must never take for a yes. Hand each one out
 as the first reply to "a good credential": the call is refused with `notUsable`,
-the replay store has marked nothing, or the call it was marked for is refused.
+and nothing runs. A guard also gives up on a core that goes on asking: after
+`maxRounds` rounds the call is refused in the same way.

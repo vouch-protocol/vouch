@@ -820,6 +820,12 @@ def build_cases() -> List[Dict[str, Any]]:
         ("with a picture in it", "did:web:\U0001f600.example"),
     ):
         add(f"issuer: not trusted, {name}", 2, only_agent, credential(agent, intent(), issuer=did))
+    add(
+        "issuer: not trusted, with half of a letter in it",
+        2,
+        only_agent,
+        '{"issuer":"did:web:\\ud800.example"}',
+    )
     add("issuer: any issuer is accepted", 10, policy({"allowAnyIssuer": True}), other)
     twice = compact(good).replace(
         f'"issuer":"{agent.did}"', f'"issuer":"{stranger.did}","issuer":"{agent.did}"', 1
@@ -854,6 +860,12 @@ def build_cases() -> List[Dict[str, Any]]:
         ("an action with a tab in it", "a\tb"),
         ("an action that is an object", {"b": 1, "a": 2}),
         ("a long action of letters with accents", "é" * 79),
+        ("a long action of pictures", "\U0001f600" * 79),
+        ("an action with spaces that do not show", "a\u00a0b\u200bc"),
+        ("an action that is 1.0", 1.0),
+        ("an action that is a very small number", 1e-7),
+        ("an action that is a very large number", 1e21),
+        ("an action that is more than a double can hold exactly", 2**53 + 1),
         ("an action of 78 letters", "x" * 78),
         ("an action of 79 letters", "x" * 79),
     ):
@@ -878,6 +890,13 @@ def build_cases() -> List[Dict[str, Any]]:
         ),
         credential(agent, intent(target="mail")),
         named,
+    )
+    add(
+        "call: the call names an empty target, and so does the credential",
+        6,
+        only_agent,
+        credential(agent, intent(target="")),
+        {"action": "read", "resource": "reports/q3", "target": ""},
     )
     no_target = policy(
         {"issuers": [agent.did]},
@@ -2359,6 +2378,7 @@ def build() -> Dict[str, Dict[str, Any]]:
             ),
             "version": "1.0",
             "cases": [{"case": name, "rounds": rounds_of(by_name[name])} for name in IN_ROUNDS],
+            "maxRounds": 64,
             "notUsable": NOT_USABLE,
             "badReplies": bad_replies(rounds_of(by_name["a good credential"])[-1]["reply"]),
         },

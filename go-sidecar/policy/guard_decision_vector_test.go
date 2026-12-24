@@ -364,8 +364,21 @@ var goWords = map[string]map[string]any{
 	"call: an action with a new line in it": {"detail": "intent.action is 'read\nALLOW', called 'read'", "log": something},
 	"call: an action with a tab in it":      {"detail": "intent.action is 'a\tb', called 'read'", "log": something},
 	"call: an action that is an object":     {"detail": `intent.action is {"a":2,"b":1}, called 'read'`, "log": something},
-	"call: a long action of letters with accents": {
-		"detail": something, "log": something,
+	"call: an action with spaces that do not show": {
+		"detail": "intent.action is 'a\u00a0b\u200bc', called 'read'", "log": something,
+	},
+	"call: a long action of letters with accents": {"detail": something, "log": something},
+	"call: a long action of pictures":             {"detail": something, "log": something},
+	"call: an action that is 1.0":                 {"detail": "intent.action is 1, called 'read'", "log": something},
+	"call: an action that is more than a double can hold exactly": {
+		"detail": "intent.action is 9007199254740992, called 'read'", "log": something,
+	},
+	"call: the call names an empty target, and so does the credential": {
+		"reason": "credential does not match request", "detail": "intent.target is '', this server is 'files'",
+		"help": something, "note": nil, "log": something,
+	},
+	"issuer: not trusted, with half of a letter in it": {
+		"detail": "did:web:\ufffd.example", "issuer": "did:web:\ufffd.example", "log": something,
 	},
 	"grants: a running copy passes its grant on": {"note": nil, "log": something},
 }
@@ -565,6 +578,163 @@ func TestGuardStepsVector(t *testing.T) {
 				// The host knows the store's own error, so the note is in its words.
 				again.FreeNote = given.FreeNote || store == "error"
 				compareWithVector(t, &again, decision, last.Reply.Replay, asked)
+			}
+		})
+	}
+}
+
+// effectivePolicy is the whole policy as a document, with every default
+// filled in, but for what the Go policy does not keep (notKeptInGo).
+func effectivePolicy(p *Policy) map[string]any {
+	keys := map[string]any{}
+	for did, key := range p.Keys {
+		if key.MLDSA44 == "" && key.SLHDSA128 == "" {
+			keys[did] = key.Ed25519
+			continue
+		}
+		entry := map[string]any{"ed25519": key.Ed25519}
+		if key.MLDSA44 != "" {
+			entry["mldsa44"] = key.MLDSA44
+		}
+		if key.SLHDSA128 != "" {
+			entry["slhdsa128"] = key.SLHDSA128
+		}
+		keys[did] = entry
+	}
+	tiers := map[string]any{}
+	for name, tier := range p.Tiers {
+		epoch, cosign := tierAuthorityDefaults(name)
+		if tier.Authority != nil {
+			epoch, cosign = tier.Authority.EnforceEpoch, tier.Authority.RequireLiveCosign
+		}
+		var seal any
+		if tier.IntentSealMaxAge != nil {
+			seal = HumanDuration(*tier.IntentSealMaxAge)
+		}
+		tiers[name] = map[string]any{
+			"statusMaxAge": HumanDuration(tier.StatusMaxAge), "requireSession": tier.RequireSession,
+			"trustThreshold": tier.TrustThreshold, "intentSealMaxAge": seal,
+			"authority": map[string]any{"enforceEpoch": epoch, "requireLiveCosign": cosign},
+		}
+	}
+	list := func(names []string) []string { return append([]string{}, names...) }
+	credential := map[string]any{
+		"maxLifetime": HumanDuration(p.MaxLifetime), "maxPresentationLifetime": HumanDuration(p.MaxPresentationLifetime),
+		"clockSkew": HumanDuration(p.ClockSkew), "requirePostQuantum": p.RequirePostQuantum, "maxBytes": p.MaxBytes,
+	}
+	if len(p.RequireSuites) > 0 {
+		credential["requireSuites"] = p.RequireSuites
+	}
+	checks := map[string]any{"revocation": p.Revocation, "chain": p.Chain, "requireResource": p.RequireResource}
+	if p.RevokedListFile != "" {
+		checks["revokedList"] = p.RevokedListFile
+	}
+	store := p.Network.ReplayStore
+	if store != "memory" {
+		store = "<url>"
+	}
+	out := map[string]any{
+		"version": p.Version,
+		"trust": map[string]any{
+			"issuers": list(p.Issuers), "keys": keys, "roots": list(p.Roots),
+			"acceptDelegates": p.DelegatesAccepted(), "allowAnyIssuer": p.AllowAnyIssuer,
+		},
+		"credential": credential,
+		"checks":     checks,
+		"freshness":  map[string]any{"defaultTier": p.DefaultTier, "tiers": tiers},
+		"network": map[string]any{
+			"replayStore": store, "didResolution": p.Network.DIDResolution, "fetchHosts": list(p.Network.FetchHosts),
+			"allowedHosts": list(p.Network.AllowedHosts), "allowedOrigins": list(p.Network.AllowedOrigins),
+		},
+		"heartbeat": map[string]any{"trustedValidators": list(p.TrustedValidators), "quorum": p.Quorum},
+		"signing": map[string]any{
+			"defaultValidity": HumanDuration(p.Signing.DefaultValidity), "maxValidity": HumanDuration(p.Signing.MaxValidity),
+			"hybrid": p.Signing.Hybrid, "consent": p.Signing.Consent, "allowAnyAction": p.Signing.AllowAnyAction,
+			"allowGrants": p.Signing.AllowGrants,
+		},
+		"robotics": map[string]any{"maxInputBytes": p.Robotics.MaxInputBytes, "maxItems": p.Robotics.MaxItems},
+	}
+	if p.Target != "" {
+		out["target"] = p.Target
+	}
+	if p.Rules != nil {
+		// The Go policy keeps the rules by DID, in no order of the DIDs.
+		rules := map[string]any{}
+		for did, allow := range p.Rules.byDID {
+			entries := []any{}
+			for _, r := range allow {
+				entry := map[string]any{"id": r.ID, "action": r.Action, "target": r.Target, "resource": r.Resource}
+				if r.Tier != "" {
+					entry["tier"] = r.Tier
+				}
+				entries = append(entries, entry)
+			}
+			rules[did] = entries
+		}
+		out["rules"] = rules
+	}
+	return out
+}
+
+// notKeptInGo are the settings the Go policy checks and does not keep: nothing
+// in Go reads them.
+var notKeptInGo = map[string][]string{
+	"freshness": {"authorityEpochMaxStep"},
+	"network":   {"fetchBudget", "workers", "maxPending", "maxPendingPerHost"},
+	"heartbeat": {"client", "validator"},
+}
+
+func TestEffectivePolicyVector(t *testing.T) {
+	var vector struct {
+		Cases []struct {
+			Name           string         `json:"name"`
+			Policy         string         `json:"policy"`
+			ReplayStoreEnv *string        `json:"replayStoreEnv"`
+			Effective      map[string]any `json:"effective"`
+		} `json:"cases"`
+	}
+	readSharedVector(t, &vector, "policy-rules", "effective.json")
+	for _, given := range vector.Cases {
+		t.Run(given.Name, func(t *testing.T) {
+			getenv := func(name string) string {
+				if name == "VOUCH_REPLAY_STORE" && given.ReplayStoreEnv != nil {
+					return *given.ReplayStoreEnv
+				}
+				return ""
+			}
+			p, err := Parse([]byte(given.Policy), "<vector>", getenv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := given.Effective
+			for section, names := range notKeptInGo {
+				for _, name := range names {
+					delete(want[section].(map[string]any), name)
+				}
+			}
+			byDID := map[string]any{}
+			blocks, written := want["rules"].([]any)
+			for _, b := range blocks {
+				block := b.(map[string]any)
+				if allow := block["allow"].([]any); len(allow) > 0 {
+					// The Go policy keeps no DID that has no rules.
+					byDID[block["did"].(string)] = allow
+				}
+			}
+			if delete(want, "rules"); written {
+				want["rules"] = byDID
+			}
+			got := plainValue(t, effectivePolicy(p)).(map[string]any)
+			if rules, _ := got["rules"].(map[string]any); !written && len(rules) == 0 {
+				delete(got, "rules")
+			}
+			for name := range want {
+				if !reflect.DeepEqual(got[name], want[name]) {
+					t.Errorf("%s:\n got %v\nwant %v", name, got[name], want[name])
+				}
+			}
+			if len(got) != len(want) {
+				t.Errorf("the policy has %d members, and the vector %d", len(got), len(want))
 			}
 		})
 	}
