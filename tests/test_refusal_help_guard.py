@@ -116,10 +116,22 @@ def test_every_guard_reason_has_help(reason):
     assert Decision(False, reason).help == text
 
 
+def _mcp_guard() -> Any:
+    """vouch.guard.mcp, or None where the MCP SDK is not installed (it needs
+    Python 3.10 or later)."""
+    try:
+        from vouch.guard import mcp
+    except ImportError:
+        return None
+    return mcp
+
+
 def _detail_reasons() -> Dict[str, str]:
     """Every fixed guard detail, and the reason it is given under."""
-    from vouch.guard import a2a, mcp
+    from vouch.guard import a2a
     from vouch.identity import spiffe
+
+    mcp = _mcp_guard()
 
     e = engine
     pairs = {
@@ -151,15 +163,17 @@ def _detail_reasons() -> Dict[str, str]:
         e.DETAIL_GRANT_EPOCH: e.REASON_AUTHORITY,
         e.DETAIL_NO_WORKSPACE_CHECK: e.REASON_UNTRUSTED_ISSUER,
         a2a.DETAIL_CARD_CHANGED: e.REASON_MISMATCH,
-        # Added after the reason's own detail for a later round of a call.
-        mcp.DETAIL_NEW_ROUND: e.REASON_NO_CREDENTIAL,
     }
+    if mcp is not None:
+        # Added after the reason's own detail for a later round of a call.
+        pairs[mcp.DETAIL_NEW_ROUND] = e.REASON_NO_CREDENTIAL
     for detail in spiffe.DETAILS:
         pairs[detail] = e.REASON_UNTRUSTED_ISSUER
     return pairs
 
 
 def test_the_detail_list_names_every_detail_the_guards_define():
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.guard import a2a, mcp
     from vouch.identity import spiffe
 
@@ -208,6 +222,7 @@ def _refusals_in_source() -> Iterator[Tuple[str, str, str, str]]:
 
 def test_every_refusal_in_the_source_pairs_a_detail_with_its_listed_reason():
     pytest.importorskip("fastapi")  # the HTTP guard is an optional extra
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.guard import a2a, fastapi, mcp
 
     names: Dict[str, Any] = {}
@@ -269,9 +284,10 @@ def snapshot_now() -> Dict[str, Any]:
     """Today's refusal words and shapes, as tests/data/refusal_reasons_snapshot.json
     holds them."""
     import vouch.verifier as verifier
-    from vouch.guard import _freshness, a2a, mcp
 
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     pytest.importorskip("fastapi")  # the HTTP guard is an optional extra
+    from vouch.guard import _freshness, a2a, mcp
     from vouch.guard.fastapi import status_for
     from vouch.identity import spiffe
     from vouch.policy import rules
