@@ -214,12 +214,18 @@ fn read_line_says_malformed_or_broken() {
     assert_eq!(after.count, 1);
     assert_eq!(after.head, case["hash"].as_str().unwrap());
     // Read again after itself: a line repeated.
-    assert_eq!(audit_trail::read_line(&after, line), Err(LineProblem::Broken));
+    assert_eq!(
+        audit_trail::read_line(&after, line),
+        Err(LineProblem::Broken)
+    );
     assert_eq!(
         audit_trail::read_line(&start, &line.replace(", ", ",")),
         Err(LineProblem::Malformed)
     );
-    assert_eq!(audit_trail::read_line(&start, ""), Err(LineProblem::Malformed));
+    assert_eq!(
+        audit_trail::read_line(&start, ""),
+        Err(LineProblem::Malformed)
+    );
     // A Windows line end is read as the line.
     assert_eq!(
         audit_trail::read_line(&start, &format!("{line}\r")),
@@ -237,7 +243,7 @@ fn every_change_to_a_line_is_refused() {
     let numbers = lines[1].replace("\"f\": 0.25", "\"f\": 2.5e-1");
     assert_ne!(numbers, lines[1]);
     let changed = [
-        first.replace(", ", ",", ),
+        first.replace(", ", ","),
         first.replace("{\"seq\"", "{ \"seq\""),
         first.replace("}", ", \"extra\": 1}"),
         first.replace("\"actor\"", "\"actor\": null, \"x\""),
@@ -357,9 +363,13 @@ fn the_writer_refuses_what_a_reader_would_refuse() {
         }
         v
     };
-    let a = answer(entry(json!({"timestamp": "t", "action": "a", "metadata": nest(124)})));
+    let a = answer(entry(
+        json!({"timestamp": "t", "action": "a", "metadata": nest(124)}),
+    ));
     assert!(read(a["line"].as_str().unwrap())["ok"] == json!(true));
-    refused(entry(json!({"timestamp": "t", "action": "a", "metadata": nest(125)})));
+    refused(entry(
+        json!({"timestamp": "t", "action": "a", "metadata": nest(125)}),
+    ));
 }
 
 #[test]
@@ -375,9 +385,8 @@ fn the_state_carries_on_after_a_text() {
 
     // Must hold: the writer's own chain.
     let whole = text(&lines);
-    let hold = |states: Value| {
-        answer(json!({"fn": "trailRead", "text": whole, "mustHold": states}))
-    };
+    let hold =
+        |states: Value| answer(json!({"fn": "trailRead", "text": whole, "mustHold": states}));
     assert_eq!(hold(json!([states[2], states[4]]))["ok"], json!(true));
     assert_eq!(hold(json!([states[0]]))["ok"], json!(true));
     assert_refused(
@@ -385,7 +394,9 @@ fn the_state_carries_on_after_a_text() {
         &["truncated"],
     );
     assert_refused(
-        &hold(json!([{"count": 2, "head": "ab".repeat(32)}, {"count": 3, "head": "cd".repeat(32)}])),
+        &hold(
+            json!([{"count": 2, "head": "ab".repeat(32)}, {"count": 3, "head": "cd".repeat(32)}]),
+        ),
         &["head_mismatch"],
     );
     let a = answer(json!({"fn": "trailRead", "text": tail, "after": states[2],
@@ -411,7 +422,12 @@ fn a_signed_head_shows_a_cut_and_an_edit() {
     let raw = STANDARD.encode(keeper.pair.public_key());
     let jwk = json!({"kty": "OKP", "crv": "Ed25519",
                      "x": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(keeper.pair.public_key())});
-    for key in [keeper.multikey(), json!(raw), jwk.clone(), json!(jwk.to_string())] {
+    for key in [
+        keeper.multikey(),
+        json!(raw),
+        jwk.clone(),
+        json!(jwk.to_string()),
+    ] {
         let a = with_head(&whole, &head, key);
         assert_eq!(a["ok"], json!(true), "{a}");
         assert_eq!(a["provenCount"], json!(4));
@@ -421,7 +437,11 @@ fn a_signed_head_shows_a_cut_and_an_edit() {
     // Entries after the head are fine; the head still covers 4.
     let more = format!("{whole}{}\n", write(&sample(5)).0[4]);
     let a = with_head(&more, &head, key());
-    assert_eq!((a["ok"].clone(), a["provenCount"].clone()), (json!(true), json!(4)), "{a}");
+    assert_eq!(
+        (a["ok"].clone(), a["provenCount"].clone()),
+        (json!(true), json!(4)),
+        "{a}"
+    );
     // Cut at the end, or the whole file gone.
     assert_refused(&with_head(&text(&lines[..3]), &head, key()), &["truncated"]);
     assert_refused(&with_head("", &head, key()), &["truncated"]);
@@ -440,11 +460,17 @@ fn a_signed_head_shows_a_cut_and_an_edit() {
     // An older head with an older copy passes: keep the newest head.
     let old = keeper.head(&states[2]);
     let a = with_head(&text(&lines[..2]), &old, key());
-    assert_eq!((a["ok"].clone(), a["provenCount"].clone()), (json!(true), json!(2)));
+    assert_eq!(
+        (a["ok"].clone(), a["provenCount"].clone()),
+        (json!(true), json!(2))
+    );
     // A head of an empty trail.
     let empty = keeper.head(&states[0]);
     let a = with_head("", &empty, key());
-    assert_eq!((a["ok"].clone(), a["provenCount"].clone()), (json!(true), json!(0)));
+    assert_eq!(
+        (a["ok"].clone(), a["provenCount"].clone()),
+        (json!(true), json!(0))
+    );
 }
 
 #[test]
@@ -455,33 +481,62 @@ fn a_head_must_be_signed_by_the_party_it_names() {
     let whole = text(&lines);
     let head = keeper.head(&states[2]);
     // The wrong key.
-    assert_refused(&with_head(&whole, &head, stranger.multikey()), &["head_proof_invalid"]);
+    assert_refused(
+        &with_head(&whole, &head, stranger.multikey()),
+        &["head_proof_invalid"],
+    );
     // Another party's name on the head.
     let renamed = edit(&head, |h| h["signedBy"] = json!(stranger.did));
-    assert_refused(&with_head(&whole, &renamed, keeper.multikey()), &["head_proof_not_by_signer"]);
+    assert_refused(
+        &with_head(&whole, &renamed, keeper.multikey()),
+        &["head_proof_not_by_signer"],
+    );
     // A changed count: the signature no longer holds.
     let recounted = edit(&head, |h| h["count"] = json!(1));
-    assert_refused(&with_head(&whole, &recounted, keeper.multikey()), &["head_proof_invalid", "head_mismatch"]);
+    assert_refused(
+        &with_head(&whole, &recounted, keeper.multikey()),
+        &["head_proof_invalid", "head_mismatch"],
+    );
     // A did:key holds its one key: no other key signs for it.
     let k = Keeper::key(11);
     let kh = k.head(&states[2]);
     assert_eq!(with_head(&whole, &kh, k.multikey())["ok"], json!(true));
-    assert_refused(&with_head(&whole, &kh, stranger.multikey()), &["head_proof_invalid"]);
+    assert_refused(
+        &with_head(&whole, &kh, stranger.multikey()),
+        &["head_proof_invalid"],
+    );
     // A proof for another purpose.
-    let purpose = edit(&head, |h| h["proof"]["proofPurpose"] = json!("authentication"));
-    assert_refused(&with_head(&whole, &purpose, keeper.multikey()), &["head_proof_not_by_signer"]);
+    let purpose = edit(&head, |h| {
+        h["proof"]["proofPurpose"] = json!("authentication")
+    });
+    assert_refused(
+        &with_head(&whole, &purpose, keeper.multikey()),
+        &["head_proof_not_by_signer"],
+    );
     // A proof value that is not a signature.
     let garbled = edit(&head, |h| h["proof"]["proofValue"] = json!("z111"));
-    assert_refused(&with_head(&whole, &garbled, keeper.multikey()), &["head_proof_error:ValueError"]);
+    assert_refused(
+        &with_head(&whole, &garbled, keeper.multikey()),
+        &["head_proof_error:ValueError"],
+    );
     // A key that is not a key.
-    for key in [json!("zzz"), json!("AAAA"), json!({"kty": "OKP"}), json!(5), json!(STANDARD.encode([0u8; 32]))] {
+    for key in [
+        json!("zzz"),
+        json!("AAAA"),
+        json!({"kty": "OKP"}),
+        json!(5),
+        json!(STANDARD.encode([0u8; 32])),
+    ] {
         assert_refused(&with_head(&whole, &head, key), &["head_proof_invalid"]);
     }
     // No proof at all.
     let bare = edit(&head, |h| {
         h.as_object_mut().unwrap().remove("proof");
     });
-    assert_refused(&with_head(&whole, &bare, keeper.multikey()), &["head_proof_invalid"]);
+    assert_refused(
+        &with_head(&whole, &bare, keeper.multikey()),
+        &["head_proof_invalid"],
+    );
 }
 
 #[test]
@@ -501,17 +556,28 @@ fn a_head_that_is_not_a_head() {
         head.replacen("\"count\":2", "\"count\":2,\"count\":2", 1),
     ] {
         assert_ne!(bad, head);
-        assert_refused(&with_head(&whole, &bad, keeper.multikey()), &["head_malformed"]);
+        assert_refused(
+            &with_head(&whole, &bad, keeper.multikey()),
+            &["head_malformed"],
+        );
     }
     // A head is never taken unchecked, and a key alone means nothing.
     refused(json!({"fn": "trailRead", "text": whole, "signedHead": head}));
     refused(json!({"fn": "trailRead", "text": whole, "signedHead": head, "publicKey": null}));
     refused(json!({"fn": "trailRead", "text": whole, "publicKey": keeper.multikey()}));
-    refused(json!({"fn": "trailRead", "text": whole, "signedHead": serde_json::from_str::<Value>(&head).unwrap(),
-                   "publicKey": keeper.multikey()}));
+    refused(
+        json!({"fn": "trailRead", "text": whole, "signedHead": serde_json::from_str::<Value>(&head).unwrap(),
+                   "publicKey": keeper.multikey()}),
+    );
     // The Rust call.
-    let want = ChainState { count: 2, head: states[2]["head"].as_str().unwrap().into() };
-    assert_eq!(audit_trail::check_head(&head, &keeper.pair.public_key()), Ok(want));
+    let want = ChainState {
+        count: 2,
+        head: states[2]["head"].as_str().unwrap().into(),
+    };
+    assert_eq!(
+        audit_trail::check_head(&head, &keeper.pair.public_key()),
+        Ok(want)
+    );
     assert_eq!(
         audit_trail::check_head(&head, &[1u8; 31]),
         Err(vec!["head_proof_invalid".to_string()])
@@ -533,7 +599,11 @@ fn an_unsigned_record_is_handed_back_for_the_host_to_sign() {
     let doc: Value = serde_json::from_str(a["document"].as_str().unwrap()).unwrap();
     assert!(doc.get("proof").is_none());
     assert_refused(
-        &with_head(&text(&lines), a["document"].as_str().unwrap(), keeper.multikey()),
+        &with_head(
+            &text(&lines),
+            a["document"].as_str().unwrap(),
+            keeper.multikey(),
+        ),
         &["head_proof_invalid"],
     );
     let mut no_seed = keeper.signer();
@@ -575,8 +645,10 @@ fn the_signer_must_be_who_it_says() {
     bad.push(json!("did:web:keeper.example"));
     for signer in bad {
         refused(json!({"fn": "signedHead", "state": state, "signer": signer}));
-        refused(json!({"fn": "buildOversight", "signer": signer, "reviewer": "r",
-                       "actionRef": "a", "decision": "approved"}));
+        refused(
+            json!({"fn": "buildOversight", "signer": signer, "reviewer": "r",
+                       "actionRef": "a", "decision": "approved"}),
+        );
     }
     // did:key and its #key-1 name both sign.
     let mut s = k.signer();
@@ -610,35 +682,73 @@ fn a_signed_export_holds_the_whole_trail() {
     assert_eq!(verify_export(&empty, keeper.multikey())["state"], states[0]);
     // Every part is checked.
     let stranger = Keeper::web(9, "stranger.example");
-    assert_refused(&verify_export(&doc, stranger.multikey()), &["proof_invalid"]);
+    assert_refused(
+        &verify_export(&doc, stranger.multikey()),
+        &["proof_invalid"],
+    );
     let changed = edit(&doc, |d| d["entries"][1]["action"] = json!("act7"));
-    assert_refused(&verify_export(&changed, keeper.multikey()), &["proof_invalid", "chain_broken_at_seq:1"]);
+    assert_refused(
+        &verify_export(&changed, keeper.multikey()),
+        &["proof_invalid", "chain_broken_at_seq:1"],
+    );
     let recount = edit(&doc, |d| d["count"] = json!(2));
-    assert_refused(&verify_export(&recount, keeper.multikey()), &["proof_invalid", "count_mismatch"]);
+    assert_refused(
+        &verify_export(&recount, keeper.multikey()),
+        &["proof_invalid", "count_mismatch"],
+    );
     let rehead = edit(&doc, |d| d["head"] = json!(states[2]["head"]));
-    assert_refused(&verify_export(&rehead, keeper.multikey()), &["proof_invalid", "head_mismatch"]);
+    assert_refused(
+        &verify_export(&rehead, keeper.multikey()),
+        &["proof_invalid", "head_mismatch"],
+    );
     let extra = edit(&doc, |d| d["entries"][0]["note"] = json!("x"));
-    assert_refused(&verify_export(&extra, keeper.multikey()), &["proof_invalid", "entry_malformed:0"]);
+    assert_refused(
+        &verify_export(&extra, keeper.multikey()),
+        &["proof_invalid", "entry_malformed:0"],
+    );
     let null = edit(&doc, |d| d["entries"][2]["actor"] = Value::Null);
-    assert_refused(&verify_export(&null, keeper.multikey()), &["proof_invalid", "entry_malformed:2"]);
+    assert_refused(
+        &verify_export(&null, keeper.multikey()),
+        &["proof_invalid", "entry_malformed:2"],
+    );
     let renamed = edit(&doc, |d| d["exportedBy"] = json!(stranger.did));
-    assert_refused(&verify_export(&renamed, keeper.multikey()), &["proof_not_by_signer"]);
+    assert_refused(
+        &verify_export(&renamed, keeper.multikey()),
+        &["proof_not_by_signer"],
+    );
     // Other records are not exports.
     let head = keeper.head(&states[3]);
-    assert_refused(&verify_export(&head, keeper.multikey()), &["not_a_trail_export"]);
+    assert_refused(
+        &verify_export(&head, keeper.multikey()),
+        &["not_a_trail_export"],
+    );
     let retyped = edit(&doc, |d| d["type"] = json!(["VouchAuditTrailExport"]));
-    assert_refused(&verify_export(&retyped, keeper.multikey()), &["not_a_trail_export"]);
+    assert_refused(
+        &verify_export(&retyped, keeper.multikey()),
+        &["not_a_trail_export"],
+    );
     let listless = edit(&doc, |d| d["entries"] = json!({}));
-    assert_refused(&verify_export(&listless, keeper.multikey()), &["manifest_malformed"]);
+    assert_refused(
+        &verify_export(&listless, keeper.multikey()),
+        &["manifest_malformed"],
+    );
     let gone = edit(&doc, |d| {
         d.as_object_mut().unwrap().remove("entries");
     });
-    assert_refused(&verify_export(&gone, keeper.multikey()), &["manifest_malformed"]);
-    assert_refused(&verify_export("[1]", keeper.multikey()), &["manifest_malformed"]);
+    assert_refused(
+        &verify_export(&gone, keeper.multikey()),
+        &["manifest_malformed"],
+    );
+    assert_refused(
+        &verify_export("[1]", keeper.multikey()),
+        &["manifest_malformed"],
+    );
     refused(json!({"fn": "verifyExport", "document": doc}));
     // Only a whole, good trail is exported.
-    refused(json!({"fn": "signedExport", "text": text(&lines).replace("act1", "act7"),
-                   "signer": keeper.signer()}));
+    refused(
+        json!({"fn": "signedExport", "text": text(&lines).replace("act1", "act7"),
+                   "signer": keeper.signer()}),
+    );
     refused(json!({"fn": "signedExport", "text": &text(&lines)[..40], "signer": keeper.signer()}));
 }
 
@@ -662,8 +772,10 @@ fn the_deepest_entry_still_exports() {
 fn an_oversight_record_says_who_signed_it() {
     let reviewer = Keeper::web(7, "reviewer.example");
     let build = |who: &str, note: Value| {
-        let a = answer(json!({"fn": "buildOversight", "signer": reviewer.signer(), "reviewer": who,
-                              "actionRef": "b48b3a6a", "decision": "approved", "note": note}));
+        let a = answer(
+            json!({"fn": "buildOversight", "signer": reviewer.signer(), "reviewer": who,
+                              "actionRef": "b48b3a6a", "decision": "approved", "note": note}),
+        );
         assert_eq!(a["signed"], json!(true));
         a["document"].as_str().unwrap().to_string()
     };
@@ -672,31 +784,55 @@ fn an_oversight_record_says_who_signed_it() {
     };
     let own = build(&reviewer.did, json!("looked at it"));
     let a = verify(&own, reviewer.multikey());
-    assert_eq!((a["ok"].clone(), a["issuerIsReviewer"].clone()), (json!(true), json!(true)));
+    assert_eq!(
+        (a["ok"].clone(), a["issuerIsReviewer"].clone()),
+        (json!(true), json!(true))
+    );
     let other = build("did:web:someone.example", json!(""));
     let doc: Value = serde_json::from_str(&other).unwrap();
     assert!(doc["credentialSubject"].get("note").is_none());
     assert_eq!(doc["validFrom"], json!(SIGNED_AT));
     let a = verify(&other, reviewer.multikey());
-    assert_eq!((a["ok"].clone(), a["issuerIsReviewer"].clone()), (json!(true), json!(false)));
+    assert_eq!(
+        (a["ok"].clone(), a["issuerIsReviewer"].clone()),
+        (json!(true), json!(false))
+    );
 
     let stranger = Keeper::web(9, "stranger.example");
     let a = verify(&own, stranger.multikey());
-    assert_eq!((a["ok"].clone(), a["reasons"].clone()), (json!(false), json!(["proof_invalid"])));
+    assert_eq!(
+        (a["ok"].clone(), a["reasons"].clone()),
+        (json!(false), json!(["proof_invalid"]))
+    );
     assert_eq!(a["issuerIsReviewer"], json!(false));
     let renamed = edit(&own, |d| d["issuer"] = json!(stranger.did));
-    assert_eq!(verify(&renamed, reviewer.multikey())["reasons"], json!(["proof_not_by_signer"]));
+    assert_eq!(
+        verify(&renamed, reviewer.multikey())["reasons"],
+        json!(["proof_not_by_signer"])
+    );
     let issuer_object = edit(&own, |d| d["issuer"] = json!({"id": stranger.did}));
-    assert_eq!(verify(&issuer_object, reviewer.multikey())["reasons"], json!(["proof_not_by_signer"]));
+    assert_eq!(
+        verify(&issuer_object, reviewer.multikey())["reasons"],
+        json!(["proof_not_by_signer"])
+    );
     // Other records are not oversight records.
     let (lines, states) = write(&sample(1));
     let keeper_head = reviewer.head(&states[1]);
-    assert_eq!(verify(&keeper_head, reviewer.multikey())["reasons"], json!(["not_an_oversight_attestation"]));
+    assert_eq!(
+        verify(&keeper_head, reviewer.multikey())["reasons"],
+        json!(["not_an_oversight_attestation"])
+    );
     let exported = export(&reviewer, &text(&lines));
     assert_eq!(verify(&exported, reviewer.multikey())["ok"], json!(false));
     let hollow = edit(&own, |d| d["credentialSubject"] = json!({}));
-    assert_eq!(verify(&hollow, reviewer.multikey())["reasons"], json!(["oversight_malformed"]));
-    assert_eq!(verify("x", reviewer.multikey())["reasons"], json!(["oversight_malformed"]));
+    assert_eq!(
+        verify(&hollow, reviewer.multikey())["reasons"],
+        json!(["oversight_malformed"])
+    );
+    assert_eq!(
+        verify("x", reviewer.multikey())["reasons"],
+        json!(["oversight_malformed"])
+    );
     refused(json!({"fn": "verifyOversight", "document": own}));
     // What the builder refuses.
     for (name, value) in [
@@ -712,10 +848,74 @@ fn an_oversight_record_says_who_signed_it() {
         req[name] = value;
         refused(req);
     }
-    let a = answer(json!({"fn": "buildOversight", "signer": reviewer.signer(), "reviewer": "r",
-                          "actionRef": "a", "decision": "approved", "reviewedAt": "2026-06-30T09:00:00Z"}));
+    let a = answer(
+        json!({"fn": "buildOversight", "signer": reviewer.signer(), "reviewer": "r",
+                          "actionRef": "a", "decision": "approved", "reviewedAt": "2026-06-30T09:00:00Z"}),
+    );
     let doc: Value = serde_json::from_str(a["document"].as_str().unwrap()).unwrap();
     assert_eq!(doc["validFrom"], json!("2026-06-30T09:00:00Z"));
+}
+
+// ---------------------------------------------------------------------------
+// No yes by mistake
+// ---------------------------------------------------------------------------
+
+/// Whether an answer holds a yes that a wrapper could act on.
+fn says_yes(value: &Value) -> bool {
+    match value {
+        Value::Object(members) => members.iter().any(|(name, v)| {
+            ([
+                "ok",
+                "valid",
+                "allowed",
+                "verified",
+                "signed",
+                "issuerIsReviewer",
+            ]
+            .contains(&name.as_str())
+                && v == &json!(true))
+                || says_yes(v)
+        }),
+        Value::Array(items) => items.iter().any(says_yes),
+        _ => false,
+    }
+}
+
+#[test]
+fn a_rule_with_nothing_to_work_on_never_says_yes() {
+    let rules = [
+        "trailAppend",
+        "trailRead",
+        "signedHead",
+        "signedExport",
+        "verifyExport",
+        "buildOversight",
+        "verifyOversight",
+    ];
+    for name in rules {
+        let mut requests = vec![json!({ "fn": name })];
+        for odd in [
+            json!(null),
+            json!(true),
+            json!(1),
+            json!([]),
+            json!({}),
+            json!(""),
+        ] {
+            requests.push(
+                json!({"fn": name, "ok": odd, "valid": odd, "publicKey": odd,
+                                 "text": odd, "state": odd}),
+            );
+            requests
+                .push(json!({"fn": name, "publicKey": odd, "document": odd, "signedHead": odd}));
+            requests.push(json!({"fn": name, "document": odd, "publicKey": "z6Mk"}));
+        }
+        for request in requests {
+            if let Ok(a) = call(request.clone()) {
+                assert!(!says_yes(&a), "{request} got {a}");
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -744,11 +944,56 @@ fn core_reads(line: &str, count: u64, head: &str) -> String {
     }
 }
 
-/// A line Python reads and then fails to hash: a NaN or a lone surrogate.
-/// The core's reader refuses it before. Both refuse.
+/// A line Python reads and then fails to hash: a NaN, an infinity or a lone
+/// surrogate. The core's reader refuses it before. Both refuse.
 fn python_hashes_late(line: &str) -> bool {
-    line.contains("NaN") || line.contains("Infinity") || line.contains("\\ud8") || line.contains("\\udb")
-        || line.contains("\\udc") || line.contains("\\udf")
+    let not_a_number = ["NaN", "Infinity"].iter().any(|w| {
+        line.match_indices(w)
+            .any(|(i, _)| !line[..i].ends_with('"') && !line[i + w.len()..].starts_with('"'))
+    });
+    not_a_number || has_lone_surrogate(line)
+}
+
+/// Whether a JSON text holds a `\uXXXX` escape of a surrogate that is not
+/// one half of a pair.
+fn has_lone_surrogate(text: &str) -> bool {
+    let units: Vec<Option<u16>> = text
+        .match_indices("\\u")
+        .map(|(i, _)| {
+            let escaped = text[..i].chars().rev().take_while(|c| *c == '\\').count() % 2 == 1;
+            text.get(i + 2..i + 6)
+                .filter(|_| !escaped)
+                .and_then(|h| u16::from_str_radix(h, 16).ok())
+        })
+        .collect();
+    let at = |i: usize| -> Option<(usize, u16)> {
+        let (pos, _) = text.match_indices("\\u").nth(i)?;
+        Some((pos, units[i]?))
+    };
+    for i in 0..units.len() {
+        let Some((pos, u)) = at(i) else { continue };
+        let high = (0xD800..0xDC00).contains(&u);
+        let low = (0xDC00..0xE000).contains(&u);
+        let next_low =
+            at(i + 1).is_some_and(|(p, n)| p == pos + 6 && (0xDC00..0xE000).contains(&n));
+        let prev_high =
+            i > 0 && at(i - 1).is_some_and(|(p, n)| p + 6 == pos && (0xD800..0xDC00).contains(&n));
+        if (high && !next_low) || (low && !prev_high) {
+            return true;
+        }
+    }
+    false
+}
+
+#[test]
+fn the_lone_surrogate_finder_finds_only_lone_ones() {
+    assert!(!has_lone_surrogate(r#""\ud83d\ude00""#));
+    assert!(has_lone_surrogate(r#""\ud800""#));
+    assert!(has_lone_surrogate(r#""\ude00x""#));
+    assert!(has_lone_surrogate(r#""\ud800\ud83d\ude00""#));
+    assert!(!has_lone_surrogate(r#""\\ud800""#));
+    assert!(!python_hashes_late(r#"{"a": "NaN"}"#));
+    assert!(python_hashes_late(r#"{"a": NaN}"#));
 }
 
 #[test]
@@ -769,7 +1014,9 @@ fn python_reference_cases() {
                     appended += 1
                 }
                 (Err(_), None) => refusals += 1,
-                _ => differences.push(format!("append {request:.200}: core {ours:?}, python {case:.300}")),
+                _ => differences.push(format!(
+                    "append {request:.200}: core {ours:?}, python {case:.300}"
+                )),
             }
         }
     }
@@ -779,13 +1026,20 @@ fn python_reference_cases() {
     for case in cases["reads"].as_array().unwrap() {
         let line = case["line"].as_str().unwrap();
         let want = case["want"].as_str().unwrap();
-        let ours = core_reads(line, case["count"].as_u64().unwrap(), case["head"].as_str().unwrap());
+        let ours = core_reads(
+            line,
+            case["count"].as_u64().unwrap(),
+            case["head"].as_str().unwrap(),
+        );
         if ours == want {
             same += 1;
         } else if want == "broken" && ours == "malformed" && python_hashes_late(line) {
             late += 1;
         } else {
-            differences.push(format!("read {line:?} after {}: core {ours}, python {want}", case["count"]));
+            differences.push(format!(
+                "read {line:?} after {}: core {ours}, python {want}",
+                case["count"]
+            ));
         }
     }
 
@@ -830,17 +1084,27 @@ fn python_reference_cases() {
         let signer = case["signer"].clone();
         let python = &case["python"];
         let state = json!({"count": case["count"], "head": case["head"]});
-        let doc = |a: Value| serde_json::from_str::<Value>(a["document"].as_str().unwrap()).unwrap();
-        let head = doc(answer(json!({"fn": "signedHead", "state": state, "signer": signer})));
-        let exported = doc(answer(json!({"fn": "signedExport", "text": case["text"], "signer": signer})));
-        let over = doc(answer(json!({"fn": "buildOversight", "signer": signer, "reviewer": case["reviewer"],
+        let doc =
+            |a: Value| serde_json::from_str::<Value>(a["document"].as_str().unwrap()).unwrap();
+        let head = doc(answer(
+            json!({"fn": "signedHead", "state": state, "signer": signer}),
+        ));
+        let exported = doc(answer(
+            json!({"fn": "signedExport", "text": case["text"], "signer": signer}),
+        ));
+        let over = doc(answer(
+            json!({"fn": "buildOversight", "signer": signer, "reviewer": case["reviewer"],
                                      "actionRef": case["actionRef"], "decision": case["decision"],
-                                     "note": case["note"]})));
+                                     "note": case["note"]}),
+        ));
         for (name, ours) in [("head", head), ("export", exported), ("oversight", over)] {
             if ours == python[name] {
                 made += 1;
             } else {
-                differences.push(format!("made {name}: core {ours:.300}, python {:.300}", python[name]));
+                differences.push(format!(
+                    "made {name}: core {ours:.300}, python {:.300}",
+                    python[name]
+                ));
             }
         }
     }

@@ -20,6 +20,8 @@
 //! signed head covers (`provenCount`), and that is 0 without one. An older
 //! head also passes with an older copy of the trail, so keep the newest head.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -407,8 +409,9 @@ fn signer_from(given: Option<&Value>) -> Result<Signer> {
             "signer.verificationMethod must name a key of signer.did",
         ));
     }
-    crate::time::parse_protocol_time_ns(&created)
-        .map_err(|_| refuse("signer.created must be a protocol time such as 2026-01-01T00:00:00Z"))?;
+    crate::time::parse_protocol_time_ns(&created).map_err(|_| {
+        refuse("signer.created must be a protocol time such as 2026-01-01T00:00:00Z")
+    })?;
     let seed = match signer.get("seed") {
         None | Some(Value::Null) => None,
         Some(Value::String(text)) => {
@@ -554,8 +557,11 @@ pub fn check_text(
         check_state(state)?;
     }
     let head = head.map(|h| read_head(h.document, h.key.as_ref()));
-    let mut wanted: Vec<u64> = must_hold.iter().map(|s| s.count).collect();
-    wanted.extend(head.iter().filter_map(|h| h.declared.as_ref().map(|d| d.count)));
+    let mut wanted: BTreeSet<u64> = must_hold.iter().map(|s| s.count).collect();
+    wanted.extend(
+        head.iter()
+            .filter_map(|h| h.declared.as_ref().map(|d| d.count)),
+    );
     if wanted.iter().any(|&c| c != 0 && c < start.count) {
         return Err(refuse(
             "a count to check lies before `after`: read the trail from its start",
@@ -565,7 +571,8 @@ pub fn check_text(
     let mut chain = start.clone();
     let mut broken_at: Option<u64> = None;
     let mut total = start.count;
-    let mut found: Vec<(u64, String)> = Vec::new();
+    // The hash of the entry at each count to check.
+    let mut found: BTreeMap<u64, String> = BTreeMap::new();
     let mut malformed: Option<usize> = None;
     for (number, raw) in text.split('\n').enumerate() {
         if raw.is_empty() {
@@ -591,7 +598,7 @@ pub fn check_text(
         }
         total = next;
         if wanted.contains(&total) {
-            found.push((total, line.entry_hash));
+            found.insert(total, line.entry_hash);
         }
     }
     if let Some(number) = malformed {
@@ -610,10 +617,7 @@ pub fn check_text(
         } else if count == start.count {
             Some(start.head.as_str())
         } else {
-            found
-                .iter()
-                .find(|(c, _)| *c == count)
-                .map(|(_, h)| h.as_str())
+            found.get(&count).map(String::as_str)
         }
     };
     // Whether the trail holds `state`: None when it does, else the word.
@@ -674,8 +678,13 @@ fn whole_trail(text: &str) -> Result<(Vec<Value>, ChainState)> {
         }
         let (after, entry) = read_entry(&state, raw).map_err(|problem| {
             refuse(match problem {
-                LineProblem::Malformed => format!("the trail does not verify: line_malformed:{}", number + 1),
-                LineProblem::Broken => format!("the trail does not verify: chain_broken_at_seq:{}", state.count),
+                LineProblem::Malformed => {
+                    format!("the trail does not verify: line_malformed:{}", number + 1)
+                }
+                LineProblem::Broken => format!(
+                    "the trail does not verify: chain_broken_at_seq:{}",
+                    state.count
+                ),
             })
         })?;
         entries.push(Value::Object(entry));
@@ -890,7 +899,14 @@ fn new_entry(given: Option<&Value>) -> Result<NewEntry> {
     let entry = members(
         given,
         "entry",
-        &["timestamp", "action", "actor", "resource", "decision", "metadata"],
+        &[
+            "timestamp",
+            "action",
+            "actor",
+            "resource",
+            "decision",
+            "metadata",
+        ],
     )?;
     let metadata = match entry.get("metadata") {
         None | Some(Value::Null) => None,
@@ -945,7 +961,9 @@ pub(crate) fn trail_read_json(request: &Value) -> Result<Value> {
     let head = match request.get("signedHead") {
         None | Some(Value::Null) => {
             if !matches!(request.get("publicKey"), None | Some(Value::Null)) {
-                return Err(refuse("publicKey checks signedHead, and no signedHead is given"));
+                return Err(refuse(
+                    "publicKey checks signedHead, and no signedHead is given",
+                ));
             }
             None
         }
@@ -971,7 +989,9 @@ pub(crate) fn signed_head_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let request = request_members(request, &["fn", "state", "signer"])?;
     let state = state_from(
-        request.get("state").ok_or_else(|| refuse("state is required"))?,
+        request
+            .get("state")
+            .ok_or_else(|| refuse("state is required"))?,
         "state",
     )?;
     let signer = signer_from(request.get("signer"))?;
@@ -1037,7 +1057,15 @@ pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let request = request_members(
         request,
-        &["fn", "signer", "reviewer", "actionRef", "decision", "note", "reviewedAt"],
+        &[
+            "fn",
+            "signer",
+            "reviewer",
+            "actionRef",
+            "decision",
+            "note",
+            "reviewedAt",
+        ],
     )?;
     let signer = signer_from(request.get("signer"))?;
     let mut subject = Map::new();
@@ -1051,23 +1079,22 @@ pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
     if let Some(note) = optional_text(request, "note", "request")?.filter(|n| !n.is_empty()) {
         subject.insert("note".into(), note.into());
     }
-    let reviewed_at = match optional_text(request, "reviewedAt", "request")?
-        .filter(|t| !t.is_empty())
-    {
-        Some(time) => {
-            crate::time::parse_protocol_time_ns(&time).map_err(|_| {
-                refuse("reviewedAt must be a protocol time such as 2026-01-01T00:00:00Z")
-            })?;
-            time
-        }
-        None => signer.created.clone(),
-    };
+    let reviewed_at =
+        match optional_text(request, "reviewedAt", "request")?.filter(|t| !t.is_empty()) {
+            Some(time) => {
+                crate::time::parse_protocol_time_ns(&time).map_err(|_| {
+                    refuse("reviewedAt must be a protocol time such as 2026-01-01T00:00:00Z")
+                })?;
+                time
+            }
+            None => signer.created.clone(),
+        };
     let mut record = Map::new();
+    record.insert("@context".into(), json!([CREDENTIALS_CONTEXT, CONTEXT]));
     record.insert(
-        "@context".into(),
-        json!([CREDENTIALS_CONTEXT, CONTEXT]),
+        "type".into(),
+        json!(["VerifiableCredential", OVERSIGHT_TYPE]),
     );
-    record.insert("type".into(), json!(["VerifiableCredential", OVERSIGHT_TYPE]));
     record.insert("issuer".into(), signer.did.clone().into());
     record.insert("validFrom".into(), reviewed_at.into());
     record.insert("credentialSubject".into(), Value::Object(subject));
