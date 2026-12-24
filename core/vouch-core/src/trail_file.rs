@@ -18,7 +18,6 @@
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
 
-use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -29,7 +28,6 @@ use crate::rule_request::{object, rule_name, unknown_rule};
 const RULES: &[&str] = &["open", "append", "read", "truncateTornTail"];
 
 /// The head of a trail that has no entries yet.
-const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// The form of the `"file"` text. Any other number is refused.
 const FILE_TEXT_VERSION: u64 = 1;
@@ -106,7 +104,7 @@ fn open_json(request: &Value) -> Result<Value> {
                 ));
             }
             let at = match h.count {
-                0 => Some(GENESIS.to_string()),
+                0 => Some(audit_trail::GENESIS_HASH.to_string()),
                 _ => scan.at[0].clone(),
             };
             if at.as_deref() != Some(h.head.as_str()) {
@@ -133,7 +131,7 @@ fn open_json(request: &Value) -> Result<Value> {
     };
     Ok(json!({
         "file": tracked.to_text(),
-        "state": state_json(&scan.chain),
+        "state": audit_trail::state_json(&scan.chain),
         "provenCount": proven,
     }))
 }
@@ -170,7 +168,7 @@ fn append_json(request: &Value) -> Result<Value> {
         "file": tracked.to_text(),
         "line": line,
         "entryHash": entry_hash,
-        "state": state_json(&tracked.chain),
+        "state": audit_trail::state_json(&tracked.chain),
     }))
 }
 
@@ -194,19 +192,10 @@ fn read_json(request: &Value) -> Result<Value> {
     drop(held);
     let text = String::from_utf8(bytes)
         .map_err(|_| refusal("entry_malformed: the trail file is not UTF-8 text"))?;
-    let member = |name: &str| members.get(name).cloned().unwrap_or(Value::Null);
-    let mut answer = audit_trail::trail_read_json(&json!({
-        "fn": "trailRead",
-        "text": text,
-        "after": null,
-        "mustHold": [],
-        "signedHead": member("signedHead"),
-        "publicKey": member("publicKey"),
-    }))?;
-    answer
-        .as_object_mut()
-        .ok_or_else(|| refusal("the trail check gave an answer that is not an object"))?
-        .insert("text".into(), Value::String(text));
+    let head = audit_trail::head_member(members)?;
+    let check = audit_trail::check_text(&text, None, &[], head.as_ref())?;
+    let mut answer = audit_trail::check_answer(&check);
+    answer["text"] = Value::String(text);
     Ok(answer)
 }
 
@@ -277,7 +266,7 @@ impl LastLine {
     fn of(bytes: &[u8]) -> Self {
         LastLine {
             len: bytes.len() as u64,
-            hash: hex_lower(&Sha256::digest(bytes)),
+            hash: audit_trail::hex(&Sha256::digest(bytes)),
         }
     }
 }
@@ -356,7 +345,7 @@ impl Tracked {
             members
                 .get(name)
                 .and_then(Value::as_str)
-                .filter(|h| is_hash(h))
+                .filter(|h| audit_trail::is_hash(h))
                 .map(str::to_owned)
                 .ok_or_else(bad)
         };
@@ -409,7 +398,7 @@ impl Tracked {
     }
 
     fn fits_together(&self) -> bool {
-        let empty_is_genesis = |c: &ChainState| c.count > 0 || c.head == GENESIS;
+        let empty_is_genesis = |c: &ChainState| c.count > 0 || c.head == audit_trail::GENESIS_HASH;
         let not_made_yet = self.size == 0 && self.identity.is_none() && self.seen.is_none();
         empty_is_genesis(&self.chain)
             && empty_is_genesis(&self.opened)
@@ -421,29 +410,6 @@ impl Tracked {
             && self.seen.is_none_or(|s| s[2] == self.size)
             && (cfg!(not(unix)) || self.exists == self.identity.is_some())
     }
-}
-
-fn state_json(state: &ChainState) -> Value {
-    json!({ "count": state.count, "head": state.head })
-}
-
-/// A chain state as `trailAppend` gives it back.
-fn chain_from_json(value: Option<&Value>) -> Result<ChainState> {
-    let bad = || refusal("the trail rules gave back a chain state that cannot be read");
-    let members = value.and_then(Value::as_object).ok_or_else(bad)?;
-    let count = members
-        .get("count")
-        .and_then(Value::as_u64)
-        .ok_or_else(bad)?;
-    let head = members
-        .get("head")
-        .and_then(Value::as_str)
-        .filter(|h| is_hash(h))
-        .ok_or_else(bad)?;
-    Ok(ChainState {
-        count,
-        head: head.to_owned(),
-    })
 }
 
 // ---------------------------------------------------------------------------
@@ -461,32 +427,14 @@ fn path_member(members: &Map<String, Value>) -> Result<String> {
     }
 }
 
-/// The signed head and the raw key that must have signed it, when the request
-/// gives a head. A head with no key is refused, so the check is never
-/// skipped. A key with no head checks nothing, and `provenCount` stays 0.
+/// The signed head and the key that must have signed it, when the request
+/// gives a head. The trail rules read both: a head with no key, or a key with
+/// no head, is refused, so the check is never skipped.
 fn head_member(members: &Map<String, Value>) -> Result<Option<(String, Vec<u8>)>> {
-    let document = match members.get("signedHead") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(text)) => Some(text.clone()),
-        Some(_) => return refuse("\"signedHead\" must be the signed head document, as text"),
-    };
-    let bad_key = "\"publicKey\" must be a 32-byte Ed25519 key in standard base64";
-    let key = match members.get("publicKey") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(b64)) => match STANDARD.decode(b64) {
-            Ok(raw) if raw.len() == 32 => Some(raw),
-            _ => return refuse(bad_key),
-        },
-        Some(_) => return refuse(bad_key),
-    };
-    match (document, key) {
-        (None, _) => Ok(None),
-        (Some(_), None) => refuse(
-            "\"signedHead\" needs \"publicKey\", the key of whoever signed the head. The \
-             check is never skipped",
-        ),
-        (Some(document), Some(key)) => Ok(Some((document, key))),
-    }
+    Ok(audit_trail::head_member(members)?.map(|head| {
+        let key = head.key.map(|k| k.to_vec()).unwrap_or_default();
+        (head.document.to_string(), key)
+    }))
 }
 
 /// Where a signed head says the chain stood, once its signature holds.
@@ -497,7 +445,7 @@ fn checked_head(document: &str, key: &[u8]) -> Result<ChainState> {
             reasons.join(", ")
         ))
     })?;
-    if !is_hash(&head.head) {
+    if !audit_trail::is_hash(&head.head) {
         return refuse("the audit trail does not match its signed head: head_malformed");
     }
     Ok(head)
@@ -511,30 +459,15 @@ fn checked_head(document: &str, key: &[u8]) -> Result<ChainState> {
 /// The line must read back as exactly that next entry, so a line that no
 /// reader takes is never written.
 fn build_line(chain: &ChainState, entry: &Value) -> Result<(String, ChainState)> {
-    let state = match chain.count {
-        0 => Value::Null,
-        _ => state_json(chain),
-    };
-    let built = audit_trail::trail_append_json(&json!({
-        "fn": "trailAppend",
-        "state": state,
-        "entry": entry,
-    }))?;
-    let line = built
-        .get("line")
-        .and_then(Value::as_str)
-        .ok_or_else(|| refusal("the trail rules gave back no line"))?;
-    let entry_hash = built.get("entryHash").and_then(Value::as_str);
-    let next = chain_from_json(built.get("state"))?;
+    let (line, next) = audit_trail::append(chain, audit_trail::new_entry(Some(entry))?)?;
     let reads_back = !line.is_empty()
         && !line.contains(['\n', '\r'])
         && next.count == chain.count + 1
-        && entry_hash == Some(next.head.as_str())
-        && audit_trail::read_line(chain, line).as_ref() == Ok(&next);
+        && audit_trail::read_line(chain, &line).as_ref() == Ok(&next);
     if !reads_back {
         return refuse("the new line does not read back as the next entry, so nothing was written");
     }
-    Ok((line.to_owned(), next))
+    Ok((line, next))
 }
 
 /// Open the trail file to append to it. It is made only when it was not there
@@ -748,7 +681,7 @@ impl Scan {
         Scan {
             chain: ChainState {
                 count: 0,
-                head: GENESIS.into(),
+                head: audit_trail::GENESIS_HASH.into(),
             },
             size: 0,
             ends_newline: true,
@@ -804,7 +737,7 @@ fn scan(file: &File, marks: &[u64]) -> Result<Scan> {
                 ))
             }
         };
-        if next.count != found.chain.count + 1 || !is_hash(&next.head) {
+        if next.count != found.chain.count + 1 || !audit_trail::is_hash(&next.head) {
             return refuse("the trail rules gave back a chain state that does not follow");
         }
         found.chain = next;
@@ -1194,15 +1127,6 @@ fn io_refusal(what: &str, path: &str, e: &io::Error) -> CoreError {
     ))
 }
 
-/// 64 lowercase hex characters, the form of every hash in a trail.
-fn is_hash(text: &str) -> bool {
-    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-fn hex_lower(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1289,7 +1213,7 @@ mod tests {
             },
             opened: ChainState {
                 count: 0,
-                head: GENESIS.into(),
+                head: audit_trail::GENESIS_HASH.into(),
             },
         };
         let text = tracked.to_text();

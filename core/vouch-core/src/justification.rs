@@ -21,21 +21,24 @@
 //! references to fetch. The host fetches them and asks again with the same
 //! request and `artifacts`, one entry per reference: `{"text": ...}`,
 //! `{"json": ...}`, `{"bytesB64": ...}`, or null when it could not be fetched.
-//! Every other answer is `{"result": {"ok", "reason"}}`.
+//! Every other answer is `{"ok", "reason"}`.
+//!
+//! The credential and the justification are given as JSON text, so no number
+//! changes on the way. A did:key issuer's proof must be made with the key its
+//! DID holds.
 
 use serde_json::{json, Map, Value};
 
-use crate::deliberation::{get, has_type, obj, present, required, too_deep, Key};
 use crate::error::Result;
 use crate::reasoning::{
     REASONED_ACTION_TYPE, REASON_EVIDENCE_HASH_MISMATCH, REASON_EVIDENCE_UNRESOLVED,
     REASON_INVALID_PROOF, REASON_JUSTIFICATION_DIGEST_MISMATCH, REASON_MISSING_COMMITMENT,
     REASON_NOT_REASONED_ACTION, REASON_UNANCHORED_CLAIM,
 };
-use crate::rule_request::object;
+use crate::rule_request::{get, has_type, obj, object, present, record_text, refused, too_deep};
+use crate::signed_record::{required_key, Key};
 
-/// The justification names another action than the one it is given for.
-pub const REASON_JUSTIFICATION_INTENT_MISMATCH: &str = "justification_intent_mismatch";
+pub use crate::reasoning::REASON_JUSTIFICATION_INTENT_MISMATCH;
 
 /// What the check comes to: a reason (None is a yes), or the references the
 /// host must fetch first.
@@ -45,7 +48,7 @@ enum Outcome {
 }
 
 /// The credential is a reasoned action whose proof names a key of its issuer
-/// and holds under `key`.
+/// and holds under `key`. A did:key issuer signs only with its own key.
 fn signed(credential: &Value, key: &Key) -> core::result::Result<(), &'static str> {
     if !has_type(credential, REASONED_ACTION_TYPE) {
         return Err(REASON_NOT_REASONED_ACTION);
@@ -57,13 +60,16 @@ fn signed(credential: &Value, key: &Key) -> core::result::Result<(), &'static st
         crate::credentials::issuer_did(credential),
         credential.get("proof"),
     ) {
-        (Some(did), Some(proof)) => crate::credentials::proof_bound_to_issuer(proof, did),
+        (Some(did), Some(proof)) => {
+            crate::credentials::proof_bound_to_issuer(proof, did)
+                && crate::signed_record::did_key_allows(did, raw)
+        }
         _ => false,
     };
     if !named
         || too_deep(credential)
         || !matches!(
-            crate::data_integrity::verify_proof(credential, raw),
+            crate::data_integrity::verify_proof(credential, raw.as_slice()),
             Ok(true)
         )
     {
@@ -72,25 +78,13 @@ fn signed(credential: &Value, key: &Key) -> core::result::Result<(), &'static st
     Ok(())
 }
 
-/// Both are JSON objects with the same canonical JSON.
-fn same_action(taken: Option<&Value>, named: Option<&Value>) -> bool {
-    match (taken, named) {
-        (Some(taken), Some(named)) if taken.is_object() && named.is_object() => {
-            crate::jcs::canonicalize(taken) == crate::jcs::canonicalize(named)
-        }
-        _ => false,
-    }
-}
+use crate::reasoning::same_intent as same_action;
 
 /// The hash of one fetched artifact. `Ok(None)`: it could not be fetched.
 /// `Ok(Some(None))`: it has no hash (an artifact that is neither text nor a
 /// JSON object). A form the host should not send is an error.
 fn artifact_hash(form: Option<&Value>) -> Result<Option<Option<String>>> {
-    let refusal = || {
-        crate::deliberation::refused(
-            "each artifact is null, {\"text\"}, {\"json\"} or {\"bytesB64\"}",
-        )
-    };
+    let refusal = || refused("each artifact is null, {\"text\"}, {\"json\"} or {\"bytesB64\"}");
     let Some(form) = form.filter(|f| !f.is_null()) else {
         return Ok(None);
     };
@@ -178,10 +172,10 @@ fn check(
     Ok(Outcome::Done(None))
 }
 
-/// `{"justification", "credential", "publicKey", "artifacts"? {ref: form |
-/// null}}` to `{"ask": {"refs"}}` or `{"result": {"ok", "reason"}}`. See the
-/// module text for the checks and the forms. `ok` is true only when there
-/// is no reason. A request that cannot be used is an error.
+/// `{"justification": text, "credential": text, "publicKey", "artifacts"?
+/// {ref: form | null}}` to `{"ask": {"refs"}}` or `{"ok", "reason"}`. See the
+/// module text for the checks and the forms. `ok` is true only when there is
+/// no reason. A request that cannot be used is an error.
 pub(crate) fn verify_justification_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let r = object(
@@ -194,23 +188,25 @@ pub(crate) fn verify_justification_json(request: &Value) -> Result<Value> {
             "artifacts",
         ],
     )?;
-    let justification = required(r, "justification")?;
-    let credential = required(r, "credential")?;
-    let key = Key::read(required(r, "publicKey")?, "publicKey")?;
+    let justification =
+        record_text(r, "justification")?.ok_or_else(|| refused("justification is required"))?;
+    let credential =
+        record_text(r, "credential")?.ok_or_else(|| refused("credential is required"))?;
+    let key = required_key(r, "publicKey")?;
     let artifacts = match present(r, "artifacts") {
         None => None,
         Some(Value::Object(artifacts)) => Some(artifacts),
         Some(_) => {
-            return Err(crate::deliberation::refused(
+            return Err(refused(
                 "artifacts must map each reference to what was fetched",
             ))
         }
     };
-    Ok(match check(justification, credential, &key, artifacts)? {
+    Ok(match check(&justification, &credential, &key, artifacts)? {
         Outcome::Ask(refs) => json!({"ask": {"refs": refs}}),
         Outcome::Done(reason) => {
             let ok = reason.is_none();
-            json!({"result": {"ok": ok, "reason": reason}})
+            json!({"ok": ok, "reason": reason})
         }
     })
 }
@@ -263,18 +259,15 @@ mod tests {
 
     fn ask(justification: &Value, credential: &Value, artifacts: Value) -> Value {
         verify_justification_json(&json!({
-            "fn": "verifyJustification", "justification": justification,
-            "credential": credential, "publicKey": key(), "artifacts": artifacts,
+            "fn": "verifyJustification", "justification": justification.to_string(),
+            "credential": credential.to_string(), "publicKey": key(), "artifacts": artifacts,
         }))
         .unwrap_or_else(|e| json!({"error": e.to_string()}))
     }
 
     fn reason(answer: &Value) -> Value {
-        assert_eq!(
-            answer["result"]["ok"],
-            json!(answer["result"]["reason"].is_null())
-        );
-        answer["result"]["reason"].clone()
+        assert_eq!(answer["ok"], json!(answer["reason"].is_null()));
+        answer["reason"].clone()
     }
 
     #[test]
@@ -285,7 +278,7 @@ mod tests {
             first,
             json!({"ask": {"refs": ["urn:msg:42", "urn:note:7"]}})
         );
-        assert!(first.get("result").is_none());
+        assert!(first.get("ok").is_none());
         assert_eq!(reason(&ask(&j, &c, artifacts.clone())), Value::Null);
         let mut missing = artifacts.clone();
         missing["urn:note:7"] = Value::Null;
@@ -311,7 +304,8 @@ mod tests {
         );
         let (j, c, _) = case();
         let other = verify_justification_json(&json!({
-            "fn": "verifyJustification", "justification": j, "credential": c,
+            "fn": "verifyJustification", "justification": j.to_string(),
+            "credential": c.to_string(),
             "publicKey": STANDARD.encode(crate::keys::Ed25519KeyPair::from_seed(&[6u8; 32]).public_key()),
         }))
         .unwrap();
@@ -351,9 +345,14 @@ mod tests {
         }
         assert!(ask(&j, &c, json!([])).get("error").is_some());
         let extra = verify_justification_json(&json!({
-            "fn": "verifyJustification", "justification": j, "credential": c,
-            "publicKey": key(), "resolver": true,
+            "fn": "verifyJustification", "justification": j.to_string(),
+            "credential": c.to_string(), "publicKey": key(), "resolver": true,
         }));
         assert!(extra.is_err());
+        let as_object = verify_justification_json(&json!({
+            "fn": "verifyJustification", "justification": j, "credential": c.to_string(),
+            "publicKey": key(),
+        }));
+        assert!(as_object.is_err());
     }
 }

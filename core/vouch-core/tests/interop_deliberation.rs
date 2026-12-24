@@ -1,10 +1,9 @@
 //! Proof of deliberation and the check of a justification, through the
 //! reasoning entry every language calls (`vouch_reasoning_rules`).
 //!
-//! The scenarios here pin the answers of the Python reference. Set
-//! `VOUCH_DELIBERATION_CASES` to a file of cases the reference answered (one
-//! JSON object per line) to compare many random inputs as well: the core must
-//! give the same answer, and it may never say yes where the reference says no.
+//! The scenarios here pin the answers of the Python reference, and the shared
+//! vector `test-vectors/deliberation/vector.json` is run case by case: the
+//! core must give the same reason for each.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
@@ -52,6 +51,9 @@ impl Party {
     fn vm(&self) -> String {
         format!("{}#key-1", self.did)
     }
+    fn signer(&self) -> Value {
+        json!({"did": self.did, "verificationMethod": self.vm(), "seed": self.seed()})
+    }
     /// Sign `credential` again, after a member was changed by hand.
     fn sign(&self, credential: &Value) -> Value {
         self.sign_as(credential, &self.vm())
@@ -67,15 +69,63 @@ impl Party {
     }
 }
 
-/// One request through the entry, as text, as a binding sends it.
+/// The members that hold one signed record, and those that hold a list.
+const RECORDS: [&str; 6] = [
+    "executeCredential",
+    "intentCredential",
+    "escrowReceipt",
+    "logReceipt",
+    "credential",
+    "justification",
+];
+const RECORD_LISTS: [&str; 2] = ["vetoes", "otherIntents"];
+
+/// A request with every record given as JSON text, as the rules take it. A
+/// member that is already text, or that is not a record, stays as it is.
+fn records_as_text(request: &Value) -> Value {
+    let mut out = request.clone();
+    let text = |v: &Value| match v {
+        Value::Object(_) => json!(v.to_string()),
+        other => other.clone(),
+    };
+    // The older reasoning rules take their records as objects.
+    let older = [
+        "evidenceAnchor",
+        "buildJustification",
+        "signReasonedAction",
+        "justificationDigest",
+        "buildEscrowReceipt",
+    ];
+    if older.contains(&request["fn"].as_str().unwrap_or_default()) {
+        return out;
+    }
+    for name in RECORDS {
+        if let Some(v) = out.get(name).cloned() {
+            out[name] = text(&v);
+        }
+    }
+    for name in RECORD_LISTS {
+        if let Some(Value::Array(items)) = out.get(name).cloned() {
+            out[name] = Value::Array(items.iter().map(text).collect());
+        }
+    }
+    out
+}
+
+/// One request through the entry, as text, as a binding sends it. A builder's
+/// answer is its record, read back.
 fn call(request: &Value) -> Result<Value, String> {
-    vouch_core::reasoning_json::rules_json_text(request.to_string()).map_err(|e| e.to_string())
+    let answer = vouch_core::reasoning_json::rules_json_text(records_as_text(request).to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(match answer.get("document").and_then(Value::as_str) {
+        Some(document) => serde_json::from_str(document).unwrap(),
+        None => answer,
+    })
 }
 
 fn announce_with(class: &str, wait: u64, people: Value) -> Value {
     call(&json!({
-        "fn": "commitIntent", "seed": AGENT.seed(), "issuerDid": AGENT.did,
-        "verificationMethod": AGENT.vm(),
+        "fn": "commitIntent", "signer": AGENT.signer(),
         "intent": {"action": "transfer_funds", "target": "acct:vendor-1", "resource": "usd:5000"},
         "reversibilityClass": class, "minSeconds": wait, "vetoAuthorities": people,
         "opensAt": OPENED, "credentialId": "urn:uuid:intent-1",
@@ -89,8 +139,7 @@ fn announce() -> Value {
 
 fn execute(intent: &Value, closed: &str) -> Value {
     call(&json!({
-        "fn": "execute", "seed": AGENT.seed(), "issuerDid": AGENT.did,
-        "verificationMethod": AGENT.vm(), "intentCredential": intent, "closedAt": closed,
+        "fn": "execute", "signer": AGENT.signer(), "intentCredential": intent, "closedAt": closed,
         "credentialId": "urn:uuid:ex-1",
     }))
     .unwrap()
@@ -98,7 +147,7 @@ fn execute(intent: &Value, closed: &str) -> Value {
 
 fn veto(by: &Party, intent: &Value) -> Value {
     call(&json!({
-        "fn": "vetoIntent", "seed": by.seed(), "issuerDid": by.did, "verificationMethod": by.vm(),
+        "fn": "vetoIntent", "signer": by.signer(),
         "intentCredential": intent, "reason": "too risky", "validFrom": NOW,
         "credentialId": "urn:uuid:veto-1",
     }))
@@ -197,7 +246,7 @@ fn the_records_are_written_as_the_reference_writes_them() {
     );
     // Without a seed, the unsigned record for the host to sign.
     let unsigned = call(&json!({
-        "fn": "vetoIntent", "issuerDid": BOSS.did, "verificationMethod": BOSS.vm(),
+        "fn": "vetoIntent", "signer": {"did": BOSS.did, "verificationMethod": BOSS.vm()},
         "intentCredential": intent, "reason": "too risky", "validFrom": NOW,
         "credentialId": "urn:uuid:veto-1",
     }))
@@ -206,8 +255,7 @@ fn the_records_are_written_as_the_reference_writes_them() {
     assert_eq!(BOSS.sign(&unsigned), veto(&BOSS, &intent));
     // The reference refuses a wait or a reason given as null.
     let mut no_wait = json!({
-        "fn": "commitIntent", "seed": AGENT.seed(), "issuerDid": AGENT.did,
-        "verificationMethod": AGENT.vm(),
+        "fn": "commitIntent", "signer": AGENT.signer(),
         "intent": {"action": "a", "target": "b"},
         "reversibilityClass": "reversible", "minSeconds": null, "opensAt": OPENED,
     });
@@ -218,10 +266,22 @@ fn the_records_are_written_as_the_reference_writes_them() {
         json!(0)
     );
     assert!(call(&json!({
-        "fn": "vetoIntent", "issuerDid": BOSS.did, "verificationMethod": BOSS.vm(),
+        "fn": "vetoIntent", "signer": {"did": BOSS.did, "verificationMethod": BOSS.vm()},
         "intentCredential": intent, "reason": null, "validFrom": NOW,
     }))
     .is_err());
+    // The builder's own answer: the record as text, and whether it is signed.
+    let answer = vouch_core::reasoning_json::rules_json_text(
+        records_as_text(&json!({
+            "fn": "vetoIntent", "signer": BOSS.signer(), "intentCredential": intent,
+            "validFrom": NOW,
+        }))
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(answer["signed"], json!(true));
+    assert!(answer["document"].is_string());
+    assert_eq!(answer.as_object().unwrap().len(), 2);
 }
 
 #[test]
@@ -307,8 +367,7 @@ fn the_wait_counts_from_the_latest_witness_on_the_checkers_clock() {
 #[test]
 fn an_announcement_dated_back_does_not_shorten_the_wait() {
     let intent = call(&json!({
-        "fn": "commitIntent", "seed": AGENT.seed(), "issuerDid": AGENT.did,
-        "verificationMethod": AGENT.vm(),
+        "fn": "commitIntent", "signer": AGENT.signer(),
         "intent": {"action": "transfer_funds", "target": "acct:vendor-1", "resource": "usd:5000"},
         "reversibilityClass": "irreversible-financial", "minSeconds": DAY,
         "opensAt": "2026-12-22T00:00:00Z", "credentialId": "urn:uuid:intent-1",
@@ -345,9 +404,21 @@ fn the_wrong_key_a_changed_signature_and_a_missing_key_never_pass() {
         json!("invalid_proof")
     );
     assert!(is_error(&check(json!({"executorPublicKey": null}))));
-    assert!(is_error(&check(
-        json!({"executorPublicKey": "not base64!"})
-    )));
+    assert_eq!(
+        check(json!({"executorPublicKey": 5})),
+        json!("invalid_proof")
+    );
+    // Text that is no key checks nothing.
+    assert_eq!(
+        check(json!({"executorPublicKey": "not base64!"})),
+        json!("invalid_proof")
+    );
+    // The same key as Multikey text checks the same.
+    let multikey = vouch_core::multikey::encode_ed25519_public(
+        &Ed25519KeyPair::from_seed(&[AGENT.n; 32]).public_key(),
+    )
+    .unwrap();
+    assert_eq!(check(json!({"executorPublicKey": multikey})), Value::Null);
     // A small-order point is never a key.
     let weak = STANDARD.encode(
         [1u8]
@@ -528,8 +599,7 @@ fn a_risky_class_needs_a_wait_that_can_be_read() {
         json!("challenge_window_not_elapsed")
     );
     let refused = call(&json!({
-        "fn": "commitIntent", "seed": AGENT.seed(), "issuerDid": AGENT.did,
-        "verificationMethod": AGENT.vm(), "intent": {"action": "a", "target": "b"},
+        "fn": "commitIntent", "signer": AGENT.signer(), "intent": {"action": "a", "target": "b"},
         "reversibilityClass": "irreversible-external", "minSeconds": 0, "opensAt": NOW,
     }));
     assert!(refused.is_err());
@@ -584,12 +654,32 @@ fn a_named_persons_no_stops_the_action() {
         ),
         unchecked
     );
-    // A no that fails its signature, or from someone not named, is not a no.
+    // A no that names that person and fails under the key given may be
+    // signed with another key of theirs: nobody here can tell, so it refuses.
     assert_eq!(
         check_with(
             &execution,
             &intent,
             json!({"vetoes": [no], "vetoPublicKeys": {BOSS.did: OTHER.key()}})
+        ),
+        unchecked
+    );
+    assert_eq!(
+        check_with(
+            &execution,
+            &intent,
+            json!({"vetoes": [no], "vetoPublicKeys": {BOSS.did: 5}})
+        ),
+        unchecked
+    );
+    // A no that names another party's key and fails under the person's key,
+    // or one from someone not named and given no key, is not a no.
+    let named_other = OTHER.sign_as(&no, &OTHER.vm());
+    assert_eq!(
+        check_with(
+            &execution,
+            &intent,
+            json!({"vetoes": [named_other], "vetoPublicKeys": {BOSS.did: BOSS.key()}})
         ),
         Value::Null
     );
@@ -598,18 +688,28 @@ fn a_named_persons_no_stops_the_action() {
         check_with(&execution, &intent, json!({"vetoes": [stranger]})),
         Value::Null
     );
-    for odd in [json!({"a": no}), json!([5]), json!("no")] {
+    // Given that person's key, their no counts even when not named.
+    assert_eq!(
+        check_with(
+            &execution,
+            &intent,
+            json!({"vetoes": [stranger], "vetoPublicKeys": {OTHER.did: OTHER.key()}})
+        ),
+        json!("vetoed")
+    );
+    for odd in [
+        json!({"a": no}),
+        json!([5]),
+        json!("no"),
+        json!(["[]"]),
+        json!(["{"]),
+    ] {
         assert!(is_error(&check_with(
             &execution,
             &intent,
             json!({"vetoes": odd})
         )));
     }
-    assert!(is_error(&check_with(
-        &execution,
-        &intent,
-        json!({"vetoes": [no], "vetoPublicKeys": {BOSS.did: 5}})
-    )));
 }
 
 fn escrow_receipt(by: &Party, agent: &str, digest: &str, when: &str) -> Value {
@@ -644,9 +744,10 @@ fn an_escrow_receipt_is_a_witness_when_it_holds_up() {
         json!("escrow_receipt_invalid")
     );
     assert_eq!(
-        ask(json!("receipt"), json!(ESCROW.key())),
+        ask(json!("\"receipt\""), json!(ESCROW.key())),
         json!("escrow_receipt_invalid")
     );
+    assert!(is_error(&ask(json!("receipt"), json!(ESCROW.key()))));
     let theirs = escrow_receipt(&ESCROW, BOSS.did, &digest, "2026-12-23T11:59:00Z");
     assert_eq!(
         ask(theirs, json!(ESCROW.key())),
@@ -769,7 +870,7 @@ fn an_announcement_made_twice_with_less_care_is_refused() {
     let other_key = OTHER.sign_as(&careful, "did:web:agent.example#key-2");
     assert_eq!(
         check_with(&execution, &intent, json!({"otherIntents": [other_key]})),
-        json!("intent_not_checked")
+        json!("other_intent_not_checked")
     );
     // Reversible first, then the real class: the weaker one is refused.
     let weak = announce_with("reversible", 0, json!([]));
@@ -778,7 +879,7 @@ fn an_announcement_made_twice_with_less_care_is_refused() {
         check_with(&weak_run, &weak, json!({"otherIntents": [intent]})),
         json!("intent_weakened")
     );
-    for odd in [json!([5]), json!({"a": 1})] {
+    for odd in [json!([5]), json!({"a": 1}), json!(["[1]"])] {
         assert!(is_error(&check_with(
             &execution,
             &intent,
@@ -797,7 +898,8 @@ fn a_request_that_cannot_be_used_is_an_error() {
         json!({"executeCredential": null}),
         json!({"intentCredential": null}),
         json!({"vetoPublicKeys": [BOSS.key()]}),
-        json!({"intentPublicKey": 5}),
+        json!({"minClass": "risky"}),
+        json!({"minClass": 2}),
     ] {
         assert!(
             is_error(&check_with(&execution, &intent, extra.clone())),
@@ -882,23 +984,23 @@ fn a_justification_is_checked_after_the_host_fetches_its_evidence() {
         json!({"ask": {"refs": ["urn:msg:42", "urn:note:7"]}})
     );
     let done = justify(&credential, &justification, found());
-    assert_eq!(done, json!({"result": {"ok": true, "reason": null}}));
+    assert_eq!(done, json!({"ok": true, "reason": null}));
     let mut missing = found();
     missing["urn:msg:42"] = Value::Null;
     assert_eq!(
-        justify(&credential, &justification, missing)["result"],
+        justify(&credential, &justification, missing),
         json!({"ok": false, "reason": "evidence_unresolved"})
     );
     let mut forged = found();
     forged["urn:note:7"] = json!({"bytesB64": STANDARD.encode(b"invoice 8 is due")});
     assert_eq!(
-        justify(&credential, &justification, forged)["result"]["reason"],
+        justify(&credential, &justification, forged)["reason"],
         json!("evidence_hash_mismatch")
     );
     let as_bytes = json!({"urn:msg:42": {"json": {"text": "please pay"}},
                           "urn:note:7": {"bytesB64": STANDARD.encode(b"invoice 7 is due")}});
     assert_eq!(
-        justify(&credential, &justification, as_bytes)["result"]["ok"],
+        justify(&credential, &justification, as_bytes)["ok"],
         json!(true)
     );
 }
@@ -910,7 +1012,7 @@ fn a_justification_for_another_action_is_refused() {
     let (credential, justification) = reasoned(&pay, &weather);
     for artifacts in [Value::Null, found()] {
         assert_eq!(
-            justify(&credential, &justification, artifacts)["result"],
+            justify(&credential, &justification, artifacts),
             json!({"ok": false, "reason": "justification_intent_mismatch"})
         );
     }
@@ -925,164 +1027,66 @@ fn a_justification_is_opened_only_under_the_agents_signature() {
         "publicKey": OTHER.key(),
     }))
     .unwrap();
-    assert_eq!(other_key["result"]["reason"], json!("invalid_proof"));
+    assert_eq!(other_key["reason"], json!("invalid_proof"));
     let mut changed = credential.clone();
     changed["credentialSubject"]["intent"]["target"] = json!("account:1");
     assert_eq!(
-        justify(&changed, &justification, found())["result"]["reason"],
+        justify(&changed, &justification, found())["reason"],
         json!("invalid_proof")
     );
     let named_other = AGENT.sign_as(&credential, &OTHER.vm());
     assert_eq!(
-        justify(&named_other, &justification, found())["result"]["reason"],
+        justify(&named_other, &justification, found())["reason"],
         json!("invalid_proof")
     );
     let mut not_reasoned = credential.clone();
     not_reasoned["type"] = json!(["VerifiableCredential"]);
     let not_reasoned = AGENT.sign(&not_reasoned);
     assert_eq!(
-        justify(&not_reasoned, &justification, found())["result"]["reason"],
+        justify(&not_reasoned, &justification, found())["reason"],
         json!("not_reasoned_action")
     );
     let mut rewritten = justification.clone();
     rewritten["commitmentLevel"] = json!(9);
     assert_eq!(
-        justify(&credential, &rewritten, found())["result"]["reason"],
+        justify(&credential, &rewritten, found())["reason"],
         json!("justification_digest_mismatch")
     );
 }
 
 // ---------------------------------------------------------------------------
-// Many random cases, answered by the Python reference
+// The shared vector
 // ---------------------------------------------------------------------------
 
-#[derive(Default, Debug)]
-struct Tally {
-    same: usize,
-    stricter_allowed: usize,
-    different: Vec<String>,
-    looser: Vec<String>,
-}
-
-fn says_no(answer: &Result<Value, String>) -> bool {
-    match answer {
-        Err(_) => true,
-        Ok(a) => a.get("ok") != Some(&json!(true)) && a.pointer("/result/ok") != Some(&json!(true)),
-    }
-}
-
-fn compare_case(case: &Value, tally: &mut Tally) {
-    let name = case["name"].as_str().unwrap_or("?").to_string();
-    let request = &case["request"];
-    let expect = &case["expect"];
-    let stricter_ok = case["allow"] == json!("stricter");
-    let first = call(request);
-    let looser = |tally: &mut Tally, got: &dyn core::fmt::Debug| {
-        tally
-            .looser
-            .push(format!("{name}: expected {expect}, got {got:?}"));
-    };
-    if request["fn"] == json!("verifyJustification") {
-        let mut answer = first;
-        if let Ok(ask) = &answer {
-            if ask.get("ask").is_some() {
-                let mut again = request.clone();
-                again["artifacts"] = expect["artifacts"].clone();
-                answer = call(&again);
-            }
-        }
-        let want = &expect["result"];
-        let got = answer
-            .as_ref()
-            .ok()
-            .map(|a| a.pointer("/result/reason").cloned());
-        if want == "crash" {
-            if says_no(&answer) {
-                tally.stricter_allowed += 1;
-            } else {
-                looser(tally, &answer);
-            }
-        } else if got == Some(Some(want.clone())) {
-            tally.same += 1;
-        } else if want.is_null() && says_no(&answer) {
-            if stricter_ok {
-                tally.stricter_allowed += 1;
-            } else {
-                tally
-                    .different
-                    .push(format!("{name}: expected {want}, got {answer:?}"));
-            }
-        } else if !says_no(&answer) {
-            looser(tally, &answer);
-        } else {
-            tally
-                .different
-                .push(format!("{name}: expected {want}, got {answer:?}"));
-        }
-        return;
-    }
-    if let Some(want) = expect.get("credential") {
-        // Byte for byte, member order included.
-        let want = serde_json::to_vec(want).unwrap();
-        match first {
-            Ok(made) if serde_json::to_vec(&made).unwrap() == want => tally.same += 1,
-            other => tally.different.push(format!("{name}: built {other:?}")),
-        }
-        return;
-    }
-    if expect.get("error") == Some(&json!(true)) {
-        match &first {
-            Err(_) => tally.same += 1,
-            Ok(a) if a.get("ok") == Some(&json!(true)) => looser(tally, &first),
-            // The reference raises late; a case marked stricter may be
-            // refused before that point.
-            Ok(_) if stricter_ok => tally.stricter_allowed += 1,
-            Ok(_) => tally
-                .different
-                .push(format!("{name}: the reference raised, got {first:?}")),
-        }
-        return;
-    }
-    let want = &expect["reason"];
-    match &first {
-        Ok(a) if &a["reason"] == want => tally.same += 1,
-        Ok(a) if a["ok"] == json!(true) => looser(tally, &first),
-        // A case marked stricter may be refused earlier, for another reason.
-        _ if stricter_ok => tally.stricter_allowed += 1,
-        _ => tally
-            .different
-            .push(format!("{name}: expected {want}, got {first:?}")),
-    }
-}
-
+/// Every case of `test-vectors/deliberation/vector.json` gives the reason the
+/// reference gives. The vector writes records as JSON objects; they are sent
+/// as text, as the rules take them.
 #[test]
-fn many_random_cases_match_the_reference() {
-    let Ok(path) = std::env::var("VOUCH_DELIBERATION_CASES") else {
-        eprintln!("VOUCH_DELIBERATION_CASES is not set: no random cases compared");
-        return;
-    };
-    let text = std::fs::read_to_string(&path).expect("read the cases");
-    let mut tally = Tally::default();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let case: Value = serde_json::from_str(line).expect("a case is JSON");
-        compare_case(&case, &mut tally);
+fn the_shared_vector_gives_the_same_reasons() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-vectors/deliberation/vector.json"
+    );
+    let vector: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(
+        vector["requireWitnessByDefault"],
+        json!(vouch_core::deliberation::REQUIRE_WITNESS_BY_DEFAULT)
+    );
+    let cases = vector["cases"].as_array().unwrap();
+    assert!(cases.len() >= 34);
+    let mut differences = Vec::new();
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let answer = call(&case["request"]);
+        match answer {
+            Ok(answer) if answer["reason"] == case["expected"] => {
+                assert_eq!(answer["ok"], json!(answer["reason"].is_null()), "{name}");
+            }
+            other => differences.push(format!(
+                "{name}: expected {}, got {other:?}",
+                case["expected"]
+            )),
+        }
     }
-    eprintln!(
-        "same {}, stricter where allowed {}, different {}, looser {}",
-        tally.same,
-        tally.stricter_allowed,
-        tally.different.len(),
-        tally.looser.len()
-    );
-    for line in tally.different.iter().chain(&tally.looser).take(40) {
-        eprintln!("{line}");
-    }
-    assert!(
-        tally.looser.is_empty(),
-        "the core said yes where the reference said no"
-    );
-    assert!(
-        tally.different.is_empty(),
-        "the core and the reference differ"
-    );
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
 }

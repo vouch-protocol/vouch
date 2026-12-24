@@ -74,9 +74,7 @@ pub fn line(event: &Event) -> Result<String> {
             "a recorder line nests at most {MAX_LINE_NESTING} levels"
         ));
     }
-    let mut out = String::new();
-    py_dumps(&entry, &mut out);
-    Ok(out)
+    Ok(crate::py_json_line::dumps(&entry))
 }
 
 /// A protocol time as Python's `datetime.isoformat()` writes it in UTC, and a
@@ -141,69 +139,4 @@ pub(crate) fn recorder_line_json(request: &Value) -> Result<Value> {
         metadata: members("metadata")?,
     };
     Ok(json!({ "line": line(&event)? }))
-}
-
-/// A value as Python's `json.dumps` writes it with its defaults.
-fn py_dumps(value: &Value, out: &mut String) {
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(true) => out.push_str("true"),
-        Value::Bool(false) => out.push_str("false"),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => out.push_str(&i.to_string()),
-            (None, Some(u), _) => out.push_str(&u.to_string()),
-            (None, None, Some(f)) => out.push_str(&crate::grant_chain::py_repr_float(f)),
-            (None, None, None) => out.push_str("null"),
-        },
-        Value::String(s) => py_string(s, out),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                py_dumps(item, out);
-            }
-            out.push(']');
-        }
-        Value::Object(members) => {
-            out.push('{');
-            for (i, (name, item)) in members.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                py_string(name, out);
-                out.push_str(": ");
-                py_dumps(item, out);
-            }
-            out.push('}');
-        }
-    }
-}
-
-/// A string as Python's `json.dumps` writes it with `ensure_ascii`: the short
-/// escapes for quote, backslash and five control characters, and `\uXXXX`
-/// (lower case, a surrogate pair above U+FFFF) for every other character
-/// outside space to tilde.
-fn py_string(s: &str, out: &mut String) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            ' '..='~' => out.push(c),
-            _ => {
-                let mut units = [0u16; 2];
-                for unit in c.encode_utf16(&mut units) {
-                    out.push_str(&format!("\\u{unit:04x}"));
-                }
-            }
-        }
-    }
-    out.push('"');
 }

@@ -14,34 +14,42 @@
 //! In between, anyone the announcement names may sign a `VouchVetoCredential`
 //! with `vetoIntent`.
 //!
-//! `checkExecution` checks it all on the checker's own clock (`now`). A risky
-//! action also needs a witness for the start of its wait: the time the checker
-//! first saw the announcement (`seenAt`), an escrow receipt or a public log
-//! receipt. Without one it is refused, unless the caller turns that off with
-//! `requireWitness: false`. [`REQUIRE_WITNESS_BY_DEFAULT`] is the one place
-//! that sets the default.
+//! `checkExecution` checks it all on the checker's own clock (`now`). An action
+//! that is risky or sets a wait also needs a witness for the start of its
+//! wait: the time the checker first saw the announcement (`seenAt`), an escrow
+//! receipt or a public log receipt. Without one it is refused, unless the
+//! caller turns that off with `requireWitness: false`.
+//! [`REQUIRE_WITNESS_BY_DEFAULT`] is the one place that sets the default.
 //!
 //! Each record is an ordinary `eddsa-jcs-2022` Verifiable Credential, written
-//! as the Python reference writes it. The proof of an announcement and of an
-//! execution must name a key of the record's own issuer. Keys in requests are
-//! standard base64 of the raw 32 bytes; an empty text is a key that checks
-//! nothing.
+//! as the Python reference writes it. Records go in and come out as JSON
+//! text, so no number changes on the way. The builders take a `signer`
+//! (see [`crate::signed_record`]) and answer `{"document": text, "signed"}`.
+//! The proof of an announcement and of an execution must name a key of the
+//! record's own issuer, and a did:key issuer's proof must be made with the
+//! key its DID holds. A key is Multikey text, a JWK or standard base64; a key
+//! that cannot be used checks nothing.
 //!
 //! What stays with the caller: the keys (take them from a source you trust),
-//! the class (it is the agent's own word; compare it with your own rule for
-//! that kind of action), collecting vetoes before the check, and keeping the
+//! the class (it is the agent's own word; give your own rule for that kind of
+//! action as `minClass`), collecting vetoes before the check, and keeping the
 //! ids of the executions you accepted, so that each counts once.
 //!
 //! Nothing here reads a file, the clock or the network. The host gives every
 //! time.
 
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use base64::Engine;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::error::{CoreError, Result};
-use crate::rule_request::object;
+use crate::error::Result;
+use crate::grant_chain::truthy;
+use crate::merkle::encode_multibase as mb64;
+use crate::rule_request::{
+    get, has_type, obj, object, present, record_text, record_texts, refused, required, too_deep,
+};
+use crate::signed_record::{
+    document_answer, key_member, required_key, signer_member, Created, Key,
+};
 
 /// The type of an announcement.
 pub const INTENT_TYPE: &str = "VouchIntentCredential";
@@ -71,8 +79,9 @@ const KNOWN_CLASSES: [&str; 5] = [
     CLASS_IRREVERSIBLE_EXTERNAL,
 ];
 
-/// Whether a risky action needs a witness for the start of its wait when the
-/// caller does not say (`requireWitness`). This is the one place to change it.
+/// Whether an action that is risky or sets a wait needs a witness for the
+/// start of its wait when the caller does not say (`requireWitness`). This is
+/// the one place to change it.
 pub const REQUIRE_WITNESS_BY_DEFAULT: bool = true;
 
 /// The execution's signature does not hold under the key given.
@@ -95,11 +104,19 @@ pub const REASON_WINDOW_MISSING: &str = "window_missing";
 pub const REASON_CLOSED_IN_FUTURE: &str = "closed_in_future";
 /// Nobody but the agent says when the wait of a risky action began.
 pub const REASON_WINDOW_NOT_WITNESSED: &str = "window_not_witnessed";
-/// A named person's no came without that person's key. The answer carries
-/// whose: `veto_not_checked:issuer=<did>`.
+/// A veto names a person who may object, and the key given for that person
+/// does not verify it: no key, another key of theirs, or a veto changed after
+/// signing. When the DID is plain text the answer carries whose:
+/// `veto_not_checked:issuer=<did>`.
 pub const REASON_VETO_NOT_CHECKED: &str = "veto_not_checked";
+/// The announcement gives the action a safer class than the caller's own
+/// rule (`minClass`).
+pub const REASON_CLASS_BELOW_MINIMUM: &str = "class_below_minimum";
 /// The same action was also announced with more care.
 pub const REASON_INTENT_WEAKENED: &str = "intent_weakened";
+/// An announcement of the same action with more care was signed with another
+/// key of the agent, so it was not checked here.
+pub const REASON_OTHER_INTENT_NOT_CHECKED: &str = "other_intent_not_checked";
 /// A time in the announcement or the execution cannot be read.
 pub const REASON_MALFORMED_TIME: &str = "malformed_time";
 /// A public log's tree head does not hold up.
@@ -107,68 +124,11 @@ pub const REASON_INVALID_TREE_HEAD: &str = "invalid_signed_tree_head";
 /// A public log's receipt does not show the announcement in the log.
 pub const REASON_INCLUSION_FAILED: &str = "inclusion_failed";
 
-/// How deep a record may nest and still be checked, as in the reference.
-pub(crate) const MAX_NESTING: usize = 128;
 const NS: i128 = 1_000_000_000;
 
 // ---------------------------------------------------------------------------
 // Reading requests and records
 // ---------------------------------------------------------------------------
-
-pub(crate) fn refused(text: impl Into<String>) -> CoreError {
-    CoreError::Json(text.into())
-}
-
-/// A key from a request. Text that is not a key the strict Ed25519 rules
-/// take (an empty text, the wrong length, a weak point) checks nothing.
-#[derive(Clone)]
-pub(crate) enum Key {
-    Usable(Vec<u8>),
-    Unusable,
-}
-
-impl Key {
-    /// Standard base64 text. Anything else is an error in the request.
-    pub(crate) fn read(value: &Value, name: &str) -> Result<Key> {
-        let text = value
-            .as_str()
-            .ok_or_else(|| refused(format!("{name} must be text (standard base64)")))?;
-        let raw = STANDARD
-            .decode(text)
-            .map_err(|_| refused(format!("{name} is not standard base64")))?;
-        Ok(match crate::proof_json::ed25519_public_key_problem(&raw) {
-            None => Key::Usable(raw),
-            Some(_) => Key::Unusable,
-        })
-    }
-
-    /// The raw bytes, empty for a key that checks nothing.
-    fn raw(&self) -> &[u8] {
-        match self {
-            Key::Usable(raw) => raw,
-            Key::Unusable => &[],
-        }
-    }
-}
-
-/// A member that must be there and not null.
-pub(crate) fn required<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a Value> {
-    request
-        .get(name)
-        .filter(|v| !v.is_null())
-        .ok_or_else(|| refused(format!("{name} is required")))
-}
-
-/// A member that may be left out; null counts as left out.
-pub(crate) fn present<'a>(request: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
-    request.get(name).filter(|v| !v.is_null())
-}
-
-fn optional_key(request: &Map<String, Value>, name: &str) -> Result<Option<Key>> {
-    present(request, name)
-        .map(|v| Key::read(v, name))
-        .transpose()
-}
 
 fn text<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
     required(request, name)?
@@ -181,58 +141,13 @@ fn time(request: &Map<String, Value>, name: &str) -> Result<i128> {
     crate::time::parse_protocol_time_ns(text(request, name)?)
 }
 
-fn list<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a [Value]> {
-    match present(request, name) {
-        None => Ok(&[]),
-        Some(Value::Array(items)) => Ok(items),
-        Some(_) => Err(refused("vetoes and otherIntents are lists of credentials")),
-    }
-}
-
-/// The object at `names` inside `value`; None when there is none.
-pub(crate) fn obj<'a>(value: &'a Value, names: &[&str]) -> Option<&'a Map<String, Value>> {
-    let mut at = value;
-    for name in names {
-        at = at.get(name)?;
-    }
-    at.as_object()
-}
-
-pub(crate) fn get<'a>(map: Option<&'a Map<String, Value>>, name: &str) -> Option<&'a Value> {
-    map.and_then(|m| m.get(name))
-}
-
-pub(crate) fn has_type(credential: &Value, name: &str) -> bool {
-    match credential.get("type") {
-        Some(Value::String(t)) => t == name,
-        Some(Value::Array(types)) => types.iter().any(|t| t.as_str() == Some(name)),
-        _ => false,
-    }
-}
-
 fn issuer(credential: &Value) -> Option<&str> {
     crate::credentials::issuer_did(credential)
 }
 
-/// Python's truth of a JSON value: null, false, 0, "", [] and {} are false.
-fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-    }
-}
-
-pub(crate) fn too_deep(value: &Value) -> bool {
-    crate::attenuation::json_nesting_exceeds(value, MAX_NESTING)
-}
-
 /// A good `eddsa-jcs-2022` proof made with `key`.
 fn signed_by(credential: &Value, key: Option<&Key>) -> bool {
-    let Some(Key::Usable(raw)) = key else {
+    let Some(raw) = key.and_then(Key::raw) else {
         return false;
     };
     credential.is_object()
@@ -241,17 +156,21 @@ fn signed_by(credential: &Value, key: Option<&Key>) -> bool {
 }
 
 /// [`signed_by`], and the proof names a key of the record's own issuer
-/// (`assertionMethod`), so the key and the name on the record agree.
-fn signed_as_issuer(credential: &Value, key: Option<&Key>) -> bool {
-    let named = match (issuer(credential), credential.get("proof")) {
-        (Some(did), Some(proof)) => crate::credentials::proof_bound_to_issuer(proof, did),
+/// (`assertionMethod`), so the key and the name on the record agree. A
+/// did:key issuer holds one key, so only that key signs for it.
+pub(crate) fn signed_as_issuer(credential: &Value, key: Option<&Key>) -> bool {
+    let named = match (
+        issuer(credential),
+        credential.get("proof"),
+        key.and_then(Key::raw),
+    ) {
+        (Some(did), Some(proof), Some(raw)) => {
+            crate::credentials::proof_bound_to_issuer(proof, did)
+                && crate::signed_record::did_key_allows(did, raw)
+        }
         _ => false,
     };
     named && signed_by(credential, key)
-}
-
-pub(crate) fn mb64(bytes: &[u8]) -> String {
-    format!("u{}", URL_SAFE_NO_PAD.encode(bytes))
 }
 
 /// A wait in whole seconds. A number of 2^64 or more is `Rounded`: the JSON
@@ -331,6 +250,16 @@ pub fn requires_window(class: Option<&Value>) -> bool {
     )
 }
 
+/// How much care a class takes: 0 reversible, 1 reversible at a cost, 2
+/// every other class. A class nobody knows counts as risky.
+fn class_rank(class: Option<&Value>) -> u8 {
+    match class.and_then(Value::as_str) {
+        Some(CLASS_REVERSIBLE) => 0,
+        Some(CLASS_REVERSIBLE_COSTLY) => 1,
+        _ => 2,
+    }
+}
+
 /// The digest that fixes an action: multibase SHA-256 of its canonical JSON.
 pub fn action_digest(intent: &Value) -> Result<String> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent);
@@ -371,23 +300,28 @@ fn announced_digest(subject: Option<&Map<String, Value>>) -> Option<String> {
     is_action(get(subject, "intent"), digest).then(|| digest.to_string())
 }
 
+/// A DID written as plain text: `did:`, a method in lower case letters and
+/// digits, `:`, then letters, digits and `._:%-`, not ending in `:`. Only
+/// such a DID is copied into a reason.
+fn is_plain_did(did: &str) -> bool {
+    let Some(rest) = did.strip_prefix("did:") else {
+        return false;
+    };
+    let Some((method, id)) = rest.split_once(':') else {
+        return false;
+    };
+    let id_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '%' | '-');
+    !method.is_empty()
+        && method
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && id.chars().all(id_char)
+        && id.chars().last().is_some_and(|c| c != ':')
+}
+
 // ---------------------------------------------------------------------------
 // Making the three records
 // ---------------------------------------------------------------------------
-
-/// The request members of a builder: the signing ones and `extra`.
-fn members_with(extra: &[&'static str]) -> Vec<&'static str> {
-    let mut all = vec![
-        "fn",
-        "seed",
-        "issuerDid",
-        "verificationMethod",
-        "credentialId",
-        "created",
-    ];
-    all.extend_from_slice(extra);
-    all
-}
 
 /// The credential's id: the one given, else a fresh `urn:uuid:` id.
 fn credential_id(request: &Map<String, Value>) -> Result<String> {
@@ -402,6 +336,7 @@ fn credential_id(request: &Map<String, Value>) -> Result<String> {
 /// The start of every record: contexts, types, id, issuer and `validFrom`.
 fn record(
     request: &Map<String, Value>,
+    issuer: &str,
     kind: &str,
     valid_from: &str,
 ) -> Result<Map<String, Value>> {
@@ -415,42 +350,32 @@ fn record(
     );
     credential.insert("type".into(), json!(["VerifiableCredential", kind]));
     credential.insert("id".into(), Value::String(credential_id(request)?));
-    credential.insert("issuer".into(), json!(text(request, "issuerDid")?));
+    credential.insert("issuer".into(), json!(issuer));
     credential.insert("validFrom".into(), json!(valid_from));
     Ok(credential)
 }
 
-/// Sign `credential` with the request's seed, or hand it back unsigned for
-/// the host to sign (proof rules `prepare` and `attach`). The proof's
-/// `created` is the request's, else `valid_from`.
+/// A builder's request: its signer and its own members.
+fn builder<'a>(
+    request: &'a Value,
+    extra: &[&str],
+) -> Result<(&'a Map<String, Value>, crate::signed_record::Signer)> {
+    let mut allowed = vec!["fn", "signer", "credentialId"];
+    allowed.extend_from_slice(extra);
+    let r = object(request, &allowed)?;
+    Ok((r, signer_member(r, Created::Optional)?))
+}
+
+/// Sign the record, or hand it back unsigned for the host to sign. The
+/// proof's `created` is the signer's, else `valid_from`.
 fn finish(
-    request: &Map<String, Value>,
+    signer: &crate::signed_record::Signer,
     credential: Map<String, Value>,
     valid_from: &str,
 ) -> Result<Value> {
-    let method = text(request, "verificationMethod")?;
-    let created = match present(request, "created") {
-        None => valid_from.to_string(),
-        Some(Value::String(created)) => created.clone(),
-        Some(_) => return Err(refused("created must be text")),
-    };
-    let mut credential = Value::Object(credential);
-    let Some(seed) = present(request, "seed") else {
-        return Ok(credential);
-    };
-    let seed = seed
-        .as_str()
-        .ok_or_else(|| refused("seed must be text (standard base64)"))?;
-    let mut raw = zeroize::Zeroizing::new(Vec::with_capacity(48));
-    STANDARD
-        .decode_vec(seed, &mut raw)
-        .map_err(|_| refused("seed is not standard base64"))?;
-    let options = crate::data_integrity::BuildProofOptions::new(method, created);
-    let proof = crate::data_integrity::build_proof(&credential, &raw, &options)?;
-    if let Some(members) = credential.as_object_mut() {
-        members.insert("proof".into(), proof);
-    }
-    Ok(credential)
+    let created = signer.created.as_deref().unwrap_or(valid_from);
+    let (record, signed) = signer.sign(Value::Object(credential), created)?;
+    Ok(document_answer(&record, signed))
 }
 
 /// A list of DIDs or places as the reference takes it: one text is a list
@@ -464,23 +389,21 @@ fn listed(value: Option<&Value>) -> Result<Vec<Value>> {
     }
 }
 
-/// `{"seed"?, "issuerDid", "verificationMethod", "intent",
-/// "reversibilityClass", "minSeconds"? (0), "vetoAuthorities"?,
-/// "broadcast"?, "opensAt", "credentialId"?, "created"?}` to the
-/// announcement. Without a seed the answer is the unsigned announcement, for
-/// the host to sign.
+/// `{"signer", "intent", "reversibilityClass", "minSeconds"? (0),
+/// "vetoAuthorities"?, "broadcast"?, "opensAt", "credentialId"?}` to
+/// `{"document", "signed"}`, the announcement.
 pub(crate) fn commit_intent_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let r = object(
+    let (r, signer) = builder(
         request,
-        &members_with(&[
+        &[
             "intent",
             "reversibilityClass",
             "minSeconds",
             "vetoAuthorities",
             "broadcast",
             "opensAt",
-        ]),
+        ],
     )?;
     let Some(intent) = r
         .get("intent")
@@ -490,11 +413,15 @@ pub(crate) fn commit_intent_json(request: &Value) -> Result<Value> {
             "intent must be a JSON object with at least action and target",
         ));
     };
-    let class = required(r, "reversibilityClass")?;
-    let class = class
+    let class = required(r, "reversibilityClass")?
         .as_str()
         .filter(|c| KNOWN_CLASSES.contains(c))
-        .ok_or_else(|| refused(format!("unknown reversibility class: {class}")))?;
+        .ok_or_else(|| {
+            refused(format!(
+                "reversibilityClass must be one of: {}",
+                KNOWN_CLASSES.join(", ")
+            ))
+        })?;
     // Left out means no wait. Null is refused, as the reference refuses it.
     let wait = match r.get("minSeconds") {
         None => 0,
@@ -527,7 +454,7 @@ pub(crate) fn commit_intent_json(request: &Value) -> Result<Value> {
             Value::Array(listed(r.get("broadcast"))?),
         );
     }
-    let mut credential = record(r, INTENT_TYPE, &opened)?;
+    let mut credential = record(r, &signer.did, INTENT_TYPE, &opened)?;
     credential.insert(
         "credentialSubject".into(),
         json!({
@@ -537,26 +464,32 @@ pub(crate) fn commit_intent_json(request: &Value) -> Result<Value> {
             "challengeWindow": window,
         }),
     );
-    finish(r, credential, &opened)
+    finish(&signer, credential, &opened)
 }
 
-/// `{"credential", "publicKey"}` to `{"ok", "subject"}`: the announcement is
-/// signed under the key by the agent it names, and the action shown is the
-/// one its digest fixes.
+/// `{"credential": text, "publicKey"}` to `{"ok", "subject"}`: the
+/// announcement is signed under the key by the agent it names, and the action
+/// shown is the one its digest fixes.
 pub(crate) fn verify_intent_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let r = object(request, &["fn", "credential", "publicKey"])?;
-    let credential = required(r, "credential")?;
-    let key = Key::read(required(r, "publicKey")?, "publicKey")?;
-    let subject = obj(credential, &["credentialSubject"]);
-    let ok = has_type(credential, INTENT_TYPE)
-        && signed_as_issuer(credential, Some(&key))
+    let credential =
+        record_text(r, "credential")?.ok_or_else(|| refused("credential is required"))?;
+    let key = required_key(r, "publicKey")?;
+    let subject = obj(&credential, &["credentialSubject"]);
+    let ok = has_type(&credential, INTENT_TYPE)
+        && signed_as_issuer(&credential, Some(&key))
         && announced_digest(subject).is_some();
     let subject = match subject {
         Some(subject) if ok => Value::Object(subject.clone()),
         _ => Value::Null,
     };
     Ok(json!({"ok": ok, "subject": subject}))
+}
+
+/// The announcement a builder acts on, given as JSON text.
+fn intent_member(r: &Map<String, Value>) -> Result<Value> {
+    record_text(r, "intentCredential")?.ok_or_else(|| refused("intentCredential is required"))
 }
 
 /// The action digest an announcement fixes, read without checking anything.
@@ -569,22 +502,19 @@ fn digest_to_act_on(intent: &Value, what: &str) -> Result<Value> {
         .ok_or_else(|| refused(format!("intent credential has no action digest{what}")))
 }
 
-/// `{"seed"?, "issuerDid", "verificationMethod", "intentCredential",
-/// "reason"? (""), "validFrom", "credentialId"?, "created"?}` to the veto.
+/// `{"signer", "intentCredential": text, "reason"? (""), "validFrom",
+/// "credentialId"?}` to `{"document", "signed"}`, the veto.
 pub(crate) fn veto_intent_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let r = object(
-        request,
-        &members_with(&["intentCredential", "reason", "validFrom"]),
-    )?;
-    let digest = digest_to_act_on(required(r, "intentCredential")?, " to veto")?;
+    let (r, signer) = builder(request, &["intentCredential", "reason", "validFrom"])?;
+    let digest = digest_to_act_on(&intent_member(r)?, " to veto")?;
     let reason = match r.get("reason") {
         None => String::new(),
         Some(Value::String(reason)) => reason.clone(),
         Some(_) => return Err(refused("reason must be text")),
     };
     let valid_from = crate::issuance::format_protocol_time(time(r, "validFrom")?)?;
-    let mut credential = record(r, VETO_TYPE, &valid_from)?;
+    let mut credential = record(r, &signer.did, VETO_TYPE, &valid_from)?;
     credential.insert(
         "credentialSubject".into(),
         json!({
@@ -593,22 +523,22 @@ pub(crate) fn veto_intent_json(request: &Value) -> Result<Value> {
             "reason": reason,
         }),
     );
-    finish(r, credential, &valid_from)
+    finish(&signer, credential, &valid_from)
 }
 
-/// `{"seed"?, "issuerDid", "verificationMethod", "intentCredential",
-/// "closedAt", "credentialId"?, "created"?}` to the execution. It names the
-/// announcement and repeats its action and digest.
+/// `{"signer", "intentCredential": text, "closedAt", "credentialId"?}` to
+/// `{"document", "signed"}`, the execution. It names the announcement and
+/// repeats its action and digest.
 pub(crate) fn execute_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let r = object(request, &members_with(&["intentCredential", "closedAt"]))?;
-    let intent = required(r, "intentCredential")?;
-    let digest = digest_to_act_on(intent, "")?;
+    let (r, signer) = builder(request, &["intentCredential", "closedAt"])?;
+    let intent = intent_member(r)?;
+    let digest = digest_to_act_on(&intent, "")?;
     let closed = crate::issuance::format_protocol_time(time(r, "closedAt")?)?;
-    let action = obj(intent, &["credentialSubject", "intent"])
+    let action = obj(&intent, &["credentialSubject", "intent"])
         .cloned()
         .unwrap_or_default();
-    let mut credential = record(r, EXECUTE_TYPE, &closed)?;
+    let mut credential = record(r, &signer.did, EXECUTE_TYPE, &closed)?;
     credential.insert(
         "credentialSubject".into(),
         json!({
@@ -618,7 +548,7 @@ pub(crate) fn execute_json(request: &Value) -> Result<Value> {
             "windowEvidence": {"mode": "timestamp", "closedAt": closed},
         }),
     );
-    finish(r, credential, &closed)
+    finish(&signer, credential, &closed)
 }
 
 // ---------------------------------------------------------------------------
@@ -637,7 +567,7 @@ fn escrow_time(receipt: &Value, key: Option<&Key>, intent: &Value) -> Witness {
     use crate::reasoning::{
         REASON_ESCROW_AGENT_MISMATCH, REASON_ESCROW_DIGEST_MISMATCH, REASON_ESCROW_INVALID,
     };
-    let Some(Key::Usable(raw)) = key else {
+    let Some(raw) = key.and_then(Key::raw) else {
         return no(REASON_ESCROW_INVALID);
     };
     if !receipt.is_object() || too_deep(receipt) {
@@ -670,8 +600,9 @@ fn log_inclusion(
     digest: &str,
     index: &Value,
     proof: &Value,
-    key: &[u8],
+    key: &[u8; 32],
 ) -> core::result::Result<Option<String>, ()> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
     let answer = crate::transparency::check_inclusion_json(&json!({
         "fn": "checkInclusion",
         "digest": digest,
@@ -690,14 +621,15 @@ fn log_inclusion(
 
 /// When a public log signed a tree head that holds the announcement. The
 /// receipt is `{"index", "proof", "sth"}`; the log's entry is the whole
-/// announcement, proof included.
+/// announcement, proof included. The receipt was read strictly, so the head
+/// written out again here is the same JSON the log signed.
 fn log_time(receipt: &Value, key: Option<&Key>, intent: &Value) -> Witness {
     let empty = Value::Object(Map::new());
     let head = receipt
         .get("sth")
         .filter(|h| h.is_object())
         .unwrap_or(&empty);
-    let Some(Key::Usable(raw)) = key else {
+    let Some(raw) = key.and_then(Key::raw) else {
         return no(REASON_INVALID_TREE_HEAD);
     };
     if too_deep(head) {
@@ -781,8 +713,8 @@ fn witnessed(
         } else {
             receipt.get("sth").and_then(issuer)
         };
-        let theirs = key.map(Key::raw).unwrap_or_default();
-        let same_key = agent_keys.iter().flatten().any(|k| k.raw() == theirs);
+        let theirs = key.and_then(Key::raw);
+        let same_key = theirs.is_some() && agent_keys.iter().flatten().any(|k| k.raw() == theirs);
         if (signer.is_some() && signer == agent) || same_key {
             return Ok(Err(REASON_WINDOW_NOT_WITNESSED.into()));
         }
@@ -791,24 +723,40 @@ fn witnessed(
     Ok(Ok(times.into_iter().max()))
 }
 
-/// The reason the vetoes give, or None. A veto counts when a named person
-/// signed it, it says `block`, and it is for this action. When there is no
-/// usable key for a named person, nobody can tell, so that refuses too.
+/// True when the proof names a key under `did` itself: the DID, or the DID
+/// and a `#` fragment.
+fn names_own_key(credential: &Value, did: &str) -> bool {
+    get(obj(credential, &["proof"]), "verificationMethod")
+        .and_then(Value::as_str)
+        .is_some_and(|method| {
+            method == did || method.strip_prefix(did).is_some_and(|f| f.starts_with('#'))
+        })
+}
+
+/// The reason the vetoes give, or None.
+///
+/// A veto blocks when a person who may object signed it, it says `block`,
+/// and it is for this exact action. A person who may object is one the
+/// announcement names, or one the caller gave a key for in `vetoPublicKeys`:
+/// a veto already filed still counts when the same action is announced again
+/// without that person.
+///
+/// When a veto names such a person and the key given does not verify it (no
+/// key, another key of theirs, or a veto changed after signing), nobody here
+/// can tell whether it is theirs, so that refuses too. A veto whose proof
+/// names another party's key is not that person's veto.
 fn veto_problem(
     vetoes: &[Value],
     intent_digest: &str,
     authorities: &[&str],
     keys: &Map<String, Value>,
-) -> Result<Option<String>> {
+) -> Option<String> {
     let mut unchecked: Option<&str> = None;
     for veto in vetoes {
-        if !veto.is_object() {
-            return Err(refused(
-                "each veto must be a VouchVetoCredential, as a JSON object",
-            ));
-        }
         let subject = obj(veto, &["credentialSubject"]);
-        let Some(by) = issuer(veto).filter(|did| authorities.contains(did)) else {
+        let Some(by) =
+            issuer(veto).filter(|did| authorities.contains(did) || keys.contains_key(*did))
+        else {
             continue;
         };
         let for_this = get(subject, "intentDigest")
@@ -821,32 +769,35 @@ fn veto_problem(
         {
             continue;
         }
-        let key = match keys.get(by) {
-            None | Some(Value::Null) => Key::Unusable,
-            Some(v) => Key::read(v, "vetoPublicKeys")?,
-        };
-        if matches!(key, Key::Unusable) {
+        // A key that is missing, null or cannot be used checks nothing.
+        let key = keys
+            .get(by)
+            .and_then(crate::signed_record::public_key)
+            .map_or(Key::Unusable, Key::Usable);
+        if key == Key::Unusable {
             unchecked = unchecked.or(Some(by));
         } else if signed_by(veto, Some(&key)) {
             // A no counts under the key given for that person, whatever its
             // proof names: a stricter check could only let the action pass.
-            return Ok(Some(REASON_VETOED.into()));
+            return Some(REASON_VETOED.into());
+        } else if names_own_key(veto, by) {
+            unchecked = unchecked.or(Some(by));
         }
     }
-    Ok(unchecked.map(|did| format!("{REASON_VETO_NOT_CHECKED}:issuer={did}")))
+    unchecked.map(|did| {
+        if is_plain_did(did) {
+            format!("{REASON_VETO_NOT_CHECKED}:issuer={did}")
+        } else {
+            REASON_VETO_NOT_CHECKED.to_string()
+        }
+    })
 }
 
 /// How much care an announcement takes: class, wait, people who may object.
 fn care(subject: Option<&Map<String, Value>>) -> (u8, Wait, Vec<&str>) {
     let window = get(subject, "challengeWindow").and_then(Value::as_object);
-    let class = get(subject, "reversibilityClass");
-    let rank = if requires_window(class) {
-        2
-    } else {
-        u8::from(class.and_then(Value::as_str) == Some(CLASS_REVERSIBLE_COSTLY))
-    };
     (
-        rank,
+        class_rank(get(subject, "reversibilityClass")),
         get(window, "minSeconds")
             .and_then(Wait::read)
             .unwrap_or(Wait::Exact(0)),
@@ -856,20 +807,10 @@ fn care(subject: Option<&Map<String, Value>>) -> (u8, Wait, Vec<&str>) {
 
 /// The reason when the same agent also announced the same action with more
 /// care: a riskier class, a longer wait, or more people who may object.
-fn weakened(
-    intent: &Value,
-    intent_digest: &str,
-    others: &[Value],
-    key: &Key,
-) -> Result<Option<String>> {
+fn weakened(intent: &Value, intent_digest: &str, others: &[Value], key: &Key) -> Option<String> {
     let (rank, wait, people) = care(obj(intent, &["credentialSubject"]));
     let named_key = get(obj(intent, &["proof"]), "verificationMethod");
     for other in others {
-        if !other.is_object() {
-            return Err(refused(
-                "each of otherIntents must be an announcement (JSON object)",
-            ));
-        }
         let subject = obj(other, &["credentialSubject"]);
         let same_action = get(subject, "actionDigest")
             .and_then(|d| d.get("digest"))
@@ -889,17 +830,17 @@ fn weakened(
         // A plain signature check: a stricter one would skip this
         // announcement and say yes.
         if signed_by(other, Some(key)) {
-            return Ok(Some(REASON_INTENT_WEAKENED.into()));
+            return Some(REASON_INTENT_WEAKENED.into());
         }
         if get(obj(other, &["proof"]), "verificationMethod") != named_key {
             // Signed with another key of the same agent: nobody checked it here.
-            return Ok(Some(REASON_INTENT_NOT_CHECKED.into()));
+            return Some(REASON_OTHER_INTENT_NOT_CHECKED.into());
         }
     }
-    Ok(None)
+    None
 }
 
-const CHECK_MEMBERS: [&str; 16] = [
+const CHECK_MEMBERS: [&str; 17] = [
     "fn",
     "executeCredential",
     "intentCredential",
@@ -916,7 +857,19 @@ const CHECK_MEMBERS: [&str; 16] = [
     "logPublicKey",
     "otherIntents",
     "requireWitness",
+    "minClass",
 ];
+
+/// The records a list member holds: each a JSON object.
+fn object_records(request: &Map<String, Value>, name: &str, what: &str) -> Result<Vec<Value>> {
+    let records = record_texts(request, name)?;
+    if records.iter().any(|r| !r.is_object()) {
+        return Err(refused(format!(
+            "each of {name} must be {what}, as a JSON object"
+        )));
+    }
+    Ok(records)
+}
 
 /// The checks of `checkExecution`, in this order:
 ///
@@ -929,20 +882,25 @@ const CHECK_MEMBERS: [&str; 16] = [
 ///    `executorPublicKey` (`intent_not_checked`).
 /// 4. The execution names this announcement (`intentRef` is its `id`) and
 ///    exactly its action (`intent_mismatch`).
-/// 5. A wait that can be read, above zero for a risky class
+/// 5. With `minClass`, the announced class takes at least that much care
+///    (`class_below_minimum`).
+/// 6. A wait that can be read, above zero for a risky class
 ///    (`window_missing`), and times that can be read (`malformed_time`).
-/// 6. The closing time is no later than `now` plus the skew
+/// 7. The closing time is no later than `now` plus the skew
 ///    (`closed_in_future`).
-/// 7. Each witness given holds up (the escrow and log reasons), and the
-///    agent is not its own witness (`window_not_witnessed`). A risky action
-///    with no witness is `window_not_witnessed` while witnesses are required.
-/// 8. The wait is over (`challenge_window_not_elapsed`): from the opening
+/// 8. Each witness given holds up (the escrow and log reasons), and the
+///    agent is not its own witness (`window_not_witnessed`). An action that
+///    is risky or sets a wait, with no witness, is `window_not_witnessed`
+///    while witnesses are required.
+/// 9. The wait is over (`challenge_window_not_elapsed`): from the opening
 ///    time to the closing time and, with a witness, from the latest witness
 ///    to `now`, with no skew.
-/// 9. No veto from a named person (`vetoed`), and none whose key is missing
-///    (`veto_not_checked:issuer=<did>`).
-/// 10. No other announcement of the same action with more care
-///     (`intent_weakened`).
+/// 10. No veto from a person who may object (`vetoed`), and none that names
+///     such a person and that the key given does not verify
+///     (`veto_not_checked`, with `:issuer=<did>` for a plain DID).
+/// 11. No other announcement of the same action with more care
+///     (`intent_weakened`), and none of those signed with another key of
+///     the agent (`other_intent_not_checked`).
 fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     // Caller errors first, before any check, as the reference raises them.
     let now = time(r, "now")?;
@@ -951,44 +909,59 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
         Some(v) => crate::time::clock_skew_from_json(v)?,
     };
     let skew = crate::time::check_clock_skew(skew)?;
-    let vetoes = list(r, "vetoes")?;
-    let others = list(r, "otherIntents")?;
+    let vetoes = object_records(r, "vetoes", "a VouchVetoCredential")?;
+    let others = object_records(r, "otherIntents", "an announcement")?;
     let require_witness = match present(r, "requireWitness") {
         None => REQUIRE_WITNESS_BY_DEFAULT,
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err(refused("requireWitness must be true, false or null")),
     };
-    let executor_key = Key::read(required(r, "executorPublicKey")?, "executorPublicKey")?;
-    let intent_key = optional_key(r, "intentPublicKey")?;
-    let escrow_key = optional_key(r, "escrowPublicKey")?;
-    let log_key = optional_key(r, "logPublicKey")?;
+    let min_class = match present(r, "minClass") {
+        None => None,
+        Some(v) => Some(
+            v.as_str()
+                .filter(|c| KNOWN_CLASSES.contains(c))
+                .map(|c| class_rank(Some(&json!(c))))
+                .ok_or_else(|| {
+                    refused(format!(
+                        "minClass must be one of: {}",
+                        KNOWN_CLASSES.join(", ")
+                    ))
+                })?,
+        ),
+    };
+    let executor_key = required_key(r, "executorPublicKey")?;
+    let intent_key = key_member(r, "intentPublicKey")?;
+    let escrow_key = key_member(r, "escrowPublicKey")?;
+    let log_key = key_member(r, "logPublicKey")?;
     let empty = Map::new();
     let veto_keys = match present(r, "vetoPublicKeys") {
         None => &empty,
         Some(Value::Object(keys)) => keys,
         Some(_) => return Err(refused("vetoPublicKeys must map each DID to its key")),
     };
-    for key in veto_keys.values().filter(|v| !v.is_null()) {
-        Key::read(key, "vetoPublicKeys")?;
-    }
-    let execution = required(r, "executeCredential")?;
-    let intent = required(r, "intentCredential")?;
+    let execution = record_text(r, "executeCredential")?
+        .ok_or_else(|| refused("executeCredential is required"))?;
+    let intent = record_text(r, "intentCredential")?
+        .ok_or_else(|| refused("intentCredential is required"))?;
+    let escrow_receipt = record_text(r, "escrowReceipt")?;
+    let log_receipt = record_text(r, "logReceipt")?;
 
-    if !has_type(execution, EXECUTE_TYPE) {
+    if !has_type(&execution, EXECUTE_TYPE) {
         return Ok(Some(REASON_NOT_EXECUTE.into()));
     }
-    if !signed_as_issuer(execution, Some(&executor_key)) {
+    if !signed_as_issuer(&execution, Some(&executor_key)) {
         return Ok(Some(REASON_INVALID_PROOF.into()));
     }
 
     // Only the agent that made the announcement may carry it out.
-    let agent = issuer(intent);
-    if agent.is_none() || issuer(execution) != agent {
+    let agent = issuer(&intent);
+    if agent.is_none() || issuer(&execution) != agent {
         return Ok(Some(REASON_UNAUTHORIZED_EXECUTOR.into()));
     }
 
     let announcer_key = intent_key.as_ref().unwrap_or(&executor_key);
-    if !has_type(intent, INTENT_TYPE) || !signed_as_issuer(intent, Some(announcer_key)) {
+    if !has_type(&intent, INTENT_TYPE) || !signed_as_issuer(&intent, Some(announcer_key)) {
         let reason = if intent_key.is_none() {
             REASON_INTENT_NOT_CHECKED
         } else {
@@ -998,8 +971,8 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     }
 
     // The execution is for this announcement, and for exactly its action.
-    let esub = obj(execution, &["credentialSubject"]);
-    let isub = obj(intent, &["credentialSubject"]);
+    let esub = obj(&execution, &["credentialSubject"]);
+    let isub = obj(&intent, &["credentialSubject"]);
     let announced_id = intent
         .get("id")
         .and_then(Value::as_str)
@@ -1019,6 +992,10 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     if !ref_matches || !digest_matches || !shown_matches {
         return Ok(Some(REASON_INTENT_MISMATCH.into()));
     }
+    let class = get(isub, "reversibilityClass");
+    if min_class.is_some_and(|floor| class_rank(class) < floor) {
+        return Ok(Some(REASON_CLASS_BELOW_MINIMUM.into()));
+    }
 
     let window = get(isub, "challengeWindow").and_then(Value::as_object);
     let wait = match get(window, "minSeconds") {
@@ -1026,7 +1003,7 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
         Some(v) => Wait::read(v),
     };
     let authorities = dids(get(window, "vetoAuthorities"));
-    let risky = requires_window(get(isub, "reversibilityClass"));
+    let risky = requires_window(class);
     let (Some(wait), Some(authorities)) = (wait, authorities) else {
         return Ok(Some(REASON_WINDOW_MISSING.into()));
     };
@@ -1038,7 +1015,7 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
             .and_then(|t| crate::time::parse_protocol_time_ns(t).ok())
     };
     let opened = read_time(get(window, "opensAt"));
-    let evidence = obj(execution, &["credentialSubject", "windowEvidence"]);
+    let evidence = obj(&execution, &["credentialSubject", "windowEvidence"]);
     let closed = read_time(get(evidence, "closedAt"));
     let (Some(mut opened), Some(closed)) = (opened, closed) else {
         return Ok(Some(REASON_MALFORMED_TIME.into()));
@@ -1049,17 +1026,17 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
 
     let witnesses = Witnesses {
         seen_at: present(r, "seenAt"),
-        escrow: (present(r, "escrowReceipt"), escrow_key.as_ref()),
-        log: (present(r, "logReceipt"), log_key.as_ref()),
+        escrow: (escrow_receipt.as_ref(), escrow_key.as_ref()),
+        log: (log_receipt.as_ref(), log_key.as_ref()),
     };
     match witnessed(
-        intent,
+        &intent,
         [Some(&executor_key), intent_key.as_ref()],
         &witnesses,
     )? {
         Err(reason) => return Ok(Some(reason)),
         Ok(None) => {
-            if risky && require_witness {
+            if (risky || !wait.is_zero()) && require_witness {
                 return Ok(Some(REASON_WINDOW_NOT_WITNESSED.into()));
             }
         }
@@ -1078,18 +1055,19 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
         return Ok(Some(REASON_WINDOW_NOT_ELAPSED.into()));
     }
 
-    if let Some(reason) = veto_problem(vetoes, &intent_digest, &authorities, veto_keys)? {
+    if let Some(reason) = veto_problem(&vetoes, &intent_digest, &authorities, veto_keys) {
         return Ok(Some(reason));
     }
-    weakened(intent, &intent_digest, others, announcer_key)
+    Ok(weakened(&intent, &intent_digest, &others, announcer_key))
 }
 
-/// `{"executeCredential", "intentCredential", "executorPublicKey",
-/// "intentPublicKey"?, "vetoes"?, "vetoPublicKeys"? {did: key}, "now",
-/// "clockSkewSeconds"? (30), "seenAt"?, "escrowReceipt"?, "escrowPublicKey"?,
-/// "logReceipt"? {index, proof, sth}, "logPublicKey"?, "otherIntents"?,
-/// "requireWitness"? (true)}` to `{"ok", "reason"}`. `ok` is true only when
-/// there is no reason. A request that cannot be used is an error.
+/// `{"executeCredential": text, "intentCredential": text,
+/// "executorPublicKey", "intentPublicKey"?, "vetoes"? [text],
+/// "vetoPublicKeys"? {did: key}, "now", "clockSkewSeconds"? (30), "seenAt"?,
+/// "escrowReceipt"? text, "escrowPublicKey"?, "logReceipt"? text of {index,
+/// proof, sth}, "logPublicKey"?, "otherIntents"? [text], "requireWitness"?
+/// (true), "minClass"?}` to `{"ok", "reason"}`. `ok` is true only when there
+/// is no reason. A request that cannot be used is an error.
 pub(crate) fn check_execution_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let reason = check_execution(object(request, &CHECK_MEMBERS)?)?;
@@ -1100,6 +1078,7 @@ pub(crate) fn check_execution_json(request: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::{engine::general_purpose::STANDARD, Engine};
 
     const NOW: &str = "2026-12-24T12:00:00Z";
     const AGENT: &str = "did:web:agent.example";
@@ -1113,37 +1092,58 @@ mod tests {
         STANDARD.encode(crate::keys::Ed25519KeyPair::from_seed(&[n; 32]).public_key())
     }
 
-    fn announce(opened: &str, wait: u64) -> Value {
-        commit_intent_json(&json!({
-            "fn": "commitIntent", "seed": seed(1), "issuerDid": AGENT,
-            "verificationMethod": format!("{AGENT}#key-1"),
+    fn signer(did: &str, n: u8) -> Value {
+        json!({"did": did, "verificationMethod": format!("{did}#key-1"), "seed": seed(n)})
+    }
+
+    /// The record a builder answered, read back.
+    fn document(answer: Result<Value>) -> Value {
+        let answer = answer.unwrap();
+        assert_eq!(answer["signed"], json!(true));
+        serde_json::from_str(answer["document"].as_str().unwrap()).unwrap()
+    }
+
+    fn announce_as(class: &str, opened: &str, wait: u64) -> Value {
+        document(commit_intent_json(&json!({
+            "fn": "commitIntent", "signer": signer(AGENT, 1),
             "intent": {"action": "transfer_funds", "target": "acct:vendor-1"},
-            "reversibilityClass": CLASS_IRREVERSIBLE_FINANCIAL, "minSeconds": wait,
+            "reversibilityClass": class, "minSeconds": wait,
             "vetoAuthorities": [BOSS], "opensAt": opened, "credentialId": "urn:uuid:1",
-        }))
-        .unwrap()
+        })))
+    }
+
+    fn announce(opened: &str, wait: u64) -> Value {
+        announce_as(CLASS_IRREVERSIBLE_FINANCIAL, opened, wait)
     }
 
     fn run(intent: &Value, closed: &str) -> Value {
-        execute_json(&json!({
-            "fn": "execute", "seed": seed(1), "issuerDid": AGENT,
-            "verificationMethod": format!("{AGENT}#key-1"), "intentCredential": intent,
+        document(execute_json(&json!({
+            "fn": "execute", "signer": signer(AGENT, 1), "intentCredential": intent.to_string(),
             "closedAt": closed, "credentialId": "urn:uuid:2",
-        }))
-        .unwrap()
+        })))
     }
 
-    fn check(extra: Value) -> Value {
-        let intent = announce("2026-12-23T11:59:00Z", 86_400);
+    fn veto(intent: &Value, by: &str, n: u8) -> Value {
+        document(veto_intent_json(&json!({
+            "fn": "vetoIntent", "signer": signer(by, n), "intentCredential": intent.to_string(),
+            "validFrom": NOW, "credentialId": "urn:uuid:3",
+        })))
+    }
+
+    fn check_on(intent: &Value, extra: Value) -> Value {
         let mut request = json!({
-            "fn": "checkExecution", "executeCredential": run(&intent, NOW),
-            "intentCredential": intent, "executorPublicKey": key(1), "now": NOW,
+            "fn": "checkExecution", "executeCredential": run(intent, NOW).to_string(),
+            "intentCredential": intent.to_string(), "executorPublicKey": key(1), "now": NOW,
             "seenAt": "2026-12-20T00:00:00Z",
         });
         for (name, value) in extra.as_object().unwrap() {
             request[name] = value.clone();
         }
         check_execution_json(&request).unwrap_or_else(|e| json!({"error": e.to_string()}))
+    }
+
+    fn check(extra: Value) -> Value {
+        check_on(&announce("2026-12-23T11:59:00Z", 86_400), extra)
     }
 
     #[test]
@@ -1171,6 +1171,48 @@ mod tests {
     }
 
     #[test]
+    fn a_costly_action_with_a_wait_needs_a_witness_too() {
+        let intent = announce_as(CLASS_REVERSIBLE_COSTLY, "2026-12-22T12:00:00Z", 86_400);
+        for asked in [json!(true), json!(null)] {
+            let answer = check_on(&intent, json!({"seenAt": null, "requireWitness": asked}));
+            assert_eq!(answer["reason"], json!(REASON_WINDOW_NOT_WITNESSED));
+        }
+        let taken = check_on(&intent, json!({"seenAt": null, "requireWitness": false}));
+        assert_eq!(taken, json!({"ok": true, "reason": null}));
+        // With no wait there is nothing to witness.
+        let at_once = announce_as(CLASS_REVERSIBLE_COSTLY, NOW, 0);
+        assert_eq!(
+            check_on(&at_once, json!({"seenAt": null, "requireWitness": true})),
+            json!({"ok": true, "reason": null})
+        );
+    }
+
+    #[test]
+    fn the_callers_class_rule_stops_a_relabelled_action() {
+        let relabelled = announce_as(CLASS_REVERSIBLE, NOW, 0);
+        let refused = check_on(
+            &relabelled,
+            json!({"minClass": CLASS_IRREVERSIBLE_FINANCIAL}),
+        );
+        assert_eq!(refused["reason"], json!(REASON_CLASS_BELOW_MINIMUM));
+        let costly = check_on(&relabelled, json!({"minClass": CLASS_REVERSIBLE_COSTLY}));
+        assert_eq!(costly["reason"], json!(REASON_CLASS_BELOW_MINIMUM));
+        assert_eq!(
+            check_on(&relabelled, json!({"minClass": CLASS_REVERSIBLE})),
+            json!({"ok": true, "reason": null})
+        );
+        assert_eq!(
+            check(json!({"minClass": CLASS_IRREVERSIBLE_EXTERNAL})),
+            json!({"ok": true, "reason": null})
+        );
+        for odd in [json!("risky"), json!(2), json!([CLASS_REVERSIBLE])] {
+            let answer = check(json!({ "minClass": odd }));
+            assert!(answer.get("error").is_some(), "{odd}");
+            assert!(!answer["error"].as_str().unwrap().contains("risky"));
+        }
+    }
+
+    #[test]
     fn a_witness_seen_late_restarts_the_wait() {
         let answer = check(json!({"seenAt": "2026-12-24T00:00:00Z"}));
         assert_eq!(answer["reason"], json!(REASON_WINDOW_NOT_ELAPSED));
@@ -1188,12 +1230,17 @@ mod tests {
             check(json!({"executorPublicKey": ""}))["reason"],
             json!(REASON_INVALID_PROOF)
         );
+        assert_eq!(
+            check(json!({"executorPublicKey": "%%"}))["reason"],
+            json!(REASON_INVALID_PROOF)
+        );
         assert!(check(json!({"executorPublicKey": null}))
             .get("error")
             .is_some());
-        assert!(check(json!({"executorPublicKey": "%%"}))
-            .get("error")
-            .is_some());
+        assert_eq!(
+            check(json!({"executorPublicKey": 5}))["reason"],
+            json!(REASON_INVALID_PROOF)
+        );
         assert_eq!(
             check(json!({"intentPublicKey": key(2)}))["reason"],
             json!(REASON_INVALID_PROOF)
@@ -1201,9 +1248,174 @@ mod tests {
     }
 
     #[test]
+    fn a_did_key_issuer_signs_only_with_its_own_key() {
+        let public = crate::keys::Ed25519KeyPair::from_seed(&[2; 32]).public_key();
+        let b = format!(
+            "did:key:{}",
+            crate::multikey::encode_ed25519_public(&public).unwrap()
+        );
+        let vm = format!("{b}#{}", b.trim_start_matches("did:key:"));
+        let request = json!({
+            "fn": "commitIntent",
+            "signer": {"did": b, "verificationMethod": vm, "seed": seed(1)},
+            "intent": {"action": "pay", "target": "x"}, "reversibilityClass": "reversible",
+            "opensAt": NOW,
+        });
+        let refused = commit_intent_json(&request).unwrap_err().to_string();
+        assert!(refused.contains("not the key of signer.did"), "{refused}");
+        // A record made by hand with key 1 under B's name never checks.
+        let mut record = request.clone();
+        record["signer"] = json!({"did": b, "verificationMethod": vm});
+        let answer = commit_intent_json(&record).unwrap();
+        assert_eq!(answer["signed"], json!(false));
+        let unsigned: Value = serde_json::from_str(answer["document"].as_str().unwrap()).unwrap();
+        let options = crate::data_integrity::BuildProofOptions::new(&vm, NOW);
+        let mut forged = unsigned.clone();
+        let proof = crate::data_integrity::build_proof(&unsigned, &[1u8; 32], &options).unwrap();
+        forged["proof"] = proof;
+        let verify = |k: String| {
+            verify_intent_json(
+                &json!({"fn": "verifyIntent", "credential": forged.to_string(),
+                                       "publicKey": k}),
+            )
+            .unwrap()["ok"]
+                .clone()
+        };
+        assert_eq!(verify(key(1)), json!(false));
+        assert_eq!(verify(key(2)), json!(false));
+    }
+
+    #[test]
+    fn a_veto_from_a_person_given_a_key_counts_even_when_not_listed() {
+        let first = announce(NOW, 60);
+        let no = veto(&first, BOSS, 7);
+        // The same action announced again as reversible, with nobody listed.
+        let again = document(commit_intent_json(&json!({
+            "fn": "commitIntent", "signer": signer(AGENT, 1),
+            "intent": {"action": "transfer_funds", "target": "acct:vendor-1"},
+            "reversibilityClass": CLASS_REVERSIBLE, "opensAt": NOW, "credentialId": "urn:uuid:1",
+        })));
+        let with_key = check_on(
+            &again,
+            json!({"vetoes": [no.to_string()], "vetoPublicKeys": {BOSS: key(7)}}),
+        );
+        assert_eq!(with_key["reason"], json!(REASON_VETOED));
+        let null_key = check_on(
+            &again,
+            json!({"vetoes": [no.to_string()], "vetoPublicKeys": {BOSS: null}}),
+        );
+        assert_eq!(
+            null_key["reason"],
+            json!(format!("{REASON_VETO_NOT_CHECKED}:issuer={BOSS}"))
+        );
+        let nobody = check_on(&again, json!({"vetoes": [no.to_string()]}));
+        assert_eq!(nobody, json!({"ok": true, "reason": null}));
+    }
+
+    #[test]
+    fn a_veto_naming_its_person_that_does_not_verify_refuses() {
+        let intent = announce("2026-12-23T11:59:00Z", 86_400);
+        let no = veto(&intent, BOSS, 7);
+        // Signed with a newer key of the person, while the caller holds the
+        // older one.
+        let older = check_on(
+            &intent,
+            json!({"vetoes": [no.to_string()], "vetoPublicKeys": {BOSS: key(8)}}),
+        );
+        assert_eq!(
+            older["reason"],
+            json!(format!("{REASON_VETO_NOT_CHECKED}:issuer={BOSS}"))
+        );
+        let mut changed = no.clone();
+        changed["credentialSubject"]["reason"] = json!("changed");
+        let broken = check_on(
+            &intent,
+            json!({"vetoes": [changed.to_string()], "vetoPublicKeys": {BOSS: key(7)}}),
+        );
+        assert_eq!(
+            broken["reason"],
+            json!(format!("{REASON_VETO_NOT_CHECKED}:issuer={BOSS}"))
+        );
+        // A key that cannot be used checks nothing: never an error.
+        for odd in [json!(5), json!("%%"), json!("")] {
+            let answer = check_on(
+                &intent,
+                json!({"vetoes": [no.to_string()], "vetoPublicKeys": {BOSS: odd}}),
+            );
+            assert_eq!(
+                answer["reason"],
+                json!(format!("{REASON_VETO_NOT_CHECKED}:issuer={BOSS}"))
+            );
+        }
+        // A proof that names another party's key is not this person's veto.
+        let mut other = no;
+        other["proof"]["verificationMethod"] = json!("did:web:other.example#key-1");
+        let ignored = check_on(
+            &intent,
+            json!({"vetoes": [other.to_string()], "vetoPublicKeys": {BOSS: key(8)}}),
+        );
+        assert_eq!(ignored, json!({"ok": true, "reason": null}));
+    }
+
+    #[test]
+    fn only_a_plain_did_goes_into_a_reason() {
+        for plain in [
+            "did:web:boss.example",
+            "did:key:z6Mk",
+            "did:a1:b:c%2F",
+            "did:x:-",
+        ] {
+            assert!(is_plain_did(plain), "{plain}");
+        }
+        for odd in [
+            "did:web:x\nvetoed",
+            "did:web:",
+            "did:web:x:",
+            "did:Web:x",
+            "did:web:x y",
+            "did::x",
+            "web:x",
+            "did:web:x\u{2028}",
+        ] {
+            assert!(!is_plain_did(odd), "{odd:?}");
+        }
+    }
+
+    #[test]
+    fn requests_take_records_as_text_only() {
+        let intent = announce("2026-12-23T11:59:00Z", 86_400);
+        let as_object = check(json!({"intentCredential": intent}));
+        assert!(as_object.get("error").is_some());
+        let twice = r#"{"type": "x", "type": "y"}"#;
+        assert!(check(json!({"intentCredential": twice}))
+            .get("error")
+            .is_some());
+        let big = r#"{"n": 100000000000000000001}"#;
+        assert!(check(json!({"executeCredential": big}))
+            .get("error")
+            .is_some());
+        assert!(check(json!({"vetoes": [{}]})).get("error").is_some());
+        assert!(check(json!({"vetoes": ["[]"]})).get("error").is_some());
+        assert!(check(json!({"otherIntents": "{}"})).get("error").is_some());
+    }
+
+    #[test]
     fn an_unknown_member_is_refused() {
         assert!(check(json!({"seenAT": NOW})).get("error").is_some());
         assert!(check(json!({"ok": true})).get("error").is_some());
+    }
+
+    #[test]
+    fn a_builder_error_never_repeats_what_it_was_given() {
+        let long = "x".repeat(10_000);
+        let error = commit_intent_json(&json!({
+            "fn": "commitIntent", "signer": signer(AGENT, 1),
+            "intent": {"action": "pay", "target": "x"}, "reversibilityClass": long,
+            "opensAt": NOW,
+        }))
+        .unwrap_err()
+        .to_string();
+        assert!(error.len() < 200, "{error}");
     }
 
     #[test]
@@ -1239,33 +1451,5 @@ mod tests {
             announcement_digest(&unsigned).unwrap()
         );
         assert!(announcement_digest(&json!("x")).is_err());
-    }
-
-    #[test]
-    fn truth_follows_the_reference() {
-        let falsy = [
-            json!(null),
-            json!(false),
-            json!(0),
-            json!(0.0),
-            json!(""),
-            json!([]),
-            json!({}),
-        ];
-        for value in falsy {
-            assert!(!truthy(Some(&value)), "{value}");
-        }
-        let true_ones = [
-            json!(true),
-            json!(1),
-            json!(-0.5),
-            json!("x"),
-            json!([0]),
-            json!({"a": 0}),
-        ];
-        for value in true_ones {
-            assert!(truthy(Some(&value)), "{value}");
-        }
-        assert!(!truthy(None));
     }
 }

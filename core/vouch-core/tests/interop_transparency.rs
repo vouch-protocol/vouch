@@ -169,7 +169,7 @@ fn a_head_python_signed_verifies_and_the_core_signs_the_same() {
     assert_eq!(
         checked,
         json!({
-            "valid": true, "reason": null, "issuer": k.did, "logId": "log-a", "treeSize": 5,
+            "ok": true, "reason": null, "issuer": k.did, "logId": "log-a", "treeSize": 5,
             "rootHash": "ulJDoziv-JsI0VacDB9-Mse2wutNfZskAprPKK9AyugY",
         })
     );
@@ -375,8 +375,7 @@ fn a_head_changed_after_signing_is_refused() {
             "change {n}"
         );
         assert_eq!(
-            call(json!({"fn": "verifyTreeHead", "treeHead": bent, "logPublicKey": k.public}))
-                ["valid"],
+            call(json!({"fn": "verifyTreeHead", "treeHead": bent, "logPublicKey": k.public}))["ok"],
             false
         );
     }
@@ -404,12 +403,12 @@ fn a_head_that_cannot_be_read_is_refused() {
     };
     let good = with_subject(json!({"logId": "l", "treeSize": 3, "rootHash": ok_root}));
     assert_eq!(
-        call(json!({"fn": "verifyTreeHead", "treeHead": good, "logPublicKey": k.public}))["valid"],
+        call(json!({"fn": "verifyTreeHead", "treeHead": good, "logPublicKey": k.public}))["ok"],
         true
     );
     let empty = with_subject(json!({"logId": "l", "treeSize": 0, "rootHash": empty_root}));
     assert_eq!(
-        call(json!({"fn": "verifyTreeHead", "treeHead": empty, "logPublicKey": k.public}))["valid"],
+        call(json!({"fn": "verifyTreeHead", "treeHead": empty, "logPublicKey": k.public}))["ok"],
         true
     );
     let mut bad: Vec<String> = [
@@ -441,7 +440,7 @@ fn a_head_that_cannot_be_read_is_refused() {
             call(json!({"fn": "verifyTreeHead", "treeHead": text, "logPublicKey": k.public}));
         assert_eq!(
             answer,
-            json!({"valid": false, "reason": REASON_INVALID_STH}),
+            json!({"ok": false, "reason": REASON_INVALID_STH}),
             "{text}"
         );
         assert_eq!(
@@ -473,7 +472,7 @@ fn the_log_a_reader_names_must_be_the_log_signed() {
     );
     assert_eq!(
         verified,
-        json!({"valid": false, "reason": REASON_STH_MISMATCH})
+        json!({"ok": false, "reason": REASON_STH_MISMATCH})
     );
     // Two heads of two logs are never compared, even with the same tree.
     assert_eq!(
@@ -778,7 +777,7 @@ fn signing_a_head_checks_who_signs() {
     assert_eq!(
         call(
             json!({"fn": "verifyTreeHead", "treeHead": unsigned["document"], "logPublicKey": a.public})
-        )["valid"],
+        )["ok"],
         false
     );
     // A signed head holds the key's public half only.
@@ -793,28 +792,41 @@ fn signing_a_head_checks_who_signs() {
 }
 
 #[test]
-fn a_check_without_its_key_is_an_error() {
+fn a_check_without_a_usable_key_never_says_yes() {
     let k = key(0);
     let all = digests(2, "q");
     let head = head(&k, &all, "log-a");
     let proof = proof_for(&all, 0, 2);
-    for key in [
-        None,
-        Some(json!(null)),
-        Some(json!("")),
-        Some(json!(b64(&[1u8; 31]))),
-        Some(json!(b64(&[0u8; 32]))),
-        Some(json!(key(0).did)),
-        Some(json!(5)),
-    ] {
+    let ask = |key: Option<Value>| {
         let mut request = json!({"fn": "checkInclusion", "digest": all[0], "index": 0, "treeHead": head, "proof": proof});
         let mut verify = json!({"fn": "verifyTreeHead", "treeHead": head});
         if let Some(key) = key {
             request["logPublicKey"] = key.clone();
             verify["logPublicKey"] = key;
         }
+        (request, verify)
+    };
+    for key in [None, Some(json!(null))] {
+        let (request, verify) = ask(key);
         refused(request);
         refused(verify);
+    }
+    // A key that cannot be used checks nothing: the answer is no.
+    for key in [
+        json!(""),
+        json!(b64(&[1u8; 31])),
+        json!(b64(&[0u8; 32])),
+        json!(key(0).did),
+        json!(5),
+    ] {
+        let (request, verify) = ask(Some(key.clone()));
+        let included = call(request);
+        assert_eq!(
+            included,
+            json!({"reason": "invalid_signed_tree_head"}),
+            "{key}"
+        );
+        assert_eq!(call(verify)["ok"], json!(false), "{key}");
     }
 }
 
@@ -856,7 +868,7 @@ fn a_request_the_rule_cannot_read_is_an_error() {
 
 /// Whether an answer holds a yes a wrapper could act on.
 fn says_yes(answer: &Value) -> bool {
-    answer.get("valid") == Some(&json!(true)) || answer.get("reason") == Some(&Value::Null)
+    answer.get("ok") == Some(&json!(true)) || answer.get("reason") == Some(&Value::Null)
 }
 
 #[test]
@@ -923,7 +935,7 @@ fn a_rule_with_nothing_to_work_on_never_says_yes() {
 /// Whether an answer says yes.
 fn core_yes(kind: &str, answer: &Value) -> bool {
     match kind {
-        "verifyMerkleProof" => answer["valid"] == json!(true),
+        "verifyMerkleProof" => answer["ok"] == json!(true),
         _ => answer.get("reason") == Some(&Value::Null),
     }
 }

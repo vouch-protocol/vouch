@@ -724,10 +724,29 @@ pub fn verify_reasoned_action(
     (true, credential.get("credentialSubject").cloned())
 }
 
+/// The justification names another action than the one it is given for.
+pub const REASON_JUSTIFICATION_INTENT_MISMATCH: &str = "justification_intent_mismatch";
+
+/// True when both are JSON objects with the same canonical JSON: the action a
+/// justification names is exactly the action taken.
+pub(crate) fn same_intent(taken: Option<&Value>, named: Option<&Value>) -> bool {
+    match (taken, named) {
+        (Some(taken), Some(named)) if taken.is_object() && named.is_object() => {
+            crate::jcs::canonicalize(taken) == crate::jcs::canonicalize(named)
+        }
+        _ => false,
+    }
+}
+
 /// Check a revealed justification against a verified credential's commitment: the
-/// justification must recompute to the committed digest, and every anchor must
-/// resolve (via `resolver`) to an artifact whose hash matches. Returns
+/// justification must recompute to the committed digest, it must name the
+/// subject's own action (`justification_intent_mismatch`), and every anchor
+/// must resolve (via `resolver`) to an artifact whose hash matches. Returns
 /// `(true, None)` on success, else `(false, Some(reason))`.
+///
+/// This takes a subject that was checked already. The `verifyJustification`
+/// rule of `vouch_reasoning_rules` takes the signed credential and checks its
+/// signature first; prefer it.
 pub fn verify_justification<F>(
     presented_justification: &Value,
     credential_subject: &Value,
@@ -750,6 +769,12 @@ where
     match justification_digest(presented_justification) {
         Ok(d) if d == committed => {}
         _ => return (false, Some(REASON_JUSTIFICATION_DIGEST_MISMATCH.into())),
+    }
+    if !same_intent(
+        credential_subject.get("intent"),
+        presented_justification.get("intent"),
+    ) {
+        return (false, Some(REASON_JUSTIFICATION_INTENT_MISMATCH.into()));
     }
 
     let anchors = presented_justification

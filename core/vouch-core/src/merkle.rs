@@ -639,10 +639,12 @@ pub(crate) fn merkle_tree_json(request: &Value) -> Result<Value> {
 }
 
 /// `{"leaf": base64, "proof": {"leaf_index", "steps"}, "root": "u...",
-/// "treeSize"}` to `{"valid", "leafIndex"}`.
+/// "treeSize"}` to `{"ok", "leafIndex"}`.
 ///
-/// `valid` is true only when the leaf sits at the proof's place in a tree of
-/// that size with that root. A proof that cannot be read is `valid: false`.
+/// The proof is the record a heartbeat carries, written as the reference
+/// writes it ([`StepProof::to_json`]), so its member names stay as they are.
+/// `ok` is true only when the leaf sits at the proof's place in a tree of
+/// that size with that root. A proof that cannot be read is `ok: false`.
 /// A request without its leaf, proof, root or size is an error, never a yes.
 pub(crate) fn verify_merkle_proof_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -661,7 +663,7 @@ pub(crate) fn verify_merkle_proof_json(request: &Value) -> Result<Value> {
     let leaf_index = proof
         .filter(|proof| verify_merkle_proof(&leaf, proof, tree_size, &root))
         .map(|proof| proof.leaf_index);
-    Ok(json!({"valid": leaf_index.is_some(), "leafIndex": leaf_index}))
+    Ok(json!({"ok": leaf_index.is_some(), "leafIndex": leaf_index}))
 }
 
 #[cfg(test)]
@@ -1181,10 +1183,10 @@ mod tests {
             }))
             .unwrap()
         };
-        let no = json!({"valid": false, "leafIndex": null});
+        let no = json!({"ok": false, "leafIndex": null});
         assert_eq!(
             check(&all[6], answer["proof"].clone(), 7),
-            json!({"valid": true, "leafIndex": 6})
+            json!({"ok": true, "leafIndex": 6})
         );
         assert_eq!(check(&all[5], answer["proof"].clone(), 7), no);
         assert_eq!(check(&all[6], answer["proof"].clone(), 8), no);
@@ -1204,7 +1206,7 @@ mod tests {
             "proof": tree.proof(0).unwrap().to_json(),
             "root": tree.root_multibase(), "treeSize": 3,
         });
-        assert_eq!(verify_merkle_proof_json(&good).unwrap()["valid"], true);
+        assert_eq!(verify_merkle_proof_json(&good).unwrap()["ok"], true);
         for (name, bad) in [
             ("leaf", json!(null)),
             ("leaf", json!("not base64!")),

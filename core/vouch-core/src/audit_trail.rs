@@ -22,14 +22,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use zeroize::Zeroizing;
 
-use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::py_json_line::dumps;
+use crate::signed_record::{Created, Signer};
 
 /// The `prev_hash` of the first entry.
 pub const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -106,7 +104,7 @@ fn refuse(message: impl Into<String>) -> CoreError {
     CoreError::Json(message.into())
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
     for b in bytes {
@@ -117,7 +115,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// True for 64 lowercase hex characters, the form of every entry hash.
-fn is_hash(text: &str) -> bool {
+pub(crate) fn is_hash(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
@@ -322,30 +320,9 @@ pub fn read_entry(
 // Keys and proofs
 // ---------------------------------------------------------------------------
 
-/// An Ed25519 public key as a caller gives one: Multikey text, a JWK (an
-/// object or its text), or the 32 raw bytes in standard base64. None when it
-/// is not a key the strict Ed25519 rules accept.
-pub fn public_key(given: &Value) -> Option<[u8; 32]> {
-    crate::nesting::deep_guard!(None; given);
-    let raw = match given {
-        Value::String(text) if text.len() == 44 && text.ends_with('=') => {
-            STANDARD.decode(text).ok()?
-        }
-        other => match crate::decision::key_entry_from_json(other) {
-            crate::decision::KeyEntry::Ed25519(raw) => raw,
-            _ => return None,
-        },
-    };
-    crate::keys::strict_verifying_key(&raw).ok()?;
-    raw.try_into().ok()
-}
-
-/// The key a did:key DID holds, under the strict Ed25519 rules.
-fn did_key_key(did: &str) -> Option<Vec<u8>> {
-    let raw = crate::authority_state::did_key_ed25519(did)?;
-    crate::keys::strict_verifying_key(&raw).ok()?;
-    Some(raw)
-}
+/// An Ed25519 public key in any form a request may give it: Multikey text, a
+/// JWK (object or text), or the 32 raw bytes in standard base64.
+pub use crate::signed_record::public_key;
 
 /// Why `document` is not one `party` signed with `key`, as the reference
 /// says it: `<prefix>proof_invalid` when there is no usable key or proof or
@@ -372,7 +349,7 @@ fn proof_reasons(
     };
     // A did:key holds its one key, so no other key signs for it. The key of
     // any other DID is the caller's to know.
-    if party.starts_with("did:key:") && did_key_key(party).as_deref() != Some(&key[..]) {
+    if !crate::signed_record::did_key_allows(party, key) {
         return vec![format!("{prefix}proof_invalid")];
     }
     match crate::proof_json::verify_eddsa(document, key) {
@@ -383,89 +360,25 @@ fn proof_reasons(
     }
 }
 
-/// Who signs a record: `{"did", "verificationMethod", "created", "seed"}`.
-/// With no seed the record is handed back unsigned, for the host to sign.
-struct Signer {
-    did: String,
-    verification_method: String,
-    created: String,
-    seed: Option<Zeroizing<Vec<u8>>>,
+/// Who signs a record ([`crate::signed_record`]), and the time it signs at.
+fn signer_from(request: &Map<String, Value>) -> Result<(Signer, String)> {
+    let signer = crate::signed_record::signer_member(request, Created::Required)?;
+    let created = signer.created.clone().unwrap_or_default();
+    Ok((signer, created))
 }
 
-fn signer_from(given: Option<&Value>) -> Result<Signer> {
-    let signer = members(
-        given,
-        "signer",
-        &["did", "verificationMethod", "created", "seed"],
-    )?;
-    let did = text_member(signer, "did", "signer")?;
-    let verification_method = text_member(signer, "verificationMethod", "signer")?;
-    let created = text_member(signer, "created", "signer")?;
-    if did.is_empty() {
-        return Err(refuse("signer.did must not be empty"));
-    }
-    if !crate::verification_method::ed25519_method_names(&verification_method, &did) {
-        return Err(refuse(
-            "signer.verificationMethod must name a key of signer.did",
-        ));
-    }
-    crate::time::parse_protocol_time_ns(&created).map_err(|_| {
-        refuse("signer.created must be a protocol time such as 2026-01-01T00:00:00Z")
-    })?;
-    let seed = match signer.get("seed") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(text)) => {
-            let mut seed = Zeroizing::new(Vec::with_capacity(48));
-            STANDARD
-                .decode_vec(text, &mut seed)
-                .map_err(|_| refuse("signer.seed must be standard base64"))?;
-            if seed.len() != 32 {
-                return Err(refuse("signer.seed must be 32 bytes"));
-            }
-            if did.starts_with("did:key:") {
-                let pair = crate::keys::Ed25519KeyPair::from_seed_slice(&seed)?;
-                if did_key_key(&did).as_deref() != Some(&pair.public_key()[..]) {
-                    return Err(refuse("signer.seed is not the key of signer.did"));
-                }
-            }
-            Some(seed)
-        }
-        Some(_) => return Err(refuse("signer.seed must be standard base64 or null")),
-    };
-    Ok(Signer {
-        did,
-        verification_method,
-        created,
-        seed,
-    })
-}
-
-/// The record with its proof when the signer has a seed, and whether it is
-/// signed. A record that would not read back, or whose proof does not
+/// The record with its proof when the signer has a seed, as `{"document",
+/// "signed"}`. A record that would not read back, or whose proof does not
 /// verify, is refused.
-fn sign(record: Map<String, Value>, signer: &Signer) -> Result<Value> {
-    let mut record = Value::Object(record);
+fn sign(record: Map<String, Value>, signer: &Signer, created: &str) -> Result<Value> {
+    let record = Value::Object(record);
     if crate::attenuation::json_nesting_exceeds(&record, MAX_DOCUMENT_NESTING) {
         return Err(refuse(
             "the record nests too deeply for a reader to take it back",
         ));
     }
-    let signed = match &signer.seed {
-        None => false,
-        Some(seed) => {
-            let options = BuildProofOptions::new(&signer.verification_method, &signer.created);
-            let proof = data_integrity::build_proof(&record, seed, &options)?;
-            if let Value::Object(members) = &mut record {
-                members.insert("proof".into(), proof);
-            }
-            let pair = crate::keys::Ed25519KeyPair::from_seed_slice(seed)?;
-            if !crate::proof_json::verify_eddsa(&record, &pair.public_key())? {
-                return Err(refuse("the record's proof does not verify"));
-            }
-            true
-        }
-    };
-    Ok(json!({"document": record.to_string(), "signed": signed}))
+    let (record, signed) = signer.sign(record, created)?;
+    Ok(crate::signed_record::document_answer(&record, signed))
 }
 
 // ---------------------------------------------------------------------------
@@ -880,22 +793,19 @@ fn optional_state(given: Option<&Value>, what: &str) -> Result<Option<ChainState
     }
 }
 
-fn state_json(state: &ChainState) -> Value {
+pub(crate) fn state_json(state: &ChainState) -> Value {
     json!({"count": state.count, "head": state.head})
 }
 
 /// The key a check needs. Leaving it out is an error, never a skipped
 /// check. A key that is not usable is `None`, and nothing verifies.
 fn required_key(request: &Map<String, Value>, name: &str) -> Result<Option<[u8; 32]>> {
-    match request.get(name) {
-        None | Some(Value::Null) => Err(refuse(format!(
-            "{name} is required: a signature is never taken unchecked"
-        ))),
-        Some(given) => Ok(public_key(given)),
-    }
+    Ok(crate::signed_record::required_key(request, name)?
+        .raw()
+        .copied())
 }
 
-fn new_entry(given: Option<&Value>) -> Result<NewEntry> {
+pub(crate) fn new_entry(given: Option<&Value>) -> Result<NewEntry> {
     let entry = members(
         given,
         "entry",
@@ -958,29 +868,40 @@ pub(crate) fn trail_read_json(request: &Value) -> Result<Value> {
             .collect::<Result<Vec<_>>>()?,
         Some(_) => return Err(refuse("mustHold must be a list of chain states")),
     };
-    let head = match request.get("signedHead") {
+    let head = head_member(request)?;
+    let check = check_text(text, after.as_ref(), &must_hold, head.as_ref())?;
+    Ok(check_answer(&check))
+}
+
+/// The `signedHead` and `publicKey` members of a request. A head needs its
+/// key, and a key needs a head: neither is ever skipped without a word.
+pub(crate) fn head_member(request: &Map<String, Value>) -> Result<Option<HeadToCheck<'_>>> {
+    match request.get("signedHead") {
         None | Some(Value::Null) => {
             if !matches!(request.get("publicKey"), None | Some(Value::Null)) {
                 return Err(refuse(
                     "publicKey checks signedHead, and no signedHead is given",
                 ));
             }
-            None
+            Ok(None)
         }
-        Some(Value::String(document)) => Some(HeadToCheck {
+        Some(Value::String(document)) => Ok(Some(HeadToCheck {
             document,
             key: required_key(request, "publicKey")?,
-        }),
-        Some(_) => return Err(refuse("signedHead must be the head's text")),
-    };
-    let check = check_text(text, after.as_ref(), &must_hold, head.as_ref())?;
-    Ok(json!({
+        })),
+        Some(_) => Err(refuse("signedHead must be the head's text")),
+    }
+}
+
+/// The answer to a check of a trail's text.
+pub(crate) fn check_answer(check: &TrailCheck) -> Value {
+    json!({
         "ok": check.ok,
         "reasons": check.reasons,
         "brokenAt": check.broken_at,
         "state": check.state.as_ref().map(state_json),
         "provenCount": check.proven_count,
-    }))
+    })
 }
 
 /// A signed statement of where a chain stands: `{"state", "signer"}` to
@@ -994,15 +915,15 @@ pub(crate) fn signed_head_json(request: &Value) -> Result<Value> {
             .ok_or_else(|| refuse("state is required"))?,
         "state",
     )?;
-    let signer = signer_from(request.get("signer"))?;
+    let (signer, created) = signer_from(request)?;
     let mut head = Map::new();
     head.insert("@context".into(), CONTEXT.into());
     head.insert("type".into(), TRAIL_HEAD_TYPE.into());
     head.insert("count".into(), state.count.into());
     head.insert("head".into(), state.head.into());
     head.insert("signedBy".into(), signer.did.clone().into());
-    head.insert("signedAt".into(), signer.created.clone().into());
-    sign(head, &signer)
+    head.insert("signedAt".into(), created.clone().into());
+    sign(head, &signer, &created)
 }
 
 /// A whole trail as one signed document: `{"text", "signer"}` to
@@ -1015,7 +936,7 @@ pub(crate) fn signed_export_json(request: &Value) -> Result<Value> {
         .get("text")
         .and_then(Value::as_str)
         .ok_or_else(|| refuse("text must be the trail's text"))?;
-    let signer = signer_from(request.get("signer"))?;
+    let (signer, created) = signer_from(request)?;
     let (entries, state) = whole_trail(text)?;
     let mut export = Map::new();
     export.insert("@context".into(), CONTEXT.into());
@@ -1023,9 +944,9 @@ pub(crate) fn signed_export_json(request: &Value) -> Result<Value> {
     export.insert("count".into(), state.count.into());
     export.insert("head".into(), state.head.clone().into());
     export.insert("exportedBy".into(), signer.did.clone().into());
-    export.insert("exportedAt".into(), signer.created.clone().into());
+    export.insert("exportedAt".into(), created.clone().into());
     export.insert("entries".into(), Value::Array(entries));
-    let mut answer = sign(export, &signer)?;
+    let mut answer = sign(export, &signer, &created)?;
     answer["state"] = state_json(&state);
     Ok(answer)
 }
@@ -1067,7 +988,7 @@ pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
             "reviewedAt",
         ],
     )?;
-    let signer = signer_from(request.get("signer"))?;
+    let (signer, created) = signer_from(request)?;
     let mut subject = Map::new();
     for name in ["reviewer", "actionRef", "decision"] {
         let text = text_member(request, name, "request")?;
@@ -1087,7 +1008,7 @@ pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
                 })?;
                 time
             }
-            None => signer.created.clone(),
+            None => created.clone(),
         };
     let mut record = Map::new();
     record.insert("@context".into(), json!([CREDENTIALS_CONTEXT, CONTEXT]));
@@ -1098,7 +1019,7 @@ pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
     record.insert("issuer".into(), signer.did.clone().into());
     record.insert("validFrom".into(), reviewed_at.into());
     record.insert("credentialSubject".into(), Value::Object(subject));
-    sign(record, &signer)
+    sign(record, &signer, &created)
 }
 
 /// Whether a human-oversight attestation is signed by this key:

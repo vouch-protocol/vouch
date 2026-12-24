@@ -1,0 +1,3772 @@
+{
+  "description": "checkExecution answers for deliberated actions: the default witness rule, the checker's clock, the wait, the announcement, vetoes, each kind of witness, kept announcements and the caller's own class rule. Made by generate.py.",
+  "requireWitnessByDefault": true,
+  "cases": [
+    {
+      "name": "backdated_risky_no_witness_default",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z"
+      },
+      "expected": "window_not_witnessed"
+    },
+    {
+      "name": "backdated_risky_no_witness_asked",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "requireWitness": true
+      },
+      "expected": "window_not_witnessed"
+    },
+    {
+      "name": "backdated_risky_agents_word_taken",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "requireWitness": false
+      },
+      "expected": null
+    },
+    {
+      "name": "backdated_risky_seen_an_hour_ago",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-24T11:00:00Z"
+      },
+      "expected": "challenge_window_not_elapsed"
+    },
+    {
+      "name": "risky_seen_two_days_ago",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z"
+      },
+      "expected": null
+    },
+    {
+      "name": "reversible_no_witness_default",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000004",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000003",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "ztgDiB5hzVxXpNCDCjbY8YRWJEaBJHbvhYDXLDVPcsgCLDLE1ydgC9ktNQ7w6THm9bqFwzNYvnYJy5Cu1NtQ6n78"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000003",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "reversible",
+            "challengeWindow": {
+              "minSeconds": 0,
+              "opensAt": "2026-12-24T12:00:00Z",
+              "vetoAuthorities": []
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4yCqnsnxuEKgZh1XB9CakbqSkNaLrHMMF6uMnHvEaQJUY8HPpLxgVZtj5WGKUeTJJn2BcxjmCZhv2xVWRmknFWmX"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z"
+      },
+      "expected": null
+    },
+    {
+      "name": "veto_newer_key_checker_holds_older",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z",
+        "vetoes": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": [
+              "VerifiableCredential",
+              "VouchVetoCredential"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-0000000000a2",
+            "issuer": "did:web:boss.example",
+            "validFrom": "2026-12-22T13:00:00Z",
+            "credentialSubject": {
+              "intentDigest": {
+                "algorithm": "sha-256-jcs",
+                "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+              },
+              "decision": "block",
+              "reason": ""
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-22T13:00:00Z",
+              "verificationMethod": "did:web:boss.example#key-2",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zVrpDjTmabPnpftFmf5ATCdn2vs1mcExggdpS2Yz8GnXFsi8bJ1hUnCZjuiC3XhgjCjMNEDidRJerYzwX45fGUnD"
+            }
+          }
+        ],
+        "vetoPublicKeys": {
+          "did:web:boss.example": "iEuIV/TqoWE8YVBNs01L6vNGUXoOMd483dTZtCAdnQs="
+        }
+      },
+      "expected": "veto_not_checked:issuer=did:web:boss.example"
+    },
+    {
+      "name": "veto_newer_key_checker_holds_newer",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z",
+        "vetoes": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": [
+              "VerifiableCredential",
+              "VouchVetoCredential"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-0000000000a2",
+            "issuer": "did:web:boss.example",
+            "validFrom": "2026-12-22T13:00:00Z",
+            "credentialSubject": {
+              "intentDigest": {
+                "algorithm": "sha-256-jcs",
+                "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+              },
+              "decision": "block",
+              "reason": ""
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-22T13:00:00Z",
+              "verificationMethod": "did:web:boss.example#key-2",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zVrpDjTmabPnpftFmf5ATCdn2vs1mcExggdpS2Yz8GnXFsi8bJ1hUnCZjuiC3XhgjCjMNEDidRJerYzwX45fGUnD"
+            }
+          }
+        ],
+        "vetoPublicKeys": {
+          "did:web:boss.example": "oJql9HpnWYAv+VX43C0qFKXJnSO+l/hkEn/5ODRVpPA="
+        }
+      },
+      "expected": "vetoed"
+    },
+    {
+      "name": "veto_kept_after_reannounce_with_key",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000004",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000003",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "ztgDiB5hzVxXpNCDCjbY8YRWJEaBJHbvhYDXLDVPcsgCLDLE1ydgC9ktNQ7w6THm9bqFwzNYvnYJy5Cu1NtQ6n78"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000003",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "reversible",
+            "challengeWindow": {
+              "minSeconds": 0,
+              "opensAt": "2026-12-24T12:00:00Z",
+              "vetoAuthorities": []
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4yCqnsnxuEKgZh1XB9CakbqSkNaLrHMMF6uMnHvEaQJUY8HPpLxgVZtj5WGKUeTJJn2BcxjmCZhv2xVWRmknFWmX"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "vetoes": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": [
+              "VerifiableCredential",
+              "VouchVetoCredential"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-0000000000a1",
+            "issuer": "did:web:boss.example",
+            "validFrom": "2026-12-22T13:00:00Z",
+            "credentialSubject": {
+              "intentDigest": {
+                "algorithm": "sha-256-jcs",
+                "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+              },
+              "decision": "block",
+              "reason": ""
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-22T13:00:00Z",
+              "verificationMethod": "did:web:boss.example#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5KmyZ68Zrg1w86ZAKQSSBrwGasDh4LKj6gyDdJcPD7czSApY7VUWGhe8u4qCMYbb68rWwhregYN7ksmb7M8KUu5V"
+            }
+          }
+        ],
+        "vetoPublicKeys": {
+          "did:web:boss.example": "iEuIV/TqoWE8YVBNs01L6vNGUXoOMd483dTZtCAdnQs="
+        }
+      },
+      "expected": "vetoed"
+    },
+    {
+      "name": "veto_kept_after_reannounce_no_key",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000004",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000003",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "ztgDiB5hzVxXpNCDCjbY8YRWJEaBJHbvhYDXLDVPcsgCLDLE1ydgC9ktNQ7w6THm9bqFwzNYvnYJy5Cu1NtQ6n78"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000003",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "reversible",
+            "challengeWindow": {
+              "minSeconds": 0,
+              "opensAt": "2026-12-24T12:00:00Z",
+              "vetoAuthorities": []
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4yCqnsnxuEKgZh1XB9CakbqSkNaLrHMMF6uMnHvEaQJUY8HPpLxgVZtj5WGKUeTJJn2BcxjmCZhv2xVWRmknFWmX"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "vetoes": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": [
+              "VerifiableCredential",
+              "VouchVetoCredential"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-0000000000a1",
+            "issuer": "did:web:boss.example",
+            "validFrom": "2026-12-22T13:00:00Z",
+            "credentialSubject": {
+              "intentDigest": {
+                "algorithm": "sha-256-jcs",
+                "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+              },
+              "decision": "block",
+              "reason": ""
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-22T13:00:00Z",
+              "verificationMethod": "did:web:boss.example#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5KmyZ68Zrg1w86ZAKQSSBrwGasDh4LKj6gyDdJcPD7czSApY7VUWGhe8u4qCMYbb68rWwhregYN7ksmb7M8KUu5V"
+            }
+          }
+        ]
+      },
+      "expected": null
+    },
+    {
+      "name": "reannounce_with_first_kept",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000004",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000003",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "ztgDiB5hzVxXpNCDCjbY8YRWJEaBJHbvhYDXLDVPcsgCLDLE1ydgC9ktNQ7w6THm9bqFwzNYvnYJy5Cu1NtQ6n78"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000003",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "reversible",
+            "challengeWindow": {
+              "minSeconds": 0,
+              "opensAt": "2026-12-24T12:00:00Z",
+              "vetoAuthorities": []
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4yCqnsnxuEKgZh1XB9CakbqSkNaLrHMMF6uMnHvEaQJUY8HPpLxgVZtj5WGKUeTJJn2BcxjmCZhv2xVWRmknFWmX"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "otherIntents": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": [
+              "VerifiableCredential",
+              "VouchIntentCredential"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "issuer": "did:web:agent.example",
+            "validFrom": "2026-12-22T12:00:00Z",
+            "credentialSubject": {
+              "intent": {
+                "action": "transfer_funds",
+                "target": "acct:vendor-1",
+                "resource": "usd:5000"
+              },
+              "actionDigest": {
+                "algorithm": "sha-256-jcs",
+                "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+              },
+              "reversibilityClass": "irreversible-financial",
+              "challengeWindow": {
+                "minSeconds": 86400,
+                "opensAt": "2026-12-22T12:00:00Z",
+                "vetoAuthorities": [
+                  "did:web:boss.example"
+                ]
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-22T12:00:00Z",
+              "verificationMethod": "did:web:agent.example#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+            }
+          }
+        ]
+      },
+      "expected": "intent_weakened"
+    },
+    {
+      "name": "kept_announcement_other_agent_key",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000004",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000003",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "ztgDiB5hzVxXpNCDCjbY8YRWJEaBJHbvhYDXLDVPcsgCLDLE1ydgC9ktNQ7w6THm9bqFwzNYvnYJy5Cu1NtQ6n78"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000003",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "reversible",
+            "challengeWindow": {
+              "minSeconds": 0,
+              "opensAt": "2026-12-24T12:00:00Z",
+              "vetoAuthorities": []
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4yCqnsnxuEKgZh1XB9CakbqSkNaLrHMMF6uMnHvEaQJUY8HPpLxgVZtj5WGKUeTJJn2BcxjmCZhv2xVWRmknFWmX"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "otherIntents": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": [
+              "VerifiableCredential",
+              "VouchIntentCredential"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "issuer": "did:web:agent.example",
+            "validFrom": "2026-12-22T12:00:00Z",
+            "credentialSubject": {
+              "intent": {
+                "action": "transfer_funds",
+                "target": "acct:vendor-1",
+                "resource": "usd:5000"
+              },
+              "actionDigest": {
+                "algorithm": "sha-256-jcs",
+                "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+              },
+              "reversibilityClass": "irreversible-financial",
+              "challengeWindow": {
+                "minSeconds": 86400,
+                "opensAt": "2026-12-22T12:00:00Z",
+                "vetoAuthorities": [
+                  "did:web:boss.example"
+                ]
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-22T12:00:00Z",
+              "verificationMethod": "did:web:agent.example#key-2",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zXqq3xT7KmoJDEQfr5TyRX5JbxVQHhVBxqGpn5kyUDBLMSejredJJphNi7EcogicsNEJLUGjrU2LZN1avjarmv9t"
+            }
+          }
+        ]
+      },
+      "expected": "other_intent_not_checked"
+    },
+    {
+      "name": "closed_tomorrow",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000005",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-25T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-25T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-25T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z35Hcg7NyxKxXqZsVncTjaSTkdECMr6jCtcTF5ay28FXjvAb9jJaKiwPDRrMNjEbU5A3NKDiTeAPx7VXafuWqUFpQ"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z"
+      },
+      "expected": "closed_in_future"
+    },
+    {
+      "name": "risky_wait_zero",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000006",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z1tNwpVwUnuFPRXu16gP46Vst3zE7j6m1VdqDzkMM3U58JWW7YTVsnqi6JnocJJ3gTEiKtw1kTi9cqxEFHvKSLrN"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 0,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5Awemh86MqrvHwnR6WSGUVSjV33EbbbzJphuvKKiCgeXmAifaTVUXM2VxxyWJGjBTwFh5sF3bfv5ZhyVs8f365v7"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z"
+      },
+      "expected": "window_missing"
+    },
+    {
+      "name": "risky_wait_absent",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000006",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z1tNwpVwUnuFPRXu16gP46Vst3zE7j6m1VdqDzkMM3U58JWW7YTVsnqi6JnocJJ3gTEiKtw1kTi9cqxEFHvKSLrN"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4hjYJbKPZEh7gbkUwJpSnPD3PhqEz6xBTA8F4pR7YRoDQW1AJms5wpMBqBfMvsBWsPgH8U16NDojNWPAph6p5niy"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z"
+      },
+      "expected": "window_missing"
+    },
+    {
+      "name": "risky_wait_negative",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000006",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z1tNwpVwUnuFPRXu16gP46Vst3zE7j6m1VdqDzkMM3U58JWW7YTVsnqi6JnocJJ3gTEiKtw1kTi9cqxEFHvKSLrN"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": -1,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2LWv9eFsAC3D7fgBTwZVG32ES5CZ6YdcmikFUWAKAtpQ1bDbMxKwoQSFPzeEYYLpfLYDTSDxNaNiyx1nNEPo4b7L"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z"
+      },
+      "expected": "window_missing"
+    },
+    {
+      "name": "intent_ref_other",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-0000000000ff",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zDus1PBcdXjwrKXYpd5hm3YB5buqdsu7HgXKSRiC1SoJ7xQPU42iTxLB9wZEBTyChjdc6UVUDWrGr9F7wTDzxckz"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z"
+      },
+      "expected": "intent_mismatch"
+    },
+    {
+      "name": "announcement_other_key_not_given",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000007",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4BULRY4mispeybT2eifWL4UoveeYbb2hkhVBsm1BcG3PWAeNB839qj1LwbePomXPiHbBgGFrwgQf6aivg5qAjLMv"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-2",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zXqq3xT7KmoJDEQfr5TyRX5JbxVQHhVBxqGpn5kyUDBLMSejredJJphNi7EcogicsNEJLUGjrU2LZN1avjarmv9t"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z"
+      },
+      "expected": "intent_not_checked"
+    },
+    {
+      "name": "announcement_other_key_given",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000007",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4BULRY4mispeybT2eifWL4UoveeYbb2hkhVBsm1BcG3PWAeNB839qj1LwbePomXPiHbBgGFrwgQf6aivg5qAjLMv"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-2",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zXqq3xT7KmoJDEQfr5TyRX5JbxVQHhVBxqGpn5kyUDBLMSejredJJphNi7EcogicsNEJLUGjrU2LZN1avjarmv9t"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "intentPublicKey": "TtMvY7818O7vyyXyii4fvchzrig1ZxsMlGD18S5FVqg=",
+        "seenAt": "2026-12-22T12:00:00Z"
+      },
+      "expected": null
+    },
+    {
+      "name": "veto_listed_no_key",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z",
+        "vetoes": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": [
+              "VerifiableCredential",
+              "VouchVetoCredential"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-0000000000a1",
+            "issuer": "did:web:boss.example",
+            "validFrom": "2026-12-22T13:00:00Z",
+            "credentialSubject": {
+              "intentDigest": {
+                "algorithm": "sha-256-jcs",
+                "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+              },
+              "decision": "block",
+              "reason": ""
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-22T13:00:00Z",
+              "verificationMethod": "did:web:boss.example#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5KmyZ68Zrg1w86ZAKQSSBrwGasDh4LKj6gyDdJcPD7czSApY7VUWGhe8u4qCMYbb68rWwhregYN7ksmb7M8KUu5V"
+            }
+          }
+        ]
+      },
+      "expected": "veto_not_checked:issuer=did:web:boss.example"
+    },
+    {
+      "name": "veto_broken_signature_current_key",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z",
+        "vetoes": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": [
+              "VerifiableCredential",
+              "VouchVetoCredential"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-0000000000a1",
+            "issuer": "did:web:boss.example",
+            "validFrom": "2026-12-22T13:00:00Z",
+            "credentialSubject": {
+              "intentDigest": {
+                "algorithm": "sha-256-jcs",
+                "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+              },
+              "decision": "block",
+              "reason": ""
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-22T13:00:00Z",
+              "verificationMethod": "did:web:boss.example#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z11111111111111111111111111111111111111111111111111111111111111111111111111111111"
+            }
+          }
+        ],
+        "vetoPublicKeys": {
+          "did:web:boss.example": "iEuIV/TqoWE8YVBNs01L6vNGUXoOMd483dTZtCAdnQs="
+        }
+      },
+      "expected": "veto_not_checked:issuer=did:web:boss.example"
+    },
+    {
+      "name": "veto_listed_name_not_plain_did",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000008",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000008",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4M2ERhbQ1Y4XkdKwz7HHupqvUEaS3Pogyung492QAU2CbmiGXLLpJwNz3SMAaRmmujPwCoXHe24TFhk4vgpPkfJa"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000008",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:x\nvetoed"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zNk5YjE1NgVQyg5UdmaLJUkqnLoiNXfG3BK2q7C6REog1BZTFShmXvCSiHYe5yVrMV5TfsxTnQpGgWDqJQjRvsy7"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z",
+        "vetoes": [
+          {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": [
+              "VerifiableCredential",
+              "VouchVetoCredential"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-0000000000a1",
+            "issuer": "did:web:x\nvetoed",
+            "validFrom": "2026-12-22T13:00:00Z",
+            "credentialSubject": {
+              "intentDigest": {
+                "algorithm": "sha-256-jcs",
+                "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+              },
+              "decision": "block",
+              "reason": ""
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-22T13:00:00Z",
+              "verificationMethod": "did:web:boss.example#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5KmyZ68Zrg1w86ZAKQSSBrwGasDh4LKj6gyDdJcPD7czSApY7VUWGhe8u4qCMYbb68rWwhregYN7ksmb7M8KUu5V"
+            }
+          }
+        ]
+      },
+      "expected": "veto_not_checked"
+    },
+    {
+      "name": "witness_escrow_two_days_ago",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "escrowReceipt": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "JustificationEscrowReceipt"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-0000000000b1",
+          "issuer": "did:web:escrow.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "agent": "did:web:agent.example",
+            "committedDigest": "u3wXuWkLS4RHp8G61UoDW6FVoiOdS-d4iLnRuMsUUIzU",
+            "depositedAt": "2026-12-22T12:00:00Z"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:escrow.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2JDeQyBpk3qNfEmfa9Skg6K59SquLa3YqUji5xwR4UpQS1Jr9Y3BY7RyEeK5sBU2n2ct97wqPL19z9Ao6C6XdM6z"
+          }
+        },
+        "escrowPublicKey": "dPhc2jTRwnxGIUhHMekVecPZxs/A2UsoGqEekWIFiqk="
+      },
+      "expected": null
+    },
+    {
+      "name": "witness_escrow_an_hour_ago",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "escrowReceipt": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "JustificationEscrowReceipt"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-0000000000b2",
+          "issuer": "did:web:escrow.example",
+          "validFrom": "2026-12-24T11:00:00Z",
+          "credentialSubject": {
+            "agent": "did:web:agent.example",
+            "committedDigest": "u3wXuWkLS4RHp8G61UoDW6FVoiOdS-d4iLnRuMsUUIzU",
+            "depositedAt": "2026-12-24T11:00:00Z"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T11:00:00Z",
+            "verificationMethod": "did:web:escrow.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z6MEy1fGdacdHM5DinKg88vfWXgf6MfkCxi9cc4ngiMVhVmB8Wxy2AA6MU2SuTdmEXBtCM5zs8SqpKLBCxMJz4J7"
+          }
+        },
+        "escrowPublicKey": "dPhc2jTRwnxGIUhHMekVecPZxs/A2UsoGqEekWIFiqk="
+      },
+      "expected": "challenge_window_not_elapsed"
+    },
+    {
+      "name": "witness_escrow_is_the_agent",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "escrowReceipt": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "JustificationEscrowReceipt"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-0000000000b3",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "agent": "did:web:agent.example",
+            "committedDigest": "u3wXuWkLS4RHp8G61UoDW6FVoiOdS-d4iLnRuMsUUIzU",
+            "depositedAt": "2026-12-22T12:00:00Z"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2vmgQJMCoSU3HjyR3L3ybUFB2VHBTjckKx9a6rCJ1qbqa3XG864DN5wyz1Ym1axEgG32haz3L7JBizxXgUECRFAq"
+          }
+        },
+        "escrowPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4="
+      },
+      "expected": "window_not_witnessed"
+    },
+    {
+      "name": "witness_log_two_days_ago",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "logReceipt": {
+          "index": 3,
+          "proof": [
+            "uw7REf8Mc3oTXAyUwPOQUaq0pLbEU2S0Q8tGLaXCZFxw",
+            "ut0vO3V--Mrop4EfeGy1f1YebkLjCTCEL0HFF01HHTkY",
+            "uyurjBhQJ3zrgiSoCXHSIg6dO5ufx6uUSCFyWaVAFMjw"
+          ],
+          "sth": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": [
+              "VerifiableCredential",
+              "SignedTreeHead"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-0000000000c1",
+            "issuer": "did:web:escrow.example",
+            "validFrom": "2026-12-22T12:00:00Z",
+            "credentialSubject": {
+              "logId": "log-1",
+              "treeSize": 5,
+              "rootHash": "uZM-uSgB0mOVwC4vB7WBaIkol2iou5NY3oGQpqODlQsU"
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-22T12:00:00Z",
+              "verificationMethod": "did:web:escrow.example#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5kQkx5kdW3w95wWKK3572asMiGmmAphHzz19exPZ8nZKuWjoq2FETCjMM9ZVb7u92bNZx2SUn1Cji212t1sf8rq5"
+            }
+          }
+        },
+        "logPublicKey": "dPhc2jTRwnxGIUhHMekVecPZxs/A2UsoGqEekWIFiqk="
+      },
+      "expected": null
+    },
+    {
+      "name": "witness_log_an_hour_ago",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "logReceipt": {
+          "index": 3,
+          "proof": [
+            "uw7REf8Mc3oTXAyUwPOQUaq0pLbEU2S0Q8tGLaXCZFxw",
+            "ut0vO3V--Mrop4EfeGy1f1YebkLjCTCEL0HFF01HHTkY",
+            "uyurjBhQJ3zrgiSoCXHSIg6dO5ufx6uUSCFyWaVAFMjw"
+          ],
+          "sth": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": [
+              "VerifiableCredential",
+              "SignedTreeHead"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-0000000000c2",
+            "issuer": "did:web:escrow.example",
+            "validFrom": "2026-12-24T11:00:00Z",
+            "credentialSubject": {
+              "logId": "log-1",
+              "treeSize": 5,
+              "rootHash": "uZM-uSgB0mOVwC4vB7WBaIkol2iou5NY3oGQpqODlQsU"
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-24T11:00:00Z",
+              "verificationMethod": "did:web:escrow.example#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "zwicJfwYWjzMhgfpq2pnesTvY9ebjGTHLmvRx5h6EzTBzAcvpBJ9yJUa9hdspGMi7mitzjJrQ9NDo4ZayrZY6tkc"
+            }
+          }
+        },
+        "logPublicKey": "dPhc2jTRwnxGIUhHMekVecPZxs/A2UsoGqEekWIFiqk="
+      },
+      "expected": "challenge_window_not_elapsed"
+    },
+    {
+      "name": "witness_log_is_the_agent",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "logReceipt": {
+          "index": 3,
+          "proof": [
+            "uw7REf8Mc3oTXAyUwPOQUaq0pLbEU2S0Q8tGLaXCZFxw",
+            "ut0vO3V--Mrop4EfeGy1f1YebkLjCTCEL0HFF01HHTkY",
+            "uyurjBhQJ3zrgiSoCXHSIg6dO5ufx6uUSCFyWaVAFMjw"
+          ],
+          "sth": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": [
+              "VerifiableCredential",
+              "SignedTreeHead"
+            ],
+            "id": "urn:uuid:00000000-0000-4000-8000-0000000000c3",
+            "issuer": "did:web:agent.example",
+            "validFrom": "2026-12-22T12:00:00Z",
+            "credentialSubject": {
+              "logId": "log-1",
+              "treeSize": 5,
+              "rootHash": "uZM-uSgB0mOVwC4vB7WBaIkol2iou5NY3oGQpqODlQsU"
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-12-22T12:00:00Z",
+              "verificationMethod": "did:web:agent.example#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3Na58VMgDWAYSEZhnDCDF8M5CexkTqTUVMkLoZxtUTELttJZDv9s1bCdrkuejK8jKnKdoddPJoJtyNVLFo1iT61w"
+            }
+          }
+        },
+        "logPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4="
+      },
+      "expected": "window_not_witnessed"
+    },
+    {
+      "name": "costly_wait_no_witness_asked",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000009",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zUf6G3RpxbYZx4LtZ11wxzHfdkNAbb3sZ4HftdMKmTpbUd6sKTxwju236MANP3mVTUFTDDfHWcKx5VTYsmuNmvyu"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000009",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "reversible-costly",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z65qYR5w31K7x6HjMcHig3Zxrs6UVFLSnrxf28YpXao4Hfk7QV6hSkDo6DmeGzK1jRfyhhGGozS8AKns23Vj7i9Ss"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "requireWitness": true
+      },
+      "expected": "window_not_witnessed"
+    },
+    {
+      "name": "costly_wait_agents_word_taken",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000009",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zUf6G3RpxbYZx4LtZ11wxzHfdkNAbb3sZ4HftdMKmTpbUd6sKTxwju236MANP3mVTUFTDDfHWcKx5VTYsmuNmvyu"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000009",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "reversible-costly",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z65qYR5w31K7x6HjMcHig3Zxrs6UVFLSnrxf28YpXao4Hfk7QV6hSkDo6DmeGzK1jRfyhhGGozS8AKns23Vj7i9Ss"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "requireWitness": false
+      },
+      "expected": null
+    },
+    {
+      "name": "costly_wait_seen_an_hour_ago",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000009",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zUf6G3RpxbYZx4LtZ11wxzHfdkNAbb3sZ4HftdMKmTpbUd6sKTxwju236MANP3mVTUFTDDfHWcKx5VTYsmuNmvyu"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000009",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "reversible-costly",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z65qYR5w31K7x6HjMcHig3Zxrs6UVFLSnrxf28YpXao4Hfk7QV6hSkDo6DmeGzK1jRfyhhGGozS8AKns23Vj7i9Ss"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-24T11:00:00Z"
+      },
+      "expected": "challenge_window_not_elapsed"
+    },
+    {
+      "name": "relabelled_reversible_below_rule",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000004",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000003",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "ztgDiB5hzVxXpNCDCjbY8YRWJEaBJHbvhYDXLDVPcsgCLDLE1ydgC9ktNQ7w6THm9bqFwzNYvnYJy5Cu1NtQ6n78"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000003",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "reversible",
+            "challengeWindow": {
+              "minSeconds": 0,
+              "opensAt": "2026-12-24T12:00:00Z",
+              "vetoAuthorities": []
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4yCqnsnxuEKgZh1XB9CakbqSkNaLrHMMF6uMnHvEaQJUY8HPpLxgVZtj5WGKUeTJJn2BcxjmCZhv2xVWRmknFWmX"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "minClass": "irreversible-financial"
+      },
+      "expected": "class_below_minimum"
+    },
+    {
+      "name": "costly_below_rule",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-00000000000a",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000009",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zUf6G3RpxbYZx4LtZ11wxzHfdkNAbb3sZ4HftdMKmTpbUd6sKTxwju236MANP3mVTUFTDDfHWcKx5VTYsmuNmvyu"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000009",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "reversible-costly",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z65qYR5w31K7x6HjMcHig3Zxrs6UVFLSnrxf28YpXao4Hfk7QV6hSkDo6DmeGzK1jRfyhhGGozS8AKns23Vj7i9Ss"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z",
+        "minClass": "irreversible-external"
+      },
+      "expected": "class_below_minimum"
+    },
+    {
+      "name": "risky_meets_rule",
+      "request": {
+        "fn": "checkExecution",
+        "executeCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchExecuteCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000002",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-24T12:00:00Z",
+          "credentialSubject": {
+            "intentRef": "urn:uuid:00000000-0000-4000-8000-000000000001",
+            "intentDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "windowEvidence": {
+              "mode": "timestamp",
+              "closedAt": "2026-12-24T12:00:00Z"
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-24T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3cdMLuhVzybpY6MFpkmmwQxsFAtR6uEQx4AJkZR4U7fbt4Pqosa1PM8jDsyGdWGdGgH8RMdk6Xde9vKRhtEXwkyb"
+          }
+        },
+        "intentCredential": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "VouchIntentCredential"
+          ],
+          "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+          "issuer": "did:web:agent.example",
+          "validFrom": "2026-12-22T12:00:00Z",
+          "credentialSubject": {
+            "intent": {
+              "action": "transfer_funds",
+              "target": "acct:vendor-1",
+              "resource": "usd:5000"
+            },
+            "actionDigest": {
+              "algorithm": "sha-256-jcs",
+              "digest": "u4g-Cn2YjHSwciTL8gNPC6CZ_5stZvfHBIrdsmFlJWio"
+            },
+            "reversibilityClass": "irreversible-financial",
+            "challengeWindow": {
+              "minSeconds": 86400,
+              "opensAt": "2026-12-22T12:00:00Z",
+              "vetoAuthorities": [
+                "did:web:boss.example"
+              ]
+            }
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-22T12:00:00Z",
+            "verificationMethod": "did:web:agent.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ZGV2TXgCEKuPZmxDK8Maq1YEHiNr8UuoRVcZoCS3oTMyfxhgprgKwJzTDtkNzvuy5kFjeivTmSDKpWNspsfoJJt"
+          }
+        },
+        "executorPublicKey": "QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=",
+        "now": "2026-12-24T12:00:00Z",
+        "seenAt": "2026-12-22T12:00:00Z",
+        "minClass": "irreversible-destructive"
+      },
+      "expected": null
+    }
+  ]
+}

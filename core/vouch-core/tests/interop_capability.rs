@@ -5,10 +5,6 @@
 //! a child that widens or drops what it was given, numbers no reader can hold
 //! exactly, and answers from the host that do not make sense. None of them may
 //! end in a yes.
-//!
-//! With VOUCH_CAPABILITY_CASES set to a file of cases made from Python (see
-//! the lane's private probes), `python_cases_match` checks the core gives
-//! Python's answer to each.
 
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
@@ -110,7 +106,7 @@ impl Link {
     fn build(&self) -> String {
         let out = call(&self.request()).expect("a link");
         assert_eq!(out["signed"], json!(true));
-        out["credential"].as_str().unwrap().to_string()
+        out["document"].as_str().unwrap().to_string()
     }
 }
 
@@ -182,7 +178,7 @@ fn verify_request(chain: &[String], context: Value, root: &str) -> Value {
 /// The answer's reason, after checking `allowed` agrees with it.
 fn reason(out: &Value) -> Option<String> {
     let reason = out["reason"].as_str().map(String::from);
-    assert_eq!(out["allowed"], json!(reason.is_none()), "{out}");
+    assert_eq!(out["ok"], json!(reason.is_none()), "{out}");
     reason
 }
 
@@ -299,7 +295,7 @@ fn nothing_is_asked_for_a_chain_that_does_not_start_at_a_trusted_root() {
         let mut request = verify_request(&chain, good_facts(), "x");
         request["trustedRoot"] = root;
         let out = call(&request).unwrap();
-        assert_eq!(out, json!({"allowed": false, "reason": want}));
+        assert_eq!(out, json!({"ok": false, "reason": want}));
     }
     let mut request = verify_request(&chain, good_facts(), "x");
     request.as_object_mut().unwrap().remove("trustedRoot");
@@ -520,7 +516,7 @@ fn a_did_web_issuer_needs_its_key_from_the_host() {
         "now": NOW,
         "validFrom": START,
     });
-    let child = call(&request).unwrap()["credential"]
+    let child = call(&request).unwrap()["document"]
         .as_str()
         .unwrap()
         .to_string();
@@ -546,7 +542,7 @@ fn a_did_web_issuer_needs_its_key_from_the_host() {
     host.keys
         .insert(web.into(), json!(pair(5).public_multikey()));
     request["parent"] = Value::Null;
-    let alone = call(&request).unwrap()["credential"]
+    let alone = call(&request).unwrap()["document"]
         .as_str()
         .unwrap()
         .to_string();
@@ -708,7 +704,7 @@ fn numbers_and_names_no_reader_can_hold_exactly_are_refused() {
         .unwrap();
         assert_eq!(
             out,
-            json!({"allowed": false, "reason": "capability_malformed"}),
+            json!({"ok": false, "reason": "capability_malformed"}),
             "{bad:.60}"
         );
     }
@@ -732,7 +728,7 @@ fn numbers_and_names_no_reader_can_hold_exactly_are_refused() {
     // 64-bit edges still read.
     let edge = r#"{"type":"value_ceiling","params":{"field":"amount","max":18446744073709551615}}"#;
     let out = call(&json!({"fn": "evaluateCaveat", "caveat": edge, "context": "{\"amount\":-9223372036854775808}"})).unwrap();
-    assert_eq!(out, json!({"allowed": true, "reason": null}));
+    assert_eq!(out, json!({"ok": true, "reason": null}));
 }
 
 #[test]
@@ -865,8 +861,8 @@ fn a_new_link_is_shaped_as_python_shapes_it() {
     // No id given: a fresh one each time.
     let mut request = Link::new(1, &did(2)).request();
     request["credentialId"] = json!("");
-    let a = parse(call(&request).unwrap()["credential"].as_str().unwrap());
-    let b = parse(call(&request).unwrap()["credential"].as_str().unwrap());
+    let a = parse(call(&request).unwrap()["document"].as_str().unwrap());
+    let b = parse(call(&request).unwrap()["document"].as_str().unwrap());
     assert!(a["id"].as_str().unwrap().starts_with("urn:uuid:"));
     assert_ne!(a["id"], b["id"]);
 }
@@ -877,7 +873,7 @@ fn a_link_with_no_seed_has_no_proof_and_never_verifies() {
     request["signer"] = json!({"did": did(1)});
     let out = call(&request).unwrap();
     assert_eq!(out["signed"], json!(false));
-    let text = out["credential"].as_str().unwrap().to_string();
+    let text = out["document"].as_str().unwrap().to_string();
     assert!(parse(&text).get("proof").is_none());
     let got = Host::default()
         .verify(verify_request(&[text], json!({}), &did(1)))
@@ -1006,7 +1002,7 @@ fn each_caveat_at_its_edge() {
     assert!(holds(&rate, json!({"n": 2})));
     assert_eq!(
         evaluate(rate, json!({"n": 3})),
-        json!({"allowed": false, "reason": "caveat_denied:r"})
+        json!({"ok": false, "reason": "caveat_denied:r"})
     );
 }
 
@@ -1060,7 +1056,7 @@ fn a_caveat_that_cannot_be_checked_says_no() {
         (json!([]), "caveat_malformed"),
     ] {
         let out = evaluate(caveat.clone(), json!({"f": true, "amount": 1, "r": "eu"}));
-        assert_eq!(out, json!({"allowed": false, "reason": want}), "{caveat}");
+        assert_eq!(out, json!({"ok": false, "reason": want}), "{caveat}");
     }
     let flag = json!({"type": "flag_true", "params": {"field": "f"}});
     for facts in [json!([]), json!("x"), json!(null)] {
@@ -1072,7 +1068,7 @@ fn a_caveat_that_cannot_be_checked_says_no() {
             json!({"type": "flag_true", "params": {"field": "f"}}),
             json!({})
         ),
-        json!({"allowed": false, "reason": "caveat_denied"})
+        json!({"ok": false, "reason": "caveat_denied"})
     );
     for bad in [
         json!({"fn": "evaluateCaveat", "caveat": {"type": "flag_true"}, "context": "{}"}),
@@ -1152,171 +1148,44 @@ fn a_minus_zero_reads_as_python_reads_it() {
     assert_eq!(got[2], json!({"type": "x-0", "params": {"v": "a\"-0"}}));
 }
 
-// ---------------------------------------------------------------------------
-// The same answers as Python
-// ---------------------------------------------------------------------------
-
-/// Re-written by serde, so two texts of one value compare equal and a whole
-/// number never equals a float.
-fn same_text(a: &str, b: &str) -> bool {
-    match (
-        serde_json::from_str::<Value>(a),
-        serde_json::from_str::<Value>(b),
-    ) {
-        (Ok(x), Ok(y)) => x.to_string() == y.to_string(),
-        _ => false,
+#[test]
+fn an_exponent_minus_zero_is_a_number() {
+    let caveat =
+        json!({"type": "value_ceiling", "params": {"field": "amount", "max": 5}}).to_string();
+    for context in [
+        r#"{"amount": 1e-0}"#,
+        r#"{"amount": 5E-0}"#,
+        r#"{"amount": 1e-00}"#,
+        r#"{"amount": -0}"#,
+    ] {
+        let out = call(&json!({"fn": "evaluateCaveat", "caveat": caveat, "context": context}))
+            .unwrap_or_else(|e| panic!("{context}: {e}"));
+        assert_eq!(out["ok"], json!(true), "{context}: {out}");
     }
+    let over = call(&json!({"fn": "evaluateCaveat", "caveat": caveat,
+                            "context": r#"{"amount": 6e-0}"#}))
+    .unwrap();
+    assert_eq!(over["ok"], json!(false));
 }
 
 #[test]
-fn python_cases_match() {
-    let Ok(path) = std::env::var("VOUCH_CAPABILITY_CASES") else {
-        eprintln!("VOUCH_CAPABILITY_CASES is not set: no Python cases run");
-        return;
-    };
-    let file: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    let cases = file["cases"].as_array().unwrap();
-    let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
-    let mut problems: Vec<String> = Vec::new();
-    let mut note = |kind: &str, what: &str| {
-        *counts.entry(format!("{kind} {what}")).or_default() += 1;
-    };
-    for (n, case) in cases.iter().enumerate() {
-        let kind = case["kind"].as_str().unwrap();
-        let python = &case["python"];
-        let python_error = python.get("error").and_then(Value::as_str);
-        match kind {
-            "evaluate" => {
-                let got = call(
-                    &json!({"fn": "evaluateCaveat", "caveat": case["caveat"], "context": case["context"]}),
-                );
-                match (python_error, got) {
-                    (None, Ok(out)) => {
-                        let want = &python["value"];
-                        if out["allowed"] == want[0] && out["reason"] == want[1] {
-                            note(kind, "same");
-                        } else {
-                            problems.push(format!(
-                                "#{n} evaluate: python {want} core {out} for {} {}",
-                                case["caveat"], case["context"]
-                            ));
-                        }
-                    }
-                    (Some(e), Ok(out))
-                        if e.starts_with("TypeError: unhashable")
-                            && out["allowed"] == json!(false) =>
-                    {
-                        note(kind, "python raised, core refused");
-                    }
-                    (Some(_), Err(_)) => note(kind, "both errors"),
-                    (e, got) => problems.push(format!(
-                        "#{n} evaluate: python {e:?} {python} core {got:?} for {} {}",
-                        case["caveat"], case["context"]
-                    )),
-                }
-            }
-            "chain" => {
-                let got = call(&json!({"fn": "chainCaveats", "chain": case["chain"]}));
-                match (python_error, got) {
-                    (None, Ok(out)) => {
-                        let want = python["value"].as_array().unwrap();
-                        let have = out["caveats"].as_array().unwrap();
-                        let same = want.len() == have.len()
-                            && want
-                                .iter()
-                                .zip(have)
-                                .all(|(w, h)| same_text(w.as_str().unwrap(), h.as_str().unwrap()));
-                        if same {
-                            note(kind, "same");
-                        } else {
-                            problems.push(format!("#{n} chain: python {want:?} core {have:?}"));
-                        }
-                    }
-                    (Some(_), Err(_)) => note(kind, "both errors"),
-                    (e, got) => problems.push(format!(
-                        "#{n} chain: python {e:?} core {got:?} for {}",
-                        case["chain"]
-                    )),
-                }
-            }
-            "build" => {
-                let got = call(&case["request"]);
-                match (python_error, got) {
-                    (None, Ok(out)) => {
-                        if same_text(
-                            python["value"].as_str().unwrap(),
-                            out["credential"].as_str().unwrap(),
-                        ) {
-                            note(kind, "same");
-                        } else {
-                            problems.push(format!(
-                                "#{n} build: python {} core {}",
-                                python["value"], out["credential"]
-                            ));
-                        }
-                    }
-                    (Some(_), Err(_)) => note(kind, "both errors"),
-                    (e, got) => problems.push(format!(
-                        "#{n} build: python {e:?} core {got:?} for {}",
-                        case["request"]
-                    )),
-                }
-            }
-            "verify" => {
-                let mut host = Host::default();
-                host.keys = case["keys"].as_object().cloned().unwrap_or_default();
-                host.revoked = case["revoked"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|v| v.as_str().unwrap().to_string())
-                    .collect();
-                let got = host.verify(case["request"].clone());
-                match (python_error, got) {
-                    (None, Ok(out)) => {
-                        let want = &python["value"];
-                        if out["reason"] == *want && out["allowed"] == json!(want.is_null()) {
-                            note(
-                                kind,
-                                if want.is_null() {
-                                    "same yes"
-                                } else {
-                                    "same no"
-                                },
-                            );
-                        } else {
-                            let worse = out["allowed"] == json!(true);
-                            problems.push(format!(
-                                "#{n} verify{}: python {want} core {out}",
-                                if worse { " (A YES PYTHON REFUSES)" } else { "" }
-                            ));
-                        }
-                    }
-                    (Some(e), Ok(out))
-                        if e.starts_with("TypeError: unhashable")
-                            && out["allowed"] == json!(false) =>
-                    {
-                        note(kind, "python raised, core refused");
-                    }
-                    (Some(_), Err(_)) => note(kind, "both errors"),
-                    (e, got) => {
-                        problems.push(format!("#{n} verify: python {e:?} {python} core {got:?}"))
-                    }
-                }
-            }
-            other => panic!("unknown case kind {other}"),
-        }
-    }
-    for (what, count) in &counts {
-        eprintln!("{count:>6}  {what}");
-    }
-    for p in problems.iter().take(40) {
-        eprintln!("{p}");
-    }
-    assert!(
-        problems.is_empty(),
-        "{} of {} cases differ",
-        problems.len(),
-        cases.len()
-    );
+fn an_error_never_repeats_a_long_name_from_outside() {
+    let long = "n".repeat(5_000);
+    let parent = format!(r#"{{"{long}": 1, "{long}": 2}}"#);
+    let mut request = Link::new(1, "did:web:to.example").request();
+    request["parent"] = json!(parent);
+    let error = call(&request).unwrap_err();
+    assert!(error.len() < 300, "{} characters", error.len());
+}
+
+#[test]
+fn a_did_key_signer_must_hold_its_own_key() {
+    let mut request = Link::new(1, "did:web:to.example").request();
+    request["signer"] = json!({"did": did(1), "seed": seed(2)});
+    let error = call(&request).unwrap_err();
+    assert!(error.contains("not the key of signer.did"), "{error}");
+    request["signer"] = json!({"did": did(1), "seed": STANDARD.encode([1u8; 31])});
+    assert!(call(&request).is_err());
+    request["signer"] = json!({"did": did(1), "verificationMethod": "did:web:x#key-1"});
+    assert!(call(&request).is_err());
 }

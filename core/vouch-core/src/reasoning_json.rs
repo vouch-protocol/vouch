@@ -455,6 +455,13 @@ pub fn rules_json_text_at(
     // Read as deep as the reference canonicalizes: a receipt or credential
     // nested a few hundred levels is checked like any other.
     let mut value = crate::jcs::parse_deep(&request)?;
+    // The accountability rules read their requests strictly: a name given
+    // twice, or a whole number outside 64 bits, is refused.
+    #[cfg(feature = "std")]
+    if crate::accountability_json::reads_strictly(&value) {
+        crate::jcs::wipe_strings(&mut value);
+        value = crate::rule_request::read_json_text(&request)?;
+    }
     // A refusal that is already a core error's text keeps one kind prefix.
     let out = rules_at(&value, host_now).map_err(|text| {
         crate::error::CoreError::Json(

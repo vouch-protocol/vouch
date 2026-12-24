@@ -1,0 +1,486 @@
+#!/usr/bin/env python3
+"""
+Generate the shared vector for checking a deliberated action.
+
+An agent announces a risky action, waits, and then carries it out. The checker
+asks: did the wait really happen, and did anybody who may object say no? This
+vector pins the answers every language must give for the same input.
+
+Each case is one ``checkExecution`` call, written in the shape the Rust core
+reads: camelCase members, keys as standard base64 of the raw 32 bytes, times as
+protocol time text. ``expected`` is the reason, or null when the action is
+accepted.
+
+The cases pin:
+
+- the default for ``requireWitness`` when the call leaves it out: a risky action
+  whose start nobody but the agent saw is refused, even when the agent dates its
+  announcement days back;
+- a veto signed with a newer key of a person who may object, while the checker
+  holds the older key: refused with the person's DID, never accepted;
+- a veto already filed still counts when the same action is announced again
+  without that person, as long as the checker gave that person's key;
+- a kept announcement signed with another key of the agent:
+  ``other_intent_not_checked``;
+- the checker's clock: a closing time of tomorrow is ``closed_in_future``;
+- a risky class with a wait of 0, no wait, or a wait below 0: ``window_missing``;
+- an execution that names another announcement, and an announcement the key
+  given did not sign;
+- a listed person's veto with no key, a veto with a broken signature under the
+  person's current key, and a listed name that is not a plain DID;
+- each kind of witness (``seenAt``, an escrow receipt, a transparency log
+  receipt), and an escrow or log that is the agent itself;
+- a costly action with a wait: it needs a witness when one is asked for;
+- the caller's own class rule (``minClass``): a safer-looking class is
+  ``class_below_minimum``.
+
+Run: ``PYTHONPATH=. python3 test-vectors/deliberation/generate.py``
+"""
+
+import base64
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, List
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+from vouch.accountability.transparency import TransparencyLog, sign_tree_head
+from vouch.crypto import data_integrity
+from vouch.profiles.reasoning import build_escrow_receipt
+from vouch.profiles.reasoning import deliberation as d
+
+# Fixed seeds (test material only, never for real use).
+SEEDS = {"agent": 31, "agent_2": 32, "boss": 33, "boss_2": 34, "escrow": 35}
+AGENT = "did:web:agent.example"
+BOSS = "did:web:boss.example"
+ESCROW = "did:web:escrow.example"
+NOW = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+DAY = 86400
+WIRE = {"action": "transfer_funds", "target": "acct:vendor-1", "resource": "usd:5000"}
+
+
+def _key(name: str) -> Ed25519PrivateKey:
+    return Ed25519PrivateKey.from_private_bytes(bytes([SEEDS[name]] * 32))
+
+
+def _public_b64(name: str) -> str:
+    raw = _key(name).public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    return base64.b64encode(raw).decode("ascii")
+
+
+class _Party:
+    """Just enough of a Signer for the deliberation calls, with a fixed key."""
+
+    def __init__(self, did: str, key: str, method: str) -> None:
+        self._did, self._raw_priv, self._method = did, _key(key), method
+
+    def get_did(self) -> str:
+        return self._did
+
+    def verification_method_id(self) -> str:
+        return self._method
+
+
+def _fixed(credential: Dict[str, Any], party: _Party, at: datetime) -> Dict[str, Any]:
+    """Sign again with a fixed time, so the file is the same on every run."""
+    body = {k: v for k, v in credential.items() if k != "proof"}
+    body["validFrom"] = d._iso(at)
+    body["proof"] = data_integrity.build_proof(
+        body, party._raw_priv, party.verification_method_id(), created=at
+    )
+    return body
+
+
+def _iso(at: datetime) -> str:
+    return d._iso(at)
+
+
+def _executed(agent: "_Party", intent: Dict[str, Any], tag: str) -> Dict[str, Any]:
+    """The agent's execution of ``intent``, closed at NOW."""
+    execution = d.execute(
+        agent,
+        intent_credential=intent,
+        closed_at=NOW,
+        credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000000{tag}",
+    )
+    return _fixed(execution, agent, NOW)
+
+
+def build() -> Dict[str, Any]:
+    agent = _Party(AGENT, "agent", AGENT + "#key-1")
+    agent_2 = _Party(AGENT, "agent_2", AGENT + "#key-2")
+    boss = _Party(BOSS, "boss", BOSS + "#key-1")
+    boss_2 = _Party(BOSS, "boss_2", BOSS + "#key-2")
+
+    opened = NOW - timedelta(days=2)
+    risky = d.commit_intent(
+        agent,
+        intent=WIRE,
+        reversibility_class=d.CLASS_IRREVERSIBLE_FINANCIAL,
+        min_seconds=DAY,
+        veto_authorities=[BOSS],
+        opens_at=opened,
+        credential_id="urn:uuid:00000000-0000-4000-8000-000000000001",
+    )
+    risky = _fixed(risky, agent, opened)
+    done = _fixed(
+        d.execute(
+            agent,
+            intent_credential=risky,
+            closed_at=NOW,
+            credential_id="urn:uuid:00000000-0000-4000-8000-000000000002",
+        ),
+        agent,
+        NOW,
+    )
+
+    again = d.commit_intent(
+        agent,
+        intent=WIRE,
+        reversibility_class=d.CLASS_REVERSIBLE,
+        min_seconds=0,
+        veto_authorities=[],
+        opens_at=NOW,
+        credential_id="urn:uuid:00000000-0000-4000-8000-000000000003",
+    )
+    again = _fixed(again, agent, NOW)
+    done_again = _fixed(
+        d.execute(
+            agent,
+            intent_credential=again,
+            closed_at=NOW,
+            credential_id="urn:uuid:00000000-0000-4000-8000-000000000004",
+        ),
+        agent,
+        NOW,
+    )
+
+    veto_at = opened + timedelta(hours=1)
+    veto_old = _fixed(
+        d.veto_intent(
+            boss,
+            intent_credential=risky,
+            credential_id="urn:uuid:00000000-0000-4000-8000-0000000000a1",
+        ),
+        boss,
+        veto_at,
+    )
+    veto_new = _fixed(
+        d.veto_intent(
+            boss_2,
+            intent_credential=risky,
+            credential_id="urn:uuid:00000000-0000-4000-8000-0000000000a2",
+        ),
+        boss_2,
+        veto_at,
+    )
+    kept_other_key = _fixed(risky, agent_2, opened)
+
+    def call(execution, intent, **extra) -> Dict[str, Any]:
+        out: Dict[str, Any] = {
+            "fn": "checkExecution",
+            "executeCredential": execution,
+            "intentCredential": intent,
+            "executorPublicKey": _public_b64("agent"),
+            "now": _iso(NOW),
+        }
+        out.update(extra)
+        return out
+
+    seen_long_ago = _iso(opened)
+    cases: List[Dict[str, Any]] = []
+
+    def add(name: str, request: Dict[str, Any], expected: Any) -> None:
+        cases.append({"name": name, "request": request, "expected": expected})
+
+    add("backdated_risky_no_witness_default", call(done, risky), "window_not_witnessed")
+    add(
+        "backdated_risky_no_witness_asked",
+        call(done, risky, requireWitness=True),
+        "window_not_witnessed",
+    )
+    add("backdated_risky_agents_word_taken", call(done, risky, requireWitness=False), None)
+    add(
+        "backdated_risky_seen_an_hour_ago",
+        call(done, risky, seenAt=_iso(NOW - timedelta(hours=1))),
+        "challenge_window_not_elapsed",
+    )
+    add("risky_seen_two_days_ago", call(done, risky, seenAt=seen_long_ago), None)
+    add("reversible_no_witness_default", call(done_again, again), None)
+    add(
+        "veto_newer_key_checker_holds_older",
+        call(
+            done,
+            risky,
+            seenAt=seen_long_ago,
+            vetoes=[veto_new],
+            vetoPublicKeys={BOSS: _public_b64("boss")},
+        ),
+        "veto_not_checked:issuer=" + BOSS,
+    )
+    add(
+        "veto_newer_key_checker_holds_newer",
+        call(
+            done,
+            risky,
+            seenAt=seen_long_ago,
+            vetoes=[veto_new],
+            vetoPublicKeys={BOSS: _public_b64("boss_2")},
+        ),
+        "vetoed",
+    )
+    add(
+        "veto_kept_after_reannounce_with_key",
+        call(done_again, again, vetoes=[veto_old], vetoPublicKeys={BOSS: _public_b64("boss")}),
+        "vetoed",
+    )
+    add(
+        "veto_kept_after_reannounce_no_key",
+        call(done_again, again, vetoes=[veto_old]),
+        None,
+    )
+    add(
+        "reannounce_with_first_kept",
+        call(done_again, again, otherIntents=[risky]),
+        "intent_weakened",
+    )
+    add(
+        "kept_announcement_other_agent_key",
+        call(done_again, again, otherIntents=[kept_other_key]),
+        "other_intent_not_checked",
+    )
+    # -- the checker's clock, the wait and the announcement --------------------
+    tomorrow = _fixed(
+        d.execute(
+            agent,
+            intent_credential=risky,
+            closed_at=NOW + timedelta(days=1),
+            credential_id="urn:uuid:00000000-0000-4000-8000-000000000005",
+        ),
+        agent,
+        NOW + timedelta(days=1),
+    )
+    add("closed_tomorrow", call(tomorrow, risky, seenAt=seen_long_ago), "closed_in_future")
+
+    for label, edit in (
+        ("wait_zero", lambda w: w.update(minSeconds=0)),
+        ("wait_absent", lambda w: w.pop("minSeconds")),
+        ("wait_negative", lambda w: w.update(minSeconds=-1)),
+    ):
+        body = json.loads(json.dumps(risky))
+        edit(body["credentialSubject"]["challengeWindow"])
+        no_wait = _fixed(body, agent, opened)
+        add(
+            f"risky_{label}",
+            call(_executed(agent, no_wait, "06"), no_wait, seenAt=seen_long_ago),
+            "window_missing",
+        )
+
+    other_ref = json.loads(json.dumps(done))
+    other_ref["credentialSubject"]["intentRef"] = "urn:uuid:00000000-0000-4000-8000-0000000000ff"
+    other_ref = _fixed(other_ref, agent, NOW)
+    add("intent_ref_other", call(other_ref, risky, seenAt=seen_long_ago), "intent_mismatch")
+    signed_by_other_key = _fixed(risky, agent_2, opened)
+    add(
+        "announcement_other_key_not_given",
+        call(_executed(agent, signed_by_other_key, "07"), signed_by_other_key),
+        "intent_not_checked",
+    )
+    add(
+        "announcement_other_key_given",
+        call(
+            _executed(agent, signed_by_other_key, "07"),
+            signed_by_other_key,
+            intentPublicKey=_public_b64("agent_2"),
+            seenAt=seen_long_ago,
+        ),
+        None,
+    )
+
+    # -- vetoes ----------------------------------------------------------------
+    add(
+        "veto_listed_no_key",
+        call(done, risky, seenAt=seen_long_ago, vetoes=[veto_old]),
+        "veto_not_checked:issuer=" + BOSS,
+    )
+    broken = json.loads(json.dumps(veto_old))
+    broken["proof"]["proofValue"] = "z" + "1" * 80
+    add(
+        "veto_broken_signature_current_key",
+        call(
+            done,
+            risky,
+            seenAt=seen_long_ago,
+            vetoes=[broken],
+            vetoPublicKeys={BOSS: _public_b64("boss")},
+        ),
+        "veto_not_checked:issuer=" + BOSS,
+    )
+    odd_name = "did:web:x\nvetoed"
+    odd = json.loads(json.dumps(risky))
+    odd["id"] = "urn:uuid:00000000-0000-4000-8000-000000000008"
+    odd["credentialSubject"]["challengeWindow"]["vetoAuthorities"] = [odd_name]
+    odd = _fixed(odd, agent, opened)
+    odd_veto = json.loads(json.dumps(veto_old))
+    odd_veto["issuer"] = odd_name
+    add(
+        "veto_listed_name_not_plain_did",
+        call(_executed(agent, odd, "08"), odd, seenAt=seen_long_ago, vetoes=[odd_veto]),
+        "veto_not_checked",
+    )
+
+    # -- witnesses -------------------------------------------------------------
+    escrow = _Party(ESCROW, "escrow", ESCROW + "#key-1")
+    deposited = NOW - timedelta(days=2)
+
+    def escrow_receipt(by: _Party, at: datetime, tag: str) -> Dict[str, Any]:
+        receipt = build_escrow_receipt(
+            by,
+            agent_did=AGENT,
+            committed_digest=d.announcement_digest(risky),
+            deposited_at=at,
+            credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000000{tag}",
+        )
+        return _fixed(receipt, by, at)
+
+    def log_receipt(by: _Party, at: datetime, tag: str) -> Dict[str, Any]:
+        log = TransparencyLog()
+        for n in range(3):
+            log.append({"note": n})
+        index = log.append(risky)
+        log.append({"note": "later"})
+        head = sign_tree_head(
+            by,
+            log,
+            log_id="log-1",
+            timestamp=at,
+            credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000000{tag}",
+        )
+        return {"index": index, "proof": log.inclusion_proof(index), "sth": _fixed(head, by, at)}
+
+    add(
+        "witness_escrow_two_days_ago",
+        call(
+            done,
+            risky,
+            escrowReceipt=escrow_receipt(escrow, deposited, "b1"),
+            escrowPublicKey=_public_b64("escrow"),
+        ),
+        None,
+    )
+    add(
+        "witness_escrow_an_hour_ago",
+        call(
+            done,
+            risky,
+            escrowReceipt=escrow_receipt(escrow, NOW - timedelta(hours=1), "b2"),
+            escrowPublicKey=_public_b64("escrow"),
+        ),
+        "challenge_window_not_elapsed",
+    )
+    add(
+        "witness_escrow_is_the_agent",
+        call(
+            done,
+            risky,
+            escrowReceipt=escrow_receipt(agent, deposited, "b3"),
+            escrowPublicKey=_public_b64("agent"),
+        ),
+        "window_not_witnessed",
+    )
+    add(
+        "witness_log_two_days_ago",
+        call(
+            done,
+            risky,
+            logReceipt=log_receipt(escrow, deposited, "c1"),
+            logPublicKey=_public_b64("escrow"),
+        ),
+        None,
+    )
+    add(
+        "witness_log_an_hour_ago",
+        call(
+            done,
+            risky,
+            logReceipt=log_receipt(escrow, NOW - timedelta(hours=1), "c2"),
+            logPublicKey=_public_b64("escrow"),
+        ),
+        "challenge_window_not_elapsed",
+    )
+    add(
+        "witness_log_is_the_agent",
+        call(
+            done,
+            risky,
+            logReceipt=log_receipt(agent, deposited, "c3"),
+            logPublicKey=_public_b64("agent"),
+        ),
+        "window_not_witnessed",
+    )
+
+    # -- a costly action that sets a wait --------------------------------------
+    costly = _fixed(
+        d.commit_intent(
+            agent,
+            intent=WIRE,
+            reversibility_class=d.CLASS_REVERSIBLE_COSTLY,
+            min_seconds=DAY,
+            veto_authorities=[BOSS],
+            opens_at=opened,
+            credential_id="urn:uuid:00000000-0000-4000-8000-000000000009",
+        ),
+        agent,
+        opened,
+    )
+    done_costly = _executed(agent, costly, "0a")
+    add(
+        "costly_wait_no_witness_asked",
+        call(done_costly, costly, requireWitness=True),
+        "window_not_witnessed",
+    )
+    add("costly_wait_agents_word_taken", call(done_costly, costly, requireWitness=False), None)
+    add(
+        "costly_wait_seen_an_hour_ago",
+        call(done_costly, costly, seenAt=_iso(NOW - timedelta(hours=1))),
+        "challenge_window_not_elapsed",
+    )
+
+    # -- the caller's own class rule -------------------------------------------
+    add(
+        "relabelled_reversible_below_rule",
+        call(done_again, again, minClass=d.CLASS_IRREVERSIBLE_FINANCIAL),
+        "class_below_minimum",
+    )
+    add(
+        "costly_below_rule",
+        call(done_costly, costly, seenAt=seen_long_ago, minClass=d.CLASS_IRREVERSIBLE_EXTERNAL),
+        "class_below_minimum",
+    )
+    add(
+        "risky_meets_rule",
+        call(done, risky, seenAt=seen_long_ago, minClass=d.CLASS_IRREVERSIBLE_DESTRUCTIVE),
+        None,
+    )
+    return {
+        "description": (
+            "checkExecution answers for deliberated actions: the default witness rule,"
+            " the checker's clock, the wait, the announcement, vetoes, each kind of"
+            " witness, kept announcements and the caller's own class rule."
+            " Made by generate.py."
+        ),
+        "requireWitnessByDefault": d.REQUIRE_WITNESS_BY_DEFAULT,
+        "cases": cases,
+    }
+
+
+def main() -> None:
+    out = Path(__file__).resolve().parent / "vector.json"
+    out.write_text(json.dumps(build(), indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {out}")
+
+
+if __name__ == "__main__":
+    main()

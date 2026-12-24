@@ -83,6 +83,26 @@ pub fn rules_json_text(request: String) -> Result<Value> {
 }
 
 /// The rules of `vouch_reasoning_rules` that are written in their own files.
+const REASONING_RULES: &[&str] = &[
+    "verifyJustification",
+    "commitIntent",
+    "verifyIntent",
+    "vetoIntent",
+    "execute",
+    "checkExecution",
+    "buildCapability",
+    "verifyCapability",
+    "evaluateCaveat",
+    "chainCaveats",
+];
+
+/// True when the request names one of [`REASONING_RULES`]: its text is then
+/// read strictly.
+pub(crate) fn reads_strictly(request: &Value) -> bool {
+    rule_name(request).is_ok_and(|name| REASONING_RULES.contains(&name))
+}
+
+/// The rules of `vouch_reasoning_rules` that are written in their own files.
 /// `None` when the request names another one.
 pub(crate) fn reasoning_rule(request: &Value) -> Option<core::result::Result<Value, String>> {
     let answer = match rule_name(request).ok()? {

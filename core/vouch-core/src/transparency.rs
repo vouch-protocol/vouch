@@ -22,12 +22,12 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use zeroize::Zeroizing;
 
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::merkle::{self, Hash};
 use crate::rule_request::object;
+use crate::signed_record::Created;
 
 pub const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
 pub const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
@@ -364,23 +364,12 @@ fn time_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a st
     Ok(text)
 }
 
-/// The log's Ed25519 public key: 32 bytes in standard base64, and a key the
-/// strict rules take.
+/// The log's public key, in any form [`crate::signed_record`] takes. It is
+/// required. A key that cannot be used is empty, and no head verifies under
+/// it.
 fn public_key_member(members: &Map<String, Value>, name: &str) -> Result<Vec<u8>> {
-    let key = members
-        .get(name)
-        .and_then(Value::as_str)
-        .and_then(|text| STANDARD.decode(text).ok())
-        .filter(|key| key.len() == 32)
-        .ok_or_else(|| {
-            refused(format!(
-                "\"{name}\" is required: the log's Ed25519 public key, 32 bytes in standard base64"
-            ))
-        })?;
-    if let Some(problem) = crate::proof_json::ed25519_public_key_problem(&key) {
-        return Err(refused(format!("\"{name}\": {problem}")));
-    }
-    Ok(key)
+    let key = crate::signed_record::required_key(members, name)?;
+    Ok(key.raw().map(|raw| raw.to_vec()).unwrap_or_default())
 }
 
 /// A member that must be a JSON list (a proof).
@@ -429,51 +418,6 @@ fn requested_index(members: &Map<String, Value>) -> Result<Option<u64>> {
         }
         _ => Err(refused("\"index\" must be a whole number")),
     }
-}
-
-/// Who signs, from `{"did", "verificationMethod", "created", "seed": base64 |
-/// null}`. The seed is kept in memory that is wiped.
-struct HeadSigner<'a> {
-    did: &'a str,
-    verification_method: &'a str,
-    created: &'a str,
-    seed: Option<Zeroizing<Vec<u8>>>,
-}
-
-fn signer_member(members: &Map<String, Value>) -> Result<HeadSigner<'_>> {
-    let signer = members
-        .get("signer")
-        .ok_or_else(|| refused("\"signer\" is required"))?;
-    let fields =
-        object(signer, &["did", "verificationMethod", "created", "seed"]).map_err(|_| {
-            refused("\"signer\" must be an object with did, verificationMethod, created and seed")
-        })?;
-    let seed = match fields.get("seed") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(text)) => {
-            let mut seed = Zeroizing::new(Vec::with_capacity(48));
-            STANDARD
-                .decode_vec(text, &mut seed)
-                .map_err(|_| refused("\"seed\" must be standard base64"))?;
-            if seed.len() != 32 {
-                return Err(refused("\"seed\" must be a 32-byte Ed25519 seed"));
-            }
-            Some(seed)
-        }
-        Some(_) => return Err(refused("\"seed\" must be standard base64 or null")),
-    };
-    let signer = HeadSigner {
-        did: text_member(fields, "did")?,
-        verification_method: text_member(fields, "verificationMethod")?,
-        created: time_member(fields, "created")?,
-        seed,
-    };
-    check_signer(
-        signer.did,
-        signer.verification_method,
-        signer.seed.as_deref().map(Vec::as_slice),
-    )?;
-    Ok(signer)
 }
 
 /// The first `treeSize` digests of a request, or all of them when it gives
@@ -573,9 +517,10 @@ pub(crate) fn sign_tree_head_json(request: &Value) -> Result<Value> {
     )?;
     let digests = merkle::hash_list_member(members, "digests")?;
     let log_id = text_member(members, "logId")?;
-    let signer = signer_member(members)?;
+    let signer = crate::signed_record::signer_member(members, Created::Required)?;
+    let created = signer.created.as_deref().unwrap_or_default();
     let valid_from = match members.get("validFrom") {
-        None | Some(Value::Null) => signer.created,
+        None | Some(Value::Null) => created,
         Some(_) => time_member(members, "validFrom")?,
     };
     let credential_id = match optional_text(members, "credentialId")? {
@@ -583,27 +528,20 @@ pub(crate) fn sign_tree_head_json(request: &Value) -> Result<Value> {
         None => crate::issuance::new_credential_id()?,
     };
     let head = unsigned_tree_head(
-        signer.did,
+        &signer.did,
         log_id,
         digests.len() as u64,
         &merkle::tree_hash(&digests),
         valid_from,
         &credential_id,
     );
-    let (document, signed) = match &signer.seed {
-        None => (head, false),
-        Some(seed) => (
-            sign_tree_head(&head, seed, signer.verification_method, signer.created)?,
-            true,
-        ),
-    };
-    let text = serde_json::to_string(&document).map_err(|e| refused(e.to_string()))?;
-    Ok(json!({"document": text, "signed": signed}))
+    let (document, signed) = signer.sign(head, created)?;
+    Ok(crate::signed_record::document_answer(&document, signed))
 }
 
-/// `{"treeHead": text, "logPublicKey": base64, "logId"?}` to `{"valid",
-/// "reason", "issuer", "logId", "treeSize", "rootHash"}`. A head that fails
-/// is `{"valid": false, "reason"}`.
+/// `{"treeHead": text, "logPublicKey", "logId"?}` to `{"ok", "reason",
+/// "issuer", "logId", "treeSize", "rootHash"}`. A head that fails is `{"ok":
+/// false, "reason"}`.
 pub(crate) fn verify_tree_head_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let members = object(request, &["fn", "treeHead", "logPublicKey", "logId"])?;
@@ -612,14 +550,14 @@ pub(crate) fn verify_tree_head_json(request: &Value) -> Result<Value> {
     let log_id = optional_text(members, "logId")?;
     Ok(match verify_tree_head_text(text, &key, log_id) {
         Ok(head) => json!({
-            "valid": true,
+            "ok": true,
             "reason": null,
             "issuer": head.issuer,
             "logId": head.log_id,
             "treeSize": head.tree_size,
             "rootHash": merkle::encode_multibase(&head.root),
         }),
-        Err(reason) => json!({"valid": false, "reason": reason}),
+        Err(reason) => json!({"ok": false, "reason": reason}),
     })
 }
 

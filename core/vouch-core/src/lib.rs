@@ -125,6 +125,8 @@ pub mod rules;
 #[cfg(feature = "sdk")]
 pub mod sdk;
 pub mod session_voucher;
+#[cfg(feature = "std")]
+mod signed_record;
 pub mod slh;
 pub mod status_list;
 #[cfg(feature = "std")]

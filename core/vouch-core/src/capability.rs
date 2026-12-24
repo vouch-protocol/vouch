@@ -19,15 +19,15 @@
 
 use std::collections::BTreeSet;
 
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use core::cmp::Ordering;
 use serde_json::{json, Map, Number, Value};
 use sha2::{Digest, Sha256};
-use zeroize::Zeroizing;
 
 use crate::attenuation::{self, compare_numbers, json_equal, MAX_JSON_NESTING};
 use crate::error::{CoreError, Result};
+use crate::grant_chain::truthy;
 use crate::rule_request::object;
 use crate::time::{self, WindowState};
 
@@ -210,19 +210,6 @@ fn sum_at_most(total: &Number, amount: &Number, max: &Number) -> bool {
     match exact_int(max) {
         Some(m) => cmp_int_float(m, sum) != Ordering::Less,
         None => max.as_f64().is_some_and(|m| sum <= m),
-    }
-}
-
-/// Whether a value counts as true in Python: a non-empty text, list or object,
-/// a number other than zero, or `true`.
-fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
     }
 }
 
@@ -947,49 +934,17 @@ pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
 // The JSON entries (through `vouch_reasoning_rules`)
 // ---------------------------------------------------------------------------
 
-/// Reads JSON text strictly, the way Python reads it.
-///
-/// Python reads the number `-0` as the whole number 0, while the parser
-/// here would read it as the float -0.0. The two print and dedupe apart,
-/// so a `-0` written with no fraction and no exponent is read as `0`.
+/// Reads JSON text strictly, the way Python reads it
+/// ([`crate::rule_request::read_json_text`]).
 fn read_text(text: &str) -> Result<Value> {
-    let bytes = text.as_bytes();
-    let mut fixed: Option<Vec<u8>> = None;
-    let (mut in_string, mut escaped) = (false, false);
-    for (at, &byte) in bytes.iter().enumerate() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
-            }
-            continue;
-        }
-        if byte == b'"' {
-            in_string = true;
-        } else if byte == b'-'
-            && bytes.get(at + 1) == Some(&b'0')
-            && !matches!(bytes.get(at + 2), Some(b'.' | b'e' | b'E' | b'0'..=b'9'))
-        {
-            // A space is allowed before any value, so the length stays.
-            fixed.get_or_insert_with(|| bytes.to_vec())[at] = b' ';
-        }
-    }
-    match fixed {
-        Some(fixed) => {
-            let fixed = String::from_utf8(fixed).map_err(|_| bad("not UTF-8 text"))?;
-            crate::authority_state::parse_json_no_duplicates(&fixed)
-        }
-        None => crate::authority_state::parse_json_no_duplicates(text),
-    }
+    crate::rule_request::read_json_text(text)
 }
 
 /// A member that holds JSON text, read strictly.
 fn text_member(request: &Map<String, Value>, name: &str) -> Result<Value> {
     match request.get(name) {
-        Some(Value::String(text)) => read_text(text).map_err(|e| bad(format!("{name}: {e}"))),
+        Some(Value::String(text)) => read_text(text)
+            .map_err(|e| bad(format!("{name}: {}", crate::rule_request::short_error(&e)))),
         _ => Err(bad(format!("{name} must be JSON text"))),
     }
 }
@@ -1067,21 +1022,21 @@ fn trusted_starts(request: &Map<String, Value>) -> Result<Vec<String>> {
 
 fn verdict_json(verdict: Verdict) -> Value {
     match verdict {
-        Verdict::Allowed => json!({"allowed": true, "reason": null}),
-        Verdict::Refused(reason) => json!({"allowed": false, "reason": reason}),
+        Verdict::Allowed => json!({"ok": true, "reason": null}),
+        Verdict::Refused(reason) => json!({"ok": false, "reason": reason}),
         Verdict::Ask(ask) => json!({"ask": {"keys": ask.keys, "revoked": ask.revoked}}),
     }
 }
 
-/// `{"signer": {"did", "verificationMethod"?, "seed"?}, "to", "attenuation":
-/// text, "caveats"?: [text], "parent"?: text, "credentialId"?,
-/// "validSeconds"?, "validFrom"?, "now"}` to `{"credential": text, "signed"}`.
+/// `{"signer", "to", "attenuation": text, "caveats"?: [text], "parent"?:
+/// text, "credentialId"?, "validSeconds"?, "validFrom"?, "now"}` to
+/// `{"document": text, "signed"}`.
 ///
-/// `seed` is the base64 Ed25519 seed; with none the link has no proof and
-/// `signed` is false. `verificationMethod` defaults to the one the DID's
-/// Ed25519 key goes by. `validSeconds` defaults to 3600. `now` is the host's
-/// clock: the link starts then unless `validFrom` says otherwise, and the
-/// proof is dated with it.
+/// `signer` is the shared one ([`crate::signed_record`]); with no seed the
+/// link has no proof and `signed` is false. `validSeconds` defaults to 3600.
+/// `now` is the host's clock: the link starts then unless `validFrom` says
+/// otherwise, and the proof is dated with it, in whole seconds, unless the
+/// signer gives `created`.
 pub(crate) fn build_capability_json(request: &Value) -> Result<Value> {
     let r = object(
         request,
@@ -1098,24 +1053,7 @@ pub(crate) fn build_capability_json(request: &Value) -> Result<Value> {
             "now",
         ],
     )?;
-    let signer = match r.get("signer") {
-        Some(s @ Value::Object(_)) => object(s, &["did", "verificationMethod", "seed"])?,
-        _ => return Err(bad("signer must be an object with a did")),
-    };
-    let did = text_field(signer, "did")?;
-    let verification_method = optional_text(signer, "verificationMethod")?
-        .unwrap_or_else(|| crate::verification_method::ed25519_method(did));
-    let seed = match signer.get("seed") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(text)) => {
-            let mut out = Zeroizing::new(Vec::with_capacity(48));
-            STANDARD
-                .decode_vec(text.as_bytes(), &mut out)
-                .map_err(|_| bad("seed must be base64"))?;
-            Some(out)
-        }
-        Some(_) => return Err(bad("seed must be base64 text")),
-    };
+    let signer = crate::signed_record::signer_member(r, crate::signed_record::Created::Optional)?;
     let attenuation = match text_member(r, "attenuation")? {
         Value::Object(a) => a,
         _ => return Err(bad("attenuation must be an object")),
@@ -1125,7 +1063,7 @@ pub(crate) fn build_capability_json(request: &Value) -> Result<Value> {
         Some(_) => text_list(r, "caveats")?
             .into_iter()
             .collect::<Result<Vec<_>>>()
-            .map_err(|e| bad(format!("caveats: {e}")))?,
+            .map_err(|e| bad(format!("caveats: {}", crate::rule_request::short_error(&e))))?,
     };
     let parent = match r.get("parent") {
         None | Some(Value::Null) => None,
@@ -1151,22 +1089,24 @@ pub(crate) fn build_capability_json(request: &Value) -> Result<Value> {
         valid_from,
         now: protocol_time(r, "now")?,
     };
-    let signer = LinkSigner {
-        did,
-        verification_method,
-        seed: seed.as_deref().map(|s| &s[..]),
+    let unsigned = LinkSigner {
+        did: &signer.did,
+        verification_method: signer.verification_method.clone(),
+        seed: None,
     };
-    let credential = build_capability(&signer, &link)?;
-    Ok(json!({
-        "credential": credential.to_string(),
-        "signed": credential.get("proof").is_some(),
-    }))
+    let credential = build_capability(&unsigned, &link)?;
+    let created = match &signer.created {
+        Some(created) => created.clone(),
+        None => whole_second_text(time::parse_protocol_time_ns(&link.now)?),
+    };
+    let (credential, signed) = signer.sign(credential, &created)?;
+    Ok(crate::signed_record::document_answer(&credential, signed))
 }
 
 /// `{"chain": [text], "context": text, "now", "clockSkewSeconds"?,
 /// "rootIssuer"?, "trustedRoot"? (or "trustedRoots"), "maxCaveats"?,
 /// "answers"?: {"keys"?: {did: key}, "revoked"?: {id: bool}}}` to
-/// `{"allowed", "reason"}`, or to `{"ask": {"keys": [did], "revoked": [id]}}`
+/// `{"ok", "reason"}`, or to `{"ask": {"keys": [did], "revoked": [id]}}`
 /// when the host must look something up first. The host adds what it found to
 /// `answers` and calls again with the same request.
 ///
@@ -1240,14 +1180,14 @@ pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
     verify_capability(&check, Answers { keys, revoked }).map(verdict_json)
 }
 
-/// `{"caveat": text, "context": text}` to `{"allowed", "reason"}`.
+/// `{"caveat": text, "context": text}` to `{"ok", "reason"}`.
 pub(crate) fn evaluate_caveat_json(request: &Value) -> Result<Value> {
     let r = object(request, &["fn", "caveat", "context"])?;
     let caveat = text_member(r, "caveat")?;
     let context = text_member(r, "context")?;
     Ok(match evaluate_caveat(&caveat, &context) {
-        None => json!({"allowed": true, "reason": null}),
-        Some(reason) => json!({"allowed": false, "reason": reason}),
+        None => json!({"ok": true, "reason": null}),
+        Some(reason) => json!({"ok": false, "reason": reason}),
     })
 }
 

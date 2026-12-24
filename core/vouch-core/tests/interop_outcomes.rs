@@ -240,12 +240,12 @@ fn digests_are_the_reference_digests() {
     let claim = json!({"b": 2, "a": [1, 2.5, "x"]});
     let digest = vouch_core::outcomes::commitment_digest(&claim, &[]).unwrap();
     assert_eq!(
-        vouch_core::outcomes::mb64(&digest),
+        vouch_core::merkle::encode_multibase(&digest),
         "u25Kj70DVO1YnHF5FZFTyxv-9jWvrzrj-XlxQ-YSJI30"
     );
     let salted = vouch_core::outcomes::commitment_digest(&claim, b"salt").unwrap();
     assert_eq!(
-        vouch_core::outcomes::mb64(&salted),
+        vouch_core::merkle::encode_multibase(&salted),
         "ubadZ2toF1mMlUDn_E--OaKsZ_P7M6bNtzhhX4RMQJw8"
     );
     assert!(vouch_core::outcomes::commitment_digest(&json!([1]), &[]).is_err());
@@ -261,7 +261,7 @@ fn a_private_commitment_gets_a_fresh_salt_and_settles_with_its_secret() {
     let two = commit(json!({"private": true}));
     let s1 = parsed(one["secret"].as_str().unwrap());
     let s2 = parsed(two["secret"].as_str().unwrap());
-    let salt = vouch_core::outcomes::unmb64(s1["salt"].as_str().unwrap()).unwrap();
+    let salt = vouch_core::merkle::decode_hash(s1["salt"].as_str().unwrap()).unwrap();
     assert_eq!(salt.len(), 32);
     assert_ne!(s1["salt"], s2["salt"]);
     let c1 = parsed(&document(&one));
@@ -270,7 +270,7 @@ fn a_private_commitment_gets_a_fresh_salt_and_settles_with_its_secret() {
     let digest = vouch_core::outcomes::commitment_digest(&s1["claim"], &salt).unwrap();
     assert_eq!(
         c1["credentialSubject"]["commitment"]["digest"],
-        json!(vouch_core::outcomes::mb64(&digest))
+        json!(vouch_core::merkle::encode_multibase(&digest))
     );
 
     let settled = yes(&json!({"fn": "attestOutcome", "signer": signer_b(),
@@ -659,7 +659,6 @@ fn a_check_never_runs_without_its_key() {
     for request in [
         json!({"fn": "verifyCommitment", "commitment": text}),
         json!({"fn": "verifyCommitment", "commitment": text, "publicKey": null}),
-        json!({"fn": "verifyCommitment", "commitment": text, "publicKey": 5}),
         json!({"fn": "verifyCommitment", "publicKey": A_PUB}),
         json!({"fn": "verifyCommitment", "commitment": parsed(&text), "publicKey": A_PUB}),
         json!({"fn": "verifyCommitment", "commitment": text, "publicKey": A_PUB, "x": 1}),
@@ -674,6 +673,9 @@ fn a_check_never_runs_without_its_key() {
     ] {
         refused(&request);
     }
+    // A key that cannot be used checks nothing: the answer is no.
+    let answer = yes(&json!({"fn": "verifyCommitment", "commitment": text, "publicKey": 5}));
+    assert_eq!(answer["ok"], json!(false), "{answer}");
 }
 
 // ---------------------------------------------------------------------------

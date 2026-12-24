@@ -50,11 +50,166 @@ pub(crate) fn unknown_rule<T>(known: &[&str]) -> Result<T> {
 
 /// Run a rule on a request text that may hold a secret, such as a seed. The
 /// text, and every string of the parsed request, are wiped once the rule has
-/// run. The text is read strictly: a name twice in one object is refused.
+/// run. The text is read strictly, by [`read_json_text`].
 pub(crate) fn with_secrets(request: String, rule: fn(&Value) -> Result<Value>) -> Result<Value> {
     let request = Zeroizing::new(request);
-    let mut value = crate::authority_state::parse_json_no_duplicates(&request)?;
+    let mut value = read_json_text(&request)?;
     let out = rule(&value);
     crate::jcs::wipe_strings(&mut value);
     out
+}
+
+/// How deep a record may nest and still be checked, as in the reference.
+pub(crate) const MAX_NESTING: usize = 128;
+
+/// Reads JSON text strictly, the way Python reads it. A name given twice, a
+/// whole number outside 64 bits, NaN and Infinity are refused.
+///
+/// Python reads the number `-0` as the whole number 0, while the parser here
+/// would read it as the float -0.0. The two print apart, so a `-0` written
+/// with no fraction and no exponent is read as `0`.
+pub(crate) fn read_json_text(text: &str) -> Result<Value> {
+    let bytes = text.as_bytes();
+    let mut fixed: Option<Zeroizing<Vec<u8>>> = None;
+    let (mut in_string, mut escaped) = (false, false);
+    for (at, &byte) in bytes.iter().enumerate() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        // A minus that starts a number follows no digit, point or exponent
+        // mark: in 1e-0 the minus belongs to the exponent.
+        let starts_number = at == 0 || !matches!(bytes[at - 1], b'0'..=b'9' | b'.' | b'e' | b'E');
+        if byte == b'"' {
+            in_string = true;
+        } else if byte == b'-'
+            && starts_number
+            && bytes.get(at + 1) == Some(&b'0')
+            && !matches!(bytes.get(at + 2), Some(b'.' | b'e' | b'E' | b'0'..=b'9'))
+        {
+            // A space is allowed before any value, so the length stays.
+            fixed.get_or_insert_with(|| Zeroizing::new(bytes.to_vec()))[at] = b' ';
+        }
+    }
+    match fixed {
+        Some(fixed) => {
+            let fixed = core::str::from_utf8(&fixed)
+                .map_err(|_| CoreError::Json("the request is not UTF-8 text".into()))?;
+            crate::authority_state::parse_json_no_duplicates(fixed)
+        }
+        None => crate::authority_state::parse_json_no_duplicates(text),
+    }
+}
+
+/// A plain refusal of a request: an error, which a caller reads as no.
+pub(crate) fn refused(text: impl Into<String>) -> CoreError {
+    CoreError::Json(text.into())
+}
+
+/// A member that must be there and not null.
+pub(crate) fn required<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a Value> {
+    request
+        .get(name)
+        .filter(|v| !v.is_null())
+        .ok_or_else(|| refused(format!("{name} is required")))
+}
+
+/// A member that may be left out; null counts as left out.
+pub(crate) fn present<'a>(request: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
+    request.get(name).filter(|v| !v.is_null())
+}
+
+/// The object at `names` inside `value`; None when there is none.
+pub(crate) fn obj<'a>(value: &'a Value, names: &[&str]) -> Option<&'a Map<String, Value>> {
+    let mut at = value;
+    for name in names {
+        at = at.get(name)?;
+    }
+    at.as_object()
+}
+
+/// A member of an object that may not be there.
+pub(crate) fn get<'a>(map: Option<&'a Map<String, Value>>, name: &str) -> Option<&'a Value> {
+    map.and_then(|m| m.get(name))
+}
+
+/// True when the record's `type` is `name`, or a list that holds it.
+pub(crate) fn has_type(credential: &Value, name: &str) -> bool {
+    match credential.get("type") {
+        Some(Value::String(t)) => t == name,
+        Some(Value::Array(types)) => types.iter().any(|t| t.as_str() == Some(name)),
+        _ => false,
+    }
+}
+
+/// True when the value nests deeper than a record may.
+pub(crate) fn too_deep(value: &Value) -> bool {
+    crate::attenuation::json_nesting_exceeds(value, MAX_NESTING)
+}
+
+/// An error's message with any quoted text in it cut to 40 characters, so a
+/// long name from outside is never echoed whole.
+pub(crate) fn short_error(error: &CoreError) -> String {
+    let message = match error {
+        CoreError::Json(text) => text.clone(),
+        other => other.to_string(),
+    };
+    let mut out = String::new();
+    for (i, part) in message.split('"').enumerate() {
+        if i > 0 {
+            out.push('"');
+        }
+        if i % 2 == 1 && part.chars().count() > 40 {
+            out.extend(part.chars().take(40));
+            out.push_str("...");
+        } else {
+            out.push_str(part);
+        }
+    }
+    out
+}
+
+/// A signed record given as JSON text, read strictly. Absent or null is
+/// None. Any other value, or text that does not read, is an error.
+pub(crate) fn record_text(request: &Map<String, Value>, name: &str) -> Result<Option<Value>> {
+    match present(request, name) {
+        None => Ok(None),
+        Some(Value::String(text)) => read_json_text(text)
+            .map(Some)
+            .map_err(|_| refused(format!("{name} is not JSON text that can be read strictly"))),
+        Some(_) => Err(refused(format!(
+            "{name} must be the record's JSON text, so no number changes on the way"
+        ))),
+    }
+}
+
+/// A list of signed records, each given as JSON text. Absent or null is an
+/// empty list.
+pub(crate) fn record_texts(request: &Map<String, Value>, name: &str) -> Result<Vec<Value>> {
+    let not_texts = || {
+        refused(format!(
+            "{name} must be a list of JSON texts, one per record"
+        ))
+    };
+    match present(request, name) {
+        None => Ok(Vec::new()),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| match item {
+                Value::String(text) => read_json_text(text).map_err(|_| {
+                    refused(format!(
+                        "an item of {name} is not JSON text that can be read strictly"
+                    ))
+                }),
+                _ => Err(not_texts()),
+            })
+            .collect(),
+        Some(_) => Err(not_texts()),
+    }
 }

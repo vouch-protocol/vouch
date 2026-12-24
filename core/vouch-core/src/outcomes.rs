@@ -25,7 +25,9 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::error::{CoreError, Result};
-use crate::rule_request::object;
+use crate::grant_chain::truthy;
+use crate::rule_request::{object, present as member};
+use crate::signed_record::{Created, Signer};
 
 /// The type of a signed commitment.
 pub const COMMITMENT_TYPE: &str = "OutcomeCommitmentCredential";
@@ -60,16 +62,14 @@ fn json_text(value: &impl serde::Serialize) -> Result<String> {
 // ---------------------------------------------------------------------------
 
 /// Bytes as multibase base64url with no padding: "u" and then the text.
-pub fn mb64(bytes: &[u8]) -> String {
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use base64::Engine;
-    format!("u{}", URL_SAFE_NO_PAD.encode(bytes))
+fn mb64(bytes: &[u8]) -> String {
+    crate::merkle::encode_multibase(bytes)
 }
 
 /// The bytes of a multibase base64url text, read strictly: the "u" first,
 /// only the URL-safe letters, no padding, and the one form that encodes these
 /// bytes. None for anything else.
-pub fn unmb64(text: &str) -> Option<Vec<u8>> {
+fn unmb64(text: &str) -> Option<Vec<u8>> {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
     let payload = text.strip_prefix('u')?;
@@ -118,21 +118,12 @@ pub fn claims_precedence(commitment: &Value) -> bool {
 // Reading a request
 // ---------------------------------------------------------------------------
 
-/// A member that is absent or null is not there.
-fn member<'a>(request: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
-    request.get(name).filter(|v| !v.is_null())
-}
-
 fn opt_text<'a>(request: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>> {
     match member(request, name) {
         None => Ok(None),
         Some(Value::String(s)) => Ok(Some(s)),
         Some(_) => refuse(format!("{name} must be text")),
     }
-}
-
-fn text<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
-    opt_text(request, name)?.ok_or_else(|| CoreError::Json(format!("{name} is required")))
 }
 
 fn opt_bool(request: &Map<String, Value>, name: &str) -> Result<Option<bool>> {
@@ -162,40 +153,17 @@ fn whole_seconds(value: &str, name: &str) -> Result<String> {
     Ok(crate::time::epoch_seconds_to_iso(seconds))
 }
 
-/// Python's idea of an empty value: null, false, 0, "", [] and {}.
-fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-    }
-}
-
-/// A public key as the request gives it: standard base64 of 32 bytes. The
-/// outer None is a key that is not there. The inner None is a key that is
-/// there and cannot be used.
+/// A public key in any form [`crate::signed_record`] takes. The outer None
+/// is a key that is not there. The inner None is a key that is there and
+/// cannot be used.
 fn key_member(request: &Map<String, Value>, name: &str) -> Result<Option<Option<[u8; 32]>>> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-    let Some(text) = opt_text(request, name)? else {
-        return Ok(None);
-    };
-    let usable = STANDARD
-        .decode(text)
-        .ok()
-        .filter(|raw| crate::proof_json::ed25519_public_key_problem(raw).is_none())
-        .and_then(|raw| <[u8; 32]>::try_from(raw.as_slice()).ok());
-    Ok(Some(usable))
+    Ok(crate::signed_record::key_member(request, name)?.map(|key| key.raw().copied()))
 }
 
 fn required_key(request: &Map<String, Value>, name: &str) -> Result<Option<[u8; 32]>> {
-    key_member(request, name)?.ok_or_else(|| {
-        CoreError::Json(format!(
-            "{name} is required: a check is never made without its key"
-        ))
-    })
+    Ok(crate::signed_record::required_key(request, name)?
+        .raw()
+        .copied())
 }
 
 /// A signed record given as text. Its JSON is read here, strictly.
@@ -213,78 +181,22 @@ fn record_text<'a>(request: &'a Map<String, Value>, name: &str) -> Result<Option
 // Signing
 // ---------------------------------------------------------------------------
 
-/// Who signs: `{"did", "verificationMethod", "created", "seed"}`. With no
-/// seed the record is answered unsigned, for the host to sign.
-struct Signer {
-    did: String,
-    verification_method: String,
-    created: String,
-    seed: Option<Zeroizing<Vec<u8>>>,
-}
-
+/// Who signs ([`crate::signed_record`]). `created` is written in whole
+/// seconds, as the reference writes it.
 fn signer_member(request: &Map<String, Value>) -> Result<Signer> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-    let given =
-        member(request, "signer").ok_or_else(|| CoreError::Json("signer is required".into()))?;
-    let signer =
-        object(given, &["did", "verificationMethod", "created", "seed"]).map_err(|_| {
-            CoreError::Json(
-                "signer must be {\"did\", \"verificationMethod\", \"created\", \"seed\"}".into(),
-            )
-        })?;
-    let did = text(signer, "did")?;
-    if did.is_empty() {
-        return refuse("signer.did must not be empty");
-    }
-    let verification_method = text(signer, "verificationMethod")?;
-    if !crate::verification_method::ed25519_method_names(verification_method, did) {
-        return refuse("signer.verificationMethod must name a key of signer.did");
-    }
-    let created = whole_seconds(text(signer, "created")?, "signer.created")?;
-    let seed = match opt_text(signer, "seed")? {
-        None => None,
-        Some(encoded) => {
-            let mut seed = Zeroizing::new(Vec::with_capacity(48));
-            STANDARD
-                .decode_vec(encoded, &mut seed)
-                .map_err(|_| CoreError::Json("signer.seed must be standard base64".into()))?;
-            let pair = crate::keys::Ed25519KeyPair::from_seed_slice(&seed)
-                .map_err(|_| CoreError::Json("signer.seed must be 32 bytes".into()))?;
-            if did.starts_with("did:key:")
-                && crate::authority_state::did_key_ed25519(did).as_deref()
-                    != Some(&pair.public_key()[..])
-            {
-                return refuse("signer.seed is not the key of signer.did");
-            }
-            Some(seed)
-        }
+    let mut signer = crate::signed_record::signer_member(request, Created::Required)?;
+    signer.created = match signer.created.take() {
+        Some(created) => Some(whole_seconds(&created, "signer.created")?),
+        None => return refuse("signer.created is required"),
     };
-    Ok(Signer {
-        did: did.to_string(),
-        verification_method: verification_method.to_string(),
-        created,
-        seed,
-    })
+    Ok(signer)
 }
 
 /// The answer of a builder: the record's JSON text, signed when the signer
 /// has a seed.
-fn signed_answer(mut credential: Value, signer: &Signer) -> Result<Map<String, Value>> {
-    let signed = match &signer.seed {
-        Some(seed) => {
-            let options = crate::data_integrity::BuildProofOptions::new(
-                signer.verification_method.clone(),
-                signer.created.clone(),
-            );
-            let proof = crate::data_integrity::build_proof(&credential, seed, &options)?;
-            credential
-                .as_object_mut()
-                .ok_or_else(|| CoreError::Json("credential must be a JSON object".into()))?
-                .insert("proof".into(), proof);
-            true
-        }
-        None => false,
-    };
+fn signed_answer(credential: Value, signer: &Signer) -> Result<Map<String, Value>> {
+    let created = signer.created.as_deref().unwrap_or_default();
+    let (credential, signed) = signer.sign(credential, created)?;
     let mut answer = Map::new();
     answer.insert("document".into(), Value::String(json_text(&credential)?));
     answer.insert("signed".into(), Value::Bool(signed));
@@ -439,7 +351,7 @@ pub(crate) fn commit_outcome_json(request: &Value) -> Result<Value> {
     let claim_type = opt_text(request, "claimType")?.unwrap_or("prediction");
     let valid_from = match opt_text(request, "validFrom")? {
         Some(t) => whole_seconds(t, "validFrom")?,
-        None => signer.created.clone(),
+        None => signer.created.clone().unwrap_or_default(),
     };
 
     let mut block = Map::new();
@@ -778,7 +690,7 @@ fn settle(
 
     let valid_from = match opt_text(request, "validFrom")? {
         Some(t) => whole_seconds(t, "validFrom")?,
-        None => signer.created.clone(),
+        None => signer.created.clone().unwrap_or_default(),
     };
     let mut reveal = Map::new();
     reveal.insert("claim".into(), claim.clone());

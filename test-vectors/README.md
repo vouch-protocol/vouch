@@ -12,13 +12,20 @@ There are two families of vectors in this directory:
   as of 4.0), `slhdsa128-jcs-2024/` (SLH-DSA-SHA2-128s keys, signatures and
   credentials, written by the Rust core), `require-suites/` (the verifier's
   `requireSuites` setting, written by the Rust core),
-  `bitstring-status-list/`, `audit-trail/`, `robotics/`, `did-webvh/`,
+  `bitstring-status-list/`, `audit-trail/` (the exact line each entry is
+  written as, every refusal when a trail is read, and signed heads, exports
+  and oversight records: `lines.json`, `trail.jsonl`, `checks.json`,
+  `signed.json`), `transparency/` (log roots, inclusion and consistency
+  proofs, signed tree heads, and the two checks a reader makes),
+  `flight-recorder/` (the recorder's plain line), `robotics/`, `did-webvh/`,
   `heartbeat-equivocation/` (session lineage: when two signed openings prove a
   key is held twice), `authority-state/`, `http-resource/` (the resource
   string an HTTP request binds to: method, URL and body digest),
   `resource-template/` (what a template such as `reports/{path}` gives for the
   arguments of a tool call), `revoked-list/` (which credentials a server's own
-  list of revoked agents and grants refuses, and which lists cannot be used).
+  list of revoked agents and grants refuses, and which lists cannot be used),
+  `deliberation/` (what the check of an announced action must answer: the
+  wait, the witness, vetoes and the caller's own class rule).
 - **Runtime-module vectors** (this document), produced by one shared harness at
   [`scripts/gen_runtime_vectors.py`](../scripts/gen_runtime_vectors.py): one
   folder per runtime module that the ports in issues #94 through #105 implement.
