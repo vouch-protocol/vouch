@@ -72,11 +72,29 @@ def _now() -> Any:
 # ---------------------------------------------------------------------------
 
 
+def not_a_did_to_sign_with(did: Any) -> bool:
+    """Whether a verifier would refuse ``did`` as a trusted name: then
+    nothing is signed under it, as nobody could accept what was signed. A DID
+    holds no space, ``#`` or ``?``, and a did:web DID names a plain host."""
+    from vouch import verifier
+
+    if not isinstance(did, str) or "#" in did or "?" in did:
+        return True
+    try:
+        verifier._normalize_trusted_roots([did])
+    except ValueError:
+        return True
+    return False
+
+
 def keys_problem(keys: Dict[str, Any]) -> bool:
-    """Whether the parts of K do not belong together: what ``load`` refuses."""
+    """Whether the parts of K do not belong together, or its DID is one no
+    verifier takes: what ``load`` refuses."""
     from vouch.agent import Agent
     from vouch.keys import IdentityError, _check_stored_key, _ed25519_jwk_pair
 
+    if not_a_did_to_sign_with(keys.get("did")):
+        return True
     try:
         seed = base64.b64decode(keys["ed25519Seed"], validate=True)
         public = base64.b64decode(keys["ed25519PublicKey"], validate=True)
@@ -235,6 +253,8 @@ def prepare(request: Dict[str, Any]) -> Dict[str, Any]:
     def stop(signing_input: bytes) -> bytes:
         raise _Prepared()
 
+    if not_a_did_to_sign_with(request["did"]):
+        return {"refused": True}
     with issuance.frozen_clock(_now()), mock.patch.object(_core, "issue_credential", keep):
         try:
             _signing(request["did"], request["publicKey"], request["sign"], stop)
@@ -319,6 +339,16 @@ def load(request: Dict[str, Any]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # The cases
 # ---------------------------------------------------------------------------
+
+
+#: DIDs a verifier refuses as a trusted name, so nothing is signed under them.
+ODD_DIDS = (
+    ("a fragment", "did:web:a.example#frag"),
+    ("a space at the end", "did:web:a.example "),
+    ("a query", "did:web:a.example?x=1"),
+    ("a path after the host", "did:web:a.example/p"),
+    ("a fragment in a DID of another method", "did:example:agent#x"),
+)
 
 
 class Party:
@@ -417,6 +447,8 @@ def build_sign(pq: Dict[str, str]) -> List[Dict[str, Any]]:
 
     add("a did:key identity", plain)
     add("a did:web identity", web.keys())
+    for name, did in ODD_DIDS:
+        add(f"a DID no verifier takes: {name}", Party(4, did=did).keys())
     add("a lifetime", plain, validSeconds=60)
     add("a lifetime of one second", plain, validSeconds=1)
     add("a lifetime of zero is refused", plain, validSeconds=0)
@@ -602,6 +634,7 @@ def build_prepare() -> List[Dict[str, Any]]:
         ),
         ("no resource", agent, {k: v for k, v in S.items() if k != "resource"}),
         ("a did:key of another key", Party(9, did=agent.did), S),
+        *((f"a DID no verifier takes: {n}", Party(4, did=d), S) for n, d in ODD_DIDS),
     ):
         request = {"did": party.did, "publicKey": _b64(party.public), "now": NOW, "sign": given}
         out.append({"name": name, "request": request, "expect": prepare(request)})
@@ -754,6 +787,7 @@ def build_load(pq: Dict[str, str]) -> List[Dict[str, Any]]:
             ),
         ),
         ("the SLH-DSA halves of two keys", dict(full, slhdsa128PublicKey=_b64(bytes(32)))),
+        *((f"a DID no verifier takes: {n}", Party(4, did=d).keys()) for n, d in ODD_DIDS),
     ):
         request = {"keys": keys}
         out.append({"name": name, "request": request, "expect": load(request)})

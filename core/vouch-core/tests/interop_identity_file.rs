@@ -360,7 +360,7 @@ fn key_files_are_written_and_read_as_python_does() {
         assert!(text.starts_with("{\n  \"id\": \"did:web:agent.example\",\n  \"verificationMethod\": [\n    {\n      \"id\": \"did:web:agent.example#key-1\",\n      \"type\": \"Multikey\","));
         assert!(text.ends_with("}\n"));
         assert_eq!(
-            call(json!({"fn": "readKeyFile", "text": text}))["keys"],
+            call(json!({"fn": "readKeyFile", "textB64": b64(text.as_bytes())}))["keys"],
             keys
         );
     }
@@ -373,7 +373,7 @@ fn key_files_are_written_and_read_as_python_does() {
         .to_string();
     keys.as_object_mut().unwrap().remove("other");
     assert_eq!(
-        call(json!({"fn": "readKeyFile", "text": text}))["keys"],
+        call(json!({"fn": "readKeyFile", "textB64": b64(text.as_bytes())}))["keys"],
         keys
     );
     // A key file names a DID.
@@ -394,7 +394,9 @@ fn key_files_that_do_not_hold_together_are_refused() {
         .unwrap()
         .to_string();
     let file: Value = serde_json::from_str(&text).unwrap();
-    let read = |file: &Value| refused(json!({"fn": "readKeyFile", "text": file.to_string()}));
+    let read = |file: &Value| {
+        refused(json!({"fn": "readKeyFile", "textB64": b64(file.to_string().as_bytes())}))
+    };
     let reason = |e: String| e.trim_start_matches("json error: ").to_string();
 
     let mut f = file.clone();
@@ -434,14 +436,15 @@ fn key_files_that_do_not_hold_together_are_refused() {
     f["verificationMethod"][0]["x'\"\n"] = json!(1);
     assert_eq!(
         reason(read(&f)),
-        "key 1 of the key file: unknown member 'x\\'\"\\n'"
+        "key 1 of the key file: it has a member it does not know. A key takes: id, type, \
+         controller, publicKeyMultibase, secretKeyMultibase"
     );
     let mut f = file.clone();
     f["b"] = json!(1);
     f["a\u{e9}"] = json!(1);
     assert_eq!(
         reason(read(&f)),
-        "the key file has an unknown member 'a\u{e9}'"
+        "the key file has a member it does not know. It takes: @context, id, verificationMethod"
     );
     let mut f = file.clone();
     f["verificationMethod"] = json!([]);
@@ -468,7 +471,7 @@ fn key_files_that_do_not_hold_together_are_refused() {
         "did:web:a.example#key-1\\ud800",
         1,
     );
-    let answer = refused(json!({"fn": "readKeyFile", "text": lone}));
+    let answer = refused(json!({"fn": "readKeyFile", "textB64": b64(lone.as_bytes())}));
     assert_eq!(
         reason(answer),
         "the key file is not valid JSON: it holds text that is not valid Unicode"
@@ -479,7 +482,9 @@ fn key_files_that_do_not_hold_together_are_refused() {
         1,
     );
     assert_eq!(
-        reason(refused(json!({"fn": "readKeyFile", "text": repeated}))),
+        reason(refused(
+            json!({"fn": "readKeyFile", "textB64": b64(repeated.as_bytes())})
+        )),
         "the key file is not valid JSON: it repeats a member name"
     );
 
@@ -495,7 +500,9 @@ fn key_files_that_do_not_hold_together_are_refused() {
         mine["did"].as_str().unwrap(),
     );
     assert_eq!(
-        reason(refused(json!({"fn": "readKeyFile", "text": swapped}))),
+        reason(refused(
+            json!({"fn": "readKeyFile", "textB64": b64(swapped.as_bytes())})
+        )),
         "the key file names the did:key of another key"
     );
 }
@@ -548,4 +555,30 @@ fn answer_requests() {
         })
         .collect();
     std::fs::write(answers, serde_json::to_string(&out).unwrap()).unwrap();
+}
+
+/// The key files of the shared cases, read as the vector says: the keys, or
+/// the reference's words.
+#[test]
+fn every_shared_key_file_reads_as_written() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-vectors/identity-file/vector.json"
+    );
+    let file: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let cases = file["readKeyFile"].as_array().unwrap();
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let text = case["text"].as_str().unwrap();
+        let request = json!({"fn": "readKeyFile", "textB64": b64(text.as_bytes())});
+        let expect = &case["expect"];
+        match expect.get("error").and_then(Value::as_str) {
+            Some(words) => {
+                let got = rules_json(&request).expect_err(name).to_string();
+                assert!(got.ends_with(words), "{name}: {got}");
+            }
+            None => assert_eq!(rules_json(&request).expect(name), *expect, "{name}"),
+        }
+    }
+    assert!(cases.len() >= 50, "only {} cases", cases.len());
 }

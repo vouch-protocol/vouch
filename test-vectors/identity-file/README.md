@@ -73,9 +73,14 @@ refused: `errorStarts` gives the first words of the error.
 
 ## readKeyFile and writeKeyFile
 
-`{"fn": "readKeyFile", "text"}` gives `{"keys": K}` or the error `error`, word
-for word. `{"fn": "writeKeyFile", "keys": K}` gives `{"text"}`, byte for byte,
-or the error. A key file holds no unknown keys.
+Each case gives the key file as `text`. The request carries it as base64, as
+`openFile` does: `{"fn": "readKeyFile", "textB64"}`, the UTF-8 bytes of `text`
+in standard base64. It gives `{"keys": K}` or the error `error`, word for word.
+`{"fn": "writeKeyFile", "keys": K}` gives `{"text"}`, byte for byte, or the
+error. A key file holds no unknown keys. An error names an unknown member only
+when the name is short and plain (at most 20 letters, digits, `_`, `-` or
+`@`): any other name could be a key put in the wrong place, so the error then
+lists the members a key file takes.
 
 ## sealFile
 

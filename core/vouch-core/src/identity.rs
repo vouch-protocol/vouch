@@ -194,11 +194,36 @@ fn checked_did(members: &Map<String, Value>, what: &str) -> Result<String> {
     Ok(did.to_string())
 }
 
+/// `{name: value}`, with `value` moved in. `json!` would copy it, and the
+/// first copy of a key would then be freed without being wiped.
+pub(crate) fn answer_with(name: &str, value: Value) -> Value {
+    let mut answer = Map::new();
+    answer.insert(name.into(), value);
+    Value::Object(answer)
+}
+
+/// The refusal for an identity's DID that no verifier takes.
+pub(crate) const NOT_A_DID_TO_SIGN_WITH: &str = "the identity's DID is not one a verifier \
+     takes: a DID holds no space, '#' or '?', and a did:web DID names a plain host name";
+
+/// A DID an identity may sign as: a DID by the reference's rule, and one
+/// that `verifyStep` takes. So nothing is signed that no verifier accepts.
+pub(crate) fn check_identity_did(did: &str) -> Result<()> {
+    check_issuer(did)?;
+    if did.contains(['#', '?']) || crate::did_web::normalize_root(did).is_err() {
+        return Err(bad(NOT_A_DID_TO_SIGN_WITH));
+    }
+    Ok(())
+}
+
 impl Keys {
     /// Read `K` with the one reader every function uses
     /// (`identity_file::keys_from_json`), and hold its keys ready to sign.
     pub(crate) fn read(value: &Value) -> Result<Self> {
         let k = identity_file::keys_from_json(value)?;
+        // What signs must be checkable: a file may name any DID, an
+        // identity that signs only one a verifier takes.
+        check_identity_did(&k.did)?;
         let ed25519 = Ed25519KeyPair::from_seed_slice(&k.seed[..])?;
         let mldsa44 = match &k.mldsa44 {
             Some((public, secret)) => Some(
@@ -224,27 +249,26 @@ impl Keys {
         })
     }
 
-    /// `K`, every member filled in.
+    /// `K`, every member filled in. Each text is made once and moved into
+    /// the answer, so the one copy is the one the caller wipes.
     pub(crate) fn to_json(&self) -> Value {
+        let text = |raw: &[u8]| Value::String(b64(raw));
         let mut k = Map::new();
-        k.insert("did".into(), json!(self.did));
+        k.insert("did".into(), Value::String(self.did.clone()));
         k.insert(
             "ed25519Seed".into(),
-            json!(b64(&Zeroizing::new(self.ed25519.seed())[..])),
+            text(&Zeroizing::new(self.ed25519.seed())[..]),
         );
-        k.insert(
-            "ed25519PublicKey".into(),
-            json!(b64(&self.ed25519.public_key())),
-        );
+        k.insert("ed25519PublicKey".into(), text(&self.ed25519.public_key()));
         if let Some(pair) = &self.mldsa44 {
             let secret = Zeroizing::new(pair.secret_key());
-            k.insert("mldsa44SecretKey".into(), json!(b64(&secret[..])));
-            k.insert("mldsa44PublicKey".into(), json!(b64(&pair.public_key())));
+            k.insert("mldsa44SecretKey".into(), text(&secret[..]));
+            k.insert("mldsa44PublicKey".into(), text(&pair.public_key()));
         }
         if let Some(pair) = &self.slhdsa128 {
             let secret = Zeroizing::new(pair.secret_key());
-            k.insert("slhdsa128SecretKey".into(), json!(b64(&secret[..])));
-            k.insert("slhdsa128PublicKey".into(), json!(b64(&pair.public_key())));
+            k.insert("slhdsa128SecretKey".into(), text(&secret[..]));
+            k.insert("slhdsa128PublicKey".into(), text(&pair.public_key()));
         }
         if let Some(other) = &self.other {
             k.insert("other".into(), other.clone());
@@ -417,7 +441,7 @@ fn create_json(request: &Value) -> Result<Value> {
         },
         other: None,
     };
-    Ok(json!({ "keys": keys.to_json() }))
+    Ok(answer_with("keys", keys.to_json()))
 }
 
 /// `{"keys"}` to `{"keys"}`. Every public half is worked out again and
@@ -426,7 +450,7 @@ fn load_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let m = fields(request, "the request", &["fn", "keys"])?;
     let keys = Keys::read(m.get("keys").unwrap_or(&Value::Null))?;
-    Ok(json!({ "keys": keys.to_json() }))
+    Ok(answer_with("keys", keys.to_json()))
 }
 
 /// `{"keys", "suite"}` to `{"keys"}` with a new key for the suite. It never
@@ -462,7 +486,7 @@ fn add_key_json(request: &Value) -> Result<Value> {
         MLDSA44_SUITE => keys.mldsa44 = Some(MlDsa44KeyPair::generate()?),
         _ => keys.slhdsa128 = Some(SlhDsa128KeyPair::generate()?),
     }
-    Ok(json!({ "keys": keys.to_json() }))
+    Ok(answer_with("keys", keys.to_json()))
 }
 
 /// The DER form of an Ed25519 public key (SubjectPublicKeyInfo) before its

@@ -40,6 +40,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::{CoreError, Result};
 use crate::grant_chain::py_repr_str;
+use crate::identity::answer_with;
 use crate::keys::Ed25519KeyPair;
 use crate::locked_box::{self, KEY_LEN, NONCE_LEN};
 use crate::rule_request::object;
@@ -1545,6 +1546,20 @@ fn seal_keys(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
 // ---------------------------------------------------------------------------
 
 const KEY_FILE_TOP: &[&str] = &["@context", "id", "verificationMethod"];
+
+/// Whether a member name is short and plain enough to repeat in an error.
+/// Any other name is not repeated: it may be a key pasted in the wrong
+/// place, and errors end up in logs.
+fn plain_name(name: &Text) -> bool {
+    let Text::Plain(name) = name else {
+        return false;
+    };
+    (1..=20).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'@')
+}
+
 const KEY_FILE_METHOD: &[&str] = &[
     "id",
     "type",
@@ -1621,7 +1636,13 @@ fn read_key_file(text: &str) -> core::result::Result<Keys, String> {
         return Err(OLDER_FORMAT.into());
     }
     if let Some(name) = first_unknown(top, KEY_FILE_TOP) {
-        return Err(format!("the key file has an unknown member {}", repr(name)));
+        return Err(match plain_name(name) {
+            true => format!("the key file has an unknown member {}", repr(name)),
+            false => format!(
+                "the key file has a member it does not know. It takes: {}",
+                KEY_FILE_TOP.join(", ")
+            ),
+        });
     }
     let did = match data.get("id").and_then(J::text) {
         Some(did) if did.starts_with("did:") => did.to_string(),
@@ -1679,7 +1700,13 @@ fn read_method(
         return Err("the key file holds two SLH-DSA keys".into());
     }
     if let Some(name) = first_unknown(fields, KEY_FILE_METHOD) {
-        return Err(format!("unknown member {}", repr(name)));
+        return Err(match plain_name(name) {
+            true => format!("unknown member {}", repr(name)),
+            false => format!(
+                "it has a member it does not know. A key takes: {}",
+                KEY_FILE_METHOD.join(", ")
+            ),
+        });
     }
     if !method.get("type").is_some_and(|t| t.is("Multikey")) {
         return Err("its \"type\" must be \"Multikey\"".into());
@@ -1867,7 +1894,11 @@ pub(crate) fn open_file_json(request: &Value) -> Result<Value> {
     let raw = canonical(encoded)
         .ok_or_else(|| CoreError::Json("\"textB64\" must be standard base64".into()))?;
     Ok(match open_bytes(&raw, did, passphrase) {
-        Ok((keys, locked)) => json!({"keys": keys_to_json(&keys), "locked": locked}),
+        Ok((keys, locked)) => {
+            let mut answer = answer_with("keys", keys_to_json(&keys));
+            answer["locked"] = Value::Bool(locked);
+            answer
+        }
         Err(refusal) => refusal.answer(),
     })
 }
@@ -1886,14 +1917,32 @@ pub(crate) fn seal_file_json(request: &Value) -> Result<Value> {
     };
     let keys = keys_from_json(members.get("keys").unwrap_or(&Value::Null))?;
     let mut text = seal_keys(&keys, passphrase)?;
-    Ok(json!({"text": core::mem::take(&mut *text)}))
+    Ok(answer_with(
+        "text",
+        Value::String(core::mem::take(&mut *text)),
+    ))
 }
 
-/// `{"text"}` to `{"keys"}`.
+/// `{"textB64"}` to `{"keys"}`. The file comes as base64, as for
+/// `openFile`: base64 holds no escapes, so reading the request makes no
+/// copy of the secret keys in it.
 pub(crate) fn read_key_file_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "text"])?;
-    let keys = read_key_file(text_member(members, "text")?).map_err(CoreError::Json)?;
-    Ok(json!({"keys": keys_to_json(&keys)}))
+    let members = object(request, &["fn", "textB64"])?;
+    let encoded = text_member(members, "textB64")?;
+    if encoded.len() > 4 * MAX_FILE_BYTES.div_ceil(3) + 4 {
+        return Err(CoreError::Json(
+            "the key file is damaged: identity file is damaged: it is too large".into(),
+        ));
+    }
+    let raw = canonical(encoded)
+        .ok_or_else(|| CoreError::Json("\"textB64\" must be standard base64".into()))?;
+    let text = core::str::from_utf8(&raw).map_err(|_| {
+        CoreError::Json(
+            "the key file is not valid JSON: it holds text that is not valid Unicode".into(),
+        )
+    })?;
+    let keys = read_key_file(text).map_err(CoreError::Json)?;
+    Ok(answer_with("keys", keys_to_json(&keys)))
 }
 
 /// `{"keys"}` to `{"text"}`.
@@ -1909,7 +1958,10 @@ pub(crate) fn write_key_file_json(request: &Value) -> Result<Value> {
     }
     let keys = keys_from_json(given)?;
     let mut text = write_key_file(&keys)?;
-    Ok(json!({"text": core::mem::take(&mut *text)}))
+    Ok(answer_with(
+        "text",
+        Value::String(core::mem::take(&mut *text)),
+    ))
 }
 
 #[cfg(test)]

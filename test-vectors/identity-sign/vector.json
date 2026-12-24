@@ -118,6 +118,106 @@
    }
   },
   {
+   "name": "a DID no verifier takes: a fragment",
+   "request": {
+    "keys": {
+     "did": "did:web:a.example#frag",
+     "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+     "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "did:web:files.example",
+     "resource": "https://files.example/q3"
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a space at the end",
+   "request": {
+    "keys": {
+     "did": "did:web:a.example ",
+     "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+     "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "did:web:files.example",
+     "resource": "https://files.example/q3"
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a query",
+   "request": {
+    "keys": {
+     "did": "did:web:a.example?x=1",
+     "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+     "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "did:web:files.example",
+     "resource": "https://files.example/q3"
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a path after the host",
+   "request": {
+    "keys": {
+     "did": "did:web:a.example/p",
+     "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+     "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "did:web:files.example",
+     "resource": "https://files.example/q3"
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a fragment in a DID of another method",
+   "request": {
+    "keys": {
+     "did": "did:example:agent#x",
+     "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+     "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "did:web:files.example",
+     "resource": "https://files.example/q3"
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
    "name": "a lifetime",
    "request": {
     "keys": {
@@ -4707,6 +4807,86 @@
    "expect": {
     "error": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX is the did:key of a different key; this key's did:key is did:key:z6MkwVDfCg9LbbY6xjH3EZk8YSFQZujV5Y4y1ZWeER9tDiN3"
    }
+  },
+  {
+   "name": "a DID no verifier takes: a fragment",
+   "request": {
+    "did": "did:web:a.example#frag",
+    "publicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "did:web:files.example",
+     "resource": "https://files.example/q3"
+    }
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a space at the end",
+   "request": {
+    "did": "did:web:a.example ",
+    "publicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "did:web:files.example",
+     "resource": "https://files.example/q3"
+    }
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a query",
+   "request": {
+    "did": "did:web:a.example?x=1",
+    "publicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "did:web:files.example",
+     "resource": "https://files.example/q3"
+    }
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a path after the host",
+   "request": {
+    "did": "did:web:a.example/p",
+    "publicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "did:web:files.example",
+     "resource": "https://files.example/q3"
+    }
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a fragment in a DID of another method",
+   "request": {
+    "did": "did:example:agent#x",
+    "publicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "did:web:files.example",
+     "resource": "https://files.example/q3"
+    }
+   },
+   "expect": {
+    "refused": true
+   }
   }
  ],
  "attach": [
@@ -6937,6 +7117,71 @@
      "mldsa44PublicKey": "C8NFZkc15YkjJ3WjOa3fyvQ0Xb8nIe7hgWEd8c6ciP6hR+PwRI7VxZ5l7E+Oz9arVsJdXeLRhiCWJ4BOpEPIyBblPypCdTB/sIMIOPm0G+QEKZ7EErV7C9CrdqHpxDKrQEnyib8k7b+MPOM6NhJC76kNwnJTN7bjZaqQg6H7cegbYg3ztOdE5kqrQ/Q4zuxQxHsg3cHM9Z0uDJ21gZRzMStHcVd7InOLkdyo/SgsrMYIIgNW+FChT/zyGh21puxm/YbdHUD54AwdP5Mk9sBgfk3T0iY+ASGM9CPQaEr/Cj6yDANooTD6Jn0I+cSUSTHw2J7iRAL1vmYNQLr8Wa+gnQIodVugDW/7YUlnLqe6Zgih7kS7Ue3qO9VddO0vxEkzw3nk/DPgRtXqjU6sQr4hAj/5g8P1xTAfGmG3pY+UpA+q3Nt0Pb49X8en/JHXYc1Lvug3965wOjutWRyyFI14Yf3rMNS7B19UXAn1JIqM+NF2ocqh43QkLhZFD1FoTUdJ3AbFaigqaW6v7wTk1qzVDwzdQiV+PD5p29P9n2VsVzn1DaXFzhxHKqMieNVQNDkcPM2JmMoiqERnhkF6gxCLROwnvURaWaD79QT6ABAJ4PMkwitTRzUP3i+R7de85X+MFCUlspCqk5oDngOGCm3YL6raeF1GIwm14deG3QJPK6+2cbcaYVqOhYl4RyJ4Lj2y7mHfKktccGoUodFKYA/qc1Hqsv71LHK1cU4u80lsF7GybXYySvPxc1odbjE5dxhl87Y4A9NsazqJmPoQQxZS7s3RnviTorBpBJdmMIeD6StlPky1sc5X6FqzUHJgVwSEBVd01lbGS1ntcBVICWhUowtb69/4kxvlL68HJnGm4X8OURxT08h88lLxkuPzjVp/o7EW2KB3E+YjIDCle+aR0VYWGA+gegyF3dK0DdHpcY1x2l+R2kdtWxGYOpRDRkRSw787gXnI05amWvQyBfA3H3A5UuqVDNTNs8RSoGQY0KedRVy6c1yf9U2rhYrRkDKm/5OTyzg8eN6lTzzWT9yPg6bk7XlmFuPQKnVcUHSsvALrmLaFxBDxpONXg8LXeUeH4km9Aip1TcB5HFuRK460NHq7oc6my+FHeVAWygy4CXMuJ9ygd4ipys8Z+pmWdkHrPxYtiWUUkMkgJRfamiE7tCeAvfs/lwPGmSIssoWBgHWniD+KDy96UDMDA6h8c4HLvJqFvca7XNYzg/LJrHSF6sIKw7UjEPlBUUQQJ8swyXaNPk/aWHtsvjEyxV8d2cK8IanIj3k4Hxm5+7Grb97/2sxc883rSlVXVncrOkvS3kDeR89SN8tA42VQ9cojvz8CQd1RiHkHpknF+M/on9yvaq0KuJN7NurXvYK5wi0gXsMA3BtHuW3VV3pGYFRc5QCZxiNELnLUu+A6h7Oo/r2xeM9JR+6rHMsrbC3hXsuL+XJb5BC3VLuryN+ScAf/8vwwb6drwoxD0I9qpWK3DH5Kv+jSDf8AmOtTVCvFN+gCPrIPRvItiAM04iiSMoFPVv47+0p0YYrHeOtKc3FT+VbOHDLb5FKPkgoHg6wlfQdffqsgB80aFxTXTpWsZzXmOO9FjtQ3oC6VyI/flKGS0Xg5nzxmg5ueY3lk50X0n0a2JCJns2yh1hPRm7j75wEbLDFvZQsEOIn1ie1aNVmqCOCh8m4ND/w7ROuMG2IRAGKcX92UIZPAWI5ZQUywwD2CwIjEPrH0o/aLyEGJwJ6t6yVZzQ==",
      "slhdsa128SecretKey": "eSQAUOoEV4weuej49aF7PtS2LTH9THPgm6jdYcrIKHnIkV7y6AgyzAZqe6KYkMcMa5M4urrmG3XVMObZ1yGuKw==",
      "slhdsa128PublicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    }
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a fragment",
+   "request": {
+    "keys": {
+     "did": "did:web:a.example#frag",
+     "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+     "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
+    }
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a space at the end",
+   "request": {
+    "keys": {
+     "did": "did:web:a.example ",
+     "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+     "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
+    }
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a query",
+   "request": {
+    "keys": {
+     "did": "did:web:a.example?x=1",
+     "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+     "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
+    }
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a path after the host",
+   "request": {
+    "keys": {
+     "did": "did:web:a.example/p",
+     "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+     "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
+    }
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a fragment in a DID of another method",
+   "request": {
+    "keys": {
+     "did": "did:example:agent#x",
+     "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+     "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
     }
    },
    "expect": {

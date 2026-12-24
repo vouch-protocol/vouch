@@ -336,7 +336,9 @@ pub fn untrusted_root_reason(root: Option<&str>, roots_given: bool) -> String {
     }
 }
 
-fn showable_did(s: &str) -> bool {
+/// Whether a DID is plain enough to print: `did:[a-z0-9]+:` and then 1 to
+/// 200 of `A-Za-z0-9._:%-`.
+pub(crate) fn showable_did(s: &str) -> bool {
     let Some(rest) = s.strip_prefix("did:") else {
         return false;
     };

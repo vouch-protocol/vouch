@@ -28,8 +28,8 @@ use crate::identity::{
     SLHDSA128_SUITE,
 };
 use crate::issuance::{
-    check_issuer, did_key_mismatch, issue_credential, issue_credential_set, prepare_signing,
-    IssueRequest, DEFAULT_VALID_SECONDS, INVALID_VALID_SECONDS,
+    did_key_mismatch, issue_credential, issue_credential_set, prepare_signing, IssueRequest,
+    DEFAULT_VALID_SECONDS, INVALID_VALID_SECONDS,
 };
 use crate::keys::{self, strict_verifying_key, ED25519_PUBLIC_LEN, ED25519_SIGNATURE_LEN};
 use crate::time::{parse_protocol_time_ns, MAX_CLOCK_SKEW_SECONDS};
@@ -317,7 +317,7 @@ pub(crate) fn prepare_json(request: &Value) -> Result<Value> {
     let what = "the request";
     let m = fields(request, what, &["fn", "did", "publicKey", "now", "sign"])?;
     let did = text(m, what, "did")?.ok_or_else(|| bad("did is missing"))?;
-    check_issuer(did)?;
+    crate::identity::check_identity_did(did)?;
     let public = bytes_member(m, what, "publicKey", ED25519_PUBLIC_LEN)?
         .ok_or_else(|| bad("publicKey is missing"))?;
     strict_verifying_key(&public).map_err(|_| bad("publicKey is not a usable Ed25519 key"))?;
@@ -408,23 +408,7 @@ const MAX_GRANT_FILE_BYTES: usize = 1024 * 1024 + 64 * 1024;
 /// A DID safe to print, as the reference shows one: plain characters only and
 /// not too long. Any other is not repeated.
 pub(crate) fn shown_did(did: &str) -> String {
-    let plain = |id: &str| {
-        (1..=200).contains(&id.len())
-            && id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b".:_%-".contains(&b))
-    };
-    let showable = did
-        .strip_prefix("did:")
-        .and_then(|rest| rest.split_once(':'))
-        .is_some_and(|(method, id)| {
-            !method.is_empty()
-                && method
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-                && plain(id)
-        });
-    match showable {
+    match crate::decision::showable_did(did) {
         true => did.into(),
         false => "a DID with unusual characters (not shown)".into(),
     }
