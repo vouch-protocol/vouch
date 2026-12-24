@@ -26,7 +26,9 @@
 //!          "snippet","matchedHash","description","remediation"}]}
 //! ```
 
+use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasher;
 use std::sync::OnceLock;
 
 use serde_json::{json, Value};
@@ -503,7 +505,7 @@ impl Frame {
 
 enum Slot {
     Bracket(char),
-    Frame(Frame),
+    Frame(Box<Frame>),
 }
 
 /// The span that starts nearest to `at` (the earlier one on a tie).
@@ -526,47 +528,120 @@ fn indent(line: &Text) -> usize {
     line.iter().take_while(|&&c| c == ' ' || c == '\t').count()
 }
 
+/// Where each line of a text ends, worked out once, so a test of one block
+/// costs only the lines the block spans.
+struct Lines<'t> {
+    text: &'t Text,
+    breaks: Vec<usize>,
+    /// By the start of a line: how many of its letters after the first are
+    /// in " \t-", and how many are in " \t", before any other letter.
+    leads: HashMap<usize, (usize, usize)>,
+}
+
+impl<'t> Lines<'t> {
+    fn new(text: &'t Text) -> Lines<'t> {
+        let breaks = text
+            .iter()
+            .enumerate()
+            .filter(|(_, &c)| c == '\n')
+            .map(|(i, _)| i)
+            .collect();
+        Lines {
+            text,
+            breaks,
+            leads: HashMap::new(),
+        }
+    }
+
+    fn lead(&mut self, begin: usize) -> (usize, usize) {
+        let text = self.text;
+        *self.leads.entry(begin).or_insert_with(|| {
+            let rest = text.get(begin + 1..).unwrap_or(&[]);
+            let dashes = rest
+                .iter()
+                .take_while(|&&c| matches!(c, ' ' | '\t' | '-'))
+                .count();
+            (dashes, indent(rest))
+        })
+    }
+}
+
 /// True when the lines of one block hold both places, where no bracket
-/// does: YAML, TOML, settings, or a part of a diff.
-fn same_block(text: &Text, low: usize, high: usize) -> bool {
-    let begin = text[..low]
-        .iter()
-        .rposition(|&c| c == '\n')
-        .map_or(0, |i| i + 1);
-    let mut lines: Vec<Vec<char>> = text[begin..high]
-        .split(|&c| c == '\n')
-        .map(<[char]>::to_vec)
-        .collect();
-    if lines.len() > JWK_LINES + 1 {
+/// does: YAML, TOML, settings, or a part of a diff. No line between them may
+/// step out of the block or start a new list item.
+fn same_block(lines: &mut Lines, low: usize, high: usize) -> bool {
+    let text = lines.text;
+    let breaks = &lines.breaks;
+    let first = breaks.partition_point(|&b| b < low);
+    let count = breaks.partition_point(|&b| b < high) - first + 1;
+    if count > JWK_LINES + 1 {
         return false;
     }
+    let begin = if first == 0 { 0 } else { breaks[first - 1] + 1 };
+    let span = |i: usize| {
+        let start = if i == 0 {
+            begin
+        } else {
+            breaks[first + i - 1] + 1
+        };
+        let end = if i + 1 == count {
+            high
+        } else {
+            breaks[first + i]
+        };
+        &text[start..end]
+    };
     // The mark of an added line stands for a space, and so does the mark of
     // a removed one where the lines are JSON (each but the last ends in a
     // comma).
-    let json_lines = lines[..lines.len() - 1].iter().all(|line| {
-        let end = line.iter().rposition(|&c| !is_space(c));
-        end.is_some_and(|i| line[i] == ',')
+    let json_lines = (0..count - 1).all(|i| {
+        let line = span(i);
+        line.iter()
+            .rposition(|&c| !is_space(c))
+            .is_some_and(|j| line[j] == ',')
     });
-    for line in &mut lines {
-        if let Some(first) = line.first_mut() {
-            if *first == '+' || *first == '>' || (json_lines && *first == '-') {
-                *first = ' ';
-            }
-        }
-    }
-    let before = &lines[0][..low - begin];
-    let column = if before.iter().all(|&c| c == ' ' || c == '\t' || c == '-') {
-        before.len()
-    } else {
-        indent(before)
+    let marked = |line: &Text| {
+        line.first()
+            .is_some_and(|&c| c == '+' || c == '>' || (json_lines && c == '-'))
     };
-    lines[1..]
-        .iter()
-        .filter(|line| has_ink(line))
-        .all(|line| indent(line) >= column)
+    let later: Vec<&Text> = (1..count).map(span).collect();
+    // The part of the first line before the block, with its mark read as a
+    // space.
+    let width = low - begin;
+    let column = if width == 0 {
+        0
+    } else {
+        let head = if marked(&text[begin..]) {
+            ' '
+        } else {
+            text[begin]
+        };
+        let (dashes, blanks) = lines.lead(begin);
+        if matches!(head, ' ' | '\t' | '-') && dashes >= width - 1 {
+            width
+        } else if matches!(head, ' ' | '\t') {
+            1 + blanks.min(width - 1)
+        } else {
+            0
+        }
+    };
+    later.iter().all(|&line| {
+        let (head, rest) = match line.split_first() {
+            Some((&c, rest)) => (if marked(line) { ' ' } else { c }, rest),
+            None => return true,
+        };
+        let ink = !is_space(head) || has_ink(rest);
+        let line_indent = if head == ' ' || head == '\t' {
+            1 + indent(rest)
+        } else {
+            0
+        };
+        !ink || line_indent >= column
+    })
 }
 
-fn frame_keys(frame: &Frame, text: &Text, out: &mut Vec<Found>) {
+fn frame_keys(frame: &Frame, lines: &mut Lines, out: &mut Vec<Found>) {
+    let text = lines.text;
     for &(start, end, value_start, value_end) in &frame.d {
         let mut spans = vec![(start, end)];
         for (is_crv, members) in [(true, &frame.crv), (false, &frame.kty)] {
@@ -578,7 +653,7 @@ fn frame_keys(frame: &Frame, text: &Text, out: &mut Vec<Found>) {
             if high - low > JWK_SPAN {
                 continue;
             }
-            if frame.bracket.is_none() && !same_block(text, low, high) {
+            if frame.bracket.is_none() && !same_block(lines, low, high) {
                 continue;
             }
             if is_crv || spans.len() > 1 {
@@ -613,12 +688,12 @@ fn jwks_by_brackets(text: &Text) -> Vec<Found> {
     let value = re.group("value");
     // An opening bracket is kept as its own letter until a member is seen in
     // it, so a text of brackets costs little.
-    let mut stack: Vec<Slot> = vec![Slot::Frame(Frame::new(None))];
+    let mut stack: Vec<Slot> = vec![Slot::Frame(Box::new(Frame::new(None)))];
     let mut done: Vec<Frame> = Vec::new();
     let finish = |slot: Slot, done: &mut Vec<Frame>| {
         if let Slot::Frame(frame) = slot {
             if !frame.d.is_empty() && !frame.crv.is_empty() {
-                done.push(frame);
+                done.push(*frame);
             }
         }
     };
@@ -648,7 +723,7 @@ fn jwks_by_brackets(text: &Text) -> Vec<Found> {
         }
         let last = stack.len() - 1;
         if let Slot::Bracket(bracket) = stack[last] {
-            stack[last] = Slot::Frame(Frame::new(Some(bracket)));
+            stack[last] = Slot::Frame(Box::new(Frame::new(Some(bracket))));
         }
         let Slot::Frame(frame) = &mut stack[last] else {
             continue;
@@ -668,8 +743,11 @@ fn jwks_by_brackets(text: &Text) -> Vec<Found> {
         finish(slot, &mut done);
     }
     let mut out = Vec::new();
-    for frame in &done {
-        frame_keys(frame, text, &mut out);
+    if !done.is_empty() {
+        let mut lines = Lines::new(text);
+        for frame in &done {
+            frame_keys(frame, &mut lines, &mut out);
+        }
     }
     out
 }
@@ -677,29 +755,106 @@ fn jwks_by_brackets(text: &Text) -> Vec<Found> {
 /// The keys of a JSON text that the brackets do not show, such as one whose
 /// `kid` holds a bracket, or one in JSON held in a string.
 fn jwks_by_json(text: &Text, seen: &[(usize, usize)]) -> Vec<Found> {
-    let mut known: Vec<Zeroizing<String>> =
-        seen.iter().map(|&(s, e)| string_of(&text[s..e])).collect();
-    let mut out = Vec::new();
-    for value in pyjson::private_values(text) {
-        if known.contains(&value) {
-            continue;
-        }
-        let letters = Zeroizing::new(chars_of(&value));
-        known.push(value.clone());
-        let start = find_in(text, &letters, 0).unwrap_or(0);
-        let end = if text[start..].starts_with(&letters) {
-            start + letters.len()
-        } else {
-            start
-        };
-        let raw = b64u_bytes(&value);
-        out.push(
+    let mut known = TextSet::default();
+    for &(start, end) in seen {
+        known.insert(&text[start..end]);
+    }
+    let fresh: Vec<Zeroizing<Vec<char>>> = pyjson::private_values(text)
+        .iter()
+        .map(|value| Zeroizing::new(chars_of(value)))
+        .filter(|letters| known.insert(letters))
+        .collect();
+    let places = first_places(text, &fresh);
+    fresh
+        .iter()
+        .zip(places)
+        .map(|(letters, place)| {
+            let start = place.unwrap_or(0);
+            let end = place.map_or(start, |at| at + letters.len());
+            let raw = b64u_bytes(&string_of(letters));
             Found::new(start, end, format!("\"d\": {HIDDEN}"))
                 .with_secret((start, end))
-                .with_hash(looks_random(raw.as_deref().map(|v| v.as_slice()), &letters)),
-        );
+                .with_hash(looks_random(raw.as_deref().map(|v| v.as_slice()), letters))
+        })
+        .collect()
+}
+
+/// A set of texts. A text is kept with its letters wiped when the set goes.
+#[derive(Default)]
+struct TextSet {
+    state: RandomState,
+    by_hash: HashMap<u64, Vec<Zeroizing<Vec<char>>>>,
+}
+
+impl TextSet {
+    /// Adds `letters`. True when they were not in the set before.
+    fn insert(&mut self, letters: &Text) -> bool {
+        let bucket = self
+            .by_hash
+            .entry(self.state.hash_one(letters))
+            .or_default();
+        if bucket.iter().any(|kept| **kept == *letters) {
+            return false;
+        }
+        bucket.push(Zeroizing::new(letters.to_vec()));
+        true
     }
-    out
+}
+
+/// Where each of `needles` first appears in `text`, found in one pass over
+/// the text for each length of needle.
+fn first_places(text: &Text, needles: &[Zeroizing<Vec<char>>]) -> Vec<Option<usize>> {
+    let mut places = vec![None; needles.len()];
+    let mut lengths: Vec<usize> = needles.iter().map(|n| n.len()).collect();
+    lengths.sort_unstable();
+    lengths.dedup();
+    // A rolling hash with a base no one can know ahead.
+    let base = RandomState::new().hash_one(0u8) | 1;
+    let roll = |part: &Text| {
+        part.iter().fold(0u64, |h, &c| {
+            h.wrapping_mul(base).wrapping_add(u64::from(c))
+        })
+    };
+    for size in lengths {
+        if size == 0 || size > text.len() {
+            for (i, needle) in needles.iter().enumerate() {
+                if needle.len() == size && size == 0 {
+                    places[i] = Some(0);
+                }
+            }
+            continue;
+        }
+        let mut wanted: HashMap<u64, Vec<usize>> = HashMap::new();
+        for (i, needle) in needles.iter().enumerate() {
+            if needle.len() == size {
+                wanted.entry(roll(needle)).or_default().push(i);
+            }
+        }
+        let mut left: usize = wanted.values().map(Vec::len).sum();
+        let top = base.wrapping_pow((size - 1) as u32);
+        let mut hash = roll(&text[..size]);
+        for at in 0..=text.len() - size {
+            if at > 0 {
+                hash = hash
+                    .wrapping_sub(u64::from(text[at - 1]).wrapping_mul(top))
+                    .wrapping_mul(base)
+                    .wrapping_add(u64::from(text[at + size - 1]));
+            }
+            let Some(list) = wanted.get(&hash) else {
+                continue;
+            };
+            for &i in list {
+                if places[i].is_none() && text[at..at + size] == needles[i][..] {
+                    places[i] = Some(at);
+                    left -= 1;
+                }
+            }
+            if left == 0 {
+                break;
+            }
+        }
+    }
+    places
 }
 
 /// Every Ed25519 private JWK, its members in any order.
@@ -1000,7 +1155,6 @@ fn find_seed_settings(text: &Text) -> Vec<Found> {
     let re = &patterns().seed;
     let (name_group, value_group) = (re.group("name"), re.group("value"));
     re.find_iter(text)
-        .into_iter()
         .filter_map(|m| {
             let (name_start, name_end) = m.span(name_group)?;
             let value = m.span(value_group)?;
@@ -1041,7 +1195,6 @@ fn find_word_phrases(text: &Text) -> Vec<Found> {
     patterns()
         .phrase
         .find_iter(text)
-        .into_iter()
         .map(|m| {
             Found::new(m.start, m.end, format!("word phrase: {HIDDEN}"))
                 .with_secret((m.start, m.end))
@@ -1072,7 +1225,6 @@ fn find_did_document_keys(text: &Text) -> Vec<Found> {
     let names: Vec<(usize, usize)> = p
         .private_name
         .find_iter(text)
-        .into_iter()
         .map(|m| (m.start, m.end))
         .collect();
     let mut out = Vec::new();
@@ -1654,6 +1806,32 @@ mod pyre {
         }
     }
 
+    /// The matches of [`Regex::find_iter`].
+    pub(super) struct Matches<'r, 't> {
+        regex: &'r Regex,
+        text: &'t [char],
+        pos: usize,
+    }
+
+    impl Iterator for Matches<'_, '_> {
+        type Item = Match;
+
+        fn next(&mut self) -> Option<Match> {
+            let mut caps = Vec::new();
+            while self.pos <= self.text.len() {
+                let start = self.pos;
+                match self.regex.match_at(self.text, start, &mut caps) {
+                    Some(end) => {
+                        self.pos = if end > start { end } else { start + 1 };
+                        return Some(Match { start, end, caps });
+                    }
+                    None => self.pos += 1,
+                }
+            }
+            None
+        }
+    }
+
     pub(super) struct Regex {
         root: Node,
         groups: usize,
@@ -1726,24 +1904,13 @@ mod pyre {
         }
 
         /// Every match that does not overlap the one before, left to right.
-        pub fn find_iter(&self, text: &[char]) -> Vec<Match> {
-            let mut out = Vec::new();
-            let mut pos = 0;
-            let mut caps = Vec::new();
-            while pos <= text.len() {
-                match self.match_at(text, pos, &mut caps) {
-                    Some(end) => {
-                        out.push(Match {
-                            start: pos,
-                            end,
-                            caps: caps.clone(),
-                        });
-                        pos = if end > pos { end } else { pos + 1 };
-                    }
-                    None => pos += 1,
-                }
+        /// Matches are found one at a time, as they are asked for.
+        pub fn find_iter<'r, 't>(&'r self, text: &'t [char]) -> Matches<'r, 't> {
+            Matches {
+                regex: self,
+                text,
+                pos: 0,
             }
-            out
         }
 
         fn walk(
@@ -2129,6 +2296,10 @@ mod pyjson {
     //! Values are kept in one flat list, so neither reading nor dropping
     //! them needs a call stack as deep as the text nests.
 
+    use std::collections::hash_map::RandomState;
+    use std::collections::HashMap;
+    use std::hash::BuildHasher;
+
     use zeroize::Zeroizing;
 
     use super::{chars_of, Text};
@@ -2140,8 +2311,12 @@ mod pyjson {
         Str(Zeroizing<String>),
         Obj(Vec<(Zeroizing<String>, usize)>),
         Arr(Vec<usize>),
-        Other,
     }
+
+    /// The place of a number, `true`, `false` or `null`: these hold no key,
+    /// so they are not kept. A list leaves them out; an object keeps the
+    /// name with this mark.
+    const OTHER: usize = usize::MAX;
 
     fn ws(s: &Text, mut i: usize) -> usize {
         while i < s.len() && matches!(s[i], ' ' | '\t' | '\n' | '\r') {
@@ -2258,7 +2433,10 @@ mod pyjson {
         struct Open {
             node: usize,
             key: Option<Zeroizing<String>>,
+            /// The members of an object by the hash of their names.
+            names: HashMap<u64, Vec<usize>>,
         }
+        let state = RandomState::new();
         let mut nodes: Vec<Node> = Vec::new();
         let mut stack: Vec<Open> = Vec::new();
         let mut i = ws(s, 0);
@@ -2295,7 +2473,11 @@ mod pyjson {
                         } else {
                             None
                         };
-                        stack.push(Open { node, key });
+                        stack.push(Open {
+                            node,
+                            key,
+                            names: HashMap::new(),
+                        });
                         continue 'value;
                     }
                 }
@@ -2304,11 +2486,7 @@ mod pyjson {
                     nodes.push(Node::Str(text));
                     (nodes.len() - 1, end)
                 }
-                _ => {
-                    let end = scalar(s, i)?;
-                    nodes.push(Node::Other);
-                    (nodes.len() - 1, end)
-                }
+                _ => (OTHER, scalar(s, i)?),
             };
             // A value is complete: hand it to the list or object it is in.
             loop {
@@ -2320,16 +2498,22 @@ mod pyjson {
                         let Node::Obj(members) = &mut nodes[open.node] else {
                             return None;
                         };
-                        match members.iter_mut().find(|(k, _)| **k == *key) {
-                            Some(member) => member.1 = done,
-                            None => members.push((key, done)),
+                        let same = open.names.entry(state.hash_one(key.as_str())).or_default();
+                        match same.iter().find(|&&m| *members[m].0 == *key) {
+                            Some(&m) => members[m].1 = done,
+                            None => {
+                                same.push(members.len());
+                                members.push((key, done));
+                            }
                         }
                     }
                     None => {
                         let Node::Arr(items) = &mut nodes[open.node] else {
                             return None;
                         };
-                        items.push(done);
+                        if done != OTHER {
+                            items.push(done);
+                        }
                     }
                 }
                 let object = matches!(nodes[open.node], Node::Obj(_));
@@ -2406,7 +2590,7 @@ mod pyjson {
                         members
                             .iter()
                             .find(|(k, _)| k.as_str() == name)
-                            .map(|m| &docs[doc][m.1])
+                            .and_then(|m| docs[doc].get(m.1))
                     };
                     let ed25519 =
                         matches!(get("crv"), Some(Node::Str(c)) if c.to_lowercase() == "ed25519");
@@ -2417,14 +2601,18 @@ mod pyjson {
                             }
                         }
                     }
-                    waiting.extend(members.iter().map(|m| (doc, m.1, depth)));
+                    waiting.extend(
+                        members
+                            .iter()
+                            .filter(|m| m.1 != OTHER)
+                            .map(|m| (doc, m.1, depth)),
+                    );
                     None
                 }
                 Node::Arr(items) => {
                     waiting.extend(items.iter().map(|&child| (doc, child, depth)));
                     None
                 }
-                Node::Other => None,
             };
             if let Some(nodes) = inner.and_then(|letters| read(&letters)) {
                 docs.push(nodes);
@@ -2610,7 +2798,6 @@ mod tests {
         let t = |p: &str, f: &str, s: &str| -> Vec<(usize, usize)> {
             Regex::new(p, f)
                 .find_iter(&chars_of(s))
-                .iter()
                 .map(|m| (m.start, m.end))
                 .collect()
         };

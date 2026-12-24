@@ -151,7 +151,52 @@ fn hard_texts() -> Vec<(&'static str, String)> {
             fill("\"verificationMethod\": [\"privateKeyJwk\""),
         ),
         ("escaped space", fill("\\\\\\\\n")),
+        ("many names", {
+            let mut text = format!(r#"{{"crv":"Ed25519","d":"{}","#, letters(1));
+            let mut i = 0;
+            while text.len() < size - 40 {
+                text.push_str(&format!(r#""k{i}":0,"#));
+                i += 1;
+            }
+            text + r#""z":0}"#
+        }),
+        ("many keys outside brackets", {
+            let mut parts = Vec::new();
+            let mut used = 2;
+            while used < size - 200 {
+                let part = format!(
+                    r#"{{"kid": "}}", "crv": "Ed25519", "d": "{}"}}"#,
+                    letters(parts.len() as u64 + 2)
+                );
+                used += part.len() + 1;
+                parts.push(part);
+            }
+            format!("[{}]", parts.join(","))
+        }),
+        ("one line of members", {
+            let mut text = " ".repeat(1000);
+            let mut i = 0;
+            while text.len() < size - 80 {
+                text.push_str(&format!("crv: Ed25519 d: {} ", letters(i + 1)));
+                i += 1;
+            }
+            text
+        }),
     ]
+}
+
+/// 43 base64url letters made from a number, for keys no one holds.
+fn letters(seed: u64) -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    (0..43)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            char::from(ALPHABET[(x % 64) as usize])
+        })
+        .collect()
 }
 
 #[test]
