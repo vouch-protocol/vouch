@@ -10,6 +10,38 @@
       "source": "sdks/dotnet/VouchCore",
       "types": [
         {
+          "name": "StatusCheck",
+          "kind": "class",
+          "summary": "Who looks up whether a credential was cancelled. An issuer cancels one in its status list, a signed file on its website, and the credential names that file. `VouchAgent.Verify(string)` does not fetch it, so it refuses such a credential (status_unavailable) unless the call says one of these.",
+          "members": [
+            {
+              "signature": "public static StatusCheck Lists(IReadOnlyDictionary<string, string> statusLists)",
+              "summary": "Here are the lists: the URL in credentialStatus.statusListCredential, to the text you fetched there. Verify checks each one and reads it."
+            },
+            {
+              "signature": "public static StatusCheck ByCaller",
+              "summary": "Your own code checks the status. Verify does not look at it."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/StatusCheck.cs"
+        },
+        {
+          "name": "VerifyOutcome",
+          "kind": "class",
+          "summary": "What Verify answers: good or not, and why not.",
+          "members": [
+            {
+              "signature": "public bool Valid",
+              "summary": "True when the credential is good."
+            },
+            {
+              "signature": "public string? Reason",
+              "summary": "Why it was refused, such as status_unavailable or revoked. Null when it is good."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/StatusCheck.cs"
+        },
+        {
           "name": "VouchException",
           "kind": "class",
           "summary": "Thrown when the Vouch Protocol core reports an error.",
@@ -272,7 +304,7 @@
             },
             {
               "signature": "public static VouchAgent Load(string did, string seedB64, string publicB64)",
-              "summary": "Rehydrate an agent from stored key material (no new identity is minted)."
+              "summary": "Rehydrate an agent from stored key material (no new identity is minted). The public key must be the seed's, and a did:key must be that key's own, or this throws a `VouchException`. Any other DID is not compared with the key."
             },
             {
               "signature": "public string Did",
@@ -288,15 +320,19 @@
             },
             {
               "signature": "public void Trust(string did, string publicB64)",
-              "summary": "Trust another issuer: its DID and its Ed25519 public key (base64). Only this agent's own DID and the issuers named here are accepted; a did:key is accepted only once it is named here with its key."
+              "summary": "Trust another issuer: its DID and its Ed25519 public key (base64). Only this agent's own DID and the issuers named here are accepted; a did:key is accepted only once it is named here with its key. Throws ArgumentException when the DID is empty or the key is not a 32-byte key in base64."
             },
             {
               "signature": "public bool Verify(string credentialJson)",
-              "summary": "Verify a credential with the core's decision, the same rules as every other SDK: the issuer must be this agent or one it trusts (`Trust`), under the pinned key; the proof, the issuer binding and the validity window must hold; and a short-lived credential is accepted once."
+              "summary": "Verify a credential with the core's decision, the same rules as every other SDK. True only when all of this holds: the issuer is this agent or one it trusts (`Trust`), under the pinned key; the proof, the issuer binding, the validity window and any delegation chain hold; a short-lived credential is shown for the first time; and the credential names no status list. For one that does, pass a `StatusCheck`. It does not compare the credential with the call you are about to run: read its action, target and resource for that."
+            },
+            {
+              "signature": "public VerifyOutcome Verify(string credentialJson, StatusCheck status)",
+              "summary": "The same, with the status lists you fetched (`StatusCheck.Lists`) or with the status left to your own code (`StatusCheck.ByCaller`), and with the reason of a refusal."
             },
             {
               "signature": "public static bool VerifyWith(string credentialJson, string publicB64)",
-              "summary": "Check a credential's signature and validity window under one key (base64), with no issuer check and no replay memory. Prefer `Verify`, which pins the issuer."
+              "summary": "Check a credential's signature and validity window under one key (base64), with no issuer check, no replay memory and no look at a status list. Prefer `Verify`, which pins the issuer."
             },
             {
               "signature": "public static string? PublicKeyForIssuer(string? issuer)",
@@ -1186,7 +1222,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 282,
+      "memberCount": 287,
       "undocumented": 15
     },
     {
@@ -1198,6 +1234,38 @@
       "registry": "https://central.sonatype.com/artifact/io.github.vouch-protocol/vouch-core",
       "source": "sdks/jvm",
       "types": [
+        {
+          "name": "StatusCheck",
+          "kind": "class",
+          "summary": "Who looks up whether a credential was cancelled. An issuer cancels one in its status list, a signed file on its website, and the credential names that file. `VouchAgent#verify(String)` does not fetch it, so it refuses such a credential (`status_unavailable`) unless the call says one of these.",
+          "members": [
+            {
+              "signature": "public static StatusCheck lists(Map<String, String> statusLists)",
+              "summary": "Here are the lists: the URL in credentialStatus.statusListCredential, to the text you fetched there. verify checks each one and reads it."
+            },
+            {
+              "signature": "public static StatusCheck byCaller()",
+              "summary": "Your own code checks the status. verify does not look at it."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/StatusCheck.java"
+        },
+        {
+          "name": "VerifyOutcome",
+          "kind": "class",
+          "summary": "What verify answers: good or not, and why not.",
+          "members": [
+            {
+              "signature": "public boolean valid()",
+              "summary": "True when the credential is good."
+            },
+            {
+              "signature": "public String reason()",
+              "summary": "Why it was refused, such as `status_unavailable` or `revoked`."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOutcome.java"
+        },
         {
           "name": "Vouch",
           "kind": "class",
@@ -1461,7 +1529,7 @@
             },
             {
               "signature": "public static VouchAgent load(String did, String seedB64, String publicB64)",
-              "summary": "Rehydrate an agent from stored key material (no new identity is minted)."
+              "summary": "Rehydrate an agent from stored key material (no new identity is minted). The public key must be the seed's, and a did:key must be that key's own, or this throws a `VouchAgentException`. Any other DID is not compared with the key."
             },
             {
               "signature": "public String did()",
@@ -1481,15 +1549,19 @@
             },
             {
               "signature": "public synchronized void trust(String issuerDid, String issuerPublicB64)",
-              "summary": "Trust another issuer: its DID and its Ed25519 public key (base64). Only this agent's own DID and the issuers named here are accepted; a did:key is accepted only once it is named here with its key."
+              "summary": "Trust another issuer: its DID and its Ed25519 public key (base64). Only this agent's own DID and the issuers named here are accepted; a did:key is accepted only once it is named here with its key. Throws IllegalArgumentException when the DID is empty or the key is not a 32-byte key in base64."
             },
             {
-              "signature": "public synchronized boolean verify(String credentialJson)",
-              "summary": "Verify a credential with the core's decision, the same rules as every other SDK: the issuer must be this agent or one it trusts (`#trust`), under the pinned key; the proof, the issuer binding and the validity window must hold; and a short-lived credential is accepted once."
+              "signature": "public boolean verify(String credentialJson)",
+              "summary": "Verify a credential with the core's decision, the same rules as every other SDK. True only when all of this holds: the issuer is this agent or one it trusts (`#trust`), under the pinned key; the proof, the issuer binding, the validity window and any delegation chain hold; a short-lived credential is shown for the first time; and the credential names no status list. For one that does, pass a `StatusCheck`. It does not compare the credential with the call you are about to run: read its action, target and resource for that."
+            },
+            {
+              "signature": "public final synchronized VerifyOutcome verify(String credentialJson, StatusCheck status)",
+              "summary": "The same, with the status lists you fetched (`StatusCheck#lists`) or with the status left to your own code (`StatusCheck#byCaller`), and with the reason of a refusal."
             },
             {
               "signature": "public static boolean verifyWith(String credentialJson, String publicB64)",
-              "summary": "Check a credential's signature and validity window under one key (base64), with no issuer check and no replay memory. Prefer `#verify`, which pins the issuer."
+              "summary": "Check a credential's signature and validity window under one key (base64), with no issuer check, no replay memory and no look at a status list. Prefer `#verify`, which pins the issuer."
             },
             {
               "signature": "public static String publicKeyForIssuer(String issuer)",
@@ -2423,7 +2495,7 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchRobotics.java"
         }
       ],
-      "memberCount": 296,
+      "memberCount": 301,
       "undocumented": 16
     },
     {
@@ -2435,6 +2507,38 @@
       "registry": "https://github.com/vouch-protocol/vouch-swift",
       "source": "sdks/swift",
       "types": [
+        {
+          "name": "StatusCheck",
+          "kind": "struct",
+          "summary": "Who looks up whether a credential was cancelled. An issuer cancels one in its status list, a signed file on its website, and the credential names that file. `VouchAgent/verify(_:)` does not fetch it, so it refuses such a credential (`status_unavailable`) unless the call says one of these.",
+          "members": [
+            {
+              "signature": "public static func lists(_ statusLists: [String: String]) -> StatusCheck",
+              "summary": "Here are the lists: the URL in `credentialStatus.statusListCredential`, to the text you fetched there. verify checks each one and reads it."
+            },
+            {
+              "signature": "public static let byCaller = StatusCheck(statusLists: nil)",
+              "summary": "Your own code checks the status. verify does not look at it."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift"
+        },
+        {
+          "name": "VerifyOutcome",
+          "kind": "struct",
+          "summary": "What verify answers: good or not, and why not.",
+          "members": [
+            {
+              "signature": "public let valid: Bool",
+              "summary": "True when the credential is good."
+            },
+            {
+              "signature": "public let reason: String?",
+              "summary": "Why it was refused, such as `status_unavailable` or `revoked`. Nil when it is good."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift"
+        },
         {
           "name": "Vouch",
           "kind": "enum",
@@ -2658,7 +2762,7 @@
             },
             {
               "signature": "public static func load(did: String, seed: Data, publicKey: Data) -> VouchAgent",
-              "summary": "Rehydrate an agent from stored key material (no new identity is minted)."
+              "summary": "Rehydrate an agent from stored key material (no new identity is minted). The public key must be the seed's, and a did:key must be that key's own. If they are not, every `sign(action:target:resource:validSeconds:)` and `verify(_:)` of this agent throws. Any other DID is not compared with the key."
             },
             {
               "signature": "public func sign(action: String, target: String, resource: String, validSeconds: Int64? = nil) throws -> String",
@@ -2670,11 +2774,15 @@
             },
             {
               "signature": "public func verify(_ credentialJson: String) throws -> Bool",
-              "summary": "Verify a credential with the core's decision, the same rules as every other SDK: the issuer must be this agent or one it trusts (`trust(did:publicKey:)`), under the pinned key; the proof, the issuer binding and the validity window must hold; and a short-lived credential is accepted once."
+              "summary": "Verify a credential with the core's decision, the same rules as every other SDK. True only when all of this holds: the issuer is this agent or one it trusts (`trust(did:publicKey:)`), under the pinned key; the proof, the issuer binding, the validity window and any delegation chain hold; a short-lived credential is shown for the first time; and the credential names no status list. For one that does, use `verify(_:status:)`. It does not compare the credential with the call you are about to run: read its action, target and resource for that."
+            },
+            {
+              "signature": "public func verify(_ credentialJson: String, status: StatusCheck) throws -> VerifyOutcome",
+              "summary": "The same, with the status lists you fetched (`StatusCheck/lists(_:)`) or with the status left to your own code (`StatusCheck/byCaller`), and with the reason of a refusal."
             },
             {
               "signature": "public static func verifyWith(_ credentialJson: String, publicKey: Data) throws -> Bool",
-              "summary": "Verify a credential against an explicit public key."
+              "summary": "Check a credential's signature and validity window under one key, with no issuer check, no replay memory and no look at a status list. Prefer `verify(_:)`, which pins the issuer."
             },
             {
               "signature": "public static func publicKeyForIssuer(_ issuer: String?) -> Data?",
@@ -3559,7 +3667,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 269,
+      "memberCount": 274,
       "undocumented": 20
     }
   ]

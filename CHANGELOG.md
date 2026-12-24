@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
+- **C++, .NET, Java and Swift: an agent's `verify` asks about cancelled credentials.** An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `verify` now refuses a credential that names a status list, with the reason `status_unavailable`, unless you hand the list over. Fetch the list and pass `StatusCheck.Lists(...)`: `verify` checks the list, and refuses a cancelled credential with the reason `revoked`. If your own code checks the list, pass `StatusCheck.ByCaller`. In Java and Swift these are `lists` and `byCaller`, in C++ `StatusCheck::lists` and `StatusCheck::by_caller`. The same holds for a grant the credential comes with: hand its list over too, and the reason then starts with `delegation_`. A credential gets the same answer as before when neither it nor a grant above it names a status list.
+- **C++, .NET, Java and Swift: an agent's `verify` can tell you why.** When you pass a `StatusCheck`, you get a `VerifyOutcome` with `valid` and `reason`. With the credential alone, `verify` still gives true or false.
+- **C++, .NET, Java and Swift: an agent's `load` checks that the keys belong together.** The public key must be the seed's, and a did:key must be that key's own. If they are not, `load` stops with an error. Any other DID, such as a did:web, is not compared with the key. In Swift `load` does not throw, so `sign` and `verify` throw instead. If a program of yours left the public key out, or filled in another one, give it the public key that was saved with the seed.
+- **C++, .NET and Java: `trust` takes only a public key in base64.** It stops with an error when the key is not 32 bytes in base64 or base64url, or when the DID is empty. Each key has one text: the last letter must be the one the key itself gives. `load` reads the public key the same way.
+- **Swift: `trust` takes only a DID and a 32-byte key.** If the DID is empty or the key has another length, nothing is trusted and every later `verify` of that agent throws, with a message that says so.
+- The README of each of these packages now says what `verify` checks and what it leaves to you.
+- **.NET: `VouchAgent` and `VouchFleet` write times the same way on every computer**, whatever its language and region settings.
 
 ## [4.4.1] - 2026-12-24
 

@@ -15,6 +15,9 @@ import java.util.Map;
  */
 final class JsonReader {
 
+    private static final java.util.regex.Pattern NUMBER =
+            java.util.regex.Pattern.compile("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?");
+
     private JsonReader() {}
 
     /** Parse a JSON text; throws IllegalArgumentException when it is not JSON. */
@@ -184,6 +187,8 @@ final class JsonReader {
             }
         }
 
+        // A JSON number: an optional minus, then 0 or a digit 1 to 9 and more
+        // digits, then an optional fraction and an optional exponent.
         Double number() {
             int start = pos;
             while (pos < s.length() && "-+.eE0123456789".indexOf(s.charAt(pos)) >= 0) {
@@ -191,6 +196,9 @@ final class JsonReader {
             }
             if (start == pos) {
                 throw new IllegalArgumentException("unexpected character at " + pos);
+            }
+            if (!NUMBER.matcher(s.substring(start, pos)).matches()) {
+                throw new IllegalArgumentException("bad number at " + start);
             }
             try {
                 return Double.parseDouble(s.substring(start, pos));

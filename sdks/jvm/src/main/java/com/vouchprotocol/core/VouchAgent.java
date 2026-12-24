@@ -5,6 +5,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.StringJoiner;
 import java.util.UUID;
 
 /**
@@ -41,11 +42,36 @@ public final class VouchAgent {
     private final Map<String, String> trusted = new HashMap<>();
     private final Map<String, Double> seen = new HashMap<>();
 
+    // Keys from outside are checked here, so no way of loading them can skip it.
     private VouchAgent(String did, String seedB64, String publicB64, int defaultExpirySeconds) {
+        this(did, seedB64, publicB64, defaultExpirySeconds, false);
+    }
+
+    private VouchAgent(String did, String seedB64, String publicB64, int defaultExpirySeconds, boolean freshKeys) {
         this.did = did;
         this.seedB64 = seedB64;
         this.publicB64 = publicB64;
         this.defaultExpirySeconds = defaultExpirySeconds;
+        if (!freshKeys && !checksWhatItSigns()) {
+            throw new VouchAgentException("the DID, the seed and the public key do not belong together");
+        }
+    }
+
+    // An identity can check what it signs. The core refuses a did:key that is
+    // another key's, and a public key that is not the seed's. Some DIDs the core
+    // does not take as a trusted name (a did:web on an IP address, say): for
+    // those the one-key check shows the public key is the seed's.
+    private boolean checksWhatItSigns() {
+        if (did == null || seedB64 == null || !isKeyText(publicB64)) {
+            return false;
+        }
+        try {
+            String signed = sign("check", "self", "self", DEFAULT_EXPIRY_SECONDS);
+            return verify(signed, StatusCheck.byCaller()).valid()
+                    || (!did.startsWith("did:key:") && verifyWith(signed, publicB64));
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /** Mint a fresh identity. With a domain it is did:web, without one did:key. */
@@ -60,10 +86,15 @@ public final class VouchAgent {
         String did = (domain != null && !domain.isEmpty())
                 ? "did:web:" + domain
                 : jsonString(kp, "did_key");
-        return new VouchAgent(did, seed, pub, defaultExpirySeconds);
+        return new VouchAgent(did, seed, pub, defaultExpirySeconds, true);
     }
 
-    /** Rehydrate an agent from stored key material (no new identity is minted). */
+    /**
+     * Rehydrate an agent from stored key material (no new identity is minted).
+     * The public key must be the seed's, and a did:key must be that key's own, or
+     * this throws a {@link VouchAgentException}. Any other DID is not compared
+     * with the key.
+     */
     public static VouchAgent load(String did, String seedB64, String publicB64) {
         return new VouchAgent(did, seedB64, publicB64, DEFAULT_EXPIRY_SECONDS);
     }
@@ -99,10 +130,12 @@ public final class VouchAgent {
     /**
      * Trust another issuer: its DID and its Ed25519 public key (base64). Only this
      * agent's own DID and the issuers named here are accepted; a did:key is
-     * accepted only once it is named here with its key.
+     * accepted only once it is named here with its key. Throws
+     * IllegalArgumentException when the DID is empty or the key is not a 32-byte
+     * key in base64.
      */
     public synchronized void trust(String issuerDid, String issuerPublicB64) {
-        if (issuerDid == null || issuerDid.isEmpty() || issuerPublicB64 == null || issuerPublicB64.isEmpty()) {
+        if (issuerDid == null || issuerDid.isEmpty() || !isKeyText(issuerPublicB64)) {
             throw new IllegalArgumentException("trust needs a DID and its public key");
         }
         trusted.put(issuerDid, issuerPublicB64);
@@ -110,12 +143,24 @@ public final class VouchAgent {
 
     /**
      * Verify a credential with the core's decision, the same rules as every other
-     * SDK: the issuer must be this agent or one it trusts ({@link #trust}), under
-     * the pinned key; the proof, the issuer binding and the validity window must
-     * hold; and a short-lived credential is accepted once.
+     * SDK. True only when all of this holds: the issuer is this agent or one it
+     * trusts ({@link #trust}), under the pinned key; the proof, the issuer binding,
+     * the validity window and any delegation chain hold; a short-lived credential
+     * is shown for the first time; and the credential names no status list. For one
+     * that does, pass a {@link StatusCheck}. It does not compare the credential
+     * with the call you are about to run: read its action, target and resource for
+     * that.
      */
-    @SuppressWarnings("unchecked")
-    public synchronized boolean verify(String credentialJson) {
+    public boolean verify(String credentialJson) {
+        return verify(credentialJson, StatusCheck.NO_LISTS).valid();
+    }
+
+    /**
+     * The same, with the status lists you fetched ({@link StatusCheck#lists}) or
+     * with the status left to your own code ({@link StatusCheck#byCaller}), and
+     * with the reason of a refusal.
+     */
+    public final synchronized VerifyOutcome verify(String credentialJson, StatusCheck status) {
         StringBuilder keys = new StringBuilder("{");
         keys.append(VouchCredentials.str(did)).append(':').append(VouchCredentials.str(jwkText(publicB64)));
         for (Map.Entry<String, String> e : trusted.entrySet()) {
@@ -124,42 +169,99 @@ public final class VouchAgent {
                     .append(VouchCredentials.str(jwkText(e.getValue())));
         }
         keys.append('}');
+        // No StatusCheck at all is the same as one with no lists.
+        StatusCheck check = status == null ? StatusCheck.NO_LISTS : status;
         String request = "{\"credential\":" + VouchCredentials.str(credentialJson)
                 + ",\"now\":" + VouchCredentials.str(iso(Instant.now()))
                 + ",\"clockSkewSeconds\":30,\"trustedKeys\":" + keys
-                + ",\"requireTrustedIssuer\":true,\"checkStatus\":false}";
-        Map<String, Object> decision;
+                + ",\"requireTrustedIssuer\":true,\"statusLists\":" + readableLists(check)
+                + ",\"checkStatus\":" + (check.statusLists != null) + "}";
+        String answer;
         try {
-            decision = (Map<String, Object>) JsonReader.parse(Vouch.verifyDecision(request));
+            answer = Vouch.verifyDecision(request);
         } catch (RuntimeException e) {
+            return VerifyOutcome.refused(e.getMessage());
+        }
+        return accept(answer);
+    }
+
+    // The statusLists object of a request, as JSON text. A list that cannot be
+    // read is left out, and for it the core says status_unavailable.
+    private static String readableLists(StatusCheck check) {
+        StringJoiner lists = new StringJoiner(",", "{", "}");
+        if (check.statusLists != null) {
+            for (Map.Entry<String, String> e : check.statusLists.entrySet()) {
+                if (e.getKey() == null || !isReadableList(e.getValue())) continue;
+                lists.add(VouchCredentials.str(e.getKey()) + ":" + e.getValue());
+            }
+        }
+        return lists.toString();
+    }
+
+    // True when the core reads the text as one JSON object with no key named
+    // twice. The grant digest is the core's strictest reader, and only that read
+    // is wanted here, so the digest itself is dropped.
+    private static boolean isOneJsonObject(String text) {
+        if (text == null || text.indexOf('\0') >= 0) {
             return false;
         }
-        if (!Boolean.TRUE.equals(decision.get("valid"))) {
+        try {
+            Vouch.grantDigest(text);
+            return true;
+        } catch (RuntimeException unreadable) {
             return false;
         }
-        Object replayValue = decision.get("replay");
-        if (!(replayValue instanceof Map)) {
-            return true;
+    }
+
+    // True when a status list can go into a verify request: it is one JSON object
+    // (isOneJsonObject), and it still reads where it will sit in the request, two
+    // levels down, so a page too deep for the request is left out.
+    private static boolean isReadableList(String text) {
+        return isOneJsonObject(text) && isOneJsonObject("{\"a\":{\"b\":" + text + "}}");
+    }
+
+    /**
+     * Read the core's answer to a verify request, and mark a credential for one
+     * use as used. Only a whole answer is a yes: a part that is missing, or is not
+     * what the core sends, is a refusal.
+     */
+    final synchronized VerifyOutcome accept(String answer) {
+        if (!isOneJsonObject(answer)) {
+            return VerifyOutcome.refused(null);
         }
-        Map<String, Object> replay = (Map<String, Object>) replayValue;
-        if (!Boolean.TRUE.equals(replay.get("singleUse"))) {
-            return true;
+        Object decision;
+        try {
+            decision = JsonReader.parse(answer);
+        } catch (RuntimeException e) {
+            return VerifyOutcome.refused(null);
         }
-        String key = String.valueOf(replay.get("key"));
-        double expires = ((Number) replay.get("expiresAt")).doubleValue();
+        if (!Boolean.TRUE.equals(JsonReader.member(decision, "valid"))) {
+            return VerifyOutcome.refused(JsonReader.string(decision, "reason"));
+        }
+        Object replay = JsonReader.member(decision, "replay");
+        String key = JsonReader.string(replay, "key");
+        Object singleUse = JsonReader.member(replay, "singleUse");
+        Object expiresAt = JsonReader.member(replay, "expiresAt");
+        if (key == null || key.isEmpty() || !(singleUse instanceof Boolean)
+                || !(expiresAt instanceof Double) || !Double.isFinite((Double) expiresAt)) {
+            return VerifyOutcome.refused(null);
+        }
+        double keepUntil = (Double) expiresAt;
         double now = Instant.now().getEpochSecond();
         seen.values().removeIf(until -> until < now);
-        if (seen.containsKey(key)) {
-            return false;
+        if (keepUntil < now) {
+            return VerifyOutcome.refused(null);
         }
-        seen.put(key, expires);
-        return true;
+        if (Boolean.TRUE.equals(singleUse) && seen.putIfAbsent(key, keepUntil) != null) {
+            return VerifyOutcome.refused("this credential was already used");
+        }
+        return VerifyOutcome.GOOD;
     }
 
     /**
      * Check a credential's signature and validity window under one key (base64),
-     * with no issuer check and no replay memory. Prefer {@link #verify}, which
-     * pins the issuer.
+     * with no issuer check, no replay memory and no look at a status list. Prefer
+     * {@link #verify}, which pins the issuer.
      */
     @SuppressWarnings("unchecked")
     public static boolean verifyWith(String credentialJson, String publicB64) {
@@ -168,8 +270,33 @@ public final class VouchAgent {
         return parsed instanceof Map && Boolean.TRUE.equals(((Map<String, Object>) parsed).get("valid"));
     }
 
+    // True when the text is a 32-byte key in base64 or base64url: 43 letters of
+    // those alphabets, and at most one "=" after them. The last letter holds only
+    // the key's last 4 bits, so it is one of the 16 letters whose 2 low bits are
+    // zero. Each key then has one text, as the Python reference reads it.
+    static boolean isKeyText(String b64) {
+        if (b64 == null) {
+            return false;
+        }
+        String x = b64.endsWith("=") ? b64.substring(0, b64.length() - 1) : b64;
+        if (x.length() != 43) {
+            return false;
+        }
+        for (int i = 0; i < x.length(); i++) {
+            char ch = x.charAt(i);
+            boolean letter = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9');
+            if (!letter && ch != '+' && ch != '/' && ch != '-' && ch != '_') {
+                return false;
+            }
+        }
+        return "AEIMQUYcgkosw048".indexOf(x.charAt(42)) >= 0;
+    }
+
     // An Ed25519 key (base64) as JWK text, the form trustedKeys takes.
     private static String jwkText(String publicKeyB64) {
+        if (!isKeyText(publicKeyB64)) {
+            throw new VouchAgentException("the public key is not a 32-byte key in base64");
+        }
         String x = publicKeyB64.replace('+', '-').replace('/', '_').replaceAll("=+$", "");
         return "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"" + x + "\"}";
     }
