@@ -483,7 +483,7 @@ final class GuardTests: XCTestCase {
     }
 
     func testAToolCallGivesTheArgumentsThatWereChecked() throws {
-        let read = #"{"credential":"{\"a\":1}","call":{"action":"pay","resource":null,"resourceError":"X","amount":"no number"},"arguments":{"to":"bob","cost":10.10,"n":12345678901234567890123}}"#
+        let read = #"{"credential":"{\"a\":1}","call":{"action":"pay","resource":null,"resourceError":"OwnCredential","amount":"no number","laterRound":true},"arguments":{"to":"bob","cost":10.10,"n":12345678901234567890123}}"#
         let script = ScriptedCore([read, Self.mark(), read, Self.mark()])
         let gate = try Guard(
             policy: policy(), core: script.core, replayStore: MemoryReplayStore(), clock: { Self.noon })
@@ -496,10 +496,12 @@ final class GuardTests: XCTestCase {
         XCTAssertEqual(script.asked[0]["amount"]?.string, "cost")
         XCTAssertEqual(script.asked[0]["schemaDefaults"]?.text, #"{"note":""}"#)
         XCTAssertTrue(script.asked[0]["inputSchema"]!.isNull)
-        // The call goes back to the core exactly as it came.
+        // The call goes back to the core exactly as it came, and a resource that could
+        // not be made stays null.
+        XCTAssertTrue(script.asked[1]["call"]!["resource"]!.isNull)
         XCTAssertEqual(
             script.asked[1]["call"]?.text,
-            #"{"action":"pay","resource":null,"resourceError":"X","amount":"no number"}"#)
+            #"{"action":"pay","resource":null,"resourceError":"OwnCredential","amount":"no number","laterRound":true}"#)
         XCTAssertEqual(script.asked[1]["credential"]?.string, #"{"a":1}"#)
         let again = gate.checkToolCall(params)
         XCTAssertFalse(again.allowed)
@@ -820,6 +822,15 @@ final class GuardTests: XCTestCase {
         XCTAssertEqual(refused.reason, GuardReason.untrustedIssuer)
         XCTAssertNotNil(refused.help)
 
+        // An empty target is a target too, and it is not the policy's.
+        for target in ["", "other"] {
+            let elsewhere = gate.check(
+                try signed("customers/7"), Call("read_customer", "customers/7", target: target))
+            XCTAssertEqual(elsewhere.reason, GuardReason.mismatch, target)
+        }
+        XCTAssertTrue(
+            gate.check(try signed("customers/7"), Call("read_customer", "customers/7", target: "crm")).allowed)
+
         // An MCP call.
         let params = Json.object([
             Json.Member("name", .string("read_customer")),
@@ -868,16 +879,24 @@ final class GuardTests: XCTestCase {
         // A tool with a `credential` argument of its own, and one in each place.
         let own = #"{"properties":{"credential":{"type":"string"}}}"#
         let both = gate.checkToolCall(try params(#"{"credential":"mine"}"#, "{}"), inputSchema: own)
-        XCTAssertFalse(both.allowed)
+        XCTAssertEqual(both.reason, GuardReason.notProtected)
+        XCTAssertTrue(both.detail!.hasPrefix("the tool has a `credential` argument of its own"), both.detail!)
+        XCTAssertNil(both.arguments)
         // The answer to a question of the tool needs a new credential, and says so.
         let round = try params(#"{"id":7}"#, #"{"id":7}"#, #","requestState":"s1""#)
         XCTAssertTrue(gate.checkToolCall(round).allowed)
         let second = gate.checkToolCall(round)
         XCTAssertEqual(second.reason, GuardReason.alreadyUsed)
-        XCTAssertNotNil(second.detail)
+        XCTAssertEqual(second.detail, "each round of a call needs a new credential")
+        let none = gate.checkToolCall(#"{"name":"read","arguments":{"id":7},"inputResponses":{"a":1}}"#)
+        XCTAssertEqual(none.reason, GuardReason.noCredential)
+        XCTAssertEqual(none.detail, "each round of a call needs a new credential")
         // Both ways of saying the defaults at once is a mistake.
         let twice = try params(#"{"id":7}"#, #"{"id":7,"limit":5}"#)
-        XCTAssertFalse(gate.checkToolCall(twice, inputSchema: schema, schemaDefaults: #"{"limit":5}"#).allowed)
+        let mistake = gate.checkToolCall(twice, inputSchema: schema, schemaDefaults: #"{"limit":5}"#)
+        assertNotUsable(mistake, "a schema and defaults")
+        XCTAssertTrue(mistake.note!.contains("not both"), mistake.note!)
+        XCTAssertTrue(gate.checkToolCall(twice, inputSchema: schema, schemaDefaults: "{}").allowed)
     }
 }
 
