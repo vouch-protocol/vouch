@@ -946,6 +946,11 @@ class GuardTest {
         assertEquals(new HashSet<>(GuardReason.ALL), new HashSet<>(GuardNative.texts(answer.get("reasons"))));
     }
 
+    private static String toolCall(String arguments, String credential) {
+        return "{\"name\":\"read_customer\",\"arguments\":" + arguments
+                + ",\"_meta\":{\"com.vouch-protocol/credential\":" + GuardNative.write(credential) + "}}";
+    }
+
     // -- from signing to a decision, on the real core -------------------------------------
 
     @Test
@@ -968,11 +973,13 @@ class GuardTest {
         assertEquals(1, from100Threads(() -> gate.check(signed, call).allowed()));
         refused(gate.check(signed, call), GuardReason.ALREADY_USED, null);
         assertEquals("row 7", gate.run(boss.sign("read_customer", "crm", "customers/7"), call, () -> "row 7"));
-        String params = "{\"name\":\"read_customer\",\"arguments\":{\"id\":7},\"_meta\":{\"com.vouch-protocol/credential\":"
-                + GuardNative.write(boss.sign("read_customer", "crm", "customers/7")) + "}}";
+        String params = toolCall("{\"id\":7}", boss.sign("read_customer", "crm", "customers/7"));
         Decision tool = gate.checkToolCall(params, "customers/{id}");
         assertTrue(tool.allowed(), tool.toString());
         assertEquals(Collections.singletonMap("id", 7L), tool.arguments());
         assertFalse(gate.checkToolCall(params, "customers/{id}").allowed());
+        // Some JSON libraries read "ID" into a field called id, so a call with both is refused.
+        String both = toolCall("{\"id\":7,\"ID\":8}", boss.sign("read_customer", "crm", "customers/7"));
+        assertFalse(gate.checkToolCall(both, "customers/{id}").allowed());
     }
 }
