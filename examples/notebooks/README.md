@@ -9,8 +9,8 @@ Short notebooks you can run from top to bottom. Each one uses throwaway keys in 
 To run one:
 
 ```bash
-pip install "vouch-protocol[mcp]" jupyter
+pip install "vouch-protocol[mcp]>=4.5.0" jupyter
 jupyter notebook 01-first-guarded-server.ipynb
 ```
 
-The lessons work with MCP 1.x and MCP 2.x, on Python 3.10 or newer.
+The lessons need Vouch Protocol 4.5.0 or newer, and work with MCP 1.x and MCP 2.x, on Python 3.10 or newer.
