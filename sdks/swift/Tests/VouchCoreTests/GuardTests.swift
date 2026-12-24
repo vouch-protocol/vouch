@@ -495,6 +495,7 @@ final class GuardTests: XCTestCase {
         XCTAssertEqual(script.asked[0]["resource"]?.string, "pay/{to}")
         XCTAssertEqual(script.asked[0]["amount"]?.string, "cost")
         XCTAssertEqual(script.asked[0]["schemaDefaults"]?.text, #"{"note":""}"#)
+        XCTAssertTrue(script.asked[0]["inputSchema"]!.isNull)
         // The call goes back to the core exactly as it came.
         XCTAssertEqual(
             script.asked[1]["call"]?.text,
@@ -511,6 +512,7 @@ final class GuardTests: XCTestCase {
             assertNotUsable(try gate([good, Self.mark()]).checkToolCall(params), params)
         }
         assertNotUsable(try gate([good, Self.mark()]).checkToolCall("{}", schemaDefaults: "{"), "defaults")
+        assertNotUsable(try gate([good, Self.mark()]).checkToolCall("{}", inputSchema: "{"), "schema")
         for reply in [
             "{}", "null", #"{"credential":"{}","call":{},"arguments":[]}"#, #"{"credential":7,"call":{},"arguments":{}}"#,
             #"{"call":{},"arguments":{}}"#, #"{"credential":"{}","call":null,"arguments":{}}"#,
@@ -696,7 +698,6 @@ final class GuardTests: XCTestCase {
     }
 
     func testEverySharedDecisionIsTheSame() throws {
-        try needRealCore()
         let vector = try self.vector("vector.json")
         XCTAssertGreaterThan(vector["cases"]!.array.count, 290)
         var ran = 0
@@ -733,7 +734,6 @@ final class GuardTests: XCTestCase {
     /// What the core makes of a `tools/call`, what then goes back to it, and what the
     /// tool may run with.
     func testEverySharedToolCallIsTheSame() throws {
-        try needRealCore()
         let cases = try JsonReader.read(sharedVector("resource-template/tool-call.json"))["cases"]!.array
         XCTAssertGreaterThan(cases.count, 50)
         for item in cases {
@@ -769,7 +769,6 @@ final class GuardTests: XCTestCase {
     }
 
     func testAPolicyThatGuardsNothingMakesNoGuard() throws {
-        try needRealCore()
         for item in try vector("vector.json")["start"]!.array {
             let name = item["name"]!.string!
             let sources = item["can"]!.strings!.map { kind in (kind, { _, _ in .null }) as Guard.Source }
@@ -786,7 +785,6 @@ final class GuardTests: XCTestCase {
     }
 
     func testTheReasonsAreTheOnesOfTheCore() throws {
-        try needRealCore()
         let core = try GuardCore().askGuard([Json.Member("fn", .string("reasons"))])
         XCTAssertEqual(Set(core["reasons"]!.strings!), Set(GuardReason.all))
         XCTAssertEqual(GuardReason.all.count, Set(GuardReason.all).count)
@@ -796,7 +794,6 @@ final class GuardTests: XCTestCase {
     // MARK: A whole journey on the real core
 
     func testAnAgentUnderAPolicyFromStartToEnd() throws {
-        try needRealCore()
         let agent = try AgentIdentity.create()
         let rules = try Rules(target: "crm", issuers: [agent.did])
             .allow("read_customer", resource: "customers/**", except: ["customers/vip/**"])
@@ -839,6 +836,49 @@ final class GuardTests: XCTestCase {
 
         try assertOneYes(of: gate, signed("customers/7"), call)
     }
+
+    /// The tool's own schema: its defaults are signed for, and what it does not read
+    /// says nothing about the call.
+    func testAToolCallWithTheSchemaOfTheTool() throws {
+        let agent = try AgentIdentity.create()
+        let gate = try Guard(
+            Rules(target: "crm", issuers: [agent.did]).allow("read", resource: "**"),
+            replayStore: MemoryReplayStore(), log: { _ in })
+        let schema = #"{"type":"object","properties":{"id":{"type":"integer"},"limit":{"type":"integer","default":5}}}"#
+        func params(_ arguments: String, _ resource: String, _ more: String = "") throws -> String {
+            let credential = try agent.sign(action: "read", target: "crm", resource: resource)
+            return #"{"name":"read","arguments":\#(arguments),"_meta":{"com.vouch-protocol/credential":\#(credential)}\#(more)}"#
+        }
+        let filled = gate.checkToolCall(try params(#"{"id":7}"#, #"{"id":7,"limit":5}"#), inputSchema: schema)
+        XCTAssertTrue(filled.allowed, "\(filled)")
+        XCTAssertEqual(try VJ.parse(filled.arguments!), try VJ.parse(#"{"id":7,"limit":5}"#))
+        let templated = gate.checkToolCall(
+            try params(#"{"id":7}"#, "customers/7"), resource: "customers/{id}", inputSchema: schema)
+        XCTAssertTrue(templated.allowed, "\(templated)")
+        // An argument the tool does not list cannot fill the template, and one that
+        // differs in letter case only is refused.
+        for (arguments, template) in [
+            (#"{"id":7,"other":"x"}"#, "customers/{other}"), (#"{"id":7,"ID":8}"#, "customers/{id}"),
+        ] {
+            let decision = gate.checkToolCall(
+                try params(arguments, "customers/7"), resource: template, inputSchema: schema)
+            XCTAssertEqual(decision.reason, GuardReason.mismatch, arguments)
+            XCTAssertNil(decision.arguments, arguments)
+        }
+        // A tool with a `credential` argument of its own, and one in each place.
+        let own = #"{"properties":{"credential":{"type":"string"}}}"#
+        let both = gate.checkToolCall(try params(#"{"credential":"mine"}"#, "{}"), inputSchema: own)
+        XCTAssertFalse(both.allowed)
+        // The answer to a question of the tool needs a new credential, and says so.
+        let round = try params(#"{"id":7}"#, #"{"id":7}"#, #","requestState":"s1""#)
+        XCTAssertTrue(gate.checkToolCall(round).allowed)
+        let second = gate.checkToolCall(round)
+        XCTAssertEqual(second.reason, GuardReason.alreadyUsed)
+        XCTAssertNotNil(second.detail)
+        // Both ways of saying the defaults at once is a mistake.
+        let twice = try params(#"{"id":7}"#, #"{"id":7,"limit":5}"#)
+        XCTAssertFalse(gate.checkToolCall(twice, inputSchema: schema, schemaDefaults: #"{"limit":5}"#).allowed)
+    }
 }
 
 extension Json {
@@ -859,14 +899,4 @@ func sharedVector(_ name: String) throws -> String {
         folder = folder.deletingLastPathComponent()
     }
     throw XCTSkip("test-vectors/\(name) not found")
-}
-
-/// Skips a test when the library was built before the policy and the guard were in
-/// the core. Any other trouble fails the test.
-func needRealCore() throws {
-    do {
-        _ = try GuardCore().askGuard([Json.Member("fn", .string("reasons"))])
-    } catch CoreError.Core(let message) where message.contains("is not in this build of the library") {
-        throw XCTSkip("the core library has no guard yet")
-    }
 }

@@ -298,7 +298,6 @@ final class PolicyTests: XCTestCase {
     }
 
     func testBothSpellingsOfTheTrustedRootMeanTheSame() throws {
-        try needRealCore()
         let did = try AgentIdentity.create().did
         let one = try Rules(target: "crm", trustedRoot: did)
         XCTAssertEqual(one.json, try Rules(target: "crm", trustedRoot: [did]).json)
@@ -307,7 +306,6 @@ final class PolicyTests: XCTestCase {
     }
 
     func testAPolicyFileFromStartToEnd() throws {
-        try needRealCore()
         let did = try AgentIdentity.create().did
         let text = #"{"version":1,"target":"crm","trust":{"issuers":["\#(did)"]},"rules":[{"did":"*","allow":[{"action":"read","resource":"a/**"}]}]}"#
         let file = try folder.write("vouch-policy.json", text)

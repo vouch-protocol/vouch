@@ -59,7 +59,7 @@ public struct Decision: Sendable {
     /// What the credential says, once verified, as JSON.
     public let passport: String?
     /// The arguments that were checked, as JSON, without the credential. Only
-    /// ``Guard/checkToolCall(_:resource:amount:schemaDefaults:)`` gives them, and
+    /// ``Guard/checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)`` gives them, and
     /// only when the call may run. Run your tool with these.
     public fileprivate(set) var arguments: String?
 
@@ -357,16 +357,21 @@ public final class Guard: @unchecked Sendable {
     ///   - resource: what the call acts on, such as `"customers/{id}"`, filled in
     ///     from the arguments. Without it a credential is for exactly these arguments.
     ///   - amount: the name of the argument that holds what the call spends.
-    ///   - schemaDefaults: the values your tool fills in for arguments the caller
-    ///     left out, as one JSON object.
+    ///   - inputSchema: the tool's input schema, as JSON. Give it, so that the guard
+    ///     knows which arguments the tool reads, and what it fills in for one that
+    ///     the caller left out.
+    ///   - schemaDefaults: for a tool without a schema, the values it fills in, as
+    ///     one JSON object. Give one of the two.
     public func checkToolCall(
-        _ paramsJson: String, resource: String? = nil, amount: String? = nil, schemaDefaults: String? = nil
+        _ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil,
+        schemaDefaults: String? = nil
     ) -> Decision {
         settled {
             let read = try core.askGuard([
                 Json.Member("fn", .string("toolCall")), Json.Member("params", try JsonReader.read(paramsJson)),
                 Json.Member("resource", .text(resource)), Json.Member("amount", .text(amount)),
-                Json.Member("schemaDefaults", try schemaDefaults.map(JsonReader.read) ?? .object([])),
+                Json.Member("inputSchema", try inputSchema.map(JsonReader.read) ?? .null),
+                Json.Member("schemaDefaults", try schemaDefaults.map(JsonReader.read) ?? .null),
             ])
             guard let credential = read["credential"], credential.isNull || credential.string != nil,
                 let call = read["call"], call.members != nil,
@@ -399,10 +404,13 @@ public final class Guard: @unchecked Sendable {
 
     /// The same check of an MCP `tools/call`, for `async` code.
     public func checkToolCall(
-        _ paramsJson: String, resource: String? = nil, amount: String? = nil, schemaDefaults: String? = nil
+        _ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil,
+        schemaDefaults: String? = nil
     ) async -> Decision {
         await Guard.elsewhere {
-            self.checkToolCall(paramsJson, resource: resource, amount: amount, schemaDefaults: schemaDefaults)
+            self.checkToolCall(
+                paramsJson, resource: resource, amount: amount, inputSchema: inputSchema,
+                schemaDefaults: schemaDefaults)
         }
     }
 
