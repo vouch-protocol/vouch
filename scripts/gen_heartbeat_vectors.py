@@ -1,0 +1,3871 @@
+#!/usr/bin/env python3
+"""Make the heartbeat vectors from the Python reference.
+
+    PYTHONPATH=. python scripts/gen_heartbeat_vectors.py            # write them
+    PYTHONPATH=. python scripts/gen_heartbeat_vectors.py --check    # are they up to date?
+    PYTHONPATH=. python scripts/gen_heartbeat_vectors.py --digests  # one line per case
+
+Every key, clock, session id and canary secret is fixed, so a run changes
+nothing unless the Python code changed. `--digests` prints one line for each
+case, waiting ones included, so two versions of the code can be compared
+case by case.
+
+The files and what they hold are described in test-vectors/heartbeat-*/README.md
+and test-vectors/conformance-receipt/README.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import hashlib
+import inspect
+import itertools
+import json
+import os
+import random
+import sys
+import tempfile
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+VECTORS = ROOT / "test-vectors"
+
+T0 = datetime(2026, 3, 1, 12, 0, 0, tzinfo=timezone.utc)
+FIXED_URN = "urn:uuid:00000000-0000-4000-8000-000000000001"
+WAITING_FOR = "fix/heartbeat-recovery"
+SECRET_RULE = (
+    "Canary secrets are fixed: the nth secret made in one script (counted from 0) is "
+    "the single byte (n + 1) % 256, 32 times."
+)
+
+
+# ---------------------------------------------------------------------------
+# Fixed time, randomness and keys
+# ---------------------------------------------------------------------------
+
+
+class _Clock:
+    """The one clock every part of a script reads."""
+
+    def __init__(self) -> None:
+        self.now = T0
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+CLOCK = _Clock()
+
+
+class _PinnedDateTime(datetime):
+    @classmethod
+    def now(cls, tz=None):  # noqa: A003 - mirrors datetime.now
+        return CLOCK.now if tz is None else CLOCK.now.astimezone(tz)
+
+
+def _uuid_counter() -> Callable[[], uuid.UUID]:
+    counter = itertools.count(1)
+
+    def make() -> uuid.UUID:
+        return uuid.UUID(f"00000000-0000-4000-8000-{next(counter):012x}")
+
+    return make
+
+
+@contextlib.contextmanager
+def pinned() -> Iterator[None]:
+    """Fix every input that is random or read from the clock, for one script."""
+    counter = itertools.count()
+
+    def fake_urandom(size: int) -> bytes:
+        return bytes([(next(counter) + 1) % 256]) * size
+
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(mock.patch("os.urandom", side_effect=fake_urandom))
+        stack.enter_context(mock.patch("uuid.uuid4", side_effect=_uuid_counter()))
+        stack.enter_context(mock.patch("vouch.credential._new_uuid_urn", return_value=FIXED_URN))
+        stack.enter_context(mock.patch("vouch.credential.datetime", _PinnedDateTime))
+        stack.enter_context(mock.patch("vouch.crypto.data_integrity.datetime", _PinnedDateTime))
+        stack.enter_context(
+            mock.patch(
+                "vouch.heartbeat.behavioral._now_ns",
+                side_effect=lambda: int(CLOCK.now.timestamp()) * 1_000_000_000,
+            )
+        )
+        yield
+
+
+def secret_of(index: int) -> str:
+    """The nth fixed canary secret, as it is revealed on the wire."""
+    from vouch.heartbeat.canary import _encode
+
+    return _encode(bytes([(index + 1) % 256]) * 32)
+
+
+class Key:
+    """A fixed Ed25519 key, made from a public name. Test-only key material."""
+
+    def __init__(self, name: str, did: Optional[str] = None) -> None:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        from jwcrypto import jwk
+
+        from vouch import Signer
+        from vouch.crypto.multikey import encode_ed25519_public
+
+        self.name = name
+        self.seed = hashlib.sha256(f"vouch-heartbeat-vector:{name}".encode()).digest()
+        private = Ed25519PrivateKey.from_private_bytes(self.seed)
+        raw = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        self.multikey = encode_ed25519_public(raw)
+        self.did = did or "did:key:" + self.multikey
+        self.signer = Signer(private_key=jwk.JWK.from_pyca(private).export_private(), did=self.did)
+
+    def table(self) -> Dict[str, str]:
+        return {"did": self.did, "publicKey": self.multikey, "seed": self.seed.hex()}
+
+
+_KEYS: Dict[str, Key] = {}
+
+
+def key(name: str, did: Optional[str] = None) -> Key:
+    if name not in _KEYS:
+        _KEYS[name] = Key(name, did)
+    return _KEYS[name]
+
+
+def at(seconds: float) -> datetime:
+    return T0 + timedelta(seconds=seconds)
+
+
+def iso(moment: datetime) -> str:
+    from vouch.timefmt import format_protocol_time
+
+    return format_protocol_time(moment)
+
+
+def jcs_text(value: Any) -> str:
+    from vouch.crypto import jcs
+
+    return jcs.canonicalize(value).decode("utf-8")
+
+
+def sign_as(
+    body: Dict[str, Any],
+    signer: Any,
+    *,
+    method: Optional[str] = None,
+    purpose: str = "assertionMethod",
+    created: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """`body` (sidecars kept beside it) signed again by `signer`."""
+    from vouch.crypto import data_integrity
+    from vouch.heartbeat.lineage import SIDECAR_FIELDS
+
+    unsigned = {k: v for k, v in body.items() if k != "proof" and k not in SIDECAR_FIELDS}
+    if created is None:
+        from vouch.timefmt import parse_protocol_time
+
+        created = parse_protocol_time(body["issued_at"])
+    proof = data_integrity.build_proof(
+        unsigned,
+        signer._raw_priv,
+        method or signer.verification_method_id(),
+        proof_purpose=purpose,
+        created=created,
+    )
+    out = dict(body)
+    out["proof"] = proof
+    return out
+
+
+def edited(body: Dict[str, Any], signer: Any = None, **changes: Any) -> Dict[str, Any]:
+    """A copy of `body` with `changes` (a value of `DROP` removes the member),
+    signed again by `signer` when one is given."""
+    out = json.loads(json.dumps(body))
+    for name, value in changes.items():
+        if value is DROP:
+            out.pop(name, None)
+        else:
+            out[name] = value
+    return sign_as(out, signer) if signer is not None else out
+
+
+DROP = object()
+
+
+class Agent:
+    """An agent that builds heartbeats with the Python session."""
+
+    def __init__(
+        self,
+        k: Key,
+        session_id: str,
+        *,
+        audience: Any = None,
+        predecessor: Any = "genesis",
+        earlier_reveals: int = 2,
+        authority_state: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        from vouch.heartbeat.session import HeartbeatSession
+
+        self.key = k
+        self.label = f"{k.name}:{session_id}"
+        self.secrets: List[str] = []
+        self.session = HeartbeatSession(
+            subject_did=k.did,
+            session_id=session_id,
+            signer=k.signer,
+            audience=audience,
+            predecessor=predecessor,
+            earlier_reveals=earlier_reveals,
+            authority_state=authority_state,
+        )
+
+    def _secret(self, size: int) -> bytes:
+        """This agent's next canary secret: fixed, and never another agent's."""
+        from vouch.heartbeat.canary import _encode
+
+        raw = hashlib.sha256(f"canary:{self.label}:{len(self.secrets)}".encode()).digest()[:size]
+        self.secrets.append(_encode(raw))
+        return raw
+
+    def beat(
+        self, when: datetime, actions: Tuple[bytes, ...] = (b"read:report/1",), calls: int = 1
+    ) -> Dict[str, Any]:
+        for action in actions:
+            self.session.record_action(action)
+        for n in range(calls):
+            self.session.collector.record_api_call(
+                f"https://api.example.com/items/{n}", tokens=10, resource=f"item:{n}", drift=0.25
+            )
+        with mock.patch("os.urandom", side_effect=self._secret):
+            return self.session.build_request(now=when).to_dict()
+
+    def resend(self, when: datetime) -> Dict[str, Any]:
+        with mock.patch("os.urandom", side_effect=self._secret):
+            return self.session.retry_request(now=when).to_dict()
+
+    def new_session(self, session_id: str) -> None:
+        with mock.patch("uuid.uuid4", return_value=uuid.UUID(session_id.split(":")[-1])):
+            self.session.start_new_session()
+
+
+# ---------------------------------------------------------------------------
+# The validator, made from settings the way `vouch validator` makes it
+# ---------------------------------------------------------------------------
+
+VALIDATOR_DEFAULTS: Dict[str, Any] = {
+    "agents": [],
+    "acceptAnyDidKey": False,
+    "interval": 60,
+    "maxMissed": 2,
+    "voucherValidity": 120,
+    "requireAudience": True,
+    "quorumMembers": [],
+    "initialTrust": 1.0,
+    "decayLambda": 0.01,
+    "maxTtl": 3600,
+    "scope": ["agent_actions"],
+    "maxRequestAge": 120,
+    "requireActionLeafHashes": True,
+    "clockSkewSeconds": 30,
+    "sessionLineage": "report",
+    "trustedAuthorities": {},
+    "maxAuthorityStateSeconds": 3600,
+    "lapseRequiresReset": False,
+}
+
+
+def make_validator(
+    settings: Dict[str, Any],
+    agent_keys: Dict[str, Optional[str]],
+    revoked: List[str],
+    lineage_path: Optional[str] = None,
+) -> Any:
+    """A validator as `build_validator` makes it from the policy and flags."""
+    from vouch.heartbeat.lineage import LineageRegistry
+    from vouch.servers.validator import server
+
+    s = dict(VALIDATOR_DEFAULTS, **settings)
+    agents = list(s["agents"])
+    any_did_key = bool(s["acceptAnyDidKey"]) or not agents
+    members = sorted(set(s["quorumMembers"])) or None
+    validator = server._AcceptedAgents(
+        validator_did=s["did"],
+        key_resolver=lambda did: agent_keys.get(did),
+        interval_seconds=float(s["interval"]),
+        max_missed_intervals=s["maxMissed"],
+        voucher_valid_seconds=int(s["voucherValidity"]),
+        require_audience=s["requireAudience"],
+        quorum_members=members,
+        initial_trust=s["initialTrust"],
+        decay_lambda=s["decayLambda"],
+        max_ttl_seconds=int(s["maxTtl"]),
+        scope=list(s["scope"]),
+        max_request_age_seconds=int(s["maxRequestAge"]),
+        max_clock_skew_seconds=int(s["clockSkewSeconds"]),
+        require_action_leaf_hashes=s["requireActionLeafHashes"],
+        trusted_authorities=dict(s["trustedAuthorities"]) or None,
+        max_authority_state_seconds=int(s["maxAuthorityStateSeconds"]),
+        session_lineage=s["sessionLineage"],
+        lapse_requires_reset=bool(s["lapseRequiresReset"]),
+        lineage=LineageRegistry(path=lineage_path, exempt=agents, background_compaction=False),
+        is_revoked=lambda did: did in revoked,
+        clock=CLOCK,
+    )
+    validator.accepted = tuple(agents)
+    validator.accept_any_did_key = any_did_key
+    extra: Dict[str, Any] = {}
+    if "lapse_when_idle" in inspect.signature(server._SessionStore.__init__).parameters:
+        extra["lapse_when_idle"] = validator.lapse_requires_reset
+    validator.store = server._SessionStore(
+        idle_seconds=validator.session_idle_seconds(),
+        max_per_agent=server._MAX_SESSIONS_PER_AGENT,
+        max_total=server._MAX_SESSIONS,
+        clock=lambda: validator.clock(),
+        exempt=agents,
+        max_per_other_agent=server._MAX_SESSIONS_PER_UNLISTED_AGENT if any_did_key else None,
+        evict_idle_seconds=validator.session_evict_seconds(),
+        **extra,
+    )
+    return validator
+
+
+def _result(result: Any) -> Dict[str, Any]:
+    return {
+        "ok": bool(result.ok),
+        "reasons": list(result.reasons),
+        "warnings": list(result.warnings),
+        "evidence": [jcs_text(e) for e in result.evidence],
+        "equivocation": result.equivocation,
+        "lineageHead": result.lineage_head,
+        "voucher": result.session_voucher,
+    }
+
+
+def sha256_text(text: Any) -> Any:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest() if isinstance(text, str) else text
+
+
+def _session_view(state: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """A stored session, with its heartbeat texts given by their SHA-256."""
+    if state is None:
+        return None
+    out = {k: v for k, v in state.items() if k not in ("last_heartbeat", "evidence")}
+    if "last_heartbeat" in state:
+        out["last_heartbeat_sha256"] = sha256_text(state["last_heartbeat"])
+    if "evidence" in state:
+        out["evidence_sha256"] = [sha256_text(t) for t in state["evidence"]]
+    return out
+
+
+def _lineage_view(validator: Any, did: str) -> Dict[str, Any]:
+    lineage = validator.lineage
+    head = lineage.head(did)
+    if head is not None:
+        head = {
+            "session": head["session"],
+            "key": head["key"],
+            "opening_sha256": sha256_text(head.get("opening")),
+        }
+    out: Dict[str, Any] = {"head": head, "frozenKeys": lineage.frozen_keys(did)}
+    records = sorted(lineage.authority_records_of(did), key=lambda r: r["issuer"])
+    if records:
+        out["authority"] = records
+    return out
+
+
+class Script:
+    """One validator script: settings, then events in order."""
+
+    def __init__(
+        self,
+        name: str,
+        what: str,
+        settings: Dict[str, Any],
+        *,
+        agent_keys: Optional[Dict[str, Optional[str]]] = None,
+        revoked: Optional[List[str]] = None,
+        beats: Optional[List[str]] = None,
+    ) -> None:
+        self.name = name
+        self.what = what
+        self.settings = settings
+        self.agent_keys = dict(agent_keys or {})
+        self.revoked = list(revoked or [])
+        self.beats = beats
+        self.steps: List[Tuple[datetime, Dict[str, Any]]] = []
+
+    def heartbeat(self, when: datetime, request: Any) -> "Script":
+        text = request if isinstance(request, str) else json.dumps(request, separators=(",", ":"))
+        self.steps.append((when, {"type": "heartbeat", "request": text}))
+        return self
+
+    def event(self, when: datetime, event: Dict[str, Any]) -> "Script":
+        self.steps.append((when, event))
+        return self
+
+    def run(self) -> Dict[str, Any]:
+        validator = make_validator(self.settings, self.agent_keys, self.revoked)
+        steps = []
+        for when, event in self.steps:
+            CLOCK.now = when
+            step: Dict[str, Any] = {"now": iso(when), "event": event}
+            step.update(_run_event(validator, event))
+            steps.append(step)
+        case: Dict[str, Any] = {"name": self.name, "what": self.what}
+        if self.beats:
+            case["beats"] = self.beats
+        case["settings"] = dict(VALIDATOR_DEFAULTS, **self.settings)
+        case["agentKeys"] = self.agent_keys
+        case["revoked"] = self.revoked
+        case["steps"] = steps
+        return case
+
+
+def _run_event(validator: Any, event: Dict[str, Any]) -> Dict[str, Any]:
+    from vouch.heartbeat.lineage import LineageError
+
+    kind = event["type"]
+    if kind == "heartbeat":
+        body = json.loads(event["request"])
+        out: Dict[str, Any] = {"expect": _result(validator.validate(body))}
+        did, sid = body.get("subject_did"), body.get("session_id")
+        if isinstance(did, str) and isinstance(sid, str):
+            out["session"] = _session_view(validator.session_state(did, sid))
+            out["lineage"] = _lineage_view(validator, did)
+        return out
+    if kind == "authorityState":
+        kept, reason = validator.push_authority_state(event["state"])
+        return {"expect": {"kept": kept, "reason": reason}}
+    if kind == "reset":
+        did = event["did"]
+        if "sessionId" in event:
+            out = {"expect": {"wasLatched": validator.reset_session(did, event["sessionId"])}}
+            out["session"] = _session_view(validator.session_state(did, event["sessionId"]))
+        elif "newKey" in event:
+            try:
+                out = {"expect": {"wasFrozen": validator.rotate_agent_key(did, event["newKey"])}}
+            except LineageError as e:
+                out = {"expect": {"error": str(e)}}
+        else:
+            issuer = event["authorityIssuer"]
+            dropped = validator.reset_authority(did, None if issuer == "*" else issuer)
+            out = {"expect": {"dropped": dropped}}
+        out["lineage"] = _lineage_view(validator, did)
+        return out
+    raise ValueError(f"unknown event {kind}")
+
+
+# ---------------------------------------------------------------------------
+# heartbeat-validator: scripts of heartbeats and what the validator answers
+# ---------------------------------------------------------------------------
+
+
+def sid(n: int) -> str:
+    return f"urn:uuid:00000000-0000-4000-8000-{n:012x}"
+
+
+def authority_state(
+    issuer: Key,
+    subject: str,
+    epoch: int,
+    *,
+    status: str = "active",
+    valid_from: datetime = T0,
+    seconds: int = 3600,
+    number: int = 1,
+) -> Dict[str, Any]:
+    from vouch.status.authority import sign_authority_state
+
+    return sign_authority_state(
+        issuer.signer,
+        epoch,
+        status=status,
+        valid_seconds=seconds,
+        valid_from=valid_from,
+        subject_did=subject,
+        credential_id=f"urn:uuid:00000000-0000-4000-a000-{number:012x}",
+        created=valid_from,
+    )
+
+
+def validator_scripts() -> List[Script]:
+    from vouch.status.authority import authority_state_digest
+
+    val, val2 = key("validator-1"), key("validator-2")
+    a, b = key("agent-1"), key("agent-2")
+    web = key("agent-web", "did:web:agent.example.com")
+    auth, auth2 = key("authority-1"), key("authority-2")
+    base = {"did": val.did}
+    enforce = {"did": val.did, "sessionLineage": "enforce"}
+    out: List[Script] = []
+
+    def agent(k: Key = a, n: int = 1, **kw: Any) -> Agent:
+        kw.setdefault("audience", val.did)
+        return Agent(k, sid(n), **kw)
+
+    # -- accepted heartbeats, resends and replays ---------------------------
+    g = agent()
+    out.append(
+        Script(
+            "first_heartbeat_accepted", "A session's first heartbeat gets a voucher.", base
+        ).heartbeat(at(0), g.beat(at(0)))
+    )
+    g = agent()
+    s = Script("three_heartbeats_in_order", "Each heartbeat on time gets a voucher.", base)
+    for i in range(3):
+        s.heartbeat(at(60 * i), g.beat(at(60 * i)))
+    out.append(s)
+
+    g = agent()
+    h0, h1 = g.beat(at(0)), g.beat(at(60))
+    r1, r2 = g.resend(at(61)), g.resend(at(62))
+    out.append(
+        Script(
+            "resend_answered_once",
+            "A resend after a lost answer gets a voucher dated from "
+            "the first acceptance. An exact copy of it is a replay. A later resend is "
+            "answered again.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), h1)
+        .heartbeat(at(61), r1)
+        .heartbeat(at(61), r1)
+        .heartbeat(at(62), r2)
+    )
+    g = agent()
+    h0 = g.beat(at(0))
+    plain = edited(h0, a.signer, audience=DROP, issued_at=iso(at(1)))
+    out.append(
+        Script(
+            "resend_without_audience",
+            "A resend signed again without its audience "
+            "is the same heartbeat when the audience is not required.",
+            {"did": val.did, "requireAudience": False},
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(1), plain)
+    )
+    g = agent()
+    h0, h1 = g.beat(at(0)), g.beat(at(60))
+    out.append(
+        Script(
+            "older_heartbeat_replayed",
+            "A copy of an older heartbeat is refused as out of order, and nothing else changes.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), h1)
+        .heartbeat(at(70), h0)
+    )
+    g = agent()
+    h0, h1 = g.beat(at(0)), g.beat(at(60))
+    out.append(
+        Script(
+            "same_heartbeat_twice_exact",
+            "An exact copy of the heartbeat accepted last is a replay.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), h1)
+        .heartbeat(at(65), h1)
+    )
+
+    # -- missed heartbeats and quiet sessions --------------------------------
+    g = agent()
+    h0 = g.beat(at(0))
+    g.beat(at(60))
+    h2 = g.beat(at(120))
+    out.append(
+        Script(
+            "one_missed_with_earlier_reveals",
+            "A validator that missed one heartbeat checks the chain with the earlier reveals.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(120), h2)
+    )
+    g = agent()
+    h0 = g.beat(at(0))
+    for i in (1, 2, 3):
+        g.beat(at(60 * i))
+    h4, h5 = g.beat(at(240)), g.beat(at(300))
+    out.append(
+        Script(
+            "too_many_missed_by_number",
+            "Three heartbeats missed by number with "
+            "maxMissed 2: the session lapses, and stays lapsed.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(240), h4)
+        .heartbeat(at(300), h5)
+    )
+    g = agent()
+    h0, h1 = g.beat(at(0)), g.beat(at(299))
+    out.append(
+        Script(
+            "too_many_missed_by_clock",
+            "The next heartbeat comes five intervals late: it lapses the session by the clock.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(299), h1)
+    )
+    g = agent()
+    h0, h1 = g.beat(at(0)), g.beat(at(179))
+    out.append(
+        Script("late_within_limit", "Two intervals late by the clock is still taken.", base)
+        .heartbeat(at(0), h0)
+        .heartbeat(at(179), h1)
+    )
+    g = agent(earlier_reveals=0)
+    h0 = g.beat(at(0))
+    g.beat(at(60))
+    h2, h3 = g.beat(at(120)), g.beat(at(180))
+    out.append(
+        Script(
+            "missed_unverifiable",
+            "A heartbeat with too few earlier reveals for "
+            "the heartbeats missed lapses the session.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(120), h2)
+        .heartbeat(at(180), h3)
+    )
+    g = agent()
+    h0, h1 = g.beat(at(0)), g.beat(at(700))
+    out.append(
+        Script(
+            "quiet_session_forgotten",
+            "After ten quiet intervals the session is "
+            "forgotten, and the next heartbeat starts a fresh chain.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(700), h1)
+    )
+    g = agent()
+    h0 = g.beat(at(0))
+    for i in (1, 2, 3):
+        g.beat(at(60 * i))
+    h4 = g.beat(at(240))
+    g.new_session(sid(2))
+    n0 = g.beat(at(250))
+    for mode in ("report", "enforce"):
+        out.append(
+            Script(
+                f"lapse_then_new_session_{mode}",
+                "A lapsed session may be followed by a new session that names it.",
+                {"did": val.did, "sessionLineage": mode},
+            )
+            .heartbeat(at(0), h0)
+            .heartbeat(at(240), h4)
+            .heartbeat(at(250), n0)
+        )
+    out.append(
+        Script(
+            "lapse_then_new_session_needs_reset",
+            "With lapseRequiresReset, a "
+            "session that follows a lapsed one waits for the operator's reset.",
+            {"did": val.did, "sessionLineage": "enforce", "lapseRequiresReset": True},
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(240), h4)
+        .heartbeat(at(250), n0)
+        .event(at(251), {"type": "reset", "did": a.did, "sessionId": sid(1)})
+        .heartbeat(at(252), edited(n0, a.signer, issued_at=iso(at(252))))
+    )
+    g = agent()
+    h0, h1 = g.beat(at(0)), g.beat(at(60))
+    g.new_session(sid(2))
+    n0 = g.beat(at(100))
+    out.append(
+        Script(
+            "lapse_requires_reset_quiet_session",
+            "With lapseRequiresReset, a "
+            "session that stayed quiet too long counts as lapsed before a late "
+            "heartbeat says so.",
+            {"did": val.did, "sessionLineage": "enforce", "lapseRequiresReset": True},
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), h1)
+        .heartbeat(at(400), edited(n0, a.signer, issued_at=iso(at(400))))
+    )
+
+    # -- the canary chain ------------------------------------------------------
+    g = agent()
+    h0, h1, h2 = g.beat(at(0)), g.beat(at(60)), g.beat(at(120))
+    wrong = edited(h1, a.signer, canaryReveal=secret_of(200))
+    out.append(
+        Script(
+            "wrong_reveal_breaks_chain",
+            "A reveal that does not open the last "
+            "commitment breaks the chain for good, with both heartbeats as "
+            "evidence. The right reveal after it does not repair it.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), wrong)
+        .heartbeat(at(61), h1)
+        .heartbeat(at(120), h2)
+    )
+    g = agent()
+    h0, h1 = g.beat(at(0)), g.beat(at(60))
+    other = edited(
+        h1, a.signer, actionLeafHashes=[], actionMerkleRoot=_empty_root(), issued_at=iso(at(61))
+    )
+    out.append(
+        Script(
+            "two_heartbeats_one_interval",
+            "A second heartbeat with other content "
+            "for the interval accepted last breaks the chain.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), h1)
+        .heartbeat(at(61), other)
+    )
+    g = agent()
+    h0, h1 = g.beat(at(0)), g.beat(at(60))
+    late_old = edited(h0, a.signer, issued_at=iso(at(61)))
+    out.append(
+        Script(
+            "older_interval_dated_later",
+            "A heartbeat for an older interval dated "
+            "after the newest one accepted breaks the chain.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), h1)
+        .heartbeat(at(61), late_old)
+    )
+    g = agent()
+    h0, h1, h2 = g.beat(at(0)), g.beat(at(60)), g.beat(at(120))
+    out.append(
+        Script(
+            "reset_clears_broken_chain",
+            "The operator's reset clears a broken "
+            "chain, and the next heartbeat starts a fresh one.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), edited(h1, a.signer, canaryReveal=secret_of(200)))
+        .event(at(90), {"type": "reset", "did": a.did, "sessionId": sid(1)})
+        .event(at(91), {"type": "reset", "did": a.did, "sessionId": sid(1)})
+        .heartbeat(at(120), h2)
+    )
+    g = agent()
+    h0 = g.beat(at(0))
+    for name, value in (
+        ("bad_commitment", {"canaryCommitment": "u" + "A" * 42 + "B"}),
+        ("short_reveal", {"canaryReveal": "u" + "A" * 40}),
+        ("empty_earlier_reveals", {"canaryEarlierReveals": []}),
+        ("commitment_not_text", {"canaryCommitment": 7}),
+    ):
+        out.append(
+            Script(
+                f"canary_shape_{name}",
+                "A canary value that is not 'u' and 43 "
+                "base64url characters in their one spelling is refused.",
+                base,
+            ).heartbeat(at(0), edited(h0, a.signer, **value))
+        )
+
+    # -- signatures --------------------------------------------------------------
+    g = agent()
+    h0 = g.beat(at(0))
+    out.append(
+        Script("signature_missing", "A heartbeat with no proof is refused.", base).heartbeat(
+            at(0), edited(h0, proof=DROP)
+        )
+    )
+    out.append(
+        Script(
+            "signature_changed_body", "A heartbeat changed after it was signed is refused.", base
+        ).heartbeat(at(0), edited(h0, behavioralDigest=dict(h0["behavioralDigest"], apiCalls=99)))
+    )
+    out.append(
+        Script(
+            "signature_wrong_key",
+            "A heartbeat signed with another key that names the agent's key is refused.",
+            base,
+        ).heartbeat(at(0), sign_as(h0, b.signer, method=a.signer.verification_method_id()))
+    )
+    out.append(
+        Script(
+            "signature_other_did", "A proof that names another DID's key is refused.", base
+        ).heartbeat(at(0), sign_as(h0, b.signer))
+    )
+    out.append(
+        Script(
+            "signature_wrong_purpose", "A proof made for another purpose is refused.", base
+        ).heartbeat(at(0), sign_as(h0, a.signer, purpose="authentication"))
+    )
+    out.append(
+        Script(
+            "signature_key_1_name", "A did:key agent may name its key as #key-1.", base
+        ).heartbeat(at(0), sign_as(h0, a.signer, method=a.did + "#key-1"))
+    )
+    out.append(
+        Script(
+            "signature_unpublished_key_name",
+            "A did:key agent must name its key the way the DID publishes it.",
+            base,
+        ).heartbeat(at(0), sign_as(h0, a.signer, method=a.did + "#x"))
+    )
+    gw = agent(web)
+    w0 = gw.beat(at(0))
+    out.append(
+        Script(
+            "did_web_agent_listed",
+            "A listed did:web agent is checked with the key the host gives for it.",
+            {"did": val.did, "agents": [web.did]},
+            agent_keys={web.did: web.multikey},
+        ).heartbeat(at(0), w0)
+    )
+    out.append(
+        Script(
+            "did_web_key_unresolved",
+            "When the host has no key for a listed agent, the heartbeat is refused.",
+            {"did": val.did, "agents": [web.did]},
+            agent_keys={web.did: None},
+        ).heartbeat(at(0), w0)
+    )
+    out.append(
+        Script(
+            "did_web_wrong_key",
+            "A listed did:web agent whose key the host gives as another one is refused.",
+            {"did": val.did, "agents": [web.did]},
+            agent_keys={web.did: b.multikey},
+        ).heartbeat(at(0), w0)
+    )
+
+    # -- accepted agents and the audience ----------------------------------------
+    out.append(
+        Script(
+            "did_web_not_listed",
+            "A did:web agent that is not listed is refused before anything else is read.",
+            base,
+        ).heartbeat(at(0), w0)
+    )
+    gb = agent(b)
+    out.append(
+        Script(
+            "did_key_not_listed",
+            "With a list of agents, a did:key agent that is not on it is refused.",
+            {"did": val.did, "agents": [a.did]},
+        ).heartbeat(at(0), gb.beat(at(0)))
+    )
+    gb = agent(b)
+    out.append(
+        Script(
+            "any_did_key_with_a_list",
+            "acceptAnyDidKey takes any did:key agent next to the listed ones.",
+            {"did": val.did, "agents": [web.did], "acceptAnyDidKey": True},
+            agent_keys={web.did: web.multikey},
+        ).heartbeat(at(0), gb.beat(at(0)))
+    )
+    g = agent(audience=None)
+    h0 = g.beat(at(0))
+    out.append(
+        Script(
+            "audience_missing",
+            "A validator that requires an audience refuses a heartbeat that names none.",
+            base,
+        ).heartbeat(at(0), h0)
+    )
+    out.append(
+        Script(
+            "audience_not_required",
+            "Without requireAudience a heartbeat with no audience is taken.",
+            {"did": val.did, "requireAudience": False},
+        ).heartbeat(at(0), h0)
+    )
+    g = agent(audience=val2.did)
+    out.append(
+        Script(
+            "audience_mismatch",
+            "A heartbeat meant for another validator is "
+            "refused, whether or not an audience is required.",
+            {"did": val.did, "requireAudience": False},
+        ).heartbeat(at(0), g.beat(at(0)))
+    )
+    g = agent(audience=[val2.did, val.did])
+    out.append(
+        Script(
+            "audience_list", "An audience list that names this validator is taken.", base
+        ).heartbeat(at(0), g.beat(at(0)))
+    )
+
+    # -- dates ----------------------------------------------------------------------
+    g = agent()
+    h0 = g.beat(at(0))
+    for name, now, what in (
+        ("too_old", 121, "more than maxRequestAge old"),
+        ("oldest_taken", 120, "exactly maxRequestAge old"),
+        ("in_future", -31, "more than the clock skew ahead"),
+        ("ahead_taken", -30, "exactly the clock skew ahead"),
+    ):
+        out.append(
+            Script(f"issued_at_{name}", f"A heartbeat dated {what}.", base).heartbeat(at(now), h0)
+        )
+
+    # -- actions and the digest -------------------------------------------------------
+    g = agent()
+    h0 = g.beat(at(0), actions=(b"a", b"b", b"c"))
+    no_hashes = edited(h0, a.signer, actionLeafHashes=DROP)
+    out.append(
+        Script(
+            "action_leaf_hashes_missing", "A heartbeat without its leaf hashes is refused.", base
+        ).heartbeat(at(0), no_hashes)
+    )
+    out.append(
+        Script(
+            "action_leaf_hashes_not_required",
+            "Without requireActionLeafHashes the root alone is taken.",
+            {"did": val.did, "requireActionLeafHashes": False},
+        ).heartbeat(at(0), no_hashes)
+    )
+    out.append(
+        Script(
+            "action_leaf_hashes_invalid",
+            "A leaf hash that is not a multibase SHA-256 value is refused.",
+            base,
+        ).heartbeat(at(0), edited(h0, a.signer, actionLeafHashes=["zzz"]))
+    )
+    out.append(
+        Script(
+            "action_merkle_root_mismatch",
+            "A root that is not the root of the leaf hashes is refused.",
+            base,
+        ).heartbeat(at(0), edited(h0, a.signer, actionMerkleRoot=_empty_root()))
+    )
+    g = agent()
+    out.append(
+        Script(
+            "no_actions", "A heartbeat with no actions carries the root of an empty tree.", base
+        ).heartbeat(at(0), g.beat(at(0), actions=()))
+    )
+    digest = dict(h0["behavioralDigest"], intentDriftScore=1.5)
+    out.append(
+        Script(
+            "behavioral_digest_invalid", "A drift score outside 0 to 1 is refused.", base
+        ).heartbeat(at(0), edited(h0, a.signer, behavioralDigest=digest))
+    )
+
+    # -- the shape of a request ------------------------------------------------------------
+    g = agent()
+    h0 = g.beat(at(0))
+    big_state = {"pad": "x" * 17000}
+    for name, change in (
+        ("version", {"version": "2.0"}),
+        ("type", {"type": "heartbeat"}),
+        ("session_id_missing", {"session_id": DROP}),
+        ("session_id_empty", {"session_id": ""}),
+        ("session_id_too_long", {"session_id": "s" * 257}),
+        ("interval_negative", {"interval_index": -1}),
+        ("interval_fraction", {"interval_index": 1.5}),
+        ("interval_bool", {"interval_index": True}),
+        ("interval_too_large", {"interval_index": 2**53}),
+        ("authority_epoch_negative", {"authorityEpoch": -1}),
+        ("merkle_root_too_long", {"actionMerkleRoot": "u" + "A" * 128}),
+        ("digest_not_object", {"behavioralDigest": []}),
+        ("api_calls_negative", {"behavioralDigest": {"apiCalls": -1}}),
+        ("drift_bool", {"behavioralDigest": {"intentDriftScore": True}}),
+        ("audience_empty_list", {"audience": []}),
+        ("audience_too_many", {"audience": [val.did] * 17}),
+        ("leaf_hash_not_text", {"actionLeafHashes": [1]}),
+        ("proof_not_object", {"proof": "proof"}),
+        ("authority_digest_shape", {"authorityStateDigest": "abc"}),
+        ("authority_state_too_large", {"authorityState": big_state}),
+        ("predecessor_empty", {"predecessor": {"session": ""}}),
+        ("predecessor_other_text", {"predecessor": "first"}),
+        ("lineage_empty", {"lineage": []}),
+        ("lineage_too_long", {"lineage": [{}] * 6}),
+        ("issued_at_space", {"issued_at": "2026-03-01 12:00:00Z"}),
+        ("issued_at_not_text", {"issued_at": 1}),
+    ):
+        out.append(
+            Script(
+                f"schema_{name}",
+                "A request whose shape is wrong is refused before its signature is read.",
+                base,
+            ).heartbeat(at(0), edited(h0, **change))
+        )
+    out.append(
+        Script(
+            "issued_at_with_offset", "A date written with +00:00 in place of Z.", base
+        ).heartbeat(at(0), edited(h0, a.signer, issued_at="2026-03-01T12:00:00+00:00"))
+    )
+    out.append(
+        Script(
+            "schema_subject_not_a_did",
+            "A subject that is not a DID is refused.",
+            {"did": val.did, "agents": ["agent-1"]},
+        ).heartbeat(at(0), edited(h0, subject_did="agent-1"))
+    )
+    first_with_reveal = edited(h0, a.signer, canaryReveal=secret_of(150))
+    out.append(
+        Script(
+            "first_heartbeat_with_reveal", "A session's first heartbeat has no canary reveal.", base
+        ).heartbeat(at(0), first_with_reveal)
+    )
+    h1 = g.beat(at(60))
+    out.append(
+        Script(
+            "later_heartbeat_with_predecessor",
+            "Only a session's first heartbeat names the session it follows.",
+            base,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), edited(h1, a.signer, predecessor="genesis"))
+    )
+
+    # -- session lineage -------------------------------------------------------------
+    out.extend(_lineage_scripts(val, a, b, base, enforce))
+    # -- authority state by reference -------------------------------------------------
+    out.extend(_authority_scripts(val, a, b, auth, auth2, authority_state_digest))
+    # -- limits ------------------------------------------------------------------------
+    out.extend(_limit_scripts(val, a, base))
+    # -- quorum mode -------------------------------------------------------------------
+    members = sorted([val.did, val2.did])
+    g = agent(audience=members)
+    h0 = g.beat(at(0))
+    q = {"did": val.did, "quorumMembers": members}
+    out.append(
+        Script(
+            "quorum_member_voucher",
+            "A quorum member builds the shared voucher: "
+            "every member is an issuer, the id comes from the heartbeat, and the "
+            "dates from its issued_at.",
+            q,
+        )
+        .heartbeat(at(1), h0)
+        .heartbeat(at(2), g.resend(at(2)))
+    )
+    out.append(
+        Script(
+            "quorum_too_old", "A quorum member takes a heartbeat at most 15 seconds old.", q
+        ).heartbeat(at(16), h0)
+    )
+    out.append(
+        Script(
+            "quorum_ahead",
+            "A quorum member takes a heartbeat at most 2 seconds ahead of its clock.",
+            q,
+        ).heartbeat(at(-3), h0)
+    )
+    # -- each check beaten by the one before it -------------------------------------------
+    out.extend(_order_scripts(val, val2, a, web, base, enforce))
+    return out
+
+
+def _empty_root() -> str:
+    from vouch.crypto.merkle import compute_action_merkle_root
+
+    return compute_action_merkle_root([])
+
+
+def _lineage_scripts(
+    val: Key, a: Key, b: Key, base: Dict[str, Any], enforce: Dict[str, Any]
+) -> List[Script]:
+    out: List[Script] = []
+
+    def agent(n: int = 1, **kw: Any) -> Agent:
+        kw.setdefault("audience", val.did)
+        return Agent(a, sid(n), **kw)
+
+    g = agent()
+    out.append(
+        Script(
+            "lineage_first_use",
+            "A validator that never saw the agent takes its "
+            "first opening and keeps it as the chain head.",
+            enforce,
+        ).heartbeat(at(0), g.beat(at(0)))
+    )
+    for mode, settings in (("enforce", enforce), ("report", base)):
+        g = agent()
+        h0, _ = g.beat(at(0)), g.beat(at(60))
+        g.new_session(sid(2))
+        n0 = g.beat(at(70))
+        old = Agent(a, sid(1), audience=val.did)
+        old.beat(at(0))
+        o1, o2 = old.beat(at(60)), old.beat(at(120))
+        out.append(
+            Script(
+                f"successor_{mode}",
+                "A new session that names the head starts the "
+                "next session. In enforce mode the old session is refused from then "
+                "on; in report mode it goes on.",
+                settings,
+            )
+            .heartbeat(at(0), h0)
+            .heartbeat(at(60), o1)
+            .heartbeat(at(70), n0)
+            .heartbeat(at(120), o2)
+        )
+        g = agent()
+        h0 = g.beat(at(0))
+        lost = Agent(a, sid(5), audience=val.did, predecessor="genesis")
+        out.append(
+            Script(
+                f"genesis_twice_{mode}",
+                "A second opening that names genesis while "
+                "a head is kept proves nothing: an agent that lost its lineage file "
+                "sends it. It is answered with the head.",
+                settings,
+            )
+            .heartbeat(at(0), h0)
+            .heartbeat(at(10), lost.beat(at(10)))
+        )
+        g = agent()
+        h0 = g.beat(at(0))
+        unknown = Agent(a, sid(6), audience=val.did, predecessor=None)
+        out.append(
+            Script(
+                f"lineage_required_{mode}",
+                "An opening that names no predecessor "
+                "while a head is kept is answered with the head.",
+                settings,
+            )
+            .heartbeat(at(0), h0)
+            .heartbeat(at(10), unknown.beat(at(10)))
+        )
+        g = agent()
+        h0 = g.beat(at(0))
+        g.new_session(sid(2))
+        n0 = g.beat(at(60))
+        copy = Agent(a, sid(3), audience=val.did, predecessor={"session": sid(1)})
+        c0 = copy.beat(at(70))
+        n1 = g.beat(at(120))
+        out.append(
+            Script(
+                f"equivocation_{mode}",
+                "Two openings that follow the same session "
+                "in different sessions prove the key is held twice. Enforce mode "
+                "freezes the key with the proof; report mode only warns.",
+                settings,
+            )
+            .heartbeat(at(0), h0)
+            .heartbeat(at(60), n0)
+            .heartbeat(at(70), c0)
+            .heartbeat(at(120), n1)
+        )
+    g = agent()
+    h0 = g.beat(at(0))
+    g.new_session(sid(2))
+    n0 = g.beat(at(60))
+    copy = Agent(a, sid(3), audience=val.did, predecessor={"session": sid(1)})
+    out.append(
+        Script(
+            "rotate_key_after_freeze",
+            "After a freeze the operator names the new key. Naming the frozen key is refused.",
+            enforce,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), n0)
+        .heartbeat(at(70), copy.beat(at(70)))
+        .event(at(80), {"type": "reset", "did": a.did, "newKey": a.multikey})
+        .event(at(81), {"type": "reset", "did": a.did, "newKey": b.multikey})
+    )
+    g = agent()
+    h0 = g.beat(at(0))
+    g.new_session(sid(2))
+    g.beat(at(60))
+    g.new_session(sid(3))
+    m0 = g.beat(at(120))
+    out.append(
+        Script(
+            "lineage_links_catch_up",
+            "A validator that missed a session follows "
+            "the earlier openings the next opening carries.",
+            enforce,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(120), m0)
+    )
+    unlinked = edited(m0, lineage=DROP)
+    out.append(
+        Script(
+            "lineage_gap_without_links",
+            "Without the earlier openings, a gap in the chain is a mismatch.",
+            enforce,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(120), unlinked)
+    )
+    g = agent()
+    h0 = g.beat(at(0))
+    g.new_session(sid(2))
+    n0 = g.beat(at(60))
+    copy = Agent(a, sid(3), audience=val.did, predecessor={"session": sid(1)})
+    c0 = sign_as(copy.beat(at(70)), a.signer, method=a.did + "#x")
+    out.append(
+        Script(
+            "equivocation_unpublished_key_name",
+            "A second opening that names the "
+            "key in a way the DID does not publish gives no proof that holds.",
+            enforce,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), n0)
+        .heartbeat(at(70), c0)
+    )
+    return out
+
+
+def _authority_scripts(
+    val: Key, a: Key, b: Key, auth: Key, auth2: Key, digest_of: Callable[[Any], str]
+) -> List[Script]:
+    out: List[Script] = []
+    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}}
+
+    def agent(state: Optional[Dict[str, Any]], n: int = 1) -> Agent:
+        return Agent(a, sid(n), audience=val.did, authority_state=state)
+
+    def carrying(
+        body: Dict[str, Any], state: Optional[Dict[str, Any]], digest: Optional[str] = None
+    ) -> Dict[str, Any]:
+        return edited(
+            body,
+            a.signer,
+            authorityState=state if state is not None else DROP,
+            authorityStateDigest=digest or (digest_of(state) if state else DROP),
+        )
+
+    s3 = authority_state(auth, a.did, 3, seconds=100, number=1)
+    g = agent(s3)
+    h0 = g.beat(at(0))
+    out.append(
+        Script(
+            "authority_state_taken",
+            "A state the validator verified goes into the "
+            "voucher, and the voucher ends no later than the state.",
+            trusted,
+        ).heartbeat(at(0), h0)
+    )
+    full = authority_state(auth, a.did, 3, number=2)
+    g = agent(full)
+    h0, h1 = g.beat(at(0)), g.beat(at(60))
+    out.append(
+        Script(
+            "authority_state_missing_later",
+            "Once a state was seen for the agent, a heartbeat without one is refused.",
+            trusted,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), carrying(h1, None))
+    )
+    out.append(
+        Script(
+            "authority_issuer_untrusted",
+            "A state from an authority this validator does not trust is refused.",
+            {"did": val.did, "trustedAuthorities": {auth2.did: auth2.multikey}},
+        ).heartbeat(at(0), h0)
+    )
+    other = authority_state(auth, a.did, 4, number=3)
+    swapped = dict(h0, authorityState=other)
+    out.append(
+        Script(
+            "authority_state_swapped",
+            "A state swapped beside the signed body does not match the digest the agent signed.",
+            trusted,
+        ).heartbeat(at(0), swapped)
+    )
+    out.append(
+        Script(
+            "authority_digest_without_state",
+            "A digest with no state, and none pushed before, is refused.",
+            trusted,
+        ).heartbeat(at(0), edited(h0, authorityState=DROP))
+    )
+    suspended = authority_state(auth, a.did, 3, status="suspended", number=4)
+    out.append(
+        Script(
+            "authority_status_not_active",
+            "A state that is not active refuses the voucher.",
+            trusted,
+        ).heartbeat(at(0), agent(suspended).beat(at(0)))
+    )
+    out.append(
+        Script(
+            "authority_epoch_mismatch",
+            "An epoch the agent states that differs from its state's is refused.",
+            trusted,
+        ).heartbeat(at(0), edited(h0, a.signer, authorityEpoch=9))
+    )
+    about_b = authority_state(auth, b.did, 3, number=5)
+    out.append(
+        Script(
+            "authority_state_subject_mismatch", "A state about another agent is refused.", trusted
+        ).heartbeat(at(0), carrying(h0, about_b))
+    )
+    long_state = authority_state(auth, a.did, 3, seconds=7200, number=6)
+    out.append(
+        Script(
+            "authority_state_lifetime_too_long",
+            "A state that lasts longer than maxAuthorityStateSeconds is refused.",
+            trusted,
+        ).heartbeat(at(0), carrying(h0, long_state))
+    )
+    out.append(
+        Script(
+            "authority_revoked",
+            "A state from an authority this server revoked is refused.",
+            trusted,
+            revoked=[auth.did],
+        ).heartbeat(at(0), h0)
+    )
+    broken = dict(full, credentialSubject=dict(full["credentialSubject"], status="incident"))
+    out.append(
+        Script(
+            "authority_state_invalid", "A state whose proof does not verify is refused.", trusted
+        ).heartbeat(at(0), carrying(h0, broken))
+    )
+    old = authority_state(auth, a.did, 3, valid_from=at(-7200), number=7)
+    out.append(
+        Script(
+            "authority_state_expired", "An expired state counts as no state.", trusted
+        ).heartbeat(at(0), carrying(h0, old))
+    )
+    padded = dict(full, padding="p" * 8200)
+    out.append(
+        Script(
+            "authority_state_too_large", "A state larger than 8 KiB is refused.", trusted
+        ).heartbeat(at(0), carrying(h0, padded))
+    )
+    newer = authority_state(auth, a.did, 5, number=8)
+    out.append(
+        Script(
+            "authority_push_then_stale",
+            "A pushed state with a newer epoch is kept; "
+            "a heartbeat with an older one is refused; the same push again is "
+            "stale.",
+            trusted,
+        )
+        .event(at(0), {"type": "authorityState", "state": newer})
+        .event(at(1), {"type": "authorityState", "state": newer})
+        .heartbeat(at(2), edited(h0, a.signer, issued_at=iso(at(2))))
+    )
+    by_digest = {k: v for k, v in h0.items() if k != "authorityState"}
+    out.append(
+        Script(
+            "authority_state_by_digest",
+            "A heartbeat may carry only the digest of a "
+            "state pushed before. The operator's reset drops the records.",
+            trusted,
+        )
+        .event(at(0), {"type": "authorityState", "state": full})
+        .heartbeat(at(1), by_digest)
+        .event(at(2), {"type": "reset", "did": a.did, "authorityIssuer": "*"})
+    )
+    out.append(
+        Script(
+            "authority_push_untrusted",
+            "A pushed state from an authority that is not trusted is not kept.",
+            trusted,
+        ).event(
+            at(0), {"type": "authorityState", "state": authority_state(auth2, a.did, 1, number=9)}
+        )
+    )
+    both = {
+        "did": val.did,
+        "trustedAuthorities": {auth.did: auth.multikey, auth2.did: auth2.multikey},
+    }
+    g = agent(full, n=2)
+    k0 = g.beat(at(1))
+    out.append(
+        Script(
+            "authority_held_not_active",
+            "A held state of another authority that is "
+            "not active refuses the agent's vouchers until that authority says it "
+            "is active again.",
+            both,
+        )
+        .event(
+            at(0),
+            {
+                "type": "authorityState",
+                "state": authority_state(auth2, a.did, 1, status="suspended", number=10),
+            },
+        )
+        .heartbeat(at(1), k0)
+        .event(
+            at(2),
+            {
+                "type": "authorityState",
+                "state": authority_state(auth2, a.did, 2, valid_from=at(2), number=11),
+            },
+        )
+        .heartbeat(at(3), g.resend(at(3)))
+    )
+    return out
+
+
+def _limit_scripts(val: Key, a: Key, base: Dict[str, Any]) -> List[Script]:
+    out: List[Script] = []
+
+    def openings(times: List[int], first: int) -> List[Tuple[datetime, Dict[str, Any]]]:
+        beats = []
+        for i, t in enumerate(times):
+            g = Agent(a, sid(first + i), audience=val.did, predecessor=None, earlier_reveals=0)
+            beats.append((at(t), g.beat(at(t), actions=(), calls=0)))
+        return beats
+
+    s = Script(
+        "open_validator_limit_per_agent",
+        "On an open validator, an agent that is not listed holds at most 10 live sessions.",
+        base,
+    )
+    for when, beat in openings(list(range(11)), 100):
+        s.heartbeat(when, beat)
+    out.append(s)
+    s = Script(
+        "open_validator_quiet_session_makes_room",
+        "A session quiet long enough gives its place to the agent's next one.",
+        base,
+    )
+    for when, beat in openings([0] + [300 + i for i in range(10)], 200):
+        s.heartbeat(when, beat)
+    out.append(s)
+    s = Script(
+        "listed_agent_more_sessions",
+        "A listed agent is held to the larger limit.",
+        {"did": val.did, "agents": [a.did]},
+    )
+    for when, beat in openings(list(range(11)), 300):
+        s.heartbeat(when, beat)
+    out.append(s)
+    return out
+
+
+def _order_scripts(
+    val: Key, val2: Key, a: Key, web: Key, base: Dict[str, Any], enforce: Dict[str, Any]
+) -> List[Script]:
+    out: List[Script] = []
+    auth = key("authority-1")
+    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}}
+    g = Agent(a, sid(1), audience=val.did)
+    h0, h1 = g.beat(at(0)), g.beat(at(60))
+    w0 = Agent(web, sid(1), audience=val.did).beat(at(0))
+    bad_drift = dict(h0["behavioralDigest"], intentDriftScore=1.5)
+    out.append(
+        Script("order_accepted_agent_before_shape", "", base, beats=["schema_invalid"]).heartbeat(
+            at(0), edited(w0, version="9")
+        )
+    )
+    out.append(
+        Script("order_shape_before_signature", "", base, beats=["signature_missing"]).heartbeat(
+            at(0), edited(h0, version="9", proof=DROP)
+        )
+    )
+    out.append(
+        Script("order_signature_before_audience", "", base, beats=["audience_mismatch"]).heartbeat(
+            at(0), edited(h0, audience=val2.did)
+        )
+    )
+    out.append(
+        Script("order_audience_before_dates", "", base, beats=["issued_at_too_old"]).heartbeat(
+            at(500), edited(h0, a.signer, audience=val2.did)
+        )
+    )
+    out.append(
+        Script(
+            "order_dates_before_actions", "", base, beats=["action_merkle_root_mismatch"]
+        ).heartbeat(at(500), edited(h0, a.signer, actionMerkleRoot=_empty_root()))
+    )
+    out.append(
+        Script(
+            "order_actions_before_digest", "", base, beats=["behavioral_digest_invalid"]
+        ).heartbeat(
+            at(0), edited(h0, a.signer, actionMerkleRoot=_empty_root(), behavioralDigest=bad_drift)
+        )
+    )
+    wrong = edited(h1, a.signer, canaryReveal=secret_of(200), behavioralDigest=bad_drift)
+    out.append(
+        Script(
+            "order_digest_and_wrong_reveal",
+            "A digest refusal goes on to the "
+            "canary check, and a wrong reveal still breaks the chain.",
+            base,
+            beats=["behavioral_digest_invalid"],
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), wrong)
+    )
+    late = edited(h1, a.signer, behavioralDigest=bad_drift, issued_at=iso(at(299)))
+    out.append(
+        Script(
+            "order_digest_refusal_skips_missed",
+            "A heartbeat refused for its digest does not lapse the session.",
+            base,
+            beats=["missed_heartbeats"],
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(299), late)
+    )
+    out.append(
+        Script("order_missed_before_canary", "", base, beats=["canary_chain_broken"])
+        .heartbeat(at(0), h0)
+        .heartbeat(
+            at(299), edited(h1, a.signer, canaryReveal=secret_of(200), issued_at=iso(at(299)))
+        )
+    )
+    # A frozen key, then a lapsed session of it, a digest refusal and an
+    # untrusted authority: the freeze is answered.
+    g = Agent(a, sid(1), audience=val.did)
+    f0 = g.beat(at(0))
+    for i in (1, 2, 3):
+        g.beat(at(60 * i))
+    f4 = g.beat(at(240))
+    g.new_session(sid(2))
+    n0 = g.beat(at(250))
+    copy = Agent(a, sid(3), audience=val.did, predecessor={"session": sid(1)})
+    c0 = copy.beat(at(260))
+    f5 = g.beat(at(300))
+    out.append(
+        Script("order_frozen_before_latched", "", enforce, beats=["session_lapsed"])
+        .heartbeat(at(0), f0)
+        .heartbeat(at(240), f4)
+        .heartbeat(at(250), n0)
+        .heartbeat(at(260), c0)
+        .heartbeat(at(270), edited(f4, a.signer, issued_at=iso(at(270))))
+    )
+    out.append(
+        Script("order_frozen_before_digest", "", enforce, beats=["behavioral_digest_invalid"])
+        .heartbeat(at(0), f0)
+        .heartbeat(at(240), f4)
+        .heartbeat(at(250), n0)
+        .heartbeat(at(260), c0)
+        .heartbeat(at(300), edited(f5, a.signer, behavioralDigest=bad_drift))
+    )
+    untrusted = authority_state(key("authority-2"), a.did, 1, number=20)
+    out.append(
+        Script("order_latched_before_authority", "", trusted, beats=["authority_issuer_untrusted"])
+        .heartbeat(at(0), f0)
+        .heartbeat(at(240), f4)
+        .heartbeat(
+            at(270),
+            edited(
+                f4,
+                a.signer,
+                issued_at=iso(at(270)),
+                authorityState=untrusted,
+                authorityStateDigest=_digest(untrusted),
+            ),
+        )
+    )
+    lost = Agent(a, sid(9), audience=val.did, predecessor="genesis", authority_state=untrusted)
+    out.append(
+        Script(
+            "order_authority_before_lineage",
+            "",
+            dict(trusted, sessionLineage="enforce"),
+            beats=["predecessor_mismatch"],
+        )
+        .heartbeat(at(0), f0)
+        .heartbeat(at(10), lost.beat(at(10)))
+    )
+    return out
+
+
+def _digest(state: Dict[str, Any]) -> str:
+    from vouch.status.authority import authority_state_digest
+
+    return authority_state_digest(state)
+
+
+def random_scripts(count: int = 20, seed: int = 20261224) -> List[Script]:
+    """Scripts made by a seeded random walk: beats on time, late beats, beats
+    built and never sent, resends, replays, wrong reveals and clocks that are
+    off. Python's answers are what the other languages must give."""
+    rng = random.Random(seed)
+    val, a = key("validator-1"), key("agent-1")
+    out: List[Script] = []
+    for n in range(count):
+        settings = {
+            "did": val.did,
+            "maxMissed": rng.choice([0, 1, 2, 3]),
+            "sessionLineage": rng.choice(["off", "report", "enforce"]),
+            "requireAudience": rng.random() < 0.7,
+        }
+        named = settings["requireAudience"] or rng.random() < 0.7
+        g = Agent(
+            a,
+            sid(1000 + n),
+            audience=val.did if named else None,
+            earlier_reveals=rng.choice([0, 1, 2, 3]),
+        )
+        s = Script(f"random_{n:02d}", "A random walk.", settings)
+        t, sent = 0, []
+        h = g.beat(at(t), actions=(b"step:0",))
+        s.heartbeat(at(t + rng.randint(0, 3)), h)
+        sent.append(h)
+        for step in range(rng.randint(4, 8)):
+            op = rng.choice(
+                ["beat", "beat", "beat", "late", "skip", "resend", "replay", "wrong", "skew"]
+            )
+            action = (f"step:{step + 1}".encode(),)
+            if op == "resend":
+                t += rng.randint(1, 20)
+                h = g.resend(at(t))
+                s.heartbeat(at(t + rng.randint(0, 3)), h)
+            elif op == "replay":
+                s.heartbeat(at(t + rng.randint(1, 20)), rng.choice(sent))
+                continue
+            elif op == "skip":
+                t += 60
+                g.beat(at(t), actions=action)
+                continue
+            else:
+                t += 60 * (rng.randint(2, 6) if op == "late" else 1)
+                h = g.beat(at(t), actions=action)
+                if op == "wrong" and "canaryReveal" in h:
+                    h = edited(h, a.signer, canaryReveal=secret_of(250))
+                delay = rng.choice([-40, -20, 20, 130]) if op == "skew" else rng.randint(0, 3)
+                s.heartbeat(at(t + delay), h)
+            sent.append(h)
+        out.append(s)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# heartbeat-files: the validator's journal, the agent's lineage file and the
+# validator's revocation file, read and written
+# ---------------------------------------------------------------------------
+
+
+def _journal_records(registry: Any) -> Dict[str, Any]:
+    """What a journal gives once it is read: every record, in its order."""
+    return {
+        "heads": [[did, entry] for did, entry in registry._heads.items()],
+        "successions": [
+            [did, [[pred, entry] for pred, entry in succ.items()]]
+            for did, succ in registry._succ.items()
+        ],
+        "freezes": [[did, entry] for did, entry in registry._freezes.items()],
+        "authority": [[k, entry] for k, entry in registry._authority.items()],
+        "lines": registry._journal_lines,
+    }
+
+
+def _read_journal(raw: bytes, exempt: List[str]) -> Dict[str, Any]:
+    from vouch.heartbeat.lineage import LineageError, LineageRegistry
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "lineage.jsonl")
+        with open(path, "wb") as handle:
+            handle.write(raw)
+        try:
+            registry = LineageRegistry(path=path, exempt=exempt, background_compaction=False)
+        except LineageError as e:
+            text = str(e)
+            line = int(text.split(" at line ", 1)[1].split(" ", 1)[0])
+            problem = text.split("(", 1)[1].split("):", 1)[0]
+            return {"error": {"line": line, "problem": problem}}
+        with open(path, "rb") as handle:
+            kept = len(handle.read())
+        return {"records": _journal_records(registry), "keptBytes": kept}
+
+
+def _journal_of(script: Script) -> str:
+    """The journal a validator writes while it runs `script`."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "lineage.jsonl")
+        validator = make_validator(
+            script.settings, script.agent_keys, script.revoked, lineage_path=path
+        )
+        for when, event in script.steps:
+            CLOCK.now = when
+            _run_event(validator, event)
+        with open(path, "r", encoding="utf-8") as handle:
+            return handle.read()
+
+
+def files_cases() -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    a = key("agent-1")
+    # The journals the validator scripts write, read back.
+    with pinned():
+        scripts = {s.name: s for s in validator_scripts()}
+    written: Dict[str, str] = {}
+    for name in (
+        "successor_enforce",
+        "equivocation_enforce",
+        "rotate_key_after_freeze",
+        "lineage_links_catch_up",
+        "authority_state_by_digest",
+        "authority_push_then_stale",
+        "authority_state_taken",
+        "open_validator_limit_per_agent",
+        "equivocation_unpublished_key_name",
+    ):
+        with pinned():
+            CLOCK.now = T0
+            written[name] = _journal_of(scripts[name])
+        out.append(
+            {
+                "name": f"journal_written_{name}",
+                "what": "The journal lines a validator writes while it runs the script of the same "
+                "name in heartbeat-validator/vector.json, with its file store.",
+                "kind": "journalWritten",
+                "script": name,
+                "text": written[name],
+            }
+        )
+    for name, text in written.items():
+        exempt = list(scripts[name].settings.get("agents", []))
+        out.append(
+            {
+                "name": f"journal_read_{name}",
+                "what": "The records a journal gives when it is read at start.",
+                "kind": "journal",
+                "exempt": exempt,
+                "text": text,
+                "expect": _read_journal(text.encode(), exempt),
+            }
+        )
+    full = written["equivocation_enforce"]
+    lines = full.splitlines(keepends=True)
+    head_line = (
+        json.dumps(
+            {
+                "op": "head",
+                "did": a.did,
+                "entry": {"session": sid(1), "key": None, "opening": None},
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        + "\n"
+    )
+    damaged = {
+        "torn_last_line": (
+            full + lines[0][: len(lines[0]) // 2],
+            "A line torn by a crash at the end is cut off.",
+        ),
+        "torn_last_line_is_json": (
+            full + head_line.rstrip("\n"),
+            "A last line with no newline is cut off, even when it is whole JSON.",
+        ),
+        "blank_lines": (
+            "\n" + lines[0] + "\n  \n" + "".join(lines[1:]),
+            "Blank lines are passed over.",
+        ),
+        "empty": ("", "An empty journal holds no records."),
+        "not_json_in_the_middle": (
+            lines[0] + "{not json\n" + "".join(lines[1:]),
+            "A damaged line before the end stops the start.",
+        ),
+        "damaged_last_line_with_newline": (
+            full + '{"op":\n',
+            "A damaged last line that has its newline stops the start.",
+        ),
+        "unknown_entry": (
+            lines[0] + '{"op":"wipe","did":"x"}\n',
+            "An entry of a kind this version does not write stops the start.",
+        ),
+        "entry_not_object": (
+            lines[0] + "[1,2]\n",
+            "An entry that is not an object stops the start.",
+        ),
+        "head_without_did": (
+            '{"op":"head","entry":{"session":"s","key":null,"opening":null}}\n',
+            "A head entry that names no DID stops the start.",
+        ),
+        "head_malformed": (
+            f'{{"op":"head","did":"{a.did}","entry":{{"session":7}}}}\n',
+            "A head entry whose session is not text stops the start.",
+        ),
+        "succession_malformed": (
+            f'{{"op":"succ","did":"{a.did}","entry":{{"session":"s"}}}}\n',
+            "A succession entry with no predecessor stops the start.",
+        ),
+        "freeze_malformed": (
+            f'{{"op":"freeze","did":"{a.did}","entry":{{"keys":[]}}}}\n',
+            "A freeze entry without its keys stops the start.",
+        ),
+        "authority_malformed": (
+            '{"op":"auth","key":"k","entry":{"epoch":"1"}}\n',
+            "An authority entry whose epoch is not a number stops the start.",
+        ),
+        "authority_drop_malformed": (
+            '{"op":"auth_drop"}\n',
+            "An authority drop that names no record stops the start.",
+        ),
+        "drop_head_and_unfreeze": (
+            full
+            + json.dumps({"op": "drop_head", "did": a.did})
+            + "\n"
+            + json.dumps({"op": "unfreeze", "did": a.did})
+            + "\n",
+            "A dropped head and a lifted freeze leave no record.",
+        ),
+    }
+    for name, (text, what) in damaged.items():
+        out.append(
+            {
+                "name": f"journal_{name}",
+                "what": what,
+                "kind": "journal",
+                "exempt": [],
+                "text": text,
+                "expect": _read_journal(text.encode(), []),
+            }
+        )
+    raw = lines[0].encode() + b"\xff\xfe\n"
+    out.append(
+        {
+            "name": "journal_not_utf8",
+            "what": "A line that is not UTF-8 stops the start.",
+            "kind": "journal",
+            "exempt": [],
+            "textBase64": _b64(raw),
+            "expect": _read_journal(raw, []),
+        }
+    )
+    many = "".join(
+        json.dumps(
+            {
+                "op": "succ",
+                "did": a.did,
+                "pred": f"session:{sid(n)}",
+                "entry": {"session": sid(n + 1), "key": a.multikey, "opening": f'{{"n":{n}}}'},
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        + "\n"
+        for n in range(1, 12)
+    )
+    for exempt in ([], [a.did]):
+        out.append(
+            {
+                "name": "journal_successions_kept" + ("_listed" if exempt else ""),
+                "what": "At most 8 successions are kept for an agent, the newest. For an "
+                "agent that is not listed only the newest keeps its opening text.",
+                "kind": "journal",
+                "exempt": exempt,
+                "text": many,
+                "expect": _read_journal(many.encode(), exempt),
+            }
+        )
+    out.extend(_agent_file_cases(a))
+    out.extend(_revocation_file_cases())
+    return out
+
+
+def _b64(raw: bytes) -> str:
+    import base64
+
+    return base64.b64encode(raw).decode("ascii")
+
+
+def _agent_file_cases(a: Key) -> List[Dict[str, Any]]:
+    from vouch.heartbeat.lineage import AgentLineageStore, LineageError, opening_digest
+
+    out: List[Dict[str, Any]] = []
+    name = hashlib.sha256(a.did.encode("utf-8")).hexdigest()[:32] + ".json"
+
+    def view(store: Any) -> Dict[str, Any]:
+        return {
+            "known": store.known,
+            "startsAtGenesis": store.starts_at_genesis,
+            "head": store.head,
+            "pending": store.pending,
+            "openings": store.openings,
+            "digests": store.digests,
+        }
+
+    def load(text: Optional[str], did: str = a.did) -> Dict[str, Any]:
+        with tempfile.TemporaryDirectory() as folder:
+            if text is not None:
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            try:
+                store = AgentLineageStore(did, folder)
+            except LineageError as e:
+                return {"error": "damaged" if "is damaged" in str(e) else "anotherDid"}
+            try:
+                return view(store)
+            finally:
+                store.close()
+
+    # Written: made with the key, two openings, a confirm.
+    g = Agent(a, sid(1), audience=key("validator-1").did)
+    first = strip_sidecars_dict(g.beat(at(0)))
+    g.new_session(sid(2))
+    second = strip_sidecars_dict(g.beat(at(60)))
+    texts = []
+    with tempfile.TemporaryDirectory() as folder:
+        store = AgentLineageStore(a.did, folder, create=True)
+        path = os.path.join(folder, name)
+        steps = [("create", {}, None)]
+        texts.append(open(path, encoding="utf-8").read())
+        for sid_, opening in ((sid(1), first), (sid(2), second)):
+            store.record_opening(sid_, opening, opening_digest(opening))
+            steps.append(
+                (
+                    "recordOpening",
+                    {"sessionId": sid_, "opening": opening, "digest": opening_digest(opening)},
+                    None,
+                )
+            )
+            texts.append(open(path, encoding="utf-8").read())
+        store.confirm(sid(2))
+        steps.append(("confirm", {"sessionId": sid(2)}, None))
+        texts.append(open(path, encoding="utf-8").read())
+        store.close()
+    out.append(
+        {
+            "name": "agent_file_written",
+            "what": "The agent's lineage file after each step: made with the key, an opening "
+            "written before it is sent, another, and a validator's yes.",
+            "kind": "agentWritten",
+            "did": a.did,
+            "fileName": name,
+            "steps": [dict({"do": do}, **args) for do, args, _ in steps],
+            "files": texts,
+        }
+    )
+    for label, text, what in (
+        ("missing", None, "No file: the history is not known here."),
+        ("made_with_key", texts[0], "A file made with the key: the first session follows genesis."),
+        ("pending", texts[2], "An opening no validator confirmed yet."),
+        ("confirmed", texts[3], "Every opening confirmed."),
+        ("not_json", texts[3][:-5], "A damaged file stops the start."),
+        ("not_an_object", "[]", "A file that is not an object stops the start."),
+        (
+            "other_did",
+            texts[3].replace(a.did, key("agent-2").did),
+            "A file of another DID stops the start.",
+        ),
+    ):
+        out.append(
+            {
+                "name": f"agent_file_{label}",
+                "what": what,
+                "kind": "agentFile",
+                "did": a.did,
+                "fileName": name,
+                "text": text,
+                "expect": load(text),
+            }
+        )
+    return out
+
+
+def strip_sidecars_dict(body: Dict[str, Any]) -> Dict[str, Any]:
+    from vouch.heartbeat.lineage import strip_sidecars
+
+    return strip_sidecars(body)
+
+
+def _revocation_file_cases() -> List[Dict[str, Any]]:
+    from vouch.servers.validator import server
+    from vouch.status.registry import RevocationRecord
+
+    out: List[Dict[str, Any]] = []
+    a, b = key("agent-1"), key("agent-2")
+
+    def read(text: str) -> Dict[str, Any]:
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "revocations.json")
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
+            os.write(fd, text.encode("utf-8"))
+            os.close(fd)
+            try:
+                store = server._FileRevocationStore(path)
+            except server.ValidatorSetupError as e:
+                detail = str(e).split(": ", 1)[1].rsplit(". ", 1)[0]
+                return {"error": detail}
+            records = sorted(store.list_revocations_sync(), key=lambda r: r.did)
+            return {"records": [r.to_dict() for r in records]}
+
+    def write(records: List[Any]) -> str:
+        async def go(path: str) -> None:
+            store = server._FileRevocationStore(path)
+            for record in records:
+                await store.add_revocation(record)
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "revocations.json")
+            asyncio.run(go(path))
+            with open(path, encoding="utf-8") as handle:
+                return handle.read()
+
+    records = [
+        RevocationRecord(
+            did=b.did,
+            revoked_at=1772366400,
+            reason="key lost",
+            revoked_by="did:web:ops.example.com",
+        ),
+        RevocationRecord(
+            did=a.did, revoked_at=1772366460, reason="unspecified", effective_from=1772366500
+        ),
+    ]
+    text = write(records)
+    out.append(
+        {
+            "name": "revocations_written",
+            "what": "The revocation file after two "
+            "revocations: sorted by DID, one space of indent, keys in order.",
+            "kind": "revocationsWritten",
+            "records": [r.to_dict() for r in records],
+            "text": text,
+        }
+    )
+    for label, body, what in (
+        ("read_back", text, "The written file reads back."),
+        ("empty_list", '{"version":1,"revocations":[]}', "A file with no revocations."),
+        (
+            "unknown_member",
+            '{"version":1,"revocations":[{"did":"%s","revoked_at":1,'
+            '"reason":"x","note":"kept out"}],"extra":true}' % a.did,
+            "Members a record does not know are passed over.",
+        ),
+        ("not_json", '{"version":1,', "A file that is not JSON stops the start."),
+        (
+            "nan",
+            '{"version":1,"revocations":[{"did":"%s","revoked_at":NaN,"reason":"x"}]}' % a.did,
+            "NaN is not JSON.",
+        ),
+        ("no_list", '{"version":1}', "A file without a revocations list stops the start."),
+        (
+            "list_not_list",
+            '{"version":1,"revocations":{}}',
+            "A revocations member that is not a list stops the start.",
+        ),
+        (
+            "record_not_object",
+            '{"version":1,"revocations":[1]}',
+            "A record that is not an object stops the start.",
+        ),
+        (
+            "did_missing",
+            '{"version":1,"revocations":[{"revoked_at":1,"reason":"x"}]}',
+            "A record with no DID stops the start.",
+        ),
+        (
+            "time_not_whole",
+            '{"version":1,"revocations":[{"did":"%s","revoked_at":1.5,"reason":"x"}]}' % a.did,
+            "A revocation time that is not a whole number stops the start.",
+        ),
+        (
+            "reason_not_text",
+            '{"version":1,"revocations":[{"did":"%s","revoked_at":1,"reason":3}]}' % a.did,
+            "A reason that is not text stops the start.",
+        ),
+        (
+            "by_not_text",
+            '{"version":1,"revocations":[{"did":"%s","revoked_at":1,'
+            '"reason":"x","revoked_by":5}]}' % a.did,
+            "A revoked_by that is not text stops the start.",
+        ),
+    ):
+        out.append(
+            {
+                "name": f"revocations_{label}",
+                "what": what,
+                "kind": "revocations",
+                "text": body,
+                "expect": read(body),
+            }
+        )
+    return out
+
+
+def build_files_vector() -> Tuple[str, List[Dict[str, Any]]]:
+    return (
+        "The validator's journal (lineage.jsonl), the agent's lineage file and the "
+        "validator's revocation file (revocations.json): what each text gives when it is "
+        "read, and the exact text that is written.",
+        files_cases(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# heartbeat-store: the two methods every validator store has (design 2.4)
+# ---------------------------------------------------------------------------
+
+
+class StoreModel:
+    """The store as the design gives it: read(keys) and commit(seen, writes).
+
+    A record is (value, version, keepUntil, dropAfter). At or past keepUntil it
+    counts as absent. A record with no dropAfter (a listed agent's) never
+    counts toward the limit and is never let go to make room. The others
+    share `limit` places. When a commit needs room, the record whose
+    dropAfter passed longest ago goes first; with none left to go, the
+    answer is "full" and nothing changes."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.records: Dict[str, Tuple[str, int, Optional[float], Optional[float]]] = {}
+        self.versions = itertools.count(1)
+
+    def _live(self, now: float) -> Dict[str, Tuple[str, int, Optional[float], Optional[float]]]:
+        return {k: r for k, r in self.records.items() if r[2] is None or now < r[2]}
+
+    def read(self, keys: List[str], now: float) -> Dict[str, Optional[Tuple[str, int]]]:
+        live = self._live(now)
+        return {k: (live[k][0], live[k][1]) if k in live else None for k in keys}
+
+    def commit(
+        self, seen: Dict[str, Optional[int]], writes: List[Dict[str, Any]], now: float
+    ) -> str:
+        live = self._live(now)
+        for k, version in seen.items():
+            current = live[k][1] if k in live else None
+            if current != version:
+                return "changed"
+        after = dict(live)
+        for w in writes:
+            if w["value"] is None:
+                after.pop(w["key"], None)
+            else:
+                after[w["key"]] = (w["value"], -1, w["keepUntil"], w["dropAfter"])
+        written = {w["key"] for w in writes}
+        counted = [k for k, r in after.items() if r[3] is not None]
+        over = len(counted) - self.limit
+        if over > 0:
+            passed = sorted(
+                (r[3], k)
+                for k, r in after.items()
+                if k not in written and r[3] is not None and now >= r[3]
+            )
+            if len(passed) < over:
+                return "full"
+            for _, k in passed[:over]:
+                del after[k]
+        for w in writes:
+            if w["value"] is not None:
+                value, _, keep, drop = after[w["key"]]
+                after[w["key"]] = (value, next(self.versions), keep, drop)
+        self.records = after
+        return "ok"
+
+
+def store_cases() -> List[Dict[str, Any]]:
+    def W(
+        k: str,
+        value: Optional[str],
+        keep: Optional[float] = None,
+        drop: Optional[float] = 2000.0,
+        journal: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        return {
+            "key": k,
+            "value": value,
+            "keepUntil": keep,
+            "dropAfter": drop,
+            "journal": journal or [],
+        }
+
+    def case(name: str, what: str, limit: int, steps: List[Dict[str, Any]]) -> Dict[str, Any]:
+        model = StoreModel(limit)
+        reads: Dict[int, Dict[str, Optional[Tuple[str, int]]]] = {}
+        out = []
+        for number, step in enumerate(steps):
+            if step["do"] == "read":
+                got = model.read(step["keys"], step["now"])
+                reads[number] = got
+                out.append(dict(step, expect={k: (v[0] if v else None) for k, v in got.items()}))
+            else:
+                seen = {}
+                for k, ref in step["seen"].items():
+                    found = reads[ref][k] if ref is not None else None
+                    seen[k] = found[1] if found is not None else None
+                out.append(dict(step, expect=model.commit(seen, step["writes"], step["now"])))
+        return {"name": name, "what": what, "limit": limit, "steps": out}
+
+    def R(now: float, *keys: str) -> Dict[str, Any]:
+        return {"do": "read", "now": now, "keys": list(keys)}
+
+    def C(now: float, seen: Dict[str, Optional[int]], *writes: Dict[str, Any]) -> Dict[str, Any]:
+        return {"do": "commit", "now": now, "seen": seen, "writes": list(writes)}
+
+    cases = []
+    scenarios = [
+        (
+            "write_then_read",
+            "A record written after it was read as absent can be read back.",
+            5,
+            [R(1000, "a"), C(1001, {"a": None}, W("a", "one")), R(1002, "a")],
+        ),
+        (
+            "changed_by_another_commit",
+            "A commit made on a read that is no longer current is "
+            "refused as changed, and changes nothing.",
+            5,
+            [
+                R(1000, "a"),
+                C(1001, {"a": None}, W("a", "first")),
+                C(1002, {"a": None}, W("a", "second")),
+                R(1003, "a"),
+            ],
+        ),
+        (
+            "changed_old_version",
+            "A version read before a later commit is no longer current.",
+            5,
+            [
+                R(1000, "a"),
+                C(1001, {"a": None}, W("a", "one")),
+                R(1002, "a"),
+                C(1003, {"a": 2}, W("a", "two")),
+                C(1004, {"a": 2}, W("a", "three")),
+                R(1005, "a"),
+            ],
+        ),
+        (
+            "same_version_twice",
+            "Two reads with no commit between give the same version.",
+            5,
+            [
+                C(1000, {"a": None}, W("a", "one")),
+                R(1001, "a"),
+                R(1002, "a"),
+                C(1003, {"a": 2}, W("a", "two")),
+                R(1004, "a"),
+            ],
+        ),
+        (
+            "all_or_nothing",
+            "When one seen record changed, no write of the commit is made.",
+            5,
+            [
+                R(1000, "a", "b"),
+                C(1001, {"b": None}, W("b", "taken")),
+                C(1002, {"a": None, "b": None}, W("a", "x"), W("b", "y")),
+                R(1003, "a", "b"),
+            ],
+        ),
+        (
+            "delete",
+            "A write with no value removes the record.",
+            5,
+            [
+                C(1000, {"a": None}, W("a", "one")),
+                R(1001, "a"),
+                C(1002, {"a": 1}, W("a", None)),
+                R(1003, "a"),
+            ],
+        ),
+        (
+            "keep_until",
+            "A record counts as absent from its keepUntil on.",
+            5,
+            [
+                C(1000, {"a": None}, W("a", "one", keep=1010)),
+                R(1009, "a"),
+                R(1010, "a"),
+                C(1011, {"a": None}, W("a", "again")),
+                R(1012, "a"),
+            ],
+        ),
+        (
+            "full",
+            "With every place taken and nothing to let go, the answer is full and nothing changes.",
+            2,
+            [
+                C(1000, {"a": None}, W("a", "1", drop=1100)),
+                C(1001, {"b": None}, W("b", "2", drop=1100)),
+                C(1002, {"c": None}, W("c", "3", drop=1100)),
+                R(1003, "a", "b", "c"),
+            ],
+        ),
+        (
+            "make_room",
+            "The record whose dropAfter passed longest ago makes room.",
+            2,
+            [
+                C(1000, {"a": None}, W("a", "1", drop=1005)),
+                C(1001, {"b": None}, W("b", "2", drop=1003)),
+                C(1010, {"c": None}, W("c", "3")),
+                R(1011, "a", "b", "c"),
+            ],
+        ),
+        (
+            "make_room_only_when_passed",
+            "A record whose dropAfter has not come yet is never let go to make room.",
+            2,
+            [
+                C(1000, {"a": None}, W("a", "1", drop=1005)),
+                C(1001, {"b": None}, W("b", "2", drop=1020)),
+                C(1010, {"c": None}, W("c", "3")),
+                C(1011, {"d": None}, W("d", "4")),
+                R(1012, "a", "b", "c", "d"),
+            ],
+        ),
+        (
+            "listed_never_counted",
+            "Records with no dropAfter (listed agents) take no place and are never let go.",
+            1,
+            [
+                C(1000, {"l1": None}, W("l1", "x", drop=None)),
+                C(1001, {"l2": None}, W("l2", "y", drop=None)),
+                C(1002, {"u1": None}, W("u1", "1", drop=1003)),
+                C(1010, {"u2": None}, W("u2", "2")),
+                C(1011, {"l3": None}, W("l3", "z", drop=None)),
+                R(1012, "l1", "l2", "l3", "u1", "u2"),
+            ],
+        ),
+        (
+            "rewrite_needs_no_room",
+            "Writing a record again takes no new place.",
+            1,
+            [
+                C(1000, {"a": None}, W("a", "1", drop=1100)),
+                R(1001, "a"),
+                C(1002, {"a": 1}, W("a", "2", drop=1100)),
+                R(1003, "a"),
+            ],
+        ),
+        (
+            "expired_frees_room",
+            "A record past its keepUntil takes no place.",
+            1,
+            [
+                C(1000, {"a": None}, W("a", "1", keep=1005, drop=1100)),
+                C(1006, {"b": None}, W("b", "2", drop=1100)),
+                R(1007, "a", "b"),
+            ],
+        ),
+        (
+            "journal_lines_ignored",
+            "A memory store keeps no journal; the lines change nothing.",
+            5,
+            [C(1000, {"a": None}, W("a", "one", journal=['{"op":"head"}'])), R(1001, "a")],
+        ),
+        (
+            "written_record_not_let_go",
+            "A record written in the same commit is never the one let go.",
+            1,
+            [
+                C(1000, {"a": None}, W("a", "1", drop=1001)),
+                R(1010, "a"),
+                C(1011, {"a": 1}, W("a", "2", drop=1001)),
+                R(1012, "a"),
+            ],
+        ),
+    ]
+    for name, what, limit, steps in scenarios:
+        built = case(name, what, limit, [dict(s) for s in steps])
+        cases.append(built)
+    return cases
+
+
+def build_store_cases() -> Tuple[str, List[Dict[str, Any]]]:
+    return (
+        "The store every validator writes through, as design section 2.4 gives it: "
+        "read(keys) and commit(seen, writes). Written from the design: Python's own store "
+        "has other methods. In seen, a number is the version that the read step of that "
+        "number (counted from 0 in the case) gave for the key, and null means the key was "
+        "read as absent.",
+        store_cases(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# conformance-receipt: liveness receipts, built, checked and counted
+# ---------------------------------------------------------------------------
+
+
+def receipt_cases() -> List[Dict[str, Any]]:
+    from jwcrypto import jwk
+
+    from vouch.heartbeat import conformance as cr
+
+    prober, other = key("prober-1"), key("prober-2")
+    holder, holder2 = key("holder-1"), key("holder-2")
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    jwk_of = {
+        k.name: jwk.JWK.from_pyca(Ed25519PrivateKey.from_private_bytes(k.seed)).export_private()
+        for k in (prober, other)
+    }
+    out: List[Dict[str, Any]] = []
+    counter = itertools.count(1)
+
+    def receipt(
+        result: str,
+        observed: datetime,
+        *,
+        by: Key = prober,
+        subject: str = "",
+        surface: str = "https://agent.example.com/.well-known/vouch",
+        criteria: str = "vouch-conformance/1",
+    ) -> Dict[str, Any]:
+        number = next(counter)
+        with mock.patch(
+            "vouch.heartbeat.conformance.uuid.uuid4",
+            return_value=uuid.UUID(f"00000000-0000-4000-b000-{number:012x}"),
+        ):
+            return cr.build_conformance_receipt(
+                subject=subject or holder.did,
+                surface=surface,
+                criteria=criteria,
+                result=result,
+                private_key=jwk_of[by.name],
+                did=by.did,
+                observed_at=observed,
+            )
+
+    good = receipt("pass", at(0))
+    out.append(
+        {
+            "name": "build_pass",
+            "what": "A receipt for one passing observation.",
+            "kind": "build",
+            "input": {
+                "subject": holder.did,
+                "surface": good["credentialSubject"]["surface"],
+                "criteria": good["credentialSubject"]["criteria"],
+                "result": "pass",
+                "observedAt": iso(at(0)),
+                "prober": prober.name,
+                "id": good["id"],
+            },
+            "expect": good,
+        }
+    )
+    fail = receipt("fail", at(60))
+    out.append(
+        {
+            "name": "build_fail",
+            "what": "A receipt for a failed observation.",
+            "kind": "build",
+            "input": {
+                "subject": holder.did,
+                "surface": fail["credentialSubject"]["surface"],
+                "criteria": fail["credentialSubject"]["criteria"],
+                "result": "fail",
+                "observedAt": iso(at(60)),
+                "prober": prober.name,
+                "id": fail["id"],
+            },
+            "expect": fail,
+        }
+    )
+    for name, change in (
+        ("result_other", {"result": "maybe"}),
+        ("subject_empty", {"subject": ""}),
+        ("surface_empty", {"surface": ""}),
+        ("criteria_empty", {"criteria": ""}),
+    ):
+        args = dict(
+            subject=holder.did,
+            surface="s",
+            criteria="c",
+            result="pass",
+            private_key=jwk_of[prober.name],
+            did=prober.did,
+            observed_at=at(0),
+        )
+        args.update(change)
+        try:
+            cr.build_conformance_receipt(**args)
+            expect: Dict[str, Any] = {"ok": True}
+        except cr.LivenessError as e:
+            expect = {"error": str(e)}
+        out.append(
+            {
+                "name": f"build_refused_{name}",
+                "what": "A receipt that cannot be made.",
+                "kind": "build",
+                "input": {
+                    k if k != "observed_at" else "observedAt": (
+                        iso(v) if isinstance(v, datetime) else v
+                    )
+                    for k, v in args.items()
+                    if k not in ("private_key", "did")
+                }
+                | {"prober": prober.name},
+                "expect": expect,
+            }
+        )
+
+    def resigned(r: Dict[str, Any], **subject: Any) -> Dict[str, Any]:
+        from vouch.crypto import data_integrity
+
+        body = json.loads(json.dumps(r))
+        body.pop("proof")
+        body["credentialSubject"].update(subject)
+        body["proof"] = data_integrity.build_proof(
+            body, prober.signer._raw_priv, prober.signer.verification_method_id(), created=at(0)
+        )
+        return body
+
+    checks = [
+        ("good", good, prober, "A receipt that verifies."),
+        ("wrong_key", good, other, "Checked with another key."),
+        (
+            "changed_result",
+            dict(good, credentialSubject=dict(good["credentialSubject"], result="fail")),
+            prober,
+            "Changed after it was signed.",
+        ),
+        (
+            "not_a_receipt",
+            dict(good, type=["VerifiableCredential"]),
+            prober,
+            "Without the ConformanceReceipt type.",
+        ),
+        (
+            "purpose",
+            dict(good, proof=dict(good["proof"], proofPurpose="authentication")),
+            prober,
+            "A proof made for another purpose.",
+        ),
+        (
+            "other_issuer_method",
+            dict(
+                good,
+                proof=dict(good["proof"], verificationMethod=other.signer.verification_method_id()),
+            ),
+            prober,
+            "A proof that names another DID's key.",
+        ),
+        (
+            "result_unknown",
+            resigned(good, result="maybe"),
+            prober,
+            "Signed, with a result that is neither pass nor fail.",
+        ),
+        ("subject_no_id", resigned(good, id=""), prober, "Signed, with no holder."),
+        (
+            "observed_bad_time",
+            resigned(good, observedAt="2026-03-01 12:00:00"),
+            prober,
+            "Signed, with a time outside the one grammar.",
+        ),
+        ("no_proof", {k: v for k, v in good.items() if k != "proof"}, prober, "No proof."),
+    ]
+    for name, credential, by, what in checks:
+        ok, subject = cr.verify_conformance_receipt(credential, public_key=by.multikey)
+        out.append(
+            {
+                "name": f"verify_{name}",
+                "what": what,
+                "kind": "verify",
+                "receipt": credential,
+                "publicKey": by.multikey,
+                "expect": {"ok": ok, "subject": subject},
+            }
+        )
+
+    p0, p1 = receipt("pass", at(0)), receipt("pass", at(86400 * 10))
+    f1 = receipt("fail", at(86400 * 10))
+    p_late = receipt("pass", at(86400 * 20 + 25))
+    p_other = receipt("pass", at(86400 * 19), subject=holder2.did)
+    p_forged = receipt("pass", at(86400 * 19), by=other)
+    histories = {
+        "none": [],
+        "one_pass": [p0],
+        "two_passes": [p0, p1],
+        "newest_fail_same_time": [p0, p1, f1],
+        "fail_then_pass": [f1, p_late],
+        "other_holder_and_prober": [p0, p_other, p_forged],
+        "future_within_skew": [p0, p_late],
+    }
+    for hname, history in histories.items():
+        for when in (86400 * 20, 86400 * 45):
+            now = at(when)
+            expect: Dict[str, Any] = {}
+            last = cr.last_conformant(
+                history, prober_public_key=prober.multikey, holder=holder.did, at_time=now
+            )
+            expect["lastConformant"] = (
+                last.strftime("%Y-%m-%dT%H:%M:%S.%fZ") if last is not None else None
+            )
+            expect["trust"] = cr.consumable_trust(
+                history,
+                at_time=now,
+                prober_public_key=prober.multikey,
+                holder=holder.did,
+                half_life_days=30.0,
+                baseline=100.0,
+            )
+            expect["revoke"] = cr.should_revoke(
+                history,
+                at_time=now,
+                lapse_threshold_days=15,
+                prober_public_key=prober.multikey,
+                holder=holder.did,
+            )
+            out.append(
+                {
+                    "name": f"history_{hname}_day_{when // 86400}",
+                    "what": "What a history of receipts says at one time: the last pass, "
+                    "the trust (half-life 30 days, baseline 100, skew 30 s) and "
+                    "whether to revoke (threshold 15 days).",
+                    "kind": "history",
+                    "receipts": history,
+                    "holder": holder.did,
+                    "proberKey": prober.multikey,
+                    "at": iso(now),
+                    "halfLifeDays": 30.0,
+                    "baseline": 100.0,
+                    "clockSkewSeconds": 30,
+                    "lapseThresholdDays": 15,
+                    "expect": expect,
+                }
+            )
+    for name, args in (
+        ("half_life_zero", {"half_life_days": 0}),
+        ("baseline_negative", {"baseline": -1.0}),
+        ("holder_missing", {"holder": ""}),
+    ):
+        call = dict(
+            at_time=at(0),
+            prober_public_key=prober.multikey,
+            holder=holder.did,
+            half_life_days=30.0,
+            baseline=100.0,
+        )
+        call.update(args)
+        try:
+            cr.consumable_trust([p0], **call)
+            expect = {"ok": True}
+        except cr.LivenessError as e:
+            expect = {"error": str(e)}
+        out.append(
+            {
+                "name": f"trust_refused_{name}",
+                "what": "Settings that cannot be used.",
+                "kind": "history",
+                "receipts": [p0],
+                "holder": call["holder"],
+                "proberKey": prober.multikey,
+                "at": iso(at(0)),
+                "halfLifeDays": call["half_life_days"],
+                "baseline": call["baseline"],
+                "clockSkewSeconds": 30,
+                "lapseThresholdDays": 15,
+                "expect": expect,
+            }
+        )
+    entry = cr.revocation_entry(
+        status_list_credential="https://status.example.com/list/1",
+        status_list_index=42,
+        entry_id="https://status.example.com/list/1#42",
+    )
+    out.append(
+        {
+            "name": "revocation_entry",
+            "what": "The credentialStatus entry that revokes a lapsed credential.",
+            "kind": "revocationEntry",
+            "input": {
+                "statusListCredential": "https://status.example.com/list/1",
+                "statusListIndex": 42,
+                "id": "https://status.example.com/list/1#42",
+            },
+            "expect": entry,
+        }
+    )
+    return out
+
+
+def build_receipt_vector() -> Tuple[str, List[Dict[str, Any]]]:
+    with pinned():
+        cases = receipt_cases()
+    return (
+        "Liveness receipts (ConformanceReceipt): made, checked, and counted over time into "
+        "a trust value and a revoke decision.",
+        cases,
+    )
+
+
+# ---------------------------------------------------------------------------
+# heartbeat-routes: the validator's web routes, request in, answer out
+# ---------------------------------------------------------------------------
+
+TOKEN = "operator-token-1"
+# Members of an answer that hold the voucher's random id or depend on it.
+VOUCHER_LOOSE = ["body.session_voucher.id", "body.session_voucher.proof.proofValue"]
+
+
+class _PinnedTime:
+    """The time module, with time() read from the script's clock."""
+
+    def __getattr__(self, name: str) -> Any:
+        import time as real
+
+        return getattr(real, name)
+
+    @staticmethod
+    def time() -> float:
+        return CLOCK.now.timestamp()
+
+
+class _NoAnswerRegistry:
+    """A revocation registry that cannot say."""
+
+    async def is_revoked(self, did: str) -> bool:
+        from vouch.status.registry import RevocationUnavailable
+
+        raise RevocationUnavailable("no answer")
+
+    async def revoke(self, **_: Any) -> Any:
+        raise OSError("no answer")
+
+
+class Route:
+    """One routes case: a validator service, then requests in order."""
+
+    def __init__(
+        self,
+        name: str,
+        what: str,
+        settings: Dict[str, Any],
+        *,
+        agent_keys: Optional[Dict[str, Optional[str]]] = None,
+        token: Optional[str] = TOKEN,
+        allowed_hosts: Optional[List[str]] = None,
+        loopback_only: bool = False,
+        revocation: str = "memory",
+    ) -> None:
+        self.name, self.what, self.settings = name, what, settings
+        self.agent_keys = dict(agent_keys or {})
+        self.server = {
+            "revokeToken": token,
+            "allowedHosts": list(allowed_hosts or []),
+            "loopbackOnly": loopback_only,
+            "revocation": revocation,
+        }
+        self.steps: List[Tuple[datetime, Dict[str, Any], List[str]]] = []
+
+    def call(
+        self,
+        when: datetime,
+        method: str,
+        path: str,
+        *,
+        body: Any = None,
+        headers: Optional[Dict[str, str]] = None,
+        loose: Optional[List[str]] = None,
+        fill: Optional[Dict[str, Any]] = None,
+    ) -> "Route":
+        request: Dict[str, Any] = {
+            "method": method,
+            "path": path,
+            "headers": dict({"host": "validator.example"}, **(headers or {})),
+        }
+        if body is not None:
+            request["body"] = (
+                body if isinstance(body, str) else json.dumps(body, separators=(",", ":"))
+            )
+            request["headers"].setdefault("content-type", "application/json")
+        if fill is not None:
+            request["fill"] = fill
+            request["headers"].setdefault("content-type", "application/json")
+        self.steps.append((when, request, list(loose or [])))
+        return self
+
+    def beat(self, when: datetime, heartbeat: Dict[str, Any], **kw: Any) -> "Route":
+        return self.call(when, "POST", "/heartbeat", body=heartbeat, **kw)
+
+    def run(self) -> Dict[str, Any]:
+        from starlette.testclient import TestClient
+
+        from vouch.servers.validator import server
+        from vouch.status.registry import MemoryRevocationStore, RevocationRegistry
+
+        settings = dict(self.settings)
+        others = settings.pop("inProcessQuorum", None)
+        validator = make_validator(settings, self.agent_keys, [])
+        signer = key("validator-1").signer
+        if others:
+            from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumValidator
+
+            members = [validator] + [
+                make_validator(dict(settings, did=key_by_did(d).did), self.agent_keys, [])
+                for d in others
+            ]
+            validator = HeartbeatQuorum(
+                validators=[QuorumValidator(validator=m) for m in members], threshold=len(members)
+            )
+        registry: Any = (
+            RevocationRegistry(local_store=MemoryRevocationStore(), check_remote=False)
+            if self.server["revocation"] == "memory"
+            else _NoAnswerRegistry()
+        )
+        app = server.create_validator_app(
+            coordinator=validator,
+            signer=signer,
+            revocation=registry,
+            revoke_token=self.server["revokeToken"],
+            loopback_only=self.server["loopbackOnly"],
+            allowed_hosts=self.server["allowedHosts"] or None,
+        )
+        steps = []
+        with TestClient(app, base_url="http://validator.example") as client:
+            for when, request, loose in self.steps:
+                CLOCK.now = when
+                body = request.get("body")
+                if "fill" in request:
+                    body = route_fill(request["fill"])
+                answer = client.request(
+                    request["method"],
+                    request["path"],
+                    headers=request["headers"],
+                    content=body.encode("utf-8") if body is not None else None,
+                )
+                expect: Dict[str, Any] = {"status": answer.status_code}
+                kept = {
+                    h: answer.headers[h] for h in ("etag", "cache-control") if h in answer.headers
+                }
+                if kept:
+                    expect["headers"] = kept
+                expect["body"] = answer.json() if answer.content else None
+                step = {"now": iso(when), "request": request, "expect": expect}
+                if loose:
+                    step["loose"] = loose
+                steps.append(step)
+        return {
+            "name": self.name,
+            "what": self.what,
+            "settings": dict(VALIDATOR_DEFAULTS, **self.settings),
+            "agentKeys": self.agent_keys,
+            "server": self.server,
+            "steps": steps,
+        }
+
+
+def key_by_did(did: str) -> Key:
+    return next(k for k in _KEYS.values() if k.did == did)
+
+
+def route_fill(fill: Dict[str, Any]) -> str:
+    """A large body, from its short form: `text` repeated `count` times, or
+    `json` with the list at `list` made of `item` repeated `count` times."""
+    if "text" in fill:
+        return fill["text"] * fill["count"]
+    body = json.loads(json.dumps(fill["json"]))
+    body[fill["list"]] = [fill["item"]] * fill["count"]
+    return json.dumps(body, separators=(",", ":"))
+
+
+def route_cases() -> List[Route]:
+    val, val2 = key("validator-1"), key("validator-2")
+    a, b = key("agent-1"), key("agent-2")
+    auth = key("authority-1")
+    base = {"did": val.did}
+    enforce = {"did": val.did, "sessionLineage": "enforce"}
+    out: List[Route] = []
+    path_a = f"/{a.did}/{sid(1)}"
+    g = Agent(a, sid(1), audience=val.did)
+    h0, h1, _ = g.beat(at(0)), g.beat(at(60)), g.beat(at(120))
+
+    out.append(
+        Route("healthz", "What the validator says about itself.", base).call(
+            at(0), "GET", "/healthz"
+        )
+    )
+    members = sorted([val.did, val2.did])
+    out.append(
+        Route(
+            "healthz_quorum",
+            "A quorum member names every member.",
+            {"did": val.did, "quorumMembers": members},
+        ).call(at(0), "GET", "/healthz")
+    )
+    out.append(
+        Route(
+            "healthz_in_process_quorum",
+            "A quorum run in one process names its members.",
+            {"did": val.did, "inProcessQuorum": [val2.did]},
+        ).call(at(0), "GET", "/healthz")
+    )
+    out.append(
+        Route(
+            "heartbeat_accepted",
+            "A heartbeat that is taken gets the signed voucher, "
+            "and the voucher can be fetched until it runs out.",
+            base,
+        )
+        .beat(at(0), h0, loose=VOUCHER_LOOSE)
+        .call(
+            at(1),
+            "GET",
+            "/vouchers" + path_a,
+            loose=["body.id", "body.proof.proofValue", "headers.etag"],
+        )
+        .call(at(2), "GET", "/sessions" + path_a)
+        .call(at(121), "GET", "/vouchers" + path_a)
+    )
+    out.append(
+        Route(
+            "heartbeat_refused", "A refusal is an answer with its reasons, status 422.", base
+        ).beat(at(0), edited(h0, a.signer, audience=val2.did))
+    )
+    out.append(
+        Route(
+            "heartbeat_audience_missing",
+            "A heartbeat that names no validator is refused with the name to use.",
+            base,
+        ).beat(at(0), Agent(a, sid(2)).beat(at(0)))
+    )
+    g2 = Agent(a, sid(3), audience=val.did)
+    k0 = g2.beat(at(0))
+    g2.beat(at(60))
+    g2.beat(at(120))
+    g2.beat(at(180))
+    k4 = g2.beat(at(240))
+    out.append(
+        Route(
+            "session_lapsed",
+            "A lapsed session's voucher is no longer served, and the session status says so.",
+            base,
+        )
+        .beat(at(0), k0, loose=VOUCHER_LOOSE)
+        .beat(at(240), k4)
+        .call(at(241), "GET", f"/vouchers/{a.did}/{sid(3)}")
+        .call(at(242), "GET", f"/sessions/{a.did}/{sid(3)}")
+    )
+    out.append(
+        Route(
+            "broken_chain_evidence",
+            "A broken chain is answered with the heartbeats that broke it.",
+            base,
+        )
+        .beat(at(0), h0, loose=VOUCHER_LOOSE)
+        .beat(at(60), edited(h1, a.signer, canaryReveal=secret_of(200)))
+        .call(at(61), "GET", "/sessions" + path_a)
+    )
+    for name, headers, what in (
+        (
+            "content_type_text",
+            {"content-type": "text/plain"},
+            "A body that is not JSON by its type is refused.",
+        ),
+        (
+            "content_type_with_charset",
+            {"content-type": "application/json; charset=utf-8"},
+            "A JSON type with a charset is taken.",
+        ),
+    ):
+        out.append(
+            Route(f"heartbeat_{name}", what, base).call(
+                at(0), "POST", "/heartbeat", body=h0, headers=headers, loose=VOUCHER_LOOSE
+            )
+        )
+    out.append(
+        Route(
+            "heartbeat_body_too_large", "A body over 1 MiB is refused before it is read.", base
+        ).call(at(0), "POST", "/heartbeat", fill={"text": " ", "count": 1024 * 1024 + 1})
+    )
+    out.append(
+        Route(
+            "heartbeat_too_many_leaf_hashes",
+            "More than 10,000 leaf hashes are refused before anything else is checked.",
+            base,
+        ).call(
+            at(0),
+            "POST",
+            "/heartbeat",
+            fill={
+                "json": h0,
+                "list": "actionLeafHashes",
+                "item": h0["actionLeafHashes"][0],
+                "count": 10001,
+            },
+        )
+    )
+    for name, body, what in (
+        ("not_json", "{", "A body that is not JSON."),
+        ("nan", '{"subject_did":NaN}', "NaN is not JSON."),
+        ("not_object", "[1]", "A body that is not an object."),
+        ("no_session", {"subject_did": a.did}, "A body with no session."),
+        ("did_not_text", {"subject_did": 7, "session_id": "s"}, "A DID that is not text."),
+        (
+            "did_too_long",
+            {"subject_did": "did:key:" + "z" * 1020, "session_id": "s"},
+            "A DID longer than 1024 characters.",
+        ),
+        ("issued_at_not_text", dict(h0, issued_at=5), "A date that is not text."),
+        ("canary_not_text", dict(h0, canaryCommitment=5), "A canary value that is not text."),
+        (
+            "canary_too_long",
+            dict(h0, canaryReveal="u" * 129),
+            "A canary value over 128 characters.",
+        ),
+    ):
+        out.append(
+            Route(f"heartbeat_body_{name}", what, base).call(at(0), "POST", "/heartbeat", body=body)
+        )
+    out.append(
+        Route(
+            "heartbeat_revoked",
+            "A revoked agent is refused, and its voucher is no longer served.",
+            base,
+        )
+        .beat(at(0), h0, loose=VOUCHER_LOOSE)
+        .call(
+            at(10),
+            "POST",
+            "/revoke",
+            body={"did": a.did, "reason": "key lost"},
+            headers={"authorization": f"Bearer {TOKEN}"},
+        )
+        .beat(at(60), h1)
+        .call(at(61), "GET", "/vouchers" + path_a)
+        .call(at(62), "GET", "/sessions" + path_a)
+    )
+    out.append(
+        Route(
+            "revocation_unavailable",
+            "When revocation cannot be asked, nothing is signed or served.",
+            base,
+            revocation="unavailable",
+        )
+        .beat(at(0), h0)
+        .call(at(1), "GET", "/sessions" + path_a)
+        .call(
+            at(2),
+            "POST",
+            "/revoke",
+            body={"did": a.did},
+            headers={"authorization": f"Bearer {TOKEN}"},
+        )
+    )
+    out.append(
+        Route(
+            "voucher_not_modified", "A voucher fetched again with its ETag is not sent again.", base
+        )
+        .beat(at(0), h0, loose=VOUCHER_LOOSE)
+        .call(
+            at(1),
+            "GET",
+            "/vouchers" + path_a,
+            loose=["body.id", "body.proof.proofValue", "headers.etag"],
+        )
+        .call(at(2), "GET", f"/vouchers/{b.did}/{sid(1)}")
+    )
+    out.append(
+        Route(
+            "revoke_not_enabled",
+            "Without an operator token, revoke and reset are turned off.",
+            base,
+            token=None,
+        )
+        .call(at(0), "POST", "/revoke", body={"did": a.did})
+        .call(at(1), "POST", "/reset", body={"did": a.did, "session_id": sid(1)})
+    )
+    out.append(
+        Route("revoke_checks", "Revoke asks for the operator and a well formed body.", base)
+        .call(
+            at(0), "POST", "/revoke", body={"did": a.did}, headers={"authorization": "Bearer wrong"}
+        )
+        .call(
+            at(1),
+            "POST",
+            "/revoke",
+            body={"did": a.did},
+            headers={"authorization": f"Basic {TOKEN}"},
+        )
+        .call(
+            at(2),
+            "POST",
+            "/revoke",
+            body={"did": a.did},
+            headers={"authorization": f"Bearer {TOKEN}", "content-type": "text/plain"},
+        )
+        .call(
+            at(3),
+            "POST",
+            "/revoke",
+            body={"reason": "x"},
+            headers={"authorization": f"Bearer {TOKEN}"},
+        )
+        .call(
+            at(4),
+            "POST",
+            "/revoke",
+            body={"did": a.did, "reason": 5},
+            headers={"authorization": f"Bearer {TOKEN}"},
+        )
+        .call(at(5), "POST", "/revoke", body="[]", headers={"authorization": f"Bearer {TOKEN}"})
+        .call(
+            at(6),
+            "POST",
+            "/revoke",
+            body={"did": a.did, "revoked_by": "did:web:ops.example"},
+            headers={"authorization": f"Bearer {TOKEN}"},
+        )
+    )
+    g3 = Agent(a, sid(1), audience=val.did)
+    j0 = g3.beat(at(0))
+    g3.new_session(sid(2))
+    n0 = g3.beat(at(60))
+    copy = Agent(a, sid(4), audience=val.did, predecessor={"session": sid(1)})
+    out.append(
+        Route(
+            "reset_routes",
+            "The operator's reset: one session, a new key after a "
+            "freeze, and the authority records.",
+            enforce,
+        )
+        .beat(at(0), j0, loose=VOUCHER_LOOSE)
+        .beat(at(60), edited(h1, a.signer, canaryReveal=secret_of(200)))
+        .call(
+            at(61),
+            "POST",
+            "/reset",
+            body={"did": a.did, "session_id": sid(1)},
+            headers={"authorization": f"Bearer {TOKEN}"},
+        )
+        .call(
+            at(62),
+            "POST",
+            "/reset",
+            body={"did": a.did},
+            headers={"authorization": f"Bearer {TOKEN}"},
+        )
+        .beat(at(63), n0, loose=VOUCHER_LOOSE)
+        .beat(at(70), copy.beat(at(70)))
+        .call(at(71), "GET", f"/equivocations/{a.did}")
+        .call(at(72), "GET", f"/lineage/{a.did}")
+        .call(
+            at(73),
+            "POST",
+            "/reset",
+            body={"did": a.did, "new_key": a.multikey},
+            headers={"authorization": f"Bearer {TOKEN}"},
+        )
+        .call(
+            at(74),
+            "POST",
+            "/reset",
+            body={"did": a.did, "new_key": "not a key"},
+            headers={"authorization": f"Bearer {TOKEN}"},
+        )
+        .call(
+            at(75),
+            "POST",
+            "/reset",
+            body={"did": a.did, "new_key": b.multikey},
+            headers={"authorization": f"Bearer {TOKEN}"},
+        )
+        .call(at(76), "GET", f"/lineage/{a.did}")
+        .call(
+            at(77),
+            "POST",
+            "/reset",
+            body={"did": a.did, "authority_issuer": "*"},
+            headers={"authorization": f"Bearer {TOKEN}"},
+        )
+        .call(
+            at(78),
+            "POST",
+            "/reset",
+            body={"did": a.did, "authority_issuer": 5},
+            headers={"authorization": f"Bearer {TOKEN}"},
+        )
+    )
+    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}}
+    state = authority_state(auth, a.did, 2, number=30)
+    out.append(
+        Route(
+            "authority_state_push",
+            "Anyone may push a newer authority state; only one that verifies is kept.",
+            trusted,
+        )
+        .call(at(0), "POST", "/authority-state", body=state)
+        .call(at(1), "POST", "/authority-state", body=state)
+        .call(
+            at(2),
+            "POST",
+            "/authority-state",
+            body="{",
+        )
+        .call(at(3), "POST", "/authority-state", body="[]")
+        .call(at(4), "POST", "/authority-state", body=state, headers={"content-type": "text/plain"})
+    )
+    out.append(
+        Route("lineage_and_equivocations_empty", "An agent the validator never saw.", base)
+        .call(at(0), "GET", f"/lineage/{a.did}")
+        .call(at(1), "GET", f"/equivocations/{a.did}")
+        .call(at(2), "GET", f"/sessions/{a.did}/{sid(1)}")
+        .call(at(3), "GET", f"/vouchers/{a.did}/{sid(1)}")
+    )
+    out.append(
+        Route(
+            "host_allowed",
+            "A validator with allowed host names answers only those.",
+            base,
+            allowed_hosts=["validator.example"],
+        )
+        .call(at(0), "GET", "/healthz")
+        .call(at(1), "GET", "/healthz", headers={"host": "validator.example:8443"})
+        .call(at(2), "GET", "/healthz", headers={"host": "evil.example"})
+    )
+    out.append(
+        Route(
+            "host_loopback",
+            "A validator on this machine answers only this machine's names.",
+            base,
+            loopback_only=True,
+        )
+        .call(at(0), "GET", "/healthz", headers={"host": "localhost:8080"})
+        .call(at(1), "GET", "/healthz", headers={"host": "127.0.0.1"})
+        .call(at(2), "GET", "/healthz", headers={"host": "[::1]:8080"})
+        .call(at(3), "GET", "/healthz", headers={"host": "rebind.example"})
+    )
+    return out
+
+
+def build_routes_vector() -> Tuple[str, List[Dict[str, Any]]]:
+    with pinned():
+        routes = route_cases()
+    cases = []
+    for route in routes:
+        with pinned(), mock.patch("vouch.status.registry.time", _PinnedTime()):
+            CLOCK.now = T0
+            cases.append(route.run())
+    return (
+        "The validator's web routes: method, path, headers and body in; status, chosen "
+        "headers and body out.",
+        cases,
+    )
+
+
+# ---------------------------------------------------------------------------
+# heartbeat-agent: what an agent signs and sends, step by step
+# ---------------------------------------------------------------------------
+
+
+class _FailingSigner:
+    """A signer whose signing fails (a remote signer that timed out)."""
+
+    def __init__(self, k: Key) -> None:
+        self.did = k.did
+        self._k = k
+
+    def verification_method_id(self) -> str:
+        return self._k.signer.verification_method_id()
+
+    @property
+    def _sign_func(self) -> Callable[[bytes], bytes]:
+        def fail(_: bytes) -> bytes:
+            raise TimeoutError("the signer did not answer")
+
+        return fail
+
+
+def agent_case(
+    name: str,
+    what: str,
+    steps: List[Tuple[Any, ...]],
+    *,
+    k: Optional[Key] = None,
+    session_id: str = "",
+    audience: Any = "validator",
+    predecessor: Any = "genesis",
+    earlier: int = 2,
+    state: Optional[Dict[str, Any]] = None,
+    store: Optional[str] = None,
+    store_text: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Run `steps` on one Python session and record what each gives.
+
+    `store` is None (no lineage file), "create" (a file made with the key) or
+    "file" (the file `store_text`, left by an earlier process)."""
+    from vouch.heartbeat.lineage import AgentLineageStore
+    from vouch.heartbeat.session import HeartbeatError
+
+    k = k or key("agent-1")
+    val = key("validator-1")
+    audience = val.did if audience == "validator" else audience
+    session_id = session_id or sid(1)
+    agent = Agent.__new__(Agent)
+    agent.key, agent.label, agent.secrets = k, f"{k.name}:{session_id}", []
+    out_steps: List[Dict[str, Any]] = []
+    with tempfile.TemporaryDirectory() as folder:
+        lineage = None
+        file_name = hashlib.sha256(k.did.encode()).hexdigest()[:32] + ".json"
+        path = os.path.join(folder, file_name)
+        if store == "file":
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(store_text or "")
+        if store is not None:
+            lineage = AgentLineageStore(k.did, folder, create=(store == "create"))
+        from vouch.heartbeat.session import HeartbeatSession
+
+        with mock.patch("os.urandom", side_effect=agent._secret):
+            session = HeartbeatSession(
+                subject_did=k.did,
+                session_id=session_id,
+                signer=k.signer,
+                audience=audience,
+                predecessor=None if store is not None else predecessor,
+                earlier_reveals=earlier,
+                authority_state=state,
+                lineage_store=lineage,
+            )
+        agent.session = session
+
+        def file_text() -> Optional[str]:
+            if lineage is None or not os.path.exists(path):
+                return None
+            with open(path, encoding="utf-8") as handle:
+                return handle.read()
+
+        for step in steps:
+            do = step[0]
+            record: Dict[str, Any] = {"do": do}
+            with mock.patch("os.urandom", side_effect=agent._secret):
+                try:
+                    if do == "record":
+                        actions, calls = step[1], step[2]
+                        record.update(actions=actions, calls=calls)
+                        for action in actions:
+                            session.record_action(action.encode("utf-8"))
+                        for call in calls:
+                            session.collector.record_api_call(
+                                call["endpoint"],
+                                tokens=call.get("tokens", 0),
+                                resource=call.get("resource"),
+                                drift=call.get("drift"),
+                            )
+                        out_steps.append(record)
+                        continue
+                    if do == "build":
+                        record["now"] = iso(step[1])
+                        record["expect"] = {"request": session.build_request(now=step[1]).to_dict()}
+                    elif do == "resend":
+                        record["now"] = iso(step[1])
+                        record["expect"] = {"request": session.retry_request(now=step[1]).to_dict()}
+                    elif do == "buildFails":
+                        record["now"] = iso(step[1])
+                        good = session.signer
+                        session.signer = _FailingSigner(k)
+                        try:
+                            session.build_request(now=step[1])
+                            record["expect"] = {"error": False}
+                        except Exception:  # noqa: BLE001 - the failure is the case
+                            record["expect"] = {"error": True}
+                        finally:
+                            session.signer = good
+                    elif do == "openingResend":
+                        record["now"] = iso(step[1])
+                        again = session.take_opening_resend(now=step[1])
+                        record["expect"] = {"request": again.to_dict() if again else None}
+                    elif do == "newSession":
+                        record["sessionId"] = step[1]
+                        if len(step) > 2:
+                            record["follow"] = step[2]
+                        with mock.patch("uuid.uuid4", return_value=uuid.UUID(step[1][9:])):
+                            session.start_new_session(follow=step[2] if len(step) > 2 else None)
+                        record["expect"] = {"sessionId": session.session_id}
+                    elif do == "follow":
+                        record["sessionId"] = step[1]
+                        session.follow(step[1])
+                        record["expect"] = {"error": False}
+                    elif do == "dropAudience":
+                        record.update(audience=step[1], includePending=step[2])
+                        record["expect"] = {
+                            "changed": session.drop_audience(step[1], include_pending=step[2])
+                        }
+                    elif do == "adoptAudience":
+                        record["audience"] = step[1]
+                        record["expect"] = {"changed": session.adopt_audience(step[1])}
+                    elif do == "authorityState":
+                        record["state"] = step[1]
+                        session.set_authority_state(step[1])
+                        record["expect"] = {"error": False}
+                    elif do == "confirm":
+                        record["sessionId"] = step[1]
+                        session.confirm_opening(step[1])
+                        record["expect"] = {"error": False}
+                    else:
+                        raise ValueError(do)
+                except HeartbeatError as e:
+                    record["expect"] = {"error": True, "message": str(e)}
+            if lineage is not None:
+                record["lineageFile"] = file_text()
+            record["intervalIndex"] = session.interval_index
+            out_steps.append(record)
+        if lineage is not None:
+            lineage.close()
+    case: Dict[str, Any] = {
+        "name": name,
+        "what": what,
+        "agent": {
+            "key": k.name,
+            "did": k.did,
+            "sessionId": session_id,
+            "audience": audience,
+            "predecessor": None if store is not None else predecessor,
+            "earlierReveals": earlier,
+            "authorityState": state,
+        },
+        "lineageStore": store,
+    }
+    if store == "file":
+        case["lineageFileAtStart"] = store_text
+    case["secrets"] = agent.secrets
+    case["steps"] = out_steps
+    return case
+
+
+def agent_cases() -> List[Dict[str, Any]]:
+    a, b = key("agent-1"), key("agent-2")
+    val, val2 = key("validator-1"), key("validator-2")
+    auth = key("authority-1")
+    call = {
+        "endpoint": "https://api.example.com/orders",
+        "tokens": 120,
+        "resource": "order:1",
+        "drift": 0.25,
+    }
+    rec = ("record", ["read:order/1", "write:order/1"], [call])
+    out = []
+    out.append(
+        agent_case(
+            "opening",
+            "A session's first heartbeat: no reveal, the predecessor "
+            "it follows, the actions and the digest.",
+            [rec, ("build", at(0))],
+        )
+    )
+    out.append(
+        agent_case(
+            "three_beats",
+            "Each heartbeat reveals the secret the one before it "
+            "promised, and carries the earlier reveals.",
+            [rec, ("build", at(0)), rec, ("build", at(60)), ("build", at(120)), ("build", at(180))],
+        )
+    )
+    for n in (0, 1, 3):
+        out.append(
+            agent_case(
+                f"earlier_reveals_{n}",
+                f"With earlierReveals {n}.",
+                [("build", at(60 * i)) for i in range(5)],
+                earlier=n,
+            )
+        )
+    out.append(
+        agent_case(
+            "resend_dated_later",
+            "A resend is the same heartbeat, dated at "
+            "least one second after the last send, whatever the clock says.",
+            [
+                rec,
+                ("build", at(0)),
+                ("build", at(60)),
+                ("resend", at(60)),
+                ("resend", at(100)),
+                ("resend", at(50)),
+                rec,
+                ("build", at(70)),
+            ],
+        )
+    )
+    out.append(
+        agent_case(
+            "clock_goes_back",
+            "A heartbeat is never dated before the one sent last.",
+            [("build", at(120)), ("build", at(100)), ("build", at(130))],
+        )
+    )
+    out.append(
+        agent_case(
+            "resend_before_any_build",
+            "There is nothing to send again before the first build.",
+            [("resend", at(0))],
+        )
+    )
+    out.append(
+        agent_case(
+            "signer_fails",
+            "A build whose signing fails changes nothing: the "
+            "same interval comes next, and the secret made for it is never "
+            "revealed.",
+            [
+                rec,
+                ("build", at(0)),
+                rec,
+                ("buildFails", at(60)),
+                ("build", at(61)),
+                ("build", at(120)),
+            ],
+        )
+    )
+    out.append(
+        agent_case(
+            "new_session",
+            "A new session: a fresh chain at interval 0, an "
+            "opening that names the session before, and that opening beside it.",
+            [
+                ("build", at(0)),
+                ("build", at(60)),
+                rec,
+                ("newSession", sid(2)),
+                ("build", at(70)),
+                ("build", at(130)),
+                ("newSession", sid(3)),
+                ("build", at(140)),
+            ],
+        )
+    )
+    out.append(
+        agent_case(
+            "new_session_follows_other",
+            "A new session that follows a session a validator named.",
+            [("build", at(0)), ("newSession", sid(7), sid(5)), ("build", at(10))],
+        )
+    )
+    out.append(
+        agent_case(
+            "follow_before_first",
+            "Following a session is possible only before the first heartbeat.",
+            [("follow", sid(9)), ("build", at(0)), ("follow", sid(8))],
+            predecessor=None,
+        )
+    )
+    out.append(
+        agent_case(
+            "no_predecessor",
+            "An agent whose history is not known names no predecessor.",
+            [("build", at(0))],
+            predecessor=None,
+        )
+    )
+    out.append(
+        agent_case(
+            "no_audience",
+            "Without an audience the heartbeat names none.",
+            [("build", at(0))],
+            audience=None,
+        )
+    )
+    out.append(
+        agent_case(
+            "audience_list",
+            "A quorum's members, all named.",
+            [("build", at(0))],
+            audience=sorted([val.did, val2.did]),
+        )
+    )
+    out.append(
+        agent_case(
+            "drop_audience",
+            "The audience is dropped, the waiting heartbeat "
+            "signed again without it, and adopted back later.",
+            [
+                ("build", at(0)),
+                ("dropAudience", val2.did, True),
+                ("dropAudience", val.did, True),
+                ("resend", at(1)),
+                ("adoptAudience", val.did),
+                ("adoptAudience", val2.did),
+                ("resend", at(2)),
+                ("build", at(60)),
+            ],
+        )
+    )
+    full = authority_state(auth, a.did, 3, number=40)
+    newer = authority_state(auth, a.did, 4, number=41)
+    out.append(
+        agent_case(
+            "authority_state",
+            "The digest of the authority state is signed; the state rides beside the body.",
+            [
+                ("build", at(0)),
+                ("authorityState", newer),
+                ("build", at(60)),
+                ("authorityState", authority_state(auth, b.did, 1, number=42)),
+            ],
+            state=full,
+        )
+    )
+    many = {"endpoint": "e", "tokens": 1}
+    out.append(
+        agent_case(
+            "digest",
+            "The digest counts calls, tokens and resources, and averages the drift.",
+            [
+                (
+                    "record",
+                    [],
+                    [dict(call, resource=f"r:{i % 3}", drift=i / 10) for i in range(7)] + [many],
+                ),
+                ("build", at(0)),
+                ("build", at(60)),
+            ],
+        )
+    )
+    out.append(
+        agent_case(
+            "many_actions",
+            "Every action recorded goes into the next heartbeat, in order.",
+            [("record", [f"act:{i}" for i in range(40)], []), ("build", at(0))],
+        )
+    )
+    out.append(
+        agent_case(
+            "lineage_file",
+            "With a lineage file made with the key: the opening "
+            "is written before it is sent, and a validator's yes confirms it.",
+            [
+                rec,
+                ("build", at(0)),
+                ("build", at(60)),
+                ("confirm", sid(1)),
+                ("newSession", sid(2)),
+                ("build", at(70)),
+                ("confirm", sid(2)),
+            ],
+            store="create",
+        )
+    )
+    left = agent_case("lineage_file_left", "", [("build", at(0))], store="create")
+    pending = left["steps"][-1]["lineageFile"]
+    out.append(
+        agent_case(
+            "restart_with_pending_opening",
+            "A new process finds an opening "
+            "no validator confirmed: it sends it again once, dated later, and its "
+            "own session follows it.",
+            [("openingResend", at(30)), ("openingResend", at(31)), ("build", at(32))],
+            session_id=sid(2),
+            store="file",
+            store_text=pending,
+        )
+    )
+    confirmed = agent_case(
+        "lineage_file_confirmed", "", [("build", at(0)), ("confirm", sid(1))], store="create"
+    )
+    out.append(
+        agent_case(
+            "restart_after_confirm",
+            "A new process whose last opening was "
+            "confirmed follows it, with nothing to send again.",
+            [("openingResend", at(30)), ("build", at(31))],
+            session_id=sid(2),
+            store="file",
+            store_text=confirmed["steps"][-1]["lineageFile"],
+        )
+    )
+    out.append(
+        agent_case(
+            "lineage_unknown",
+            "No lineage file: the history is not known, and the opening names no predecessor.",
+            [("build", at(0))],
+            store="missing",
+        )
+    )
+    return out
+
+
+def build_agent_vector() -> Tuple[str, List[Dict[str, Any]]]:
+    with pinned():
+        cases = agent_cases()
+    return (
+        "What an agent signs and sends, step by step: the canary secrets it makes, the exact "
+        "signed heartbeat of each build and resend, and its lineage file after each step.",
+        cases,
+    )
+
+
+# Scheduler scripts: what the agent does with each answer. The Python fix
+# on fix/heartbeat-recovery changes these, so they are made after it lands.
+AGENT_WAITING: Dict[str, str] = {
+    "scheduler_accepted_voucher": "an answer with a voucher, then the next beat one interval later",
+    "scheduler_lost_answer_resend": "no answer: the same heartbeat at the next beat",
+    "scheduler_lapse_one_validator": "a lapse answered by one validator starts a new session",
+    "scheduler_refusals_in_a_row": "more refusals in a row than maxMissed start a new session",
+    "scheduler_clock_jump_ahead": "a clock that jumped ahead and back recovers",
+    "scheduler_date_refusal_waits": "a refusal of the date alone waits for the clock",
+    "scheduler_unconfirmed_openings": "after five sessions no validator took, the fifth is kept",
+    "scheduler_action_limit": "a heartbeat carries at most 10,000 actions, the rest wait",
+    "scheduler_audience_adopted": "an audience learned from an answer signs the waiting heartbeat again",
+    "scheduler_audience_from_healthz": "the validator's name is asked from GET /healthz",
+    "scheduler_lineage_required_follow": "a validator's head is followed when the history is not known",
+    "scheduler_superseded": "a newer session of the key is reported",
+    "scheduler_frozen_proven": "a freeze with a proof that holds is reported as a second key",
+    "scheduler_broken_chain_own": "a broken chain with only the agent's own heartbeats",
+    "scheduler_broken_chain_foreign": "a broken chain with a heartbeat the agent never signed",
+    "scheduler_quorum_rejections": "each quorum member's reasons are read",
+    "scheduler_restart_on_broken_chain": "restartOnBrokenChain with one validator",
+    "session_forked_process": "a session or lineage file used in a forked copy is refused",
+}
+# ---------------------------------------------------------------------------
+# Writing the files
+# ---------------------------------------------------------------------------
+
+# Cases whose answer the Python fix on branch fix/heartbeat-recovery changes.
+# They are made once that fix has landed.
+WAITING: Dict[str, str] = {
+    "lapse_requires_reset_quiet_session": "a session quiet for too long counts as lapsed",
+    "signature_unpublished_key_name": "the key is named the way the DID publishes it",
+    "first_heartbeat_with_reveal": "a session's first heartbeat carries no canary reveal",
+    "later_heartbeat_with_predecessor": "only a session's first heartbeat names a predecessor",
+    "equivocation_unpublished_key_name": "the key is named the way the DID publishes it",
+    "journal_written_equivocation_unpublished_key_name": "the second opening's key name is "
+    "checked first, so no freeze is written",
+    "journal_read_equivocation_unpublished_key_name": "the journal of the case above",
+    "healthz_in_process_quorum": "a quorum run in one process names its members",
+    "heartbeat_audience_missing": "the refusal says which name to put in the audience",
+}
+
+# Cases that can be made only once the fix has landed.
+FILES_WAITING: Dict[str, str] = {
+    "journal_older_opening_unpublished_name": "a journal written by an older version holds an "
+    "opening signed under a key name the DID does not publish; a second opening after the "
+    "same session is refused, and nothing is frozen without a proof that holds",
+}
+
+
+def _split(cases: List[Dict[str, Any]], waiting: Dict[str, str]) -> Tuple[List[Any], List[Any]]:
+    kept = [c for c in cases if c["name"] not in waiting]
+    held = [
+        {"name": c["name"], "for": WAITING_FOR, "what": waiting[c["name"]]}
+        for c in cases
+        if c["name"] in waiting
+    ]
+    return kept, held
+
+
+def _run_scripts(make: Callable[[], List[Script]]) -> List[Dict[str, Any]]:
+    with pinned():
+        scripts = make()
+    cases = []
+    for script in scripts:
+        with pinned():
+            CLOCK.now = T0
+            cases.append(script.run())
+    return cases
+
+
+def build_validator_vector() -> Tuple[str, List[Dict[str, Any]]]:
+    return (
+        "One heartbeat in, one answer out: what a validator says to each heartbeat of a "
+        "script, the session it keeps after it, and its lineage records.",
+        _run_scripts(validator_scripts),
+    )
+
+
+def build_validator_random() -> Tuple[str, List[Dict[str, Any]]]:
+    return (
+        "Random walks of one agent and one validator, made from a fixed seed: beats on "
+        "time and late, beats never sent, resends, replays, wrong reveals and clocks that "
+        "are off. The same form as vector.json.",
+        _run_scripts(random_scripts),
+    )
+
+
+def serialize(vector: Dict[str, Any]) -> str:
+    """The vector as text: one case on each line, so a change shows as one line."""
+    head = {k: v for k, v in vector.items() if k not in ("cases", "waiting")}
+    lines = ["{"]
+    for name, value in head.items():
+        lines.append(f" {json.dumps(name)}: {json.dumps(value, ensure_ascii=False)},")
+    for name in ("cases", "waiting"):
+        items = vector[name]
+        lines.append(f' "{name}": [')
+        for i, item in enumerate(items):
+            comma = "," if i + 1 < len(items) else ""
+            lines.append("  " + json.dumps(item, ensure_ascii=False, separators=(",", ":")) + comma)
+        lines.append(" ]" + ("," if name == "cases" else ""))
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+Builder = Callable[[], Tuple[str, List[Dict[str, Any]]]]
+FILES: List[Tuple[str, Builder]] = [
+    ("heartbeat-validator/vector.json", build_validator_vector),
+    ("heartbeat-validator/random.json", build_validator_random),
+    ("heartbeat-files/vector.json", build_files_vector),
+    ("heartbeat-store/cases.json", build_store_cases),
+    ("heartbeat-routes/vector.json", build_routes_vector),
+    ("heartbeat-agent/vector.json", build_agent_vector),
+    ("conformance-receipt/vector.json", build_receipt_vector),
+]
+
+
+def build(path: str, builder: Builder) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    _KEYS.clear()
+    description, cases = builder()
+    names = [c["name"] for c in cases]
+    assert len(names) == len(set(names)), f"{path}: case names repeat"
+    kept, held = _split(cases, {n: w for n, w in WAITING.items() if n in names})
+    extra = {
+        "heartbeat-agent/vector.json": AGENT_WAITING,
+        "heartbeat-files/vector.json": FILES_WAITING,
+    }.get(path, {})
+    held += [{"name": n, "for": WAITING_FOR, "what": w} for n, w in extra.items()]
+    vector = {
+        "description": description,
+        "made": "scripts/gen_heartbeat_vectors.py, from the Python reference",
+        "version": 1,
+        "keys": {k.name: k.table() for k in sorted(_KEYS.values(), key=lambda k: k.name)},
+        "cases": kept,
+        "waiting": held,
+    }
+    return vector, cases
+
+
+def _digest_line(path: str, case: Dict[str, Any]) -> str:
+    text = json.dumps(case, sort_keys=True, separators=(",", ":"))
+    return f"{path} {case['name']} {hashlib.sha256(text.encode()).hexdigest()[:16]}"
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--check", action="store_true", help="fail when a file is out of date")
+    parser.add_argument("--digests", action="store_true", help="print one line for each case")
+    parser.add_argument("--only", help="make the files whose path starts with this only")
+    args = parser.parse_args(argv)
+    stale = []
+    seen = set()
+    for path, builder in FILES:
+        if args.only and not path.startswith(args.only):
+            continue
+        vector, every = build(path, builder)
+        seen.update(c["name"] for c in every)
+        if args.digests:
+            for case in every:
+                print(_digest_line(path, case))
+            continue
+        target = VECTORS / path
+        text = serialize(vector)
+        if args.check:
+            if not target.exists() or target.read_text(encoding="utf-8") != text:
+                stale.append(path)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        print(
+            f"wrote test-vectors/{path}: {len(vector['cases'])} cases, "
+            f"{len(vector['waiting'])} waiting, {len(text)} bytes"
+        )
+    if not args.only:
+        missing = sorted(set(WAITING) - seen)
+        if missing:
+            print("waiting cases that no file makes: " + ", ".join(missing))
+            return 1
+    if stale:
+        print("out of date: " + ", ".join(stale))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
