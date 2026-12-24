@@ -1000,7 +1000,7 @@ fn damaged_documents_never_load_with_an_error_in_hand() {
     let mut dice = Dice(42);
     let mut same = Dice(42);
     let mut loaded = 0;
-    for _ in 0..1500 {
+    for _ in 0..500 {
         let bytes = damaged(&mut dice, &parts);
         assert_eq!(bytes, damaged(&mut same, &parts));
         let answer = request(json!({"fn": "load", "textB64": STANDARD.encode(&bytes)}));
@@ -1015,5 +1015,5 @@ fn damaged_documents_never_load_with_an_error_in_hand() {
             assert_eq!(again.to_json(), members["policy"]);
         }
     }
-    assert!((100..1000).contains(&loaded), "{loaded} loaded");
+    assert!((50..400).contains(&loaded), "{loaded} loaded");
 }

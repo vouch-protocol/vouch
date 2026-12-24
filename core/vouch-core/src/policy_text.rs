@@ -213,6 +213,7 @@ impl Scanner<'_> {
                 let text = self.string()?;
                 return Ok(text.map_or(Raw::NotText, |t| Raw::Plain(Json::Text(t))));
             }
+            Some(b'0'..=b'9') => return self.number(),
             _ => {}
         }
         for (word, value) in [
