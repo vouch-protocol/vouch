@@ -3,8 +3,8 @@
 Collects every fixed reason string a credential check can give:
 
 - the guard's reasons and details (``vouch/guard/_engine.py``, the vocabulary
-  the TypeScript and Go guards share) and the rules' reasons
-  (``vouch/policy/rules.py``);
+  the TypeScript and Go guards share), the details the agent card check adds
+  (``vouch/guard/a2a.py``) and the rules' reasons (``vouch/policy/rules.py``);
 - the Rust core's reasons: the ``REASON_*``, ``STATUS_*`` and ``DETAIL_*`` constants, and
   the literal reasons the verifier decision and the delegation chain check
   return (``core/vouch-core/src``);
@@ -161,6 +161,7 @@ def core_reasons() -> List[Tuple[str, str, str]]:
 
 def guard_reasons() -> List[Tuple[str, str, str]]:
     import vouch.guard._engine as engine
+    import vouch.guard.a2a as cards
     from vouch.policy import rules
 
     out: List[Tuple[str, str, str]] = []
@@ -171,6 +172,10 @@ def guard_reasons() -> List[Tuple[str, str, str]]:
     for name in sorted(dir(engine)):
         if name.startswith("DETAIL_"):
             out.append((getattr(engine, name), "guard-detail", "vouch/guard/_engine.py"))
+    # The details of its own that the agent card check gives.
+    for name in sorted(cards.__all__):
+        if name.startswith("DETAIL_"):
+            out.append((getattr(cards, name), "guard-detail", "vouch/guard/a2a.py"))
     return out
 
 

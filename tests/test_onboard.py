@@ -222,6 +222,16 @@ def test_typescript_and_go_verifiers_call_the_real_sdk(workspace):
     assert 'import { verify } from "@vouch-protocol-official/sdk"' in ts
     assert "await verify(token, ISSUER_PUBLIC_KEY)" in ts
     assert "throw new Error" not in ts
+    # It counts the header's lines before it reads the header, and takes one.
+    count = (
+        "req.rawHeaders.filter("
+        '(name, at) => at % 2 === 0 && name.toLowerCase() === "vouch-credential")'
+    )
+    once = (
+        'if (sent.length > 1) return res.status(401).send("Send the Vouch-Credential header once");'
+    )
+    assert count in ts and once in ts
+    assert ts.index(once) < ts.index('req.header("Vouch-Credential")')
 
     assert run(workspace, lang="go") == 0
     go = (workspace.out / "vouch-verifier.go").read_text()
@@ -230,6 +240,11 @@ def test_typescript_and_go_verifiers_call_the_real_sdk(workspace):
     assert "signer.VerifyWith(" in go
     assert "signer.WithPublicKey(issuerKey), signer.WithClockSkew(30)" in go
     assert "passport.Issuer != IssuerDID" in go
+    # It takes the credential header once, before it reads the credential.
+    once = 'if len(r.Header.Values("Vouch-Credential")) > 1 {'
+    assert once in go and '"send the Vouch-Credential header once"' in go
+    assert go.index(once) < go.index('if token == "" {')
+    assert go.index(once) < go.index("json.Unmarshal([]byte(token), &credential)")
 
 
 @pytest.mark.parametrize("lang,ext", [("python", "py"), ("typescript", "ts"), ("go", "go")])
@@ -376,6 +391,18 @@ def test_verifier_rejects_an_action_off_the_allowlist(workspace, api):
 @pytest.mark.parametrize("garbage", ["not json", "{}", "[]", '{"issuer": "did:web:x"}'])
 def test_verifier_rejects_garbage(workspace, api, garbage):
     assert api.post("/example", headers={"Vouch-Credential": garbage}).status_code == 401
+
+
+def test_verifier_takes_the_credential_header_once(workspace, api):
+    signed = [as_header(vouch.sign(stored_keys(), intent("http.post"))) for _ in range(3)]
+    one, two, three = [("Vouch-Credential", h["Vouch-Credential"]) for h in signed]
+
+    for pairs in ([one, two], [one, one], [one, ("Vouch-Credential", "")]):
+        response = api.post("/example", headers=pairs)
+        assert response.status_code == 401, pairs
+        assert response.json()["detail"] == "Send the Vouch-Credential header once"
+    assert api.post("/example").json()["detail"] == "Missing Vouch-Credential"
+    assert api.post("/example", headers=[three]).status_code == 200
 
 
 # ---------------------------------------------------------------------------

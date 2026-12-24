@@ -13,7 +13,8 @@
         return {"agent": passport.iss}
 
 The credential comes in the ``Vouch-Credential`` header only (a SessionVoucher
-in ``Vouch-Session-Voucher``). The call binds to the action (default: the
+in ``Vouch-Session-Voucher``), and a request that sends two credentials there
+is refused. The call binds to the action (default: the
 endpoint function's name) and the resource: by default the method and the
 request URL (``METHOD scheme://host/path`` plus ``?query``), and for ``POST``,
 ``PUT`` and ``PATCH``, and ``DELETE`` with a body, the body too
@@ -65,6 +66,7 @@ from vouch.guard._engine import (
     Decision,
     Guard,
 )
+from vouch.guard._headers import joined_value
 from vouch.guard._peer import check_peer_reader
 from vouch.guard._resource import BODY_BOUND_METHODS, http_resource, resource_problem
 
@@ -237,10 +239,10 @@ class RouteGuard:
         name = action or _endpoint_name(request)
         check_resource(resource, request.path_params, name)
         limit = self.guard.policy.credential.max_bytes
-        credential = request.headers.get(self.header)
+        credential = joined_value(request.headers.getlist(self.header))
         if credential is not None and len(credential.encode("utf-8", "surrogateescape")) > limit:
             return Decision(False, REASON_NOT_READABLE, DETAIL_TOO_LARGE), None
-        voucher = _voucher(request.headers.get(self.voucher_header), limit)
+        voucher = _voucher(joined_value(request.headers.getlist(self.voucher_header)), limit)
         in_body = request.method.upper() in BODY_BOUND_METHODS
         if resource is None and bind_body and in_body and _body_is_gone(request):
             self._say_gone(name)
