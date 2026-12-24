@@ -14,6 +14,7 @@ var ruleEntries = []struct {
 }{
 	{"accountability", AccountabilityRules},
 	{"trail file", TrailFile},
+	{"limits", LimitsRules},
 	{"identity", IdentityRules},
 }
 

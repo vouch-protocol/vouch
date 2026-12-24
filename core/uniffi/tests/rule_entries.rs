@@ -22,6 +22,7 @@ const ENTRIES: &[(&str, CRule, UniffiRule)] = &[
         uniffi_side::accountability_rules,
     ),
     ("trail file", c::vouch_trail_file, uniffi_side::trail_file),
+    ("limits", c::vouch_limits_rules, uniffi_side::limits_rules),
     (
         "identity",
         c::vouch_identity_rules,

@@ -6198,6 +6198,35 @@ pub extern "C" fn vouch_identity_rules(
     secret_json_entry(request_json, err_out, vouch_core::identity::rules_json_text)
 }
 
+/// The rules of every limit (vouch_core::limits::rules_json), one JSON
+/// request with the rule's name in "fn":
+///
+/// - "limits.reasons": every fixed reason, asked for when an object is made;
+/// - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
+/// "budget.spend", "budget.check", "budget.record";
+/// - the governor of a task: "governor.request", "governor.levels",
+/// "governor.compile", "governor.prepareCall", "governor.task",
+/// "governor.epoch", "governor.record", "governor.verifyRecord";
+/// - reputation: "reputation.receipt", "reputation.dispute",
+/// "reputation.resolution", "reputation.snapshot", "reputation.proof",
+/// "reputation.pointer", "reputation.admit", "reputation.score",
+/// "reputation.evaluate", "reputation.verify", "reputation.standing",
+/// "grade.step", "grade.badge";
+/// - pacing: "pacing.<module>.<name>".
+///
+/// A rule that keeps a total answers {"next": "read" | "swap" | "done",
+/// ...}: the host's store reads and swaps, and the rule does the sums. It
+/// reads no store, clock or network. The library wipes its copy of the
+/// request, which may hold a secret. NULL (with *err_out set) on a request
+/// it cannot read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_limits_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(request_json, err_out, vouch_core::limits::rules_json_text)
+}
+
 #[cfg(test)]
 mod decision_abi_tests {
     use super::*;

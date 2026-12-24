@@ -737,6 +737,11 @@ namespace vouch_core {
     // one JSON rule entry ({"fn": ...}).
     [Throws=CoreError]
     string identity_rules(string request_json);
+
+    // Budgets, the governor of a task, reputation and pacing, one JSON rule
+    // entry ({"fn": ...}).
+    [Throws=CoreError]
+    string limits_rules(string request_json);
 };
 
 dictionary Ed25519KeyPair {

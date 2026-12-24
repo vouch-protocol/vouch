@@ -18,6 +18,7 @@ from vouch import _core
 ENTRIES = [
     ("accountability_rules", _core.call_secret),
     ("identity_rules", _core.call_secret),
+    ("limits_rules", _core.call_secret),
 ]
 YES = ("ok", "valid", "allow", "allowed", "accepted", "verified")
 

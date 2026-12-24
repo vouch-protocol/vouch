@@ -47,31 +47,53 @@ pub mod collections {
 
 #[cfg(feature = "std")]
 pub mod accountability_json;
+#[cfg(feature = "std")]
+pub mod argument_rules;
 pub mod attenuation;
 #[cfg(feature = "std")]
 pub mod audit_trail;
 pub mod authority_state;
 #[cfg(feature = "std")]
+pub mod budget;
+#[cfg(feature = "std")]
 pub mod call_text;
 #[cfg(feature = "std")]
 pub mod capability;
+#[cfg(feature = "std")]
+pub mod census;
 pub mod credentials;
+#[cfg(feature = "std")]
+pub mod custody;
 pub mod data_integrity;
 pub mod decision;
+#[cfg(feature = "std")]
+pub mod decision_record;
 pub mod delegation;
 #[cfg(feature = "std")]
 pub mod deliberation;
 pub mod did_document;
 pub mod did_web;
 pub mod did_webvh;
+#[cfg(feature = "std")]
+pub mod disclosure;
+#[cfg(feature = "std")]
+pub mod dissent;
 pub mod error;
+#[cfg(feature = "std")]
+mod exact;
 #[cfg(feature = "std")]
 pub mod fetch_rules;
 pub mod fleet;
 #[cfg(feature = "std")]
 pub mod flight_recorder;
 mod float;
+#[cfg(feature = "std")]
+pub mod fuse;
+#[cfg(feature = "std")]
+pub mod grade;
 pub mod grant_chain;
+#[cfg(feature = "std")]
+pub mod group_commit;
 #[cfg(feature = "std")]
 pub mod guard;
 pub mod help;
@@ -92,9 +114,15 @@ pub mod jcs;
 #[cfg(feature = "std")]
 pub mod justification;
 pub mod keys;
+#[cfg(feature = "std")]
+mod limit_record;
+#[cfg(feature = "std")]
+pub mod limits;
 pub mod lineage;
 #[cfg(feature = "std")]
 mod locked_box;
+#[cfg(feature = "std")]
+pub mod log_order;
 #[cfg(feature = "std")]
 pub mod mcp_listing;
 #[cfg(feature = "std")]
@@ -105,10 +133,20 @@ pub mod nesting;
 #[cfg(feature = "std")]
 pub mod outcomes;
 #[cfg(feature = "std")]
+pub mod oversight;
+#[cfg(feature = "std")]
+pub mod pace;
+#[cfg(feature = "std")]
+pub mod payee;
+#[cfg(feature = "std")]
+mod payee_letters;
+#[cfg(feature = "std")]
 pub mod policy;
 #[cfg(feature = "std")]
 mod policy_text;
 pub mod pq;
+#[cfg(feature = "std")]
+pub mod prereg;
 pub mod proof_json;
 #[cfg(feature = "std")]
 mod py_json_line;
@@ -120,6 +158,16 @@ pub mod reasoning_json;
 pub mod recovery;
 #[cfg(feature = "std")]
 pub mod recovery_json;
+#[cfg(feature = "std")]
+pub mod recursion;
+#[cfg(feature = "std")]
+pub mod redline;
+#[cfg(feature = "std")]
+pub mod reputation;
+#[cfg(feature = "std")]
+pub mod reputation_records;
+#[cfg(feature = "std")]
+pub mod restraint;
 pub mod revoked_list;
 pub mod robotics;
 pub mod robotics_call;
@@ -140,7 +188,15 @@ pub mod session_voucher;
 #[cfg(feature = "std")]
 pub mod sign_request;
 pub mod slh;
+#[cfg(feature = "std")]
+pub mod standing;
 pub mod status_list;
+#[cfg(feature = "std")]
+mod steady_math;
+#[cfg(feature = "std")]
+pub mod task_call;
+#[cfg(feature = "std")]
+pub mod task_policy;
 #[cfg(feature = "std")]
 mod text_form;
 #[cfg(feature = "std")]
@@ -155,6 +211,10 @@ pub mod time_json;
 pub mod trail_file;
 #[cfg(feature = "std")]
 pub mod transparency;
+#[cfg(feature = "std")]
+pub mod trust_levels;
+#[cfg(feature = "std")]
+mod value_match;
 pub mod verification_method;
 #[cfg(feature = "std")]
 pub mod verify_steps;

@@ -5,13 +5,18 @@
 //! the clock, and the language bindings never turn it on.
 
 pub mod audit_trail;
+pub mod budget;
 pub mod calls;
+pub mod governor;
 pub mod guard;
 pub mod identity;
 pub mod keystore;
+pub mod limits;
 pub mod outcomes;
+pub mod pacing;
 pub mod policy;
 pub mod replay;
+pub mod reputation;
 pub mod sidecar;
 pub mod transparency;
 pub mod trust;

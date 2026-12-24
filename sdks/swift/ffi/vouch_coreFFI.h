@@ -429,6 +429,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_identity_rules(RustBuffer request_js
 RustBuffer uniffi_vouch_core_uniffi_fn_func_issue_credential(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LIMITS_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LIMITS_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_limits_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LINEAGE_RULES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LINEAGE_RULES
 RustBuffer uniffi_vouch_core_uniffi_fn_func_lineage_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
@@ -2203,6 +2208,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_identity_rules(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ISSUE_CREDENTIAL
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ISSUE_CREDENTIAL
 uint16_t uniffi_vouch_core_uniffi_checksum_func_issue_credential(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LIMITS_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LIMITS_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_limits_rules(void
     
 );
 #endif

@@ -768,3 +768,11 @@ func Ed25519Sign(seed, message []byte) ([]byte, error) {
 	out := C.vouch_ed25519_sign(a, b, &cerr)
 	return take(out, cerr)
 }
+
+// LimitsRules runs one rule of a limit (vouch_limits_rules): {"fn":
+// "budget.spend" | "governor.task" | "reputation.score" |
+// "pacing.pace.accept" | ...}. The request text is wiped after the call (see
+// callWiped). An error means no.
+func LimitsRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_limits_rules), request)
+}

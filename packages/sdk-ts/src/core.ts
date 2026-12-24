@@ -146,6 +146,7 @@ export type RuleEntry =
   | 'reasoningRules'
   | 'statusListRules'
   | 'accountabilityRules'
+  | 'limitsRules'
   | 'identityRules';
 
 /**
