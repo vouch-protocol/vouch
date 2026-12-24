@@ -48,7 +48,10 @@
         "didKeyFor", "generate_identity", "generateDidKeyIdentity", "GenerateEd25519", "initCore",
         "IsDIDSyntax", "KeyPair", "KeyPair.key_for", "KeyPair.mldsa44_keypair",
         "KeyPair.slhdsa128_keypair", "Seconds", "signerVerificationMethod", "version", "Vouch",
-        "VouchCredentials", "keys::Ed25519KeyPair::generate", "New"
+        "VouchCredentials", "keys::Ed25519KeyPair::generate", "New", "AgentIdentity.PublicKey",
+        "AgentIdentity.Signer", "AgentIdentity::create_for_domain",
+        "AgentIdentity::default_expiry_seconds", "AgentIdentity::seed", "LoadAgentIdentity",
+        "NewAgentIdentity"
       ]
     },
     {
@@ -157,7 +160,7 @@
         "Signer.PublicKeyMultikey", "Signer.sign", "Signer.sign_hybrid", "Signer.sign_json",
         "Signer.sign_status_list", "Signer.SignBytes", "Signer.SignToken",
         "Signer.slhdsa128_verification_method_id", "Signer.verification_method_id",
-        "vouch.signer.*", "VouchCredentials.Build"
+        "vouch.signer.*", "VouchCredentials.Build", "AgentIdentity::sign_with"
       ]
     },
     {
@@ -197,7 +200,7 @@
         "grant_chain::*", "grant_chain::rules_json", "grant_chain_rules", "grant_digest",
         "isGrantIntent", "isReplicaGrant", "knownGrantKeys", "parentGrants", "parentProofBinding",
         "presentedChainProblem", "UncheckedGrant", "UncheckedGrant.String",
-        "vouch.delegation.grants.*", "WithGrantRole"
+        "vouch.delegation.grants.*", "WithGrantRole", "AgentIdentity::delegate_with"
       ]
     },
     {
@@ -234,7 +237,7 @@
         "swift": {"missing": "planned"}
       },
       "also": [
-        "AgentIdentity.call", "vouch.exceptions.CallNotSent"
+        "AgentIdentity.call", "vouch.exceptions.CallNotSent", "CallNotSent", "callMcpTool"
       ]
     },
     {
@@ -386,7 +389,9 @@
         "vouch.profiles.governor.uses.ReplayStoreUseCounter.check_and_increment_sync",
         "vouch.verifier.default_replay_store", "vouch.verifier.replay_identity",
         "vouch.verifier.replay_window_too_long", "WithMaxReplayWindow", "WithoutReplayStore",
-        "WithReplayStore"
+        "WithReplayStore", "AgentIdentity::replay_store", "MemoryReplayStore.size",
+        "MemoryReplayStore::new", "MemoryReplayStore::with_capacity", "ReplayStore",
+        "ReplayStore.check_and_mark"
       ]
     },
     {
@@ -424,7 +429,21 @@
       "also": [
         "Call", "Decision", "Decision.refusal", "Decision.refusal_text", "Guard", "Guard.acheck",
         "Guard.describe", "NewGuard", "refusalPayload", "WithGuardClock", "WithGuardEscrowKey",
-        "WithGuardKeyResolver", "WithGuardLog", "WithGuardReplayStore", "WithGuardStatusFetcher"
+        "WithGuardKeyResolver", "WithGuardLog", "WithGuardReplayStore", "WithGuardStatusFetcher",
+        "Call.amount", "Call.consume", "Call.sessionVoucher", "Call.target", "Call.tier",
+        "Call::new", "CallerPassport", "Decision.allowed", "Decision.arguments",
+        "Decision.arguments_json", "Decision.code", "Decision.detail", "Decision.help",
+        "Decision.issuer", "Decision.note", "Decision.passport", "Decision.passport_json",
+        "Decision.reason", "Decision.refusal_json", "Decision.rule_id", "Decision.tier",
+        "Decision.tool", "Guard.Options", "Guard.Options.authoritySource", "Guard.Options.clock",
+        "Guard.Options.epochs", "Guard.Options.escrowKey", "Guard.Options.fetchDidLog",
+        "Guard.Options.fetchDocument", "Guard.Options.fetchStatusList", "Guard.Options.lastPulse",
+        "Guard.Options.log", "Guard.Options.replayStore", "Guard.policy", "Guard::new",
+        "Guard::with_options", "GuardDecision", "GuardDecision.RefusalText", "GuardOptions",
+        "GuardOptions::authority_source", "GuardOptions::clock", "GuardOptions::epochs",
+        "GuardOptions::escrow_key", "GuardOptions::fetch_did_log", "GuardOptions::fetch_document",
+        "GuardOptions::fetch_status_list", "GuardOptions::last_pulse", "GuardOptions::log",
+        "GuardOptions::new", "GuardOptions::replay_store", "guard_rules", "rules_json"
       ]
     },
     {
@@ -442,7 +461,7 @@
       },
       "also": [
         "ArgumentGivenTwice", "current_passport", "Refused", "require_all",
-        "vouch.exceptions.Refused"
+        "vouch.exceptions.Refused", "Guard.RunAsync"
       ]
     },
     {
@@ -478,7 +497,9 @@
       "also": [
         "credential_instructions", "FastMCP", "FastMCP.add_tool", "FastMCP.call_tool",
         "FastMCP.tool", "FastMCP.vouch_unprotected_tools", "mcp-guard:credentialInstructions",
-        "mcp-guard:Guard", "request_meta_credential"
+        "mcp-guard:Guard", "request_meta_credential", "Guard.Tool", "Guard.Tool.amount",
+        "Guard.Tool.inputSchema", "Guard.Tool.resource", "Guard.Tool.schemaDefaults",
+        "Guard::check_tool_call_with", "tool_listing::*"
       ]
     },
     {
@@ -586,7 +607,7 @@
         "RevocationRegistry.export_for_wellknown_async", "RevocationRegistry.get_revocation",
         "RevocationRegistry.is_revoked", "RevocationRegistry.list_local_revocations",
         "RevocationRegistry.reinstate", "RevocationRegistry.revoke", "vouch.status.registry.*",
-        "vouch.status.registry.guard_problem"
+        "vouch.status.registry.guard_problem", "did_registry::*"
       ]
     },
     {
@@ -601,7 +622,10 @@
         "dotnet": {"missing": "planned"},
         "java": {"missing": "planned"},
         "swift": {"missing": "planned"}
-      }
+      },
+      "also": [
+        "agent_card::*"
+      ]
     },
     {
       "id": "guard.openai_tool_call",
@@ -615,7 +639,10 @@
         "dotnet": {"missing": "planned"},
         "java": {"missing": "planned"},
         "swift": {"missing": "planned"}
-      }
+      },
+      "also": [
+        "other_calls::openai_call_json"
+      ]
     },
     {
       "id": "guard.hasura",
@@ -632,7 +659,7 @@
       },
       "also": [
         "create_webhook_app", "HasuraWebhook.authenticate", "HasuraWebhook.authenticate_async",
-        "RoleMapping"
+        "RoleMapping", "other_calls::hasura_call_json", "other_calls::hasura_session_json"
       ]
     },
     {
@@ -676,7 +703,9 @@
         "read_policy_document", "ReadFile", "resolve_policy", "schema_path", "ShellQuote",
         "signerMaySign", "signing_policy_path", "SigningPolicy", "TierPolicy",
         "TierPolicy.authority_rule", "TierPolicy.default", "TrustPolicy",
-        "TrustPolicy.chain_roots", "ValidatorPolicy", "vouch_dir"
+        "TrustPolicy.chain_roots", "ValidatorPolicy", "vouch_dir", "load", "load_bytes",
+        "Policy.from_json", "Policy.parse", "Policy.source", "Policy.target", "Policy.to_json",
+        "Policy::load_file", "TrustPolicy::delegates_accepted", "TrustPolicy::key", "policy_rules"
       ]
     },
     {
@@ -693,7 +722,13 @@
         "swift": "Rules.allow(_:resource:target:did:tier:id:except:)"
       },
       "also": [
-        "Rules", "Rules.policy", "Rules.to_dict", "policyFromObject", "FromDocument"
+        "Rules", "Rules.policy", "Rules.to_dict", "policyFromObject", "FromDocument", "DidList",
+        "ForDID", "ForTarget", "NewRules", "Policy.policy", "Rules.Allow", "Rules.Allow.did",
+        "Rules.Allow.except", "Rules.Allow.id", "Rules.Allow.target", "Rules.Allow.tier",
+        "Rules.Err", "Rules.Guard", "Rules.MarshalJSON", "Rules.ToPolicy", "Rules.from_json",
+        "Rules.issuers", "Rules.section", "Rules.target", "Rules.to_json", "Rules.trusted_root",
+        "Rules.trusted_roots", "Rules::allow_with", "Rules::new", "WithID", "WithIssuers",
+        "WithSection", "WithTarget", "WithTier", "WithTrustedRoot", "WithTrustedRoots"
       ]
     },
     {
@@ -712,7 +747,11 @@
       "also": [
         "load_policy_rules", "load_rules", "load_rules_file", "normalize_pattern",
         "normalize_resource", "parseRules", "resource_matches", "Rule", "Rule.matches_act",
-        "RuleDecision", "RuleSet", "RuleSet.CoversEverythingUnder", "segment_matches"
+        "RuleDecision", "RuleSet", "RuleSet.CoversEverythingUnder", "segment_matches",
+        "Policy.RuleDecision", "Policy.RuleDecision.allow", "Policy.RuleDecision.reason",
+        "Policy.RuleDecision.rule_id", "Policy.RuleDecision.tier", "Policy::check_rules",
+        "RuleDecision::refused", "RuleSet::is_empty", "RuleSet::names", "RuleSet::to_json",
+        "RuleSet::written", "load_blocks"
       ]
     },
     {
@@ -747,7 +786,8 @@
         "swift": {"missing": "being built"}
       },
       "also": [
-        "checkResource", "resourceProblem"
+        "checkResource", "resourceProblem", "call_text::fill_template",
+        "call_text::template_problem"
       ]
     },
     {
@@ -1346,7 +1386,7 @@
       },
       "also": [
         "disableTelemetry", "fixedReason", "showableAction", "telemetryEnabled",
-        "vouch.telemetry.*"
+        "vouch.telemetry.*", "span::*"
       ]
     },
     {

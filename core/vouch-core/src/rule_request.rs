@@ -7,14 +7,6 @@ use serde_json::{Map, Value};
 
 use crate::error::{CoreError, Result};
 
-/// The answer of a rule that this build of the library does not have yet. It
-/// is always an error, so a caller refuses.
-pub(crate) fn not_built<T>(name: &str) -> Result<T> {
-    Err(CoreError::Json(format!(
-        "\"{name}\" is not in this build of the library"
-    )))
-}
-
 /// The request as an object that holds only the `allowed` members.
 #[allow(dead_code)]
 pub(crate) fn object<'a>(request: &'a Value, allowed: &[&str]) -> Result<&'a Map<String, Value>> {
