@@ -320,6 +320,48 @@ final class PolicyTests: XCTestCase {
         XCTAssertThrowsError(try Guard(Policy.load(file)), "a revoked list that is damaged stops the start")
     }
 
+    /// The whole way, from the public load call to the decision: the list beside the
+    /// real policy file counts, however the path to it is written.
+    func testAnAgentRevokedBesideTheRealFileIsRefusedThroughALink() throws {
+        let files = FileManager.default
+        for name in ["releases/v1", "releases/shared", "shared"] {
+            try files.createDirectory(atPath: folder.path(name), withIntermediateDirectories: true)
+        }
+        try files.createSymbolicLink(atPath: folder.path("current"), withDestinationPath: "releases/v1")
+        let agent = try AgentIdentity.create()
+        let policy = #"{"version":1,"target":"crm","trust":{"issuers":["\#(agent.did)"]},"rules":[{"did":"*","allow":[{"action":"read","resource":"a/**"}]}]}"#
+        try folder.write("releases/shared/vouch-policy.json", policy)
+        // Where the path would lead if `current/..` were taken out as text: the same
+        // policy, and nobody revoked.
+        try folder.write("shared/vouch-policy.json", policy)
+        try folder.write("shared/vouch-revoked.json", #"{"version":1,"revoked":[]}"#)
+        try files.createSymbolicLink(
+            atPath: folder.path("linked-policy.json"), withDestinationPath: "current/../shared/vouch-policy.json")
+
+        let before = files.currentDirectoryPath
+        defer { _ = files.changeCurrentDirectoryPath(before) }
+        XCTAssertTrue(files.changeCurrentDirectoryPath(folder.root))
+        let paths = [
+            folder.path("current/../shared/vouch-policy.json"), "current/../shared/vouch-policy.json",
+            "./current/../shared/vouch-policy.json", "linked-policy.json",
+        ]
+        func answers(_ path: String) throws -> Decision {
+            let gate = try Guard(Policy.load(path), replayStore: MemoryReplayStore(), log: { _ in })
+            // A server may move to another folder once it has started.
+            XCTAssertTrue(files.changeCurrentDirectoryPath("/"))
+            defer { _ = files.changeCurrentDirectoryPath(folder.root) }
+            return gate.check(try agent.sign(action: "read", target: "crm", resource: "a/1"), Call("read", "a/1"))
+        }
+        for path in paths { XCTAssertTrue(try answers(path).allowed, path) }
+        try folder.write(
+            "releases/shared/vouch-revoked.json", #"{"version":1,"revoked":[{"did":"\#(agent.did)"}]}"#)
+        for path in paths {
+            let decision = try answers(path)
+            XCTAssertFalse(decision.allowed, path)
+            XCTAssertEqual(decision.reason, GuardReason.revoked, path)
+        }
+    }
+
     // MARK: Used credentials
 
     private func at(_ seconds: Double) -> Date { Date(timeIntervalSince1970: seconds) }
