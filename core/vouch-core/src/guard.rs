@@ -48,7 +48,7 @@ use crate::rule_request::{object, rule_name, unknown_rule};
 use crate::rules::{self, RuleDecision};
 use crate::session_voucher::{self, key_from_json};
 use crate::status_list;
-use crate::time::parse_protocol_time_ns;
+use crate::time::{parse_protocol_time_ns, MAX_CLOCK_SKEW_SECONDS};
 
 pub use crate::session_voucher::{REASON_AUTHORITY, REASON_LOW_TRUST, REASON_NO_SESSION};
 
@@ -623,8 +623,9 @@ impl From<NotVerified> for Halt {
 ///
 /// `request` is a decision request ([`decision::decide_json_with_clock`]) with
 /// the credential as an object, and without documents or status lists. The
-/// answer is the verifier's, for a credential that is valid. Nothing is marked
-/// used.
+/// answer is the verifier's, for a credential that is valid, with a
+/// `replay.expiresAt` that fits every verifier: `validUntil` plus the largest
+/// clock skew there is. Nothing is marked used.
 pub(crate) fn verify_credential(
     mut request: Value,
     revoked: Option<&str>,
@@ -655,6 +656,23 @@ pub(crate) fn verify_credential(
                 .or_else(|| text("revokedEntry").map(|entry| format!("revoked_list:{entry}")))
                 .or_else(|| text("cause")),
         })
+    };
+
+    // One store may serve verifiers with other clock skews. So it remembers a
+    // credential until none of them accepts it any more, whatever the skew here.
+    let now = request["now"].as_str().unwrap_or_default().to_string();
+    let remembered = |mut answer: Value| {
+        let (skew, window) = (
+            MAX_CLOCK_SKEW_SECONDS,
+            decision::DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+        );
+        let replay = decision::replay_identity(&credential, &now, skew, window);
+        let replay = replay.map_err(|error| NotVerified {
+            reason: error.to_string(),
+            note: None,
+        })?;
+        answer["replay"]["expiresAt"] = json!(replay.expires_at);
+        Ok(answer)
     };
 
     // What needs nothing fetched comes first, and says what to fetch.
@@ -696,36 +714,50 @@ pub(crate) fn verify_credential(
     }
     let verified = ask(decision::decide_json_with_clock, &first)?;
     if request["checkStatus"] == Value::Bool(false) {
-        return Ok(verified);
+        return remembered(verified);
     }
     let lists = with(&request, "phase", json!("statusLists"));
     let plan = ask(decision::fetch_plan_json_with_clock, &lists)?;
     let urls = plan["statusLists"].as_array().into_iter().flatten();
     let urls: Vec<String> = urls.filter_map(|u| u.as_str().map(String::from)).collect();
     if urls.is_empty() {
-        return Ok(verified);
+        return remembered(verified);
     }
     let mut fresh = Vec::new();
     loop {
         let lists = host.status_lists(&urls, &fresh, max_age)?;
         request["statusLists"] = lists.usable;
         let why = match ask(decision::decide_json_with_clock, &request) {
-            Ok(verified) => return Ok(verified),
+            Ok(verified) => return remembered(verified),
             Err(why) => why,
         };
-        let reason = why.reason.strip_prefix("delegation_");
-        if reason.unwrap_or(&why.reason) != status_list::STATUS_UNAVAILABLE {
+        // The credential's own lists come first, then the ones of its grants.
+        let of_a_grant = why.reason.strip_prefix("delegation_");
+        if of_a_grant.unwrap_or(&why.reason) != status_list::STATUS_UNAVAILABLE {
             return Err(why.into());
         }
-        if lists.again.is_empty() {
-            let note = why.note.or(Some(lists.unused.into()));
+        // A copy the host had kept may be the reason. Each is asked for again
+        // once: the ones known to be bad, or else the ones that were read.
+        let mut again = lists.kept_and_bad;
+        if again.is_empty() && lists.unused.is_none() {
+            let grants = links.iter().filter_map(|link| link.get("parentCredential"));
+            let read: Vec<&Value> = match of_a_grant {
+                None => vec![&credential],
+                Some(_) => grants.collect(),
+            };
+            again = lists.kept;
+            again.retain(|url| read.iter().any(|c| names_list(c, url)));
+        }
+        if again.is_empty() {
+            let does_not_fit = "the status list does not fit this credential: it has expired, its \
+                                signature is wrong, or it is another list";
+            let unused = lists.unused.unwrap_or(does_not_fit);
+            let note = why.note.or_else(|| Some(unused.into()));
             return Err(NotVerified { note, ..why }.into());
         }
-        // A copy the host had kept may be the reason. Each is asked for again
-        // once.
-        let again = lists.again.iter().map(|url| (FRESH, url.clone()));
-        host.answers.ask(again.collect())?;
-        fresh.extend(lists.again);
+        let wanted = again.iter().map(|url| (FRESH, url.clone()));
+        host.answers.ask(wanted.collect())?;
+        fresh.extend(again);
     }
 }
 
@@ -733,11 +765,12 @@ pub(crate) fn verify_credential(
 struct StatusLists {
     /// The ones that may be used, by URL.
     usable: Value,
-    /// The kept ones to ask for again, when a list turns out to be no good:
-    /// the ones known to be bad, else all of them.
-    again: Vec<String>,
+    /// Usable ones that the host had kept from before.
+    kept: Vec<String>,
+    /// Kept ones that may not be used.
+    kept_and_bad: Vec<String>,
     /// Why the first one that may not be used was left out, for the log.
-    unused: &'static str,
+    unused: Option<&'static str>,
 }
 
 impl Host<'_> {
@@ -811,15 +844,11 @@ impl Host<'_> {
                 _ => unused = unused.or(problem),
             }
         }
-        let does_not_fit = "the status list does not fit this credential: it has expired, its \
-                            signature is wrong, or it is another list";
         Ok(StatusLists {
             usable,
-            again: match kept_and_bad.is_empty() {
-                true => kept,
-                false => kept_and_bad,
-            },
-            unused: unused.unwrap_or(does_not_fit),
+            kept,
+            kept_and_bad,
+            unused,
         })
     }
 
@@ -998,7 +1027,8 @@ struct Verified {
     passport: Value,
     /// The Ed25519 key it was checked with, as Multikey text.
     issuer_key: Value,
-    /// `{"key", "expiresAt"}` for the replay store.
+    /// `{"key", "expiresAt"}` for the replay store, which keeps the key until
+    /// then.
     replay: Value,
 }
 
@@ -1668,6 +1698,15 @@ fn object_or_text(fetched: &Value) -> Option<Value> {
         other => Some(other.clone()),
     }
     .filter(Value::is_object)
+}
+
+/// Whether the credential says that its status is in the list at `url`.
+fn names_list(credential: &Value, url: &str) -> bool {
+    let named = |entry: &Value| entry["statusListCredential"] == url;
+    match &credential["credentialStatus"] {
+        Value::Array(entries) => entries.iter().any(named),
+        entry => named(entry),
+    }
 }
 
 /// The status list in an answer, and whether the host had it from before:
