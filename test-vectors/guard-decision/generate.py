@@ -204,9 +204,7 @@ def guard_for(case: Dict[str, Any], host: Host) -> Any:
     guard = Guard(
         policy_from(case["policy"]),
         replay_store=host,
-        status_fetch=(lambda url: host.get("statusLists", url))
-        if "statusLists" in host.can
-        else None,
+        status_fetch=lambda url: host.get("statusLists", url),
         clock=lambda: parse_protocol_time(case["now"]),
         **options,
     )
@@ -317,10 +315,9 @@ def run(case: Dict[str, Any], store: Optional[str] = None) -> Any:
         "tier": tiers[-1] if tiers else None,
         "note": decision.note,
         "log": seen.lines[-1],
+        "code": getattr(decision, "code", None),
         "passport": passport_of(decision.passport),
     }
-    if hasattr(decision, "code"):
-        out["code"] = decision.code
     return out, host
 
 
@@ -333,23 +330,17 @@ def decide(case: Dict[str, Any]) -> Dict[str, Any]:
     return {"expect": decision, "replay": host.replay, "asked": host.asked}
 
 
+#: These three are asked for in one round, the last one.
+TOGETHER = ("authority", "lastPulse", "epochs")
+
+
 def step(case: Dict[str, Any], answers: Dict[str, Any]) -> Dict[str, Any]:
     """One round: what the guard does with the answers it has so far."""
     given = dict(case, answers=answers)
     decision, host = run(given, "first")
+    if set(host.missing) & set(TOGETHER):
+        return {"next": "fetch", "fetch": asked_together(case, answers, host)}
     if host.missing:
-        # Every epoch is asked for at one time: go on as if each were the one
-        # the grant names, to see which others are needed.
-        seen = copy.deepcopy(answers)
-        while "epochs" in host.missing:
-            for did in host.missing["epochs"]:
-                seen.setdefault("epochs", {})[did] = {"epoch": recorded_epoch(case, did)}
-            fetch = {
-                "epochs": [did for did in seen["epochs"] if did not in answers.get("epochs", {})]
-            }
-            host = run(dict(case, answers=seen), "first")[1]
-            if "epochs" not in host.missing:
-                return {"next": "fetch", "fetch": fetch}
         return {"next": "fetch", "fetch": host.missing}
     if host.replay is None:
         return {"next": "done", "decision": decision}
@@ -362,10 +353,34 @@ def step(case: Dict[str, Any], answers: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def asked_together(case: Dict[str, Any], answers: Dict[str, Any], host: Host) -> Dict[str, Any]:
+    """Everything the guard still wants to ask an authority. The Python guard
+    asks for one thing at a time, so go on with answers it is content with, to
+    see what it asks next."""
+    seen = copy.deepcopy(answers)
+    fetch: Dict[str, List[str]] = {}
+    while host.missing:
+        for kind, names in host.missing.items():
+            for name in names:
+                epoch = recorded_epoch(case, name)
+                seen.setdefault(kind, {})[name] = {
+                    "authority": {
+                        "lastSeenEpoch": epoch or 1,
+                        "voucherEpoch": epoch or 1,
+                        "liveCosignOk": True,
+                    },
+                    "lastPulse": {"at": None},
+                    "epochs": {"epoch": epoch},
+                }[kind]
+                fetch.setdefault(kind, []).append(name)
+        host = run(dict(case, answers=seen), "first")[1]
+    return {kind: fetch[kind] for kind in TOGETHER if kind in fetch}
+
+
 def recorded_epoch(case: Dict[str, Any], did: str) -> Any:
-    """The epoch the credential's grant to ``did`` was made in."""
+    """The epoch the credential's grant to ``did`` was made in, or None."""
     subject = json.loads(case["credential"])["credentialSubject"]
-    for link in subject["delegationChain"]:
+    for link in subject.get("delegationChain", []):
         wants = link["parentCredential"]["credentialSubject"]["intent"]
         if wants["delegatee"] == did:
             return wants.get("delegateeEpoch")
@@ -910,7 +925,7 @@ def build_cases() -> List[Dict[str, Any]]:
     add("amount: the call does not say, and the credential does", 10, only_agent, pays)
 
     # -- a resource made from a template
-    failed = {"action": "read", "resource": ""}
+    failed: Dict[str, Any] = {"action": "read", "resource": None}
     for name, error in (
         ("why the template does not fit is told", "TemplateError: {path} is a list"),
         ("the template does not fit", "TemplateError"),
@@ -1414,12 +1429,11 @@ def build_cases() -> List[Dict[str, Any]]:
     ):
         add(f"status: the list is no good, {name}", 6, trust_co, listed_card, **told(published))
     add(
-        "status: nothing fetches lists here",
+        "status: this host fetches none",
         6,
         trust_co,
         listed_card,
         can=["documents"],
-        free_note=True,
     )
     add(
         "status: the policy does not ask for it",
@@ -1924,6 +1938,19 @@ def build_cases() -> List[Dict[str, Any]]:
     )
     add("epoch: a call under no grant is not asked about", 10, only_agent, good, can=counting)
 
+    by_epoch = policy(
+        {"roots": [company.did]},
+        freshness={"tiers": {"sensitive": {"authority": {"enforceEpoch": True}}}},
+    )
+    for name, known, step in (("the current one", 3, 10), ("an old one", 4, 8)):
+        add(
+            f"epoch: {name}, as the authority says, since a tier of this policy checks it",
+            step,
+            by_epoch,
+            in_epoch(3),
+            **authority({"lastSeenEpoch": known}),
+        )
+
     # -- which workspace is calling
     home, away = "spiffe://example.org/agent", "spiffe://example.org/other"
     add(
@@ -1999,8 +2026,11 @@ def build_cases() -> List[Dict[str, Any]]:
             freshness={"tiers": {"routine": {"intentSealMaxAge": "60s"}}},
         ),
         everything,
-        can=[*pulse, "epochs"],
+        can=[*pulse, "authority", "epochs"],
+        languages=NOT_GO,
+        why=NO_AUTHORITY_IN_GO,
         answers={
+            "authority": {helper.did: {"lastSeenEpoch": 3}},
             "documents": {web_company.did: web_company.document(), web.did: web.document()},
             "statusLists": {GRANTS: status_list(web_company, GRANTS, NONE_SET)},
             "lastPulse": {helper.did: {"at": at(-30)}},
@@ -2188,6 +2218,7 @@ IN_ROUNDS = (
     "epoch: the current one",
     "epoch: an old one",
     "epoch: it could not be asked",
+    "epoch: an old one, as the authority says, since a tier of this policy checks it",
     "everything a host can be asked for",
 )
 

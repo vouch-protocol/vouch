@@ -267,6 +267,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -317,6 +318,7 @@
     "tier": "routine",
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -367,6 +369,7 @@
     "tier": "routine",
     "note": "ConnectionError",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable) [ConnectionError]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -419,6 +422,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -466,6 +470,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -516,6 +521,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  no credential",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -549,6 +555,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  no credential",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -582,6 +589,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (not valid JSON)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -615,6 +623,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (not valid JSON)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -648,6 +657,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (not valid JSON)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -681,6 +691,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (not valid JSON)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -714,6 +725,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (not valid JSON)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -747,6 +759,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (not valid JSON)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -780,6 +793,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (credential must be a JSON object)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -813,6 +827,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (credential must be a JSON object)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -846,6 +861,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (credential must be a JSON object)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -879,6 +895,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (credential must be a JSON object)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -912,6 +929,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (credential must be a JSON object)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -945,6 +963,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (nested too deeply)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -978,6 +997,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (nested too deeply)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1011,6 +1031,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (nested too deeply)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1044,6 +1065,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1077,6 +1099,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1110,6 +1133,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1143,6 +1167,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (credential too large)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1176,6 +1201,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (credential too large)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1209,6 +1235,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (credential too large)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1243,6 +1270,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential not readable (credential too large)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1276,6 +1304,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1309,6 +1338,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1342,6 +1372,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1375,6 +1406,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1408,6 +1440,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1441,6 +1474,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1474,6 +1508,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1507,6 +1542,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1557,6 +1593,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  untrusted issuer (did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1590,6 +1627,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  untrusted issuer (did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP, with no grant from a trusted root)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1623,6 +1661,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  untrusted issuer (did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP, with no grant from a trusted root)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1656,6 +1695,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  untrusted issuer",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1689,6 +1729,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  untrusted issuer",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1722,6 +1763,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   <unprintable>  read  reports/q3  untrusted issuer (did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1755,6 +1797,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   -  read  reports/q3  untrusted issuer",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1788,6 +1831,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   agent  read  reports/q3  untrusted issuer (agent)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1821,6 +1865,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:café.example  read  reports/q3  untrusted issuer (did:web:café.example)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1854,6 +1899,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
      "iss": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
@@ -1904,6 +1950,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1937,6 +1984,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  untrusted issuer (did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -1971,6 +2019,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  untrusted issuer (did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2004,6 +2053,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'write', called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2037,6 +2087,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is None, called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2070,6 +2121,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is None, called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2103,6 +2155,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 5, called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2136,6 +2189,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is True, called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2169,6 +2223,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is False, called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2202,6 +2257,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is [\"read\"], called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2235,6 +2291,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'Read', called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2268,6 +2325,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is \"it's\", called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2301,6 +2359,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'it\\'s \"read\"', called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2334,6 +2393,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'a\\\\b', called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2367,6 +2427,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'read\\nALLOW', called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2400,6 +2461,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2433,6 +2495,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..., called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2466,6 +2529,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is None, called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2499,6 +2563,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is None, called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2532,6 +2597,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.target is 'mail', this server is 'files')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2565,6 +2631,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.target is None, this server is 'files')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2599,6 +2666,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.target is 'files', this server is 'mail')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2633,6 +2701,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2683,6 +2752,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (the policy has no target, the name callers sign for)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2716,6 +2786,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.resource does not match these arguments)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2749,6 +2820,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.resource does not match these arguments)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2782,6 +2854,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.resource does not match these arguments)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2815,6 +2888,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.resource does not match these arguments)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2848,6 +2922,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential does not match request (a delegation grant is not a call credential)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2881,6 +2956,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (a delegation grant is not a call credential)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -2915,6 +2991,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2967,6 +3044,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3019,6 +3097,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3071,6 +3150,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3123,6 +3203,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3157,6 +3238,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3191,6 +3273,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3225,6 +3308,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3259,6 +3343,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3311,6 +3396,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3345,6 +3431,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3378,6 +3465,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3418,7 +3506,7 @@
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
-    "resource": "",
+    "resource": null,
     "resourceError": "TemplateError: {path} is a list"
    },
    "now": "2026-12-01T10:01:00Z",
@@ -3439,7 +3527,8 @@
     "ruleId": null,
     "tier": null,
     "note": "TemplateError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read    credential does not match request (an argument does not fit the resource template: {path} is a list) [TemplateError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  -  credential does not match request (an argument does not fit the resource template: {path} is a list) [TemplateError]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3462,7 +3551,7 @@
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
-    "resource": "",
+    "resource": null,
     "resourceError": "TemplateError"
    },
    "now": "2026-12-01T10:01:00Z",
@@ -3483,7 +3572,8 @@
     "ruleId": null,
     "tier": null,
     "note": "TemplateError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read    credential does not match request (an argument does not fit the resource template) [TemplateError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  -  credential does not match request (an argument does not fit the resource template) [TemplateError]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3506,7 +3596,7 @@
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
-    "resource": "",
+    "resource": null,
     "resourceError": "CanonicalizationError"
    },
    "now": "2026-12-01T10:01:00Z",
@@ -3527,7 +3617,8 @@
     "ruleId": null,
     "tier": null,
     "note": "CanonicalizationError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read    credential does not match request (arguments cannot be canonicalized) [CanonicalizationError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  -  credential does not match request (arguments cannot be canonicalized) [CanonicalizationError]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3572,6 +3663,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3/all",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3633,6 +3725,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3/all",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3694,6 +3787,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3/all  credential does not match request (intent.resource does not match these arguments)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3716,7 +3810,7 @@
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-00000000002a\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4KrxTxBbG1KP3tcsP1x8KdqJDCWBv43fWfGSzT8RPoN11vP7jU2r68Nps4K2PX8QaCnA23PNh19C1QUrSSVkt9P3\"}}",
    "call": {
     "action": "read",
-    "resource": "",
+    "resource": null,
     "resourceError": "TemplateError"
    },
    "now": "2026-12-01T10:01:00Z",
@@ -3738,7 +3832,8 @@
     "ruleId": null,
     "tier": null,
     "note": "TemplateError",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read    credential does not match request (an argument does not fit the resource template) [TemplateError]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  -  credential does not match request (an argument does not fit the resource template) [TemplateError]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3773,6 +3868,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (a delegation grant is not a call credential)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3807,6 +3903,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'write', called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3841,6 +3938,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q4  credential does not match request (intent.target is 'mail', this server is 'files')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3876,6 +3974,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q4  credential does not match request (intent.resource does not match these arguments)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3910,6 +4009,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q4  credential does not match request (intent.resource does not match these arguments)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -3943,6 +4043,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3993,6 +4094,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window is longer than this server accepts)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4026,6 +4128,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window is longer than this server accepts)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4060,6 +4163,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -4108,6 +4212,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window is longer than this server accepts)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4141,6 +4246,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window is longer than this server accepts)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4174,6 +4280,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4207,6 +4314,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4240,6 +4348,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4273,6 +4382,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4306,6 +4416,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (delegation chain required)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4339,6 +4450,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
@@ -4389,6 +4501,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential did not verify (delegation chain required)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4423,6 +4536,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window is longer than this server accepts)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4457,6 +4571,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window is longer than this server accepts)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4490,6 +4605,7 @@
     "tier": null,
     "note": "host not in fetchHosts",
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [host not in fetchHosts]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4544,6 +4660,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:web:agent.example  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:web:agent.example",
      "iss": "did:web:agent.example",
@@ -4619,6 +4736,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:web:agent.example  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:web:agent.example",
      "iss": "did:web:agent.example",
@@ -4673,6 +4791,7 @@
     "tier": null,
     "note": "host not in fetchHosts",
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [host not in fetchHosts]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4706,6 +4825,7 @@
     "tier": null,
     "note": "host not in fetchHosts",
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [host not in fetchHosts]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -4739,6 +4859,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:web:agent.example  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:web:agent.example",
      "iss": "did:web:agent.example",
@@ -4789,6 +4910,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  unknown did",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -4836,6 +4958,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  write  reports/q3  no matching rule",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -4883,6 +5006,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  plans/a  resource outside scope",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -4930,6 +5054,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/../../plans  invalid resource",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -4977,6 +5102,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/../plans  resource outside scope",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5024,6 +5150,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  /  invalid resource",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5071,6 +5198,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  resource outside scope",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5119,6 +5247,7 @@
     "tier": null,
     "note": "rules before verification: resource outside scope",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  plans/a  credential did not verify (signature, issuer binding, or validity window failed) [rules before verification: resource outside scope]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5152,6 +5281,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5185,6 +5315,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5218,6 +5349,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5251,6 +5383,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5284,6 +5417,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5317,6 +5451,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5350,6 +5485,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5383,6 +5519,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5416,6 +5553,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5449,6 +5587,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5482,6 +5621,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is None, called 'read')",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5515,6 +5655,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5548,6 +5689,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5581,6 +5723,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5614,6 +5757,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5664,6 +5808,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5714,6 +5859,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5747,6 +5893,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5780,6 +5927,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5834,6 +5982,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:web:agent.example  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:web:agent.example",
      "iss": "did:web:agent.example",
@@ -5892,6 +6041,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -5950,6 +6100,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6006,6 +6157,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6064,6 +6216,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6105,6 +6258,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6140,6 +6294,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6173,6 +6328,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6210,6 +6366,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:web:agent.example  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:web:agent.example",
      "iss": "did:web:agent.example",
@@ -6268,6 +6425,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6333,6 +6491,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6398,6 +6557,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6435,6 +6595,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:agent.example  read  reports/q3  untrusted issuer (did:web:agent.example)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6472,6 +6633,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
      "iss": "did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example",
@@ -6530,6 +6692,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6571,6 +6734,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:webvh:QmaCYL9411WX8FpVaZZYHhuB6yz85Vq3jYsYbA6vEjHLUy:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6608,6 +6772,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6672,6 +6837,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6736,6 +6902,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
      "iss": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
@@ -6813,6 +6980,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (delegation chain is not trusted)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6846,6 +7014,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6879,6 +7048,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH, with no grant from a trusted root)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6912,6 +7082,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  write  reports/q3  credential did not verify (scope exceeds the delegating grant)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6945,6 +7116,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  plans/a  credential did not verify (scope exceeds the delegating grant)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -6979,6 +7151,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -7048,6 +7221,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (scope exceeds the delegating grant)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7081,6 +7255,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (a delegating grant has expired)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7114,6 +7289,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (a delegating grant is not valid yet)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7147,6 +7323,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window reaches outside the delegating grant's)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7180,6 +7357,7 @@
     "tier": null,
     "note": "replica_chain_too_long",
     "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [replica_chain_too_long]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7252,6 +7430,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:web:agent.example  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:web:agent.example",
      "iss": "did:web:agent.example",
@@ -7325,6 +7504,7 @@
     "tier": null,
     "note": "a proof whose key is not known",
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [a proof whose key is not known]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7383,6 +7563,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7453,6 +7634,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
@@ -7540,6 +7722,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential revoked",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7610,6 +7793,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential suspended",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7651,6 +7835,7 @@
     "tier": null,
     "note": "the status list could not be fetched",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list could not be fetched]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7721,6 +7906,7 @@
     "tier": null,
     "note": "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7791,6 +7977,7 @@
     "tier": null,
     "note": "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7861,6 +8048,7 @@
     "tier": null,
     "note": "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -7931,6 +8119,7 @@
     "tier": null,
     "note": "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8000,6 +8189,7 @@
     "tier": null,
     "note": "the status list has no validFrom, so its age is not known",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list has no validFrom, so its age is not known]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8070,6 +8260,7 @@
     "tier": null,
     "note": "the status list is older than this tier accepts",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list is older than this tier accepts]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8080,7 +8271,7 @@
    }
   },
   {
-   "name": "status: nothing fetches lists here",
+   "name": "status: this host fetches none",
    "step": 6,
    "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}]}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-00000000006b\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"credentialStatus\":{\"id\":\"https://company.example/status/agents#0\",\"type\":\"BitstringStatusListEntry\",\"statusPurpose\":\"revocation\",\"statusListIndex\":\"0\",\"statusListCredential\":\"https://company.example/status/agents\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4KrN3MDrhDraZfNyVaCh3HxdYAuKTs5Yz1t6pFD7tuWasHnVQZafJgBGp4wsSL63BPALXG7qads4841Et9FtZxg8\"}}",
@@ -8105,11 +8296,11 @@
     "tier": null,
     "note": "the status list could not be fetched",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list could not be fetched]",
+    "code": null,
     "passport": null
    },
    "replay": null,
-   "asked": {},
-   "freeNote": true
+   "asked": {}
   },
   {
    "name": "status: the policy does not ask for it",
@@ -8139,6 +8330,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
@@ -8189,6 +8381,7 @@
     "tier": null,
     "note": "a status list URL is https with no user name or password",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [a status list URL is https with no user name or password]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8222,6 +8415,7 @@
     "tier": null,
     "note": "a status list URL is https with no user name or password",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [a status list URL is https with no user name or password]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8255,6 +8449,7 @@
     "tier": null,
     "note": "the status list host is not in network.fetchHosts",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list host is not in network.fetchHosts]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8322,6 +8517,7 @@
     "tier": "sensitive",
     "note": null,
     "log": "ALLOW  did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
      "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
@@ -8410,6 +8606,7 @@
     "tier": null,
     "note": "the status list is older than this tier accepts",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list is older than this tier accepts]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8480,6 +8677,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -8581,6 +8779,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  grant revoked",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8622,6 +8821,7 @@
     "tier": null,
     "note": "the status list could not be fetched",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  grant status unavailable [the status list could not be fetched]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8692,6 +8892,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  grant suspended",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8793,6 +8994,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8831,6 +9033,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -8881,6 +9084,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -8931,6 +9135,7 @@
     "tier": null,
     "note": "revoked_list:did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked (this server revoked the agent, or one above it) [revoked_list:did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8964,6 +9169,7 @@
     "tier": null,
     "note": "revoked_list:did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "log": "DENY   did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2  read  reports/q3  credential revoked (this server revoked the agent, or one above it) [revoked_list:did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -8997,6 +9203,7 @@
     "tier": null,
     "note": "revoked_list:did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked (this server revoked the agent, or one above it) [revoked_list:did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -9030,6 +9237,7 @@
     "tier": null,
     "note": "revoked_list:uEiBvDQ1w5DcTifWy4SkxRPwdZxPNOfPcxpPfmeFrASlx6Q",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  grant revoked (this server revoked it) [revoked_list:uEiBvDQ1w5DcTifWy4SkxRPwdZxPNOfPcxpPfmeFrASlx6Q]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -9063,6 +9271,7 @@
     "tier": null,
     "note": "revoked_list:uEiBvDQ1w5DcTifWy4SkxRPwdZxPNOfPcxpPfmeFrASlx6Q",
     "log": "DENY   did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2  read  reports/q3  grant revoked (this server revoked it) [revoked_list:uEiBvDQ1w5DcTifWy4SkxRPwdZxPNOfPcxpPfmeFrASlx6Q]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -9096,6 +9305,7 @@
     "tier": null,
     "note": "revoked_list:it is not valid JSON",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  revocation status unavailable (this server's revoked list cannot be used) [revoked_list:it is not valid JSON]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -9130,6 +9340,7 @@
     "tier": null,
     "note": "revoked_list:it is not valid JSON",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  revocation status unavailable (this server's revoked list cannot be used) [revoked_list:it is not valid JSON]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -9164,6 +9375,7 @@
     "tier": null,
     "note": "revoked_list:it holds an unknown member \"strict\"",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  revocation status unavailable (this server's revoked list cannot be used) [revoked_list:it holds an unknown member \"strict\"]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -9199,6 +9411,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -9266,6 +9479,7 @@
     "tier": null,
     "note": "revoked_list:did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential revoked (this server revoked the agent, or one above it) [revoked_list:did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX]",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -9303,6 +9517,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:web:pq.example  read  https://api.example.com/v1/users",
+    "code": null,
     "passport": {
      "sub": "did:web:pq.example",
      "iss": "did:web:pq.example",
@@ -9361,6 +9576,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:pq.example  read  https://api.example.com/v1/users  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -9402,6 +9618,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:web:pq.example  read  https://api.example.com/v1/users",
+    "code": null,
     "passport": {
      "sub": "did:web:pq.example",
      "iss": "did:web:pq.example",
@@ -9460,6 +9677,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:pq.example  read  https://api.example.com/v1/users  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -9501,6 +9719,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:pq.example  read  https://api.example.com/v1/users  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -9542,6 +9761,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:web:pq.example  read  https://api.example.com/v1/users",
+    "code": null,
     "passport": {
      "sub": "did:web:pq.example",
      "iss": "did:web:pq.example",
@@ -9600,6 +9820,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:web:pq.example  read  https://api.example.com/v1/users  credential did not verify (signature, issuer binding, or validity window failed)",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -9637,6 +9858,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:web:pq.example  read  https://api.example.com/v1/users",
+    "code": null,
     "passport": {
      "sub": "did:web:pq.example",
      "iss": "did:web:pq.example",
@@ -9691,6 +9913,7 @@
     "tier": "routine",
     "note": "voucher_missing",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -9766,6 +9989,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -9846,6 +10070,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -9924,6 +10149,7 @@
     "tier": "routine",
     "note": "voucher_subject_mismatch",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_subject_mismatch]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -9999,6 +10225,7 @@
     "tier": "routine",
     "note": "voucher_signature_invalid",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_signature_invalid]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10074,6 +10301,7 @@
     "tier": "routine",
     "note": "voucher_signature_invalid",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_signature_invalid]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10149,6 +10377,7 @@
     "tier": "routine",
     "note": "voucher_expired",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_expired]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10224,6 +10453,7 @@
     "tier": "routine",
     "note": "voucher_signature_invalid",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_signature_invalid]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10288,6 +10518,7 @@
     "tier": "routine",
     "note": "voucher_signature_invalid",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_signature_invalid]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10336,6 +10567,7 @@
     "tier": "routine",
     "note": "voucher_malformed:not an object",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_malformed:not an object]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10384,6 +10616,7 @@
     "tier": "routine",
     "note": "voucher_malformed:credential type must include SessionVoucher, got []",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_malformed:credential type must include SessionVoucher, got []]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10432,6 +10665,7 @@
     "tier": "routine",
     "note": "voucher_malformed:not an object or a list of copies",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_malformed:not an object or a list of copies]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10507,6 +10741,7 @@
     "tier": "routine",
     "note": "trust_below_threshold:0.0000<0.5",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  trust below threshold [trust_below_threshold:0.0000<0.5]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10582,6 +10817,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10660,6 +10896,7 @@
     "tier": "routine",
     "note": "voucher_signature_invalid",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_signature_invalid]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10735,6 +10972,7 @@
     "tier": "routine",
     "note": "voucher_quorum_not_met:1<2",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_quorum_not_met:1<2]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10826,6 +11064,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -10940,6 +11179,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11021,6 +11261,7 @@
     "tier": "routine",
     "note": "voucher_quorum_not_met:1<2",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_quorum_not_met:1<2]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11132,6 +11373,7 @@
     "tier": "routine",
     "note": "voucher_quorum_not_met:1<2",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_quorum_not_met:1<2]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11237,6 +11479,7 @@
     "tier": "routine",
     "note": "voucher_copies_differ",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_copies_differ]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11312,6 +11555,7 @@
     "tier": "routine",
     "note": "voucher_unverified:no validator key supplied",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_unverified:no validator key supplied]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11359,6 +11603,7 @@
     "tier": "sensitive",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11409,6 +11654,7 @@
     "tier": "critical",
     "note": "voucher_missing",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/x  no live session [voucher_missing]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11457,6 +11703,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/x",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11508,6 +11755,7 @@
     "tier": "critical",
     "note": "voucher_missing",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11556,6 +11804,7 @@
     "tier": "low",
     "note": "voucher_missing",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11619,6 +11868,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11689,6 +11939,7 @@
     "tier": "sensitive",
     "note": "authority_epoch_unknown:voucher=?,seen=?",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [authority_epoch_unknown:voucher=?,seen=?]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11759,6 +12010,7 @@
     "tier": "sensitive",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11832,6 +12084,7 @@
     "tier": "sensitive",
     "note": "authority_epoch_stale:seen=5,voucher=4",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [authority_epoch_stale:seen=5,voucher=4]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11902,6 +12155,7 @@
     "tier": "critical",
     "note": "live_cosign_required:tier=critical",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [live_cosign_required:tier=critical]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -11973,6 +12227,7 @@
     "tier": "critical",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12047,6 +12302,7 @@
     "tier": "sensitive",
     "note": "authority_status_not_active:status=suspended",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [authority_status_not_active:status=suspended]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12113,6 +12369,7 @@
     "tier": "routine",
     "note": "LookupError",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [LookupError]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12241,6 +12498,7 @@
     "tier": "routine",
     "note": "agent_equivocated",
     "log": "DENY   did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF  read  reports/q3  authority not fresh [agent_equivocated]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
      "iss": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
@@ -12293,6 +12551,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12344,6 +12603,7 @@
     "tier": "routine",
     "note": "intent_seal_missing:tier=0",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [intent_seal_missing:tier=0]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12392,6 +12652,7 @@
     "tier": "routine",
     "note": "intent_seal_missing:tier=0",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [intent_seal_missing:tier=0]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12440,6 +12701,7 @@
     "tier": "routine",
     "note": "intent_seal_expired:sealed_at=2026-12-01T09:59:00Z,max_age=60s",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [intent_seal_expired:sealed_at=2026-12-01T09:59:00Z,max_age=60s]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12487,6 +12749,7 @@
     "tier": "routine",
     "note": "escrow_receipt_invalid",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [escrow_receipt_invalid]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12535,6 +12798,7 @@
     "tier": "routine",
     "note": "escrow_receipt_invalid",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [escrow_receipt_invalid]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12582,6 +12846,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12640,6 +12905,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12702,6 +12968,7 @@
     "tier": "routine",
     "note": "intent_seal_stale:sealed_at=2026-12-01T10:00:50Z,last_pulse=2026-12-01T10:00:53Z",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [intent_seal_stale:sealed_at=2026-12-01T10:00:50Z,last_pulse=2026-12-01T10:00:53Z]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12761,6 +13028,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12816,6 +13084,7 @@
     "tier": "routine",
     "note": "escrow_revoked",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [escrow_revoked]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12870,6 +13139,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12946,6 +13216,7 @@
     "tier": "routine",
     "note": "grant_epoch_stale:grant=2,current=3",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=2,current=3]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13019,6 +13290,7 @@
     "tier": "routine",
     "note": "grant_epoch_ahead:grant=4,current=3",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_ahead:grant=4,current=3]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13086,6 +13358,7 @@
     "tier": "routine",
     "note": "grant_epoch_missing",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_missing]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13148,6 +13421,7 @@
     "tier": "routine",
     "note": "grant_epoch_malformed",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_malformed]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13217,6 +13491,7 @@
     "tier": "routine",
     "note": "authority_epoch_unknown",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [authority_epoch_unknown]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13288,6 +13563,7 @@
     "tier": "routine",
     "note": "epoch_source_failed:LookupError",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [epoch_source_failed:LookupError]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13356,6 +13632,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13377,6 +13654,177 @@
     "expiresAt": 1796119530.0
    },
    "asked": {}
+  },
+  {
+   "name": "epoch: the current one, as the authority says, since a tier of this policy checks it",
+   "step": 10,
+   "languages": [
+    "python",
+    "typescript",
+    "rust",
+    "cpp",
+    "dotnet",
+    "java",
+    "swift"
+   ],
+   "why": "The Go guard has no authority source, so it refuses such a policy at the start.",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"roots\":[\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"sensitive\":{\"authority\":{\"enforceEpoch\":true}}}}}",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-00000000008f\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"subject\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z2acVVT25weDgn9NKh6xsm1cDtuTSXBrohZ8xA1xfETaaqm6TmDUbascz7mC4xLk\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-00000000008e\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"delegateeEpoch\":3}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2acVVT25weDgn9NKh6xsm1cDtuTSXBrohZ8xA1xfETaaqm6TmDUbascz7mC4xLkRQbkRVNgrzUHyAwAYWxwBA7hU\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5tiCmHmSfoC341koAJmfGJQTxFP21bS2JT2M57aKMJkWYMj8HZRXktoKaA4Yn3Rhnx4XK3A8SdCm8VFCn1FjjJUP\"}}",
+   "call": {
+    "action": "read",
+    "resource": "reports/q3"
+   },
+   "now": "2026-12-01T10:01:00Z",
+   "revokedList": null,
+   "can": [
+    "documents",
+    "logs",
+    "statusLists",
+    "authority"
+   ],
+   "answers": {
+    "authority": {
+     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH": {
+      "lastSeenEpoch": 3
+     }
+    }
+   },
+   "store": "first",
+   "expect": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "help": null,
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "note": null,
+    "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
+    "passport": {
+     "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-01T10:05:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000008f",
+     "intent": {
+      "action": "read",
+      "target": "files",
+      "resource": "reports/q3"
+     },
+     "reputationScore": null,
+     "delegationChain": [
+      {
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+       "intent": {
+        "action": "read",
+        "target": "files",
+        "resource": "reports",
+        "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "delegateeEpoch": 3
+       },
+       "validFrom": "2026-12-01T10:00:00Z",
+       "validUntil": "2026-12-01T11:00:00Z",
+       "parentProofValue": "z2acVVT25weDgn9NKh6xsm1cDtuTSXBrohZ8xA1xfETaaqm6TmDUbascz7mC4xLk"
+      }
+     ],
+     "parentGrantDigest": null
+    }
+   },
+   "replay": {
+    "key": "e959bddc56b80a129c4eaf5de71265f4581a78c3cb2c76c7fdb107b019b579ba",
+    "expiresAt": 1796119530.0
+   },
+   "asked": {
+    "authority": [
+     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+    ]
+   }
+  },
+  {
+   "name": "epoch: an old one, as the authority says, since a tier of this policy checks it",
+   "step": 8,
+   "languages": [
+    "python",
+    "typescript",
+    "rust",
+    "cpp",
+    "dotnet",
+    "java",
+    "swift"
+   ],
+   "why": "The Go guard has no authority source, so it refuses such a policy at the start.",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"roots\":[\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"sensitive\":{\"authority\":{\"enforceEpoch\":true}}}}}",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000091\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"subject\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"zX86ZUGAABsU3EoEEnjgkiqCDgcTXVmfkK4k6wQ5fDBT8dWhsiHPSQEAz35i9xdm\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000090\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"delegateeEpoch\":3}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zX86ZUGAABsU3EoEEnjgkiqCDgcTXVmfkK4k6wQ5fDBT8dWhsiHPSQEAz35i9xdmnzdUadZ8YJJCf2ywZCeNJ1Yn\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3HNBV2shHVyexbfEgfMtpvHVFRu38vbte2EvdvtPNioDeacB3KJnCuZrxj78ZXYBYyqoassuDyxVqS8Y4Hs7aTzv\"}}",
+   "call": {
+    "action": "read",
+    "resource": "reports/q3"
+   },
+   "now": "2026-12-01T10:01:00Z",
+   "revokedList": null,
+   "can": [
+    "documents",
+    "logs",
+    "statusLists",
+    "authority"
+   ],
+   "answers": {
+    "authority": {
+     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH": {
+      "lastSeenEpoch": 4
+     }
+    }
+   },
+   "store": "first",
+   "expect": {
+    "allowed": false,
+    "reason": "authority not fresh",
+    "detail": "a delegating grant is not under its delegate's current authority epoch",
+    "help": "A grant in the chain was issued under an older authority state of its holder. Ask whoever gave the grant for one issued under the holder's current state.",
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "grant_epoch_stale:grant=3,current=4",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=3,current=4]",
+    "code": null,
+    "passport": {
+     "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-01T10:05:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000091",
+     "intent": {
+      "action": "read",
+      "target": "files",
+      "resource": "reports/q3"
+     },
+     "reputationScore": null,
+     "delegationChain": [
+      {
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+       "intent": {
+        "action": "read",
+        "target": "files",
+        "resource": "reports",
+        "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+        "delegateeEpoch": 3
+       },
+       "validFrom": "2026-12-01T10:00:00Z",
+       "validUntil": "2026-12-01T11:00:00Z",
+       "parentProofValue": "zX86ZUGAABsU3EoEEnjgkiqCDgcTXVmfkK4k6wQ5fDBT8dWhsiHPSQEAz35i9xdm"
+      }
+     ],
+     "parentGrantDigest": null
+    }
+   },
+   "replay": null,
+   "asked": {
+    "authority": [
+     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+    ]
+   }
   },
   {
    "name": "workspace: this guard does not check it",
@@ -13407,6 +13855,7 @@
     "tier": "routine",
     "note": "build the guard with spiffe=SpiffeBindings(...)",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (this server does not check which workspace a call comes from) [build the guard with spiffe=SpiffeBindings(...)]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13500,6 +13949,7 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13594,6 +14044,7 @@
     "tier": "routine",
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (no SPIFFE ID from the mTLS peer)",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13686,6 +14137,7 @@
     "tier": "routine",
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID is malformed)",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13778,6 +14230,7 @@
     "tier": "routine",
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer trust domain is not accepted)",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13870,6 +14323,7 @@
     "tier": "routine",
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13959,6 +14413,7 @@
     "tier": "routine",
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (no SPIFFE binding for this issuer)",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14048,6 +14503,7 @@
     "tier": "routine",
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the SPIFFE binding did not verify)",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14070,8 +14526,18 @@
   {
    "name": "everything a host can be asked for",
    "step": 10,
+   "languages": [
+    "python",
+    "typescript",
+    "rust",
+    "cpp",
+    "dotnet",
+    "java",
+    "swift"
+   ],
+   "why": "The Go guard has no authority source, so it refuses such a policy at the start.",
    "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"roots\":[\"did:web:company.example\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"intentSealMaxAge\":\"60s\"}}}}",
-   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000091\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"validFrom\":\"2026-12-01T10:00:55Z\",\"validUntil\":\"2026-12-01T10:05:55Z\",\"credentialSubject\":{\"id\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"justification\":{\"commitment\":{\"algorithm\":\"sha-256-jcs\",\"digest\":\"uJU4m_sxOd-YL9WoI0ZRTpcKUxp8IjSpVI8Mv5jqeeZo\"},\"sealedAt\":\"2026-12-01T10:00:50Z\",\"commitmentLevel\":4,\"escrowReceipt\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"JustificationEscrowReceipt\"],\"id\":\"urn:uuid:00000000-0000-4000-9000-000000000001\",\"issuer\":\"did:key:z6Mkr61uLP9M4o2ZsxoycpeAft9i6BHZFmmZVgvmkkbL5rsb\",\"validFrom\":\"2026-12-01T10:00:50Z\",\"credentialSubject\":{\"agent\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"committedDigest\":\"uJU4m_sxOd-YL9WoI0ZRTpcKUxp8IjSpVI8Mv5jqeeZo\",\"depositedAt\":\"2026-12-01T10:00:50Z\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:00:50Z\",\"verificationMethod\":\"did:key:z6Mkr61uLP9M4o2ZsxoycpeAft9i6BHZFmmZVgvmkkbL5rsb#z6Mkr61uLP9M4o2ZsxoycpeAft9i6BHZFmmZVgvmkkbL5rsb\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5QSvFG1t4sxftKm4xQNHmo62iBi2KRacphfwbxe2qNvazTsGhLrRsaSJWYuno8faeziYgwNsSZpVfTmS4xk1DbQ6\"}},\"evidenceAnchors\":[{\"type\":\"note\",\"text\":\"the user asked\"}]},\"delegationChain\":[{\"issuer\":\"did:web:company.example\",\"subject\":\"did:web:agent.example\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"delegateeEpoch\":3},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z2diRYUzrNaxg2TFY8QnM8wyjPZK7gmgTL1frzR5aM38SdP6SuYuLE9xKaKk1BVC\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-00000000008e\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:company.example\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:web:company.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:web:agent.example\",\"delegateeEpoch\":1}},\"credentialStatus\":{\"id\":\"https://company.example/status/grants#0\",\"type\":\"BitstringStatusListEntry\",\"statusPurpose\":\"revocation\",\"statusListIndex\":\"0\",\"statusListCredential\":\"https://company.example/status/grants\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:web:company.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2diRYUzrNaxg2TFY8QnM8wyjPZK7gmgTL1frzR5aM38SdP6SuYuLE9xKaKk1BVCXnWVNGJnn64utLSKp4fHuxVnM\"}}},{\"issuer\":\"did:web:agent.example\",\"subject\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:30:00Z\",\"parentProofValue\":\"z43UeWrjbojGsNGbRDpZCG3qCjiPV7daCqD4QdG8SkCGVNZz2hYCAoSuw5e64wGi\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-00000000008f\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:30:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"delegateeEpoch\":3},\"parentGrantDigest\":\"uEiBU8BEnqBkadG0Q2B0iNz0uc5MBYkexAo6Hrbxsuwzqfg\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z43UeWrjbojGsNGbRDpZCG3qCjiPV7daCqD4QdG8SkCGVNZz2hYCAoSuw5e64wGi4A2pBwXGe4EEjxVkc7qf9fHaa\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2W7bjt4P6HF6XHRsraQ4zxd6jRyxD213PnE4pPUSwS8VwEKTpWzDAnndAjtUG2HSCnpG6Ha4jwkv4EowinqQR4MV\"}}",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000095\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"validFrom\":\"2026-12-01T10:00:55Z\",\"validUntil\":\"2026-12-01T10:05:55Z\",\"credentialSubject\":{\"id\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"justification\":{\"commitment\":{\"algorithm\":\"sha-256-jcs\",\"digest\":\"uJU4m_sxOd-YL9WoI0ZRTpcKUxp8IjSpVI8Mv5jqeeZo\"},\"sealedAt\":\"2026-12-01T10:00:50Z\",\"commitmentLevel\":4,\"escrowReceipt\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"JustificationEscrowReceipt\"],\"id\":\"urn:uuid:00000000-0000-4000-9000-000000000001\",\"issuer\":\"did:key:z6Mkr61uLP9M4o2ZsxoycpeAft9i6BHZFmmZVgvmkkbL5rsb\",\"validFrom\":\"2026-12-01T10:00:50Z\",\"credentialSubject\":{\"agent\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"committedDigest\":\"uJU4m_sxOd-YL9WoI0ZRTpcKUxp8IjSpVI8Mv5jqeeZo\",\"depositedAt\":\"2026-12-01T10:00:50Z\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:00:50Z\",\"verificationMethod\":\"did:key:z6Mkr61uLP9M4o2ZsxoycpeAft9i6BHZFmmZVgvmkkbL5rsb#z6Mkr61uLP9M4o2ZsxoycpeAft9i6BHZFmmZVgvmkkbL5rsb\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5QSvFG1t4sxftKm4xQNHmo62iBi2KRacphfwbxe2qNvazTsGhLrRsaSJWYuno8faeziYgwNsSZpVfTmS4xk1DbQ6\"}},\"evidenceAnchors\":[{\"type\":\"note\",\"text\":\"the user asked\"}]},\"delegationChain\":[{\"issuer\":\"did:web:company.example\",\"subject\":\"did:web:agent.example\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"delegateeEpoch\":3},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z4f2AQF9qeyLXH5v4Ycz8TozyXTXzU5ri1M64DYidKrA1Lt9GusaqMjTjPeitTTj\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000092\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:company.example\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:web:company.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:web:agent.example\",\"delegateeEpoch\":1}},\"credentialStatus\":{\"id\":\"https://company.example/status/grants#0\",\"type\":\"BitstringStatusListEntry\",\"statusPurpose\":\"revocation\",\"statusListIndex\":\"0\",\"statusListCredential\":\"https://company.example/status/grants\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:web:company.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4f2AQF9qeyLXH5v4Ycz8TozyXTXzU5ri1M64DYidKrA1Lt9GusaqMjTjPeitTTjRKgoTb6MXDcrKUhXKy7sZrV44\"}}},{\"issuer\":\"did:web:agent.example\",\"subject\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:30:00Z\",\"parentProofValue\":\"z5LiMEfMX4NZcb2BMAMZZbEjgroxU81MfxJujGGoG5Ffra8pZxJJFetJefkGNCop\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000093\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:30:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"delegateeEpoch\":3},\"parentGrantDigest\":\"uEiCvPcBRnnoXiBOLnyI_ZlLSzGYfZpbD5Yz9pRrPzVc8-Q\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5LiMEfMX4NZcb2BMAMZZbEjgroxU81MfxJujGGoG5Ffra8pZxJJFetJefkGNCopW9aYYVb98NPiS7rooRfY7FEjy\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2#z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2wNwCJ6DH6pBYQHsS6yy6dSYj2im8MYps9nY3gRdvuJhMaYmBAD643Br5HxVTxqExCSTVqbkfRURJ5W1B72irL1A\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3"
@@ -14083,9 +14549,15 @@
     "logs",
     "statusLists",
     "lastPulse",
+    "authority",
     "epochs"
    ],
    "answers": {
+    "authority": {
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2": {
+      "lastSeenEpoch": 3
+     }
+    },
     "documents": {
      "did:web:company.example": {
       "@context": [
@@ -14182,12 +14654,13 @@
     "tier": "routine",
     "note": null,
     "log": "ALLOW  did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2  read  reports/q3",
+    "code": null,
     "passport": {
      "sub": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
      "iss": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
      "validFrom": "2026-12-01T10:00:55Z",
      "validUntil": "2026-12-01T10:05:55Z",
-     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000091",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000095",
      "intent": {
       "action": "read",
       "target": "files",
@@ -14207,7 +14680,7 @@
        },
        "validFrom": "2026-12-01T10:00:00Z",
        "validUntil": "2026-12-01T11:00:00Z",
-       "parentProofValue": "z2diRYUzrNaxg2TFY8QnM8wyjPZK7gmgTL1frzR5aM38SdP6SuYuLE9xKaKk1BVC"
+       "parentProofValue": "z4f2AQF9qeyLXH5v4Ycz8TozyXTXzU5ri1M64DYidKrA1Lt9GusaqMjTjPeitTTj"
       },
       {
        "issuer": "did:web:agent.example",
@@ -14221,14 +14694,14 @@
        },
        "validFrom": "2026-12-01T10:00:00Z",
        "validUntil": "2026-12-01T10:30:00Z",
-       "parentProofValue": "z43UeWrjbojGsNGbRDpZCG3qCjiPV7daCqD4QdG8SkCGVNZz2hYCAoSuw5e64wGi"
+       "parentProofValue": "z5LiMEfMX4NZcb2BMAMZZbEjgroxU81MfxJujGGoG5Ffra8pZxJJFetJefkGNCop"
       }
      ],
      "parentGrantDigest": null
     }
    },
    "replay": {
-    "key": "70c9afb2ef0273bc657ede8b39f30e1b9c2252a945e1149653d591c161af4af0",
+    "key": "33f0e5b7d3ec5f8b73b7d17998faeca3258debaed516308c865efd561d820346",
     "expiresAt": 1796119585.0
    },
    "asked": {
@@ -14238,6 +14711,9 @@
     ],
     "statusLists": [
      "https://company.example/status/grants"
+    ],
+    "authority": [
+     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
     ],
     "lastPulse": [
      "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
@@ -14277,6 +14753,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  resource outside scope",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14358,6 +14835,7 @@
     "tier": null,
     "note": null,
     "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential revoked",
+    "code": null,
     "passport": null
    },
    "replay": null,
@@ -14397,6 +14875,7 @@
     "tier": "routine",
     "note": "voucher_missing",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14456,6 +14935,7 @@
     "tier": "sensitive",
     "note": "voucher_missing",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14479,7 +14959,7 @@
    "name": "order: no seal, and the grant is from an old epoch",
    "step": 8,
    "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"roots\":[\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"intentSealMaxAge\":\"60s\"}}}}",
-   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000093\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"subject\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z4NV9KpbfoVraTnzpLRESCWgN8xZaVDwKF8K2yADbrY1oQBtSHbNWzM5mxpFFpZp\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000092\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"delegateeEpoch\":2}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4NV9KpbfoVraTnzpLRESCWgN8xZaVDwKF8K2yADbrY1oQBtSHbNWzM5mxpFFpZpkXppEdi5LGq1j229RtKLw5YDN\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z47T4iQYF4HMkoViKeV41iu6EAioBqYyXrjJhQbMfD6eee2vy9zxbwfVSeByqpF6K2XyB6A3ap9xwDdULvx6H1BFU\"}}",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000097\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"subject\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z4Yi4QRLf31hsQnKnubLv7VxLdvhLSWVzYvaKdBPKBiyk2BLBA2WZRk74tfuW18G\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000096\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"delegateeEpoch\":2}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4Yi4QRLf31hsQnKnubLv7VxLdvhLSWVzYvaKdBPKBiyk2BLBA2WZRk74tfuW18GPtTnQfbZ19kGAUxzHG4jxVDEM\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4BYbm1AjWRP6YndR8ypbdDw4WUtkpd1wXy8pe1APwqQf2gn2cNWcjXgBYzyXimRarQFkDwHjspPaPL31R5bNWYGr\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3"
@@ -14505,12 +14985,13 @@
     "tier": "routine",
     "note": "intent_seal_missing:tier=0",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [intent_seal_missing:tier=0]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
-     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000093",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000097",
      "intent": {
       "action": "read",
       "target": "files",
@@ -14530,7 +15011,7 @@
        },
        "validFrom": "2026-12-01T10:00:00Z",
        "validUntil": "2026-12-01T11:00:00Z",
-       "parentProofValue": "z4NV9KpbfoVraTnzpLRESCWgN8xZaVDwKF8K2yADbrY1oQBtSHbNWzM5mxpFFpZp"
+       "parentProofValue": "z4Yi4QRLf31hsQnKnubLv7VxLdvhLSWVzYvaKdBPKBiyk2BLBA2WZRk74tfuW18G"
       }
      ],
      "parentGrantDigest": null
@@ -14543,7 +15024,7 @@
    "name": "order: a grant from an old epoch, and a workspace nobody checks",
    "step": 8,
    "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"roots\":[\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}]}",
-   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000095\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"subject\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z3Au83K3K1CktPP9oVB1EPjQxECN25Nd1NZKVaxHdQgY55ip5SD3csqfYhWkc1KU\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000094\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"delegateeEpoch\":2}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3Au83K3K1CktPP9oVB1EPjQxECN25Nd1NZKVaxHdQgY55ip5SD3csqfYhWkc1KU8jJVFWXzsJ9Mrou2QjVcrkuzj\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4hofscbSwP8YZk7CKCDAYFcpR5Zdyn5KiwCJ2YQ5pEcb75fGpRJak2wYy2exybQLa3sjr5UtEUD3zbZFu6LTYw4n\"}}",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000099\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"subject\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z4iWdiCsEfkM93REYRukJgexieyonKggbskgLnkwi4ZGoikZRZq51a7PijivwSik\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000098\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"delegateeEpoch\":2}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4iWdiCsEfkM93REYRukJgexieyonKggbskgLnkwi4ZGoikZRZq51a7PijivwSikD5e2UrTFen4WB5h4sQgUmdxNB\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2zLUnq7Pe9373Sys7KixgpLnjVVhNGBCuxicxGxbvZbKbyunBsVYgASGZEVPkSBkSLPR8JhKcGFesbFBixefKJPP\"}}",
    "call": {
     "action": "read",
     "resource": "reports/q3",
@@ -14576,12 +15057,13 @@
     "tier": "routine",
     "note": "grant_epoch_stale:grant=2,current=3",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=2,current=3]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "validFrom": "2026-12-01T10:00:00Z",
      "validUntil": "2026-12-01T10:05:00Z",
-     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000095",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000099",
      "intent": {
       "action": "read",
       "target": "files",
@@ -14601,7 +15083,7 @@
        },
        "validFrom": "2026-12-01T10:00:00Z",
        "validUntil": "2026-12-01T11:00:00Z",
-       "parentProofValue": "z3Au83K3K1CktPP9oVB1EPjQxECN25Nd1NZKVaxHdQgY55ip5SD3csqfYhWkc1KU"
+       "parentProofValue": "z4iWdiCsEfkM93REYRukJgexieyonKggbskgLnkwi4ZGoikZRZq51a7PijivwSik"
       }
      ],
      "parentGrantDigest": null
@@ -14643,6 +15125,7 @@
     "tier": "routine",
     "note": "voucher_missing",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14692,6 +15175,7 @@
     "tier": "routine",
     "note": "build the guard with spiffe=SpiffeBindings(...)",
     "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (this server does not check which workspace a call comes from) [build the guard with spiffe=SpiffeBindings(...)]",
+    "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",

@@ -29,7 +29,7 @@ Each entry of `cases` stands alone.
 | `languages`, `why` | The languages the case is for, and why not the others. Without them it is for every language. Report a case you leave out, with its `why`. |
 | `policy` | The policy file's text. |
 | `credential` | The credential as it was received: text, or null when none came. |
-| `call` | The call: `action`, `resource`, and when given `target`, `tier`, `amount`, `consume` (true when left out), `sessionVoucher`, `resourceAsSent`, `resourceError`, `peerSpiffeId`. |
+| `call` | The call: `action`, `resource`, and when given `target`, `tier`, `amount`, `consume` (true when left out), `sessionVoucher`, `resourceAsSent`, `resourceError`, `peerSpiffeId`. `resource` is null when it could not be made: `resourceError` says why. |
 | `now` | The time. |
 | `revokedList` | The text of this server's own revoked list. Null: there is none. Empty: it cannot be read. |
 | `can` | What this host can be asked for. A thing it cannot be asked for counts as one that could not be fetched. |
@@ -64,6 +64,7 @@ Each entry of `cases` stands alone.
 | `ruleId` | The rule that allowed it. |
 | `tier` | The freshness tier the call was held to, by the name it was given. Null when the answer came before step 8. The Python, TypeScript and Go decisions do not have this member. |
 | `note` | A word for the server's own log. It is never for the caller. |
+| `code` | The refusal code, null when there is none. |
 | `log` | The one line for the log, with no space at its end. |
 | `passport` | The verified credential, as the core gives it. Null when it was not verified. |
 
@@ -89,8 +90,12 @@ is all that the host has so far, and `reply` is what the guard says to it:
 - `{"next":"done","decision":D}`: this is the decision.
 
 Keys are asked for one after another, from the root down: a DID is not looked up
-before the grant that names it has verified. Status lists are asked for all at
-one time, and so are epochs.
+before the grant that names it has verified. Then all status lists are asked for
+in one round. Then `authority`, `lastPulse` and `epochs` are asked for in one
+round, and `lastPulse` only for a tier that sets `intentSealMaxAge`.
+
+A long chain of grants takes many rounds: one for each key that is fetched, and
+then up to two more.
 
 `ifFailed` has no note, since only the host knows what went wrong.
 
