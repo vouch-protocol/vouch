@@ -200,11 +200,14 @@ fn read_entry(listed: &Map<String, Value>, said: &Value) -> Result<Kind> {
         .collect();
     unknown.sort();
     if !unknown.is_empty() {
-        let shown: Vec<String> = unknown.iter().map(|key| py_repr_str(key)).collect();
+        let shown: Vec<String> = unknown
+            .iter()
+            .map(|key| ascii_only(&py_repr_str(key)))
+            .collect();
         return unclear(format!(
             "the server publishes {} for this tool, which this release does not know. Update \
              vouch-protocol",
-            shown.join(", ")
+            cut(shown.join(", "))
         ));
     }
     if let Some(version) = said.get("version") {
@@ -213,7 +216,7 @@ fn read_entry(listed: &Map<String, Value>, said: &Value) -> Result<Kind> {
             return unclear(format!(
                 "the server publishes version {} of what to sign, and this release reads only \
                  version 1. If the server is newer, update vouch-protocol",
-                dumps(version, true)?
+                cut(dumps(version, true)?)
             ));
         }
     }
@@ -256,7 +259,7 @@ fn read_entry(listed: &Map<String, Value>, said: &Value) -> Result<Kind> {
             if all.as_str() != Some("all") {
                 return unclear(format!(
                     "the server publishes arguments = {}, and only \"all\" is known",
-                    dumps(all, true)?
+                    cut(dumps(all, true)?)
                 ));
             }
             None
@@ -284,7 +287,7 @@ fn read_entry(listed: &Map<String, Value>, said: &Value) -> Result<Kind> {
             return unclear(format!(
                 "the server says what a call spends is in {}, which is not one of the tool's \
                  arguments",
-                dumps(other, true)?
+                cut(dumps(other, true)?)
             ))
         }
     };
@@ -438,7 +441,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
         let why = format!(
             "the server says it checks calls for the target {}, and this call is for {}. Check \
              target=",
-            quote(published, false),
+            cut(quote(published, true)),
             quote(&target, false)
         );
         return Ok(refusal(&not_sent, &why));
@@ -559,7 +562,7 @@ fn strict_intent(
         if !given.contains_key(amount) && !listed.defaults.contains_key(amount) {
             return Err(format!(
                 "the server says what a call spends is in {}; pass it",
-                py_repr_str(amount)
+                cut(ascii_only(&py_repr_str(amount)))
             ));
         }
     } else if granted_max_spend(parent) {
@@ -924,8 +927,14 @@ fn names_shown(names: &[&String]) -> String {
 
 /// Python's `ascii()` of a value, cut to 60 characters: always printable.
 fn shown(value: &Value) -> String {
+    cut(ascii_only(&py_repr(Some(&shallow(value, SHOWN_LEVELS)))))
+}
+
+/// Python's `repr` text as its `ascii` writes it: every character past
+/// ASCII as `\x`, `\u` or `\U` and its number.
+fn ascii_only(repr: &str) -> String {
     let mut text = String::new();
-    for c in py_repr(Some(&shallow(value, SHOWN_LEVELS))).chars() {
+    for c in repr.chars() {
         match c as u32 {
             0..=0x7f => text.push(c),
             n @ 0x80..=0xff => text.push_str(&format!("\\x{n:02x}")),
@@ -933,10 +942,21 @@ fn shown(value: &Value) -> String {
             n => text.push_str(&format!("\\U{n:08x}")),
         }
     }
-    if text.len() <= 60 {
+    text
+}
+
+/// How much of a value the server published a refusal repeats. The rest is
+/// cut, so a server cannot put a long text of its choice in front of
+/// whoever reads the refusal, often a language model.
+const SHOWN_CHARS: usize = 60;
+
+/// Plain ASCII `text` cut to [`SHOWN_CHARS`], with `...` at the end when
+/// something was cut.
+fn cut(text: String) -> String {
+    if text.len() <= SHOWN_CHARS {
         return text;
     }
-    format!("{}...", &text[..57])
+    format!("{}...", &text[..SHOWN_CHARS - 3])
 }
 
 /// `value` with each list or object deeper than `levels` put as null. The
@@ -968,7 +988,7 @@ fn dumps(value: &Value, ascii: bool) -> Result<String> {
         sort: false,
         compact: false,
     };
-    py_json_line::dumps(value, style, MAX_NESTING).map_err(|_| too_deep())
+    py_json_line::dumps_with(value, style, Some(MAX_NESTING)).map_err(|_| too_deep())
 }
 
 /// `json.dumps(value, sort_keys=True, ensure_ascii=False)`: one text for one
@@ -979,7 +999,7 @@ fn canonical(value: &Value) -> Result<String> {
         sort: true,
         compact: false,
     };
-    py_json_line::dumps(value, style, MAX_NESTING).map_err(|_| too_deep())
+    py_json_line::dumps_with(value, style, Some(MAX_NESTING)).map_err(|_| too_deep())
 }
 
 /// What a server lists, or a call's arguments, nest too deeply.

@@ -920,16 +920,21 @@ fn sidecar_address(url: &str) -> core::result::Result<SidecarAt, String> {
     })
 }
 
+/// The deepest a sidecar request's body may nest. Python's `json.dumps`
+/// stops near 1,000 levels; the core stops at 512, as for a call's
+/// arguments, so a body that deep is refused here and never sent.
+const MAX_BODY_NESTING: usize = 512;
+
 /// `value` as Python's `json.dumps(value, separators=(",", ":"))` writes it:
 /// members in their order, every character outside printable ASCII escaped.
-/// The request was already checked for depth when it was read.
+/// A body that nests deeper than [`MAX_BODY_NESTING`] is refused.
 fn py_compact_json(value: &Value) -> core::result::Result<String, crate::py_json_line::TooDeep> {
     let style = crate::py_json_line::Style {
         ascii: true,
         sort: false,
         compact: true,
     };
-    crate::py_json_line::dumps(value, style, usize::MAX)
+    crate::py_json_line::dumps_with(value, style, Some(MAX_BODY_NESTING))
 }
 
 #[cfg(test)]
@@ -1059,5 +1064,16 @@ mod tests {
             out,
             r#"{"b":1,"a":[true,null,1.5,1e+16,-0.0,"x\u00e9\ud83d\ude00\"\\\n\u007f"]}"#
         );
+    }
+
+    #[test]
+    fn a_body_too_deep_is_not_written() {
+        let mut deep = json!(1);
+        for _ in 0..MAX_BODY_NESTING {
+            deep = json!([deep]);
+        }
+        assert!(py_compact_json(&deep).is_ok());
+        let deeper = json!([deep]);
+        assert!(py_compact_json(&deeper).is_err());
     }
 }

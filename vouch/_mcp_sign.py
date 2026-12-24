@@ -253,6 +253,20 @@ def _as_json(tool: Any) -> Dict[str, Any]:
     return {}
 
 
+#: How much of a value the server published a refusal repeats. The rest is
+#: cut, so a server cannot put a long text of its choice in front of whoever
+#: reads the refusal, often a language model.
+_SHOWN_CHARS = 60
+
+
+def _published(text: str) -> str:
+    """Plain ASCII ``text`` cut to 60 characters, with ``...`` at the end when
+    something was cut."""
+    if len(text) <= _SHOWN_CHARS:
+        return text
+    return text[: _SHOWN_CHARS - 3] + "..."
+
+
 def _canonical(value: Any) -> str:
     try:
         return json.dumps(value, sort_keys=True, ensure_ascii=False)
@@ -276,14 +290,16 @@ def _read_entry(listed: Dict[str, Any], said: Any) -> Any:
     unknown = sorted(set(said) - _KEYS)
     if unknown:
         return _Unclear(
-            f"the server publishes {', '.join(map(repr, unknown))} for this tool, which this "
+            f"the server publishes {_published(', '.join(map(ascii, unknown)))} for this tool, "
+            "which this "
             "release does not know. Update vouch-protocol"
         )
     version = said.get("version", 1)
     # JSON has one kind of number, so 1.0 is version 1, as every language reads it.
     if isinstance(version, bool) or not isinstance(version, (int, float)) or version != 1:
         return _Unclear(
-            f"the server publishes version {json.dumps(version)} of what to sign, and this "
+            f"the server publishes version {_published(json.dumps(version))} of what to sign, "
+            "and this "
             "release reads only version 1. If the server is newer, update vouch-protocol"
         )
     schema = listed.get("inputSchema")
@@ -301,7 +317,8 @@ def _read_entry(listed: Dict[str, Any], said: Any) -> Any:
     if "arguments" in said:
         if said["arguments"] != "all":
             return _Unclear(
-                f"the server publishes arguments = {json.dumps(said['arguments'])}, and only "
+                f"the server publishes arguments = {_published(json.dumps(said['arguments']))}, "
+                "and only "
                 '"all" is known'
             )
     else:
@@ -325,7 +342,8 @@ def _read_entry(listed: Dict[str, Any], said: Any) -> Any:
     amount = said.get("amount")
     if "amount" in said and (not isinstance(amount, str) or amount not in names):
         return _Unclear(
-            f"the server says what a call spends is in {json.dumps(amount)}, which is not one "
+            f"the server says what a call spends is in {_published(json.dumps(amount))}, "
+            "which is not one "
             "of the tool's arguments"
         )
     target = said.get("target")
@@ -674,7 +692,10 @@ def check_strictly(name: str, listed: Listed, sent: Dict[str, Any], parent: Any)
                 )
     amount = said.get("amount")
     if isinstance(amount, str) and amount not in sent and amount not in said.get("defaults", {}):
-        raise NotSent(f"{not_sent}: the server says what a call spends is in {amount!r}; pass it")
+        raise NotSent(
+            f"{not_sent}: the server says what a call spends is in "
+            f"{_published(ascii(amount))}; pass it"
+        )
     if amount is None and granted_max_spend(parent) is not None:
         raise NotSent(
             f"{not_sent}: the grant caps what each call spends, and the server does not say "

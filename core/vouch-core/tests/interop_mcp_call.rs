@@ -264,7 +264,7 @@ fn an_unclear_intent_is_refused() {
     )]));
     assert_eq!(
         refusal(&s.crm("read", json!({}))),
-        "read was not sent: the server publishes 'a', 'z', '\u{e9}' for this tool, which this \
+        "read was not sent: the server publishes 'a', 'z', '\\xe9' for this tool, which this \
          release does not know. Update vouch-protocol"
     );
 }
