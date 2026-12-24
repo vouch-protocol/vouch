@@ -62,6 +62,7 @@ __all__ = [
     "SigningPolicy",
     "RoboticsPolicy",
     "load_policy",
+    "Rules",
     "check_signer",
     "check_validator",
     "resolve_policy",
@@ -1463,14 +1464,16 @@ def resolve_policy(
 ) -> Policy:
     """A :class:`Policy` from what a component was given: a Policy as it is,
     a path (or None) through :func:`load_policy`, a dict through
-    :meth:`Policy.from_dict`."""
+    :meth:`Policy.from_dict`, and :class:`Rules` through the same loader."""
     if isinstance(policy, Policy):
         return policy
+    if isinstance(policy, Rules):
+        return policy.policy(env=env)
     if isinstance(policy, Mapping):
         return Policy.from_dict(policy, env=env)
     if policy is None or isinstance(policy, (str, os.PathLike)):
         return load_policy(None if policy is None else os.fspath(policy), env=env, cli=cli)
-    raise PolicyError(f"a policy is a Policy, a path or a dict, not {type(policy).__name__}")
+    raise PolicyError(f"a policy is a Policy, Rules, a path or a dict, not {type(policy).__name__}")
 
 
 def check_signer(policy: Policy, did: str) -> None:
@@ -1554,3 +1557,7 @@ def replay_store_for(policy: Policy) -> Optional[Any]:
 
 def _json(document: Any) -> str:  # pragma: no cover - debugging aid
     return json.dumps(document, indent=2, sort_keys=True)
+
+
+# Rules writes a policy document and reads it with Policy.from_dict above.
+from vouch.policy._builder import Rules  # noqa: E402

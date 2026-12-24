@@ -914,12 +914,12 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         return added
 
     def _vouch_publish(self, tool_name: str, served: Any) -> None:
-        """Say in the tool's listing what resource to sign, when ``resource=``
-        is a template: in its ``_meta`` for programs, and in its description
-        for an agent that reads (unless ``credential_hint=False``)."""
+        """Say in a guarded tool's listing what to sign: in its ``_meta`` for
+        programs, and for a template also in its description, for an agent
+        that reads (unless ``credential_hint=False``)."""
         mark = _wrapped.own_mark(served, _wrapped.REGISTERED)
         tool = next((t for t in self._vouch_tools() if getattr(t, "fn", None) is served), None)
-        if tool is None or mark is None:
+        if tool is None or mark is None or not mark.facts.get("guarded"):
             return
         spec, note = _to_publish(mark.facts["resource"], mark.facts["amount"])
         if spec and hasattr(tool, "meta"):
@@ -1196,9 +1196,13 @@ def _to_publish(
     resource: Optional[Resource], amount: Optional[Amount]
 ) -> Tuple[Dict[str, str], str]:
     """What a tool's listing says to sign: for programs, and for an agent
-    that reads."""
+    that reads. For programs, a template is ``{"resource": "reports/{path}"}``,
+    and a tool that signs all of its arguments (the default) says
+    ``{"arguments": "all"}``. A function says nothing: only the server knows it."""
     given = {"resource": resource, "amount": amount}
     spec = {name: value for name, value in given.items() if isinstance(value, str)}
+    if resource is None:
+        spec = {"arguments": "all", **spec}
     notes = [] if resource is None else [_resource_note(resource)]
     if amount is not None:
         named = isinstance(amount, str)

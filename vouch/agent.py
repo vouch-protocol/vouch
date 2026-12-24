@@ -371,6 +371,50 @@ class Agent:
             trusted_roots=trusted_roots,
         )
 
+    async def call(
+        self,
+        session: Any,
+        tool: str,
+        arguments: Optional[Dict[str, Any]] = None,
+        /,
+        *,
+        target: Optional[str] = None,
+        parent_credential: Optional[ParentCredential] = None,
+        **more_arguments: Any,
+    ) -> Any:
+        """Call a tool on a guarded MCP server: signed, then sent, in one line.
+
+        ``await agent_id.call(session, "read_customer", id=1, target="crm")``.
+        The arguments go by name, or in a dict (``{"id": 1}``) for any name,
+        ``target`` included. ``session`` is an MCP ``ClientSession``, or on
+        MCP 2.x a ``Client``.
+
+        What is signed is what the server publishes for the tool: a resource
+        template filled from the arguments, or all the arguments. The target
+        is ``target=``, or the one the agent's grant is for, and never what
+        the server says. Each call (and each round of one) gets a credential
+        of its own, valid for 60 seconds, sent in the call's ``_meta``.
+
+        Returns what ``session.call_tool`` returns; a refusal by the server
+        comes back the same way, as an error result.
+
+        Raises:
+          vouch.exceptions.CallNotSent: the call was not sent, because the
+            server says nothing clear about what to sign for the tool, the
+            arguments do not fit it, or the call is outside the grant.
+        """
+        from vouch._mcp_call import call_tool
+
+        return await call_tool(
+            self,
+            session,
+            tool,
+            arguments,
+            target=target,
+            parent_credential=parent_credential,
+            more=more_arguments,
+        )
+
     # -- persistence ----------------------------------------------------------
 
     def save(

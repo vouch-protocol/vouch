@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-__all__ = ["VouchError", "PolicyError", "Refused"]
+__all__ = ["VouchError", "PolicyError", "Refused", "CallNotSent"]
 
 
 class VouchError(Exception):
@@ -56,3 +56,23 @@ class Refused(VouchError, PermissionError):
         reason = getattr(decision, "reason", None) or "refused"
         detail = getattr(decision, "detail", None)
         super().__init__(f"{reason} ({detail})" if detail else reason)
+
+
+class CallNotSent(VouchError, PermissionError):
+    """A call to a guarded MCP server was not sent, so the server never saw it.
+
+    :meth:`vouch.Agent.call` raises it when it cannot sign the call for exactly
+    what the call does: the server says nothing clear about what to sign for
+    the tool, the arguments do not fit what it says, or the call is outside the
+    grant the agent holds. The message says why, and what to do.
+
+    It is a ``PermissionError`` too, as :class:`vouch.autosign.SigningRefusedError` is.
+
+    Example:
+      ```python
+      from vouch.exceptions import CallNotSent, VouchError
+
+      error = CallNotSent("read_customer was not sent: say which server this is, with target=")
+      print(isinstance(error, VouchError), isinstance(error, PermissionError))  # True True
+      ```
+    """
