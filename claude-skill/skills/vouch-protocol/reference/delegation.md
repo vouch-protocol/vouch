@@ -277,7 +277,7 @@ vouch verify chain.json
 
 It says in words what each grant lets whom do, and until when. When you don't trust who gave the first one, it prints the command to run if you do.
 
-A sub-grant handed over alone only proves who signed it. To learn whether it comes from a root you trust, check the whole chain. In code, pass `as_grant=True` to `vouch.verify` (`asGrant: true` in TypeScript, `WithGrantRole()` in Go) for a grant that names no target. The `parentGrantDigest` of a sub-grant comes back in the passport as `parent_grant_digest`.
+A sub-grant handed over alone only proves who signed it. To learn whether it comes from a root you trust, check the whole chain. In code, pass `as_grant=True` to `vouch.verify` (`asGrant: true` in TypeScript, `WithGrantRole()` in Go) for a grant that names no target. With a policy (`policy=`), `vouch.verify` accepts a grant only when you pass `as_grant=True`, whether it names a target or not: a grant is never the credential for a call. The policy then checks who signed the grant. When it has rules and names its `target`, the grant must name that same target, or no target. Rules that allow nothing refuse every grant. Its rules apply to each call made under it. The `parentGrantDigest` of a sub-grant comes back in the passport as `parent_grant_digest`.
 
 From the command line, `vouch delegate` writes the grant or the chain to hand on. A resource covers everything under it, so write `--resource reports`. The command refuses `reports/**` and `./reports`, which would cover nothing, and prints what to type instead.
 
@@ -315,7 +315,7 @@ Where the trusted roots come from:
 - `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json` (or `$VOUCH_DIR/policy.json`). It prints the file it changed. `--policy FILE` names another.
 - The Python and TypeScript libraries read only what you hand them. Pass `trusted_roots=`, or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
 - Services keep `trust.roots` in their `vouch-policy.json`.
-- `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, its limits for a call, and look-ups only where `network` lets them go. The policy in your home folder sets no limits on a call.
+- `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, its limits on a call and on a grant, its rules for a call, the status-list age of the rule's tier, the checks `vouch.verify` makes on a grant with `as_grant=True` (on each grant of a grant chain too), and look-ups only where `network` lets them go. The policy in your home folder sets no limits or rules on a call.
 
 A credential that carries a chain and finds no trusted roots is refused. The message names the chain's root and the `vouch trust` command that fixes it. A credential with no chain needs no roots.
 

@@ -24,6 +24,7 @@ import {
   REASON_GRANT_STATUS_UNAVAILABLE,
   REASON_NOT_READABLE,
   REASON_STATUS_UNAVAILABLE,
+  STAR_FROM_FUNCTION,
   httpResource,
   refusalPayload,
   type Decision,
@@ -31,7 +32,7 @@ import {
 } from './engine';
 import { parseStrictJson } from '../policy/strict-json';
 import { PeerSpiffe, type TlsSocketLike } from '../spiffe';
-import { checkResource, fillTemplate, resourceProblem } from '../template';
+import { TemplateError, checkResource, fillTemplate, namesNoArgument, resourceProblem } from '../template';
 import { callSpend, checkAmount } from './amount';
 
 const NO_WORKSPACE_CHECK =
@@ -249,6 +250,22 @@ function sayUnsigned(action: string): void {
   );
 }
 
+const FIXED = new Set<string>();
+
+/** Tell the owner, once for each route, that its template names none of the route's parameters. */
+function sayFixed(action: string, resource: string, params: string[]): void {
+  // One route is one action with one resource: two routes that share an action are told apart.
+  const key = JSON.stringify([action, resource]);
+  if (FIXED.has(key) || FIXED.size >= 1000) return;
+  FIXED.add(key);
+  // eslint-disable-next-line no-console
+  console.error(
+    `Vouch Protocol: the resource '${resource}' for ${action} names none of the route's path parameters ` +
+      `(${params.join(', ')}), so one signature covers the route whatever they hold. Name one in it, such as ` +
+      `'${resource}/{${params[0]}}'`,
+  );
+}
+
 /** The text of `resource`, with its `{name}` fields filled from the route's `params`. */
 function routeResource(resource: string, params: Record<string, unknown> | undefined): string {
   return resource.includes('{') ? fillTemplate(resource, params ?? {}) : resource;
@@ -299,6 +316,8 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
     else if (options.resource) {
       resource = options.resource(request);
       if (typeof resource !== 'string' || !resource) throw new Error('resource must give a non-empty string');
+      // A function's result is one name, as a filled template is.
+      if (resource.includes('*')) throw new TemplateError(STAR_FROM_FUNCTION);
     } else {
       const url = new URL(request.url);
       const base = `${url.protocol}//${url.host}${url.pathname}${url.search}`;
@@ -323,6 +342,10 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
   }
   if (options.resource !== undefined && options.bindBody !== false && inBody) {
     sayUnsigned(options.action);
+  }
+  const params = Object.keys(options.params ?? {}).sort();
+  if (typeof options.resource === 'string' && namesNoArgument(options.resource, params)) {
+    sayFixed(options.action, options.resource, params);
   }
   const path = (() => {
     try {

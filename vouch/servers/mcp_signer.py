@@ -135,7 +135,7 @@ from vouch.did import webvh as did_webvh
 from vouch.net.hosts import did_host
 from vouch.policy._revoked import RevokedList, refused_by, words
 from vouch.servers._signing_rules import allow_it, revoked_words, rules_problem, signing_refusal
-from vouch.verifier import REASON_NO_KEY
+from vouch.verifier import REASON_NO_KEY, _names_delegatee
 
 
 def _as_text(value: Any) -> Any:
@@ -871,9 +871,13 @@ def verify(
         A human-readable verdict: the issuer DID and authorized intent when
         valid, "UNTRUSTED ISSUER" for an issuer this server does not trust, or
         a rejection reason. A credential with no issuer DID is rejected as
-        malformed. A credential that names a parent grant
-        (a sub-grant) adds the line "This is a sub-grant: verify it with its
-        grant chain." A JSON list (such as a grant chain) is rejected with a
+        malformed. A delegation grant (an intent that names a delegatee) is
+        checked as a grant: the verdict adds its delegatee and the line "This
+        is a delegation grant to <delegatee>: it is not a credential for a
+        call." A grant is rejected when any expected_* argument is given,
+        because a grant never authorizes a call itself. A credential that
+        names a parent grant (a sub-grant) adds the line "This is a
+        sub-grant: verify it with its grant chain." A JSON list (such as a grant chain) is rejected with a
         line that says to pass one grant or one credential instead.
     """
     # The module-level verify() finds the issuer's key from its DID (or this
@@ -914,6 +918,13 @@ def verify(
     }
     subject = credential.get("credentialSubject")
     claimed_intent = subject.get("intent") if isinstance(subject, dict) else None
+    # A grant (an intent that names a delegatee, read as vouch.verify and the
+    # guard read it) hands authority on; it never authorizes a call itself.
+    grant = _names_delegatee(credential)
+    if grant and not is_grant_intent(claimed_intent):
+        return f"REJECTED: {MALFORMED_GRANT}"
+    if grant and any(expected.values()):
+        return f"REJECTED: {GRANT_NOT_A_CALL}"
     mismatch = _intent_mismatch(claimed_intent, expected)
     if mismatch is not None:
         return mismatch
@@ -934,6 +945,9 @@ def verify(
             key_resolver=_own_key_resolver(),
             policy=_verify_policy(),
             status_fetch=_status_fetch,
+            # This tool answers whether a credential is genuine, a grant
+            # included: a grant is checked as a grant, and the answer says so.
+            as_grant=grant,
         )
     except Exception as e:
         # The error type only: an error message may carry fetched data.
@@ -958,6 +972,12 @@ def verify(
         f"  target:   {intent.get('target')}\n"
         f"  resource: {intent.get('resource')}"
     )
+    if grant:
+        delegatee = intent.get("delegatee")
+        verdict += (
+            f"\n  delegatee: {delegatee}"
+            f"\n  This is a delegation grant to {delegatee}: it is not a credential for a call."
+        )
     if getattr(passport, "parent_grant_digest", None) is not None:
         # A sub-grant (any digest, an empty string included) verifies on its
         # own; its chain is checked apart.
@@ -966,6 +986,18 @@ def verify(
         verdict += f"\n  {SUB_GRANT_NOTE}"
     return verdict + note
 
+
+#: What the verify tool says for a grant when the caller names the call it
+#: expects: a grant never authorizes a call itself.
+GRANT_NOT_A_CALL = (
+    "this is a delegation grant, not a credential for a call. The delegatee signs "
+    "its own credential for each call: verify that one with expected_action, "
+    "expected_target and expected_resource"
+)
+
+#: What the verify tool says for an intent that names a delegatee that is not
+#: a DID.
+MALFORMED_GRANT = "the credential is a malformed grant (its delegatee is not a DID)"
 
 #: What the verify tool says when it does not use the caller's public_key.
 KEY_NOT_USED_NOTE = (
@@ -1189,10 +1221,17 @@ _status_fetch.shares_cache = True  # type: ignore[attr-defined]
 def _verify_policy():
     """The policy the checking tools verify under: the server's policy,
     with this server's own DID trusted as an issuer (the tools accept it,
-    see ``_tool_trusted_issuers``)."""
+    see ``_tool_trusted_issuers``).
+
+    Its rules are left out. In this server's policy they say what this
+    server may sign, and a checking tool answers whether a credential is
+    genuine and still good, whatever it is for. A caller who wants the
+    target checked passes ``expected_target``."""
     import dataclasses
 
-    policy = _policy()
+    from vouch.policy import RuleSet
+
+    policy = dataclasses.replace(_policy(), rules=RuleSet())
     own = resolve_signer()
     own_did = getattr(own, "did", None) if own is not None else None
     trust = policy.trust

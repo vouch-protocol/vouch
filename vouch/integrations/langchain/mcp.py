@@ -74,9 +74,8 @@ import json
 import logging
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple, Union
 
-from vouch.crypto import jcs
 from vouch._person import offer_identity_soon
-from vouch._template import field_names, fill_template
+from vouch._template import NOT_SIGNED_FOR_FIXED, field_names, fill_template, names_no_argument
 from vouch.autosign import (
     AmountField,
     IntentField,
@@ -106,6 +105,7 @@ from vouch.guard._resource import (  # noqa: E402
     CREDENTIAL_ARG,
     CREDENTIAL_META_KEY,
     INTENT_META_KEY,
+    args_text,
 )
 
 __all__ = [
@@ -416,14 +416,13 @@ class SignEachCall:
             return _resource_value(given, args)
         template = (spec or {}).get("resource") if self._use_published else None
         if isinstance(template, str):
-            if args and not field_names(template):
+            if names_no_argument(template, args):
                 raise ValueError(
-                    "the server publishes a fixed resource for this tool, which names none of "
-                    "the call's arguments; pass resource= to say what the call acts on"
+                    f"{NOT_SIGNED_FOR_FIXED}; pass resource= to say what the call acts on"
                 )
             # The server fills an argument the call leaves out with its default.
             return _fill_resource(template, {**(spec or {}).get("defaults", {}), **args})
-        return jcs.canonicalize_str(args)
+        return args_text(args)
 
     def _amount_for(self, spec: Optional[Dict[str, Any]]) -> Any:
         """Which argument holds what a call spends: ``amount=``, else the one

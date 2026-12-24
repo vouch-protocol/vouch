@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from vouch._template import Resource, check_resource
+from vouch._template import NAMES_NO_ARGUMENT, Resource, check_resource, names_no_argument
 from vouch.guard._engine import Call, Decision, Guard
 from vouch.guard._resource import (
     Amount,
@@ -48,7 +48,9 @@ def check_tool_call(
     covers it. ``amount`` names the argument that holds what the call spends,
     so that a spending cap (``maxSpend``) in the grant holds for it. The model
     may leave an argument out: one that either of them names and the call does
-    not pass refuses the call.
+    not pass refuses the call. A template names at least one argument: a call
+    with arguments is refused under a template that names none, because one
+    credential would stand for calls with any arguments.
     """
     from vouch.guard._tool_calls import UnreadableArgumentsError, _parse_args, _parts
 
@@ -72,6 +74,9 @@ def check_tool_call(
         value, error = call_resource(arguments, resource), None
     except Exception as exc:  # noqa: BLE001 - refused as not canonical
         value, error = "", resource_problem(exc)
+    if names_no_argument(resource, arguments):
+        # One credential must not cover calls with any arguments.
+        value, error = "", f"TemplateError: {NAMES_NO_ARGUMENT}"
     call = Call(
         name,
         value,

@@ -50,7 +50,7 @@ import { epochsLeftOut, type EpochSource, grantEpochRefusal, sourceEpochs } from
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
 import { type SpiffeBindings } from '../spiffe';
-import { fillTemplate, type Resource } from '../template';
+import { TemplateError, fillTemplate, type Resource } from '../template';
 import {
   ATTR_ACTION,
   ATTR_CREDENTIAL_ID,
@@ -126,6 +126,9 @@ export const DETAIL_GRANT = 'a delegation grant is not a call credential';
 export const DETAIL_NOT_CANONICAL = 'arguments cannot be canonicalized';
 export const DETAIL_NO_TARGET = 'the policy has no target, the name callers sign for';
 export const DETAIL_TEMPLATE = 'an argument does not fit the resource template';
+/** A `resource` function gave text with `*`: no template is involved. Same words as Python. */
+export const DETAIL_STAR_FROM_FUNCTION =
+  "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name";
 export const DETAIL_RESOURCE = 'intent.resource does not match these arguments';
 export const DETAIL_AMOUNT = 'intent.amount does not match the amount this call spends';
 export const DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare";
@@ -162,6 +165,7 @@ const FIXED_DETAILS = new Set([
   DETAIL_GRANT,
   DETAIL_NOT_CANONICAL,
   DETAIL_TEMPLATE,
+  DETAIL_STAR_FROM_FUNCTION,
   DETAIL_RESOURCE,
   DETAIL_AMOUNT,
   DETAIL_CALL_AMOUNT,
@@ -363,11 +367,15 @@ export function refusalPayload(decision: Decision, name: string): Record<string,
   return out;
 }
 
+/** Why a call is refused when a `resource` function gives text with `*`. Same words as Python. */
+export const STAR_FROM_FUNCTION = DETAIL_STAR_FROM_FUNCTION;
+
 /**
  * The resource string a call with `args` binds to: by default the JCS of the
  * arguments (the `credential` key left out). `resource` says what the call acts
  * on instead, as a path a grant can cover and a rule can match: a template such
- * as `reports/{path}`, filled from the arguments, or a function of them.
+ * as `reports/{path}`, filled from the arguments, or a function of them. Either
+ * way the result names one thing, so it never holds `*`.
  *
  * @example
  * ```ts
@@ -388,6 +396,10 @@ export function callResource(
     const value = typeof resource === 'string' ? fillTemplate(resource, payload) : resource(payload);
     if (typeof value !== 'string' || value.length === 0) {
       throw new Error('resource must give a non-empty string');
+    }
+    if (typeof resource !== 'string' && value.includes('*')) {
+      // A function's result is one name too, as a filled template is.
+      throw new TemplateError(STAR_FROM_FUNCTION);
     }
     return value;
   }
@@ -637,7 +649,13 @@ export class Guard {
     // 3. and 4. The claimed intent, lifetime and chain.
     if (call.resourceError !== undefined || typeof call.resource !== 'string') {
       const [kind, ...why] = String(call.resourceError).split(': ');
-      const detail = kind === 'TemplateError' ? [DETAIL_TEMPLATE, ...why].join(': ') : DETAIL_NOT_CANONICAL;
+      // A resource function's '*' involves no template, so its detail names none.
+      const fromFunction = kind === 'TemplateError' && why.join(': ') === STAR_FROM_FUNCTION;
+      const detail = fromFunction
+        ? DETAIL_STAR_FROM_FUNCTION
+        : kind === 'TemplateError'
+          ? [DETAIL_TEMPLATE, ...why].join(': ')
+          : DETAIL_NOT_CANONICAL;
       return deny(REASON_MISMATCH, detail, { issuer: shown, note: kind });
     }
     const subject = asObj(credential.credentialSubject);
