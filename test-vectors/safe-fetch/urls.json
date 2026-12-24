@@ -1,0 +1,1035 @@
+{
+ "description": "What is fetched for a DID or a status list, and how. See README.md.",
+ "lookedUp": "93.184.215.14",
+ "limits": {
+  "document": 1048576,
+  "log": 1048576,
+  "statusList": 5242880
+ },
+ "cases": [
+  {
+   "name": "a did:web at the root",
+   "kind": "document",
+   "did": "did:web:example.com",
+   "expect": {
+    "url": "https://example.com/.well-known/did.json",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.json HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web with a path",
+   "kind": "document",
+   "did": "did:web:example.com:user:alice",
+   "expect": {
+    "url": "https://example.com/user/alice/did.json",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /user/alice/did.json HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web with a port",
+   "kind": "document",
+   "did": "did:web:example.com%3A8443",
+   "expect": {
+    "url": "https://example.com:8443/.well-known/did.json",
+    "host": "example.com",
+    "port": 8443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.json HTTP/1.1\r\nHost: example.com:8443\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web with the port in lower case",
+   "kind": "document",
+   "did": "did:web:example.com%3a8443:a",
+   "expect": {
+    "url": "https://example.com:8443/a/did.json",
+    "host": "example.com",
+    "port": 8443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /a/did.json HTTP/1.1\r\nHost: example.com:8443\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web on port 443",
+   "kind": "document",
+   "did": "did:web:example.com%3A443",
+   "expect": {
+    "url": "https://example.com:443/.well-known/did.json",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.json HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web on the highest port",
+   "kind": "document",
+   "did": "did:web:example.com%3A65535",
+   "expect": {
+    "url": "https://example.com:65535/.well-known/did.json",
+    "host": "example.com",
+    "port": 65535,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.json HTTP/1.1\r\nHost: example.com:65535\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web in capitals",
+   "kind": "document",
+   "did": "did:web:Example.COM",
+   "expect": {
+    "url": "https://Example.COM/.well-known/did.json",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.json HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web under punycode",
+   "kind": "document",
+   "did": "did:web:xn--exmple-cua.com",
+   "expect": {
+    "url": "https://xn--exmple-cua.com/.well-known/did.json",
+    "host": "xn--exmple-cua.com",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.json HTTP/1.1\r\nHost: xn--exmple-cua.com\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web with an encoded @ in its path",
+   "kind": "document",
+   "did": "did:web:example.com:user%40home",
+   "expect": {
+    "url": "https://example.com/user%40home/did.json",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /user%40home/did.json HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web with an @ in its path",
+   "kind": "document",
+   "did": "did:web:example.com:a@b",
+   "expect": {
+    "url": "https://example.com/a@b/did.json",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /a@b/did.json HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web with an escape in its path",
+   "kind": "document",
+   "did": "did:web:example.com:a%41b",
+   "expect": {
+    "url": "https://example.com/a%41b/did.json",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /a%41b/did.json HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web with an encoded space in its path",
+   "kind": "document",
+   "did": "did:web:example.com:a%20b",
+   "expect": {
+    "refusal": "a did:web path segment holds a forbidden character",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web on localhost",
+   "kind": "document",
+   "did": "did:web:localhost",
+   "mayRefuse": true,
+   "expect": {
+    "url": "https://localhost/.well-known/did.json",
+    "host": "localhost",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.json HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web on port 0",
+   "kind": "document",
+   "did": "did:web:example.com%3A0",
+   "expect": {
+    "refusal": "a did:web port must be 1 to 65535",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web on a port past 65535",
+   "kind": "document",
+   "did": "did:web:example.com%3A65536",
+   "expect": {
+    "refusal": "a did:web port must be 1 to 65535",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web on a port with a leading zero",
+   "kind": "document",
+   "did": "did:web:example.com%3A0443",
+   "expect": {
+    "refusal": "a did:web port must be 1 to 65535",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with another escape in its host",
+   "kind": "document",
+   "did": "did:web:exa%6Dple.com",
+   "expect": {
+    "refusal": "a did:web host may only percent-encode the colon before a port",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web on an IPv4 address",
+   "kind": "document",
+   "did": "did:web:93.184.215.14",
+   "expect": {
+    "refusal": "a did:web host must be a domain name, not an IP address",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web on loopback",
+   "kind": "document",
+   "did": "did:web:127.0.0.1",
+   "expect": {
+    "refusal": "a did:web host must be a domain name, not an IP address",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web on a number",
+   "kind": "document",
+   "did": "did:web:2130706433",
+   "expect": {
+    "refusal": "a did:web host must be a domain name, not an IP address",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web on hex parts",
+   "kind": "document",
+   "did": "did:web:0x7f.1",
+   "expect": {
+    "refusal": "a did:web host must be a domain name, not an IP address",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with a letter outside ASCII",
+   "kind": "document",
+   "did": "did:web:exämple.com",
+   "expect": {
+    "refusal": "a did:web host must be letters, digits, hyphens and dots",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with an empty label",
+   "kind": "document",
+   "did": "did:web:example..com",
+   "expect": {
+    "refusal": "a did:web host must be letters, digits, hyphens and dots",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with a trailing dot",
+   "kind": "document",
+   "did": "did:web:example.com.",
+   "expect": {
+    "refusal": "a did:web host must be letters, digits, hyphens and dots",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web whose label starts with a hyphen",
+   "kind": "document",
+   "did": "did:web:-example.com",
+   "expect": {
+    "refusal": "a did:web host must be letters, digits, hyphens and dots",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with a label of 64 letters",
+   "kind": "document",
+   "did": "did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+   "expect": {
+    "refusal": "a did:web host must be letters, digits, hyphens and dots",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web host of 254 letters",
+   "kind": "document",
+   "did": "did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "expect": {
+    "refusal": "a did:web host must be 1 to 253 characters",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with no host",
+   "kind": "document",
+   "did": "did:web:",
+   "expect": {
+    "refusal": "a did:web host must be 1 to 253 characters",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with an empty path part",
+   "kind": "document",
+   "did": "did:web:example.com::x",
+   "expect": {
+    "refusal": "a did:web path segment is empty or holds a forbidden character",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with a climb in its path",
+   "kind": "document",
+   "did": "did:web:example.com:..",
+   "expect": {
+    "refusal": "a did:web path segment holds a forbidden character",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with an encoded climb in its path",
+   "kind": "document",
+   "did": "did:web:example.com:%2e%2e",
+   "expect": {
+    "refusal": "a did:web path segment holds a forbidden character",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with an encoded slash in its path",
+   "kind": "document",
+   "did": "did:web:example.com:a%2Fb",
+   "expect": {
+    "refusal": "a did:web path segment holds a forbidden character",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with an encoded question mark in its path",
+   "kind": "document",
+   "did": "did:web:example.com:a%3Fb",
+   "expect": {
+    "refusal": "a did:web path segment holds a forbidden character",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with a broken escape in its path",
+   "kind": "document",
+   "did": "did:web:example.com:a%zz",
+   "expect": {
+    "refusal": "a did:web path segment holds a broken percent-escape",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web with a space in its path",
+   "kind": "document",
+   "did": "did:web:example.com:a b",
+   "expect": {
+    "refusal": "a did:web path segment is empty or holds a forbidden character",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "not a did:web",
+   "kind": "document",
+   "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+   "expect": {
+    "refusal": "not a did:web identifier",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web the hosts list",
+   "kind": "document",
+   "did": "did:web:example.com",
+   "hosts": [
+    "example.com"
+   ],
+   "expect": {
+    "url": "https://example.com/.well-known/did.json",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.json HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web on port 443 the hosts list without it",
+   "kind": "document",
+   "did": "did:web:example.com%3A443",
+   "hosts": [
+    "example.com"
+   ],
+   "expect": {
+    "url": "https://example.com:443/.well-known/did.json",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.json HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web the hosts list on port 443",
+   "kind": "document",
+   "did": "did:web:example.com",
+   "hosts": [
+    "example.com:443"
+   ],
+   "expect": {
+    "url": "https://example.com/.well-known/did.json",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.json HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web the hosts list in capitals",
+   "kind": "document",
+   "did": "did:web:example.com",
+   "hosts": [
+    "EXAMPLE.com"
+   ],
+   "expect": {
+    "url": "https://example.com/.well-known/did.json",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/did+json, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.json HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/did+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:web on another port than the hosts list",
+   "kind": "document",
+   "did": "did:web:example.com%3A8443",
+   "hosts": [
+    "example.com"
+   ],
+   "expect": {
+    "refusal": "the DID document host is not in network.fetchHosts",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web the hosts list does not name",
+   "kind": "document",
+   "did": "did:web:example.com",
+   "hosts": [
+    "other.example"
+   ],
+   "expect": {
+    "refusal": "the DID document host is not in network.fetchHosts",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:web under a host the hosts list names",
+   "kind": "document",
+   "did": "did:web:a.example.com",
+   "hosts": [
+    "example.com"
+   ],
+   "expect": {
+    "refusal": "the DID document host is not in network.fetchHosts",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a broken did:web with a hosts list",
+   "kind": "document",
+   "did": "did:web:example..com",
+   "hosts": [
+    "example.com"
+   ],
+   "expect": {
+    "refusal": "the DID document host is not in network.fetchHosts",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:webvh at the root",
+   "kind": "log",
+   "did": "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com",
+   "expect": {
+    "url": "https://example.com/.well-known/did.jsonl",
+    "host": "example.com",
+    "port": 443,
+    "accept": "text/jsonl, application/jsonl, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.jsonl HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: text/jsonl, application/jsonl, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:webvh with a path and a port",
+   "kind": "log",
+   "did": "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com%3A3000:dids:issuer",
+   "expect": {
+    "url": "https://example.com:3000/dids/issuer/did.jsonl",
+    "host": "example.com",
+    "port": 3000,
+    "accept": "text/jsonl, application/jsonl, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /dids/issuer/did.jsonl HTTP/1.1\r\nHost: example.com:3000\r\nAccept-Encoding: identity\r\nAccept: text/jsonl, application/jsonl, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:webvh with a short SCID",
+   "kind": "log",
+   "did": "did:webvh:QmUy89:example.com",
+   "expect": {
+    "refusal": "the SCID is not 46 base58btc characters",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:webvh on localhost",
+   "kind": "log",
+   "did": "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:localhost",
+   "expect": {
+    "refusal": "a did:webvh domain needs at least two labels",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:webvh on an IPv4 address",
+   "kind": "log",
+   "did": "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:93.184.215.14",
+   "expect": {
+    "refusal": "the domain is an IP address, not a domain name",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:webvh URL",
+   "kind": "log",
+   "did": "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com/path",
+   "expect": {
+    "refusal": "did:webvh DID URLs (a path, query or fragment) are not supported",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a did:webvh the hosts list",
+   "kind": "log",
+   "did": "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com",
+   "hosts": [
+    "example.com"
+   ],
+   "expect": {
+    "url": "https://example.com/.well-known/did.jsonl",
+    "host": "example.com",
+    "port": 443,
+    "accept": "text/jsonl, application/jsonl, application/json",
+    "maxBytes": 1048576,
+    "request": "GET /.well-known/did.jsonl HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: text/jsonl, application/jsonl, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a did:webvh the hosts list does not name",
+   "kind": "log",
+   "did": "did:webvh:QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ:example.com",
+   "hosts": [
+    "other.example"
+   ],
+   "expect": {
+    "refusal": "the DID document host is not in network.fetchHosts",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list",
+   "kind": "statusList",
+   "url": "https://example.com/status/1",
+   "expect": {
+    "url": "https://example.com/status/1",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /status/1 HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list with a port",
+   "kind": "statusList",
+   "url": "https://example.com:8443/status/1",
+   "expect": {
+    "url": "https://example.com:8443/status/1",
+    "host": "example.com",
+    "port": 8443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /status/1 HTTP/1.1\r\nHost: example.com:8443\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list on port 443",
+   "kind": "statusList",
+   "url": "https://example.com:443/status/1",
+   "expect": {
+    "url": "https://example.com:443/status/1",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /status/1 HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list with a query",
+   "kind": "statusList",
+   "url": "https://example.com/status?list=1&b=2",
+   "expect": {
+    "url": "https://example.com/status?list=1&b=2",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /status?list=1&b=2 HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list with a fragment",
+   "kind": "statusList",
+   "url": "https://example.com/status/1#part",
+   "expect": {
+    "url": "https://example.com/status/1#part",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /status/1 HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list at the root with no path",
+   "kind": "statusList",
+   "url": "https://example.com",
+   "expect": {
+    "url": "https://example.com",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET / HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list with escapes in its path",
+   "kind": "statusList",
+   "url": "https://example.com/a%20b/%2e%2e/c",
+   "expect": {
+    "url": "https://example.com/a%20b/%2e%2e/c",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /a%20b/%2e%2e/c HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list on a host in capitals",
+   "kind": "statusList",
+   "url": "https://Example.COM/status/1",
+   "expect": {
+    "url": "https://Example.COM/status/1",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /status/1 HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list on a name with a trailing dot",
+   "kind": "statusList",
+   "url": "https://example.com./status/1",
+   "expect": {
+    "url": "https://example.com./status/1",
+    "host": "example.com.",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /status/1 HTTP/1.1\r\nHost: example.com.\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list on a public IPv4 address",
+   "kind": "statusList",
+   "url": "https://93.184.215.14/status/1",
+   "expect": {
+    "url": "https://93.184.215.14/status/1",
+    "host": "93.184.215.14",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /status/1 HTTP/1.1\r\nHost: 93.184.215.14\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list on a public IPv6 address",
+   "kind": "statusList",
+   "url": "https://[2606:4700:4700::1111]/status/1",
+   "expect": {
+    "url": "https://[2606:4700:4700::1111]/status/1",
+    "host": "2606:4700:4700::1111",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /status/1 HTTP/1.1\r\nHost: [2606:4700:4700::1111]\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list on a loopback address",
+   "kind": "statusList",
+   "url": "https://127.0.0.1/status/1",
+   "expect": {
+    "refusal": "host 127.0.0.1 resolves to non-public address 127.0.0.1",
+    "stage": "lookup"
+   }
+  },
+  {
+   "name": "a status list on IPv6 loopback",
+   "kind": "statusList",
+   "url": "https://[::1]/status/1",
+   "expect": {
+    "refusal": "host ::1 resolves to non-public address ::1",
+    "stage": "lookup"
+   }
+  },
+  {
+   "name": "a status list on the metadata address",
+   "kind": "statusList",
+   "url": "https://169.254.169.254/latest",
+   "expect": {
+    "refusal": "host 169.254.169.254 resolves to non-public address 169.254.169.254",
+    "stage": "lookup"
+   }
+  },
+  {
+   "name": "a status list on a mapped private address",
+   "kind": "statusList",
+   "url": "https://[::ffff:10.0.0.1]/status/1",
+   "expect": {
+    "refusal": "host ::ffff:10.0.0.1 resolves to non-public address ::ffff:10.0.0.1",
+    "stage": "lookup"
+   }
+  },
+  {
+   "name": "a status list over http",
+   "kind": "statusList",
+   "url": "http://example.com/status/1",
+   "expect": {
+    "refusal": "a status list URL is https with no user name or password",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list with HTTPS in capitals",
+   "kind": "statusList",
+   "url": "HTTPS://example.com/status/1",
+   "expect": {
+    "refusal": "status list URL must be https://",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list with a user name",
+   "kind": "statusList",
+   "url": "https://user@example.com/status/1",
+   "expect": {
+    "refusal": "a status list URL is https with no user name or password",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list with a user name and password",
+   "kind": "statusList",
+   "url": "https://user:pw@example.com/status/1",
+   "expect": {
+    "refusal": "a status list URL is https with no user name or password",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list behind a backslash",
+   "kind": "statusList",
+   "url": "https://example.com\\@evil.example/status/1",
+   "expect": {
+    "refusal": "a status list URL is https with no user name or password",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list with a space in its host",
+   "kind": "statusList",
+   "url": "https://exa mple.com/status/1",
+   "expect": {
+    "refusal": "a status list URL is https with no user name or password",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list with a tab in its host",
+   "kind": "statusList",
+   "url": "https://exa\tmple.com/status/1",
+   "expect": {
+    "refusal": "a status list URL is https with no user name or password",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list with a line break in its host",
+   "kind": "statusList",
+   "url": "https://example.com\n.evil/status/1",
+   "expect": {
+    "refusal": "a status list URL is https with no user name or password",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list with no host",
+   "kind": "statusList",
+   "url": "https:///status/1",
+   "expect": {
+    "refusal": "a status list URL is https with no user name or password",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list with an escape in its host",
+   "kind": "statusList",
+   "url": "https://ex%61mple.com/status/1",
+   "expect": {
+    "refusal": "cannot resolve host: ex%61mple.com",
+    "stage": "lookup"
+   }
+  },
+  {
+   "name": "a status list on port 0",
+   "kind": "statusList",
+   "url": "https://example.com:0/status/1",
+   "mayRefuse": true,
+   "expect": {
+    "url": "https://example.com:0/status/1",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /status/1 HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list on a port past 65535",
+   "kind": "statusList",
+   "url": "https://example.com:65536/status/1",
+   "freeWords": true,
+   "expect": {
+    "refusal": "cannot fetch https://example.com:65536/status/1: ValueError: Port out of range 0-65535",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list on a port that is not a number",
+   "kind": "statusList",
+   "url": "https://example.com:http/status/1",
+   "freeWords": true,
+   "expect": {
+    "refusal": "cannot fetch https://example.com:http/status/1: ValueError: Port could not be cast to integer value as 'http'",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list with a space in its path",
+   "kind": "statusList",
+   "url": "https://example.com/a b",
+   "freeWords": true,
+   "expect": {
+    "refusal": "cannot fetch https://example.com/a b: InvalidURL: URL can't contain control characters. '/a b' (found at least ' ')",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list with a letter outside ASCII in its path",
+   "kind": "statusList",
+   "url": "https://example.com/lïst",
+   "freeWords": true,
+   "expect": {
+    "refusal": "cannot fetch https://example.com/lïst: UnicodeEncodeError: 'ascii' codec can't encode character '\\xef' in position 6: ordinal not in range(128)",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list with a control character in its path",
+   "kind": "statusList",
+   "url": "https://example.com/a\u0001b",
+   "freeWords": true,
+   "expect": {
+    "refusal": "cannot fetch https://example.com/a\u0001b: InvalidURL: URL can't contain control characters. '/a\\x01b' (found at least '\\x01')",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list that is no URL",
+   "kind": "statusList",
+   "url": "status list",
+   "expect": {
+    "refusal": "a status list URL is https with no user name or password",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list with an @ in its path",
+   "kind": "statusList",
+   "url": "https://example.com/a@b",
+   "expect": {
+    "url": "https://example.com/a@b",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /a@b HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list with a query right after the host",
+   "kind": "statusList",
+   "url": "https://example.com?list=1",
+   "expect": {
+    "url": "https://example.com?list=1",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /?list=1 HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list with a fragment right after the host",
+   "kind": "statusList",
+   "url": "https://example.com#x",
+   "expect": {
+    "url": "https://example.com#x",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET / HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list the hosts list",
+   "kind": "statusList",
+   "url": "https://example.com/status/1",
+   "hosts": [
+    "example.com"
+   ],
+   "expect": {
+    "url": "https://example.com/status/1",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /status/1 HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list the hosts list names on port 443",
+   "kind": "statusList",
+   "url": "https://example.com/status/1",
+   "hosts": [
+    "example.com:443"
+   ],
+   "expect": {
+    "url": "https://example.com/status/1",
+    "host": "example.com",
+    "port": 443,
+    "accept": "application/vc+ld+json, application/ld+json, application/json",
+    "maxBytes": 5242880,
+    "request": "GET /status/1 HTTP/1.1\r\nHost: example.com\r\nAccept-Encoding: identity\r\nAccept: application/vc+ld+json, application/ld+json, application/json\r\nUser-Agent: vouch-protocol/fetch (+https://vouch-protocol.org)\r\nConnection: close\r\n\r\n"
+   }
+  },
+  {
+   "name": "a status list on another port than the hosts list",
+   "kind": "statusList",
+   "url": "https://example.com:8443/s",
+   "hosts": [
+    "example.com"
+   ],
+   "expect": {
+    "refusal": "the status list host is not in network.fetchHosts",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list the hosts list does not name",
+   "kind": "statusList",
+   "url": "https://example.com/status/1",
+   "hosts": [
+    "other.example"
+   ],
+   "expect": {
+    "refusal": "the status list host is not in network.fetchHosts",
+    "stage": "fetchUrl"
+   }
+  },
+  {
+   "name": "a status list over http with a hosts list",
+   "kind": "statusList",
+   "url": "http://example.com/status/1",
+   "hosts": [
+    "example.com"
+   ],
+   "expect": {
+    "refusal": "a status list URL is https with no user name or password",
+    "stage": "fetchUrl"
+   }
+  }
+ ]
+}

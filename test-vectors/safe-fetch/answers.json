@@ -1,0 +1,2158 @@
+{
+ "description": "What is made of the bytes a fetch gets back. See README.md.",
+ "limits": {
+  "document": 1048576,
+  "log": 1048576,
+  "statusList": 5242880
+ },
+ "url": {
+  "document": "https://example.com/.well-known/did.json",
+  "log": "https://example.com/.well-known/did.jsonl",
+  "statusList": "https://example.com/status/1"
+ },
+ "answers": [
+  {
+   "name": "a body by its length",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDINCg0Ke30="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "HTTP/1.0",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjAgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQp7fQ=="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status line with no reason",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwDQpDb250ZW50LUxlbmd0aDogMg0KDQp7fQ=="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status line with any reason",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIEZpbmUgAQ0KQ29udGVudC1MZW5ndGg6IDINCg0Ke30="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "header names in any case",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Y09uVGVOdC1MZU5nVGg6IDINCg0Ke30="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a header with no space after the colon",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6Mg0KDQp7fQ=="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a header value with spaces around it",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6ICAgMiAgDQoNCnt9"
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "other headers are passed over",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "U2VydmVyOiB4DQpYLVk6IMO/DQpDb250ZW50LUxlbmd0aDogMg0KDQp7fQ=="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a body up to the end of the connection",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "DQp7fQ=="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "more"
+  },
+  {
+   "name": "an empty body by its length",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDANCg0K"
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": ""
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "an empty body up to the end",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "DQo="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": ""
+   },
+   "beforeEnd": "more"
+  },
+  {
+   "name": "bytes after the body are passed over",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDINCg0Ke31leHRyYQ=="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a body in chunks",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMQ0Kew0KMQ0KfQ0KMA0KDQo="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a chunked encoding in capitals",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IENIVU5LRUQNCg0KMg0Ke30NCjANCg0K"
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a chunk size in hex",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KQQ0KWzEsMiwzLDRdCg0KMA0KDQo="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "WzEsMiwzLDRdCg=="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a chunk with an extension",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMjt4PXkNCnt9DQowDQoNCg=="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "chunks with trailers",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMg0Ke30NCjANClgtVDogMQ0KDQo="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a chunk size of eight digits",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMDAwMDAwMDINCnt9DQowDQoNCg=="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a body that is not JSON is still a body",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDMNCg0KYWJj"
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "YWJj"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a body that is not UTF-8 is still a body",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDINCg0K"
+    },
+    {
+     "b64": "//4="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "//4="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a body of exactly the limit by its length",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDEwNDg1NzYNCg0K"
+    },
+    {
+     "b64": "IA==",
+     "count": 1048576
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyLength": 1048576,
+    "bodySha256": "f954ac8b009f965c052519c4e1e395a9f15328596a2b1eaf373d74fe7e169a5f"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a body of exactly the limit up to the end",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "IA==",
+     "count": 1048576
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyLength": 1048576,
+    "bodySha256": "f954ac8b009f965c052519c4e1e395a9f15328596a2b1eaf373d74fe7e169a5f"
+   },
+   "beforeEnd": "more"
+  },
+  {
+   "name": "a body of exactly the limit in chunks",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMTAwMDAwDQo="
+    },
+    {
+     "b64": "IA==",
+     "count": 1048576
+    },
+    {
+     "b64": "DQowDQoNCg=="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyLength": 1048576,
+    "bodySha256": "f954ac8b009f965c052519c4e1e395a9f15328596a2b1eaf373d74fe7e169a5f"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status list of exactly its limit",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDUyNDI4ODANCg0K"
+    },
+    {
+     "b64": "IA==",
+     "count": 5242880
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyLength": 5242880,
+    "bodySha256": "ba5ad3ab4353434a375605412de9ea271055d1cb49d534f774bd1c2d092c4732"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a log by its length",
+   "kind": "log",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDMNCg0Ke30K"
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30K"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "not found",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgNDA0IE5vdCBGb3VuZA0KQ29udGVudC1MZW5ndGg6IDANCg0K"
+    }
+   ],
+   "expect": {
+    "status": 404
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "gone",
+   "kind": "log",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgNDEwIEdvbmUNCg0K"
+    }
+   ],
+   "expect": {
+    "status": 410
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a server error",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgNTAwIE9vcHMNCg0K"
+    }
+   ],
+   "expect": {
+    "status": 500
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "no content",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjA0IE5vIENvbnRlbnQNCg0K"
+    }
+   ],
+   "expect": {
+    "status": 204
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a redirect is not followed",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMzAyIEZvdW5kDQpMb2NhdGlvbjogaHR0cHM6Ly9lLmV4YW1wbGUvDQoNCg=="
+    }
+   ],
+   "expect": {
+    "status": 302
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a permanent redirect is not followed",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMzA4IFBlcm1hbmVudCBSZWRpcmVjdA0KTG9jYXRpb246IC94DQoNCg=="
+    }
+   ],
+   "expect": {
+    "status": 308
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a redirect without a place to go",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMzAxIE1vdmVkDQoNCg=="
+    }
+   ],
+   "expect": {
+    "status": 301
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "an answer to a status list that is not found",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgNDA0IE5vdCBGb3VuZA0KDQo="
+    }
+   ],
+   "expect": {
+    "status": 404
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status that is not 200 with a broken body",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgNDA0IE5vdCBGb3VuZA0KQ29udGVudC1MZW5ndGg6IHp6DQoNCg=="
+    }
+   ],
+   "expect": {
+    "status": 404
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "not HTTP",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "U1NILTIuMC1PcGVuU1NIDQoNCg=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer is not HTTP/1.x"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "HTTP/2 written as text",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8yIDIwMCBPSw0KQ29udGVudC1MZW5ndGg6IDINCg0Ke30="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer is not HTTP/1.x"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "HTTP/1.2",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjIgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQp7fQ=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer is not HTTP/1.x"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status of two digits",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAgT0sNCkNvbnRlbnQtTGVuZ3RoOiAyDQoNCnt9"
+    }
+   ],
+   "expect": {
+    "refusal": "the answer is not HTTP/1.x"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status of four digits",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwMCBPSw0KQ29udGVudC1MZW5ndGg6IDINCg0Ke30="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer is not HTTP/1.x"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status with no space before the reason",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwT0sNCkNvbnRlbnQtTGVuZ3RoOiAyDQoNCnt9"
+    }
+   ],
+   "expect": {
+    "refusal": "the answer is not HTTP/1.x"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status line in lower case",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "aHR0cC8xLjEgMjAwIE9LDQpDb250ZW50LUxlbmd0aDogMg0KDQp7fQ=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer is not HTTP/1.x"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "lines that end in a bare line feed",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LCkNvbnRlbnQtTGVuZ3RoOiAyCgp7fQ=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer ended early"
+   },
+   "beforeEnd": "more"
+  },
+  {
+   "name": "a header with no colon",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGggMg0KDQp7fQ=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed header"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a header name with a space",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudCBMZW5ndGg6IDINCg0Ke30="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed header"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a header name with a space before the colon",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGggOiAyDQoNCnt9"
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed header"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a header that folds onto the next line",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "WC1BOiAxDQogIG1vcmUNCkNvbnRlbnQtTGVuZ3RoOiAyDQoNCnt9"
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed header"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "an empty header name",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "OiB4DQpDb250ZW50LUxlbmd0aDogMg0KDQp7fQ=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed header"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "the length given twice",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDINCkNvbnRlbnQtTGVuZ3RoOiAyDQoNCnt9"
+    }
+   ],
+   "expect": {
+    "refusal": "the answer repeats content-length"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "the transfer encoding given twice",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNClRyYW5zZmVyLUVuY29kaW5nOiBjaHVua2VkDQoNCjINCnt9DQowDQoNCg=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer repeats transfer-encoding"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a length and chunks together",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDINClRyYW5zZmVyLUVuY29kaW5nOiBjaHVua2VkDQoNCjINCnt9DQowDQoNCg=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer uses a transfer encoding that is not supported"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a transfer encoding that is not chunked",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGd6aXANCg0Ke30="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer uses a transfer encoding that is not supported"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "two transfer encodings in one header",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGd6aXAsIGNodW5rZWQNCg0KMg0Ke30NCjANCg0K"
+    }
+   ],
+   "expect": {
+    "refusal": "the answer uses a transfer encoding that is not supported"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a length that is not a number",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IHR3bw0KDQp7fQ=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed Content-Length"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a length with a sign",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6ICsyDQoNCnt9"
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed Content-Length"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a length of two numbers",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDIsIDINCg0Ke30="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed Content-Length"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a length of thirteen digits",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDAwMDAwMDAwMDAwMDINCg0Ke30="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed Content-Length"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a length past the limit",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDEwNDg1NzcNCg0Ke30="
+    }
+   ],
+   "expect": {
+    "refusal": "the document is larger than 1048576 bytes"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status list length past its limit",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDUyNDI4ODENCg0K"
+    }
+   ],
+   "expect": {
+    "refusal": "the document is larger than 5242880 bytes"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a body shorter than its length",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDUNCg0Ke30="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer ended early"
+   },
+   "beforeEnd": "more"
+  },
+  {
+   "name": "a chunk size that is not hex",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KenoNCnt9DQowDQoNCg=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed chunk"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a chunk size of nine digits",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMDAwMDAwMDAyDQp7fQ0KMA0KDQo="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed chunk"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a chunk size with a sign",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KKzINCnt9DQowDQoNCg=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed chunk"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a chunk without its line end",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMg0Ke30wDQoNCg=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a malformed chunk"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "chunks that stop before the last one",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMg0Ke30NCg=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer ended early"
+   },
+   "beforeEnd": "more"
+  },
+  {
+   "name": "chunks past the limit",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMTAwMDAwDQo="
+    },
+    {
+     "b64": "IA==",
+     "count": 1048576
+    },
+    {
+     "b64": "DQoxDQp4DQowDQoNCg=="
+    }
+   ],
+   "expect": {
+    "refusal": "the document is larger than 1048576 bytes"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a body up to the end past the limit",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "IA==",
+     "count": 1048577
+    }
+   ],
+   "expect": {
+    "refusal": "the document is larger than 1048576 bytes"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status list up to the end past its limit",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "IA==",
+     "count": 5242881
+    }
+   ],
+   "expect": {
+    "refusal": "the document is larger than 5242880 bytes"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a status line that is too long",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIA=="
+    },
+    {
+     "b64": "YQ==",
+     "count": 16384
+    },
+    {
+     "b64": "DQoNCg=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a line that is too long"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "headers that are too long together",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "WC0wMDog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wMTog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wMjog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wMzog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wNDog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wNTog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wNjog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wNzog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wODog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wOTog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xMDog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xMTog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xMjog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xMzog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xNDog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xNTog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xNjog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDINCg0Ke30="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer's headers are too long"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "headers of exactly 16 KiB",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "WC1BOiA="
+    },
+    {
+     "b64": "YQ==",
+     "count": 16341
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDINCg0Ke30="
+    }
+   ],
+   "expect": {
+    "status": 200,
+    "bodyB64": "e30="
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "headers one byte past 16 KiB",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "WC1BOiA="
+    },
+    {
+     "b64": "YQ==",
+     "count": 16342
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDINCg0Ke30="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer's headers are too long"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "a chunk size line that is too long",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMjs="
+    },
+    {
+     "b64": "YQ==",
+     "count": 1024
+    },
+    {
+     "b64": "DQp7fQ0KMA0KDQo="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer has a line that is too long"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "trailers that are too long",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "VHJhbnNmZXItRW5jb2Rpbmc6IGNodW5rZWQNCg0KMg0Ke30NCjANCg=="
+    },
+    {
+     "b64": "WC0wMDog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wMTog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wMjog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wMzog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wNDog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wNTog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wNjog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wNzog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wODog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0wOTog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xMDog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xMTog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xMjog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xMzog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xNDog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xNTog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "WC0xNjog"
+    },
+    {
+     "b64": "YQ==",
+     "count": 1000
+    },
+    {
+     "b64": "DQo="
+    },
+    {
+     "b64": "DQo="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer's trailers are too long"
+   },
+   "beforeEnd": "same"
+  },
+  {
+   "name": "an answer that ends in its headers",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAwIE9LDQo="
+    },
+    {
+     "b64": "Q29udGVudC1MZW5ndGg6IDINCg=="
+    }
+   ],
+   "expect": {
+    "refusal": "the answer ended early"
+   },
+   "beforeEnd": "more"
+  },
+  {
+   "name": "an answer that ends in its status line",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "SFRUUC8xLjEgMjAw"
+    }
+   ],
+   "expect": {
+    "refusal": "the answer ended early"
+   },
+   "beforeEnd": "more"
+  },
+  {
+   "name": "no answer at all",
+   "kind": "document",
+   "parts": [],
+   "expect": {
+    "refusal": "the answer ended early"
+   },
+   "beforeEnd": "more"
+  }
+ ],
+ "bodies": [
+  {
+   "name": "document: an object",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJpZCI6ICJ4IiwgImEiOiBbMSwgMl19"
+    }
+   ],
+   "expect": {
+    "text": "{\"id\": \"x\", \"a\": [1, 2]}"
+   }
+  },
+  {
+   "name": "document: nested 512 deep",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJhIjo=",
+     "count": 511
+    },
+    {
+     "b64": "e30="
+    },
+    {
+     "b64": "fQ==",
+     "count": 511
+    }
+   ],
+   "expect": {
+    "textLength": 3068,
+    "textSha256": "9b87d7923e78fe4483edc792bf56f37976f29fd2664868256de134cf1667c0f5"
+   }
+  },
+  {
+   "name": "document: nested 513 deep",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJhIjo=",
+     "count": 512
+    },
+    {
+     "b64": "e30="
+    },
+    {
+     "b64": "fQ==",
+     "count": 512
+    }
+   ],
+   "expect": {
+    "refusal": "the DID document is nested too deeply"
+   }
+  },
+  {
+   "name": "document: brackets inside text do not count",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJhIjogIg=="
+    },
+    {
+     "b64": "Ww==",
+     "count": 600
+    },
+    {
+     "b64": "In0="
+    }
+   ],
+   "expect": {
+    "text": "{\"a\": \"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\"}"
+   }
+  },
+  {
+   "name": "document: an escaped quote inside text",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJhIjogIlwiW1siLCAiYiI6IA=="
+    },
+    {
+     "b64": "Ww==",
+     "count": 511
+    },
+    {
+     "b64": "XQ==",
+     "count": 511
+    },
+    {
+     "b64": "fQ=="
+    }
+   ],
+   "expect": {
+    "textLength": 1042,
+    "textSha256": "0ef5bc3070e92b43b1e9e5485be13c17faa794aaaea42ab7d16a35fdf1953ead"
+   }
+  },
+  {
+   "name": "document: not UTF-8",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJhIjogIv8ifQ=="
+    }
+   ],
+   "expect": {
+    "refusal": "the DID document is not valid JSON"
+   }
+  },
+  {
+   "name": "document: a byte-order mark",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "77u/eyJhIjogMX0="
+    }
+   ],
+   "expect": {
+    "refusal": "the DID document is not valid JSON"
+   }
+  },
+  {
+   "name": "document: not JSON",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "e2E6IDF9"
+    }
+   ],
+   "expect": {
+    "refusal": "the DID document is not valid JSON"
+   }
+  },
+  {
+   "name": "document: empty",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": ""
+    }
+   ],
+   "expect": {
+    "refusal": "the DID document is not valid JSON"
+   }
+  },
+  {
+   "name": "document: something after the JSON",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJhIjogMX0geA=="
+    }
+   ],
+   "expect": {
+    "refusal": "the DID document is not valid JSON"
+   }
+  },
+  {
+   "name": "document: spaces around the JSON",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "IAp7ImEiOiAxfQkg"
+    }
+   ],
+   "expect": {
+    "text": " \n{\"a\": 1}\t "
+   }
+  },
+  {
+   "name": "document: a member name given twice",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJhIjogMSwgImEiOiAyfQ=="
+    }
+   ],
+   "expect": {
+    "refusal": "the DID document is not valid JSON"
+   }
+  },
+  {
+   "name": "document: a list",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "WzEsIDJd"
+    }
+   ],
+   "mayRefuse": true,
+   "expect": {
+    "text": "[1, 2]"
+   }
+  },
+  {
+   "name": "document: NaN",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJhIjogTmFOfQ=="
+    }
+   ],
+   "mayRefuse": true,
+   "expect": {
+    "text": "{\"a\": NaN}"
+   }
+  },
+  {
+   "name": "document: a lone surrogate",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJhIjogIlx1ZDgwMCJ9"
+    }
+   ],
+   "mayRefuse": true,
+   "expect": {
+    "text": "{\"a\": \"\\ud800\"}"
+   }
+  },
+  {
+   "name": "document: 100000 values",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJhIjogWw=="
+    },
+    {
+     "b64": "MCw=",
+     "count": 99998
+    },
+    {
+     "b64": "MF19"
+    }
+   ],
+   "expect": {
+    "textLength": 200006,
+    "textSha256": "377e37f064ce85a80ef622537cac6f46187242f192c0bc73af78d5ba5974373a"
+   }
+  },
+  {
+   "name": "document: more than 100000 values",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJhIjogWw=="
+    },
+    {
+     "b64": "MCw=",
+     "count": 99999
+    },
+    {
+     "b64": "MF19"
+    }
+   ],
+   "expect": {
+    "refusal": "the DID document holds too many values"
+   }
+  },
+  {
+   "name": "document: commas inside text count",
+   "kind": "document",
+   "parts": [
+    {
+     "b64": "eyJhIjogIg=="
+    },
+    {
+     "b64": "LA==",
+     "count": 100001
+    },
+    {
+     "b64": "In0="
+    }
+   ],
+   "expect": {
+    "refusal": "the DID document holds too many values"
+   }
+  },
+  {
+   "name": "statusList: an object",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJpZCI6ICJ4IiwgImEiOiBbMSwgMl19"
+    }
+   ],
+   "expect": {
+    "text": "{\"id\": \"x\", \"a\": [1, 2]}"
+   }
+  },
+  {
+   "name": "statusList: nested 512 deep",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJhIjo=",
+     "count": 511
+    },
+    {
+     "b64": "e30="
+    },
+    {
+     "b64": "fQ==",
+     "count": 511
+    }
+   ],
+   "expect": {
+    "textLength": 3068,
+    "textSha256": "9b87d7923e78fe4483edc792bf56f37976f29fd2664868256de134cf1667c0f5"
+   }
+  },
+  {
+   "name": "statusList: nested 513 deep",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJhIjo=",
+     "count": 512
+    },
+    {
+     "b64": "e30="
+    },
+    {
+     "b64": "fQ==",
+     "count": 512
+    }
+   ],
+   "expect": {
+    "refusal": "status list JSON is nested too deeply"
+   }
+  },
+  {
+   "name": "statusList: brackets inside text do not count",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJhIjogIg=="
+    },
+    {
+     "b64": "Ww==",
+     "count": 600
+    },
+    {
+     "b64": "In0="
+    }
+   ],
+   "expect": {
+    "text": "{\"a\": \"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\"}"
+   }
+  },
+  {
+   "name": "statusList: an escaped quote inside text",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJhIjogIlwiW1siLCAiYiI6IA=="
+    },
+    {
+     "b64": "Ww==",
+     "count": 511
+    },
+    {
+     "b64": "XQ==",
+     "count": 511
+    },
+    {
+     "b64": "fQ=="
+    }
+   ],
+   "expect": {
+    "textLength": 1042,
+    "textSha256": "0ef5bc3070e92b43b1e9e5485be13c17faa794aaaea42ab7d16a35fdf1953ead"
+   }
+  },
+  {
+   "name": "statusList: not UTF-8",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJhIjogIv8ifQ=="
+    }
+   ],
+   "expect": {
+    "refusal": "status list is not valid JSON"
+   }
+  },
+  {
+   "name": "statusList: a byte-order mark",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "77u/eyJhIjogMX0="
+    }
+   ],
+   "expect": {
+    "refusal": "status list is not valid JSON"
+   }
+  },
+  {
+   "name": "statusList: not JSON",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "e2E6IDF9"
+    }
+   ],
+   "expect": {
+    "refusal": "status list is not valid JSON"
+   }
+  },
+  {
+   "name": "statusList: empty",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": ""
+    }
+   ],
+   "expect": {
+    "refusal": "status list is not valid JSON"
+   }
+  },
+  {
+   "name": "statusList: something after the JSON",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJhIjogMX0geA=="
+    }
+   ],
+   "expect": {
+    "refusal": "status list is not valid JSON"
+   }
+  },
+  {
+   "name": "statusList: spaces around the JSON",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "IAp7ImEiOiAxfQkg"
+    }
+   ],
+   "expect": {
+    "text": " \n{\"a\": 1}\t "
+   }
+  },
+  {
+   "name": "statusList: a member name given twice",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJhIjogMSwgImEiOiAyfQ=="
+    }
+   ],
+   "mayRefuse": true,
+   "expect": {
+    "text": "{\"a\": 1, \"a\": 2}"
+   }
+  },
+  {
+   "name": "statusList: a list",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "WzEsIDJd"
+    }
+   ],
+   "expect": {
+    "refusal": "status list is not a JSON object"
+   }
+  },
+  {
+   "name": "statusList: NaN",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJhIjogTmFOfQ=="
+    }
+   ],
+   "mayRefuse": true,
+   "expect": {
+    "text": "{\"a\": NaN}"
+   }
+  },
+  {
+   "name": "statusList: a lone surrogate",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJhIjogIlx1ZDgwMCJ9"
+    }
+   ],
+   "mayRefuse": true,
+   "expect": {
+    "text": "{\"a\": \"\\ud800\"}"
+   }
+  },
+  {
+   "name": "statusList: 10000 values",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJhIjogWw=="
+    },
+    {
+     "b64": "MCw=",
+     "count": 9998
+    },
+    {
+     "b64": "MF19"
+    }
+   ],
+   "expect": {
+    "textLength": 20006,
+    "textSha256": "7924e8e27da4dded35f434e78b09f39b610c60fddaeeabfa2b3dfd836b2b7ffb"
+   }
+  },
+  {
+   "name": "statusList: more than 10000 values",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJhIjogWw=="
+    },
+    {
+     "b64": "MCw=",
+     "count": 9999
+    },
+    {
+     "b64": "MF19"
+    }
+   ],
+   "expect": {
+    "refusal": "status list holds too many values"
+   }
+  },
+  {
+   "name": "statusList: commas inside text count",
+   "kind": "statusList",
+   "parts": [
+    {
+     "b64": "eyJhIjogIg=="
+    },
+    {
+     "b64": "LA==",
+     "count": 10001
+    },
+    {
+     "b64": "In0="
+    }
+   ],
+   "expect": {
+    "refusal": "status list holds too many values"
+   }
+  }
+ ]
+}
