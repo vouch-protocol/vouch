@@ -327,6 +327,82 @@ fn ties_are_settled_the_same_in_any_order() {
 }
 
 #[test]
+fn a_rate_that_cannot_be_read_stays_on_the_refusing_side() {
+    let lambda = |record: &Value, class: &str| {
+        call(
+            &json!({"fn": "pacing.pace.effectiveLambda", "record": record, "consequenceClass": class}),
+        )
+    };
+    let mut unreadable = epoch(5, 0.0, "2026-12-01T00:00:00Z");
+    unreadable["paceLambda"] = json!("fast");
+    let slow = epoch(5, 1e-9, "2026-12-01T00:00:00Z");
+    for records in [json!([unreadable, slow]), json!([slow, unreadable])] {
+        let chosen = select(records, NOW, Value::Null);
+        assert_eq!(chosen["paceLambda"], json!("fast"));
+        assert!(lambda(&chosen, "routine").is_err());
+    }
+    // An unreadable rate for one class keeps that class refused.
+    let mut odd = epoch(5, 0.01, "2026-12-01T00:00:00Z");
+    odd["classOverrides"] = json!({"irreversible": true});
+    for records in [json!([odd, slow]), json!([slow, odd])] {
+        let chosen = select(records, NOW, Value::Null);
+        assert_eq!(chosen["classOverrides"]["irreversible"], json!(true));
+        assert!(lambda(&chosen, "irreversible").is_err());
+        assert_eq!(lambda(&chosen, "routine").unwrap()["lambda"], json!(0.01));
+    }
+    // A record with no rate at all never stands for the group.
+    let mut bare = epoch(5, 0.0, "2026-12-01T00:00:00Z");
+    bare.as_object_mut().unwrap().remove("paceLambda");
+    let chosen = select(json!([bare, slow]), NOW, Value::Null);
+    assert_eq!(chosen["paceLambda"], Value::Null);
+    assert!(lambda(&chosen, "routine").is_err());
+}
+
+#[test]
+fn three_records_with_one_number_join_the_same_in_any_order() {
+    let mut one = epoch(4, 0.01, "2026-12-01T00:00:00Z");
+    one["classOverrides"] = json!({"irreversible": 0.5});
+    let mut two = epoch(4, 0.03, "2026-12-01T00:00:00Z");
+    two["classOverrides"] = json!({"routine": 0.001});
+    let three = epoch(4, 0.02, "2026-12-01T00:00:00Z");
+    let orders = [
+        json!([one, two, three]),
+        json!([one, three, two]),
+        json!([two, one, three]),
+        json!([two, three, one]),
+        json!([three, one, two]),
+        json!([three, two, one]),
+    ];
+    let first = select(orders[0].clone(), NOW, Value::Null);
+    for order in orders {
+        assert_eq!(select(order, NOW, Value::Null), first);
+    }
+    // Per class, the fastest of what each record means for it.
+    assert_eq!(first["paceLambda"], json!(0.03));
+    assert_eq!(
+        first["classOverrides"],
+        json!({"irreversible": 0.5, "routine": 0.02})
+    );
+}
+
+#[test]
+fn only_null_means_no_pace_was_saved() {
+    let slow = epoch(3, 0.0, "2026-01-01T00:00:00Z");
+    for last in [
+        json!({}),
+        json!([]),
+        json!(""),
+        json!(0),
+        json!(false),
+        json!(0.0),
+    ] {
+        let request = json!({"fn": "pacing.pace.selectEpoch", "records": [slow], "at": NOW, "lastAccepted": last});
+        refused(request);
+    }
+    assert_eq!(select(json!([slow]), NOW, Value::Null), slow);
+}
+
+#[test]
 fn an_epoch_number_too_large_to_read_is_refused_not_guessed() {
     let mut big = epoch(1, 0.01, "2026-12-01T00:00:00Z");
     big["epoch"] = serde_json::from_str("100000000000000000000000").unwrap();
@@ -454,23 +530,37 @@ fn classes_close_from_the_top_down() {
 #[derive(Default)]
 struct Store {
     records: HashMap<String, String>,
+    fail_reads: usize,
     fail_swaps: usize,
     lose_races: usize,
 }
 
-/// The wrapper's loop: read, ask again, swap, at most 20 times.
+/// The one loop every limit uses: read, ask again, swap. Every answer comes
+/// from the core: `ifFailed` when the store fails, `ifBusy` after 20 swaps
+/// that said false.
 fn accept(store: &mut Store, request: &Value) -> Value {
     let mut request = request.clone();
-    for _ in 0..20 {
+    let mut lost = 0;
+    loop {
         let step = ok(request.clone());
         let key = step["key"].as_str().unwrap_or_default().to_string();
         match step["next"].as_str().unwrap() {
             "done" => return step["answer"].clone(),
             "read" => {
+                assert_eq!(step["ifFailed"]["allowed"], json!(false), "{step}");
+                if store.fail_reads > 0 {
+                    store.fail_reads -= 1;
+                    return step["ifFailed"].clone();
+                }
                 request["stored"] = json!({ key.clone(): store.records.get(&key) });
             }
             "swap" => {
                 assert_eq!(step["keepUntil"], Value::Null);
+                assert_eq!(step["ifFailed"]["allowed"], json!(false), "{step}");
+                assert_eq!(step["ifBusy"]["allowed"], json!(false), "{step}");
+                if lost == 20 {
+                    return step["ifBusy"].clone();
+                }
                 if store.fail_swaps > 0 {
                     store.fail_swaps -= 1;
                     return step["ifFailed"].clone();
@@ -478,6 +568,7 @@ fn accept(store: &mut Store, request: &Value) -> Value {
                 if store.lose_races > 0 {
                     // Someone else wrote first: read again.
                     store.lose_races -= 1;
+                    lost += 1;
                     request.as_object_mut().unwrap().remove("stored");
                     continue;
                 }
@@ -488,12 +579,12 @@ fn accept(store: &mut Store, request: &Value) -> Value {
                         .insert(key, step["new"].as_str().unwrap().to_string());
                     return step["ifSwapped"].clone();
                 }
+                lost += 1;
                 request.as_object_mut().unwrap().remove("stored");
             }
             other => panic!("unknown next {other}"),
         }
     }
-    json!({"allowed": false, "reasons": ["limit_store_busy"]})
 }
 
 fn accept_request(holders: &[&Holder], candidates: Vec<(Value, Vec<Value>)>, at: &str) -> Value {
@@ -599,13 +690,67 @@ fn an_unsigned_or_forged_epoch_is_not_accepted() {
             NOW,
         ),
     );
-    assert_eq!(answer["allowed"], json!(true));
+    // No pace is in force, so the answer is no.
+    assert_eq!(answer["allowed"], json!(false));
+    assert_eq!(answer["reasons"], json!(["no_pace_in_force"]));
     assert_eq!(answer["pace"], Value::Null);
     assert_eq!(
         answer["candidates"],
         json!([["quorum_not_met"], ["not_a_holder", "quorum_not_met"]])
     );
     assert!(store.records.is_empty());
+}
+
+#[test]
+fn a_pace_for_other_activity_is_not_taken() {
+    let (a, b) = (holder(1), holder(2));
+    let holders = [&a, &b];
+    let with_scope = |number: i64, rate: f64, scope: Value| {
+        let mut record = epoch(number, rate, "2026-12-01T00:00:00Z");
+        record["scope"] = scope;
+        let signed = vec![endorse(&a, &record), endorse(&b, &record)];
+        (record, signed)
+    };
+    // The keeper keeps the pace of "frontier" work.
+    let mut store = Store::default();
+    let (four, signed_four) = with_scope(4, 0.5, json!(["frontier"]));
+    let answer = accept(
+        &mut store,
+        &accept_request(&holders, vec![(four.clone(), signed_four)], NOW),
+    );
+    assert_eq!(answer["pace"], four);
+    // A higher epoch for other activity, even well signed, does not replace
+    // it.
+    let (other, signed_other) = with_scope(5, 0.0, json!(["inference"]));
+    let answer = accept(
+        &mut store,
+        &accept_request(&holders, vec![(other, signed_other)], NOW),
+    );
+    assert_eq!(answer["pace"], four);
+    assert_eq!(answer["changed"], json!(false));
+    assert_eq!(answer["candidates"], json!([["scope_mismatch"]]));
+    // One that governs this activity among others, or all activity, does.
+    let (wider, signed_wider) = with_scope(5, 0.6, json!(["frontier", "inference"]));
+    let answer = accept(
+        &mut store,
+        &accept_request(&holders, vec![(wider.clone(), signed_wider)], NOW),
+    );
+    assert_eq!(answer["pace"], wider);
+    let (all, signed_all) = with_scope(6, 0.7, json!([]));
+    let answer = accept(
+        &mut store,
+        &accept_request(&holders, vec![(all.clone(), signed_all)], NOW),
+    );
+    assert_eq!(answer["pace"], all);
+    // A keeper of all activity takes only a pace for all activity.
+    let mut everything = Store::default();
+    let mut request = accept_request(&holders, vec![], NOW);
+    let (narrow, signed_narrow) = with_scope(7, 0.0, json!(["frontier"]));
+    request["candidates"] = json!([{"record": narrow, "endorsements": signed_narrow}]);
+    request["scope"] = json!([]);
+    let answer = accept(&mut everything, &request);
+    assert_eq!(answer["reasons"], json!(["no_pace_in_force"]));
+    assert_eq!(answer["candidates"], json!([["scope_mismatch"]]));
 }
 
 #[test]
@@ -619,14 +764,30 @@ fn a_store_that_fails_or_holds_a_strange_record_refuses() {
         NOW,
     );
 
-    let mut failing = Store {
-        fail_swaps: 1,
-        ..Store::default()
-    };
-    let answer = accept(&mut failing, &request);
-    assert_eq!(answer["allowed"], json!(false));
-    assert_eq!(answer["reasons"], json!(["limit_store_unavailable"]));
-    assert_eq!(answer["pace"], Value::Null);
+    for mut failing in [
+        Store {
+            fail_swaps: 1,
+            ..Store::default()
+        },
+        Store {
+            fail_reads: 1,
+            ..Store::default()
+        },
+    ] {
+        let answer = accept(&mut failing, &request);
+        assert_eq!(answer["allowed"], json!(false));
+        assert_eq!(answer["reasons"], json!(["limit_store_unavailable"]));
+        assert_eq!(answer["pace"], Value::Null);
+        assert!(failing.records.is_empty());
+    }
+    // A store that gives something other than text.
+    let key = ok(request.clone())["key"].as_str().unwrap().to_string();
+    let mut not_text = request.clone();
+    not_text["stored"] = json!({ key.clone(): 5 });
+    assert_eq!(
+        ok(not_text)["answer"]["reasons"],
+        json!(["limit_record_unreadable"])
+    );
 
     // Lost races are worked out again on what is there now.
     let mut racing = Store {
@@ -869,9 +1030,48 @@ fn a_runtime_list_that_is_not_a_list_admits_no_runtime() {
     let (a, b) = (holder(1), holder(2));
     let record = authorization(1e-6, json!(["secure"]));
     let mut text = record.clone();
-    text["runtimeClasses"] = json!("secure-tee");
+    text["runtimeClasses"] = json!(5);
     let answer = check_load(&text, &[&a, &b], json!({"runtimeClass": "secure"}));
     assert_eq!(answer["reasons"], json!(["runtime_class_not_permitted"]));
+}
+
+#[test]
+fn nothing_is_loaded_before_the_anchor_whatever_the_thresholds() {
+    let (a, b) = (holder(1), holder(2));
+    let record = authorization(1e-6, json!(["secure"]));
+    let zero = json!({"routine": 0, "elevated": 0, "consequential": 0, "irreversible": 0});
+    for at in [
+        "2026-12-23T23:59:59Z",
+        "2026-12-23T23:59:59.999999Z",
+        "2026-01-01T00:00:00Z",
+    ] {
+        let answer = check_load(
+            &record,
+            &[&a, &b],
+            json!({"runtimeClass": "secure", "thresholds": zero, "at": at}),
+        );
+        assert_eq!(answer["admitted"], json!(false), "{at}");
+        assert_eq!(answer["reasons"], json!(["not_yet_anchored"]), "{at}");
+        assert_eq!(answer["envelope"], json!({}), "{at}");
+        assert_eq!(answer["standing"], json!(0.0), "{at}");
+    }
+    // At the anchor itself it may load.
+    let answer = check_load(
+        &record,
+        &[&a, &b],
+        json!({"runtimeClass": "secure", "thresholds": zero, "at": "2026-12-24T00:00:00Z"}),
+    );
+    assert_eq!(answer["admitted"], json!(true));
+    // A missing quorum is still said before the anchor.
+    let answer = check_load(
+        &record,
+        &[&a],
+        json!({"runtimeClass": "secure", "thresholds": zero, "at": "2026-12-23T00:00:00Z"}),
+    );
+    assert_eq!(
+        answer["reasons"],
+        json!(["quorum_not_met", "not_yet_anchored"])
+    );
 }
 
 #[test]
@@ -926,6 +1126,9 @@ fn every_reason_is_listed() {
         "epoch_digest_mismatch",
         "weight_identifier_mismatch",
         "invalid_pace_rate",
+        "not_yet_anchored",
+        "no_pace_in_force",
+        "scope_mismatch",
         "limit_record_unreadable",
         "limit_store_unavailable",
         "limit_store_busy",
@@ -987,8 +1190,8 @@ fn run_python_cases(text: &str) -> (usize, usize, Vec<String>) {
         let strict = case["stricter"] == json!(true);
         match (call(&case["request"]), case["python"].get("ok")) {
             (Ok(got), Some(want)) if same(function, &got, want) => {}
-            // A load the core does not admit, where Python admits it or
-            // raises: the stricter reading of a runtime list.
+            // A load the core does not admit: the stricter reading of a
+            // runtime list.
             (Ok(got), _) if strict && got["admitted"] == json!(false) => stricter += 1,
             (Ok(got), Some(want)) => wrong.push(format!(
                 "{function}: got {got} want {want} for {}",

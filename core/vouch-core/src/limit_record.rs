@@ -15,6 +15,10 @@
 //! A = {"allowed": bool, "reasons": [...], "numbers": {...} | null}
 //! ```
 //!
+//! A rule may add members of its own to A, such as `pace`, `changed` and
+//! `candidates` in `pacing.pace.accept`. `allowed` is still set in one place,
+//! [`answer`]: true only when there is no reason.
+//!
 //! - `done`: give back `answer`. The store is not asked.
 //! - `read`: read K. Send the same request again with `"stored": {K: text}`,
 //!   or `{K: null}` when nothing is stored. If the store cannot say, give
@@ -144,7 +148,8 @@ pub(crate) fn read(text: &str, key: &str) -> Option<Record> {
 }
 
 /// The text of a record: `fields`, and `format`, `key` and `n`. None when it
-/// would be larger than a record may be.
+/// would be larger or deeper than a record may be, so every record written
+/// can be read again.
 pub(crate) fn write(key: &str, n: u64, mut fields: Map<String, Value>) -> Option<String> {
     if n > MAX_COUNT + 1 {
         return None;
@@ -153,19 +158,27 @@ pub(crate) fn write(key: &str, n: u64, mut fields: Map<String, Value>) -> Option
     fields.insert("key".into(), json!(key));
     fields.insert("n".into(), json!(n));
     let text = py_dumps(&Value::Object(fields));
-    (text.len() <= MAX_RECORD_BYTES).then_some(text)
+    let fits = text.len() <= MAX_RECORD_BYTES
+        && !crate::nesting::text_too_deep(text.as_bytes(), MAX_DEPTH);
+    fits.then_some(text)
 }
 
 /// The text Python's `json.dumps(value, sort_keys=True, separators=(",",
 /// ":"))` writes: names sorted, no spaces, every character past `~` and every
 /// control character escaped as `\uXXXX` in lower case hex.
 pub(crate) fn py_dumps(value: &Value) -> String {
+    py_dumps_with(value, ",", ":")
+}
+
+/// The same with other separators: `json.dumps(value, sort_keys=True)` uses
+/// `", "` and `": "`. The caller checks how deep the value nests.
+pub(crate) fn py_dumps_with(value: &Value, item_sep: &str, key_sep: &str) -> String {
     let mut out = String::new();
-    write_value(value, &mut out);
+    write_value(value, &mut out, (item_sep, key_sep));
     out
 }
 
-fn write_value(value: &Value, out: &mut String) {
+fn write_value(value: &Value, out: &mut String, seps: (&str, &str)) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(true) => out.push_str("true"),
@@ -191,9 +204,9 @@ fn write_value(value: &Value, out: &mut String) {
             out.push('[');
             for (i, item) in items.iter().enumerate() {
                 if i > 0 {
-                    out.push(',');
+                    out.push_str(seps.0);
                 }
-                write_value(item, out);
+                write_value(item, out, seps);
             }
             out.push(']');
         }
@@ -204,11 +217,11 @@ fn write_value(value: &Value, out: &mut String) {
             out.push('{');
             for (i, name) in names.into_iter().enumerate() {
                 if i > 0 {
-                    out.push(',');
+                    out.push_str(seps.0);
                 }
                 write_text(name, out);
-                out.push(':');
-                write_value(&members[name], out);
+                out.push_str(seps.1);
+                write_value(&members[name], out, seps);
             }
             out.push('}');
         }

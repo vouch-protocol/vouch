@@ -146,7 +146,9 @@ pub(crate) fn random_blinding() -> Result<Blinding> {
         bytes[0] &= 0x7f;
         let value = Zeroizing::new(from_be_bytes(&bytes[..]));
         if less(&value, &below) {
-            return Ok(Blinding(Zeroizing::new(add(&value, &number(1)).0)));
+            let mut blinding = Zeroizing::new([0u64; LIMBS]);
+            add_into(&value, &number(1), &mut blinding);
+            return Ok(Blinding(blinding));
         }
     }
     Err(CoreError::Crypto(
@@ -187,12 +189,15 @@ pub(crate) fn aggregate_blindings<'a>(
     blindings: impl IntoIterator<Item = &'a Blinding>,
 ) -> Blinding {
     let q = &group().q;
+    // Every working copy is wiped when it is dropped.
     let mut total = Zeroizing::new([0u64; LIMBS]);
+    let mut part = Zeroizing::new([0u64; LIMBS]);
+    let mut sum = Zeroizing::new([0u64; LIMBS]);
     for blinding in blindings {
-        let part = Zeroizing::new(reduce_below_q(&blinding.0, q));
+        reduce_below_q_into(&blinding.0, q, &mut part);
         // Both are below q, so the sum is below 2q = p - 1 and fits.
-        let sum = Zeroizing::new(add(&total, &part).0);
-        *total = minus_if_not_below(&sum, q);
+        add_into(&total, &part, &mut sum);
+        minus_if_not_below_into(&sum, q, &mut total);
     }
     Blinding(total)
 }
@@ -483,11 +488,13 @@ impl Group {
         // t is below 2p. Take p away unless that goes below zero.
         let mut low = [0u64; LIMBS];
         low.copy_from_slice(&t[..LIMBS]);
-        let (less_p, borrow) = sub(&low, p);
+        let mut less_p = [0u64; LIMBS];
+        let borrow = sub_into(&low, p, &mut less_p);
         let (_, under) = t[LIMBS].overflowing_sub(borrow);
         let out = select(mask(under), &low, &less_p);
         t.zeroize();
         low.zeroize();
+        less_p.zeroize();
         out
     }
 }
@@ -507,10 +514,16 @@ fn mask(flag: bool) -> u64 {
 /// `a` where `mask` is all ones, `b` where it is zero.
 fn select(mask: u64, a: &Limbs, b: &Limbs) -> Limbs {
     let mut out = [0u64; LIMBS];
+    select_into(mask, a, b, &mut out);
+    out
+}
+
+/// The same, written into `out`, so a secret answer goes only where the
+/// caller keeps it.
+fn select_into(mask: u64, a: &Limbs, b: &Limbs, out: &mut Limbs) {
     for i in 0..LIMBS {
         out[i] = (a[i] & mask) | (b[i] & !mask);
     }
-    out
 }
 
 /// `table[index]`, read by looking at every entry, so the time does not
@@ -537,18 +550,30 @@ fn window(exponent: &Limbs, step: usize) -> u64 {
 /// `a + b` and the carry out of the top word.
 fn add(a: &Limbs, b: &Limbs) -> (Limbs, u64) {
     let mut out = [0u64; LIMBS];
+    let carry = add_into(a, b, &mut out);
+    (out, carry)
+}
+
+/// `a + b` written into `out`, and the carry out of the top word.
+fn add_into(a: &Limbs, b: &Limbs, out: &mut Limbs) -> u64 {
     let mut carry = 0u64;
     for i in 0..LIMBS {
         let s = u128::from(a[i]) + u128::from(b[i]) + u128::from(carry);
         out[i] = s as u64;
         carry = (s >> 64) as u64;
     }
-    (out, carry)
+    carry
 }
 
 /// `a - b` modulo 2^2048, and 1 when `b` was larger.
 fn sub(a: &Limbs, b: &Limbs) -> (Limbs, u64) {
     let mut out = [0u64; LIMBS];
+    let borrow = sub_into(a, b, &mut out);
+    (out, borrow)
+}
+
+/// `a - b` modulo 2^2048 written into `out`, and 1 when `b` was larger.
+fn sub_into(a: &Limbs, b: &Limbs, out: &mut Limbs) -> u64 {
     let mut borrow = 0u64;
     for i in 0..LIMBS {
         let d = u128::from(a[i])
@@ -557,7 +582,7 @@ fn sub(a: &Limbs, b: &Limbs) -> (Limbs, u64) {
         out[i] = d as u64;
         borrow = ((d >> 64) as u64) & 1;
     }
-    (out, borrow)
+    borrow
 }
 
 /// True when `a < b`.
@@ -572,15 +597,33 @@ fn is_zero(a: &Limbs) -> bool {
 
 /// `a - m` when `a` is at least `m`, else `a`, the same steps either way.
 fn minus_if_not_below(a: &Limbs, m: &Limbs) -> Limbs {
-    let (d, borrow) = sub(a, m);
-    select(mask(borrow == 1), a, &d)
+    let mut out = [0u64; LIMBS];
+    minus_if_not_below_into(a, m, &mut out);
+    out
 }
 
-/// `a mod q`, for any `a` below 2^2048. That is below 3q, so two
-/// subtractions are enough, and both always run.
+/// The same, written into `out`. The difference is wiped, so no copy of a
+/// secret is left behind.
+fn minus_if_not_below_into(a: &Limbs, m: &Limbs, out: &mut Limbs) {
+    let mut d = Zeroizing::new([0u64; LIMBS]);
+    let borrow = sub_into(a, m, &mut d);
+    select_into(mask(borrow == 1), a, &d, out);
+}
+
+/// `a mod q`, for any `a` below 2^2048.
+#[cfg(test)]
 fn reduce_below_q(a: &Limbs, q: &Limbs) -> Limbs {
-    let once = Zeroizing::new(minus_if_not_below(a, q));
-    minus_if_not_below(&once, q)
+    let mut out = [0u64; LIMBS];
+    reduce_below_q_into(a, q, &mut out);
+    out
+}
+
+/// `a mod q` written into `out`, for any `a` below 2^2048. That is below
+/// 3q, so two subtractions are enough, and both always run.
+fn reduce_below_q_into(a: &Limbs, q: &Limbs, out: &mut Limbs) {
+    let mut once = Zeroizing::new([0u64; LIMBS]);
+    minus_if_not_below_into(a, q, &mut once);
+    minus_if_not_below_into(&once, q, out);
 }
 
 /// `2a mod p`, for `a` below `p`.

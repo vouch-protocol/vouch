@@ -20,11 +20,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
+use crate::pace::{truthy, verify_credential};
+use crate::robotics::mb64;
 use crate::rule_request::{object, unknown_rule};
 
 /// An enrollment that is not signed by the operator's key, or not an
@@ -65,14 +66,6 @@ const RULES: &[&str] = &[
 pub(crate) const ENROLLMENT_TYPE: &str = "VouchDeviceEnrollmentCredential";
 /// The type of a decommission credential.
 pub(crate) const DECOMMISSION_TYPE: &str = "VouchDeviceDecommissionCredential";
-
-const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
-const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
-const PACING_CONTEXT_V1: &str = "https://vouch-protocol.com/pacing/v1";
-
-/// A credential nested deeper than this is refused before it is read, as in
-/// Python (`vouch._limits.MAX_NESTING`).
-const MAX_NESTING: usize = 128;
 
 /// The reasons a census was refused. Empty when it was made.
 type Reasons = Vec<&'static str>;
@@ -577,38 +570,8 @@ fn unsigned_credential(
         .ok_or_else(|| CoreError::Json("\"validFrom\" must be a protocol time".into()))?;
     let seconds = i64::try_from(valid_from.div_euclid(1_000_000_000))
         .map_err(|_| CoreError::Json("\"validFrom\" must be a protocol time".into()))?;
-    let id = match members.get("id") {
-        None | Some(Value::Null) => uuid_urn()?,
-        Some(Value::String(id)) if id.is_empty() => uuid_urn()?,
-        Some(Value::String(id)) => id.clone(),
-        Some(_) => return Err(CoreError::Json("\"id\" must be a string".into())),
-    };
-    Ok(json!({
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1, PACING_CONTEXT_V1],
-        "type": ["VerifiableCredential", kind],
-        "id": id,
-        "issuer": operator,
-        "validFrom": crate::time::epoch_seconds_to_iso(seconds),
-        "credentialSubject": subject,
-    }))
-}
-
-/// A fresh `urn:uuid:` (version 4) from the system's random source.
-fn uuid_urn() -> Result<String> {
-    let mut b = [0u8; 16];
-    crate::random::fill(&mut b)
-        .map_err(|e| CoreError::Crypto(format!("no random bytes for an id: {e}")))?;
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    Ok(format!(
-        "urn:uuid:{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    ))
+    let valid_from = crate::time::epoch_seconds_to_iso(seconds);
+    crate::pace::pacing_credential(operator, &valid_from, members.get("id"), kind, subject)
 }
 
 /// The census of an operator over devices and their enrollments.
@@ -641,57 +604,6 @@ fn root_of(devices: &BTreeMap<String, &Value>) -> Result<(String, Vec<String>)> 
     ))
 }
 
-/// Python's `verify_credential`: the proof and the declared type of one
-/// pacing credential. False on anything malformed, and an error only where
-/// Python raises (a type that is a number or `true`).
-fn verify_credential(credential: &Value, key: Option<&Value>, kind: &str) -> Result<bool> {
-    let Some(members) = credential.as_object() else {
-        return Ok(false);
-    };
-    if crate::attenuation::json_nesting_exceeds(credential, MAX_NESTING) {
-        return Ok(false);
-    }
-    let declared = match members.get("type") {
-        None => false,
-        Some(value) if !truthy(value) => false,
-        Some(Value::String(declared)) => declared == kind,
-        Some(Value::Array(items)) => items.iter().any(|t| t.as_str() == Some(kind)),
-        Some(Value::Object(names)) => names.contains_key(kind),
-        Some(_) => {
-            return Err(CoreError::Json(
-                "a credential type must be a string or a list".into(),
-            ))
-        }
-    };
-    if !declared || proof_carries_context(members) {
-        return Ok(false);
-    }
-    let Some(key) = key.filter(|key| !key.is_null()) else {
-        return Ok(false);
-    };
-    let crate::decision::KeyEntry::Ed25519(raw) = crate::decision::key_entry_from_json(key) else {
-        return Ok(false);
-    };
-    Ok(crate::proof_json::verify_eddsa(credential, &raw).unwrap_or(false))
-}
-
-/// True when a proof, or any proof in a set, carries an `@context` other
-/// than an exact copy of the credential's own.
-fn proof_carries_context(credential: &Map<String, Value>) -> bool {
-    let context = credential.get("@context").unwrap_or(&Value::Null);
-    let proofs: Vec<&Value> = match credential.get("proof") {
-        Some(Value::Array(items)) => items.iter().collect(),
-        Some(one) => vec![one],
-        None => Vec::new(),
-    };
-    proofs.iter().any(|proof| {
-        proof
-            .as_object()
-            .and_then(|proof| proof.get("@context"))
-            .is_some_and(|own| own != context)
-    })
-}
-
 /// The subject of a credential, which must be an object.
 fn subject_of(credential: &Value) -> Result<&Map<String, Value>> {
     credential
@@ -720,14 +632,4 @@ fn from_operator(credential: &Value, operator: &str) -> Result<bool> {
 /// True when `value` is the string `text`.
 fn is_text(value: Option<&Value>, text: &str) -> bool {
     value.and_then(Value::as_str) == Some(text)
-}
-
-/// Python's truth of a JSON value.
-fn truthy(value: &Value) -> bool {
-    crate::grant_chain::truthy(Some(value))
-}
-
-/// Multibase base64url with no padding.
-fn mb64(bytes: &[u8]) -> String {
-    format!("u{}", URL_SAFE_NO_PAD.encode(bytes))
 }

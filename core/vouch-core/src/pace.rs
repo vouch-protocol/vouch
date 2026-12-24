@@ -20,12 +20,14 @@
 use core::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
+use crate::limit_record::{self, Stored, Swap};
+use crate::robotics::mb64;
 use crate::rule_request::object;
 use crate::steady_math;
 
@@ -64,11 +66,12 @@ const RUNTIME_NOT_ATTESTED: &str = "runtime_class_not_permitted";
 const NOT_ATTENUATION: &str = "derived_envelope_expands_authority";
 const MALFORMED_RECORD: &str = "malformed_authorization_record";
 const BAD_PACE_RATE: &str = "invalid_pace_rate";
+const NOT_YET_ANCHORED: &str = "not_yet_anchored";
 
-const RECORD_UNREADABLE: &str = "limit_record_unreadable";
-const RECORD_FULL: &str = "limit_record_full";
-const STORE_UNAVAILABLE: &str = "limit_store_unavailable";
-const STORE_BUSY: &str = "limit_store_busy";
+/// `accept` found no pace a quorum signed, and none is stored.
+const NO_PACE_IN_FORCE: &str = "no_pace_in_force";
+/// An `accept` candidate governs other activity than the keeper's scope.
+const SCOPE_MISMATCH: &str = "scope_mismatch";
 
 /// Every fixed reason this file gives. `limits.reasons` lists them.
 pub(crate) const REASONS: &[&str] = &[
@@ -86,10 +89,9 @@ pub(crate) const REASONS: &[&str] = &[
     NOT_ATTENUATION,
     MALFORMED_RECORD,
     BAD_PACE_RATE,
-    RECORD_UNREADABLE,
-    RECORD_FULL,
-    STORE_UNAVAILABLE,
-    STORE_BUSY,
+    NOT_YET_ANCHORED,
+    NO_PACE_IN_FORCE,
+    SCOPE_MISMATCH,
 ];
 
 const PACE_RULES: &[&str] = &[
@@ -123,9 +125,6 @@ const LOAD_RULES: &[&str] = &[
 /// How deep a value may nest before a rule that walks it refuses. Python's
 /// credential check uses the same limit.
 const MAX_NESTING: usize = 128;
-
-/// The largest stored record, in bytes, as for every other limit.
-const MAX_RECORD_BYTES: usize = 1024 * 1024;
 
 /// The rules of `pacing.pace`, by the name after it.
 pub(crate) fn pace_rule(name: &str, request: &Value) -> Result<Value> {
@@ -325,7 +324,7 @@ fn array_member<'a>(req: &'a Map<String, Value>, name: &str) -> Result<&'a Vec<V
 // ---------------------------------------------------------------------------
 
 /// Python's truth of a value: empty, zero, false and null are false.
-fn truthy(v: &Value) -> bool {
+pub(crate) fn truthy(v: &Value) -> bool {
     crate::grant_chain::truthy(Some(v))
 }
 
@@ -416,85 +415,18 @@ fn py_str(v: &Value) -> Result<String> {
 }
 
 /// The text Python's `json.dumps(value, sort_keys=True)` writes, with the
-/// given separators: names in order, non-ASCII letters escaped, floats as
-/// Python's `repr` writes them.
+/// given separators. The one writer is in `limit_record.rs`; this adds the
+/// depth check.
 fn py_dumps(v: &Value, item_sep: &str, key_sep: &str) -> Result<String> {
     if crate::attenuation::json_nesting_exceeds(v, MAX_NESTING) {
         return fail("a value nests too deep to read");
     }
-    let mut out = String::new();
-    dumps_into(v, item_sep, key_sep, &mut out);
-    Ok(out)
-}
-
-fn dumps_into(v: &Value, item_sep: &str, key_sep: &str, out: &mut String) {
-    match v {
-        Value::Null => out.push_str("null"),
-        Value::Bool(true) => out.push_str("true"),
-        Value::Bool(false) => out.push_str("false"),
-        Value::Number(_) => match num(v) {
-            Some(Num::Float(f)) => out.push_str(&crate::grant_chain::py_repr_float(f)),
-            _ => out.push_str(&v.to_string()),
-        },
-        Value::String(s) => dumps_text(s, out),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(item_sep);
-                }
-                dumps_into(item, item_sep, key_sep, out);
-            }
-            out.push(']');
-        }
-        Value::Object(members) => {
-            let mut names: Vec<&String> = members.keys().collect();
-            names.sort();
-            out.push('{');
-            for (i, name) in names.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(item_sep);
-                }
-                dumps_text(name, out);
-                out.push_str(key_sep);
-                dumps_into(&members[name.as_str()], item_sep, key_sep, out);
-            }
-            out.push('}');
-        }
-    }
-}
-
-/// A string as Python's `json.dumps` writes it with `ensure_ascii`.
-fn dumps_text(s: &str, out: &mut String) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            ' '..='~' => out.push(c),
-            _ => {
-                let mut units = [0u16; 2];
-                for unit in c.encode_utf16(&mut units) {
-                    out.push_str(&format!("\\u{unit:04x}"));
-                }
-            }
-        }
-    }
-    out.push('"');
+    Ok(limit_record::py_dumps_with(v, item_sep, key_sep))
 }
 
 // ---------------------------------------------------------------------------
 // Digests and unsigned credentials
 // ---------------------------------------------------------------------------
-
-fn mb64(bytes: &[u8]) -> String {
-    format!("u{}", URL_SAFE_NO_PAD.encode(bytes))
-}
 
 /// SHA-256 over the JCS form of a record without its `proof`, in multibase.
 /// Endorsements bind to it, so a record signed later keeps its digest.
@@ -514,23 +446,6 @@ fn digest_of(value: &Value) -> String {
     mb64(&Sha256::digest(crate::jcs::canonicalize(value)))
 }
 
-/// A random `urn:uuid:` name, version 4.
-fn uuid_urn() -> Result<String> {
-    let mut b = [0u8; 16];
-    crate::random::fill(&mut b).map_err(|e| CoreError::Crypto(format!("{e}")))?;
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    Ok(format!(
-        "urn:uuid:{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    ))
-}
-
 /// An unsigned pacing credential, as Python's `base_credential` makes it
 /// before the proof. `issuer`, `validFrom` and the optional `id` come from
 /// the request.
@@ -541,10 +456,23 @@ fn unsigned_credential(
     subject: Value,
 ) -> Result<Value> {
     let issuer = text_member(req, issuer_member)?;
-    let valid_from = time_member(req, "validFrom")?;
-    let id = match given(req, "id") {
-        None => uuid_urn()?,
-        Some(Value::String(s)) if s.is_empty() => uuid_urn()?,
+    let valid_from = iso(time_member(req, "validFrom")?);
+    pacing_credential(issuer, &valid_from, given(req, "id"), kind, subject)
+}
+
+/// A pacing credential with no proof, as Python's `base_credential` makes
+/// it: `valid_from` in whole seconds, and a fresh `urn:uuid:` when `id` is
+/// not given or empty. Shared by every pacing rule that makes one.
+pub(crate) fn pacing_credential(
+    issuer: &str,
+    valid_from: &str,
+    id: Option<&Value>,
+    kind: &str,
+    subject: Value,
+) -> Result<Value> {
+    let id = match id {
+        None | Some(Value::Null) => crate::issuance::new_credential_id()?,
+        Some(Value::String(s)) if s.is_empty() => crate::issuance::new_credential_id()?,
         Some(Value::String(s)) => s.clone(),
         Some(_) => return fail("id must be a string"),
     };
@@ -553,7 +481,7 @@ fn unsigned_credential(
         "type": ["VerifiableCredential", kind],
         "id": id,
         "issuer": issuer,
-        "validFrom": iso(valid_from),
+        "validFrom": valid_from,
         "credentialSubject": subject,
     }))
 }
@@ -571,8 +499,9 @@ fn type_list(credential: &Map<String, Value>) -> Result<Vec<Value>> {
     }
 }
 
-/// Python's `proof_carries_context`: a proof that carries an `@context`
-/// other than the credential's own.
+/// Python's `proof_carries_context`: a proof, or any proof in a set, that
+/// carries an `@context` other than an exact copy of the credential's own.
+/// The copy must be exact: `1` and `1.0` are two values here.
 fn proof_carries_context(credential: &Map<String, Value>) -> bool {
     let context = credential.get("@context").unwrap_or(&Value::Null);
     let proofs: Vec<&Value> = match credential.get("proof") {
@@ -583,14 +512,18 @@ fn proof_carries_context(credential: &Map<String, Value>) -> bool {
     proofs.iter().any(|item| {
         item.as_object()
             .and_then(|p| p.get("@context"))
-            .is_some_and(|own| !py_eq(own, context))
+            .is_some_and(|own| own != context)
     })
 }
 
 /// Python's `verify_credential`: the proof and the declared type of one
 /// pacing credential. False on anything malformed. An error only where
-/// Python raises.
-fn verify_credential(credential: &Value, key: Option<&Value>, kind: &str) -> Result<bool> {
+/// Python raises. Shared by every pacing rule that checks one.
+pub(crate) fn verify_credential(
+    credential: &Value,
+    key: Option<&Value>,
+    kind: &str,
+) -> Result<bool> {
     let Some(members) = credential.as_object() else {
         return Ok(false);
     };
@@ -849,24 +782,31 @@ fn py_max(a: f64, b: f64) -> f64 {
     }
 }
 
-/// A record's base rate, its rates by class, and whether every one could be
-/// read.
-fn rates_of(record: &Map<String, Value>) -> (Option<f64>, BTreeMap<String, f64>, bool) {
-    let base = read_rate(record.get("paceLambda"));
-    let overrides = match record.get("classOverrides") {
-        Some(v) if !truthy(v) => return (base, BTreeMap::new(), base.is_some()),
-        None => return (base, BTreeMap::new(), base.is_some()),
-        Some(Value::Object(o)) => o,
-        Some(_) => return (base, BTreeMap::new(), false),
-    };
-    let mut rates = BTreeMap::new();
-    for (name, value) in overrides {
-        if let Some(rate) = read_rate(Some(value)) {
-            rates.insert(name.clone(), rate);
-        }
+/// A record's rates by class, as `effectiveLambda` reads them: Python's
+/// `_overrides`. Anything but an object is no rates by class.
+fn overrides_of(record: &Map<String, Value>) -> Option<&Map<String, Value>> {
+    record.get("classOverrides").and_then(Value::as_object)
+}
+
+/// The rate a record gives one class, as it is written: its own, or the base
+/// rate. Python's `_rate_for`.
+fn rate_for<'a>(record: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
+    match overrides_of(record).and_then(|o| o.get(name)) {
+        Some(own) => Some(own),
+        None => record.get("paceLambda"),
     }
-    let readable = base.is_some() && rates.len() == overrides.len();
-    (base, rates, readable)
+}
+
+/// The fastest of some rates, or `None` when one of them cannot be read:
+/// then nobody knows how fast the strictest one is, so the answer is no rate,
+/// and `effectiveLambda` refuses. Python's `_strictest`.
+fn strictest<'a>(values: impl Iterator<Item = Option<&'a Value>>) -> Option<f64> {
+    let mut best: Option<f64> = None;
+    for value in values {
+        let rate = read_rate(value)?;
+        best = Some(best.map_or(rate, |a| py_max(a, rate)));
+    }
+    best
 }
 
 /// The activity classes a record governs. Empty means all activity.
@@ -877,59 +817,78 @@ fn scope_of(record: &Map<String, Value>) -> Result<BTreeSet<String>> {
     }
 }
 
-/// The stricter of two records with one epoch number, or a new record that
-/// takes the stricter part of each: Python's `_stricter`. A rate that cannot
-/// be read never counts against one that can.
-fn stricter(one: &Map<String, Value>, other: &Map<String, Value>) -> Result<Map<String, Value>> {
-    let sides = [(one, rates_of(one)), (other, rates_of(other))];
-    let base = sides
-        .iter()
-        .filter_map(|(_, (b, _, _))| *b)
-        .fold(None, |best: Option<f64>, b| {
-            Some(best.map_or(b, |a| py_max(a, b)))
-        });
-    let names: BTreeSet<&String> = sides.iter().flat_map(|(_, (_, r, _))| r.keys()).collect();
-    let mut rates: BTreeMap<String, f64> = BTreeMap::new();
-    for name in names {
-        let mut best: Option<f64> = None;
-        for (_, (own_base, own, _)) in &sides {
-            // Python's `own_base or 0.0`: a base of -0.0 counts as 0.0 too.
-            let fallback = own_base.filter(|b| *b != 0.0).unwrap_or(0.0);
-            let rate = own.get(name).copied().unwrap_or(fallback);
-            best = Some(best.map_or(rate, |a| py_max(a, rate)));
-        }
-        rates.insert(name.clone(), best.unwrap_or(0.0));
+/// The one record that stands for all the records that carry one epoch
+/// number: Python's `_joined`. It is one of them when that one is the
+/// strictest in everything, and a new record with the strictest part of each
+/// when none is. A rate that cannot be read stays on the refusing side: the
+/// answer carries no rate there. The answer is the same in any order.
+fn joined(mut records: Vec<Map<String, Value>>) -> Result<Map<String, Value>> {
+    if records.len() == 1 {
+        return Ok(records.swap_remove(0));
     }
-    let scopes = [scope_of(one)?, scope_of(other)?];
+    let mut ordered = Vec::with_capacity(records.len());
+    for record in records {
+        let text = py_dumps(&Value::Object(record.clone()), ", ", ": ")?;
+        ordered.push((text, record));
+    }
+    // A stable sort, as Python's `sorted`.
+    ordered.sort_by(|a, b| a.0.cmp(&b.0));
+    if ordered.iter().all(|(text, _)| *text == ordered[0].0) {
+        // One record, however often it was given.
+        return Ok(ordered.swap_remove(0).1);
+    }
+    let records: Vec<Map<String, Value>> = ordered.into_iter().map(|(_, r)| r).collect();
+    let names: BTreeSet<String> = records
+        .iter()
+        .filter_map(overrides_of)
+        .flat_map(|o| o.keys().cloned())
+        .collect();
+    let base = strictest(records.iter().map(|r| r.get("paceLambda")));
+    let by_class: BTreeMap<String, Option<f64>> = names
+        .iter()
+        .map(|name| {
+            let rate = strictest(records.iter().map(|r| rate_for(r, name)));
+            (name.clone(), rate)
+        })
+        .collect();
+    let mut scopes = Vec::with_capacity(records.len());
+    for record in &records {
+        scopes.push(scope_of(record)?);
+    }
     let scope: BTreeSet<String> = if scopes.iter().all(|s| !s.is_empty()) {
-        scopes[0].union(&scopes[1]).cloned().collect()
+        scopes.iter().flatten().cloned().collect()
     } else {
         BTreeSet::new()
     };
-    for (record, (own_base, own, readable)) in &sides {
-        let same_rates = rates
-            .iter()
-            .all(|(name, rate)| own.get(name).copied().or(*own_base) == Some(*rate));
-        if *readable && *own_base == base && same_rates && scope_of(record)? == scope {
-            return Ok((*record).clone());
+    for (record, own_scope) in records.iter().zip(&scopes) {
+        // A record with no base rate at all would be read with the caller's
+        // default rate, which may be slower than another record's.
+        if record.contains_key("paceLambda")
+            && read_rate(record.get("paceLambda")) == base
+            && by_class
+                .iter()
+                .all(|(name, rate)| read_rate(rate_for(record, name)) == *rate)
+            && *own_scope == scope
+        {
+            return Ok(record.clone());
         }
     }
-    // The other members come from one of the two, the same one in any order.
-    let first = if py_dumps(&Value::Object(other.clone()), ", ", ": ")?
-        < py_dumps(&Value::Object(one.clone()), ", ", ": ")?
-    {
-        other
-    } else {
-        one
-    };
-    let mut merged = first.clone();
-    merged.insert("paceLambda".into(), base.map_or(Value::Null, float_json));
+    // The other members come from the first of them, the same one in any
+    // order.
+    let rate_json = |rate: Option<f64>| rate.map_or(Value::Null, float_json);
+    let mut merged = records[0].clone();
+    merged.insert("paceLambda".into(), rate_json(base));
     merged.insert("scope".into(), json!(scope.into_iter().collect::<Vec<_>>()));
-    let rates: Map<String, Value> = rates
+    let differ: Map<String, Value> = by_class
         .into_iter()
-        .map(|(name, rate)| (name, float_json(rate)))
+        .filter(|(_, rate)| *rate != base)
+        .map(|(name, rate)| (name, rate_json(rate)))
         .collect();
-    merged.insert("classOverrides".into(), Value::Object(rates));
+    if differ.is_empty() {
+        merged.remove("classOverrides");
+    } else {
+        merged.insert("classOverrides".into(), Value::Object(differ));
+    }
     Ok(merged)
 }
 
@@ -944,7 +903,9 @@ fn epoch_number(record: &Map<String, Value>) -> Result<Option<i128>> {
 
 /// The epoch in force: Python's `select_epoch`. The highest effective one,
 /// never going back below `floor` or below `last_accepted`, which stays in
-/// force until a higher epoch replaces it.
+/// force until a higher epoch replaces it. Every record with the top number
+/// is joined at once. Only a missing or null `last_accepted` means nothing
+/// was saved; any other value must be a record with a whole epoch number.
 fn select_epoch(
     records: &[Value],
     moment: i128,
@@ -952,17 +913,19 @@ fn select_epoch(
     last_accepted: Option<&Value>,
 ) -> Result<Option<Map<String, Value>>> {
     let mut floor = floor;
-    let mut best: Option<Map<String, Value>> = None;
-    if let Some(last) = last_accepted.filter(|v| truthy(v)) {
+    let mut top: Option<i128> = None;
+    let mut in_force: Vec<Map<String, Value>> = Vec::new();
+    if let Some(last) = last_accepted.filter(|v| !v.is_null()) {
         let number = match last.as_object() {
             Some(record) => epoch_number(record)?,
             None => None,
         };
-        let Some(number) = number else {
+        let (Some(number), Some(record)) = (number, last.as_object()) else {
             return fail("last_accepted is not a pace epoch record");
         };
         if number >= floor {
-            best = last.as_object().cloned();
+            in_force.push(record.clone());
+            top = Some(number);
             floor = number;
         }
     }
@@ -979,21 +942,19 @@ fn select_epoch(
         if number < floor || effective > moment {
             continue;
         }
-        best = Some(match best {
-            None => record.clone(),
-            Some(current) => {
-                let current_number = epoch_number(&current)?.unwrap_or(-1);
-                if number > current_number {
-                    record.clone()
-                } else if number == current_number {
-                    stricter(&current, record)?
-                } else {
-                    current
-                }
+        match top {
+            Some(t) if number < t => {}
+            Some(t) if number == t => in_force.push(record.clone()),
+            _ => {
+                in_force = vec![record.clone()];
+                top = Some(number);
             }
-        });
+        }
     }
-    Ok(best)
+    if in_force.is_empty() {
+        return Ok(None);
+    }
+    joined(in_force).map(Some)
 }
 
 /// `{"records", "at", "floorEpoch"?, "lastAccepted"?}` to `{"record"}`:
@@ -1213,11 +1174,9 @@ fn permits_json(request: &Value) -> Result<Value> {
     let class = text_member(req, "consequenceClass")?;
     let standing = number_member(req, "standing")?;
     let table = thresholds(req)?;
+    // The error names no class, so the caller's own text never reaches a log.
     let Some(limit) = threshold(&table, class) else {
-        return fail(format!(
-            "unknown consequence class: {}",
-            crate::grant_chain::py_repr_str(class)
-        ));
+        return fail("unknown consequence class");
     };
     Ok(json!({ "permits": at_least(standing, *limit) }))
 }
@@ -1240,57 +1199,42 @@ fn half_life_json(request: &Value) -> Result<Value> {
 // pacing.pace.accept: the pace in force, kept in the caller's store
 // ---------------------------------------------------------------------------
 
-/// The answer of `accept`, in the shape every limit uses.
+/// The answer of `accept`: the shape every limit uses (`allowed`, `reasons`,
+/// `numbers`), with `pace`, `changed` and `candidates` added. `allowed` is
+/// set in one place, in `limit_record::answer`: true only with no reason.
 fn accept_answer(
-    allowed: bool,
     reasons: &[&str],
     pace: Option<&Map<String, Value>>,
     changed: bool,
     candidates: &[Vec<&str>],
 ) -> Value {
-    json!({
-        "allowed": allowed,
-        "reasons": reasons,
-        "pace": pace,
-        "changed": changed,
-        "candidates": candidates,
-    })
+    let mut answer = limit_record::answer(reasons, None);
+    answer["pace"] = json!(pace);
+    answer["changed"] = json!(changed);
+    answer["candidates"] = json!(candidates);
+    answer
 }
 
-/// The stored record: its count and the pace in it. `Err(())` when it is
-/// not a record this core wrote for this key.
-fn read_pace_record(text: &str, key: &str) -> core::result::Result<(u64, Map<String, Value>), ()> {
-    if text.len() > MAX_RECORD_BYTES {
-        return Err(());
+/// The pace a stored record holds. None when the text is not a record this
+/// core wrote for this key.
+fn read_pace(text: &str, key: &str) -> Option<(u64, Map<String, Value>)> {
+    let record = limit_record::read(text, key)?;
+    if record.fields.len() != 4 {
+        return None;
     }
-    let record = crate::authority_state::parse_json_no_duplicates(text).map_err(|_| ())?;
-    let members = record.as_object().ok_or(())?;
-    let format = members.get("format").and_then(Value::as_u64);
-    let count = members.get("n").and_then(Value::as_u64);
-    let pace = members.get("pace").and_then(Value::as_object);
-    let (Some(1), Some(count), Some(pace)) = (format, count, pace) else {
-        return Err(());
+    let pace = record.fields.get("pace")?.as_object()?;
+    matches!(epoch_number(pace), Ok(Some(_))).then(|| (record.n, pace.clone()))
+}
+
+/// True when a record governs all the activity the keeper keeps a pace for:
+/// its scope is empty (all activity), or holds every class of the keeper's
+/// scope. A record for other activity is never taken.
+fn covers(record: &Value, keeper: &BTreeSet<String>) -> Result<bool> {
+    let own = match record.as_object() {
+        Some(record) => scope_of(record)?,
+        None => return Ok(false),
     };
-    if members.len() != 4 || members.get("key").and_then(Value::as_str) != Some(key) {
-        return Err(());
-    }
-    if !matches!(epoch_number(pace), Ok(Some(_))) {
-        return Err(());
-    }
-    // The one text a record has: a repeated name or a stray space is not it.
-    if py_dumps(&record, ",", ":").map_err(|_| ())? != text {
-        return Err(());
-    }
-    Ok((count, pace.clone()))
-}
-
-/// The text of a record: sorted JSON with no spaces, ASCII only, as every
-/// limit writes it. `n` goes up by one with each change, so an old text
-/// never comes back.
-fn write_pace_record(key: &str, count: u64, pace: &Map<String, Value>) -> Result<Option<String>> {
-    let record = json!({ "format": 1, "key": key, "n": count, "pace": pace });
-    let text = py_dumps(&record, ",", ":")?;
-    Ok((text.len() <= MAX_RECORD_BYTES).then_some(text))
+    Ok(own.is_empty() || (!keeper.is_empty() && keeper.is_subset(&own)))
 }
 
 /// `{"policy", "holderPublicKeys", "candidates", "at", "scope"?,
@@ -1298,15 +1242,13 @@ fn write_pace_record(key: &str, count: u64, pace: &Map<String, Value>) -> Result
 /// force against the stored one, and store it when it changed.
 ///
 /// Each candidate is `{"record", "endorsements"}`. Only one that a quorum
-/// signed is looked at. The stored pace stays in force until a higher epoch
-/// replaces it, so an older or slower pace never comes back, and a clock
-/// set back drops nothing.
+/// signed, and whose scope covers the keeper's scope, is looked at. The
+/// stored pace stays in force until a higher epoch replaces it, so an older
+/// or slower pace never comes back, and a clock set back drops nothing.
 ///
-/// Answers, as every limit: `{"next":"read","key"}`, then
-/// `{"next":"swap","key","old","new","keepUntil":null,"ifSwapped","ifFailed"}`
-/// or `{"next":"done","answer"}`. An answer is `{"allowed", "reasons",
-/// "pace", "changed", "candidates"}`, with the reasons of each candidate
-/// that was not taken.
+/// It answers in the loop of `limit_record.rs`: `read` with `ifFailed`,
+/// `swap` with `ifSwapped`, `ifFailed` and `ifBusy`, or `done`. When no pace
+/// is in force the answer refuses with `no_pace_in_force`.
 fn accept_json(request: &Value) -> Result<Value> {
     let req = object(
         request,
@@ -1329,9 +1271,7 @@ fn accept_json(request: &Value) -> Result<Value> {
     let mut holders = policy.holders.clone();
     holders.sort();
     let named = json!({ "holders": holders, "minimum": policy.minimum, "scope": scope });
-    let digest = Sha256::digest(crate::jcs::canonicalize(&named));
-    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    let key = format!("vouch-limit:pace:{hex}");
+    let key = limit_record::key("pace", &named);
 
     let mut verified = Vec::new();
     let mut candidates = Vec::new();
@@ -1339,63 +1279,63 @@ fn accept_json(request: &Value) -> Result<Value> {
         let candidate = object(candidate, &["record", "endorsements"])?;
         let record = candidate.get("record").unwrap_or(&Value::Null);
         let endorsements = array_member(candidate, "endorsements")?;
-        let reasons = verify_epoch(record, endorsements, &policy, keys)?;
+        let mut reasons = verify_epoch(record, endorsements, &policy, keys)?;
+        if !covers(record, &scope)? {
+            reasons.push(SCOPE_MISMATCH);
+        }
         if reasons.is_empty() {
             verified.push(record.clone());
         }
         candidates.push(reasons);
     }
+    let refused = |reason: &str| accept_answer(&[reason], None, false, &candidates);
 
-    let Some(stored) = given(req, "stored") else {
-        return Ok(json!({ "next": "read", "key": key }));
+    let text = match limit_record::stored(request, &key)? {
+        Stored::NotRead => {
+            return Ok(limit_record::ask_read(
+                &key,
+                refused(limit_record::UNAVAILABLE),
+            ))
+        }
+        Stored::NotText => return Ok(limit_record::done(refused(limit_record::UNREADABLE))),
+        Stored::Nothing => None,
+        Stored::Text(text) => Some(text),
     };
-    let stored = stored
-        .as_object()
-        .filter(|s| s.len() == 1)
-        .and_then(|s| s.get(&key))
-        .ok_or_else(|| CoreError::Json(format!("stored must hold the text of {key} only")))?;
-    let refuse = |reason: &str| {
-        json!({
-            "next": "done",
-            "answer": accept_answer(false, &[reason], None, false, &candidates),
-        })
-    };
-    let (old, count, last) = match stored {
-        Value::Null => (Value::Null, 0, None),
-        Value::String(text) => match read_pace_record(text, &key) {
-            Ok((count, pace)) => (Value::String(text.clone()), count, Some(pace)),
-            Err(()) => return Ok(refuse(RECORD_UNREADABLE)),
+    let (count, last) = match text {
+        None => (0, None),
+        Some(text) => match read_pace(text, &key) {
+            Some((count, pace)) => (count, Some(pace)),
+            None => return Ok(limit_record::done(refused(limit_record::UNREADABLE))),
         },
-        _ => return fail("a stored record must be text or null"),
     };
     let last_value = last.clone().map(Value::Object);
-    let chosen = select_epoch(&verified, moment, floor, last_value.as_ref())?;
-    let Some(chosen) = chosen else {
-        return Ok(json!({
-            "next": "done",
-            "answer": accept_answer(true, &[], None, false, &candidates),
-        }));
+    let Some(chosen) = select_epoch(&verified, moment, floor, last_value.as_ref())? else {
+        return Ok(limit_record::done(refused(NO_PACE_IN_FORCE)));
     };
     if last.as_ref() == Some(&chosen) {
-        return Ok(json!({
-            "next": "done",
-            "answer": accept_answer(true, &[], Some(&chosen), false, &candidates),
-        }));
+        return Ok(limit_record::done(accept_answer(
+            &[],
+            Some(&chosen),
+            false,
+            &candidates,
+        )));
     }
-    let Some(next) = count.checked_add(1) else {
-        return Ok(refuse(RECORD_FULL));
+    let mut fields = Map::new();
+    fields.insert("pace".into(), Value::Object(chosen.clone()));
+    let Some(new) = count
+        .checked_add(1)
+        .and_then(|next| limit_record::write(&key, next, fields))
+    else {
+        return Ok(limit_record::done(refused(limit_record::FULL)));
     };
-    let Some(new) = write_pace_record(&key, next, &chosen)? else {
-        return Ok(refuse(RECORD_FULL));
-    };
-    Ok(json!({
-        "next": "swap",
-        "key": key,
-        "old": old,
-        "new": new,
-        "keepUntil": null,
-        "ifSwapped": accept_answer(true, &[], Some(&chosen), true, &candidates),
-        "ifFailed": accept_answer(false, &[STORE_UNAVAILABLE], None, false, &candidates),
+    Ok(limit_record::ask_swap(Swap {
+        key,
+        old: text.map(str::to_owned),
+        new,
+        keep_until: None,
+        if_swapped: accept_answer(&[], Some(&chosen), true, &candidates),
+        if_failed: refused(limit_record::UNAVAILABLE),
+        if_busy: refused(limit_record::BUSY),
     }))
 }
 
@@ -1815,6 +1755,10 @@ fn check_load_json(request: &Value) -> Result<Value> {
     else {
         return refused(reasons, MALFORMED_RECORD, 0.0);
     };
+    // Before the anchor nothing is admitted, whatever the thresholds say.
+    if at < anchored {
+        return refused(reasons, NOT_YET_ANCHORED, 0.0);
+    }
     let mut rate = record_rate;
     if let Some(pace) = pace {
         match pace.map(Num::float) {
