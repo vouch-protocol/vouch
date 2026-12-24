@@ -706,3 +706,34 @@ describe('ordinary requests still pass', () => {
     }
   });
 });
+
+describe('an except holds whatever host the client names', () => {
+  it.each(['api.example:8443', 'evil.example:8443', '10.0.0.5', 'testserver'])('Host %s', async (host) => {
+    const policy = policyFromObject(
+      {
+        version: 1,
+        target: TARGET,
+        trust: { issuers: [agent.did] },
+        checks: { revocation: false },
+        rules: [
+          {
+            did: agent.did,
+            allow: [{ action: '*', resource: '**', except: ['https://api.example:8443/a/private'] }],
+          },
+        ],
+      },
+      { env: {} },
+    );
+    const g = new Guard(policy, { replayStore: new MemoryReplayStore() });
+    const ask = async (path: string): Promise<boolean> => {
+      const request = new Request(`https://${host}${path}`, {
+        headers: { host, 'Vouch-Credential': await credential(`GET https://${host}${path}`) },
+      });
+      const decision = await checkRequest(g, request, { action: 'call' });
+      if (!decision.allowed) expect(decision.reason).toBe('resource outside scope');
+      return decision.allowed;
+    };
+    expect(await ask('/a/private/x')).toBe(false);
+    expect(await ask('/a/public/x')).toBe(true);
+  });
+});

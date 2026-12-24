@@ -56,6 +56,7 @@ def allow_it(
     *,
     restart: bool = True,
     subtree: bool = False,
+    fence: Optional[Tuple[str, bool]] = None,
 ) -> str:
     """What the owner does to allow this: a command to run when the words can
     stand in one, else the rule to add.
@@ -66,8 +67,24 @@ def allow_it(
     rule for them would allow that one call again. A rule reads ``*`` as "any",
     so a request that holds one gets no command. ``restart``: the policy is read
     once, at the start. ``subtree``: the request is for a grant, which covers
-    everything under the resource too."""
+    everything under the resource too. ``fence``: the except that refused it,
+    as ``(entry id, not plain)`` (see RuleSet.fence_hit). No rule added opens
+    what an except leaves out, so the words then name the entry and give no
+    command. They are for the owner: a model is told no more than it is for
+    any resource outside what is allowed."""
     from vouch.policy.rules import _looks_like_url, _url_start, _url_tail, normalize_resource
+
+    if fence is not None:
+        rule, not_plain = fence
+        if not_plain:
+            return (
+                f"The except in rule {rule} needs a resource written plain, such as "
+                "reports/q3.txt, and this one is not. So this tool needs a resource of its own"
+            )
+        return (
+            f"An except in rule {rule} leaves this resource out. To allow it, the owner narrows "
+            "that except"
+        )
 
     arguments = _is_object(resource)
     words = (did, action, target) if arguments else (did, action, target, resource)
@@ -243,6 +260,9 @@ def rules_problem(
     ``chain``: the DIDs of the grant ``did`` signs under, whose blocks'
     ``except`` lists hold too (see RuleSet.check): ``()`` for no grant, and
     every block's hold when it is left out.
+
+    Raises:
+      TypeError: ``chain`` is one string, not a list of DIDs.
     """
     from vouch.policy.rules import REASON_RESOURCE_OUTSIDE_SCOPE
 
@@ -251,7 +271,7 @@ def rules_problem(
         return decision.reason, resource
     if subtree and (
         not _rules_cover_subtree(rules, did, action, target, resource)
-        or rules.fenced(did, action, target, resource, chain, under=True) is not None
+        or rules.fence_hit(did, action, target, resource, chain, under=True) is not None
     ):
         # A grant for the resource covers everything under it.
         return REASON_RESOURCE_OUTSIDE_SCOPE, _subtree_of(resource)
@@ -392,19 +412,7 @@ def signing_problem(policy: Any, did: str, intent: Dict[str, Any], parent: Any) 
     if refused.grant is not None:
         return f"the policy ({policy.source}) needs a grant for this: {refused.grant}"
     said = f"the policy ({policy.source}) does not allow it: {refused.reason}. "
-    if refused.fence is not None:
-        # No rule added opens what an except leaves out, so no command.
-        rule, not_plain = refused.fence
-        if not_plain:
-            return said + (
-                f"The except in rule {rule} needs a resource written plain, such as "
-                "reports/q3.txt, and this one is not. So this tool needs a resource of its own"
-            )
-        return said + (
-            f"An except in rule {rule} leaves this resource out. To allow it, the owner narrows "
-            "that except"
-        )
-    return said + allow_it(policy.source, did, *asked, restart=False)
+    return said + allow_it(policy.source, did, *asked, restart=False, fence=refused.fence)
 
 
 __all__ = [

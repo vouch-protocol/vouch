@@ -3759,25 +3759,36 @@ def _add_excepts(allow: List[Dict[str, Any]], excepts: List[str]) -> None:
     and everything under it.
 
     Raises:
-      PolicyError: an ``--except`` is inside no entry's resource, or is all
-        of each one it is inside.
+      PolicyError: an ``--except`` is not one a policy takes, is inside no
+        entry's resource, or is all of each one it is inside.
     """
-    from vouch.policy.rules import RuleError, _covers_entry, normalize_pattern, resource_matches
+    from vouch.policy.rules import RuleError, normalize_except, normalize_pattern
 
-    def fit(pattern: str, resource: str) -> Optional[bool]:
+    def fit(given: str, pattern: str, resource: str) -> Optional[bool]:
         """None when the except is not inside the entry's resource, True when
-        it is all of it, else False."""
+        it is all of it, else False. The policy loader's own check says so.
+
+        Raises:
+          PolicyError: the except is not one the loader takes, whatever the
+            entry.
+        """
         try:
-            outer, inner = normalize_pattern(resource), normalize_pattern(pattern)
+            outer = normalize_pattern(resource)
         except RuleError:
             return None  # the policy check names what is wrong with it
-        if _covers_entry(inner, outer):
-            return True
-        return False if resource_matches(outer, inner) else None
+        try:
+            normalize_except(pattern, outer)
+        except RuleError as exc:
+            if str(exc).startswith("covers all of"):
+                return True
+            if str(exc).startswith("must lie inside"):
+                return None
+            raise PolicyError(f"--except {given} {exc}") from exc
+        return False
 
     for given in excepts:
         pattern = _shown_resource(given)
-        fits = [(entry, fit(pattern, entry["resource"])) for entry in allow]
+        fits = [(entry, fit(given, pattern, entry["resource"])) for entry in allow]
         holders = [entry for entry, whole in fits if whole is False]
         if not holders:
             all_of = next((entry["resource"] for entry, whole in fits if whole), None)

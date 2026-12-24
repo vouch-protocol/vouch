@@ -5204,6 +5204,350 @@
     ]
    },
    "errors": []
+  },
+  {
+   "name": "rule except that names a drive and a name with no / after it",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "C:secret"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but it names a drive with no / after it; write C:/secret"
+   ]
+  },
+  {
+   "name": "rule except with a port of 0 after a host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "169.254.169.254:0"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but its port is not a number from 1 to 65535"
+   ]
+  },
+  {
+   "name": "rule except with a port above 65535 after a host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "169.254.169.254:99999"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but its port is not a number from 1 to 65535"
+   ]
+  },
+  {
+   "name": "rule except that starts with a ~",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "~/secret"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but it holds a \"~\", which a shell reads as a home folder"
+   ]
+  },
+  {
+   "name": "rule except whose scheme holds a +",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "git+https://api.example/private"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but its scheme holds a \"+\", as in git+https, which a tool reads as another scheme"
+   ]
+  },
+  {
+   "name": "rule except with a part that starts with a space after a #",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "slack/# private"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but it has a part that starts with a space or a \":\""
+   ]
+  },
+  {
+   "name": "rule except written as one number loads",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "2852039166"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule except whose block DID holds a #",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example#key-1",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is a DID URL, as it holds \"#\", so no caller's DID matches it; write did:web:corp.example"
+   ]
+  },
+  {
+   "name": "rule except whose block DID holds a ?",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example?x=1",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is a DID URL, as it holds \"?\", so no caller's DID matches it; write did:web:corp.example"
+   ]
+  },
+  {
+   "name": "rule except whose block DID ends in a :",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example:",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: ends in \":\", so no caller's DID matches it; write did:web:corp.example"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has a dot at the end of its domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example.",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: has a dot at the end of its domain, so no caller's DID matches it; write did:web:corp.example"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has a lower-case port escape loads",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example%3a8443",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
   }
  ]
 }

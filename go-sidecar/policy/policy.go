@@ -1194,7 +1194,7 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 		for _, e := range allow {
 			if entry, isEntry := e.(obj); isEntry {
 				if _, fenced := entry["except"]; fenced {
-					if problem := didCaseProblem(did); problem != "" {
+					if problem := blockDIDProblem(did); problem != "" {
 						r.err(bp+"/did", problem)
 					}
 					break

@@ -48,7 +48,7 @@ from vouch.policy.rules import (
     TIERS,
     RuleError,
     RuleSet,
-    did_case_problem,
+    block_did_problem,
     except_list_problem,
     load_policy_rules,
     normalize_except,
@@ -1095,7 +1095,7 @@ class _Reader:
                 self.err(f"{bp}/allow", "must be a list")
                 continue
             fenced = any(isinstance(e, dict) and "except" in e for e in block["allow"])
-            problem = did_case_problem(did) if fenced else None
+            problem = block_did_problem(did) if fenced else None
             if problem is not None:
                 self.err(f"{bp}/did", problem)
             if len(block["allow"]) > _LIST_MAX:

@@ -459,7 +459,7 @@ func TestTheSharedRuleCases(t *testing.T) {
 			if err := json.Unmarshal(c.Expect.UnderFence, &want); err != nil {
 				t.Fatalf("%s: under_fence: %v", c.Name, err)
 			}
-			fence := p.Rules.Fenced(did, c.Chain, c.Action, c.Target, c.Resource, true)
+			fence, _ := p.Rules.FenceHitChain(did, c.Chain, c.Action, c.Target, c.Resource, true)
 			if (want == nil && fence != "") || (want != nil && fence != *want) {
 				t.Errorf("%s: under fence %q, want %v", c.Name, fence, c.Expect.UnderFence)
 			}

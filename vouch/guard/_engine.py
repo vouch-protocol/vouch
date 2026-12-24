@@ -688,7 +688,12 @@ class Guard:
 
         # 5. The rules, on the claimed values (D4). The excepts of the DIDs in
         # its chain wait for step 7, once the chain is verified.
-        rules = p.rules.check(claimed, call.action, target or "", call.resource, ())
+        # A web guard reads the host from the Host header, which the caller
+        # picks, so an except holds on every host there.
+        any_host = call.transport == "http"
+        rules = p.rules.check(
+            claimed, call.action, target or "", call.resource, (), any_host=any_host
+        )
         tier = call.tier or rules.tier or p.freshness.default_tier
         if not rules.allow:
             refusal, passport, _key = self._verified(credential, claimed, tier, text, listed)
@@ -725,7 +730,9 @@ class Guard:
             return _with(refusal, issuer=printable, passport=passport)
         links = passport.delegation_chain or []
         chain = [d for link in links for d in (link.issuer, link.subject)]
-        rules = p.rules.check(passport.iss, call.action, target or "", call.resource, chain)
+        rules = p.rules.check(
+            passport.iss, call.action, target or "", call.resource, chain, any_host=any_host
+        )
         if not rules.allow:
             return _deny(rules.reason, passport=passport, issuer=printable, note=_fence_note(rules))
         tier = call.tier or rules.tier or p.freshness.default_tier

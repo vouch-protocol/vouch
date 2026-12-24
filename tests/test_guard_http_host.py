@@ -1511,3 +1511,38 @@ def test_a_target_that_is_not_a_path_through_uvicorn_is_refused():
         status, _ = server.send(target, signed_headers(signer, f"GET {target}"))
     assert status == 403
     assert seen == [INVALID]
+
+
+# ---------------------------------------------------------------------------
+# An except holds on every host the client may name in its Host header
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "host", ["api.example:8443", "evil.example:8443", "10.0.0.5", "testserver"]
+)
+def test_an_except_holds_whatever_host_the_client_names(host):
+    did, signer = identity()
+    entry = {"action": "*", "resource": "**", "except": ["https://api.example:8443/a/private"]}
+    guard = Guard(
+        policy(
+            {"issuers": [did]},
+            [{"did": did, "allow": [entry]}],
+            target=TARGET,
+            checks={"revocation": False},
+        ),
+        replay_store=MemoryNonceTracker(),
+    )
+    ran: List[str] = []
+    app = build_app(guard, ran)
+    url = f"GET https://{host}/a/private/x"
+    status, answer = asgi_call(
+        app, "/a/private/x", with_host(signer, url, host), scheme="https", server=None
+    )
+    assert (status, reason(answer)) == (403, "resource outside scope")
+    assert ran == []
+    url = f"GET https://{host}/a/public/x"
+    status, _ = asgi_call(
+        app, "/a/public/x", with_host(signer, url, host), scheme="https", server=None
+    )
+    assert status == 200 and ran == ["a:public/x"]

@@ -189,9 +189,9 @@ def test_the_rules_ask_for_a_chain_once_it_is_verified(world, monkeypatch):
     asked = []
     real = RuleSet.check
 
-    def watched(self, did, action, target, resource, chain=None):
+    def watched(self, did, action, target, resource, chain=None, **options):
         asked.append(chain)
-        return real(self, did, action, target, resource, chain)
+        return real(self, did, action, target, resource, chain, **options)
 
     monkeypatch.setattr(RuleSet, "check", watched)
     inside = "reports/private/q3"
@@ -253,11 +253,11 @@ def test_without_a_chain_the_excepts_of_every_block_hold():
     decision = rules.check(*b, "reports/private/x")
     assert (decision.allow, decision.fence) == (False, "root-fence")
     assert rules.check(*b, "reports/public/x").allow
-    assert rules.fenced(*b, "reports/private/x") == "root-fence"
-    assert rules.fenced(*b, "reports/private/x", ()) is None
-    assert rules.fenced(*b, "reports", ()) is None
-    assert rules.fenced(*b, "reports") is None
-    assert rules.fenced(*b, "reports", under=True) == "root-fence"
+    assert rules.fence_hit(*b, "reports/private/x") == ("root-fence", False)
+    assert rules.fence_hit(*b, "reports/private/x", ()) is None
+    assert rules.fence_hit(*b, "reports", ()) is None
+    assert rules.fence_hit(*b, "reports") is None
+    assert rules.fence_hit(*b, "reports", under=True) == ("root-fence", False)
 
 
 @pytest.mark.parametrize(
@@ -620,6 +620,20 @@ def test_policy_init_refuses_an_except_outside_every_resource(here, capsys):
     assert not os.path.exists("vouch-policy.json")
 
 
+@pytest.mark.parametrize(
+    "given,words",
+    [("C:secret", "write C:/secret"), ("reports/~u", 'holds a "~"'), ("reports/%70", 'holds "%"')],
+)
+def test_policy_init_says_why_an_except_does_not_load(here, capsys, given, words):
+    """The command line asks the policy loader's own check, so it gives the
+    loader's words at once."""
+    root, _ = identity()
+    argv = ["policy", "init", "--root", root, "--resource", "**", "--except", given]
+    code, _out, err = run(capsys, *argv)
+    assert code == 1 and f"--except {given} must be written plain" in err and words in err, err
+    assert not os.path.exists("vouch-policy.json")
+
+
 def test_a_signer_rule_added_beside_a_fence_says_the_fence_still_holds(here, capsys, no_identity):
     """A rule added later by the command line does not quietly open a
     fence, and the command says so."""
@@ -865,8 +879,8 @@ def test_with_no_chain_the_callers_block_is_named_first():
         ]
     )
     assert rules.check(a, "read", TARGET, "r/p").fence == "a-fence"
-    assert rules.fenced(b, "read", TARGET, "r/p/x") == "a-fence"
-    assert rules.fenced(b, "read", TARGET, "r/p/x", ()) is None
+    assert rules.fence_hit(b, "read", TARGET, "r/p/x") == ("a-fence", False)
+    assert rules.fence_hit(b, "read", TARGET, "r/p/x", ()) is None
 
 
 def test_an_except_in_a_block_whose_did_has_an_upper_case_domain_does_not_load():
@@ -887,3 +901,89 @@ def test_a_grant_for_the_file_root_reaches_into_a_name_except():
     )
     for root in ("file://localhost", "file://localhost/", "file://srv.example", "file:///"):
         assert signing_refusal(policy, me, "read", TARGET, root, subtree=True) is not None, root
+
+
+def test_a_chain_given_as_one_string_is_refused():
+    """One DID passed as the chain would be read letter by letter, and the
+    excepts of its block would never hold."""
+    a, h = "did:web:a.example", "did:web:h.example"
+    rules = rules_of(fenced(a, "a-fence"), read_all(h, "h", "**"))
+    assert rules.check(h, "read", TARGET, "reports/private/x", [a]).fence == "a-fence"
+    for chain in (a, a.encode()):
+        with pytest.raises(TypeError):
+            rules.check(h, "read", TARGET, "reports/private/x", chain)
+        with pytest.raises(TypeError):
+            rules.fence_hit(h, "read", TARGET, "reports/private/x", chain)
+        with pytest.raises(TypeError):
+            rules_problem(rules, h, "read", TARGET, "reports/private/x", chain=chain)
+
+
+def test_a_web_guard_call_is_fenced_on_every_host():
+    rules = rules_of(
+        {
+            "did": "*",
+            "allow": [
+                {
+                    "id": "web",
+                    "action": "*",
+                    "target": "*",
+                    "resource": "**",
+                    "except": ["https://api.example:8443/a/private"],
+                }
+            ],
+        }
+    )
+    for host in ("api.example:8443", "evil.example:8443", "10.0.0.5", "evil.example"):
+        url = f"GET https://{host}/a/private/x"
+        assert rules.check("did:web:x.example", "call", TARGET, url).allow is (
+            host != "api.example:8443"
+        )
+        assert rules.check("did:web:x.example", "call", TARGET, url, any_host=True).fence == "web"
+        beside = f"GET https://{host}/a/public/x"
+        assert rules.check("did:web:x.example", "call", TARGET, beside, any_host=True).allow
+
+
+def test_the_mcp_signer_gives_no_command_for_any_refusal_outside_scope(monkeypatch):
+    """With an except in the policy, a refusal for a resource no rule allows
+    reads the same as one an except makes, so the model cannot map the
+    excepts by asking."""
+    from vouch.servers import mcp_signer
+
+    me_did, me = identity()
+    narrow = {
+        "did": me_did,
+        "allow": [
+            {
+                "id": "keep-out",
+                "action": "read",
+                "target": TARGET,
+                "resource": "reports/**",
+                "except": ["reports/private"],
+            }
+        ],
+    }
+    monkeypatch.setattr(mcp_signer, "resolve_signer", lambda: me)
+    monkeypatch.setattr(mcp_signer, "_operator_grant", lambda own: NoGrant)
+    policy = Policy.from_dict({"version": 1, "rules": [narrow]}, env={})
+    monkeypatch.setattr(mcp_signer, "_policy", lambda: policy)
+    fenced_off = mcp_signer.check_action("read", TARGET, "reports/private/x", me_did)
+    outside = mcp_signer.check_action("read", TARGET, "other/x", me_did)
+    assert fenced_off == outside == "DENY: resource outside scope"
+    for resource in ("reports/private/x", "other/x"):
+        refusal = json.loads(mcp_signer._signing_refusal(me_did, "read", TARGET, resource))
+        assert "fix" not in refusal
+    # With no except in the policy the command is offered as before.
+    plain = Policy.from_dict(
+        {
+            "version": 1,
+            "rules": [
+                {
+                    "did": me_did,
+                    "allow": [{"action": "read", "target": TARGET, "resource": "reports/**"}],
+                }
+            ],
+        },
+        env={},
+    )
+    monkeypatch.setattr(mcp_signer, "_policy", lambda: plain)
+    assert "vouch policy init" in mcp_signer.check_action("read", TARGET, "other/x", me_did)

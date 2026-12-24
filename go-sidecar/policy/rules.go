@@ -1459,19 +1459,22 @@ func endsInAny(segments []string) bool {
 // What a plain resource holds nowhere (see PlainProblem): a character that is
 // not printable ASCII; the signs, and the pairs some tools read in their own
 // way; what a shell reads in its own way (a variable, as in $HOME, $1 or $@,
-// and "&"), which a web address's query may hold; a part, between "/" and ":",
-// that starts with a space or a ":", or ends in a dot or a space.
+// and "&"), which a web address's query may hold; a part, after a "/", ":",
+// "?" or "#", that starts with a space or a ":"; a part that ends in a dot or a
+// space.
 var (
 	notASCII   = regexp.MustCompile(`[^\x20-\x7e]`)
 	oddInPlain = regexp.MustCompile("[%\\\\;<>|^\"'`\\[\\]{}]|:\\$|~[0-9]|[$+@!:]\\(")
 	shellSign  = regexp.MustCompile(`\$[A-Za-z0-9_@*#?!$-]|&`)
-	partStart  = regexp.MustCompile(`(?:^|[/:])[ :]`)
+	partStart  = regexp.MustCompile(`(?:^|[/:?#])[ :]`)
 	endsInDot  = regexp.MustCompile(`[. ](?:[/:?#]|$)`)
 )
 
-// In a name that is not a web address: a wildcard, a "#" inside a part, and a
-// web scheme, as some read "https:host" as an address.
+// In a name that is not a web address: a "~" that a shell or a file tool reads
+// as a home folder, as in "~/x", a wildcard, a "#" inside a part, and a web
+// scheme, as some read "https:host" as an address.
 var (
+	nameHome     = regexp.MustCompile(`(?:^|[/: =])~`)
 	nameWildcard = regexp.MustCompile(`[*?]`)
 	nameHash     = regexp.MustCompile(`[^/]#`)
 	nameScheme   = regexp.MustCompile(`(?i)(?:^|[/: ])(?:https?|wss?|ftp|file):`)
@@ -1496,13 +1499,15 @@ func IsPlain(resource string) bool {
 //     "@", "!" or ":";
 //   - outside the query of a web address, no "&" and no "$" right before a
 //     letter, a digit or one of _ @ * # ? ! $ -;
-//   - no part, between "/" and ":", that starts with a space, starts with a ":"
-//     or ends in a dot or a space;
-//   - outside a web address, no "*", no "?", a "#" only at the start of a
+//   - no part, after a "/", ":", "?" or "#", that starts with a space or a ":",
+//     and none that ends in a dot or a space;
+//   - outside a web address, no "~" at the start or right after "/", ":", a
+//     space or "=", as in "~/x", no "*", no "?", a "#" only at the start of a
 //     part, as in "slack/#general", and no web scheme, as in "https:host/path";
-//   - in a web address, no "*" in its path, no host with an empty label, as in
-//     "a..example", and none that is a number written another way than an IPv4
-//     address is, as in "ssh://127.1".
+//   - in a web address, no "*" in its path, no "+" in its scheme, as in
+//     "git+https", no host with an empty label, as in "a..example", and none
+//     that is a number written another way than an IPv4 address is, as in
+//     "ssh://127.1".
 //
 // The checks run in this order in every language, so each names the same
 // cause. Same as Python's plain_problem.
@@ -1545,6 +1550,9 @@ func plainProblem(resource string, pattern bool) string {
 		return "it has a part that ends in a dot or a space"
 	}
 	if !url {
+		if nameHome.MatchString(text) {
+			return `it holds a "~", which a shell reads as a home folder`
+		}
 		if wildcard := nameWildcard.FindString(text); wildcard != "" {
 			return `it holds "` + wildcard + `"`
 		}
@@ -1559,7 +1567,10 @@ func plainProblem(resource string, pattern bool) string {
 	if strings.Contains(head, "*") {
 		return `it holds a "*" in its path`
 	}
-	_, host, _, _, _ := URLParts(resource)
+	start, host, _, _, _ := URLParts(resource)
+	if _, scheme := methodAndScheme(start); strings.Contains(scheme, "+") {
+		return `its scheme holds a "+", as in git+https, which a tool reads as another scheme`
+	}
 	name, _, _ := hostAndPort(host[strings.LastIndexByte(host, '@')+1:])
 	if strings.HasPrefix(name, ".") || strings.Contains(name, "..") {
 		return "its host has an empty part, as in a..example"
@@ -1578,16 +1589,19 @@ func asciiLower(text string) string {
 	}, text)
 }
 
-// webSchemes are the schemes a fence reads as one: a server often answers the
-// same path on each of them.
-var webSchemes = map[string]bool{"http": true, "https": true, "ws": true, "wss": true}
+// schemeFamily is the schemes a fence reads as one, by the name it gives them:
+// a server often answers the same path on each of them.
+var schemeFamily = map[string]string{
+	"http": "https", "https": "https", "ws": "https", "wss": "https",
+	"ssh": "ssh", "sftp": "ssh", "scp": "ssh",
+}
 
 // fenceParts is a normalised resource (or, with pattern, an except) as a fence
 // compares them: its parts, with ASCII letters in lower case. A web address is
 // "method scheme://", its host and its path parts, with nothing that leaves
 // the server or the path the same: no user name, query, fragment or "/" at the
-// end, https for http, ws and wss, and no host for file. A call with no port
-// gets its scheme's own.
+// end, https for http, ws and wss, ssh for sftp and scp, and no host for file.
+// A call with no port gets its scheme's own.
 func fenceParts(normalised string, pattern bool) []string {
 	folded := asciiLower(normalised)
 	if !IsURL(folded) {
@@ -1604,8 +1618,8 @@ func fenceParts(normalised string, pattern bool) []string {
 			host += ":" + strconv.Itoa(own)
 		}
 	}
-	if webSchemes[scheme] {
-		scheme = "https"
+	if family, known := schemeFamily[scheme]; known {
+		scheme = family
 	}
 	out := []string{method + " " + scheme + "://"}
 	if host == "**" {
@@ -1670,11 +1684,15 @@ func noSchemeAddress(first string) []string {
 
 // hostLike reports whether the first part of an except that is a name looks
 // like a host: two or more labels between dots, none empty, as in
-// "admin.corp.example" or "169.254.169.254".
+// "admin.corp.example" or "169.254.169.254", "localhost", or a number a URL
+// reader takes for an IPv4 address, as in "2852039166".
 func hostLike(first string) bool {
 	word := first[strings.LastIndexByte(first, ' ')+1:]
 	host, _, _ := strings.Cut(word[strings.LastIndexByte(word, '@')+1:], ":")
 	labels := strings.Split(host, ".")
+	if host == "localhost" || (host != "" && ipv4(labels) != "") {
+		return true
+	}
 	if len(labels) < 2 {
 		return false
 	}
@@ -1686,12 +1704,40 @@ func hostLike(first string) bool {
 	return true
 }
 
+// withDrives is names, and each one that starts with a drive also without it
+// and with the drive as a part of its own: "c:reports/x" is also "reports/x"
+// and "c:/reports/x", as Windows reads it on the drive's current folder.
+func withDrives(names [][]string) [][]string {
+	out := append([][]string{}, names...)
+	for _, name := range names {
+		if len(name) == 0 || !driveStart.MatchString(name[0]) {
+			continue
+		}
+		rest := name[0][2:]
+		if rest == "" {
+			out = append(out, name[1:])
+			continue
+		}
+		out = append(out, append([]string{rest}, name[1:]...))
+		out = append(out, append([]string{name[0][:2], rest}, name[1:]...))
+	}
+	return out
+}
+
+// namedBy is a word without what some tools read before the name it gives: an
+// option up to its last "=", as in "--file=x" or "if=x", and a leading "@" or
+// "-", as in "@x" (the file at x).
+func namedBy(word string) string {
+	return strings.TrimLeft(word[strings.LastIndexByte(word, '=')+1:], "@-")
+}
+
 // readings is a call (from fenceParts), and what else a tool may read it as,
 // or nil when a tool may read it as an address on a port no rule can name. A
 // name may be a path on this computer, as "/etc/x" is "file:///etc/x", a name
-// after a method word or a drive, as in "GET reports" or "c:reports", or an
-// address without its scheme (see noSchemeAddress). A "file:" address may be
-// the name of its path, with or without its host: "file://reports/x" is
+// after a method word, an option sign or a drive, as in "GET reports",
+// "--file=reports", "@reports" or "c:reports" (see withDrives), or an address
+// without its scheme (see noSchemeAddress). A "file:" address may be the name
+// of its path, with or without its host and its drive: "file://reports/x" is
 // "reports/x" to some. An empty reading is the root, which everything is
 // under.
 func readings(call []string, host string) [][]string {
@@ -1700,29 +1746,29 @@ func readings(call []string, host string) [][]string {
 			return [][]string{call}
 		}
 		path := call[2:]
-		out := [][]string{call, path}
+		names := [][]string{path}
 		if host != "" {
-			out = append(out, append([]string{host}, path...))
+			names = append(names, append([]string{host}, path...))
 		}
-		return out
+		return append([][]string{call}, withDrives(names)...)
 	}
 	names := [][]string{call}
-	if word := call[0][strings.LastIndexByte(call[0], ' ')+1:]; word != call[0] {
+	word := call[0][strings.LastIndexByte(call[0], ' ')+1:]
+	if word != call[0] {
 		names = append(names, append([]string{word}, call[1:]...))
 	}
-	for _, name := range append([][]string{}, names...) {
-		if driveStart.MatchString(name[0]) {
-			if rest := name[0][2:]; rest != "" {
-				names = append(names, append([]string{rest}, name[1:]...))
-			} else {
-				names = append(names, name[1:])
-			}
+	if named := namedBy(word); named != word {
+		if named != "" {
+			names = append(names, append([]string{named}, call[1:]...))
+		} else {
+			names = append(names, call[1:])
 		}
 	}
 	address := noSchemeAddress(call[0])
 	if address == nil {
 		return nil
 	}
+	names = withDrives(names)
 	names = append(names, append([]string{" file://", ""}, call...))
 	return append(names, append(append([]string{noScheme}, address...), call[1:]...))
 }
@@ -1803,17 +1849,25 @@ func fenceCovers(fence, call []string, under bool) bool {
 // a name whose first part looks like a host (see hostLike) is also read as an
 // address with no scheme, so "169.254.169.254" covers
 // "http://169.254.169.254/x" on every scheme and port, as a call written that
-// way is read too.
+// way is read too. One that starts with a drive and names more is also read
+// without it, so "c:/reports" covers "/reports", which Windows reads on the
+// current drive.
 func fences(pattern string) [][]string {
 	fence := fenceParts(pattern, true)
-	if strings.HasSuffix(fence[0], "://") || !hostLike(fence[0]) {
+	if strings.HasSuffix(fence[0], "://") {
 		return [][]string{fence}
 	}
-	address := noSchemeAddress(fence[0])
-	if address == nil {
-		return [][]string{fence}
+	out := [][]string{fence}
+	if len(fence) > 1 && len(fence[0]) == 2 && driveStart.MatchString(fence[0]) {
+		out = append(out, fence[1:])
 	}
-	return [][]string{fence, append(append([]string{noScheme}, address...), fence[1:]...)}
+	if !hostLike(fence[0]) {
+		return out
+	}
+	if address := noSchemeAddress(fence[0]); address != nil {
+		out = append(out, append(append([]string{noScheme}, address...), fence[1:]...))
+	}
+	return out
 }
 
 // entryFits is fenceFits for an entry's own pattern read as a name, where a
@@ -1873,6 +1927,21 @@ func patternProblem(err error) string {
 	return "pattern is not a valid resource pattern"
 }
 
+// firstPartProblem is what is wrong with the first part of an except that is a
+// name, in the words of PlainProblem, or "": a drive with a name right after
+// it, as in "c:secret", which Windows reads in the drive's current folder, and
+// a host with a port that is not one from 1 to 65535.
+func firstPartProblem(first string) string {
+	folded := asciiLower(first)
+	if driveStart.MatchString(folded) && len(first) > 2 {
+		return "it names a drive with no / after it; write " + first[:2] + "/" + first[2:]
+	}
+	if hostLike(folded) && noSchemeAddress(folded) == nil {
+		return "its port is not a number from 1 to 65535"
+	}
+	return ""
+}
+
 // exceptListProblem is what is wrong with an entry's except value as a
 // whole, or "".
 func exceptListProblem(value any) string {
@@ -1909,6 +1978,10 @@ func normalizeExcept(value any, resource string) (string, string) {
 	if problem == "" {
 		problem = plainProblem(normalised, true)
 	}
+	if problem == "" && !IsURL(normalised) {
+		first, _, _ := strings.Cut(normalised, "/")
+		problem = firstPartProblem(first)
+	}
 	if problem != "" {
 		return "", "must be written plain, as a call it covers must be, but " + problem
 	}
@@ -1923,21 +1996,30 @@ func normalizeExcept(value any, resource string) (string, string) {
 	return normalised, ""
 }
 
-// didCaseProblem is what is wrong with a did:web or did:webvh that has an
-// upper-case letter in its domain, or "". A caller's DID names its domain in
-// lower case, so a block written that way never holds for it, and its excepts
-// would hold for nobody. An escape such as %3A stays as it is. Same as
-// Python's did_case_problem.
-func didCaseProblem(did string) string {
+// blockDIDProblem is what is wrong with the DID of a block that has an except,
+// when no caller's DID can match it, or "". Its excepts would then hold for
+// nobody. A caller's DID holds no "#" or "?" (those make a DID URL) and does not
+// end in ":", and a did:web or did:webvh names its domain in lower case, with no
+// dot at its end. An escape such as %3A stays as it is. Same as Python's
+// block_did_problem.
+func blockDIDProblem(did string) string {
+	if !strings.HasPrefix(did, "did:") {
+		return ""
+	}
+	if cut := strings.IndexAny(did, "#?"); cut >= 0 {
+		return `is a DID URL, as it holds "` + did[cut:cut+1] + `", so no caller's DID matches it; write ` +
+			strings.TrimRight(did[:cut], ":")
+	}
+	if strings.HasSuffix(did, ":") {
+		return `ends in ":", so no caller's DID matches it; write ` + strings.TrimRight(did, ":")
+	}
 	parts := strings.Split(did, ":")
 	at := 0
-	if len(parts) > 1 && parts[0] == "did" {
-		switch parts[1] {
-		case "web":
-			at = 2
-		case "webvh":
-			at = 3
-		}
+	switch parts[1] {
+	case "web":
+		at = 2
+	case "webvh":
+		at = 3
 	}
 	if at == 0 || len(parts) <= at {
 		return ""
@@ -1956,40 +2038,41 @@ func didCaseProblem(did string) string {
 		}
 		lower.WriteByte(c)
 	}
-	if lower.String() == domain {
+	fixed := trailingDots.ReplaceAllString(lower.String(), "$1")
+	if fixed == domain {
 		return ""
 	}
-	shown := append(append(append([]string{}, parts[:at]...), lower.String()), parts[at+1:]...)
+	shown := append(append(append([]string{}, parts[:at]...), fixed), parts[at+1:]...)
+	if fixed != lower.String() {
+		return "has a dot at the end of its domain, so no caller's DID matches it; write " + strings.Join(shown, ":")
+	}
 	return "has an upper-case letter in its domain, so no caller's DID matches it; write " + strings.Join(shown, ":")
 }
 
-// Fenced is the id of an entry whose except covers the resource, or "". With
-// under, also one that covers anything under it, for a grant that would cover
-// all of it.
-//
-// An except holds in the caller's block, the "*" block and the block of every
-// DID in chain (see CheckChain), for a call the entry's own action and target
-// cover. A nil or empty chain means the caller has none; for a chain that is
-// not known, where every block's excepts hold, use FencedAnyChain. Where one
-// holds, the resource as sent and in its one form must be plain (see IsPlain);
-// one that is not, or is not usable, counts as fenced.
-func (rs *RuleSet) Fenced(did string, chain []string, action, target, resource string, under bool) string {
-	id, _ := rs.FenceHit(did, chain, action, target, resource, under)
-	return id
-}
+// trailingDots is the dots at the end of a domain, before its port if it has one.
+var trailingDots = regexp.MustCompile(`\.+((?:%3[Aa][0-9]*)?)$`)
 
-// FencedAnyChain is Fenced for a caller whose chain is not known: the excepts
-// of every block hold, the caller's and the "*" block first, then the rest by
-// DID. Same as Python's RuleSet.fenced with the chain left out.
-func (rs *RuleSet) FencedAnyChain(did, action, target, resource string, under bool) string {
-	id, _ := rs.fencedIn(rs.everyBlock(did), action, target, resource, under)
-	return id
-}
-
-// FenceHit is Fenced, and notPlain: true when the resource is refused because
-// it is not written plain, which that entry's except needs, and false when the
+// FenceHit is the id of an entry whose except covers the resource, or "".
+// With under, also one that covers anything under it, for a grant that would
+// cover all of it. notPlain is true when the resource is refused because it
+// is not written plain, which that entry's except needs, and false when the
 // except covers it.
-func (rs *RuleSet) FenceHit(did string, chain []string, action, target, resource string, under bool) (id string, notPlain bool) {
+//
+// It does not know the caller's delegation chain, so the excepts of every
+// block hold, the caller's and the "*" block first, then the rest by DID;
+// FenceHitChain takes the chain. Where one holds, the resource as sent and in
+// its one form must be plain (see IsPlain); one that is not, or is not usable,
+// counts as fenced. Same as Python's RuleSet.fence_hit with the chain left
+// out.
+func (rs *RuleSet) FenceHit(did, action, target, resource string, under bool) (id string, notPlain bool) {
+	return rs.fencedIn(rs.everyBlock(did), action, target, resource, under)
+}
+
+// FenceHitChain is FenceHit for a caller whose delegation chain is known: chain
+// is its DIDs, root first, or none for a caller that has no chain. Only the
+// excepts in the caller's block, the "*" block and the blocks of those DIDs
+// hold, for a call the entry's own action and target cover.
+func (rs *RuleSet) FenceHitChain(did string, chain []string, action, target, resource string, under bool) (id string, notPlain bool) {
 	return rs.fencedIn(append([]string{did, Any}, chain...), action, target, resource, under)
 }
 

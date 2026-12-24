@@ -212,6 +212,14 @@ def _no_identity_message() -> str:
     return _NO_IDENTITY
 
 
+def _hides_excepts(reason: str) -> bool:
+    """Whether a refusal the model reads gets no command, so that it cannot
+    tell an ``except`` from a resource no rule allows: every ``resource
+    outside scope`` refusal, where the policy has an ``except``. No rule
+    added opens what an except leaves out."""
+    return reason == REASON_RESOURCE_OUTSIDE_SCOPE and _policy().rules.has_excepts
+
+
 def _rules_fix(
     reason: str,
     did: str,
@@ -232,6 +240,11 @@ def _rules_fix(
     command that lets the DID this server signs as do it. ``grant`` is what
     was wrong with the grant it was asked to sign under. ``subtree``: it was
     asked for a grant, which covers everything under the resource too.
+
+    The model reads these words. Where the policy has an ``except``, no
+    ``resource outside scope`` refusal gets a command (see
+    :func:`_hides_excepts`), so the words never tell an except apart from a
+    resource no rule allows.
     """
     from vouch.policy.rules import (
         ANY,
@@ -240,6 +253,8 @@ def _rules_fix(
         REASON_UNKNOWN_DID,
     )
 
+    if _hides_excepts(reason):
+        return None
     problem = _policy_cache.get("problem")
     if problem:
         return problem
@@ -461,19 +476,16 @@ def _signing_refusal(
         "target": target,
         "resource": problem.resource,
     }
-    # No rule added opens what an except leaves out, so no command then.
-    fix = None
-    if problem.fence is None:
-        fix = _rules_fix(
-            problem.reason,
-            signer_did,
-            action,
-            target,
-            resource,
-            own_did=True,
-            grant=problem.grant,
-            subtree=subtree,
-        )
+    fix = _rules_fix(
+        problem.reason,
+        signer_did,
+        action,
+        target,
+        resource,
+        own_did=True,
+        grant=problem.grant,
+        subtree=subtree,
+    )
     if fix:
         refusal["fix"] = fix
     return json.dumps(refusal, separators=(",", ":"))
@@ -506,8 +518,7 @@ def _delegatee_refusal(delegatee: str, action: str, target: str, resource: str) 
         "resource": checked,
         "delegatee": delegatee,
     }
-    if named.fence_hit(delegatee, action, target, resource, (), under=True) is None:
-        # No rule added opens what an except leaves out, so no command then.
+    if not _hides_excepts(reason):
         refusal["fix"] = (
             f"the policy ({_policy().source}) does not allow {delegatee}, the delegatee, this "
             "action on this resource and everything under it. "
@@ -2263,16 +2274,14 @@ def check_action(
         decision = RuleDecision(False, REASON_RESOURCE_OUTSIDE_SCOPE, fence=hit[0])
     else:
         decision = rules.check(did, action, target, resource, chain)
+    # Said for every other DID, so it tells nothing of the excepts.
     under_grant = (
         ""
-        if is_own or not rules.has_excepts
+        if is_own
         else " A caller under a grant is also held to the excepts of the DIDs in that grant."
     )
     if decision.allow:
         return f"ALLOW: {action} on {resource} (rule {decision.rule_id}).{under_grant}"
-    if decision.fence is not None:
-        # No rule added opens what an except leaves out, so no command.
-        return f"DENY: {decision.reason}"
     fix = _rules_fix(decision.reason, did, action, target, resource, own_did=is_own)
     if fix:
         return f"DENY: {decision.reason}. {fix[0].upper()}{fix[1:]}"

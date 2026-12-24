@@ -688,7 +688,10 @@ export class Guard {
 
     // 5. The rules on the claimed values (D4). The excepts of the DIDs in its
     // chain wait for step 7, once the chain is verified.
-    let rules = p.rules.check(claimed, call.action, target ?? '', call.resource, []);
+    // A web guard reads the host from the Host header, which the caller picks,
+    // so an except holds on every host there.
+    const anyHost = call.transport === 'http';
+    let rules = p.rules.check(claimed, call.action, target ?? '', call.resource, [], anyHost);
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
       const [failed, passport] = await this.verified(credential, claimed, tier, text, listed);
@@ -710,7 +713,7 @@ export class Guard {
     const chain = ((passport.delegationChain as Array<Record<string, unknown>>) ?? [])
       .flatMap((link) => [link?.issuer, link?.subject])
       .filter((did): did is string => typeof did === 'string');
-    rules = p.rules.check(passport.issuer as string, call.action, target ?? '', call.resource, chain);
+    rules = p.rules.check(passport.issuer as string, call.action, target ?? '', call.resource, chain, anyHost);
     if (!rules.allow) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
     tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
 

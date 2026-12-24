@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 897 calls with their expected decisions. |
+| `cases.json` | 960 calls with their expected decisions. |
 | `one-form.json` | Web addresses and the one form each is read in, as a call (`resource`) and as a rule (`pattern`); `null` means it is invalid or does not load. |
 | `host-letters.json` | The letters and marks a host may hold, and the upper-case ones among them. |
 

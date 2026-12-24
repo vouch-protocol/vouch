@@ -65,17 +65,17 @@ func TestWithoutAChainTheExceptsOfEveryBlockHold(t *testing.T) {
 	if rs.CoversEverythingUnder("did:web:b", "read", "files", "reports") {
 		t.Error("a grant whose chain is not known reached into a fence")
 	}
-	if got := rs.Fenced("did:web:b", nil, "read", "files", "reports/private/x", false); got != "" {
+	if got := fenceID(rs, "did:web:b", nil, "read", "files", "reports/private/x", false); got != "" {
 		t.Errorf("no chain: %q", got)
 	}
-	if got := rs.Fenced("did:web:b", []string{"did:web:a"}, "read", "files", "reports", false); got != "" {
+	if got := fenceID(rs, "did:web:b", []string{"did:web:a"}, "read", "files", "reports", false); got != "" {
 		t.Errorf("reports itself: %q", got)
 	}
-	if got := rs.Fenced("did:web:b", []string{"did:web:a"}, "read", "files", "reports", true); got != "keep-out" {
+	if got := fenceID(rs, "did:web:b", []string{"did:web:a"}, "read", "files", "reports", true); got != "keep-out" {
 		t.Errorf("everything under reports: %q", got)
 	}
 	var none *RuleSet
-	if none.Fenced("did:web:b", nil, "read", "files", "x", true) != "" {
+	if fenceID(none, "did:web:b", nil, "read", "files", "x", true) != "" {
 		t.Error("no rules hold no except")
 	}
 }
@@ -210,10 +210,22 @@ func TestTheBlocksAreNamedInOneOrder(t *testing.T) {
 	if got := rs.Check("did:web:a", "read", "t", "r/p").Fence; got != "a-fence" {
 		t.Errorf("the caller's own: %q", got)
 	}
-	if got := rs.FencedAnyChain("did:web:b", "read", "t", "r/p/x", false); got != "a-fence" {
+	if got := fenceIDAnyChain(rs, "did:web:b", "read", "t", "r/p/x", false); got != "a-fence" {
 		t.Errorf("any chain: %q", got)
 	}
-	if got := rs.Fenced("did:web:b", nil, "read", "t", "r/p/x", false); got != "" {
+	if got := fenceID(rs, "did:web:b", nil, "read", "t", "r/p/x", false); got != "" {
 		t.Errorf("no chain: %q", got)
 	}
+}
+
+// fenceID is the entry FenceHitChain names, or "".
+func fenceID(rs *RuleSet, did string, chain []string, action, target, resource string, under bool) string {
+	id, _ := rs.FenceHitChain(did, chain, action, target, resource, under)
+	return id
+}
+
+// fenceIDAnyChain is the entry FenceHit names, or "".
+func fenceIDAnyChain(rs *RuleSet, did, action, target, resource string, under bool) string {
+	id, _ := rs.FenceHit(did, action, target, resource, under)
+	return id
 }

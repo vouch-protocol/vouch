@@ -190,10 +190,10 @@ describe('the rules on their own', () => {
     const d = rules.check(...b, 'reports/private/x');
     expect([d.allow, d.fence]).toEqual([false, 'root-fence']);
     expect(rules.check(...b, 'reports/public/x').allow).toBe(true);
-    expect(rules.fenced(...b, 'reports/private/x')).toBe('root-fence');
-    expect(rules.fenced(...b, 'reports/private/x', [])).toBeNull();
-    expect(rules.fenced(...b, 'reports')).toBeNull();
-    expect(rules.fenced(...b, 'reports', undefined, true)).toBe('root-fence');
+    expect(rules.fenceHit(...b, 'reports/private/x')?.ruleId ?? null).toBe('root-fence');
+    expect(rules.fenceHit(...b, 'reports/private/x', [])?.ruleId ?? null).toBeNull();
+    expect(rules.fenceHit(...b, 'reports')?.ruleId ?? null).toBeNull();
+    expect(rules.fenceHit(...b, 'reports', undefined, true)?.ruleId ?? null).toBe('root-fence');
   });
 
   test.each([
@@ -310,13 +310,52 @@ describe('what the log says, and rules made by hand', () => {
       { did: b, allow: [entry('b-open')] },
     ]);
     expect(rules.check(a, 'read', TARGET, 'r/p').fence).toBe('a-fence');
-    expect(rules.fenced(b, 'read', TARGET, 'r/p/x')).toBe('a-fence');
-    expect(rules.fenced(b, 'read', TARGET, 'r/p/x', [])).toBeNull();
+    expect(rules.fenceHit(b, 'read', TARGET, 'r/p/x')?.ruleId ?? null).toBe('a-fence');
+    expect(rules.fenceHit(b, 'read', TARGET, 'r/p/x', [])?.ruleId ?? null).toBeNull();
   });
 
   test('an except in a block whose DID has an upper-case domain does not load', () => {
     const block = { did: 'did:web:Corp.example', allow: [{ ...READ, except: ['reports/p'] }] };
     expect(() => policyFromObject({ version: 1, rules: [block] }, { env: {} })).toThrow(/write did:web:corp\.example/);
     expect(() => policyFromObject({ version: 1, rules: [{ ...block, allow: [READ] }] }, { env: {} })).not.toThrow();
+  });
+});
+
+describe('a rule changed after a check, and a chain given as one string', () => {
+  test('an except added to a rule after a check holds from the next check', () => {
+    const me = 'did:web:me.example';
+    const rule = { action: 'read', target: 't', resource: '**', id: 'e', except: ['vault'] };
+    const rules = new RuleSet(new Map([[me, [rule]]]));
+    expect(rules.check(me, 'read', 't', 'reports/private/x', []).allow).toBe(true);
+    rule.except.push('reports/private');
+    expect(rules.check(me, 'read', 't', 'reports/private/x', []).allow).toBe(false);
+    rule.except = ['other'];
+    expect(rules.check(me, 'read', 't', 'reports/private/x', []).allow).toBe(true);
+    expect(rules.check(me, 'read', 't', 'other/x', []).allow).toBe(false);
+    const loaded = loadPolicyRules([{ did: me, allow: [{ action: 'read', target: 't', resource: '**', except: ['vault'] }] }]);
+    expect(loaded.check(me, 'read', 't', 'reports/x', []).allow).toBe(true);
+    loaded.byDid.get(me)![0].except!.push('reports');
+    expect(loaded.check(me, 'read', 't', 'reports/x', []).allow).toBe(false);
+  });
+
+  test('a chain given as one string is refused', () => {
+    const a = 'did:web:a.example';
+    const h = 'did:web:h.example';
+    const rules = loadPolicyRules([fenced(a, 'a-fence'), readAll(h, 'h', '**')]);
+    expect(rules.check(h, 'read', TARGET, 'reports/private/x', [a]).fence).toBe('a-fence');
+    expect(() => rules.check(h, 'read', TARGET, 'reports/private/x', a as never)).toThrow(TypeError);
+    expect(() => rules.fenceHit(h, 'read', TARGET, 'reports/private/x', a as never)).toThrow(TypeError);
+  });
+
+  test('a web guard call is fenced on every host', () => {
+    const rules = loadPolicyRules([
+      { did: '*', allow: [{ id: 'web', action: '*', target: '*', resource: '**', except: ['https://api.example:8443/a/private'] }] },
+    ]);
+    for (const host of ['api.example:8443', 'evil.example:8443', '10.0.0.5', 'evil.example']) {
+      const url = `GET https://${host}/a/private/x`;
+      expect(rules.check('did:web:x.example', 'call', TARGET, url).allow).toBe(host !== 'api.example:8443');
+      expect(rules.check('did:web:x.example', 'call', TARGET, url, undefined, true).fence).toBe('web');
+      expect(rules.check('did:web:x.example', 'call', TARGET, `GET https://${host}/a/public/x`, undefined, true).allow).toBe(true);
+    }
   });
 });

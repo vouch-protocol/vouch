@@ -114,33 +114,46 @@ func policyRefusal(p *policy.Policy, did, action, target, resource string, under
 	if p.RequireResource && resource == "unspecified" {
 		return "the policy requires a resource (checks.requireResource)"
 	}
-	fence, notPlain := p.Rules.FenceHit(did, chain, action, target, resource, false)
+	fence, notPlain := p.Rules.FenceHitChain(did, chain, action, target, resource, false)
 	if p.Signing.AllowAnyAction {
 		// Any action, and still nothing an except leaves out.
 		if fence == "" {
 			return ""
 		}
 		return "the policy does not allow this sidecar to sign that (" + policy.ReasonResourceOutsideScope + "). " +
-			fenceWords(fence, notPlain)
+			advice(p, did, action, target, resource, false, fence, notPlain)
 	}
 	if d := p.SignerRules(did, underGrant).CheckChain(did, chain, action, target, resource); !d.Allow {
 		why := "the policy does not allow this sidecar to sign that (" + d.Reason + ")"
 		if fence != "" {
-			// No rule added opens what an except leaves out, so no command.
-			return why + ". " + fenceWords(fence, notPlain)
+			// What the except says comes first: no other change can allow it.
+			return why + ". " + advice(p, did, action, target, resource, false, fence, notPlain)
 		}
 		if !underGrant && p.SignerRules(did, true).CheckChain(did, chain, action, target, resource).Allow {
 			why += `: its "*" rule is for callers with a grant from trust.roots. Send the grant as parentCredential`
 		} else if p.Rules.CheckChain(did, chain, action, target, resource).Allow {
-			why += `: its "*" rule is for the callers in trust, and this sidecar is not one. ` + allowIt(p, did, action, target, resource, false)
+			why += `: its "*" rule is for the callers in trust, and this sidecar is not one. ` +
+				advice(p, did, action, target, resource, false, fence, notPlain)
 		} else if d.Reason != policy.ReasonInvalidResource {
-			why += ". " + allowIt(p, did, action, target, resource, false)
+			why += ". " + advice(p, did, action, target, resource, false, fence, notPlain)
 		} else if policy.LooksLikeURL(resource) {
 			why += ". " + urlForm
 		}
 		return why
 	}
 	return ""
+}
+
+// advice is what the owner does to allow the call: fenceWords when an except
+// in the policy refuses it (fence, notPlain from policy.RuleSet.FenceHitChain),
+// as no rule added can open it, else allowIt. Every refusal that tells the
+// owner what to do asks here. The sidecar's caller is the owner's own
+// software, so the words name the entry, as vouch connect does.
+func advice(p *policy.Policy, did, action, target, resource string, subtree bool, fence string, notPlain bool) string {
+	if fence != "" {
+		return fenceWords(fence, notPlain)
+	}
+	return allowIt(p, did, action, target, resource, subtree)
 }
 
 // fenceWords says what is true when an except in the policy refuses the call:
@@ -292,21 +305,18 @@ func handOnRefusal(p *policy.Policy, did, action, target, resource string, under
 	if p == nil {
 		return ""
 	}
-	fence, notPlain := p.Rules.FenceHit(did, chain, action, target, resource, true)
+	fence, notPlain := p.Rules.FenceHitChain(did, chain, action, target, resource, true)
 	refused := "a grant for " + clip(resource) + " covers everything under it too, and the policy does not allow this sidecar that"
 	if p.Signing.AllowAnyAction {
 		if fence == "" {
 			return ""
 		}
-		return refused + ". " + fenceWords(fence, notPlain)
+		return refused + ". " + advice(p, did, action, target, resource, true, fence, notPlain)
 	}
 	if p.SignerRules(did, underGrant).CoversEverythingUnderChain(did, chain, action, target, resource) {
 		return ""
 	}
-	if fence != "" {
-		return refused + ". " + fenceWords(fence, notPlain)
-	}
-	return refused + ". " + allowIt(p, did, action, target, resource, true)
+	return refused + ". " + advice(p, did, action, target, resource, true, fence, notPlain)
 }
 
 // grantRefusal is why the grant a request carries does not let this sidecar

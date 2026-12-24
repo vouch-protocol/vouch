@@ -84,7 +84,7 @@ describe('Policy rules decision vectors', () => {
       if (testCase.expect.under_fence !== undefined) {
         // For a grant: the entry whose except reaches anywhere under the resource.
         const asked = [testCase.did ?? doc.did, testCase.action, testCase.target, testCase.resource] as const;
-        expect(rules.fenced(...asked, testCase.chain ?? [], true)).toBe(testCase.expect.under_fence);
+        expect(rules.fenceHit(...asked, testCase.chain ?? [], true)?.ruleId ?? null).toBe(testCase.expect.under_fence);
       }
     });
   }

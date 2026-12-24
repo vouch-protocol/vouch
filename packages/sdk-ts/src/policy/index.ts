@@ -21,7 +21,7 @@ import {
   RuleError,
   RuleSet,
   TIERS,
-  didCaseProblem,
+  blockDidProblem,
   exceptListProblem,
   loadPolicyRules,
   normalizeExcept,
@@ -623,7 +623,7 @@ function readRules(r: Reader, doc: Obj, target: string | undefined, targetWritte
       return;
     }
     const fenced = block.allow.some((entry: unknown) => isObj(entry) && Object.prototype.hasOwnProperty.call(entry, 'except'));
-    const problem = fenced ? didCaseProblem(did) : null;
+    const problem = fenced ? blockDidProblem(did) : null;
     if (problem !== null) r.err(`${bp}/did`, problem);
     if (block.allow.length > LIST_MAX) {
       r.err(`${bp}/allow`, `must have at most ${LIST_MAX} items`);
