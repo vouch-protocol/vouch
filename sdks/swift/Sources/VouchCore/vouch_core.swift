@@ -1490,6 +1490,19 @@ public func buildProof(credentialJson: String, seed: Data, verificationMethod: S
     )
 })
 }
+public func canaryCommitment(secret: Data)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_canary_commitment(
+        FfiConverterData.lower(secret),$0
+    )
+})
+}
+public func canarySecret()throws  -> Data {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_canary_secret($0
+    )
+})
+}
 public func canonicalize(json: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_canonicalize(
@@ -1666,6 +1679,13 @@ public func guardRules(requestJson: String)throws  -> String {
 public func guardSessionRefusal(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_guard_session_refusal(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
+public func heartbeatRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_heartbeat_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
@@ -3823,6 +3843,12 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_build_proof() != 35325) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vouch_core_uniffi_checksum_func_canary_commitment() != 1008) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_canary_secret() != 42074) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vouch_core_uniffi_checksum_func_canonicalize() != 47212) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3896,6 +3922,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_guard_session_refusal() != 49010) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_heartbeat_rules() != 13505) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_help_for() != 36786) {

@@ -2449,6 +2449,36 @@ char *vouch_media_bytes(const char *request_json,
                         uintptr_t data_len,
                         char **err_out);
 
+/**
+ * The heartbeat rules (vouch_core::heartbeat::rules_json), one JSON request
+ * with the rule's name in "fn":
+ *
+ * - the agent: "agentStart", then "agentStep" for each event;
+ * - the validator: "validatorStart", then "validatorStep" until its "next"
+ * is "done", "route" and "journal";
+ * - "quorum", "canary", "digest" and "receipt".
+ *
+ * It reads no file, clock or network, and no secret goes through it: a
+ * canary's secret comes from vouch_canary_secret, and the host signs. A
+ * step gives back the new state, and the host keeps it only once signing
+ * and saving have worked. NULL (with *err_out set) on a request it cannot
+ * read. A caller treats that as a no.
+ */
+char *vouch_heartbeat_rules(const char *request_json, char **err_out);
+
+/**
+ * A new canary secret, as text. It comes in the library's own memory, so a
+ * language whose text cannot be wiped need not copy it. vouch_string_free
+ * wipes it. NULL (with *err_out set) when there are no random bytes to be had.
+ */
+char *vouch_canary_secret(char **err_out);
+
+/**
+ * The commitment to a canary secret from vouch_canary_secret. The library
+ * wipes its own copy of the secret.
+ */
+char *vouch_canary_commitment(const char *secret, char **err_out);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus

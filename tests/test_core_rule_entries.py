@@ -22,6 +22,7 @@ ENTRIES = [
     ("media_rules", _core.call_secret),
     ("transport_rules", _core.call_secret),
     ("tool_rules", _core.call_secret),
+    ("heartbeat_rules", _core.call),
 ]
 YES = ("ok", "valid", "allow", "allowed", "accepted", "verified")
 

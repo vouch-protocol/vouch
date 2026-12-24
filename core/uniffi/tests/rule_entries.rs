@@ -22,6 +22,11 @@ const ENTRIES: &[(&str, CRule, UniffiRule)] = &[
         uniffi_side::accountability_rules,
     ),
     ("trail file", c::vouch_trail_file, uniffi_side::trail_file),
+    (
+        "heartbeat",
+        c::vouch_heartbeat_rules,
+        uniffi_side::heartbeat_rules,
+    ),
     ("tool", c::vouch_tool_rules, uniffi_side::tool_rules),
     (
         "transport",
@@ -250,4 +255,46 @@ fn a_refused_media_request_leaves_the_bytes_alone() {
         assert!(out.is_null());
         assert!(!take(err).is_empty());
     }
+}
+
+/// A canary's secret and its commitment: both sides give one or neither, and a
+/// text that is no secret has no commitment.
+#[test]
+fn a_canary_secret_and_its_commitment() {
+    let commit = |secret: *const c_char| {
+        let mut err: *mut c_char = ptr::null_mut();
+        let out = c::vouch_canary_commitment(secret, &mut err);
+        if out.is_null() {
+            Err(take(err))
+        } else {
+            Ok(take(out))
+        }
+    };
+    let mut err: *mut c_char = ptr::null_mut();
+    let secret = c::vouch_canary_secret(&mut err);
+    let theirs = uniffi_side::canary_secret();
+    if secret.is_null() {
+        assert!(take(err).contains("not in this build"));
+        assert!(theirs.is_err());
+    } else {
+        assert!(err.is_null());
+        let ours = commit(secret).unwrap();
+        let bytes = unsafe { CStr::from_ptr(secret) }.to_bytes().to_vec();
+        c::vouch_string_free(secret);
+        assert_eq!(uniffi_side::canary_commitment(bytes.clone()).unwrap(), ours);
+        let theirs = theirs.unwrap();
+        assert_ne!(theirs, bytes, "two secrets are the same");
+        assert_eq!(theirs.len(), bytes.len());
+        assert!(!ours
+            .as_bytes()
+            .windows(8)
+            .any(|w| bytes.windows(8).any(|b| b == w)));
+    }
+    assert!(!commit(ptr::null()).unwrap_err().is_empty());
+    for wrong in ["", "x", "not a canary secret"] {
+        let text = CString::new(wrong).unwrap();
+        assert!(commit(text.as_ptr()).is_err(), "{wrong:?}");
+        assert!(uniffi_side::canary_commitment(wrong.into()).is_err());
+    }
+    assert!(uniffi_side::canary_commitment(vec![0xff, 0xfe]).is_err());
 }
