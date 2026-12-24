@@ -134,7 +134,8 @@ def _new_name_problems(listed: Dict[str, Any], found: Dict[str, Names]) -> List[
         used |= {_landed(row.get("names", {}).get(language), names) for row in rows}
         new = []
         for full, name in sorted(names.items()):
-            covering = [p for p in patterns if name.path and fnmatchcase(name.path, p)]
+            forms = name if name.path else ()
+            covering = [p for p in patterns if any(fnmatchcase(form, p) for form in forms)]
             seen |= {key(name.short), *covering}
             if name.short and full not in used and key(name.short) not in plain and not covering:
                 new.append(full)
@@ -225,9 +226,18 @@ def tidy(listed: Dict[str, Any], found: Dict[str, Names], in_uniffi: Set[str]) -
     """Fill in the names that are there now, and lower the number. It never raises it."""
     for row in listed["features"]:
         for language in set(row["names"]) & set(LANGUAGES):
-            landed = _landed(row["names"][language], found[language])
+            cell, names = _as_cell(row["names"][language]), found[language]
+            landed = _landed(cell, names)
             if landed:
                 row["names"][language] = landed
+                # The name to use until now is still there, and still needs its place.
+                before = (
+                    names[cell["today"]].short.partition("(")[0]
+                    if cell.get("today") in names
+                    else ""
+                )
+                if before and before not in row.setdefault("also", []):
+                    row["also"].append(before)
     in_c = {name.short for name in found["c"].values()}
     for group, extra in (("onlyInC", in_c - in_uniffi), ("onlyInUniffi", in_uniffi - in_c)):
         listed[group] = {name: why for name, why in listed[group].items() if name in extra}

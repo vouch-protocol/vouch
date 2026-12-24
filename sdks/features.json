@@ -658,7 +658,7 @@
         "rust": {"missing": "being built"},
         "cpp": {"missing": "being built", "as": "vouch::GuardReason"},
         "dotnet": {"missing": "being built", "as": "GuardReason"},
-        "java": {"missing": "being built", "as": "Decision.Reason"},
+        "java": {"missing": "being built", "as": "GuardReason"},
         "swift": {"missing": "being built", "as": "GuardReason"}
       }
     },
@@ -719,7 +719,7 @@
         "rust": {"missing": "being built", "as": "rules::RuleSet::check"},
         "cpp": {"missing": "being built", "as": "vouch::Policy::check"},
         "dotnet": {"missing": "being built", "as": "Policy.CheckRules"},
-        "java": {"missing": "being built", "as": "Policy.check"},
+        "java": {"missing": "being built", "as": "Policy.checkRules"},
         "swift": {"missing": "being built"}
       },
       "also": [

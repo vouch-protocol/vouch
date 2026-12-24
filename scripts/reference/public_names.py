@@ -151,7 +151,8 @@ def typescript_names() -> Names:
         for items, where in re.findall(r"export \{([^}]*)\}(?: from '\./([^']+)')?", entry):
             for item in filter(None, (part.strip() for part in items.split(","))):
                 old, _, new = item.partition(" as ")
-                found.append((old, new or old, where))
+                if not old.startswith("type "):
+                    found.append((old, new or old, where))
         for old, new, where in found:
             for name in [new] + [f"{new}.{m}" for m in classes.get(old, [])]:
                 path = f"{where}/{name}" if where.startswith("robotics") else ""
@@ -242,7 +243,7 @@ def cpp_names() -> Names:
                 continue
             for own in (kind[:-2], kind + called.group(2)) if kind else (called.group(2),):
                 full = "::".join(space + [own])
-                names[full] = Name(full.partition("::")[2], full if "robotics" in space else "")
+                names[full] = Name(full.partition("::")[2].replace("::", "."), full)
     for new, old in same:
         _add_other_name(names, new, old)
     return names
@@ -286,7 +287,7 @@ def _wrapper_names(folder: str, ending: str) -> Names:
                 called += _swift_labels(" ".join(lines[i : i + 20]).split(f"func {called}", 1)[1])
             for own in filter(None, (owner, called and f"{owner}.{called}")):
                 short = re.sub(r"^(Vouch|VouchFleet|VouchCredentials(?=\.Cred))\.", "", own)
-                names[own] = Name(short, own if "Robotics" in own else "")
+                names[own] = Name(short, own)
     for new, old in same:
         _add_other_name(names, new, old)
     return names

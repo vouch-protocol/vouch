@@ -193,6 +193,12 @@ def test_a_listed_name_covers_the_same_name_in_another_language(add_to, listed):
     assert found_now(listed, "go") == []
 
 
+def test_a_typescript_type_is_not_a_name_to_call(add_to, listed):
+    line = "export { verify, type Twice, type Twice as Thrice } from './verifier';\n"
+    add_to("packages/sdk-ts/src/index.ts", "", line)
+    assert found_now(listed, "typescript") == []
+
+
 def test_a_pattern_never_covers_a_guard_policy_rules_or_replay_name():
     for language, full in (
         ("python", "vouch.profiles.robotics.handshake.TrustPolicy"),
@@ -218,6 +224,27 @@ def test_a_name_that_is_gone_is_noticed(listed):
 def test_a_pattern_that_covers_everything_is_refused(listed, pattern):
     row(listed, "fleet")["also"].append(pattern)
     only(problems(listed), f'"{pattern}" covers everything')
+
+
+def test_a_pattern_covers_the_methods_of_one_type_in_every_language(add_to, listed):
+    row(listed, "fleet")["also"].append("Twice.*")
+    for language, file, after, line in (
+        (
+            "cpp",
+            "sdks/cpp/include/vouch.hpp",
+            "namespace vouch {\n",
+            "struct Twice {\n  int a();\n};\n",
+        ),
+        (
+            "java",
+            "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchFleet.java",
+            "package com.vouchprotocol.core;\n",
+            "public record Twice(int b) {\n    public int a() {\n",
+        ),
+    ):
+        add_to(file, after, line)
+        listed["features"][0]["also"] = [*LISTED["features"][0]["also"], "Twice"]
+        assert found_now(listed, language) == []
 
 
 def test_a_file_git_ignores_is_never_read():
@@ -359,7 +386,9 @@ def test_one_less_missing_lowers_the_number(listed):
 
 
 def test_a_name_that_was_waited_for_is_filled_in(add_to, listed):
-    row(listed, "guard.http")["names"]["swift"] = {"missing": "being built", "as": "Vouch.twice"}
+    until_then = "Vouch.reasoningRules(_:)"
+    waiting = {"missing": "being built", "as": "Vouch.twice", "today": until_then}
+    row(listed, "guard.http")["names"]["swift"] = waiting
     assert problems(listed) == []
     add_to(
         "sdks/swift/Sources/VouchCore/Vouch.swift",
@@ -373,6 +402,7 @@ def test_a_name_that_was_waited_for_is_filled_in(add_to, listed):
     )
     check.tidy(listed, {**FOUND, "swift": names.read("swift")}, UNIFFI)
     assert row(listed, "guard.http")["names"]["swift"] == "Vouch.twice(_:)"
+    assert row(listed, "guard.http")["also"][-1] == "reasoningRules"
     assert found_now(listed, "swift") == []
 
 
