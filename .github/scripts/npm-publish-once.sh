@@ -42,12 +42,13 @@ else
   npm publish --access public --provenance
 fi
 
-for _ in $(seq 1 18); do
+# The registry can take several minutes to list a new version.
+for _ in $(seq 1 60); do
   if listed; then
     echo "${name}@${version} is live on npm"
     exit 0
   fi
   sleep 10
 done
-echo "::error::${name}@${version} was published but the registry does not list it after 3 minutes"
+echo "::error::${name}@${version} was published but the registry does not list it after 10 minutes"
 exit 1

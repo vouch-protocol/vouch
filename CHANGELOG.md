@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Signed tool calls say it too.** When `@signed` or a framework helper cannot sign a call, the error has a `help` value, and the text the model reads ends with it.
 - **The docs say who decides trust.** When a signer is not trusted, the caller gets a credential from someone the server trusts. Only the server's owner decides to trust someone new.
 
+### Changed
+
+- The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
+
 ## [4.4.1] - 2026-12-24
 
 ### Upgrading to 4.4.1

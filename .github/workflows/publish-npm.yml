@@ -160,6 +160,13 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
+          # Publish each package even when an earlier one is slow to show up,
+          # then fail the step if any of them did not make it.
+          failed=""
           for prefix in vouch-protocol-official-sdk- vouch-protocol-official-api-client- vouch-protocol-official-mcp-guard-; do
-            bash .github/scripts/npm-publish-once.sh tarballs/${prefix}[0-9]*.tgz
+            bash .github/scripts/npm-publish-once.sh tarballs/${prefix}[0-9]*.tgz || failed="$failed ${prefix%-}"
           done
+          if [ -n "$failed" ]; then
+            echo "::error::not live on npm:$failed"
+            exit 1
+          fi
