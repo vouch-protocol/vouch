@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::error::{CoreError, Result};
+use crate::media_pixels::lower_hex;
 use crate::media_pixels::FILE_DIGEST_VERSION;
 use crate::rule_request::object;
 
@@ -41,9 +42,10 @@ const MAX_CHAIN_DEPTH: u64 = (1 << 53) - 1;
 const MAX_CHAIN_RECORDS: usize = 1000;
 /// The most assertion keys looked at in one DID document.
 const MAX_DOCUMENT_KEYS: usize = 256;
-/// How far ahead of `now` a record's time may be: a day, so a camera clock
-/// that runs a little fast never matters.
-const MAX_AHEAD_NS: i128 = 86_400 * 1_000_000_000;
+/// One day. A record's time may be up to a day after `now`, so a clock
+/// that runs a little fast never matters. A camera time a day either side
+/// of `now` counts as recent.
+const DAY_NS: i128 = 86_400 * 1_000_000_000;
 
 /// The reason a record in a format this module does not read is refused.
 pub(crate) const REASON_OLD_FORMAT: &str =
@@ -132,7 +134,9 @@ impl Record {
     /// The bytes the signature covers.
     pub(crate) fn payload(&self) -> Vec<u8> {
         let mut out = PAYLOAD_DOMAIN.to_vec();
-        out.extend(crate::jcs::canonicalize(&Value::Object(self.members(false))));
+        out.extend(crate::jcs::canonicalize(&Value::Object(
+            self.members(false),
+        )));
         out
     }
 
@@ -162,7 +166,7 @@ impl Record {
 
     /// What the next share of this record carries as its `parent_hash`.
     fn link(&self) -> String {
-        let digest = hex::encode(Sha256::digest(self.signature.as_bytes()));
+        let digest = lower_hex(&Sha256::digest(self.signature.as_bytes()));
         digest[..16].to_string()
     }
 
@@ -335,7 +339,7 @@ fn record_time(now_ns: i128) -> String {
 fn new_chain_id() -> Result<String> {
     let mut bytes = [0u8; 6];
     crate::random::fill(&mut bytes).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
-    Ok(format!("vouch:chain:{}", hex::encode(bytes)))
+    Ok(format!("vouch:chain:{}", lower_hex(&bytes)))
 }
 
 // ---------------------------------------------------------------------------
@@ -395,10 +399,16 @@ fn read_exif(value: Option<&Value>) -> Result<Exif> {
 /// UTC. Any other spelling is None.
 fn exif_time_ns(text: &str) -> Option<i128> {
     let b = text.as_bytes();
-    if b.len() != 19 || b[4] != b':' || b[7] != b':' || b[10] != b' ' {
+    if !text.is_ascii() || b.len() != 19 || b[4] != b':' || b[7] != b':' || b[10] != b' ' {
         return None;
     }
-    let iso = format!("{}-{}-{}T{}Z", &text[..4], &text[5..7], &text[8..10], &text[11..]);
+    let iso = format!(
+        "{}-{}-{}T{}Z",
+        &text[..4],
+        &text[5..7],
+        &text[8..10],
+        &text[11..]
+    );
     crate::time::parse_protocol_time_ns(&iso).ok()
 }
 
@@ -409,7 +419,7 @@ fn exif_score(exif: &Exif, now: i128) -> (u32, bool) {
         .capture_time
         .as_deref()
         .and_then(exif_time_ns)
-        .is_some_and(|t| (now - t).abs() < MAX_AHEAD_NS);
+        .is_some_and(|t| (now - t).abs() < DAY_NS);
     let score = 35 * u32::from(exif.camera)
         + 15 * u32::from(exif.gps)
         + 15 * u32::from(exif.lens)
@@ -458,7 +468,9 @@ fn check_signer(did: &str, public_key: &[u8]) -> Result<()> {
     if did.starts_with("did:key:") {
         match crate::keys::did_key_to_ed25519(did) {
             Ok(key) if key == public_key => Ok(()),
-            _ => Err(refuse("the private key is not the key of the did:key given")),
+            _ => Err(refuse(
+                "the private key is not the key of the did:key given",
+            )),
         }
     } else if did.starts_with("did:web:") {
         crate::did_web::parse_did_web(did)
@@ -874,7 +886,7 @@ pub(crate) fn record_step_json(request: &Value) -> Result<Value> {
         ));
     }
     match crate::time::parse_protocol_time_ns(&record.timestamp) {
-        Ok(at) if at - now <= MAX_AHEAD_NS => {}
+        Ok(at) if at - now <= DAY_NS => {}
         Ok(_) => return Ok(refused("the record was signed more than a day from now", r)),
         Err(_) => return Ok(refused("the record's time cannot be read", r)),
     }
@@ -907,7 +919,10 @@ pub(crate) fn record_step_json(request: &Value) -> Result<Value> {
     }
     if let Some(pinned) = &pinned {
         if *pinned != raw {
-            return Ok(refused("the signature's key is not the public key given", r));
+            return Ok(refused(
+                "the signature's key is not the public key given",
+                r,
+            ));
         }
         key_source = key_source.or(Some("pinned"));
     }
@@ -1113,7 +1128,10 @@ mod tests {
 
     #[test]
     fn text_escapes_like_python() {
-        assert_eq!(ascii_json(&json!({"a": "é😀\u{7f}"})), r#"{"a":"\u00e9\ud83d\ude00\u007f"}"#);
+        assert_eq!(
+            ascii_json(&json!({"a": "é😀\u{7f}"})),
+            r#"{"a":"\u00e9\ud83d\ude00\u007f"}"#
+        );
     }
 
     #[test]
@@ -1201,11 +1219,17 @@ mod tests {
         assert_eq!(answer["valid"], true, "{answer}");
         assert_eq!(answer["keySource"], "did:web");
         let failed = json!({"digests": {"4": digest}, "documents": {did: null}});
-        assert_eq!(step(text, json!({"canFetch": true, "answers": failed}))["valid"], false);
+        assert_eq!(
+            step(text, json!({"canFetch": true, "answers": failed}))["valid"],
+            false
+        );
         let mut not_listed = document.clone();
         not_listed["assertionMethod"] = json!([]);
         let answers = json!({"digests": {"4": digest}, "documents": {did: not_listed}});
-        assert_eq!(step(text, json!({"canFetch": true, "answers": answers}))["valid"], false);
+        assert_eq!(
+            step(text, json!({"canFetch": true, "answers": answers}))["valid"],
+            false
+        );
     }
 
     #[test]
@@ -1227,13 +1251,13 @@ mod tests {
         let first_text = first["record"].as_str().unwrap();
         let shared = sign(json!({"claim": "shared", "parent": first_text}));
         let shared_text = shared["record"].as_str().unwrap();
-        let answer = chain_json(&json!({"fn": "chain", "records": [first_text, shared_text]}))
-            .unwrap();
+        let answer =
+            chain_json(&json!({"fn": "chain", "records": [first_text, shared_text]})).unwrap();
         assert_eq!(answer["linked"], true, "{answer}");
         assert_eq!(answer["depth"], 1);
         assert!((answer["strength"].as_f64().unwrap() - 1.0 / 1.2).abs() < 1e-15);
-        let swapped = chain_json(&json!({"fn": "chain", "records": [shared_text, first_text]}))
-            .unwrap();
+        let swapped =
+            chain_json(&json!({"fn": "chain", "records": [shared_text, first_text]})).unwrap();
         assert_eq!(swapped["linked"], false);
         let mut request = json!({"claim": "shared"});
         assert!(std::panic::catch_unwind(|| sign(request.clone())).is_err());

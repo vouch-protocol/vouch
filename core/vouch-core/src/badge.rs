@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
+use crate::media_pixels::lower_hex;
 use crate::rule_request::object;
 
 /// Where the short links lead by default.
@@ -31,7 +32,7 @@ fn refuse(text: &str) -> CoreError {
 /// The short link for a signature: the first eight hex letters of its
 /// SHA-256 after the domain.
 pub(crate) fn verify_url(base: &str, signature: &str) -> String {
-    let digest = hex::encode(Sha256::digest(signature.as_bytes()));
+    let digest = lower_hex(&Sha256::digest(signature.as_bytes()));
     format!("{}/{}", base.trim_end_matches('/'), &digest[..8])
 }
 
@@ -103,9 +104,11 @@ pub(crate) fn badge_json(request: &Value) -> Result<Value> {
     )?;
     let signature = match (map.get("signature"), map.get("record")) {
         (Some(Value::String(s)), None) => s.clone(),
-        (None, Some(Value::String(text))) => crate::media_record::parse_record(text)
-            .map_err(|why| CoreError::Json(format!("the record could not be read: {why}")))?
-            .signature,
+        (None, Some(Value::String(text))) => {
+            crate::media_record::parse_record(text)
+                .map_err(|why| CoreError::Json(format!("the record could not be read: {why}")))?
+                .signature
+        }
         _ => {
             return Err(refuse(
                 "give one of \"signature\" and \"record\", as a string",
@@ -158,7 +161,7 @@ mod tests {
     #[test]
     fn the_link_matches_the_reference() {
         // hashlib.sha256(b"test_signature").hexdigest()[:8]
-        let expected = &hex::encode(Sha256::digest(b"test_signature"))[..8];
+        let expected = &lower_hex(&Sha256::digest(b"test_signature"))[..8];
         let answer = badge_json(&json!({"fn": "badge", "signature": "test_signature"})).unwrap();
         assert_eq!(answer["url"], format!("https://vch.sh/{expected}"));
         let answer = badge_json(&json!({"fn": "badge", "signature": "test_signature",

@@ -63,7 +63,7 @@ pub(crate) struct Covenant {
 fn shown(text: &str) -> String {
     let cut: String = text.chars().take(40).collect();
     if cut.len() < text.len() {
-        format!("{:?}...", cut)
+        format!("{cut:?}...")
     } else {
         format!("{cut:?}")
     }
@@ -180,7 +180,8 @@ impl Covenant {
                 .context_restrictions
                 .iter()
                 .take(5)
-                .map(|limit| shown(limit))
+                .map(String::as_str)
+                .map(shown)
                 .collect();
             if self.context_restrictions.len() > 5 {
                 listed.push(format!("and {} more", self.context_restrictions.len() - 5));
@@ -240,7 +241,11 @@ impl Covenant {
         let mut unknown: Vec<&str> = map
             .keys()
             .filter(|k| !ENTRIES.contains(&k.as_str()))
-            .chain(policies.keys().filter(|k| !OPERATIONS.contains(&k.as_str())))
+            .chain(
+                policies
+                    .keys()
+                    .filter(|k| !OPERATIONS.contains(&k.as_str())),
+            )
             .chain(requirements.keys().filter(|k| *k != "attribution"))
             .chain(
                 restrictions
@@ -251,7 +256,7 @@ impl Covenant {
             .collect();
         if !unknown.is_empty() {
             unknown.sort_unstable();
-            let names: Vec<String> = unknown.iter().take(10).map(|n| shown(n)).collect();
+            let names: Vec<String> = unknown.iter().copied().take(10).map(shown).collect();
             return Err(format!(
                 "the covenant has entries this version cannot read: {}",
                 names.join(", ")
@@ -260,8 +265,13 @@ impl Covenant {
         if map.get("@type").is_some_and(|t| t.as_str() != Some(TYPE)) {
             return Err(format!("the covenant assertion is not of the type {TYPE}"));
         }
-        if map.get("@context").is_some_and(|c| c.as_str() != Some(CONTEXT)) {
-            return Err(format!("the covenant assertion's @context is not {CONTEXT}"));
+        if map
+            .get("@context")
+            .is_some_and(|c| c.as_str() != Some(CONTEXT))
+        {
+            return Err(format!(
+                "the covenant assertion's @context is not {CONTEXT}"
+            ));
         }
         let attribution = match requirements.get("attribution") {
             None => true,
@@ -346,8 +356,11 @@ impl Covenant {
                     covenant.custom = custom.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
                 }
                 (
-                    "version" | "attribution_required" | "context_restrictions"
-                    | "expiration_date" | "custom_policies",
+                    "version"
+                    | "attribution_required"
+                    | "context_restrictions"
+                    | "expiration_date"
+                    | "custom_policies",
                     _,
                 ) => return Err(format!("the covenant entry {name} has the wrong type")),
                 _ => {
@@ -569,7 +582,10 @@ mod tests {
     #[test]
     fn a_yes_needs_a_verified_signer() {
         let data = preset("permissive");
-        assert_eq!(check(data.clone(), "voice_cloning", false)["allowed"], false);
+        assert_eq!(
+            check(data.clone(), "voice_cloning", false)["allowed"],
+            false
+        );
         assert_eq!(check(data, "voice_cloning", true)["allowed"], true);
     }
 

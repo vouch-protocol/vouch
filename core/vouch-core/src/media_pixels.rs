@@ -34,12 +34,17 @@ fn refuse(text: &str) -> CoreError {
     CoreError::Json(text.to_string())
 }
 
+/// Bytes as lower-case hex.
+pub(crate) fn lower_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// The labelled SHA-256 of a file's exact bytes, as lower-case hex.
 pub(crate) fn file_digest(data: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(FILE_DOMAIN);
     h.update(data);
-    hex::encode(h.finalize())
+    lower_hex(&h.finalize())
 }
 
 /// One frame of a picture, as the host decoded it.
@@ -84,7 +89,7 @@ fn display_bytes(display: &Display<'_>) -> Vec<u8> {
     settings.insert(
         "icc_profile".into(),
         match display.icc_profile {
-            Some(icc) if !icc.is_empty() => Value::String(hex::encode(Sha256::digest(icc))),
+            Some(icc) if !icc.is_empty() => Value::String(lower_hex(&Sha256::digest(icc))),
             _ => Value::Null,
         },
     );
@@ -113,11 +118,7 @@ pub(crate) fn pixel_digest(
     let domain = match (version, display) {
         (2, None) => PIXELS_V2,
         (3, Some(_)) => PIXELS_V3,
-        (2, Some(_)) => {
-            return Err(refuse(
-                "a version 2 pixel digest takes no display settings",
-            ))
-        }
+        (2, Some(_)) => return Err(refuse("a version 2 pixel digest takes no display settings")),
         (3, None) => {
             return Err(refuse(
                 "a version 3 pixel digest needs the display settings",
@@ -148,7 +149,7 @@ pub(crate) fn pixel_digest(
         h.update((frame.pixels.len() as u64).to_be_bytes());
         h.update(frame.pixels);
     }
-    Ok(hex::encode(h.finalize()))
+    Ok(lower_hex(&h.finalize()))
 }
 
 /// The bytes one row of pixels takes in a layout this module knows, or None
@@ -204,9 +205,7 @@ fn whole(value: &Value, what: &str, min: i64, max: i64) -> Result<i64> {
         .as_i64()
         .filter(|n| (min..=max).contains(n))
         .ok_or_else(|| {
-            CoreError::Json(format!(
-                "{what} must be a whole number from {min} to {max}"
-            ))
+            CoreError::Json(format!("{what} must be a whole number from {min} to {max}"))
         })
 }
 
@@ -262,11 +261,7 @@ fn read_display(value: &Value) -> Result<(Display<'static>, usize)> {
                 .map(|v| whole(v, "a chromaticity value", 0, MAX_SAFE_INTEGER))
                 .collect::<Result<Vec<i64>>>()?,
         ),
-        Some(_) => {
-            return Err(refuse(
-                "\"chromaticity\" is a list of eight whole numbers",
-            ))
-        }
+        Some(_) => return Err(refuse("\"chromaticity\" is a list of eight whole numbers")),
     };
     let transparency = match map.get("transparency") {
         None | Some(Value::Null) => None,
@@ -395,7 +390,7 @@ mod tests {
     fn file_digest_is_labelled() {
         let mut h = Sha256::new();
         h.update(b"vouch-protocol/media-file/v4\x00abc");
-        assert_eq!(file_digest(b"abc"), hex::encode(h.finalize()));
+        assert_eq!(file_digest(b"abc"), lower_hex(&h.finalize()));
         assert_ne!(file_digest(b"abc"), file_digest(b"abd"));
     }
 
