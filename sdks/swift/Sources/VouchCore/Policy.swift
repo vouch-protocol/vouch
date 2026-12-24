@@ -97,11 +97,12 @@ public struct Policy: PolicySource, Sendable {
             let budget = network["fetchBudget"]?.string.flatMap(seconds)
         else { throw PolicyError("\(source): the core gave no usable answer about this policy") }
         let trust = policy["trust"]
+        var trusted: [String] = trust?["keys"]?.members?.map(\.name) ?? []
+        for name in ["roots", "issuers"] { trusted += trust?[name]?.strings ?? [] }
         return Policy(
             json: policy.text, source: source, text: text, replayStore: store, fetchBudget: budget,
             revokedList: RevokedList(policyFile: file, named: policy["checks"]?["revokedList"]?.string),
-            trusted: (trust?["roots"]?.strings ?? []) + (trust?["issuers"]?.strings ?? [])
-                + (trust?["keys"]?.members ?? []).map(\.name))
+            trusted: trusted)
     }
 
     /// The core's answer to `question`. The problems it lists, or no answer at

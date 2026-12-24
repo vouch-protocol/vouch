@@ -568,6 +568,7 @@ public final class Guard: @unchecked Sendable {
         guard micros >= 0, micros < 253_402_300_800_000_000 else { throw GuardFailure.badTime }
         let (seconds, rest) = Int64(micros).quotientAndRemainder(dividingBy: 1_000_000)
         let whole = protocolTime(Date(timeIntervalSince1970: TimeInterval(seconds)))
-        return whole.dropLast() + "." + String(1_000_000 + rest).dropFirst() + "Z"
+        let part = String(1_000_000 + rest).dropFirst()
+        return "\(whole.dropLast()).\(part)Z"
     }
 }
