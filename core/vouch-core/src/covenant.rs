@@ -1,17 +1,652 @@
 //! What the owner of a file allows others to do with it.
+//!
+//! A covenant is a short list of yes and no answers that travels in a signed
+//! C2PA manifest, under the label `vouch.covenant`. The rules are those of
+//! the Python reference (`vouch.profiles.media.audio.VouchCovenant` and
+//! `AudioVerifier.check_covenant_compliance`):
+//!
+//! - Only `true` or the text `"ALLOW"` is a yes. `false` and `"DENY"` are a
+//!   no. Anything else cannot be read, and a covenant that cannot be read
+//!   whole is not read at all.
+//! - A yes counts only from a covenant whose signer is verified, that has not
+//!   ended and that has no limits in its owner's own words. A no counts
+//!   whoever wrote it.
+//! - An operation the covenant does not name is a no.
+//! - With no covenant at all, the caller says what the answer is. There is
+//!   no default.
 
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 
-use crate::error::Result;
-use crate::rule_request::not_built;
+use crate::error::{CoreError, Result};
+use crate::rule_request::object;
 
-/// A covenant from one of the ready-made ones, or from its parts.
-pub(crate) fn covenant_json(_request: &Value) -> Result<Value> {
-    not_built("covenant")
+/// The label of a covenant assertion in a C2PA manifest.
+pub(crate) const COVENANT_LABEL: &str = "vouch.covenant";
+const CONTEXT: &str = "https://vouch-protocol.com/covenants/v1";
+const TYPE: &str = "VouchCovenant";
+const VERSION: &str = "1.0";
+
+/// The operations every covenant has an answer for.
+pub(crate) const OPERATIONS: [&str; 5] = [
+    "ai_training",
+    "ai_inference",
+    "voice_cloning",
+    "derivative_works",
+    "commercial_use",
+];
+const ENTRIES: [&str; 7] = [
+    "@context",
+    "@type",
+    "version",
+    "policies",
+    "requirements",
+    "restrictions",
+    "custom",
+];
+/// The most policies of the owner's own, and the most limits, one covenant
+/// may hold.
+const MAX_LIST: usize = 1000;
+
+/// A covenant, read and checked.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Covenant {
+    /// The answers for [`OPERATIONS`], in that order.
+    operations: [bool; 5],
+    attribution_required: bool,
+    context_restrictions: Vec<String>,
+    expiration_date: Option<String>,
+    /// Policies of the owner's own, each `true`, `false`, `"ALLOW"` or
+    /// `"DENY"`, kept as written.
+    custom: Vec<(String, Value)>,
 }
 
-/// `{"covenant", "covenantReason", "verified", "operation", "whenNone"}` to
-/// `{"allowed", "reason"}`. A covenant that cannot be read is a no.
-pub(crate) fn covenant_check_json(_request: &Value) -> Result<Value> {
-    not_built("covenantCheck")
+fn shown(text: &str) -> String {
+    let cut: String = text.chars().take(40).collect();
+    if cut.len() < text.len() {
+        format!("{:?}...", cut)
+    } else {
+        format!("{cut:?}")
+    }
+}
+
+fn is_yes(value: &Value) -> bool {
+    *value == Value::Bool(true) || value.as_str() == Some("ALLOW")
+}
+
+fn yes_or_no(name: &str, value: &Value) -> core::result::Result<bool, String> {
+    if is_yes(value) {
+        Ok(true)
+    } else if *value == Value::Bool(false) || value.as_str() == Some("DENY") {
+        Ok(false)
+    } else {
+        Err(format!(
+            "the covenant policy {} is not ALLOW or DENY",
+            shown(name)
+        ))
+    }
+}
+
+/// The moment a covenant ends: a date (`2027-01-31`, from midnight UTC) or a
+/// protocol time.
+fn end_of(end: &str) -> Option<i128> {
+    if end.chars().count() == 10 {
+        crate::time::parse_protocol_time_ns(&format!("{end}T00:00:00Z")).ok()
+    } else {
+        crate::time::parse_protocol_time_ns(end).ok()
+    }
+}
+
+impl Covenant {
+    /// The reference's defaults: everything allowed but voice cloning, and
+    /// the author named.
+    fn defaults() -> Self {
+        Covenant {
+            operations: [true, true, false, true, true],
+            attribution_required: true,
+            context_restrictions: Vec::new(),
+            expiration_date: None,
+            custom: Vec::new(),
+        }
+    }
+
+    fn preset(name: &str) -> Option<Self> {
+        let mut covenant = Self::defaults();
+        match name {
+            "default" => {}
+            // No AI training and no voice cloning.
+            "noAiTraining" => covenant.operations = [false, true, false, true, true],
+            // No derivative works and no AI use.
+            "noDerivatives" => covenant.operations = [false, false, false, false, true],
+            // Everything allowed, with the author named.
+            "permissive" => covenant.operations = [true; 5],
+            _ => return None,
+        }
+        Some(covenant)
+    }
+
+    /// Every entry is one a covenant can hold.
+    fn check(&self) -> core::result::Result<(), String> {
+        if self.context_restrictions.len() > MAX_LIST || self.custom.len() > MAX_LIST {
+            return Err("the covenant holds more than 1000 limits or policies".into());
+        }
+        if let Some(end) = &self.expiration_date {
+            if end_of(end).is_none() {
+                return Err(format!(
+                    "the covenant entry expiration_date is {}, which is not a date such as \
+                     2027-01-31 or a time such as 2027-01-31T18:00:00Z",
+                    shown(end)
+                ));
+            }
+        }
+        for (name, value) in &self.custom {
+            if name.is_empty() {
+                return Err("a custom covenant policy has no name".into());
+            }
+            if OPERATIONS.contains(&name.as_str()) {
+                return Err(format!(
+                    "{name} is one of a covenant's own policies: set {name} itself, not a \
+                     custom policy of that name"
+                ));
+            }
+            yes_or_no(name, value)?;
+        }
+        Ok(())
+    }
+
+    /// What the covenant says about one operation: Some(true) for yes,
+    /// Some(false) for no, None when it says nothing about it. The end date
+    /// and the limits are not looked at here.
+    fn answer(&self, operation: &str) -> Option<bool> {
+        if let Some(i) = OPERATIONS.iter().position(|op| *op == operation) {
+            return Some(self.operations[i]);
+        }
+        self.custom
+            .iter()
+            .find(|(name, _)| name == operation)
+            .map(|(_, value)| is_yes(value))
+    }
+
+    /// Why the end date or the limits stop a yes, or None when they do not.
+    fn limits_problem(&self, now: i128) -> Option<String> {
+        if let Some(end) = &self.expiration_date {
+            match end_of(end) {
+                None => return Some(format!("its end date {} could not be read", shown(end))),
+                Some(at) if at <= now => return Some(format!("it ended on {}", shown(end))),
+                Some(_) => {}
+            }
+        }
+        if !self.context_restrictions.is_empty() {
+            let mut listed: Vec<String> = self
+                .context_restrictions
+                .iter()
+                .take(5)
+                .map(|limit| shown(limit))
+                .collect();
+            if self.context_restrictions.len() > 5 {
+                listed.push(format!("and {} more", self.context_restrictions.len() - 5));
+            }
+            return Some(format!(
+                "only with limits this check cannot weigh: {}",
+                listed.join("; ")
+            ));
+        }
+        None
+    }
+
+    /// The data of the `vouch.covenant` assertion, as the reference writes
+    /// it.
+    pub(crate) fn data(&self) -> Value {
+        let mut policies = Map::new();
+        for (name, yes) in OPERATIONS.iter().zip(self.operations) {
+            policies.insert(
+                (*name).into(),
+                Value::String(if yes { "ALLOW" } else { "DENY" }.into()),
+            );
+        }
+        let mut custom = Map::new();
+        for (name, value) in &self.custom {
+            custom.insert(name.clone(), value.clone());
+        }
+        json!({
+            "@context": CONTEXT,
+            "@type": TYPE,
+            "version": VERSION,
+            "policies": policies,
+            "requirements": {"attribution": self.attribution_required},
+            "restrictions": {
+                "context": self.context_restrictions,
+                "expiration": self.expiration_date,
+            },
+            "custom": custom,
+        })
+    }
+
+    /// Read the data of a `vouch.covenant` assertion. A policy it leaves out
+    /// is a no. Anything this version does not know is refused.
+    pub(crate) fn read(data: &Value) -> core::result::Result<Self, String> {
+        let map = data
+            .as_object()
+            .ok_or_else(|| "the covenant assertion is not an object".to_string())?;
+        let empty = Value::Object(Map::new());
+        let part = |name: &str| map.get(name).unwrap_or(&empty).as_object();
+        let (Some(policies), Some(requirements), Some(restrictions), Some(custom)) = (
+            part("policies"),
+            part("requirements"),
+            part("restrictions"),
+            part("custom"),
+        ) else {
+            return Err("the covenant assertion is not in the expected shape".into());
+        };
+        let mut unknown: Vec<&str> = map
+            .keys()
+            .filter(|k| !ENTRIES.contains(&k.as_str()))
+            .chain(policies.keys().filter(|k| !OPERATIONS.contains(&k.as_str())))
+            .chain(requirements.keys().filter(|k| *k != "attribution"))
+            .chain(
+                restrictions
+                    .keys()
+                    .filter(|k| *k != "context" && *k != "expiration"),
+            )
+            .map(String::as_str)
+            .collect();
+        if !unknown.is_empty() {
+            unknown.sort_unstable();
+            let names: Vec<String> = unknown.iter().take(10).map(|n| shown(n)).collect();
+            return Err(format!(
+                "the covenant has entries this version cannot read: {}",
+                names.join(", ")
+            ));
+        }
+        if map.get("@type").is_some_and(|t| t.as_str() != Some(TYPE)) {
+            return Err(format!("the covenant assertion is not of the type {TYPE}"));
+        }
+        if map.get("@context").is_some_and(|c| c.as_str() != Some(CONTEXT)) {
+            return Err(format!("the covenant assertion's @context is not {CONTEXT}"));
+        }
+        let attribution = match requirements.get("attribution") {
+            None => true,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err("the covenant assertion is not in the expected shape".into()),
+        };
+        let context = match restrictions.get("context") {
+            None => Vec::new(),
+            Some(Value::Array(list)) => list
+                .iter()
+                .map(|c| c.as_str().map(str::to_string))
+                .collect::<Option<Vec<String>>>()
+                .ok_or_else(|| "the covenant assertion is not in the expected shape".to_string())?,
+            Some(_) => return Err("the covenant assertion is not in the expected shape".into()),
+        };
+        let expiration = match restrictions.get("expiration") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(_) => return Err("the covenant assertion is not in the expected shape".into()),
+        };
+        match map.get("version") {
+            None => {}
+            Some(Value::String(v)) if v == VERSION => {}
+            Some(Value::String(v)) => {
+                return Err(format!(
+                    "the covenant version is {}, and this version of Vouch Protocol reads and \
+                     writes {VERSION} only",
+                    shown(v)
+                ))
+            }
+            Some(_) => return Err("the covenant assertion is not in the expected shape".into()),
+        }
+        let mut operations = [false; 5];
+        for (i, name) in OPERATIONS.iter().enumerate() {
+            operations[i] = match policies.get(*name) {
+                None | Some(Value::Null) => false,
+                Some(value) => yes_or_no(name, value)?,
+            };
+        }
+        let covenant = Covenant {
+            operations,
+            attribution_required: attribution,
+            context_restrictions: context,
+            expiration_date: expiration,
+            custom: custom.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+        };
+        covenant.check()?;
+        Ok(covenant)
+    }
+
+    /// A covenant from the names of the reference's fields, for example
+    /// `{"ai_training": false}`. A name left out keeps its default.
+    fn from_parts(parts: &Map<String, Value>) -> core::result::Result<Self, String> {
+        let mut covenant = Self::defaults();
+        for (name, value) in parts {
+            if let Some(i) = OPERATIONS.iter().position(|op| op == name) {
+                covenant.operations[i] = yes_or_no(name, value)?;
+                continue;
+            }
+            match (name.as_str(), value) {
+                ("version", Value::String(v)) if v == VERSION => {}
+                ("version", Value::String(v)) => {
+                    return Err(format!(
+                        "the covenant version is {}, and this version of Vouch Protocol reads \
+                         and writes {VERSION} only",
+                        shown(v)
+                    ))
+                }
+                ("attribution_required", Value::Bool(b)) => covenant.attribution_required = *b,
+                ("context_restrictions", Value::Array(list)) => {
+                    covenant.context_restrictions = list
+                        .iter()
+                        .map(|c| c.as_str().map(str::to_string))
+                        .collect::<Option<Vec<String>>>()
+                        .ok_or_else(|| {
+                            "the covenant entry context_restrictions is a list of texts".to_string()
+                        })?;
+                }
+                ("expiration_date", Value::Null) => covenant.expiration_date = None,
+                ("expiration_date", Value::String(s)) => covenant.expiration_date = Some(s.clone()),
+                ("custom_policies", Value::Object(custom)) => {
+                    covenant.custom = custom.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+                }
+                (
+                    "version" | "attribution_required" | "context_restrictions"
+                    | "expiration_date" | "custom_policies",
+                    _,
+                ) => return Err(format!("the covenant entry {name} has the wrong type")),
+                _ => {
+                    return Err(format!(
+                        "a covenant has no entry {}; a policy of your own goes in \
+                         custom_policies (the entries are {}, version, attribution_required, \
+                         context_restrictions, expiration_date, custom_policies)",
+                        shown(name),
+                        OPERATIONS.join(", ")
+                    ))
+                }
+            }
+        }
+        covenant.check()?;
+        Ok(covenant)
+    }
+}
+
+/// `{"fn": "covenant", "preset"?, "parts"?}` to `{"label", "covenant"}`.
+///
+/// `preset` is `default`, `noAiTraining`, `noDerivatives` or `permissive`.
+/// `parts` names the reference's fields: the five operations
+/// (`ai_training`, `ai_inference`, `voice_cloning`, `derivative_works`,
+/// `commercial_use`, each `true`, `false`, `"ALLOW"` or `"DENY"`),
+/// `attribution_required`, `context_restrictions`, `expiration_date` and
+/// `custom_policies`. Give one of the two, or neither for the default.
+/// `covenant` is the assertion's data as JSON text, for the manifest under
+/// `label`.
+pub(crate) fn covenant_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let map = object(request, &["fn", "preset", "parts"])?;
+    let covenant = match (map.get("preset"), map.get("parts")) {
+        (None, None) => Covenant::defaults(),
+        (Some(preset), None) => preset.as_str().and_then(Covenant::preset).ok_or_else(|| {
+            CoreError::Json(
+                "\"preset\" must be default, noAiTraining, noDerivatives or permissive".into(),
+            )
+        })?,
+        (None, Some(Value::Object(parts))) => {
+            Covenant::from_parts(parts).map_err(CoreError::Json)?
+        }
+        (None, Some(_)) => return Err(CoreError::Json("\"parts\" must be an object".into())),
+        (Some(_), Some(_)) => {
+            return Err(CoreError::Json(
+                "give \"preset\" or \"parts\", not both".into(),
+            ))
+        }
+    };
+    Ok(json!({
+        "label": COVENANT_LABEL,
+        "covenant": covenant.data().to_string(),
+    }))
+}
+
+fn no(reason: String) -> Value {
+    json!({"allowed": false, "reason": reason})
+}
+
+/// `{"fn": "covenantCheck", "covenant", "covenantReason", "verified",
+/// "operation", "whenNone", "now"}` to `{"allowed", "reason"}`.
+///
+/// - `covenant`: the covenant's data as JSON text, as `c2paStep` gives it,
+///   or null when the file has none.
+/// - `covenantReason`: null, or why a covenant that may be there could not
+///   be read. Then the answer is no.
+/// - `verified`: true only when the manifest is valid and its signer's
+///   identity is verified.
+/// - `whenNone`: the answer when the file has no covenant. There is no
+///   default.
+pub(crate) fn covenant_check_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let map = object(
+        request,
+        &[
+            "fn",
+            "covenant",
+            "covenantReason",
+            "verified",
+            "operation",
+            "whenNone",
+            "now",
+        ],
+    )?;
+    let member = |name: &str| {
+        map.get(name)
+            .ok_or_else(|| CoreError::Json(format!("\"{name}\" must be given")))
+    };
+    let covenant = match member("covenant")? {
+        Value::Null => None,
+        Value::String(text) => Some(text.as_str()),
+        _ => {
+            return Err(CoreError::Json(
+                "\"covenant\" must be the covenant's JSON text or null".into(),
+            ))
+        }
+    };
+    let covenant_reason = match member("covenantReason")? {
+        Value::Null => None,
+        Value::String(text) => Some(text.as_str()),
+        _ => {
+            return Err(CoreError::Json(
+                "\"covenantReason\" must be a string or null".into(),
+            ))
+        }
+    };
+    let verified = member("verified")?
+        .as_bool()
+        .ok_or_else(|| CoreError::Json("\"verified\" must be true or false".into()))?;
+    let when_none = member("whenNone")?
+        .as_bool()
+        .ok_or_else(|| CoreError::Json("\"whenNone\" must be true or false".into()))?;
+    let operation = member("operation")?
+        .as_str()
+        .ok_or_else(|| CoreError::Json("\"operation\" must be a string".into()))?;
+    let now = crate::time::parse_protocol_time_ns(
+        member("now")?
+            .as_str()
+            .ok_or_else(|| CoreError::Json("\"now\" must be a string".into()))?,
+    )?;
+
+    if let Some(reason) = covenant_reason {
+        return Ok(no(format!(
+            "The covenant could not be checked, so the answer is no: {reason}"
+        )));
+    }
+    let Some(text) = covenant else {
+        let default = if when_none { "allowed" } else { "refused" };
+        return Ok(json!({
+            "allowed": when_none,
+            "reason": format!("No covenant found - operation {default} by default"),
+        }));
+    };
+    let read = if text.len() > crate::media_record::MAX_RECORD_BYTES {
+        Err("it is longer than 1 MiB".to_string())
+    } else {
+        crate::authority_state::parse_json_no_duplicates(text)
+            .map_err(|_| "it is not JSON, or names an entry twice".to_string())
+            .and_then(|data| Covenant::read(&data))
+    };
+    let covenant = match read {
+        Ok(covenant) => covenant,
+        Err(why) => {
+            return Ok(no(format!(
+                "The covenant could not be checked, so the answer is no: the covenant could \
+                 not be read: {why}"
+            )))
+        }
+    };
+    match covenant.answer(operation) {
+        None => {
+            let mut named: Vec<String> = OPERATIONS.iter().map(|op| op.to_string()).collect();
+            named.extend(covenant.custom.iter().take(20).map(|(name, _)| shown(name)));
+            Ok(no(format!(
+                "The covenant says nothing about {}, so the answer is no. It names: {}",
+                shown(operation),
+                named.join(", ")
+            )))
+        }
+        Some(false) => Ok(no(format!("Covenant DENYs {}", shown(operation)))),
+        Some(true) => {
+            if let Some(problem) = covenant.limits_problem(now) {
+                return Ok(no(format!(
+                    "Covenant allows {}, but {problem}, so the answer is no",
+                    shown(operation)
+                )));
+            }
+            if !verified {
+                return Ok(no(format!(
+                    "Covenant allows {}, but its signer's identity is not verified, so the \
+                     answer is no",
+                    shown(operation)
+                )));
+            }
+            let asks = if covenant.attribution_required {
+                ", and asks that the author is named"
+            } else {
+                ""
+            };
+            Ok(json!({
+                "allowed": true,
+                "reason": format!("Covenant ALLOWs {}{asks}", shown(operation)),
+            }))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: &str = "2026-12-24T10:00:00Z";
+
+    fn check(covenant: Value, operation: &str, verified: bool) -> Value {
+        covenant_check_json(&json!({
+            "fn": "covenantCheck",
+            "covenant": covenant.to_string(),
+            "covenantReason": null,
+            "verified": verified,
+            "operation": operation,
+            "whenNone": true,
+            "now": NOW,
+        }))
+        .unwrap()
+    }
+
+    fn preset(name: &str) -> Value {
+        let made = covenant_json(&json!({"fn": "covenant", "preset": name})).unwrap();
+        serde_json::from_str(made["covenant"].as_str().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn deny_is_a_no() {
+        let mut data = preset("permissive");
+        data["custom"] = json!({"resale": "DENY"});
+        assert_eq!(check(data.clone(), "resale", true)["allowed"], false);
+        assert_eq!(check(data, "ai_training", true)["allowed"], true);
+    }
+
+    #[test]
+    fn a_yes_needs_a_verified_signer() {
+        let data = preset("permissive");
+        assert_eq!(check(data.clone(), "voice_cloning", false)["allowed"], false);
+        assert_eq!(check(data, "voice_cloning", true)["allowed"], true);
+    }
+
+    #[test]
+    fn an_unknown_operation_is_a_no() {
+        let data = preset("permissive");
+        assert_eq!(check(data, "ai-training", true)["allowed"], false);
+    }
+
+    #[test]
+    fn an_unreadable_covenant_is_a_no() {
+        let mut data = preset("permissive");
+        data["policies"]["ai_training"] = json!("yes");
+        assert_eq!(check(data, "commercial_use", true)["allowed"], false);
+        let mut data = preset("permissive");
+        data["version"] = json!("2.0");
+        assert_eq!(check(data, "commercial_use", true)["allowed"], false);
+        let mut data = preset("permissive");
+        data["extra"] = json!(1);
+        assert_eq!(check(data, "commercial_use", true)["allowed"], false);
+        let answer = covenant_check_json(&json!({
+            "fn": "covenantCheck", "covenant": "{not json", "covenantReason": null,
+            "verified": true, "operation": "ai_training", "whenNone": true, "now": NOW,
+        }))
+        .unwrap();
+        assert_eq!(answer["allowed"], false);
+    }
+
+    #[test]
+    fn an_ended_covenant_allows_nothing() {
+        let mut data = preset("permissive");
+        data["restrictions"]["expiration"] = json!("2026-12-24");
+        assert_eq!(check(data.clone(), "ai_training", true)["allowed"], false);
+        data["restrictions"]["expiration"] = json!("2026-12-25");
+        assert_eq!(check(data, "ai_training", true)["allowed"], true);
+    }
+
+    #[test]
+    fn no_covenant_takes_the_callers_answer() {
+        for when_none in [true, false] {
+            let answer = covenant_check_json(&json!({
+                "fn": "covenantCheck", "covenant": null, "covenantReason": null,
+                "verified": false, "operation": "ai_training", "whenNone": when_none,
+                "now": NOW,
+            }))
+            .unwrap();
+            assert_eq!(answer["allowed"], when_none);
+        }
+        let missing = json!({
+            "fn": "covenantCheck", "covenant": null, "covenantReason": null,
+            "verified": false, "operation": "ai_training", "now": NOW,
+        });
+        assert!(covenant_check_json(&missing).is_err());
+    }
+
+    #[test]
+    fn parts_are_checked() {
+        for parts in [
+            json!({"ai_training": "yes"}),
+            json!({"ai_trainin": false}),
+            json!({"custom_policies": {"ai_training": "DENY"}}),
+            json!({"custom_policies": {"": "DENY"}}),
+            json!({"custom_policies": {"resale": 0}}),
+            json!({"expiration_date": "soon"}),
+            json!({"version": "1.1"}),
+            json!({"context_restrictions": [1]}),
+            json!({"policies": {}}),
+        ] {
+            let request = json!({"fn": "covenant", "parts": parts});
+            assert!(covenant_json(&request).is_err(), "{parts}");
+        }
+        let made = covenant_json(&json!({"fn": "covenant",
+            "parts": {"ai_training": "DENY", "custom_policies": {"resale": false}}}))
+        .unwrap();
+        let data: Value = serde_json::from_str(made["covenant"].as_str().unwrap()).unwrap();
+        assert_eq!(data["policies"]["ai_training"], "DENY");
+        assert_eq!(data["custom"]["resale"], false);
+        assert_eq!(made["label"], COVENANT_LABEL);
+    }
 }
