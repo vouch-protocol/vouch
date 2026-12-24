@@ -72,6 +72,7 @@ from vouch.autosign import (
 )
 from vouch.crypto import jcs
 from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY
+from vouch._mcp_sign import guard_credential as _is_ours
 from vouch.policy.rules import segment_matches
 from vouch.servers._connect_http import (
     NEW_REVISION_ONLY_CODES,
@@ -144,20 +145,6 @@ class NotSentError(ValueError):
 
 
 # -- what the server says about itself -------------------------------------------
-
-
-def _is_ours(schema: Any) -> bool:
-    """Whether the ``credential`` argument in a tool's schema is the caller's
-    credential: a guard adds it as text that may be left out."""
-    if not isinstance(schema, dict) or not isinstance(schema.get("properties"), dict):
-        return False
-    given = schema["properties"].get(CREDENTIAL_ARG)
-    required = schema.get("required")
-    return (
-        isinstance(given, dict)
-        and given.get("type") == "string"
-        and not (isinstance(required, list) and CREDENTIAL_ARG in required)
-    )
 
 
 def _properties(tool: Mapping[str, Any]) -> Dict[str, Any]:

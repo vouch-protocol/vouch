@@ -178,16 +178,22 @@ def test_a_fixed_template_is_refused_when_the_call_has_arguments():
     assert signed(stand)["resource"] == "customers"
 
 
-def test_an_argument_the_template_needs_must_be_passed():
-    """A schema default is not filled in: the call says it, or it is not sent."""
-    listed = tool("read", {"resource": "reports/{path}"}, ["path", "limit"])
-    listed["inputSchema"]["properties"]["path"]["default"] = "q3"
-    stand = Stand([listed])
+def test_an_argument_the_template_needs_is_passed_or_has_a_default():
+    """As the guard fills a template: the call's value, else the tool's default.
+    With neither, or with null, the call is not sent."""
+    stand = Stand([tool("read", {"resource": "reports/{path}"}, ["path", "limit"])])
     with pytest.raises(CallNotSent, match="needs the argument 'path'"):
         call(stand, "read", limit="1")
     with pytest.raises(CallNotSent, match="needs the argument 'path'"):
         call(stand, "read", path=None)
     assert stand.sent == []
+
+    listed = tool("read", {"resource": "reports/{path}"}, ["path", "limit"])
+    listed["inputSchema"]["properties"]["path"]["default"] = "q3"
+    with_default = Stand([listed])
+    call(with_default, "read", limit="1")
+    assert signed(with_default)["resource"] == "reports/q3"
+    assert with_default.sent[0][1] == {"limit": "1"}  # sent as the call gave it
 
 
 def test_an_argument_the_tool_does_not_list_is_refused_with_a_template():
