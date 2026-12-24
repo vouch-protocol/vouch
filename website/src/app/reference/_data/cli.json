@@ -3691,7 +3691,7 @@
             "--lapse-requires-reset"
           ],
           "positional": false,
-          "help": "Refuse a new session that follows a lapsed one until POST /reset clears the lapsed session (off by default: a lapse is no sign of a copy)",
+          "help": "Refuse a new session that follows a lapsed one until POST /reset clears the lapsed session (off by default: a lapse is no sign of a copy). A session counts as lapsed once it was quiet for more than heartbeat.validator.maxMissed intervals. Needs --session-lineage enforce; with report it only adds a warning",
           "required": false,
           "repeatable": false,
           "takesValue": false,

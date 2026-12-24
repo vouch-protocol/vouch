@@ -71,6 +71,7 @@ from vouch.heartbeat.session import (
     _log,
     _parse_iso,
     _shown,
+    first_heartbeat_problem,
 )
 
 # ---------------------------------------------------------------------------
@@ -109,6 +110,12 @@ class HeartbeatStoreInterface(ABC):
     MAX_EVIDENCE_BYTES long), and `evidence` holds the heartbeats that broke
     the chain, which the validator shows the agent. State written by older
     versions lacks them, which reads as False and None.
+
+    A validator with `lapse_requires_reset` calls `adopt_lapse_when_idle()`
+    on a store that has it: from then on the store keeps a session that went
+    quiet as a lapsed one (`lapsed` set) instead of letting go of it. A store
+    without that method lets go of quiet sessions as it always did, so give
+    such a validator a store that keeps them.
 
     A state with `lapsed` or `canary_broken` set is latched: a store keeps it
     until `delete` (an operator's reset), however long the session stays
@@ -271,6 +278,9 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
         `exempt` hold together (default: a quarter of `max_sessions`).
       unlisted_latch_seconds: How long a latched session of an agent outside
         `exempt` is kept after it latched (default: a day).
+      lapse_when_idle: Keep a session that stayed quiet for `idle_seconds` as
+        a lapsed one, latched like any other, instead of forgetting it. A
+        HeartbeatValidator with `lapse_requires_reset` turns it on.
     """
 
     def __init__(
@@ -286,6 +296,7 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
         evict_idle_seconds: Optional[float] = None,
         max_unlisted_latched: Optional[int] = None,
         unlisted_latch_seconds: float = DEFAULT_UNLISTED_LATCH_SECONDS,
+        lapse_when_idle: bool = False,
     ) -> None:
         for name, seconds in (
             ("idle_seconds", idle_seconds),
@@ -319,6 +330,7 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
             else max(1, max_sessions // UNLISTED_LATCH_SHARE_DIVISOR)
         )
         self._unlisted_latch_seconds = float(unlisted_latch_seconds)
+        self._lapse_when_idle = bool(lapse_when_idle)
         # Live sessions, oldest change first.
         self._data: "OrderedDict[str, Tuple[float, Dict[str, Any]]]" = OrderedDict()
         # Each agent's live sessions, oldest change first.
@@ -344,6 +356,11 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
         with self._lock:
             if self._evict_idle is None:
                 self._evict_idle = float(seconds)
+
+    def adopt_lapse_when_idle(self) -> None:
+        """Keep quiet sessions as lapsed ones from now on."""
+        with self._lock:
+            self._lapse_when_idle = True
 
     def _now(self) -> float:
         clock = self._clock
@@ -380,6 +397,15 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
     def _drop_locked(self, key: str) -> None:
         self._dropped_locked(key, self._unlist_live_locked(key))
 
+    def _end_quiet_locked(self, key: str, now: float) -> None:
+        """A live session went quiet for too long: let go of it, or keep it
+        lapsed (`lapse_when_idle`)."""
+        if self._lapse_when_idle:
+            state = dict(self._data[key][1], lapsed=True)
+            self._latch_locked(key, _agent_of_key(key), state, now)
+        else:
+            self._drop_locked(key)
+
     def _drop_latched_locked(self, key: str) -> None:
         del self._latched[key]
         self._unlisted_latched.pop(key, None)
@@ -403,7 +429,7 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
             first = next(iter(self._data))
             if now - self._data[first][0] < idle:
                 break
-            self._drop_locked(first)
+            self._end_quiet_locked(first, now)
         # Latches of unlisted agents run out a while after they latched,
         # oldest first. Time never drops the latch of a listed agent.
         while self._unlisted_latched:
@@ -418,7 +444,7 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
         (an agent that restarts often never locks itself out), or refuse."""
         oldest = next(iter(live))
         if self._evict_idle is not None and now - self._data[oldest][0] >= self._evict_idle:
-            self._drop_locked(oldest)
+            self._end_quiet_locked(oldest, now)
             return
         raise SessionLimitError("too_many_sessions_for_agent")
 
@@ -475,9 +501,11 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
             entry = self._data.get(session_key)
             if entry is None:
                 return None
-            if self._now() - entry[0] >= self._idle_seconds():
-                self._drop_locked(session_key)
-                return None
+            now = self._now()
+            if now - entry[0] >= self._idle_seconds():
+                self._end_quiet_locked(session_key, now)
+                kept = self._latched.get(session_key)
+                return dict(kept) if kept is not None else None
             return dict(entry[1])
 
     def put(self, session_key: str, state: Dict[str, Any]) -> None:
@@ -657,7 +685,10 @@ class HeartbeatValidator:
       session_lineage: "off", "report" (default) or "enforce": the session
         lineage rules of `vouch.heartbeat.lineage`.
       lapse_requires_reset: Refuse a new session that follows a lapsed one
-        until an operator resets the lapsed session.
+        until an operator resets the lapsed session. A session counts as
+        lapsed once more than `max_missed_intervals` intervals went by
+        without a heartbeat, whether or not a late one arrived. It takes
+        `session_lineage="enforce"`; in report mode it is a warning.
       lineage: Where chain heads, freezes and authority records are kept (a
         `vouch.heartbeat.lineage.LineageRegistry`; `vouch validator` keeps it in its
         data directory). Default: in memory.
@@ -737,6 +768,9 @@ class HeartbeatValidator:
         adopt_evict = getattr(self.store, "adopt_evict_seconds", None)
         if callable(adopt_evict):
             adopt_evict(self.session_evict_seconds())
+        adopt_lapse = getattr(self.store, "adopt_lapse_when_idle", None)
+        if self.lapse_requires_reset and callable(adopt_lapse):
+            adopt_lapse()
 
     def session_idle_seconds(self) -> float:
         """How long a quiet session must be kept: past its lapse, past its
@@ -1023,6 +1057,9 @@ class HeartbeatValidator:
             return HeartbeatValidationResult(
                 ok=False, reasons=["schema_invalid:the request cannot be canonicalized"]
             )
+        misplaced = first_heartbeat_problem(req)
+        if misplaced is not None:
+            return HeartbeatValidationResult(ok=False, reasons=[f"schema_invalid:{misplaced}"])
 
         agent_key: Any = None
         if self.require_signature:
@@ -1319,12 +1356,25 @@ class HeartbeatValidator:
 
     def _session_condition(self, subject_did: str, session_id: str) -> Optional[str]:
         """ "lapsed", "broken", "superseded", or None for a live session (or
-        one this validator no longer keeps)."""
+        one this validator no longer keeps). With `lapse_requires_reset`, a
+        session quiet for too long is lapsed, just as its own next heartbeat
+        would be told, and a live one is marked so."""
         state = self._load_state(subject_did, session_id)
         if not state:
             return None
         if state.get("lapsed"):
             return "lapsed"
+        if self.lapse_requires_reset:
+            # Asked before the rest: a session that went quiet has lapsed,
+            # whatever else was sent in it since.
+            now = timefmt.require_aware(self.clock(), "clock()")
+            quiet = self._missed_intervals(state, state.get("last_interval") or 0, now)
+            if quiet > self.max_missed_intervals:
+                if not is_latched(state):
+                    # A broken chain keeps its own answer, with its evidence.
+                    key = self._session_key(subject_did, session_id)
+                    self.store.put(key, dict(state, lapsed=True))
+                return "lapsed"
         if state.get("canary_broken"):
             return "broken"
         if state.get("superseded"):
@@ -1389,11 +1439,10 @@ class HeartbeatValidator:
         proof = request.get("proof")
         if not isinstance(proof, dict):
             return "signature_missing", None
-        vm = proof.get("verificationMethod")
-        if (
-            proof.get("proofPurpose") != "assertionMethod"
-            or not isinstance(vm, str)
-            or vm.split("#", 1)[0] != subject_did
+        # The key's published names, and only those: the same rule everyone
+        # who checks an equivocation proof follows.
+        if proof.get("proofPurpose") != "assertionMethod" or not data_integrity.proof_names_issuer(
+            proof, subject_did
         ):
             return "signature_invalid", None
         key = None

@@ -26,7 +26,8 @@ one chain head per agent DID: the session it accepted an opening for last.
   session but different session ids prove the key is held twice. The
   validator freezes the DID for that key (`agent_frozen`) and keeps both
   openings as an equivocation proof that anyone can check with
-  `verify_equivocation_proof`. Two openings that both name "genesis" are
+  `verify_equivocation_proof`. It checks the proof itself first, so every
+  freeze comes with a proof that holds. Two openings that both name "genesis" are
   never a proof: an honest agent that starts again without its lineage file
   sends those, and a real second key holder is caught at its next
   succession. A freeze never runs out and holds for each key proven to be
@@ -58,6 +59,8 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from vouch import _forksafe
 
 GENESIS = "genesis"
 MAX_LINEAGE_LINKS = 4
@@ -267,6 +270,17 @@ def _head_view(head: Dict[str, Any]) -> Dict[str, Any]:
         except ValueError:
             opening = None
     return {"session": head["session"], "opening": opening}
+
+
+def _conflict_decision(
+    key: Optional[str], proof: Dict[str, Any], head: Dict[str, Any]
+) -> LineageDecision:
+    """The decision for two openings that follow the same session: a freeze
+    when the proof holds the way everyone else will check it, else a plain
+    refusal. Nothing is ever frozen without a proof that holds."""
+    if key is not None and verify_equivocation_proof(proof, "did:key:" + key)[0]:
+        return LineageDecision(accept=False, reason=REASON_AGENT_FROZEN, proof=proof)
+    return LineageDecision(accept=False, reason=REASON_PREDECESSOR_MISMATCH, head=_head_view(head))
 
 
 def _entry_problem(entry: Any) -> Optional[str]:
@@ -624,7 +638,7 @@ class LineageRegistry:
             if pk != GENESIS:
                 proof = self._conflict(did, key, succ, pk, session_id, text)
                 if proof is not None:
-                    return LineageDecision(accept=False, reason=REASON_AGENT_FROZEN, proof=proof)
+                    return _conflict_decision(key, proof, head)
             head_key = session_key_of(head["session"])
             state = head_state(head["session"])
             if pk == head_key:
@@ -643,7 +657,7 @@ class LineageRegistry:
             for link_pred, link_session, link_text in path:
                 proof = self._conflict(did, key, succ, link_pred, link_session, link_text)
                 if proof is not None:
-                    return LineageDecision(accept=False, reason=REASON_AGENT_FROZEN, proof=proof)
+                    return _conflict_decision(key, proof, head)
             if state == "lapsed" and lapse_requires_reset:
                 return LineageDecision(accept=False, reason=REASON_PREDECESSOR_LAPSED)
             return LineageDecision(
@@ -841,11 +855,16 @@ def _fsync_dir(path: str) -> None:
         os.close(dir_fd)
 
 
-def _checked_link(link: Any, did: str, key: str) -> Optional[Tuple[str, str, Optional[str]]]:
+def _checked_link(
+    link: Any, did: str, key: str, *, any_name: bool = False
+) -> Optional[Tuple[str, str, Optional[str]]]:
     """(predecessor key, session id, text) of a lineage link that is a
-    well-formed opening of `did` signed with `key`, else None."""
+    well-formed opening of `did` signed with `key`, else None. The proof names
+    the key the way it is published. With `any_name`, any name under `did`
+    will do: an agent reads what a validator shows it that way, since only
+    its key can have signed it."""
     from vouch.crypto import data_integrity
-    from vouch.heartbeat.session import HeartbeatError, HeartbeatRequest
+    from vouch.heartbeat.session import HeartbeatError, HeartbeatRequest, first_heartbeat_problem
     from vouch.crypto.multikey import decode
 
     if not isinstance(link, dict):
@@ -861,8 +880,17 @@ def _checked_link(link: Any, did: str, key: str) -> Optional[Tuple[str, str, Opt
     if request.subject_did != did or request.predecessor is None:
         return None
     signature = signed.get("proof")
-    method = signature.get("verificationMethod") if isinstance(signature, dict) else None
-    if not isinstance(method, str) or method.split("#", 1)[0] != did:
+    if not isinstance(signature, dict):
+        return None
+    if any_name:
+        method = signature.get("verificationMethod")
+        if not isinstance(method, str) or method.split("#", 1)[0] != did:
+            return None
+    elif (
+        first_heartbeat_problem(request) is not None
+        or signature.get("proofPurpose") != "assertionMethod"
+        or not data_integrity.proof_names_issuer(signature, did)
+    ):
         return None
     try:
         from vouch.crypto.ed25519_check import public_key_from_bytes
@@ -904,6 +932,9 @@ class AgentLineageStore:
     known here (the file was lost, or never kept): its next session names no
     predecessor, and the scheduler follows the chain head a validator
     answers with.
+
+    A store belongs to the process that opened it. A forked copy of that
+    process holds no lock and cannot write: it opens a store of its own.
     """
 
     def __init__(self, did: str, directory: Optional[str] = None, *, create: bool = False) -> None:
@@ -912,6 +943,7 @@ class AgentLineageStore:
         from vouch.keys import _try_lock
 
         self.did = did
+        self._process = _forksafe.process_mark()
         self.directory = directory or default_lineage_dir()
         os.makedirs(self.directory, mode=0o700, exist_ok=True)
         name = hashlib.sha256(did.encode("utf-8")).hexdigest()[:32]
@@ -930,6 +962,25 @@ class AgentLineageStore:
             # A new key: its first session follows "genesis".
             self.data["genesis"] = True
             self._save()
+        _forksafe.track(self)
+
+    def _after_fork(self) -> None:
+        """In a forked copy: let go of the copied lock file, without the
+        unlock call that would also unlock it for the first process."""
+        fd, self._lock_fd = self._lock_fd, None  # type: ignore[assignment]
+        if fd is not None:
+            os.close(fd)
+
+    def _in_a_copy(self) -> bool:
+        return _forksafe.process_mark() != self._process
+
+    def _check_process(self) -> None:
+        if self._in_a_copy():
+            raise LineageError(
+                "this process is a copy (a fork) of the one that opened this lineage store, "
+                "and two processes cannot share one history. Open a new AgentLineageStore in "
+                "this process, once the first process has closed its own"
+            )
 
     def _read(self) -> Dict[str, Any]:
         try:
@@ -956,6 +1007,7 @@ class AgentLineageStore:
         return bool(self.data.get("genesis")) and self.data.get("head") is None
 
     def _save(self) -> None:
+        self._check_process()
         temp = self.path + ".tmp"
         data = {k: v for k, v in self.data.items() if k != "exists"}
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -987,6 +1039,7 @@ class AgentLineageStore:
 
     def record_opening(self, session_id: str, opening: Dict[str, Any], digest: str) -> None:
         """Write the new head and its opening (unconfirmed) before sending."""
+        self._check_process()
         stripped = strip_sidecars(opening)
         openings = [o for o in self.openings if o.get("session_id") != session_id]
         openings.append(stripped)
@@ -1003,6 +1056,7 @@ class AgentLineageStore:
         """A validator accepted the opening of `session_id`."""
         pending = self.data.get("pending")
         if isinstance(pending, dict) and pending.get("session_id") == session_id:
+            self._check_process()
             self.data["pending"] = None
             self._save()
 
@@ -1011,7 +1065,8 @@ class AgentLineageStore:
 
         if self._lock_fd is not None:
             try:
-                _unlock(self._lock_fd)
+                if not self._in_a_copy():
+                    _unlock(self._lock_fd)
             finally:
                 os.close(self._lock_fd)
                 self._lock_fd = None  # type: ignore[assignment]
@@ -1063,7 +1118,7 @@ def foreign_head_opening(head: Any, did: str, public_key: Any, own_digests: List
     if not isinstance(opening, dict):
         return False
     key = key_fingerprint(_coerce_key(public_key))
-    if key is None or _checked_link(opening, did, key) is None:
+    if key is None or _checked_link(opening, did, key, any_name=True) is None:
         return False
     digest = opening_digest(opening)
     return digest is not None and digest not in set(own_digests)

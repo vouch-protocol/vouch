@@ -105,6 +105,7 @@ from starlette.concurrency import run_in_threadpool  # noqa: E402
 
 from vouch.status.authority import MAX_AUTHORITY_STATE_BYTES, parse_authority_state_text
 from vouch.heartbeat.session import (
+    MAX_ACTIONS_PER_HEARTBEAT,
     MAX_EVIDENCE_ITEMS,
     HeartbeatError,
     SessionLimitError,
@@ -134,7 +135,7 @@ Coordinator = Union[HeartbeatValidator, HeartbeatQuorum]
 # a body of 1 MiB holds the largest number of leaf hashes accepted with room
 # to spare. Anything larger is refused before it is read in full.
 MAX_HEARTBEAT_BYTES = 1024 * 1024
-MAX_ACTION_LEAF_HASHES = 10_000
+MAX_ACTION_LEAF_HASHES = MAX_ACTIONS_PER_HEARTBEAT
 MAX_REVOKE_BYTES = 16 * 1024
 # Values kept for every session are bounded, so the session cap bounds memory.
 MAX_DID_LENGTH = 1024
@@ -645,8 +646,10 @@ def create_validator_app(
     async def healthz() -> Dict[str, Any]:
         answer: Dict[str, Any] = {"ok": True, "validator": signer.get_did()}
         members = getattr(coordinator, "quorum_members", None)
+        if not members and isinstance(coordinator, HeartbeatQuorum):
+            members = _coordinator_dids(coordinator)
         if members:
-            # Quorum mode: an agent names all of these in its audience.
+            # A quorum: an agent names all of these in its audience.
             answer["quorum"] = list(members)
         max_missed = _coordinator_max_missed(coordinator)
         if max_missed is not None:
@@ -706,6 +709,12 @@ def create_validator_app(
         # agent's HTTP client sees it as a failure and resends.
         result = await run_in_threadpool(_validate, body)
         if not result["ok"]:
+            if "audience_missing" in result["reasons"]:
+                named = getattr(coordinator, "quorum_members", None) or [signer.did]
+                result["help"] = (
+                    "This validator takes only heartbeats that name it. Put this in the "
+                    f"heartbeat's audience: {', '.join(named)}"
+                )
             if _session_latch(coordinator, did, session_id) is not None:
                 # The session latched (or already was): its voucher is no
                 # longer current, so it is never served again.
@@ -1654,7 +1663,8 @@ class _SessionStore(MemoryHeartbeatStore):
     session of an unlisted agent quiet for `evict_idle_seconds`, else it is
     refused. Agents named in `exempt` (the accepted list) count toward the
     total but are never refused by it, so a crowd of other agents cannot lock
-    them out.
+    them out. With `lapse_when_idle` (`--lapse-requires-reset`), a session
+    that went quiet for `idle_seconds` is kept as a lapsed one.
 
     Session keys are JSON arrays [subject_did, session_id] (see
     `vouch.heartbeat.validator.session_key`), so the agent is read back from the key.
@@ -1673,6 +1683,7 @@ class _SessionStore(MemoryHeartbeatStore):
         on_drop: Optional[Callable[[str, str], None]] = None,
         max_per_other_agent: Optional[int] = None,
         evict_idle_seconds: Optional[float] = None,
+        lapse_when_idle: bool = False,
     ) -> None:
         def dropped(key: str) -> None:
             if on_drop is None:
@@ -1692,6 +1703,7 @@ class _SessionStore(MemoryHeartbeatStore):
             on_drop=dropped,
             max_sessions_per_other_agent=max_per_other_agent,
             evict_idle_seconds=evict_idle_seconds,
+            lapse_when_idle=lapse_when_idle,
         )
 
 
@@ -2033,6 +2045,7 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
         on_drop=vouchers.delete,
         max_per_other_agent=_MAX_SESSIONS_PER_UNLISTED_AGENT if any_did_key else None,
         evict_idle_seconds=validator.session_evict_seconds(),
+        lapse_when_idle=validator.lapse_requires_reset,
     )
     token = os.environ.pop(VALIDATOR_REVOKE_TOKEN_ENV, "") or None
     for name in (
