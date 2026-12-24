@@ -312,6 +312,14 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     let params = given("params")
         .and_then(Value::as_object)
         .ok_or_else(|| bad("\"params\" must be the object of an MCP tools/call"))?;
+    for name in ["name", "arguments", "_meta"] {
+        if other_spelling(name, params).is_some() {
+            return Err(bad(
+                "\"params\" holds a member that differs from name, arguments or _meta only in \
+                 letter case",
+            ));
+        }
+    }
     let Some(Value::String(name)) = params.get("name") else {
         return Err(bad("params.name must be text"));
     };
@@ -344,7 +352,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
             if let Some(problem) = template_problem(template) {
                 return Err(CoreError::Json(problem));
             }
-            match resource_from(template, &arguments) {
+            match resource_from(template, &arguments, &sent) {
                 Ok(resource) => {
                     let short = resource.chars().count() <= 128;
                     let plain = short && resource.chars().all(is_printable);
@@ -369,7 +377,9 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     };
     call.insert("logResource".into(), json!(shown));
     if let Some(name) = text("amount")? {
-        let spends = arguments.get(name).filter(|v| v.is_number());
+        let spends = arguments
+            .get(name)
+            .filter(|v| v.is_number() && other_spelling(name, &sent).is_none());
         call.insert(
             "amount".into(),
             spends.cloned().unwrap_or_else(|| json!(NO_NUMBER)),
@@ -385,14 +395,34 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     }))
 }
 
-/// The resource a template gives, or why it gives none.
+/// A member that has the same name apart from letter case. Some JSON readers
+/// take the two for one, so what is checked here and what the tool reads could
+/// be two different values.
+fn other_spelling<'a>(name: &str, members: &'a Map<String, Value>) -> Option<&'a str> {
+    // Both ways, as some letters have more than one small or capital form.
+    let folded = |text: &str| text.to_uppercase().to_lowercase();
+    let mut names = members.keys().map(String::as_str);
+    names.find(|other| *other != name && folded(other) == folded(name))
+}
+
+/// The resource a template gives, or why it gives none. `sent` is the
+/// arguments without the tool's defaults.
 fn resource_from(
     template: &str,
     arguments: &Map<String, Value>,
+    sent: &Map<String, Value>,
 ) -> core::result::Result<String, String> {
-    if cut(template).1.is_empty() && !arguments.is_empty() {
+    let fields = cut(template).1;
+    if fields.is_empty() && !arguments.is_empty() {
         // One credential would cover every call, whatever the arguments.
         return Err("the resource template names none of the tool's arguments".into());
+    }
+    for field in fields {
+        if let Some(other) = other_spelling(field, sent) {
+            return Err(format!(
+                "the argument '{other}' differs from {{{field}}} only in letter case"
+            ));
+        }
     }
     let resource = fill_template(template, arguments)?;
     if resource.is_empty() {
@@ -575,6 +605,51 @@ mod tests {
     }
 
     #[test]
+    fn an_argument_in_two_spellings_is_refused_where_a_name_counts() {
+        let call = |arguments: Value, more: Value| {
+            let mut request = json!({"params": {"name": "t", "arguments": arguments}});
+            for (name, value) in more.as_object().unwrap() {
+                request[name] = value.clone();
+            }
+            read(request)["call"].clone()
+        };
+        let by_id = json!({"resource": "customers/{userId}"});
+        for other in ["userid", "USERID", "UserId", "u\u{17f}erId"] {
+            for arguments in [
+                json!({"userId": "7", other: "8"}),
+                json!({other: "8", "userId": "7"}),
+                json!({other: "8"}),
+            ] {
+                let call = call(arguments, by_id.clone());
+                assert_eq!(call["resource"], Value::Null, "{other}");
+                assert_eq!(
+                    call["resourceError"],
+                    format!(
+                        "TemplateError: the argument '{other}' differs from {{userId}} only in \
+                         letter case"
+                    )
+                );
+            }
+        }
+        // The template does not name it, or every argument is signed.
+        let fine = call(json!({"userId": "7", "note": "a", "Note": "b"}), by_id);
+        assert_eq!(fine["resource"], "customers/7");
+        let all = call(json!({"userId": "7", "userid": "8"}), json!({}));
+        assert_eq!(all["resource"], "{\"userId\":\"7\",\"userid\":\"8\"}");
+        // What the call spends.
+        for arguments in [
+            json!({"cost": 1, "Cost": 900}),
+            json!({"COST": 900, "cost": 1}),
+        ] {
+            let call = call(arguments, json!({"amount": "cost"}));
+            assert_eq!(call["amount"], NO_NUMBER);
+        }
+        // A default that the caller overrides in another spelling.
+        let defaults = json!({"amount": "cost", "schemaDefaults": {"cost": 1}});
+        assert_eq!(call(json!({"Cost": 900}), defaults)["amount"], NO_NUMBER);
+    }
+
+    #[test]
     fn a_request_that_is_not_a_tool_call_is_an_error() {
         for mut request in [
             json!({}),
@@ -591,6 +666,9 @@ mod tests {
             json!({"params": {"name": "t"}, "amount": ""}),
             json!({"params": {"name": "t"}, "schemaDefaults": []}),
             json!({"params": {"name": "t"}, "schemaDefault": {}}),
+            json!({"params": {"name": "t", "Name": "u"}}),
+            json!({"params": {"name": "t", "arguments": {}, "Arguments": {"path": "x"}}}),
+            json!({"params": {"name": "t", "_META": {}}}),
         ] {
             request["fn"] = json!("toolCall");
             assert!(tool_call_json(&request).is_err(), "{request}");
