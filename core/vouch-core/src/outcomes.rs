@@ -496,6 +496,15 @@ enum Record {
     NotJson,
 }
 
+/// Read an input record strictly for a builder. Text nested past
+/// [`MAX_RECORD_NESTING`] is refused by name.
+fn strict_input(text: &str, what: &str) -> Result<Value> {
+    if crate::nesting::text_too_deep(text.as_bytes(), MAX_RECORD_NESTING) {
+        return refuse(format!("{what} is nested too deeply"));
+    }
+    crate::authority_state::parse_json_no_duplicates(text)
+}
+
 fn read_record(text: &str) -> Record {
     if crate::nesting::text_too_deep(text.as_bytes(), MAX_RECORD_NESTING) {
         let object = text.trim_start().starts_with('{');
@@ -684,7 +693,7 @@ pub(crate) fn attest_outcome_json(request: &Value) -> Result<Value> {
         .ok_or_else(|| CoreError::Json("outcome must be a JSON object".into()))?;
     let commitment_text = record_text(request, "commitment")?
         .ok_or_else(|| CoreError::Json("commitment is required".into()))?;
-    let commitment = crate::authority_state::parse_json_no_duplicates(commitment_text)?;
+    let commitment = strict_input(commitment_text, "commitment")?;
     let commitment = commitment
         .as_object()
         .ok_or_else(|| CoreError::Json("commitment must be a JSON object".into()))?;
@@ -707,7 +716,7 @@ pub(crate) fn attest_outcome_json(request: &Value) -> Result<Value> {
 
     let mut secret = match record_text(request, "secret")? {
         None => None,
-        Some(text) => match crate::authority_state::parse_json_no_duplicates(text)? {
+        Some(text) => match strict_input(text, "secret")? {
             Value::Object(s) => Some(s),
             _ => return refuse("secret must be a JSON object"),
         },

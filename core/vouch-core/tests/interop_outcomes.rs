@@ -437,6 +437,22 @@ fn settling_refuses_a_claim_or_salt_that_does_not_open_the_commitment() {
     }
     refused(&json!({"fn": "attestOutcome", "signer": signer_b(),
         "commitment": parsed(&document(&public)), "outcome": {}}));
+
+    // A commitment or a secret nested too deeply is refused by name.
+    let deep = |levels: usize| format!("{}1{}", "[".repeat(levels), "]".repeat(levels));
+    let public_text = document(&public);
+    let deep_commitment = format!(
+        "{},\"deep\":{}}}",
+        public_text.strip_suffix('}').unwrap(),
+        deep(140)
+    );
+    let request = json!({"fn": "attestOutcome", "signer": signer_b(),
+        "commitment": deep_commitment, "outcome": {}});
+    assert!(ask(&request).unwrap_err().contains("commitment is nested too deeply"));
+    let request = json!({"fn": "attestOutcome", "signer": signer_b(),
+        "commitment": document(&private), "outcome": {},
+        "secret": format!("{{\"claim\":{{}},\"salt\":\"uAQI\",\"d\":{}}}", deep(300))});
+    assert!(ask(&request).unwrap_err().contains("secret is nested too deeply"));
 }
 
 // ---------------------------------------------------------------------------
@@ -993,8 +1009,11 @@ fn odd_requests_never_say_yes() {
 #[ignore = "needs VOUCH_OUTCOMES_CASES, a file of cases the Python reference answered"]
 fn python_reference_cases() {
     let path = std::env::var("VOUCH_OUTCOMES_CASES").expect("VOUCH_OUTCOMES_CASES");
-    let cases: Vec<Value> =
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let text = std::fs::read_to_string(path).unwrap();
+    // The file nests a few levels deeper than its deepest record.
+    let mut reader = serde_json::Deserializer::from_str(&text);
+    reader.disable_recursion_limit();
+    let cases: Vec<Value> = serde::Deserialize::deserialize(&mut reader).unwrap();
     let mut failures = Vec::new();
     let mut counts = std::collections::BTreeMap::<String, usize>::new();
     for (i, case) in cases.iter().enumerate() {
