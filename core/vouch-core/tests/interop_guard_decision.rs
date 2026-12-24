@@ -404,6 +404,29 @@ fn an_answer_nobody_asked_for_is_a_refusal() {
 }
 
 #[test]
+fn answers_out_of_order_or_given_twice_are_a_refusal() {
+    let all = vector("vector.json");
+    let everything = case(&all, "everything a host can be asked for");
+    // The status lists and the facts, before the keys that say whose they are.
+    for kind in ["statusLists", "authority", "epochs"] {
+        let early = json!({ kind: everything["answers"][kind] });
+        refused_with(
+            &step(&request(&everything, &early)),
+            "the host gave an answer that was not asked for",
+        );
+    }
+    let twice = request(&everything, &json!({ "documents": {} })).to_string();
+    for (one, two) in [
+        ("\"documents\":{}", "\"documents\":{},\"documents\":{}"),
+        ("\"documents\":{}", "\"documents\":{\"a\":null,\"a\":{}}"),
+        ("\"fn\":\"step\"", "\"fn\":\"step\",\"fn\":\"step\""),
+    ] {
+        assert!(twice.contains(one));
+        assert!(parse_json_no_duplicates(&twice.replace(one, two)).is_err());
+    }
+}
+
+#[test]
 fn an_answer_that_was_left_out_is_a_refusal() {
     let all = vector("vector.json");
     let two = case(&all, "order: the credential and its grant are both revoked");
