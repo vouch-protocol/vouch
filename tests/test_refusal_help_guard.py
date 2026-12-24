@@ -207,6 +207,7 @@ def _refusals_in_source() -> Iterator[Tuple[str, str, str, str]]:
 
 
 def test_every_refusal_in_the_source_pairs_a_detail_with_its_listed_reason():
+    pytest.importorskip("fastapi")  # the HTTP guard is an optional extra
     from vouch.guard import a2a, fastapi, mcp
 
     names: Dict[str, Any] = {}
@@ -269,6 +270,8 @@ def snapshot_now() -> Dict[str, Any]:
     holds them."""
     import vouch.verifier as verifier
     from vouch.guard import _freshness, a2a, mcp
+
+    pytest.importorskip("fastapi")  # the HTTP guard is an optional extra
     from vouch.guard.fastapi import status_for
     from vouch.identity import spiffe
     from vouch.policy import rules
