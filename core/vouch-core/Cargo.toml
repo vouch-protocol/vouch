@@ -38,6 +38,8 @@ std = [
     "dep:flate2",
     "dep:getrandom",
     "dep:frost-ed25519",
+    "dep:scrypt",
+    "dep:chacha20poly1305",
 ]
 # The Rust SDK (src/sdk): an identity, a guard, a policy file and a replay
 # store. Off by default. It reads files, so the language bindings never turn it
@@ -87,6 +89,11 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 # The aggregated signature is a standard Ed25519 signature; no new verification path is needed.
 frost-ed25519 = { version = "3", optional = true }
 rand_core = { version = "0.6", default-features = false }
+# A saved identity is locked with these two (src/locked_box.rs): scrypt (RFC
+# 7914) makes a key from the passphrase, ChaCha20-Poly1305 (RFC 8439) seals the
+# private keys. Both are RustCrypto packages, as aes-gcm is.
+scrypt = { version = "0.11", default-features = false, optional = true }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
 
 [dev-dependencies]
 hex = "0.4"

@@ -739,3 +739,32 @@ func AccountabilityRules(request any) ([]byte, error) {
 func TrailFile(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_trail_file), request)
 }
+
+// IdentityRules runs one identity rule (vouch_identity_rules): {"fn":
+// "openFile" | "sign" | "verifyStep" | "toolCall" | ...}. The request and
+// the answer may hold keys: the request text is wiped after the call (see
+// callWiped), and the caller clears the answer. An error means no.
+func IdentityRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_identity_rules), request)
+}
+
+// Ed25519Sign signs loose bytes (vouch_ed25519_sign) and gives the signature in
+// base64. The C copy of the seed is wiped after the call.
+func Ed25519Sign(seed, message []byte) ([]byte, error) {
+	secret := make([]byte, base64.StdEncoding.EncodedLen(len(seed)))
+	defer clear(secret)
+	base64.StdEncoding.Encode(secret, seed)
+	a, err := cText(secret)
+	if err != nil {
+		return nil, err
+	}
+	defer wipeFree(a, len(secret))
+	b, err := cText([]byte(base64.StdEncoding.EncodeToString(message)))
+	if err != nil {
+		return nil, err
+	}
+	defer C.free(unsafe.Pointer(b))
+	var cerr *C.char
+	out := C.vouch_ed25519_sign(a, b, &cerr)
+	return take(out, cerr)
+}

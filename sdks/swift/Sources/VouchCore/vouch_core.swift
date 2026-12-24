@@ -1620,6 +1620,13 @@ public func helpForMessage(text: String, exitCode: Int32?) -> String {
     )
 })
 }
+public func identityRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_identity_rules(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func issueCredential(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_issue_credential(
@@ -3793,6 +3800,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_help_for_message() != 62961) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_identity_rules() != 24713) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_issue_credential() != 18025) {

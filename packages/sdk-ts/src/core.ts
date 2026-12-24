@@ -145,7 +145,8 @@ export type RuleEntry =
   | 'recoveryRules'
   | 'reasoningRules'
   | 'statusListRules'
-  | 'accountabilityRules';
+  | 'accountabilityRules'
+  | 'identityRules';
 
 /**
  * Run one rule entry of the core (`{op, ...}` in, JSON out; bytes as standard

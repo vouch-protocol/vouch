@@ -22,6 +22,11 @@ const ENTRIES: &[(&str, CRule, UniffiRule)] = &[
         uniffi_side::accountability_rules,
     ),
     ("trail file", c::vouch_trail_file, uniffi_side::trail_file),
+    (
+        "identity",
+        c::vouch_identity_rules,
+        uniffi_side::identity_rules,
+    ),
 ];
 
 fn take(text: *mut c_char) -> String {

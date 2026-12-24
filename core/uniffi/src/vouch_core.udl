@@ -732,6 +732,11 @@ namespace vouch_core {
     string accountability_rules(string request_json);
     [Throws=CoreError]
     string trail_file(string request_json);
+
+    // An agent's identity: keys, the saved file, signing, verifying and calls,
+    // one JSON rule entry ({"fn": ...}).
+    [Throws=CoreError]
+    string identity_rules(string request_json);
 };
 
 dictionary Ed25519KeyPair {

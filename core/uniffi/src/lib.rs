@@ -2759,4 +2759,9 @@ pub fn trail_file(request_json: String) -> Result<String, CoreError> {
     json_rule(request_json, vouch_core::trail_file::rules_json)
 }
 
+/// The identity rules (see `vouch_identity_rules`).
+pub fn identity_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::identity::rules_json_text)
+}
+
 uniffi::include_scaffolding!("vouch_core");

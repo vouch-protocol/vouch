@@ -3478,3 +3478,10 @@ pub fn accountability_rules(request_json: &str) -> Result<String, JsError> {
         vouch_core::accountability_json::rules_json_text,
     )
 }
+
+/// The identity rules as one entry (see `vouch_core::identity::rules_json`).
+/// An error means no.
+#[wasm_bindgen(js_name = identityRules)]
+pub fn identity_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::identity::rules_json_text)
+}

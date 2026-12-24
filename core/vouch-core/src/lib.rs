@@ -65,6 +65,8 @@ pub mod did_document;
 pub mod did_web;
 pub mod did_webvh;
 pub mod error;
+#[cfg(feature = "std")]
+pub mod fetch_rules;
 pub mod fleet;
 #[cfg(feature = "std")]
 pub mod flight_recorder;
@@ -78,13 +80,23 @@ mod help_data;
 pub mod history;
 #[cfg(feature = "std")]
 mod host_letters;
+#[cfg(feature = "std")]
+pub mod http_answer;
 pub mod hybrid;
+#[cfg(feature = "std")]
+pub mod identity;
+#[cfg(feature = "std")]
+pub mod identity_file;
 pub mod issuance;
 pub mod jcs;
 #[cfg(feature = "std")]
 pub mod justification;
 pub mod keys;
 pub mod lineage;
+#[cfg(feature = "std")]
+mod locked_box;
+#[cfg(feature = "std")]
+pub mod mcp_listing;
 #[cfg(feature = "std")]
 pub mod merkle;
 pub mod mldsa_check;
@@ -125,8 +137,14 @@ pub mod rules;
 #[cfg(feature = "sdk")]
 pub mod sdk;
 pub mod session_voucher;
+#[cfg(feature = "std")]
+pub mod sign_request;
 pub mod slh;
 pub mod status_list;
+#[cfg(feature = "std")]
+mod text_form;
+#[cfg(feature = "std")]
+mod text_form_data;
 #[cfg(feature = "std")]
 pub mod threshold;
 #[cfg(feature = "std")]
@@ -138,6 +156,8 @@ pub mod trail_file;
 #[cfg(feature = "std")]
 pub mod transparency;
 pub mod verification_method;
+#[cfg(feature = "std")]
+pub mod verify_steps;
 #[cfg(feature = "std")]
 mod web_address;
 pub mod zdeflate;

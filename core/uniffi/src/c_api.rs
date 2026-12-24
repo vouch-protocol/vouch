@@ -172,6 +172,25 @@ pub extern "C" fn vouch_version() -> *mut c_char {
     cstr_out(core::version())
 }
 
+/// Sign loose bytes with Ed25519: a 32-byte seed and the message, both in
+/// base64, to the 64-byte signature in base64. For a credential use
+/// `vouch_sign`, which signs its canonical form. The library wipes its copy of
+/// the seed.
+#[no_mangle]
+pub extern "C" fn vouch_ed25519_sign(
+    seed_b64: *const c_char,
+    message_b64: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
+        let message = unb64(&cstr_in(message_b64)?)?;
+        vouch_core::keys::Ed25519KeyPair::from_seed_slice(&seed)
+            .map(|key| b64(&key.sign(&message)))
+            .map_err(|e| e.to_string())
+    })
+}
+
 /// A NUL-terminated copy of a help text that lives for the whole program.
 ///
 /// Help texts come from one fixed table, so there are only a few hundred
@@ -6154,6 +6173,29 @@ pub extern "C" fn vouch_trail_file(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     json_entry(request_json, err_out, vouch_core::trail_file::rules_json)
+}
+
+/// The identity rules (vouch_core::identity::rules_json), one JSON request
+/// with the rule's name in "fn":
+///
+/// - keys and the saved file: "create", "load", "addKey", "publicKey",
+/// "fileName", "openFile", "sealFile", "readKeyFile", "writeKeyFile";
+/// - signing: "sign", "prepare", "attach", "operatorGrant";
+/// - verifying: "verifyStep", asked again until its "next" is "done";
+/// - calls: "readListing", "toolCall", "functionCall";
+/// - fetching: "fetchUrl", "addresses", "httpAnswer", "fetched",
+/// "sidecarRequest".
+///
+/// It reads no file, clock or network. The request and the answer may hold
+/// keys: the library wipes its copies, and vouch_string_free wipes the
+/// answer. NULL (with *err_out set) on a request it cannot read. A caller
+/// treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_identity_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(request_json, err_out, vouch_core::identity::rules_json_text)
 }
 
 #[cfg(test)]

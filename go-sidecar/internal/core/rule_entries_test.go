@@ -14,6 +14,7 @@ var ruleEntries = []struct {
 }{
 	{"accountability", AccountabilityRules},
 	{"trail file", TrailFile},
+	{"identity", IdentityRules},
 }
 
 // yesWords are the members of an answer that a caller could act on.

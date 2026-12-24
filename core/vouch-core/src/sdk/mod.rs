@@ -5,9 +5,13 @@
 //! the clock, and the language bindings never turn it on.
 
 pub mod audit_trail;
+pub mod calls;
 pub mod guard;
 pub mod identity;
+pub mod keystore;
 pub mod outcomes;
 pub mod policy;
 pub mod replay;
+pub mod sidecar;
 pub mod transparency;
+pub mod trust;

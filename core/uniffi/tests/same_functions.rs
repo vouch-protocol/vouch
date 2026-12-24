@@ -49,10 +49,6 @@ const UNIFFI_ONLY: &[(&str, &str)] = &[
         "ed25519_verify",
         "C checks a signature with vouch_proof_rules, ed25519Verify",
     ),
-    (
-        "ed25519_sign",
-        "C signs a whole credential with vouch_sign and has no call for loose bytes",
-    ),
 ];
 
 fn read(path: &str) -> String {

@@ -24,6 +24,14 @@ void vouch_string_free(char *s);
 char *vouch_version(void);
 
 /**
+ * Sign loose bytes with Ed25519: a 32-byte seed and the message, both in
+ * base64, to the 64-byte signature in base64. For a credential use
+ * `vouch_sign`, which signs its canonical form. The library wipes its copy of
+ * the seed.
+ */
+char *vouch_ed25519_sign(const char *seed_b64, const char *message_b64, char **err_out);
+
+/**
  * Help for a refusal reason: one or two plain sentences on what to do next.
  * `detail` may be NULL. Returns NULL when there is no help for the text, or
  * when an argument is not valid UTF-8. The returned string is fixed, lives for
@@ -2333,6 +2341,25 @@ char *vouch_accountability_rules(const char *request_json, char **err_out);
  * written.
  */
 char *vouch_trail_file(const char *request_json, char **err_out);
+
+/**
+ * The identity rules (vouch_core::identity::rules_json), one JSON request
+ * with the rule's name in "fn":
+ *
+ * - keys and the saved file: "create", "load", "addKey", "publicKey",
+ * "fileName", "openFile", "sealFile", "readKeyFile", "writeKeyFile";
+ * - signing: "sign", "prepare", "attach", "operatorGrant";
+ * - verifying: "verifyStep", asked again until its "next" is "done";
+ * - calls: "readListing", "toolCall", "functionCall";
+ * - fetching: "fetchUrl", "addresses", "httpAnswer", "fetched",
+ * "sidecarRequest".
+ *
+ * It reads no file, clock or network. The request and the answer may hold
+ * keys: the library wipes its copies, and vouch_string_free wipes the
+ * answer. NULL (with *err_out set) on a request it cannot read. A caller
+ * treats that as a no.
+ */
+char *vouch_identity_rules(const char *request_json, char **err_out);
 
 #ifdef __cplusplus
 }  // extern "C"
