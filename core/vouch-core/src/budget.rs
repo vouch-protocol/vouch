@@ -13,13 +13,15 @@
 //! it is one record in the host's store (see [`crate::limit_record`]).
 //!
 //! Every call checks the credential again: the proof with the issuer's key,
-//! that the agent is its subject, the scope and the dates. Only then is a
-//! limit in it used.
+//! that the proof is the issuer's own, that the agent is its subject, the
+//! scope and the dates. Only then is a limit in it used.
 //!
 //! The day and the month never go back. The record keeps the latest time a
 //! payment counted at, and the later of that and the host's `now` picks the
 //! day and the month. "Not yet valid" is checked with the host's `now`, and
-//! "expired" with the later time too.
+//! "expired" with the later time too. A refusal that comes from that later
+//! time also says `clock_behind_last_payment`: the payment passes once the
+//! host's clock gets there.
 //!
 //! Reasons are codes only, such as `over_daily`. The figures behind the first
 //! limit that was passed are in `numbers`: what was spent, the amount and the
@@ -669,7 +671,7 @@ impl Budget {
             }
         }
 
-        if !agent_did.as_str().is_some_and(|agent| !agent.is_empty()) {
+        if agent_did.as_str().is_none_or(str::is_empty) {
             f.push(AGENT_MISSING);
         } else if subject.get("id") != Some(agent_did) {
             f.push(SUBJECT_MISMATCH);
