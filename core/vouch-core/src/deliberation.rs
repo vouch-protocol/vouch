@@ -114,8 +114,8 @@ pub const REASON_VETO_NOT_CHECKED: &str = "veto_not_checked";
 pub const REASON_CLASS_BELOW_MINIMUM: &str = "class_below_minimum";
 /// The same action was also announced with more care.
 pub const REASON_INTENT_WEAKENED: &str = "intent_weakened";
-/// An announcement of the same action with more care was signed with another
-/// key of the agent, so it was not checked here.
+/// An announcement of the same action with more care is not verified by the
+/// key given, so it was not checked here.
 pub const REASON_OTHER_INTENT_NOT_CHECKED: &str = "other_intent_not_checked";
 /// A time in the announcement or the execution cannot be read.
 pub const REASON_MALFORMED_TIME: &str = "malformed_time";
@@ -125,6 +125,13 @@ pub const REASON_INVALID_TREE_HEAD: &str = "invalid_signed_tree_head";
 pub const REASON_INCLUSION_FAILED: &str = "inclusion_failed";
 
 const NS: i128 = 1_000_000_000;
+
+/// How many proofs of a proof set are looked at. Vouch Protocol makes sets of
+/// up to three.
+const MAX_PROOFS: usize = 8;
+
+/// The longest DID copied into a reason.
+const MAX_DID_IN_REASON: usize = 256;
 
 // ---------------------------------------------------------------------------
 // Reading requests and records
@@ -301,9 +308,13 @@ fn announced_digest(subject: Option<&Map<String, Value>>) -> Option<String> {
 }
 
 /// A DID written as plain text: `did:`, a method in lower case letters and
-/// digits, `:`, then letters, digits and `._:%-`, not ending in `:`. Only
-/// such a DID is copied into a reason.
+/// digits, `:`, then letters, digits and `._:%-`, not ending in `:`, and at
+/// most [`MAX_DID_IN_REASON`] characters. Only such a DID is copied into a
+/// reason.
 fn is_plain_did(did: &str) -> bool {
+    if did.len() > MAX_DID_IN_REASON {
+        return false;
+    }
     let Some(rest) = did.strip_prefix("did:") else {
         return false;
     };
@@ -723,14 +734,38 @@ fn witnessed(
     Ok(Ok(times.into_iter().max()))
 }
 
-/// True when the proof names a key under `did` itself: the DID, or the DID
-/// and a `#` fragment.
-fn names_own_key(credential: &Value, did: &str) -> bool {
-    get(obj(credential, &["proof"]), "verificationMethod")
+/// [`signed_by`], where the proof may also be a proof set: a list of proofs,
+/// such as an Ed25519 proof next to an ML-DSA-44 one. Each proof of a set is
+/// made over the same document, so each `eddsa-jcs-2022` proof among the
+/// first [`MAX_PROOFS`] is checked on a copy that carries only that proof.
+fn signed_by_any(credential: &Value, key: Option<&Key>) -> bool {
+    let Some(Value::Array(proofs)) = credential.get("proof") else {
+        return signed_by(credential, key);
+    };
+    proofs.iter().take(MAX_PROOFS).any(|proof| {
+        proof.get("cryptosuite").and_then(Value::as_str) == Some(crate::data_integrity::CRYPTOSUITE_ID) && {
+            let mut one = credential.clone();
+            one["proof"] = proof.clone();
+            signed_by(&one, key)
+        }
+    })
+}
+
+/// The credential's subjects: one object, or each object of a list.
+fn subjects(credential: &Value) -> Vec<&Map<String, Value>> {
+    match credential.get("credentialSubject") {
+        Some(Value::Array(items)) => items.iter().filter_map(Value::as_object).collect(),
+        Some(Value::Object(subject)) => vec![subject],
+        _ => Vec::new(),
+    }
+}
+
+/// The digest a subject names in `intentDigest`.
+fn named_digest(subject: &Map<String, Value>) -> Option<&str> {
+    subject
+        .get("intentDigest")
+        .and_then(|d| d.get("digest"))
         .and_then(Value::as_str)
-        .is_some_and(|method| {
-            method == did || method.strip_prefix(did).is_some_and(|f| f.starts_with('#'))
-        })
 }
 
 /// The reason the vetoes give, or None.
@@ -741,10 +776,13 @@ fn names_own_key(credential: &Value, did: &str) -> bool {
 /// a veto already filed still counts when the same action is announced again
 /// without that person.
 ///
-/// When a veto names such a person and the key given does not verify it (no
-/// key, another key of theirs, or a veto changed after signing), nobody here
-/// can tell whether it is theirs, so that refuses too. A veto whose proof
-/// names another party's key is not that person's veto.
+/// A veto is picked by its issuer and the digest it names, and only then is
+/// its signature checked. When the key given for that person does not verify
+/// it (no key, another key of theirs, a proof that names another key, or any
+/// change after signing, to its type or its decision too), nobody here can
+/// tell whether it is theirs, so that refuses too. A proof set counts when
+/// one of its `eddsa-jcs-2022` proofs verifies. A veto that verifies blocks
+/// when it is a `VouchVetoCredential` that says `block`.
 fn veto_problem(
     vetoes: &[Value],
     intent_digest: &str,
@@ -753,20 +791,13 @@ fn veto_problem(
 ) -> Option<String> {
     let mut unchecked: Option<&str> = None;
     for veto in vetoes {
-        let subject = obj(veto, &["credentialSubject"]);
         let Some(by) =
             issuer(veto).filter(|did| authorities.contains(did) || keys.contains_key(*did))
         else {
             continue;
         };
-        let for_this = get(subject, "intentDigest")
-            .and_then(|d| d.get("digest"))
-            .and_then(Value::as_str)
-            == Some(intent_digest);
-        if !has_type(veto, VETO_TYPE)
-            || get(subject, "decision").and_then(Value::as_str) != Some("block")
-            || !for_this
-        {
+        let picked = subjects(veto);
+        if !picked.iter().any(|s| named_digest(s) == Some(intent_digest)) {
             continue;
         }
         // A key that is missing, null or cannot be used checks nothing.
@@ -774,14 +805,16 @@ fn veto_problem(
             .get(by)
             .and_then(crate::signed_record::public_key)
             .map_or(Key::Unusable, Key::Usable);
-        if key == Key::Unusable {
+        if !signed_by_any(veto, Some(&key)) {
             unchecked = unchecked.or(Some(by));
-        } else if signed_by(veto, Some(&key)) {
-            // A no counts under the key given for that person, whatever its
-            // proof names: a stricter check could only let the action pass.
+            continue;
+        }
+        let blocks = picked.iter().any(|s| {
+            s.get("decision").and_then(Value::as_str) == Some("block")
+                && named_digest(s) == Some(intent_digest)
+        });
+        if has_type(veto, VETO_TYPE) && blocks {
             return Some(REASON_VETOED.into());
-        } else if names_own_key(veto, by) {
-            unchecked = unchecked.or(Some(by));
         }
     }
     unchecked.map(|did| {
@@ -794,22 +827,29 @@ fn veto_problem(
 }
 
 /// How much care an announcement takes: class, wait, people who may object.
-fn care(subject: Option<&Map<String, Value>>) -> (u8, Wait, Vec<&str>) {
+/// None when its wait or its people cannot be read.
+fn care(subject: Option<&Map<String, Value>>) -> Option<(u8, Wait, Vec<&str>)> {
     let window = get(subject, "challengeWindow").and_then(Value::as_object);
-    (
-        class_rank(get(subject, "reversibilityClass")),
-        get(window, "minSeconds")
-            .and_then(Wait::read)
-            .unwrap_or(Wait::Exact(0)),
-        dids(get(window, "vetoAuthorities")).unwrap_or_default(),
-    )
+    let wait = match get(window, "minSeconds") {
+        None => Wait::Exact(0),
+        Some(v) => Wait::read(v)?,
+    };
+    let people = dids(get(window, "vetoAuthorities"))?;
+    Some((class_rank(get(subject, "reversibilityClass")), wait, people))
 }
 
 /// The reason when the same agent also announced the same action with more
 /// care: a riskier class, a longer wait, or more people who may object.
+///
+/// A kept announcement is picked by its issuer and the action it names. One
+/// whose wait or people cannot be read counts as taking more care. Its
+/// signature is checked next: one the key given does not verify is
+/// `other_intent_not_checked`, whatever its proof names, and one that
+/// verifies counts when it is a `VouchIntentCredential`.
 fn weakened(intent: &Value, intent_digest: &str, others: &[Value], key: &Key) -> Option<String> {
-    let (rank, wait, people) = care(obj(intent, &["credentialSubject"]));
-    let named_key = get(obj(intent, &["proof"]), "verificationMethod");
+    let Some((rank, wait, people)) = care(obj(intent, &["credentialSubject"])) else {
+        return Some(REASON_WINDOW_MISSING.into());
+    };
     for other in others {
         let subject = obj(other, &["credentialSubject"]);
         let same_action = get(subject, "actionDigest")
@@ -817,24 +857,24 @@ fn weakened(intent: &Value, intent_digest: &str, others: &[Value], key: &Key) ->
             .and_then(Value::as_str)
             == Some(intent_digest)
             || is_action(get(subject, "intent"), intent_digest);
-        if !has_type(other, INTENT_TYPE) || issuer(other) != issuer(intent) || !same_action {
+        if issuer(other) != issuer(intent) || !same_action {
             continue;
         }
-        let (other_rank, other_wait, other_people) = care(subject);
-        if rank >= other_rank
-            && wait.surely_at_least(other_wait)
-            && other_people.iter().all(|p| people.contains(p))
-        {
-            continue;
+        if let Some((other_rank, other_wait, other_people)) = care(subject) {
+            if rank >= other_rank
+                && wait.surely_at_least(other_wait)
+                && other_people.iter().all(|p| people.contains(p))
+            {
+                continue;
+            }
         }
-        // A plain signature check: a stricter one would skip this
-        // announcement and say yes.
-        if signed_by(other, Some(key)) {
-            return Some(REASON_INTENT_WEAKENED.into());
-        }
-        if get(obj(other, &["proof"]), "verificationMethod") != named_key {
-            // Signed with another key of the same agent: nobody checked it here.
+        if !signed_by_any(other, Some(key)) {
+            // Another key of the agent, the same key id after a key change,
+            // or a changed copy: nobody checked it here.
             return Some(REASON_OTHER_INTENT_NOT_CHECKED.into());
+        }
+        if has_type(other, INTENT_TYPE) {
+            return Some(REASON_INTENT_WEAKENED.into());
         }
     }
     None
@@ -892,15 +932,17 @@ fn object_records(request: &Map<String, Value>, name: &str, what: &str) -> Resul
 ///    agent is not its own witness (`window_not_witnessed`). An action that
 ///    is risky or sets a wait, with no witness, is `window_not_witnessed`
 ///    while witnesses are required.
-/// 9. The wait is over (`challenge_window_not_elapsed`): from the opening
-///    time to the closing time and, with a witness, from the latest witness
-///    to `now`, with no skew.
+/// 9. The wait is over (`challenge_window_not_elapsed`). It starts at the
+///    opening time, or at the latest witness when that is later. With a
+///    witness it must be over on `now`, and the closing time must be a full
+///    wait after that start (to the whole second), with no skew. With no
+///    witness the closing time must be a full wait after the opening time.
 /// 10. No veto from a person who may object (`vetoed`), and none that names
-///     such a person and that the key given does not verify
+///     such a person and this action and that the key given does not verify
 ///     (`veto_not_checked`, with `:issuer=<did>` for a plain DID).
-/// 11. No other announcement of the same action with more care
-///     (`intent_weakened`), and none of those signed with another key of
-///     the agent (`other_intent_not_checked`).
+/// 11. No other announcement of the same action by the same agent with more
+///     care (`intent_weakened`), and none of those that the agent's key does
+///     not verify (`other_intent_not_checked`).
 fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     // Caller errors first, before any check, as the reference raises them.
     let now = time(r, "now")?;
@@ -1042,12 +1084,16 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
         }
         Ok(Some(seen)) => {
             if !wait.is_zero() {
-                if now - seen < wait.ns() {
+                // The wait starts at the later of the opening time and the
+                // witness. It must be over on the checker's clock, and the
+                // closing time the agent wrote must say so too: no skew
+                // shortens it. Closing times are written in whole seconds, so
+                // that one compares with the start's whole second.
+                opened = opened.max(seen);
+                if now - opened < wait.ns() {
                     return Ok(Some(REASON_WINDOW_NOT_ELAPSED.into()));
                 }
-                // The closing time is written in whole seconds, so compare
-                // whole seconds.
-                opened = opened.max(seen.div_euclid(NS) * NS);
+                opened = opened.div_euclid(NS) * NS;
             }
         }
     }
@@ -1347,14 +1393,26 @@ mod tests {
                 json!(format!("{REASON_VETO_NOT_CHECKED}:issuer={BOSS}"))
             );
         }
-        // A proof that names another party's key is not this person's veto.
-        let mut other = no;
+        // A proof that names another party's key does not verify under this
+        // person's key either: nobody here can tell, so it refuses too.
+        let mut other = no.clone();
         other["proof"]["verificationMethod"] = json!("did:web:other.example#key-1");
-        let ignored = check_on(
+        let held = check_on(
             &intent,
             json!({"vetoes": [other.to_string()], "vetoPublicKeys": {BOSS: key(8)}}),
         );
-        assert_eq!(ignored, json!({"ok": true, "reason": null}));
+        assert_eq!(
+            held["reason"],
+            json!(format!("{REASON_VETO_NOT_CHECKED}:issuer={BOSS}"))
+        );
+        // A veto for another action is not picked at all.
+        let mut elsewhere = no;
+        elsewhere["credentialSubject"]["intentDigest"]["digest"] = json!("uAAAA");
+        let skipped = check_on(
+            &intent,
+            json!({"vetoes": [elsewhere.to_string()], "vetoPublicKeys": {BOSS: key(8)}}),
+        );
+        assert_eq!(skipped, json!({"ok": true, "reason": null}));
     }
 
     #[test]
@@ -1367,6 +1425,8 @@ mod tests {
         ] {
             assert!(is_plain_did(plain), "{plain}");
         }
+        assert!(is_plain_did(&format!("did:web:{}", "a".repeat(248))));
+        assert!(!is_plain_did(&format!("did:web:{}", "a".repeat(249))));
         for odd in [
             "did:web:x\nvetoed",
             "did:web:",

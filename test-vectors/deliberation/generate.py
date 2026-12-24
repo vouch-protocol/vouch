@@ -17,17 +17,22 @@ The cases pin:
   whose start nobody but the agent saw is refused, even when the agent dates its
   announcement days back;
 - a veto signed with a newer key of a person who may object, while the checker
-  holds the older key: refused with the person's DID, never accepted;
+  holds the older key: refused with the person's DID, never accepted. The same
+  for a veto in that person's name signed by somebody else, or naming a key
+  under another DID;
+- a veto with a proof set (a list of proofs, such as Ed25519 next to
+  ML-DSA-44): it counts when one of its ``eddsa-jcs-2022`` proofs verifies;
 - a veto already filed still counts when the same action is announced again
   without that person, as long as the checker gave that person's key;
-- a kept announcement signed with another key of the agent:
-  ``other_intent_not_checked``;
+- a kept announcement the agent's key given does not verify, also one under
+  the same key id after a key change: ``other_intent_not_checked``;
 - the checker's clock: a closing time of tomorrow is ``closed_in_future``;
 - a risky class with a wait of 0, no wait, or a wait below 0: ``window_missing``;
 - an execution that names another announcement, and an announcement the key
   given did not sign;
 - a listed person's veto with no key, a veto with a broken signature under the
-  person's current key, and a listed name that is not a plain DID;
+  person's current key, and a listed name that is not a plain DID or is
+  longer than 256 characters;
 - each kind of witness (``seenAt``, an escrow receipt, a transparency log
   receipt), and an escrow or log that is the agent itself;
 - a costly action with a wait: it needs a witness when one is asked for;
@@ -195,7 +200,11 @@ def build() -> Dict[str, Any]:
     def add(name: str, request: Dict[str, Any], expected: Any) -> None:
         cases.append({"name": name, "request": request, "expected": expected})
 
-    add("backdated_risky_no_witness_default", call(done, risky), "window_not_witnessed")
+    add(
+        "backdated_risky_no_witness_default",
+        call(done, risky),
+        "window_not_witnessed" if d.REQUIRE_WITNESS_BY_DEFAULT else None,
+    )
     add(
         "backdated_risky_no_witness_asked",
         call(done, risky, requireWitness=True),
@@ -251,6 +260,38 @@ def build() -> Dict[str, Any]:
         call(done_again, again, otherIntents=[kept_other_key]),
         "other_intent_not_checked",
     )
+    # The agent changed the key behind the same key id.
+    kept_same_id_old_key = _fixed(risky, _Party(AGENT, "agent_2", AGENT + "#key-1"), opened)
+    add(
+        "kept_announcement_same_key_id_after_key_change",
+        call(done_again, again, otherIntents=[kept_same_id_old_key]),
+        "other_intent_not_checked",
+    )
+    add(
+        "kept_announcement_proof_set",
+        call(done_again, again, otherIntents=[dict(risky, proof=[risky["proof"]])]),
+        "intent_weakened",
+    )
+    # A kept announcement whose wait or people cannot be read takes more care.
+    # Apart from that one member it takes the same care as the one executed.
+    for label, change in (
+        ("wait_as_text", {"minSeconds": "86400"}),
+        ("wait_with_a_fraction", {"minSeconds": 86400.5}),
+        ("people_as_text", {"vetoAuthorities": BOSS}),
+    ):
+        unreadable = json.loads(json.dumps(again))
+        unreadable["id"] = "urn:uuid:00000000-0000-4000-8000-0000000000e1"
+        unreadable["credentialSubject"]["challengeWindow"].update(change)
+        add(
+            f"kept_announcement_{label}",
+            call(done_again, again, otherIntents=[_fixed(unreadable, agent, NOW)]),
+            "intent_weakened",
+        )
+        add(
+            f"kept_announcement_{label}_after_signing",
+            call(done_again, again, otherIntents=[unreadable]),
+            "other_intent_not_checked",
+        )
     # -- the checker's clock, the wait and the announcement --------------------
     tomorrow = _fixed(
         d.execute(
@@ -330,16 +371,136 @@ def build() -> Dict[str, Any]:
         call(_executed(agent, odd, "08"), odd, seenAt=seen_long_ago, vetoes=[odd_veto]),
         "veto_not_checked",
     )
+    long_name = "did:web:" + "a" * 249
+    long = json.loads(json.dumps(risky))
+    long["id"] = "urn:uuid:00000000-0000-4000-8000-00000000000b"
+    long["credentialSubject"]["challengeWindow"]["vetoAuthorities"] = [long_name]
+    long = _fixed(long, agent, opened)
+    long_veto = json.loads(json.dumps(veto_old))
+    long_veto["issuer"] = long_name
+    add(
+        "veto_listed_name_too_long",
+        call(_executed(agent, long, "0b"), long, seenAt=seen_long_ago, vetoes=[long_veto]),
+        "veto_not_checked",
+    )
+    forger = _Party(BOSS, "escrow", ESCROW + "#key-1")
+    forged = _fixed(veto_old, forger, veto_at)
+    add(
+        "veto_in_persons_name_signed_by_somebody_else",
+        call(
+            done,
+            risky,
+            seenAt=seen_long_ago,
+            vetoes=[forged],
+            vetoPublicKeys={BOSS: _public_b64("boss")},
+        ),
+        "veto_not_checked:issuer=" + BOSS,
+    )
+    controller = _Party(BOSS, "boss", "did:web:org.example#key-1")
+    by_controller_method = _fixed(veto_old, controller, veto_at)
+    add(
+        "veto_method_under_another_did_stale_key",
+        call(
+            done,
+            risky,
+            seenAt=seen_long_ago,
+            vetoes=[by_controller_method],
+            vetoPublicKeys={BOSS: _public_b64("boss_2")},
+        ),
+        "veto_not_checked:issuer=" + BOSS,
+    )
+    add(
+        "veto_method_under_another_did_current_key",
+        call(
+            done,
+            risky,
+            seenAt=seen_long_ago,
+            vetoes=[by_controller_method],
+            vetoPublicKeys={BOSS: _public_b64("boss")},
+        ),
+        "vetoed",
+    )
+
+    # A veto changed after signing, in its type or its decision.
+    for label, edit in (
+        ("decision_allow", lambda v: v["credentialSubject"].update(decision="allow")),
+        ("decision_gone", lambda v: v["credentialSubject"].pop("decision")),
+        ("type_changed", lambda v: v.update(type=["VerifiableCredential", "VouchVetoCredentialX"])),
+        ("subject_in_a_list", lambda v: v.update(credentialSubject=[v["credentialSubject"]])),
+    ):
+        edited = json.loads(json.dumps(veto_old))
+        edit(edited)
+        add(
+            f"veto_{label}_after_signing",
+            call(
+                done,
+                risky,
+                seenAt=seen_long_ago,
+                vetoes=[edited],
+                vetoPublicKeys={BOSS: _public_b64("boss")},
+            ),
+            "veto_not_checked:issuer=" + BOSS,
+        )
+    allowed = json.loads(json.dumps(veto_old))
+    allowed["credentialSubject"]["decision"] = "allow"
+    add(
+        "veto_signed_saying_allow",
+        call(
+            done,
+            risky,
+            seenAt=seen_long_ago,
+            vetoes=[_fixed(allowed, boss, veto_at)],
+            vetoPublicKeys={BOSS: _public_b64("boss")},
+        ),
+        None,
+    )
+
+    # A proof set: the good Ed25519 proof, a broken copy of it, and an entry of
+    # another suite (fixed bytes standing in for an ML-DSA-44 proof).
+    good_proof = veto_old["proof"]
+    broken_proof = dict(good_proof, proofValue="z" + "1" * 80)
+    pq_entry = dict(
+        good_proof,
+        cryptosuite="mldsa44-jcs-2024",
+        verificationMethod=BOSS + "#key-1-mldsa44",
+        proofValue="u" + "A" * 40,
+    )
+    for label, proofs, key, expected in (
+        ("one_good", [good_proof], "boss", "vetoed"),
+        ("ed25519_and_pq", [good_proof, pq_entry], "boss", "vetoed"),
+        ("broken_then_good", [broken_proof, good_proof], "boss", "vetoed"),
+        (
+            "ed25519_and_pq_stale_key",
+            [good_proof, pq_entry],
+            "boss_2",
+            "veto_not_checked:issuer=" + BOSS,
+        ),
+        ("only_pq", [pq_entry], "boss", "veto_not_checked:issuer=" + BOSS),
+        ("empty", [], "boss", "veto_not_checked:issuer=" + BOSS),
+    ):
+        add(
+            f"veto_proof_set_{label}",
+            call(
+                done,
+                risky,
+                seenAt=seen_long_ago,
+                vetoes=[dict(veto_old, proof=proofs)],
+                vetoPublicKeys={BOSS: _public_b64(key)},
+            ),
+            expected,
+        )
 
     # -- witnesses -------------------------------------------------------------
     escrow = _Party(ESCROW, "escrow", ESCROW + "#key-1")
     deposited = NOW - timedelta(days=2)
 
-    def escrow_receipt(by: _Party, at: datetime, tag: str) -> Dict[str, Any]:
+    def escrow_receipt(
+        by: _Party, at: datetime, tag: str, announcement: Any = None
+    ) -> Dict[str, Any]:
         receipt = build_escrow_receipt(
             by,
             agent_did=AGENT,
-            committed_digest=d.announcement_digest(risky),
+            committed_digest=d.announcement_digest(announcement or risky),
             deposited_at=at,
             credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000000{tag}",
         )
@@ -419,6 +580,140 @@ def build() -> Dict[str, Any]:
             logPublicKey=_public_b64("agent"),
         ),
         "window_not_witnessed",
+    )
+
+    # A witness comes a little after the announcement. The wait starts at the
+    # witness, so a closing time a full wait after the agent's own opening time
+    # is short of it, whatever the clock skew. A full wait after the witness is
+    # accepted.
+    on_time_opened = NOW - timedelta(days=1)
+    on_time = _fixed(
+        d.commit_intent(
+            agent,
+            intent=WIRE,
+            reversibility_class=d.CLASS_IRREVERSIBLE_FINANCIAL,
+            min_seconds=900,
+            veto_authorities=[BOSS],
+            opens_at=on_time_opened,
+            credential_id="urn:uuid:00000000-0000-4000-8000-00000000000c",
+        ),
+        agent,
+        on_time_opened,
+    )
+
+    def closed_at(at: datetime, tag: str) -> Dict[str, Any]:
+        execution = d.execute(
+            agent,
+            intent_credential=on_time,
+            closed_at=at,
+            credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000000{tag}",
+        )
+        return _fixed(execution, agent, at)
+
+    two_seconds_late = on_time_opened + timedelta(seconds=2)
+    done_on_time = closed_at(on_time_opened + timedelta(seconds=900), "0d")
+    done_after_witness = closed_at(two_seconds_late + timedelta(seconds=900), "0e")
+    add(
+        "closed_short_of_the_witness",
+        call(done_on_time, on_time, seenAt=_iso(two_seconds_late)),
+        "challenge_window_not_elapsed",
+    )
+    add(
+        "closed_short_of_the_witness_most_skew",
+        call(done_on_time, on_time, seenAt=_iso(two_seconds_late), clockSkewSeconds=120),
+        "challenge_window_not_elapsed",
+    )
+    add(
+        "closed_short_of_the_witness_no_skew",
+        call(done_on_time, on_time, seenAt=_iso(two_seconds_late), clockSkewSeconds=0),
+        "challenge_window_not_elapsed",
+    )
+    add(
+        "closed_a_full_wait_after_the_witness",
+        call(done_after_witness, on_time, seenAt=_iso(two_seconds_late)),
+        None,
+    )
+    add(
+        "closed_a_full_wait_after_the_witness_no_skew",
+        call(done_after_witness, on_time, seenAt=_iso(two_seconds_late), clockSkewSeconds=0),
+        None,
+    )
+    # Closing times are whole seconds: a witness half a second into a second
+    # lets the agent close in that second's place a full wait later.
+    inside_a_second = on_time_opened.strftime("%Y-%m-%dT%H:%M:02.5Z")
+    add(
+        "witness_inside_a_second_closed_in_its_place",
+        call(done_after_witness, on_time, seenAt=inside_a_second),
+        None,
+    )
+    add(
+        "witness_inside_a_second_closed_a_second_short",
+        call(
+            closed_at(on_time_opened + timedelta(seconds=901), "10"),
+            on_time,
+            seenAt=inside_a_second,
+        ),
+        "challenge_window_not_elapsed",
+    )
+    deposited_late = escrow_receipt(escrow, two_seconds_late, "b4", on_time)
+    add(
+        "escrow_deposit_after_open_closed_short",
+        call(
+            done_on_time,
+            on_time,
+            escrowReceipt=deposited_late,
+            escrowPublicKey=_public_b64("escrow"),
+        ),
+        "challenge_window_not_elapsed",
+    )
+    add(
+        "escrow_deposit_after_open_closed_after_it",
+        call(
+            done_after_witness,
+            on_time,
+            escrowReceipt=deposited_late,
+            escrowPublicKey=_public_b64("escrow"),
+        ),
+        None,
+    )
+
+    # Seen early, but the announcement said its wait starts later. The wait is
+    # over on the checker's clock only a full wait after that opening time, even
+    # when the closing time the agent wrote is ahead within the skew.
+    later_opened = NOW - timedelta(seconds=86400 - 10)
+    later = _fixed(
+        d.commit_intent(
+            agent,
+            intent=WIRE,
+            reversibility_class=d.CLASS_IRREVERSIBLE_FINANCIAL,
+            min_seconds=86400,
+            veto_authorities=[BOSS],
+            opens_at=later_opened,
+            credential_id="urn:uuid:00000000-0000-4000-8000-00000000000f",
+        ),
+        agent,
+        later_opened,
+    )
+    later_closed = later_opened + timedelta(seconds=86400)
+    done_later = _fixed(
+        d.execute(
+            agent,
+            intent_credential=later,
+            closed_at=later_closed,
+            credential_id="urn:uuid:00000000-0000-4000-8000-0000000000f1",
+        ),
+        agent,
+        later_closed,
+    )
+    add(
+        "opening_after_the_witness_counts_on_the_checkers_clock",
+        call(done_later, later, seenAt=seen_long_ago),
+        "challenge_window_not_elapsed",
+    )
+    add(
+        "opening_after_the_witness_checked_a_full_wait_later",
+        call(done_later, later, seenAt=seen_long_ago, now=_iso(later_closed)),
+        None,
     )
 
     # -- a costly action that sets a wait --------------------------------------

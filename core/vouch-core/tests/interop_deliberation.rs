@@ -672,8 +672,9 @@ fn a_named_persons_no_stops_the_action() {
         ),
         unchecked
     );
-    // A no that names another party's key and fails under the person's key,
-    // or one from someone not named and given no key, is not a no.
+    // A no in that person's name that their key does not verify holds the
+    // action, whatever key its proof names: nobody here can tell it is not
+    // theirs.
     let named_other = OTHER.sign_as(&no, &OTHER.vm());
     assert_eq!(
         check_with(
@@ -681,8 +682,51 @@ fn a_named_persons_no_stops_the_action() {
             &intent,
             json!({"vetoes": [named_other], "vetoPublicKeys": {BOSS.did: BOSS.key()}})
         ),
-        Value::Null
+        unchecked
     );
+    // A change after signing, to its decision, its type or its subject, holds
+    // the action too.
+    let mut allow = no.clone();
+    allow["credentialSubject"]["decision"] = json!("allow");
+    let mut other_type = no.clone();
+    other_type["type"] = json!(["VerifiableCredential", "VouchVetoCredentialX"]);
+    let mut listed = no.clone();
+    listed["credentialSubject"] = json!([no["credentialSubject"].clone()]);
+    for changed in [allow, other_type, listed] {
+        assert_eq!(
+            check_with(
+                &execution,
+                &intent,
+                json!({"vetoes": [changed], "vetoPublicKeys": {BOSS.did: BOSS.key()}})
+            ),
+            unchecked
+        );
+    }
+    // A proof set counts when one of its eddsa-jcs-2022 proofs verifies, and
+    // only the first eight are looked at.
+    let mut set = no.clone();
+    set["proof"] = json!([no["proof"].clone()]);
+    assert_eq!(
+        check_with(
+            &execution,
+            &intent,
+            json!({"vetoes": [set], "vetoPublicKeys": keys})
+        ),
+        json!("vetoed")
+    );
+    let mut late = no.clone();
+    let mut proofs = vec![json!({"cryptosuite": "eddsa-jcs-2022"}); 8];
+    proofs.push(no["proof"].clone());
+    late["proof"] = json!(proofs);
+    assert_eq!(
+        check_with(
+            &execution,
+            &intent,
+            json!({"vetoes": [late], "vetoPublicKeys": keys})
+        ),
+        unchecked
+    );
+    // One from someone not named and given no key is not a no.
     let stranger = veto(&OTHER, &intent);
     assert_eq!(
         check_with(&execution, &intent, json!({"vetoes": [stranger]})),
@@ -1122,7 +1166,7 @@ fn the_shared_vector_gives_the_same_reasons() {
         json!(vouch_core::deliberation::REQUIRE_WITNESS_BY_DEFAULT)
     );
     let cases = vector["cases"].as_array().unwrap();
-    assert!(cases.len() >= 34);
+    assert!(cases.len() >= 68);
     let mut differences = Vec::new();
     for case in cases {
         let name = case["name"].as_str().unwrap();
