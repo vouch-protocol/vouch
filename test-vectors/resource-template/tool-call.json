@@ -1,0 +1,1117 @@
+{
+ "description": "An MCP tools/call, and the call a guard checks for it, from the guarded MCP server of the Python SDK. params is the request's params as JSON text; resource is the tool's template, or null for all its arguments; amount names the argument that holds what a call spends, or is null; schemaDefaults are the defaults of the tool's input schema. expect.credential is the credential as text, or null when none came: the one in _meta, or when nothing is there, the argument. expect.call is what the guard checks. Its resource is null when it could not be made, and resourceError says why; resourceAsSent is there when the defaults change the text; an amount that is text stands for one that is no number (any text does), and the guard refuses it. expect.arguments is what the tool may run with: the arguments that were checked, with the defaults and without the credential. refused: the call is refused whatever its credential says.",
+ "version": "1.0",
+ "cases": [
+  {
+   "name": "the credential in _meta",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":\"q3\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{\"path\":\"q3\"}",
+     "logResource": "args=sha256:d1183bb0bc2ef4c0"
+    },
+    "arguments": {
+     "path": "q3"
+    }
+   }
+  },
+  {
+   "name": "the credential in an argument",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":\"q3\",\"credential\":\"{c}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{c}",
+    "call": {
+     "action": "read",
+     "resource": "{\"path\":\"q3\"}",
+     "logResource": "args=sha256:d1183bb0bc2ef4c0"
+    },
+    "arguments": {
+     "path": "q3"
+    }
+   }
+  },
+  {
+   "name": "one in each: _meta counts, and neither is signed",
+   "params": "{\"name\":\"read\",\"arguments\":{\"credential\":\"{c}\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "an empty one in _meta, and one in the argument",
+   "params": "{\"name\":\"read\",\"arguments\":{\"credential\":\"{c}\"},\"_meta\":{\"com.vouch-protocol/credential\":\"\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{c}",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "a null one in _meta, and one in the argument",
+   "params": "{\"name\":\"read\",\"arguments\":{\"credential\":\"{c}\"},\"_meta\":{\"com.vouch-protocol/credential\":null}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{c}",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "a credential that is an object",
+   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":{\"b\":1,\"a\":[\"é\",null]}}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{\"b\":1,\"a\":[\"é\",null]}",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "a credential argument that is an object",
+   "params": "{\"name\":\"read\",\"arguments\":{\"credential\":{\"id\":\"x\"}}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{\"id\":\"x\"}",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "a zero in _meta is what was sent",
+   "params": "{\"name\":\"read\",\"arguments\":{\"credential\":\"{c}\"},\"_meta\":{\"com.vouch-protocol/credential\":0}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "0",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "a false in _meta is what was sent",
+   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":false}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "false",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "an empty list in _meta is what was sent",
+   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":[]}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "[]",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "no credential",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":\"q3\"},\"_meta\":{}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": null,
+    "call": {
+     "action": "read",
+     "resource": "{\"path\":\"q3\"}",
+     "logResource": "args=sha256:d1183bb0bc2ef4c0"
+    },
+    "arguments": {
+     "path": "q3"
+    }
+   }
+  },
+  {
+   "name": "no _meta",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":\"q3\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": null,
+    "call": {
+     "action": "read",
+     "resource": "{\"path\":\"q3\"}",
+     "logResource": "args=sha256:d1183bb0bc2ef4c0"
+    },
+    "arguments": {
+     "path": "q3"
+    }
+   }
+  },
+  {
+   "name": "an empty credential argument is none",
+   "params": "{\"name\":\"read\",\"arguments\":{\"credential\":\"\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": null,
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "a null credential argument is none",
+   "params": "{\"name\":\"read\",\"arguments\":{\"credential\":null}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": null,
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "no arguments",
+   "params": "{\"name\":\"read\",\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "arguments that are null",
+   "params": "{\"name\":\"read\",\"arguments\":null,\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "arguments in another order",
+   "params": "{\"name\":\"read\",\"arguments\":{\"b\":1,\"a\":2,\"B\":3},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{\"B\":3,\"a\":2,\"b\":1}",
+     "logResource": "args=sha256:dc90221191d2b22a"
+    },
+    "arguments": {
+     "b": 1,
+     "a": 2,
+     "B": 3
+    }
+   }
+  },
+  {
+   "name": "numbers in one form",
+   "params": "{\"name\":\"read\",\"arguments\":{\"a\":1.0,\"b\":1e+21,\"c\":1e-06,\"d\":-0.0,\"e\":100,\"f\":1.5e-09},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{\"a\":1,\"b\":1e+21,\"c\":0.000001,\"d\":0,\"e\":100,\"f\":1.5e-9}",
+     "logResource": "args=sha256:6a757fc638a86fa8"
+    },
+    "arguments": {
+     "a": 1.0,
+     "b": 1e+21,
+     "c": 1e-06,
+     "d": -0.0,
+     "e": 100,
+     "f": 1.5e-09
+    }
+   }
+  },
+  {
+   "name": "text with letters of many scripts",
+   "params": "{\"name\":\"read\",\"arguments\":{\"é\":\"ü €\",\"😀\":\"\\n\\t\\\"\\\\/\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{\"é\":\"ü €\",\"😀\":\"\\n\\t\\\"\\\\/\"}",
+     "logResource": "args=sha256:d641fa8d539c1f67"
+    },
+    "arguments": {
+     "é": "ü €",
+     "😀": "\n\t\"\\/"
+    }
+   }
+  },
+  {
+   "name": "lists and objects inside",
+   "params": "{\"name\":\"read\",\"arguments\":{\"a\":[1,{\"z\":[],\"b\":{}}],\"c\":null},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{\"a\":[1,{\"b\":{},\"z\":[]}],\"c\":null}",
+     "logResource": "args=sha256:f9b1c00750024dab"
+    },
+    "arguments": {
+     "a": [
+      1,
+      {
+       "z": [],
+       "b": {}
+      }
+     ],
+     "c": null
+    }
+   }
+  },
+  {
+   "name": "true and false",
+   "params": "{\"name\":\"read\",\"arguments\":{\"t\":true,\"f\":false},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{\"f\":false,\"t\":true}",
+     "logResource": "args=sha256:c22848c47426fcf4"
+    },
+    "arguments": {
+     "t": true,
+     "f": false
+    }
+   }
+  },
+  {
+   "name": "a default the call leaves out",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":\"q3\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {
+    "format": "pdf"
+   },
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{\"format\":\"pdf\",\"path\":\"q3\"}",
+     "resourceAsSent": "{\"path\":\"q3\"}",
+     "logResource": "args=sha256:d1183bb0bc2ef4c0"
+    },
+    "arguments": {
+     "format": "pdf",
+     "path": "q3"
+    }
+   }
+  },
+  {
+   "name": "a default the call writes itself",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":\"q3\",\"format\":\"txt\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {
+    "format": "pdf"
+   },
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{\"format\":\"txt\",\"path\":\"q3\"}",
+     "logResource": "args=sha256:cb3a36baff20d8b4"
+    },
+    "arguments": {
+     "format": "txt",
+     "path": "q3"
+    }
+   }
+  },
+  {
+   "name": "defaults that are false, zero and empty count",
+   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {
+    "a": false,
+    "b": 0,
+    "c": "",
+    "d": []
+   },
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{\"a\":false,\"b\":0,\"c\":\"\",\"d\":[]}",
+     "resourceAsSent": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {
+     "a": false,
+     "b": 0,
+     "c": "",
+     "d": []
+    }
+   }
+  },
+  {
+   "name": "a default that is null is none",
+   "params": "{\"name\":\"read\",\"arguments\":{\"a\":1},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {
+    "b": null
+   },
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{\"a\":1}",
+     "logResource": "args=sha256:015abd7f5cc57a2d"
+    },
+    "arguments": {
+     "a": 1
+    }
+   }
+  },
+  {
+   "name": "a null in the call is not a default",
+   "params": "{\"name\":\"read\",\"arguments\":{\"format\":null},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {
+    "format": "pdf"
+   },
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{\"format\":null}",
+     "logResource": "args=sha256:25cd62c343f1e92f"
+    },
+    "arguments": {
+     "format": null
+    }
+   }
+  },
+  {
+   "name": "a template",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":\"2026/q3\",\"size\":3},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "reports/2026/q3",
+     "logResource": "reports/2026/q3 args=sha256:726ee99f1074f89e"
+    },
+    "arguments": {
+     "path": "2026/q3",
+     "size": 3
+    }
+   }
+  },
+  {
+   "name": "a template and a number",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":7},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "reports/7",
+     "logResource": "reports/7 args=sha256:d826062fb4772d11"
+    },
+    "arguments": {
+     "path": 7
+    }
+   }
+  },
+  {
+   "name": "a template and a boolean",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":true},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "reports/true",
+     "logResource": "reports/true args=sha256:8abf9bc1d03117d2"
+    },
+    "arguments": {
+     "path": true
+    }
+   }
+  },
+  {
+   "name": "a template with two fields",
+   "params": "{\"name\":\"read\",\"arguments\":{\"team\":\"ops\",\"path\":\"q3\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "{team}/reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "ops/reports/q3",
+     "logResource": "ops/reports/q3 args=sha256:388a26b3a1d35b85"
+    },
+    "arguments": {
+     "team": "ops",
+     "path": "q3"
+    }
+   }
+  },
+  {
+   "name": "a template takes a default",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":\"q3\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "{team}/{path}",
+   "amount": null,
+   "schemaDefaults": {
+    "team": "ops"
+   },
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "ops/q3",
+     "logResource": "ops/q3 args=sha256:d1183bb0bc2ef4c0"
+    },
+    "arguments": {
+     "team": "ops",
+     "path": "q3"
+    }
+   }
+  },
+  {
+   "name": "a template names something the call does not pass",
+   "params": "{\"name\":\"read\",\"arguments\":{\"size\":3},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": null,
+     "resourceError": "TemplateError: the template 'reports/{path}' names {path}, which this call does not pass",
+     "logResource": "args=sha256:5437a864e4e759ac"
+    },
+    "arguments": {
+     "size": 3
+    }
+   }
+  },
+  {
+   "name": "a template and a null",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":null},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": null,
+     "resourceError": "TemplateError: the template 'reports/{path}' names {path}, which this call does not pass",
+     "logResource": "args=sha256:f7543154aae757bc"
+    },
+    "arguments": {
+     "path": null
+    }
+   }
+  },
+  {
+   "name": "a template and a list",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":[\"q3\"]},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": null,
+     "resourceError": "TemplateError: {path} is a list, and a template takes text, a number, or true or false",
+     "logResource": "args=sha256:97896ce01e4d9011"
+    },
+    "arguments": {
+     "path": [
+      "q3"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a template and an object",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":{\"a\":1}},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": null,
+     "resourceError": "TemplateError: {path} is an object, and a template takes text, a number, or true or false",
+     "logResource": "args=sha256:a2ad7756fe5700c7"
+    },
+    "arguments": {
+     "path": {
+      "a": 1
+     }
+    }
+   }
+  },
+  {
+   "name": "a template and a way out",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":\"../plans\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": null,
+     "resourceError": "TemplateError: {path} has a '.' or '..' part, so it may lead out of the rest of 'reports/{path}': write the path without it",
+     "logResource": "args=sha256:8488a672be56e835"
+    },
+    "arguments": {
+     "path": "../plans"
+    }
+   }
+  },
+  {
+   "name": "a template and a place of its own",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":\"/etc/passwd\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": null,
+     "resourceError": "TemplateError: {path} is a place of its own, so it is not under the rest of 'reports/{path}'",
+     "logResource": "args=sha256:8976783d93a2000a"
+    },
+    "arguments": {
+     "path": "/etc/passwd"
+    }
+   }
+  },
+  {
+   "name": "a template and a field that holds what ends it",
+   "params": "{\"name\":\"read\",\"arguments\":{\"team\":\"ops/plans\",\"path\":\"q3\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "{team}/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": null,
+     "resourceError": "TemplateError: {team} holds '/', which ends that field in '{team}/{path}': put {team} last in it",
+     "logResource": "args=sha256:8b1b55d4a146fa8b"
+    },
+    "arguments": {
+     "team": "ops/plans",
+     "path": "q3"
+    }
+   }
+  },
+  {
+   "name": "a template never reads the credential",
+   "params": "{\"name\":\"read\",\"arguments\":{\"credential\":\"{c}\"}}",
+   "resource": "x/{credential}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{c}",
+    "call": {
+     "action": "read",
+     "resource": null,
+     "resourceError": "TemplateError: the template 'x/{credential}' names {credential}, which this call does not pass",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "a long resource is not in the log line",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "reports/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "logResource": "args=sha256:a4c26556178fc56f"
+    },
+    "arguments": {
+     "path": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   }
+  },
+  {
+   "name": "a resource with a new line is not in the log line",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":\"a\\nb\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "reports/a\nb",
+     "logResource": "args=sha256:4618dcb32d7cc493"
+    },
+    "arguments": {
+     "path": "a\nb"
+    }
+   }
+  },
+  {
+   "name": "an amount",
+   "params": "{\"name\":\"pay\",\"arguments\":{\"cost\":12,\"to\":\"x\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": "cost",
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "pay",
+     "resource": "{\"cost\":12,\"to\":\"x\"}",
+     "amount": 12,
+     "logResource": "args=sha256:8aaed83bf3f649d5"
+    },
+    "arguments": {
+     "cost": 12,
+     "to": "x"
+    }
+   }
+  },
+  {
+   "name": "an amount with a point",
+   "params": "{\"name\":\"pay\",\"arguments\":{\"cost\":12.5},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": "cost",
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "pay",
+     "resource": "{\"cost\":12.5}",
+     "amount": 12.5,
+     "logResource": "args=sha256:5c296a9bf047997c"
+    },
+    "arguments": {
+     "cost": 12.5
+    }
+   }
+  },
+  {
+   "name": "an amount that is text",
+   "params": "{\"name\":\"pay\",\"arguments\":{\"cost\":\"12\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": "cost",
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "pay",
+     "resource": "{\"cost\":\"12\"}",
+     "amount": "not a number",
+     "logResource": "args=sha256:c9822d3b916f36ca"
+    },
+    "arguments": {
+     "cost": "12"
+    }
+   }
+  },
+  {
+   "name": "an amount that is true",
+   "params": "{\"name\":\"pay\",\"arguments\":{\"cost\":true},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": "cost",
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "pay",
+     "resource": "{\"cost\":true}",
+     "amount": "not a number",
+     "logResource": "args=sha256:99ad2e9efb0d8abe"
+    },
+    "arguments": {
+     "cost": true
+    }
+   }
+  },
+  {
+   "name": "an amount that is null",
+   "params": "{\"name\":\"pay\",\"arguments\":{\"cost\":null},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": "cost",
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "pay",
+     "resource": "{\"cost\":null}",
+     "amount": "not a number",
+     "logResource": "args=sha256:b09f5a01d9cddf62"
+    },
+    "arguments": {
+     "cost": null
+    }
+   }
+  },
+  {
+   "name": "no amount in the call",
+   "params": "{\"name\":\"pay\",\"arguments\":{\"to\":\"x\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": "cost",
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "pay",
+     "resource": "{\"to\":\"x\"}",
+     "amount": "not a number",
+     "logResource": "args=sha256:59672d2948aecafc"
+    },
+    "arguments": {
+     "to": "x"
+    }
+   }
+  },
+  {
+   "name": "an amount from the tool's default",
+   "params": "{\"name\":\"pay\",\"arguments\":{\"to\":\"x\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": "cost",
+   "schemaDefaults": {
+    "cost": 5
+   },
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "pay",
+     "resource": "{\"cost\":5,\"to\":\"x\"}",
+     "resourceAsSent": "{\"to\":\"x\"}",
+     "amount": 5,
+     "logResource": "args=sha256:59672d2948aecafc"
+    },
+    "arguments": {
+     "cost": 5,
+     "to": "x"
+    }
+   }
+  },
+  {
+   "name": "an amount and a template",
+   "params": "{\"name\":\"pay\",\"arguments\":{\"cost\":12,\"to\":\"x\"},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "accounts/{to}",
+   "amount": "cost",
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "pay",
+     "resource": "accounts/x",
+     "amount": 12,
+     "logResource": "accounts/x args=sha256:8aaed83bf3f649d5"
+    },
+    "arguments": {
+     "cost": 12,
+     "to": "x"
+    }
+   }
+  },
+  {
+   "name": "a session voucher",
+   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\",\"com.vouch-protocol/session-voucher\":{\"type\":[\"SessionVoucher\"],\"n\":1}}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "sessionVoucher": {
+      "type": [
+       "SessionVoucher"
+      ],
+      "n": 1
+     },
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "a list of session vouchers",
+   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\",\"com.vouch-protocol/session-voucher\":[{\"n\":1},{\"n\":2}]}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "sessionVoucher": [
+      {
+       "n": 1
+      },
+      {
+       "n": 2
+      }
+     ],
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "a session voucher that is null is none",
+   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\",\"com.vouch-protocol/session-voucher\":null}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "a session voucher that is text goes on, to be refused",
+   "params": "{\"name\":\"read\",\"arguments\":{},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\",\"com.vouch-protocol/session-voucher\":\"live\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{}",
+     "sessionVoucher": "live",
+     "logResource": "args=sha256:44136fa355b3678a"
+    },
+    "arguments": {}
+   }
+  },
+  {
+   "name": "the largest whole number",
+   "languages": [
+    "python",
+    "go",
+    "rust",
+    "cpp",
+    "dotnet",
+    "java",
+    "swift"
+   ],
+   "why": "JavaScript has rounded the number before the SDK sees it.",
+   "params": "{\"name\":\"read\",\"arguments\":{\"n\":18446744073709551615},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "credential": "{the credential}",
+    "call": {
+     "action": "read",
+     "resource": "{\"n\":18446744073709551615}",
+     "logResource": "args=sha256:71aad85172d3c45b"
+    },
+    "arguments": {
+     "n": 18446744073709551615
+    }
+   }
+  },
+  {
+   "name": "a whole number that is too large",
+   "languages": [
+    "python",
+    "go",
+    "rust",
+    "cpp",
+    "dotnet",
+    "java",
+    "swift"
+   ],
+   "why": "JavaScript has rounded the number before the SDK sees it.",
+   "params": "{\"name\":\"read\",\"arguments\":{\"n\":18446744073709551616},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a whole number that is too small",
+   "languages": [
+    "python",
+    "go",
+    "rust",
+    "cpp",
+    "dotnet",
+    "java",
+    "swift"
+   ],
+   "why": "JavaScript has rounded the number before the SDK sees it.",
+   "params": "{\"name\":\"read\",\"arguments\":{\"n\":-9223372036854775809},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a whole number that is too large, inside a list",
+   "languages": [
+    "python",
+    "go",
+    "rust",
+    "cpp",
+    "dotnet",
+    "java",
+    "swift"
+   ],
+   "why": "JavaScript has rounded the number before the SDK sees it.",
+   "params": "{\"name\":\"read\",\"arguments\":{\"n\":[{\"m\":1000000000000000000000000000000}]},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a whole number that is too large, in a template",
+   "languages": [
+    "python",
+    "go",
+    "rust",
+    "cpp",
+    "dotnet",
+    "java",
+    "swift"
+   ],
+   "why": "JavaScript has rounded the number before the SDK sees it.",
+   "params": "{\"name\":\"read\",\"arguments\":{\"path\":18446744073709551616},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": "reports/{path}",
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "refused": true
+   }
+  }
+ ]
+}
