@@ -1,7 +1,7 @@
 {
   "$schema": "https://vouch-protocol.com/schemas/vouch-policy-1.json",
   "version": 1,
-  "description": "The policy of the SQLite example. The resource is a table name, not a path: it has no '/', so the whole name is one segment and public.* matches public.customers ('.' is a literal character). internal.salaries is not covered, so it is refused. Replace the DID with your agent's.",
+  "description": "The policy of the SQLite example. The agent may read the public.* tables and nothing else. read_table's resource is the table name, such as public.customers, and public.* matches it ('.' is a literal character, and '*' stays within one '/'-separated part). find_rows's resource is table/column/value, such as public.customers/name/Ada, and public.*/** matches it. internal.salaries matches neither, so it is refused. update_row and delete_row are left out on purpose, so every call to them is refused: this agent can read data and cannot change it. Replace the DID with your agent's.",
   "target": "sqlite",
   "trust": {
     "issuers": [
@@ -14,8 +14,13 @@
       "allow": [
         {
           "id": "read-public-tables",
-          "action": "run_query",
+          "action": "read_table",
           "resource": "public.*"
+        },
+        {
+          "id": "find-rows-in-public-tables",
+          "action": "find_rows",
+          "resource": "public.*/**"
         }
       ]
     }

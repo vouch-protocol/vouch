@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
+
 ## [4.4.1] - 2026-12-24
 
 ### Upgrading to 4.4.1
