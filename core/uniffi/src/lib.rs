@@ -61,6 +61,11 @@ pub struct SlhDsaKeyPair {
     pub public_key: Vec<u8>,
     pub multikey: String,
 }
+/// The answer of [`media_bytes`].
+pub struct MediaBytes {
+    pub json: String,
+    pub data: Option<Vec<u8>>,
+}
 pub struct DecodedKey {
     pub algorithm: String,
     pub raw_key: Vec<u8>,
@@ -2767,6 +2772,31 @@ pub fn identity_rules(request_json: String) -> Result<String, CoreError> {
 /// The rules of every limit (see `vouch_limits_rules`).
 pub fn limits_rules(request_json: String) -> Result<String, CoreError> {
     secret_json_rule(request_json, vouch_core::limits::rules_json_text)
+}
+
+/// The media rules (see `vouch_media_rules`).
+pub fn media_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::media_rules::rules_json_text)
+}
+
+/// The transport rules (see `vouch_transport_rules`).
+pub fn transport_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::transport_rules::rules_json_text)
+}
+
+/// The tool rules (see `vouch_tool_rules`).
+pub fn tool_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::tool_rules::rules_json_text)
+}
+
+/// The media rules that read a whole file or sound (see `vouch_media_bytes`).
+/// `data` in the answer is the marked sound of "watermarkEmbed", else None.
+pub fn media_bytes(request_json: String, data: Vec<u8>) -> Result<MediaBytes, CoreError> {
+    let (answer, data) = vouch_core::media_rules::bytes_json_text(&request_json, &data)?;
+    Ok(MediaBytes {
+        json: answer.to_string(),
+        data,
+    })
 }
 
 uniffi::include_scaffolding!("vouch_core");

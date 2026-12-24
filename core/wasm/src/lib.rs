@@ -3492,3 +3492,40 @@ pub fn identity_rules(request_json: &str) -> Result<String, JsError> {
 pub fn limits_rules(request_json: &str) -> Result<String, JsError> {
     secret_rule(request_json, vouch_core::limits::rules_json_text)
 }
+
+/// The media rules as one entry (see `vouch_core::media_rules::rules_json`).
+/// An error means no.
+#[wasm_bindgen(js_name = mediaRules)]
+pub fn media_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::media_rules::rules_json_text)
+}
+
+/// The transport rules as one entry (see
+/// `vouch_core::transport_rules::rules_json`). An error means no.
+#[wasm_bindgen(js_name = transportRules)]
+pub fn transport_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::transport_rules::rules_json_text)
+}
+
+/// The tool rules as one entry (see `vouch_core::tool_rules::rules_json`).
+/// An error means no.
+#[wasm_bindgen(js_name = toolRules)]
+pub fn tool_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::tool_rules::rules_json_text)
+}
+
+/// The media rules that read a whole file or sound (see
+/// `vouch_core::media_rules::bytes_json`). "watermarkEmbed" writes the marked
+/// sound over `data`, and only when the call succeeds.
+#[wasm_bindgen(js_name = mediaBytes)]
+pub fn media_bytes(request_json: &str, data: &mut [u8]) -> Result<String, JsError> {
+    let (answer, marked) =
+        vouch_core::media_rules::bytes_json_text(request_json, data).map_err(jerr)?;
+    if let Some(marked) = marked {
+        if marked.len() != data.len() {
+            return Err(JsError::new("the answer has another length than the data"));
+        }
+        data.copy_from_slice(&marked);
+    }
+    Ok(answer.to_string())
+}

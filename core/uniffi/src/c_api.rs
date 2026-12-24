@@ -66,6 +66,29 @@ fn cstr_out(s: String) -> *mut c_char {
         .unwrap_or(ptr::null_mut())
 }
 
+/// The caller's bytes, for the time of one call. NULL is taken only for no
+/// bytes at all.
+fn bytes_in<'a>(data: *const u8, len: usize) -> Result<&'a [u8], String> {
+    if len == 0 {
+        return Ok(&[]);
+    }
+    if data.is_null() || len > isize::MAX as usize {
+        return Err("the data has no bytes to read".into());
+    }
+    Ok(unsafe { std::slice::from_raw_parts(data, len) })
+}
+
+/// Write an answer over the caller's bytes: exactly as many as there are.
+fn bytes_over(data: *mut u8, len: usize, new: &[u8]) -> Result<(), String> {
+    if new.len() != len {
+        return Err("the answer has another length than the data".into());
+    }
+    if len > 0 {
+        unsafe { ptr::copy_nonoverlapping(new.as_ptr(), data, len) };
+    }
+    Ok(())
+}
+
 fn set_err(err_out: *mut *mut c_char, msg: String) {
     if !err_out.is_null() {
         // A NUL inside the text would cut it short in C, so it is replaced;
@@ -6225,6 +6248,105 @@ pub extern "C" fn vouch_limits_rules(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     secret_json_entry(request_json, err_out, vouch_core::limits::rules_json_text)
+}
+
+/// The media rules (vouch_core::media_rules::rules_json), one JSON request
+/// with the rule's name in "fn":
+///
+/// - the record beside a file: "recordSign", "recordFinish", "recordStep",
+/// "suggestClaim", "chain", "badge";
+/// - an identity in a C2PA manifest: "identityBind", "manifest",
+/// "selfCheck", "c2paStep";
+/// - "covenant" and "covenantCheck";
+/// - what made an output: "provenanceSign", "provenanceVerify",
+/// "contextRoot", "outputDigest", "replayCheck";
+/// - who wrote a line: "attributionObserve", "attributionRecord",
+/// "attributionFinalize", "attributionVerify", "attributionBlame".
+///
+/// It opens no file and no connection. The library wipes its copy of the
+/// request, which may hold a seed. NULL (with *err_out set) on a request it
+/// cannot read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_media_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::media_rules::rules_json_text,
+    )
+}
+
+/// The transport rules (vouch_core::transport_rules::rules_json), one JSON
+/// request with the rule's name in "fn": "envelopeSeal", "envelopeOpen",
+/// "routeBuild", "routeFinish", "routeVerify", "routeAccept",
+/// "routeAnnounce", "routeFloor", "fingerprint", "address" and "inbox".
+///
+/// It connects to nothing. The library wipes its copy of the request, which
+/// may hold a seed. NULL (with *err_out set) on a request it cannot read. A
+/// caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_transport_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::transport_rules::rules_json_text,
+    )
+}
+
+/// The tool rules (vouch_core::tool_rules::rules_json), one JSON request
+/// with the rule's name in "fn": "toolSign", "toolCheck", "toolDigest",
+/// "trifecta", "integrationChallenge", "integrationAnswer",
+/// "integrationVerify", "integrationBlock", "commitCheck", "kernelRules",
+/// "kernelNarrower" and "scanText".
+///
+/// The library wipes its copy of the request, which may hold a seed or a
+/// text with a key in it. NULL (with *err_out set) on a request it cannot
+/// read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_tool_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::tool_rules::rules_json_text,
+    )
+}
+
+/// The media rules that read a whole file or sound
+/// (vouch_core::media_rules::bytes_json): a small JSON request, and the raw
+/// bytes beside it. "fn" is "fileDigest", "pixelDigest", "manifestStore",
+/// "watermarkEmbed" or "watermarkDetect".
+///
+/// `data` points to `data_len` bytes (NULL only when that is 0).
+/// "watermarkEmbed" writes the marked sound over them, the same number of
+/// bytes, and only when the call succeeds. No other rule changes them.
+///
+/// NULL (with *err_out set) on a request it cannot read. A caller treats
+/// that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_media_bytes(
+    request_json: *const c_char,
+    data: *mut u8,
+    data_len: usize,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let request = cstr_in(request_json)?;
+        let bytes = bytes_in(data, data_len)?;
+        let (answer, marked) =
+            vouch_core::media_rules::bytes_json_text(&request, bytes).map_err(|e| e.to_string())?;
+        if let Some(marked) = marked {
+            bytes_over(data, data_len, &marked)?;
+        }
+        Ok(answer.to_string())
+    })
 }
 
 #[cfg(test)]

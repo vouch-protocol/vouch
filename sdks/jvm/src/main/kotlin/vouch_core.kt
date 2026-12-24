@@ -1297,6 +1297,14 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1385,6 +1393,10 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_fn_func_limits_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_lineage_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_media_bytes(`requestJson`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_media_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_mldsa44_sign(`secret`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1850,7 +1862,11 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_time_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_tool_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_trail_file(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_transport_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_validate_delegation_chain(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -2083,6 +2099,10 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_checksum_func_limits_rules(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_lineage_rules(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_media_bytes(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_media_rules(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign(
     ): Short
@@ -2548,7 +2568,11 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_time_rules(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_tool_rules(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_trail_file(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_transport_rules(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_validate_delegation_chain(
     ): Short
@@ -2722,6 +2746,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_lineage_rules() != 50966.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_media_bytes() != 1836.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_media_rules() != 46648.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign() != 64988.toShort()) {
@@ -3420,7 +3450,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_time_rules() != 51554.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_tool_rules() != 63449.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_trail_file() != 59736.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_transport_rules() != 44544.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_validate_delegation_chain() != 4950.toShort()) {
@@ -3926,6 +3962,38 @@ public object FfiConverterTypeFleetResult: FfiConverterRustBuffer<FleetResult> {
             FfiConverterOptionalString.write(value.`leafJson`, buf)
             FfiConverterOptionalString.write(value.`rootDid`, buf)
             FfiConverterOptionalString.write(value.`limit`, buf)
+    }
+}
+
+
+
+data class MediaBytes (
+    var `json`: kotlin.String, 
+    var `data`: kotlin.ByteArray?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMediaBytes: FfiConverterRustBuffer<MediaBytes> {
+    override fun read(buf: ByteBuffer): MediaBytes {
+        return MediaBytes(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MediaBytes) = (
+            FfiConverterString.allocationSize(value.`json`) +
+            FfiConverterOptionalByteArray.allocationSize(value.`data`)
+    )
+
+    override fun write(value: MediaBytes, buf: ByteBuffer) {
+            FfiConverterString.write(value.`json`, buf)
+            FfiConverterOptionalByteArray.write(value.`data`, buf)
     }
 }
 
@@ -4669,6 +4737,26 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
             return FfiConverterString.lift(
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_lineage_rules(
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `mediaBytes`(`requestJson`: kotlin.String, `data`: kotlin.ByteArray): MediaBytes {
+            return FfiConverterTypeMediaBytes.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_media_bytes(
+        FfiConverterString.lower(`requestJson`),FfiConverterByteArray.lower(`data`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `mediaRules`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_media_rules(
         FfiConverterString.lower(`requestJson`),_status)
 }
     )
@@ -6989,10 +7077,30 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
+    @Throws(CoreException::class) fun `toolRules`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_tool_rules(
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `trailFile`(`requestJson`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_trail_file(
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `transportRules`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_transport_rules(
         FfiConverterString.lower(`requestJson`),_status)
 }
     )

@@ -14,7 +14,7 @@
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyString;
+use pyo3::types::{PyBytes, PyString};
 use serde_json::{json, Value};
 use vouch_core::error::{CoreError as RustError, Result};
 
@@ -339,6 +339,9 @@ fn call_secret(py: Python<'_>, name: &str, request: String) -> PyResult<Py<PyStr
         "recovery_rules" => vouch_core::recovery_json::rules_json_text,
         "reasoning_rules" => vouch_core::reasoning_json::rules_json_text,
         "accountability_rules" => vouch_core::accountability_json::rules_json_text,
+        "tool_rules" => vouch_core::tool_rules::rules_json_text,
+        "transport_rules" => vouch_core::transport_rules::rules_json_text,
+        "media_rules" => vouch_core::media_rules::rules_json_text,
         "limits_rules" => vouch_core::limits::rules_json_text,
         "identity_rules" => vouch_core::identity::rules_json_text,
         other => return Err(refused(format!("no core entry point named {other:?}"))),
@@ -356,6 +359,26 @@ fn call_secret(py: Python<'_>, name: &str, request: String) -> PyResult<Py<PyStr
         })
         .map_err(refused)?;
     Ok(PyString::new(py, &text).unbind())
+}
+
+/// The media rules that read a whole file or sound (see
+/// `vouch_core::media_rules::bytes_json`): the answer in JSON text, and the
+/// marked sound of "watermarkEmbed" (else None).
+#[pyfunction]
+fn media_bytes(
+    py: Python<'_>,
+    request: &str,
+    data: &[u8],
+) -> PyResult<(String, Option<Py<PyBytes>>)> {
+    let (answer, marked) = py
+        .detach(|| {
+            vouch_core::media_rules::bytes_json_text(request, data).map_err(|e| e.to_string())
+        })
+        .map_err(refused)?;
+    Ok((
+        answer.to_string(),
+        marked.map(|bytes| PyBytes::new(py, &bytes).unbind()),
+    ))
 }
 
 /// The host clock as a protocol time (whole seconds, UTC).
@@ -532,6 +555,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("CoreError", m.py().get_type::<CoreError>())?;
     m.add_function(wrap_pyfunction!(call, m)?)?;
     m.add_function(wrap_pyfunction!(call_secret, m)?)?;
+    m.add_function(wrap_pyfunction!(media_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(threshold, m)?)?;
     m.add_function(wrap_pyfunction!(issue_credential, m)?)?;
     m.add_function(wrap_pyfunction!(robotics, m)?)?;
