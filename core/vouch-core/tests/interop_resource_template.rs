@@ -10,18 +10,17 @@ use vouch_core::authority_state::parse_json_no_duplicates;
 use vouch_core::call_text::{fill_template, template_problem};
 use vouch_core::guard::rules_json;
 
-fn vector(name: &str) -> Option<Value> {
+fn vector(name: &str) -> Value {
     let path = format!(
         "{}/../../test-vectors/resource-template/{name}",
         env!("CARGO_MANIFEST_DIR")
     );
-    let text = fs::read_to_string(path).ok()?;
-    Some(serde_json::from_str(&text).expect("a vector"))
+    serde_json::from_str(&fs::read_to_string(path).expect("read the vector")).expect("a vector")
 }
 
 #[test]
 fn a_template_gives_the_shared_text() {
-    let all = vector("vector.json").expect("the vector");
+    let all = vector("vector.json");
     let cases = all["cases"].as_array().unwrap();
     assert!(cases.len() >= 85);
     for case in cases {
@@ -34,6 +33,30 @@ fn a_template_gives_the_shared_text() {
         let problem = template_problem(template.as_str().unwrap());
         let problem = problem.unwrap_or_else(|| panic!("{template} is accepted"));
         assert!(problem.contains("fields only") || problem.contains("between the fields"));
+    }
+}
+
+#[test]
+fn a_tool_call_becomes_the_shared_call() {
+    let all = vector("tool-call.json");
+    let cases = all["cases"].as_array().unwrap();
+    assert!(cases.len() > 50);
+    for case in cases {
+        let languages = case.get("languages").and_then(Value::as_array);
+        assert!(languages.is_none_or(|l| l.contains(&json!("rust"))));
+        // The params go in as the text they came as.
+        let request = format!(
+            "{{\"fn\":\"toolCall\",\"params\":{},\"resource\":{},\"amount\":{},\"schemaDefaults\":{}}}",
+            case["params"].as_str().unwrap(),
+            case["resource"],
+            case["amount"],
+            case["schemaDefaults"],
+        );
+        let got = parse_json_no_duplicates(&request).and_then(|request| rules_json(&request));
+        match case["expect"]["refused"] == true {
+            true => assert!(got.is_err(), "{}", case["name"]),
+            false => assert_eq!(got.unwrap(), case["expect"], "{}", case["name"]),
+        }
     }
 }
 
