@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Heartbeat sessions recover by themselves after a pause.** Say an agent's computer sleeps for five minutes. `HeartbeatScheduler` now opens a new session and gets a voucher again. Say its clock jumps ahead and is put right. The same session goes on. It works the same with one validator and with several, and when the agent's program starts again in between.
-- **An agent that does a lot between two heartbeats keeps its session.** One heartbeat reports up to 10,000 actions, and the rest go into the next one. A session's first heartbeat stays under 4096 bytes, so it takes the first 60 or so actions. A session holds up to 40,000 actions waiting. Past that, `record_action` stops with a message: record fewer actions, or send heartbeats more often.
+- **An agent that does a lot between two heartbeats keeps its session.** One heartbeat reports up to 10,000 actions, and the rest go into the next one. A session's first heartbeat stays under 4096 bytes, so it takes the first 60 or so actions. Actions that wait are kept as short hashes, and none is dropped. Past 40,000 waiting, the session logs a warning: record fewer actions, or send heartbeats more often.
 - **What a heartbeat reported reaches a validator.** When a new session starts before a validator took the last heartbeat, that heartbeat's actions and counts go into the new session, the oldest first.
 
 ### Changed
@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The scheduler can ask the validator for its name.** Most validators take only heartbeats that name them. Pass `validator_url="https://validator.example.com"` to `HeartbeatScheduler` and it looks the name up. It keeps the name when the first voucher that comes back is that validator's. If a heartbeat names no validator, the refusal now says what to do. An audience you set on a running session goes into the heartbeat that is waiting.
 - **A heartbeat session belongs to one process.** If your program forks, make a new `HeartbeatSession` in the child. The parent's session stops there with a message that says so.
 - **A session's first heartbeat has a fixed shape.** It carries no canary reveal, and it is the one heartbeat that names the session it follows. It must be plain JSON, nested at most 120 levels, with whole numbers that fit in 64 bits. With `--session-lineage enforce` it must also be at most 4096 bytes. The SDK already builds it this way, so there is nothing to change unless you build heartbeats yourself.
-- **`--lapse-requires-reset` works only with `--session-lineage enforce`.** With another mode, `vouch validator` still starts, and prints a warning with the command to use. With both, a session that was quiet for more than `maxMissed` intervals counts as lapsed.
+- **`--lapse-requires-reset` works only with `--session-lineage enforce`.** With another mode, `vouch validator` still starts, and prints a warning with the command to use. With both, a session that was quiet for more than `maxMissed` intervals counts as lapsed, and a lapsed session is kept until `POST /reset`. When there is no room left, new sessions are refused (too_many_sessions).
 - `restart_on_broken_chain=True` works the same with one validator. `validator_url` needs `learn_audience`, which is on by default.
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
 

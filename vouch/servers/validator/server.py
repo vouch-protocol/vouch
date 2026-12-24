@@ -1676,7 +1676,9 @@ class _SessionStore(MemoryHeartbeatStore):
     refused. Agents named in `exempt` (the accepted list) count toward the
     total but are never refused by it, so a crowd of other agents cannot lock
     them out. With `--lapse-requires-reset` the validator has it keep a session
-    that went quiet for `idle_seconds` as a lapsed one.
+    that went quiet for `idle_seconds` as a lapsed one, and no lapsed or
+    broken session is then let go but by POST /reset: when there is no room,
+    a new session is refused.
 
     Session keys are JSON arrays [subject_did, session_id] (see
     `vouch.heartbeat.validator.session_key`), so the agent is read back from the key.

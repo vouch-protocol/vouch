@@ -254,9 +254,12 @@ MAX_EVIDENCE_BYTES = 4096
 # The most actions one heartbeat reports (its `actionLeafHashes`). A validator
 # service takes no more. What is over goes into the next heartbeat.
 MAX_ACTIONS_PER_HEARTBEAT = 10_000
-# The most actions a session holds waiting to be reported. Past that,
-# record_action refuses: the agent records more than its heartbeats carry.
-_MAX_WAITING_ACTIONS = 4 * MAX_ACTIONS_PER_HEARTBEAT
+# When more actions than this wait to be reported, the session logs a
+# warning (once each time the number goes past it): the agent records more
+# than its heartbeats carry, or no validator has taken a heartbeat for a
+# while. Nothing is refused or dropped: each waiting action is kept as its
+# 32-byte leaf hash only.
+_WAITING_ACTIONS_WARNING = 4 * MAX_ACTIONS_PER_HEARTBEAT
 # What one more action adds to a heartbeat's JSON text: its leaf hash (a
 # multibase SHA-256 digest), two quotes and a comma.
 _LEAF_BYTES = len(_encode_multibase(hash_leaf(b""))) + 3
@@ -682,7 +685,7 @@ def _validate_request_shape(d: Dict[str, Any]) -> None:
         ) from exc
 
 
-def first_heartbeat_problem(request: HeartbeatRequest) -> Optional[str]:
+def _first_heartbeat_problem(request: HeartbeatRequest) -> Optional[str]:
     """Why a heartbeat does not fit its place in its session, or None: a
     session's first heartbeat has nothing to reveal, and only that one names
     the session it follows."""
@@ -763,9 +766,9 @@ class HeartbeatSession:
         run.
 
     A session belongs to the process that made it. In a forked copy of that
-    process it builds, resends and starts nothing (HeartbeatError): make a
-    new session there. Record what a child process did in the first process,
-    which reports it.
+    process every call that uses it (record_action included) raises
+    HeartbeatError: make a new session there, or record what the child
+    process did in the first process, which reports it.
 
     Example:
       ```python
@@ -800,6 +803,9 @@ class HeartbeatSession:
     _resend_opening: Optional[Dict[str, Any]] = field(default=None, init=False, repr=False)
     _interval_index: int = field(default=0, init=False)
     _actions: List[bytes] = field(default_factory=list, init=False)
+    # The warning about many waiting actions was logged, and their number
+    # has not gone back down since.
+    _backlog_told: bool = field(default=False, init=False, repr=False)
     _pending: Optional[HeartbeatRequest] = field(default=None, init=False, repr=False)
     # What the heartbeat in `_pending` reported (its actions, and the
     # collector's signals), until a validator takes it.
@@ -881,9 +887,12 @@ class HeartbeatSession:
 
         Raises:
           HeartbeatError: it is not an AuthorityState about this agent, or
-            larger than 8 KiB.
+            larger than 8 KiB, or this is a forked copy of the session's
+            process.
         """
         from vouch.status.authority import AuthorityStateError, authority_state_digest
+
+        self._check_process()
 
         subject = state.get("credentialSubject") if isinstance(state, dict) else None
         if not isinstance(subject, dict) or subject.get("id") != self.subject_did:
@@ -986,6 +995,7 @@ class HeartbeatSession:
         """A validator accepted a heartbeat of `session_id`: its opening is
         confirmed in the lineage store. For this session, the heartbeat sent
         last is the one accepted, so what it reported is settled."""
+        self._check_process()
         with self._lock:
             self._confirmed_session = session_id
             if session_id == self.session_id:
@@ -1047,7 +1057,7 @@ class HeartbeatSession:
             if waiting is not None:
                 actions, signals = waiting
                 self._actions[0:0] = actions
-                restore = getattr(self.collector, "restore", None)
+                restore = getattr(self.collector, "_restore", None)
                 if signals is not None and callable(restore):
                     restore(signals)
             self.predecessor = predecessor
@@ -1077,12 +1087,16 @@ class HeartbeatSession:
         of this agent too long for a validator to keep (one an older version
         made), the session that opening follows. A validator whose chain
         head is that session never took the long opening, and no link can
-        carry it, so the next session follows that head instead."""
+        carry it, so the next session follows that head instead. None when
+        a validator took the long opening: following the session before it
+        would then put two sessions after one at that validator."""
         before = req.predecessor if req.interval_index == 0 else None
         followed = before.get("session") if isinstance(before, dict) else None
         if not isinstance(followed, str):
             return None
         with self._lock:
+            if followed == self._confirmed_session:
+                return None
             for opening in self._recent_openings:
                 if opening.get("session_id") != followed or opening_text(opening) is not None:
                     continue
@@ -1204,24 +1218,34 @@ class HeartbeatSession:
         string (typically JCS canonical bytes of the action payload).
         Only its leaf hash is kept (32 bytes).
         Actions past MAX_ACTIONS_PER_HEARTBEAT wait for the next heartbeat.
+        Every action is kept until a heartbeat reports it. When more than
+        40,000 wait (four heartbeats' worth), a warning is logged once: record
+        fewer actions, or send heartbeats more often (a shorter
+        `interval_seconds`).
 
         Raises:
-          HeartbeatError: `action_bytes` is not bytes, or 40,000 actions
-            already wait to be reported (four heartbeats' worth). Record
-            fewer actions, or send heartbeats more often (a shorter
-            `interval_seconds`).
+          HeartbeatError: `action_bytes` is not bytes, or this is a forked
+            copy of the session's process.
         """
+        self._check_process()
         if not isinstance(action_bytes, (bytes, bytearray)):
             raise HeartbeatError("action_bytes must be bytes")
         leaf = hash_leaf(bytes(action_bytes))
         with self._lock:
-            if len(self._actions) >= _MAX_WAITING_ACTIONS:
-                raise HeartbeatError(
-                    f"{_MAX_WAITING_ACTIONS} actions already wait to be reported, and a "
-                    f"heartbeat carries at most {MAX_ACTIONS_PER_HEARTBEAT}: record fewer "
-                    "actions, or send heartbeats more often (a shorter interval_seconds)"
-                )
             self._actions.append(leaf)
+            warn = len(self._actions) > _WAITING_ACTIONS_WARNING and not self._backlog_told
+            if warn:
+                self._backlog_told = True
+            elif self._backlog_told and len(self._actions) <= _WAITING_ACTIONS_WARNING:
+                self._backlog_told = False
+        if warn:
+            _log().warning(
+                "%d actions wait to be reported, and a heartbeat carries at most %d: record "
+                "fewer actions, or send heartbeats more often (a shorter interval_seconds). "
+                "They are all kept until a heartbeat reports them",
+                _WAITING_ACTIONS_WARNING,
+                MAX_ACTIONS_PER_HEARTBEAT,
+            )
 
     def build_request(self, *, now: Optional[datetime] = None) -> HeartbeatRequest:
         """
@@ -1275,7 +1299,7 @@ class HeartbeatSession:
             try:
                 opening = self._interval_index == 0
                 digest = self.collector.digest()
-                snapshot = getattr(self.collector, "snapshot", None)
+                snapshot = getattr(self.collector, "_snapshot", None)
                 signals = snapshot() if callable(snapshot) else None
                 count = min(len(self._actions), MAX_ACTIONS_PER_HEARTBEAT)
                 if opening:

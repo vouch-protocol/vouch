@@ -692,9 +692,9 @@ heartbeat in `scheduler.latest_voucher`.
   follows that last one directly.
 - One heartbeat reports up to 10,000 actions. The rest go into the next one. A
   session's first heartbeat stays under 4096 bytes, so it takes the first 60 or so
-  actions. A session holds up to 40,000 actions waiting. Past that,
-  `record_action` stops with a message: record fewer actions, or send heartbeats
-  more often.
+  actions. Actions that wait are kept as short hashes, and none is dropped. Past
+  40,000 waiting, the session logs a warning: record fewer actions, or send
+  heartbeats more often.
 - What a heartbeat reported is kept until a validator takes it. When a new session
   starts first, its actions and counts go into the new session's heartbeats.
 
@@ -860,7 +860,7 @@ These are the command-line flags:
 | `--trusted-authority <DID=KEY>` | none | An authority whose AuthorityState the validator takes, as DID=Multikey, or a did:key DID alone. Repeat for each. Give every quorum member the same list |
 | `--max-authority-state-seconds` | 3600 | The longest lifetime of an AuthorityState the validator takes |
 | `--session-lineage` | report | `off`, `report` or `enforce` (see Session lineage below). `report` records and reports, refusing nothing |
-| `--lapse-requires-reset` | off | Refuse a new session that follows a lapsed one until `POST /reset` clears the lapsed session. A session quiet for more than `maxMissed` intervals counts as lapsed. Works only with `--session-lineage enforce`. With another mode the validator starts and prints a warning |
+| `--lapse-requires-reset` | off | Refuse a new session that follows a lapsed one until `POST /reset` clears the lapsed session. A session quiet for more than `maxMissed` intervals counts as lapsed. Works only with `--session-lineage enforce`. With another mode the validator starts and prints a warning. A lapsed session is then kept until `POST /reset`. When there is no room left, new sessions are refused (too_many_sessions) |
 
 The policy file's `heartbeat.validator` section holds the rest:
 

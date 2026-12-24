@@ -74,7 +74,7 @@ MAX_LINEAGE_LINKS = 4
 MAX_OPENING_BYTES = 4096
 EQUIVOCATION_TYPE = "VouchHeartbeatEquivocation"
 # What a registry keeps for a key it froze without a proof to show.
-UNPROVEN_FREEZE_TYPE = "VouchHeartbeatUnprovenFreeze"
+_UNPROVEN_FREEZE_TYPE = "VouchHeartbeatUnprovenFreeze"
 # What the proof check says of a proof made of one opening twice, when that
 # opening can stand in a proof.
 _OPENING_CHECKS = (False, "proof_same_session")
@@ -232,7 +232,7 @@ def verify_equivocation_proof(proof: Any, public_key: Any) -> Tuple[bool, str]:
     return bool(verdict["valid"]), verdict["reason"]
 
 
-def opening_problem(
+def _opening_problem(
     opening: Dict[str, Any], did: str, key: str, *, must_keep: bool = False
 ) -> Optional[str]:
     """Why a validator does not take `opening` (a signed first heartbeat,
@@ -358,7 +358,7 @@ def _entry_problem(entry: Any) -> Optional[str]:
 
 def _is_proof(kept: Any) -> bool:
     """True for a kept freeze record that is a proof to show."""
-    return isinstance(kept, dict) and kept.get("type") != UNPROVEN_FREEZE_TYPE
+    return isinstance(kept, dict) and kept.get("type") != _UNPROVEN_FREEZE_TYPE
 
 
 def _opening_bytes(record: Any) -> int:
@@ -732,7 +732,7 @@ class LineageRegistry:
             accept=False,
             reason=REASON_AGENT_FROZEN,
             unproven={
-                "type": UNPROVEN_FREEZE_TYPE,
+                "type": _UNPROVEN_FREEZE_TYPE,
                 "agent": did,
                 "predecessor": pk,
                 "sessions": [prior["session"], session_id],
@@ -917,7 +917,7 @@ def _checked_link(
     will do: an agent reads what a validator shows it that way, since only
     its key can have signed it."""
     from vouch.crypto import data_integrity
-    from vouch.heartbeat.session import HeartbeatError, HeartbeatRequest, first_heartbeat_problem
+    from vouch.heartbeat.session import HeartbeatError, HeartbeatRequest, _first_heartbeat_problem
     from vouch.crypto.multikey import decode
 
     if not isinstance(link, dict):
@@ -940,7 +940,7 @@ def _checked_link(
         if not isinstance(method, str) or method.split("#", 1)[0] != did:
             return None
     elif (
-        first_heartbeat_problem(request) is not None
+        _first_heartbeat_problem(request) is not None
         or signature.get("proofPurpose") != "assertionMethod"
         or not data_integrity.proof_names_issuer(signature, did)
     ):
@@ -951,7 +951,7 @@ def _checked_link(
         alg, raw = decode(key)
         if alg != "Ed25519" or not data_integrity.verify_proof(signed, public_key_from_bytes(raw)):
             return None
-        if not any_name and opening_problem(signed, did, key) is not None:
+        if not any_name and _opening_problem(signed, did, key) is not None:
             # Recorded links are kept for proofs, so each must hold in one.
             return None
     except Exception:  # noqa: BLE001 - a link that does not verify is no link
@@ -1223,8 +1223,6 @@ __all__ = [
     "LineageDecision",
     "LineageRegistry",
     "AgentLineageStore",
-    "UNPROVEN_FREEZE_TYPE",
-    "opening_problem",
     "build_equivocation_proof",
     "verify_equivocation_proof",
     "proof_applies_to",

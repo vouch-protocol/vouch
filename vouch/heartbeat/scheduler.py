@@ -68,6 +68,7 @@ from vouch.heartbeat.session import (
     HeartbeatSession,
     HeartbeatSessionSuperseded,
     MAX_AUDIENCE,
+    MAX_DID_LENGTH,
     MAX_EVIDENCE_BYTES,
     MAX_EVIDENCE_ITEMS,
     STALE_REASON_PREFIX,
@@ -148,11 +149,12 @@ def _verified_issuer(
     return issuer if ok else None
 
 
-def _reason_text(reason: Any) -> str:
-    """One refusal reason as it is read and logged: cut to 200 characters,
-    each character that does not print (a line break, say) written as its
-    escape, so a reason can never look like a log line of its own."""
-    text = str(reason)[:200]
+def _reason_text(reason: Any, limit: int = 200) -> str:
+    """One refusal reason (or other text from a validator) as it is read
+    and logged: cut to `limit` characters, each character that does not
+    print (a line break, say) written as its escape, so it can never look
+    like a log line of its own."""
+    text = str(reason)[:limit]
     if text.isprintable():
         return text
     return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
@@ -183,6 +185,10 @@ _QUORUM_NOT_MET = "quorum_not_met"
 # What a voucher check says of a voucher that is signed as it should be and
 # dated outside this clock's window.
 _VOUCHER_DATE_REASONS = ("voucher_not_yet_valid", "voucher_expired")
+
+# The most of a validator's own help text an error shows: room for every
+# DID a heartbeat's audience can name, and a sentence around them.
+_HELP_LIMIT = 200 + MAX_AUDIENCE * (MAX_DID_LENGTH + 2)
 
 _AUDIENCE_HELP = (
     "This validator takes only heartbeats that name it. Set audience on the HeartbeatSession "
@@ -877,7 +883,7 @@ class HeartbeatScheduler:
         if "audience_missing" not in reasons:
             return ""
         if isinstance(said, str) and said.strip():
-            return f". The validator says: {_shown(said, 300)}"
+            return f". The validator says: {_reason_text(said.strip(), _HELP_LIMIT)}"
         if self._healthz is not None:
             return (
                 f". This validator takes only heartbeats that name it, and {self._healthz} "
@@ -1015,6 +1021,7 @@ class HeartbeatScheduler:
         equivocation: Any,
         members: List[int],
         head: Any = None,
+        may_leave_openings: bool = True,
     ) -> Optional[HeartbeatError]:
         """The error for a session-lineage answer, or None. A superseded
         session is reported and followed by a new session that names it.
@@ -1023,7 +1030,11 @@ class HeartbeatScheduler:
         lineage_required): a head opening signed with this agent's key that
         it never signed raises HeartbeatKeyCopySuspected; when this session
         named no predecessor (the agent does not know its history), the next
-        session follows the head; otherwise the openings ride along."""
+        session follows the head. When the head is the last session a
+        validator took, or the session before an opening too long to keep,
+        and `may_leave_openings` (every validator answered with that same
+        head), the next session follows it too. Otherwise the openings ride
+        along."""
         from vouch.heartbeat.lineage import LINEAGE_REASONS, foreign_head_opening, freeze_verdict
 
         if REASON_AGENT_FROZEN in reasons:
@@ -1092,28 +1103,32 @@ class HeartbeatScheduler:
                     "no predecessor (" + ", ".join(found) + "): a new session that follows "
                     "the head starts at the next heartbeat"
                 )
-            if (
-                req.interval_index == 0
+            usable = (
+                may_leave_openings
+                and req.interval_index == 0
                 and isinstance(followed, str)
                 and followed != req.session_id
                 and req.predecessor != {"session": followed}
-                and followed
-                in (
-                    self.session._confirmed_session,  # noqa: SLF001
-                    self.session._before_unkeepable(req),  # noqa: SLF001
+            )
+            if usable and followed == self.session._confirmed_session:  # noqa: SLF001
+                what = "the last session of this agent a validator took"
+            elif usable and followed == self.session._before_unkeepable(req):  # noqa: SLF001
+                what = (
+                    "the session before an opening of this agent too long for a validator to keep"
                 )
-            ):
-                # The validator's head is the last session of this agent that
-                # a validator took (or the one before an opening too long to
-                # keep), so no validator took the sessions opened since, and
-                # they cannot all ride along as links. The next session
-                # follows the head.
+            else:
+                what = None
+            if what is not None:
+                # No validator took the sessions this agent opened since the
+                # head (every one that answered shows that head), and they
+                # cannot all ride along as links. The next session follows
+                # the head.
                 self._restart(follow=followed)
                 return HeartbeatError(
                     "the validator could not link this session to its chain head ("
                     + ", ".join(found)
-                    + "), the last session of this agent a validator took: a new session "
-                    "that follows the head starts at the next heartbeat"
+                    + f"), {what}: a new session that follows the head starts at the "
+                    "next heartbeat"
                 )
         if found:
             # The validator could not place this session in its chain: send
@@ -1255,13 +1270,15 @@ class HeartbeatScheduler:
             elif answer.refused and i not in flagged and i not in unplaced:
                 self._refusals_in_row[i] += 1
                 # A refusal of the date alone is answered by the date of the
-                # resend, never by a new session. And a new session carries
+                # resend, never by a new session, and a validator that cannot
+                # judge any heartbeat now (an outage, a rate limit) refuses a
+                # new session the same way. And a new session carries
                 # the openings of MAX_LINEAGE_LINKS sessions before it, so a
                 # validator that took none of that many is not sent one more:
                 # the last link is left for a program that starts again.
                 if (
                     self._refusals_in_row[i] > self.max_missed_intervals
-                    and not _only_the_date(answer.reasons)
+                    and not _a_new_session_cannot_help(answer.reasons)
                     and self._behind[i] < MAX_LINEAGE_LINKS
                 ):
                     stuck.append(i)
@@ -1329,13 +1346,18 @@ class HeartbeatScheduler:
                 if isinstance(answers[i].lineage_head, dict)
             ]
             sessions = {head.get("session") for _, head in heads}
+            # Leaving the openings since the head behind is safe only when
+            # every member shows that head: a member that took one of them
+            # (or gave no answer, and may have) would see two sessions
+            # follow one.
+            every_member = len(heads) == count and len(sessions) == 1
             for i, head in heads:
                 found = [r for r in answers[i].reasons if r in LINEAGE_REASONS]
                 if len(sessions) != 1 or accepting:
                     # Members disagree on the head, or one accepted: never
                     # follow a head, only check it.
                     head = {"opening": head.get("opening")}
-                error = self._lineage_error(req, found, None, [i], head)
+                error = self._lineage_error(req, found, None, [i], head, every_member)
                 if isinstance(error, HeartbeatKeyCopySuspected) or (
                     error is not None and self.session.session_id != req.session_id
                 ):

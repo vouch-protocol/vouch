@@ -15,6 +15,19 @@
       ]
     },
     {
+      "id": "cl-22-lapse-requires-reset-refuses-new-sessions-when-full",
+      "source": "CHANGELOG.md",
+      "line": 22,
+      "text": "When there is no room left, new sessions are refused (too_many_sessions).",
+      "tests": [
+        "tests/test_heartbeat_recovery.py::test_a_full_store_never_lets_go_of_a_lapsed_session",
+        "tests/test_heartbeat_recovery.py::test_agents_that_are_not_listed_share_the_room_for_lapsed_sessions"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-46-a-later-round-with-no-new-credential-says-each-r",
       "source": "CHANGELOG.md",
       "line": 39,

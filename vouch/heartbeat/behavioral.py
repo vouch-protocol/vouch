@@ -186,9 +186,9 @@ class BehavioralCollector:
                 digest["resourcesTotal"] = len(self._resources_seen)
             return digest
 
-    def snapshot(self) -> Dict[str, Any]:
+    def _snapshot(self) -> Dict[str, Any]:
         """
-        What was recorded since the last `reset`, to hand to `restore` when
+        What was recorded since the last `reset`, to hand to `_restore` when
         the heartbeat that reported it reached no validator.
         """
         with self._lock:
@@ -201,9 +201,9 @@ class BehavioralCollector:
                 "samples": list(self._samples),
             }
 
-    def restore(self, earlier: Dict[str, Any]) -> None:
+    def _restore(self, earlier: Dict[str, Any]) -> None:
         """
-        Put back what an earlier `snapshot` held, in front of what was
+        Put back what an earlier `_snapshot` held, in front of what was
         recorded since, so the next digest reports both.
         """
         with self._lock:
