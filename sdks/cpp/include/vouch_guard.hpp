@@ -1,0 +1,1173 @@
+// The Vouch Protocol guard for C++ (header only, C++17).
+//
+// A guard answers one question: may this call run? It needs a policy (a
+// vouch-policy.json file, or rules written here) and the caller's credential.
+//
+//   vouch::Guard gate(vouch::Policy::load());            // vouch-policy.json
+//   std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7"),
+//                              [&] { return read_customer(7); });  // or throws RefusedError
+//
+// The Rust core decides. This header reads the files and the clock, calls your
+// functions, and hands their answers to the core. When anything goes wrong on
+// the way, the answer is no.
+
+#ifndef VOUCH_GUARD_HPP
+#define VOUCH_GUARD_HPP
+
+#include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <list>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <string>
+#include <system_error>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <pwd.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
+
+#include "vouch.hpp"
+#include "vouch_json.hpp"
+#include "vouch_replay.hpp"
+
+namespace vouch {
+
+// -- why a call was refused ------------------------------------------------------
+
+// Every reason a guard can give, the same text in every language.
+inline constexpr const char* REASON_NO_CREDENTIAL = "no credential";
+inline constexpr const char* REASON_NOT_READABLE = "credential not readable";
+inline constexpr const char* REASON_BODY_TOO_LARGE = "request body too large";
+inline constexpr const char* REASON_UNTRUSTED_ISSUER = "untrusted issuer";
+inline constexpr const char* REASON_DID_NOT_VERIFY = "credential did not verify";
+inline constexpr const char* REASON_MISMATCH = "credential does not match request";
+inline constexpr const char* REASON_ALREADY_USED = "credential already used";
+inline constexpr const char* REASON_REVOKED = "credential revoked";
+inline constexpr const char* REASON_SUSPENDED = "credential suspended";
+inline constexpr const char* REASON_STATUS_UNAVAILABLE = "revocation status unavailable";
+inline constexpr const char* REASON_GRANT_REVOKED = "grant revoked";
+inline constexpr const char* REASON_GRANT_SUSPENDED = "grant suspended";
+inline constexpr const char* REASON_GRANT_STATUS_UNAVAILABLE = "grant status unavailable";
+inline constexpr const char* REASON_NOT_PROTECTED = "tool is not protected";
+inline constexpr const char* REASON_BUSY = "too many credential checks in progress";
+inline constexpr const char* REASON_BUSY_ISSUER =
+    "too many credential checks in progress for this issuer";
+inline constexpr const char* REASON_NO_SESSION = "no live session";
+inline constexpr const char* REASON_LOW_TRUST = "trust below threshold";
+inline constexpr const char* REASON_AUTHORITY = "authority not fresh";
+inline constexpr const char* REASON_INTENT = "intent not fresh";
+inline constexpr const char* REASON_UNKNOWN_DID = "unknown did";
+inline constexpr const char* REASON_NO_MATCHING_RULE = "no matching rule";
+inline constexpr const char* REASON_RESOURCE_OUTSIDE_SCOPE = "resource outside scope";
+inline constexpr const char* REASON_INVALID_RESOURCE = "invalid resource";
+inline constexpr const char* REASON_MALFORMED_RULES = "malformed rules";
+
+inline constexpr const char* REASONS[] = {
+    REASON_NO_CREDENTIAL,
+    REASON_NOT_READABLE,
+    REASON_BODY_TOO_LARGE,
+    REASON_UNTRUSTED_ISSUER,
+    REASON_DID_NOT_VERIFY,
+    REASON_MISMATCH,
+    REASON_ALREADY_USED,
+    REASON_REVOKED,
+    REASON_SUSPENDED,
+    REASON_STATUS_UNAVAILABLE,
+    REASON_GRANT_REVOKED,
+    REASON_GRANT_SUSPENDED,
+    REASON_GRANT_STATUS_UNAVAILABLE,
+    REASON_NOT_PROTECTED,
+    REASON_BUSY,
+    REASON_BUSY_ISSUER,
+    REASON_NO_SESSION,
+    REASON_LOW_TRUST,
+    REASON_AUTHORITY,
+    REASON_INTENT,
+    REASON_UNKNOWN_DID,
+    REASON_NO_MATCHING_RULE,
+    REASON_RESOURCE_OUTSIDE_SCOPE,
+    REASON_INVALID_RESOURCE,
+    REASON_MALFORMED_RULES,
+};
+
+// The details this header gives by itself. All others come from the core.
+inline constexpr const char* DETAIL_FAILED =
+    "signature, issuer binding, or validity window failed";
+inline constexpr const char* DETAIL_NOT_JSON = "not valid JSON";
+inline constexpr const char* DETAIL_NOT_CANONICAL = "arguments cannot be canonicalized";
+inline constexpr const char* DETAIL_CALL_AMOUNT =
+    "the call's amount is not a finite number the guard can compare";
+
+// -- errors ----------------------------------------------------------------------
+
+// A policy cannot be used. No guard is made from it.
+class PolicyError : public VouchError {
+ public:
+  explicit PolicyError(const std::string& message) : VouchError(message), errors_{message} {}
+  // All the mistakes found, one line for each.
+  explicit PolicyError(std::vector<std::string> errors)
+      : VouchError(joined(errors)), errors_(std::move(errors)) {}
+  const std::vector<std::string>& errors() const noexcept { return errors_; }
+
+ private:
+  static std::string joined(const std::vector<std::string>& errors) {
+    std::string out;
+    for (const std::string& line : errors) out += (out.empty() ? "" : "\n") + line;
+    return out.empty() ? "the policy cannot be used" : out;
+  }
+  std::vector<std::string> errors_;
+};
+
+// -- the core --------------------------------------------------------------------
+
+namespace guard_detail {
+
+using detail::is_utf8;
+using detail::Json;
+
+// Ask the core one question. An error, or an answer that is not JSON, throws.
+inline Json ask_core(char* (*entry)(const char*, char**), const char* fn, Json request) {
+  request.set("fn", Json::text(fn));
+  char* err = nullptr;
+  char* answer = entry(request.dump().c_str(), &err);
+  return Json::parse(detail::take(answer, err));
+}
+
+inline std::vector<std::string> error_lines(const Json& answer) {
+  std::vector<std::string> out;
+  for (const Json& line : answer.at("errors").as_list()) out.push_back(line.as_text());
+  return out;
+}
+
+// -- files -------------------------------------------------------------------------
+
+inline constexpr size_t kMaxFileBytes = 1 << 20;  // 1 MiB
+
+// A file name as a shell reads it, for a command in a message.
+inline std::string shell_quote(const std::string& text) {
+  static const std::string plain =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_@%+=:,./-";
+  if (!text.empty() && text.find_first_not_of(plain) == std::string::npos) return text;
+  std::string out = "'";
+  for (char c : text) out += c == '\'' ? std::string("'\"'\"'") : std::string(1, c);
+  return out + "'";
+}
+
+#if !defined(_WIN32)
+
+inline std::vector<std::string> split(const std::string& text, char between) {
+  std::vector<std::string> out;
+  std::string part;
+  for (std::istringstream in(text); std::getline(in, part, between);) out.push_back(part);
+  return out;
+}
+
+// True when a group has a member other than `owner`. A group that cannot be
+// looked up counts as one that has.
+inline bool group_has_others(gid_t gid, const std::string& owner) {
+  std::ifstream file("/etc/group");
+  std::string line;
+  while (std::getline(file, line)) {
+    const std::vector<std::string> parts = split(line, ':');
+    if (parts.size() < 3 || parts[2] != std::to_string(gid)) continue;
+    for (const std::string& member : split(parts.size() > 3 ? parts[3] : "", ',')) {
+      if (!member.empty() && member != owner) return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+// True when a user other than `uid` has the group as their main one. Such a
+// user is not listed in /etc/group.
+inline bool main_group_of_others(gid_t gid, uid_t uid) {
+  std::ifstream file("/etc/passwd");
+  if (!file) return true;
+  std::string line;
+  while (std::getline(file, line)) {
+    const std::vector<std::string> parts = split(line, ':');
+    if (parts.size() >= 4 && parts[3] == std::to_string(gid) && parts[2] != std::to_string(uid)) {
+      return true;
+    }
+  }
+  return file.bad();
+}
+
+inline bool owned_by_another(const struct stat& info) {
+  return info.st_uid != geteuid() && info.st_uid != 0;
+}
+
+// True when a user other than the file's owner (and root) can change it. Group
+// write is fine only on the owner's own private group.
+inline bool others_can_write(const struct stat& info) {
+  if (owned_by_another(info) || (info.st_mode & S_IWOTH) != 0) return true;
+  if ((info.st_mode & S_IWGRP) == 0) return false;
+  std::vector<char> space(1024);
+  struct passwd entry {};
+  struct passwd* owner = nullptr;
+  int failed;
+  while ((failed = getpwuid_r(info.st_uid, &entry, space.data(), space.size(), &owner)) == ERANGE &&
+         space.size() < kMaxFileBytes) {
+    space.resize(space.size() * 2);
+  }
+  if (failed != 0 || owner == nullptr || owner->pw_gid != info.st_gid) return true;
+  return group_has_others(info.st_gid, owner->pw_name) ||
+         main_group_of_others(info.st_gid, info.st_uid);
+}
+
+#endif
+
+// Read a file only this user (or root) can change: a regular file of at most
+// 1 MiB. Nothing when there is no such file. `kind` names it in the errors.
+inline std::optional<std::string> read_own_file(const std::string& file, const std::string& kind) {
+  const auto unreadable = [&](const std::string& why) {
+    return PolicyError(file + ": cannot read the " + kind + " (" + why + ")");
+  };
+  const auto too_large = [&] { return PolicyError(file + ": " + kind + " is larger than 1 MiB"); };
+  if (file.find('\0') != std::string::npos) throw PolicyError("the name of the " + kind + " holds a zero byte");
+  std::string out;
+#if defined(_WIN32)
+  // The access rules of Windows are not checked.
+  std::error_code problem;
+  const auto status = std::filesystem::status(file, problem);
+  if (status.type() == std::filesystem::file_type::not_found) return std::nullopt;
+  if (!std::filesystem::is_regular_file(status)) throw unreadable("not a regular file");
+  std::ifstream in(file, std::ios::binary);
+  if (!in) throw unreadable("OSError");
+  out.resize(kMaxFileBytes + 1);
+  in.read(&out[0], static_cast<std::streamsize>(out.size()));
+  if (in.bad()) throw unreadable("OSError");
+  out.resize(static_cast<size_t>(in.gcount()));
+#else
+  const auto why = [](int code) -> std::string {
+    return code == EACCES || code == EPERM ? "PermissionError" : "OSError";
+  };
+  struct Open {
+    int fd;
+    ~Open() {
+      if (fd >= 0) close(fd);
+    }
+  } opened{::open(file.c_str(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)};
+  if (opened.fd < 0) {
+    if (errno == ENOENT) return std::nullopt;
+    throw unreadable(why(errno));
+  }
+  struct stat info {};
+  if (fstat(opened.fd, &info) != 0) throw unreadable(why(errno));
+  if (!S_ISREG(info.st_mode)) throw unreadable("not a regular file");
+  if (others_can_write(info)) {
+    throw PolicyError(file + ": " + kind + " can be changed by other users (" +
+                      (owned_by_another(info) ? "it belongs to another user"
+                                              : "to fix it, run: chmod go-w " + shell_quote(file)) +
+                      ")");
+  }
+  char block[16384];
+  for (;;) {
+    const ssize_t got = read(opened.fd, block, sizeof block);
+    if (got < 0 && errno == EINTR) continue;
+    if (got < 0) throw unreadable(why(errno));  // never a part taken for the whole
+    if (got == 0) break;
+    out.append(block, static_cast<size_t>(got));
+    if (out.size() > kMaxFileBytes) throw too_large();
+  }
+#endif
+  if (out.size() > kMaxFileBytes) throw too_large();
+  return out;
+}
+
+// Whether a name is there at all, even as a link that leads nowhere.
+inline bool is_there(const std::string& file) {
+  std::error_code problem;
+  const auto type = std::filesystem::symlink_status(file, problem).type();
+  return type != std::filesystem::file_type::not_found;
+}
+
+// The file of agents and grants this server revoked for itself. `vouch revoke`
+// writes it, next to the policy file or where the policy says. The guard reads
+// it once for each call, so a change counts from the next call on.
+class RevokedList {
+ public:
+  RevokedList() = default;  // a policy written in code that names no list
+  RevokedList(std::string policy_file, std::string named)
+      : policy_file_(std::move(policy_file)), named_(std::move(named)) {
+    if (!policy_file_.empty() || !named_.empty()) folder_ = std::filesystem::current_path();
+  }
+
+  // The list's text, or nothing when this server has no list. It throws when
+  // the list cannot be read, or when there was one and it is gone.
+  std::optional<std::string> read() const {
+    if (folder_.empty()) return std::nullopt;
+    const std::string file = path();
+    std::optional<std::string> text = read_own_file(file, "revoked list");
+    std::lock_guard<std::mutex> lock(seen().mutex);
+    std::set<std::string>& files = seen().files;
+    if (!text) {
+      if (named_.empty() && !is_there(file) && files.count(file) == 0 &&
+          files.count(policy_file_) == 0) {
+        return std::nullopt;
+      }
+      throw PolicyError(file +
+                        ": the revoked list is not there, so every call is refused. Put the file "
+                        "back. If there never was one, start it: vouch revoke --new-list");
+    }
+    files.insert(file);
+    if (!policy_file_.empty()) files.insert(policy_file_);
+    if (!is_utf8(*text)) throw PolicyError(file + ": the revoked list is not UTF-8 text");
+    return text;
+  }
+
+ private:
+  // What this process has read. A list that was there once must stay.
+  struct Seen {
+    std::mutex mutex;
+    std::set<std::string> files;
+  };
+  static Seen& seen() {
+    static Seen one;
+    return one;
+  }
+
+  // The folder is the one of the file a link leads to, so the command and the
+  // server always mean one place. Only the system knows where a path with a link
+  // in it leads, so no path is ever shortened as text.
+  std::string path() const {
+    namespace fs = std::filesystem;
+    const fs::path name = named_.empty() ? "vouch-revoked.json" : named_;
+    if (name.is_absolute()) return name.string();
+    fs::path folder = folder_;
+    if (!policy_file_.empty()) {
+      std::error_code problem;
+      folder = fs::path(policy_file_).parent_path();
+      const fs::path real = fs::canonical(policy_file_, problem);
+      if (!problem) {
+        folder = real.parent_path();
+      } else {
+        const fs::path real_folder = fs::canonical(folder, problem);
+        if (!problem) folder = real_folder;
+      }
+    }
+    return (folder / name).string();
+  }
+
+  std::string policy_file_;
+  std::string named_;
+  std::filesystem::path folder_;
+};
+
+// The newest version of each did:webvh DID this process has verified. The log of
+// such a DID only grows, so a log without the version seen before is an old one,
+// and the core refuses it. Every guard shares one record.
+//
+// It keeps 65,536 DIDs and then forgets the one used longest ago. A DID the
+// policy names is never forgotten.
+class DidVersions {
+ public:
+  static DidVersions& shared() {
+    static DidVersions one;
+    return one;
+  }
+
+  void never_forget(const std::string& did) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (named_.count(did) == 0) named_[did] = find(did);
+  }
+
+  // The newest version seen, or empty text.
+  std::string newest(const std::string& did) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return find(did);
+  }
+
+  // Remember a version the core verified. False when a later one was seen, or
+  // another one with the same number.
+  bool keep(const std::string& did, const std::string& version) {
+    const long number = number_of(version);
+    std::lock_guard<std::mutex> lock(mutex_);
+    const std::string now = find(did);
+    if (!now.empty() && number_of(now) >= number) return now == version;
+    const auto named = named_.find(did);
+    if (named != named_.end()) {
+      named->second = version;
+    } else if (const auto old = places_.find(did); old != places_.end()) {
+      old->second->second = version;
+    } else {
+      recent_.emplace_front(did, version);
+      places_[did] = recent_.begin();
+      if (recent_.size() > kMost) {
+        places_.erase(recent_.back().first);
+        recent_.pop_back();
+      }
+    }
+    return true;
+  }
+
+  // Forget everything, for a test.
+  void clear() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    named_.clear();
+    places_.clear();
+    recent_.clear();
+  }
+
+  static constexpr size_t kMost = 65536;
+
+ private:
+  // The number a versionId starts with, such as 3 in "3-QmHash".
+  static long number_of(const std::string& version) {
+    const size_t digits = version.find_first_not_of("0123456789");
+    if (version[0] == '0' || digits == 0 || digits > 9 || version[digits] != '-') {
+      throw VouchError("the core gave a did:webvh version that cannot be read");
+    }
+    return std::stol(version.substr(0, digits));
+  }
+
+  // The caller holds the lock.
+  std::string find(const std::string& did) {
+    const auto named = named_.find(did);
+    if (named != named_.end()) return named->second;
+    const auto place = places_.find(did);
+    if (place == places_.end()) return std::string();
+    recent_.splice(recent_.begin(), recent_, place->second);
+    return place->second->second;
+  }
+
+  using Recent = std::list<std::pair<std::string, std::string>>;  // {DID, version}, last used first
+  std::mutex mutex_;
+  std::map<std::string, std::string> named_;
+  Recent recent_;
+  std::unordered_map<std::string, Recent::iterator> places_;
+};
+
+// "90s", "5m", "1h" or "30d" in seconds.
+inline std::chrono::seconds duration_of(const std::string& text) {
+  static const std::map<char, int64_t> units = {{'s', 1}, {'m', 60}, {'h', 3600}, {'d', 86400}};
+  const auto unit = text.empty() ? units.end() : units.find(text.back());
+  if (unit == units.end() || text.size() < 2 || text.size() > 10 ||
+      text.find_first_not_of("0123456789") != text.size() - 1) {
+    throw VouchError("a duration in the policy cannot be read");
+  }
+  return std::chrono::seconds(std::stoll(text.substr(0, text.size() - 1)) * unit->second);
+}
+
+// A moment as protocol time, such as 2026-12-24T10:00:00.123456Z.
+inline std::string protocol_time(std::chrono::system_clock::time_point moment) {
+  using std::chrono::microseconds;
+  const auto whole = std::chrono::floor<std::chrono::seconds>(moment);
+  const auto rest = std::chrono::duration_cast<microseconds>(moment - whole).count();
+  const std::time_t seconds = std::chrono::system_clock::to_time_t(whole);
+  std::tm utc{};
+#if defined(_WIN32)
+  const bool ok = gmtime_s(&utc, &seconds) == 0;
+#else
+  const bool ok = gmtime_r(&seconds, &utc) != nullptr;
+#endif
+  if (!ok) throw VouchError("the clock gave a time that cannot be written");
+  char out[128];
+  std::snprintf(out, sizeof out, "%04d-%02d-%02dT%02d:%02d:%02d.%06dZ", utc.tm_year + 1900,
+                utc.tm_mon + 1, utc.tm_mday, utc.tm_hour, utc.tm_min, utc.tm_sec,
+                static_cast<int>(rest));
+  return out;
+}
+
+}  // namespace guard_detail
+
+// -- the policy ------------------------------------------------------------------
+
+// What the rules alone say about one call, with no credential checked.
+struct RuleDecision {
+  bool allow = false;
+  std::string reason;
+  std::string rule_id;
+  std::string tier;
+};
+
+// Who may call, and what they may do. The core reads it and fills in the
+// defaults, so a mistake gives the same message in every language.
+class Policy {
+ public:
+  // Read the policy file: `path`, else the one VOUCH_POLICY names, else
+  // ./vouch-policy.json. Only this user (or root) may be able to change it.
+  static Policy load(const std::string& path = std::string()) {
+    const std::string file = where(path);
+    std::string ending = std::filesystem::path(file).extension().string();
+    for (char& c : ending) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    if (ending == ".yaml" || ending == ".yml") {
+      throw PolicyError(file + ": the C++ SDK reads a policy as JSON only. Write it as vouch-policy.json");
+    }
+    const std::optional<std::string> raw = guard_detail::read_own_file(file, "policy file");
+    if (!raw) {
+      throw PolicyError(file + ": there is no such file. To make it: pip install vouch-protocol, then vouch policy init " +
+                        guard_detail::shell_quote(file) + " --root yourcompany.com");
+    }
+    return Policy(from_text(*raw), file, std::filesystem::absolute(file).string());
+  }
+
+  // Read a policy from its text, as the file holds it.
+  static Policy from_json(const std::string& text) {
+    return Policy(from_text(text), "<memory>", std::string());
+  }
+
+  // The policy with every default filled in.
+  std::string to_json() const { return effective_.dump(); }
+  // Where it came from.
+  const std::string& source() const { return source_; }
+
+  // Ask the rules alone. `chain` is the DIDs of the caller's grants, root
+  // first. Leave it out when you do not know it: then every "except" holds.
+  RuleDecision check(const std::string& did, const std::string& action, const std::string& target,
+                     const std::string& resource,
+                     const std::optional<std::vector<std::string>>& chain = std::nullopt) const try {
+    using guard_detail::Json;
+    Json request = Json::object();
+    request.set("policy", Json::text(text_));
+    request.set("did", Json::text(did));
+    request.set("action", Json::text(action));
+    request.set("target", Json::text(target));
+    request.set("resource", Json::text(resource));
+    if (chain) {
+      Json& dids = request.set("chain", Json::array());
+      for (const std::string& one : *chain) dids.push(Json::text(one));
+    }
+    const Json answer = guard_detail::ask_core(vouch_policy_rules, "check", std::move(request));
+    RuleDecision out;
+    out.reason = answer.at("reason").as_text();
+    out.rule_id = answer.at("ruleId").as_text_or_empty();
+    out.tier = answer.at("tier").as_text_or_empty();
+    out.allow = answer.at("allow").as_boolean();
+    return out;
+  } catch (const JsonError& e) {
+    throw PolicyError(e.what());
+  }
+
+ private:
+  friend class Guard;
+  friend class Rules;
+
+  static std::string where(const std::string& path) {
+    if (!path.empty()) return path;
+    // A path that is named is used even when nothing is there, so a typing
+    // mistake is an error and never another policy.
+    const char* env = std::getenv("VOUCH_POLICY");
+    const std::string named = env != nullptr ? env : "";
+    const size_t start = named.find_first_not_of(" \t\r\n\f\v");
+    if (start != std::string::npos) {
+      return named.substr(start, named.find_last_not_of(" \t\r\n\f\v") - start + 1);
+    }
+    if (guard_detail::is_there("vouch-policy.json")) return "vouch-policy.json";
+    throw PolicyError(
+        "no policy file: pass one in code, set VOUCH_POLICY, or put vouch-policy.json in the working "
+        "directory. To write one: pip install vouch-protocol, then vouch policy init --root yourcompany.com");
+  }
+
+  static guard_detail::Json from_text(const std::string& raw) {
+    guard_detail::Json request = guard_detail::Json::object();
+    request.set("textB64",
+                guard_detail::Json::text(detail::base64_encode(std::vector<uint8_t>(raw.begin(), raw.end()))));
+    return request;
+  }
+
+  // `request` holds the policy, as the file's bytes or as a document.
+  Policy(guard_detail::Json request, std::string source, std::string file) try
+      : source_(std::move(source)) {
+    using guard_detail::Json;
+    request.set("source", Json::text(source_));
+    const char* env = std::getenv("VOUCH_REPLAY_STORE");
+    request.set("replayStoreEnv", Json::text_or_null(env != nullptr ? env : ""));
+    const Json answer = guard_detail::ask_core(vouch_policy_rules, "load", std::move(request));
+    std::vector<std::string> errors = guard_detail::error_lines(answer);
+    if (!errors.empty()) throw PolicyError(std::move(errors));
+    text_ = answer.at("text").as_text();
+    effective_ = answer.at("policy");
+    const Json* named = effective_.at("checks").find("revokedList");
+    revoked_ = guard_detail::RevokedList(std::move(file),
+                                         named != nullptr ? named->as_text_or_empty() : std::string());
+  } catch (const JsonError& e) {
+    throw PolicyError(e.what());
+  }
+
+  std::string source_;
+  std::string text_;  // what the core reads
+  guard_detail::Json effective_;
+  guard_detail::RevokedList revoked_;
+};
+
+// What a rule may say beside its action and resource.
+struct RuleOptions {
+  std::string target;               // when it is not the one Rules was given
+  std::string tier;                 // "routine", "sensitive" or "critical"
+  std::string id;                   // a name for the rule, shown in each decision
+  std::string did = "*";            // whose calls: every caller the policy trusts
+  std::vector<std::string> except;  // resources the rule does not cover
+};
+
+// Rules written in code, with the same checks as the policy file:
+//
+//   auto rules = vouch::Rules("crm").trusted_root(boss_did)
+//                    .allow("read_customer", "customers/**");
+//
+// Nothing is allowed until a rule allows it. Each call gives back new rules and
+// leaves the old ones as they were.
+class Rules {
+ public:
+  explicit Rules(const std::string& target = std::string()) try {
+    using guard_detail::Json;
+    document_ = Json::object();
+    document_.set("version", Json::integer(1));
+    if (!target.empty()) document_.set("target", Json::text(target));
+    document_.set("rules", Json::array());
+  } catch (const JsonError& e) {
+    throw PolicyError(e.what());
+  }
+
+  // Start from a policy's text, for the parts that have no call here.
+  static Rules from_json(const std::string& text) try {
+    Policy(Policy::from_text(text), "<rules>", std::string());  // throws on a mistake
+    Rules out;
+    out.document_ = guard_detail::Json::parse(text);
+    return out;
+  } catch (const JsonError& e) {
+    throw PolicyError(e.what());
+  }
+
+  // Who may start a chain of grants: one DID, or a list of them.
+  [[nodiscard]] Rules trusted_root(const std::string& did) const { return trusted_roots({did}); }
+  [[nodiscard]] Rules trusted_roots(const std::vector<std::string>& dids) const {
+    return trust("roots", dids, "name the trusted root once, as trusted_root or trusted_roots, not both");
+  }
+  // Who may call without a grant.
+  [[nodiscard]] Rules issuers(const std::vector<std::string>& dids) const {
+    return trust("issuers", dids, "name the issuers once, as one list");
+  }
+
+  // Allow `action` on `resource`, a pattern such as "customers/**".
+  [[nodiscard]] Rules allow(const std::string& action, const std::string& resource,
+                            const RuleOptions& options = RuleOptions()) const try {
+    using guard_detail::Json;
+    Json entry = Json::object();
+    entry.set("action", Json::text(action));
+    entry.set("resource", Json::text(resource));
+    if (!options.target.empty()) entry.set("target", Json::text(options.target));
+    if (!options.tier.empty()) entry.set("tier", Json::text(options.tier));
+    if (!options.id.empty()) entry.set("id", Json::text(options.id));
+    if (!options.except.empty()) {
+      Json& except = entry.set("except", Json::array());
+      for (const std::string& one : options.except) except.push(Json::text(one));
+    }
+    Json request = Json::object();
+    request.set("document", document_);
+    request.set("did", Json::text(options.did));
+    request.set("entry", std::move(entry));
+    const Json answer = guard_detail::ask_core(vouch_policy_rules, "allow", std::move(request));
+    if (answer.find("errors") != nullptr) throw PolicyError(guard_detail::error_lines(answer));
+    Rules out;
+    out.document_ = answer.at("document");
+    return out;
+  } catch (const JsonError& e) {
+    throw PolicyError(e.what());
+  }
+
+  // The policy these rules make.
+  Policy policy() const {
+    guard_detail::Json request = guard_detail::Json::object();
+    request.set("document", document_);
+    return Policy(std::move(request), "<rules>", std::string());
+  }
+
+  // The rules as vouch-policy.json holds them.
+  std::string to_json() const { return document_.dump(); }
+
+ private:
+  Rules trust(const char* name, const std::vector<std::string>& dids, const char* twice) const try {
+    using guard_detail::Json;
+    Json list = Json::array();
+    for (const std::string& did : dids) list.push(Json::text(did));
+    const Json* old = document_.find("trust");
+    Json section = old != nullptr ? *old : Json::object();
+    if (section.find(name) != nullptr) throw PolicyError(twice);
+    section.set(name, std::move(list));
+    Rules out(*this);
+    out.document_.set("trust", std::move(section));
+    return out;
+  } catch (const JsonError& e) {
+    throw PolicyError(e.what());
+  }
+
+  guard_detail::Json document_;
+};
+
+// -- the guard -------------------------------------------------------------------
+
+// One call, as the guard sees it.
+struct Call {
+  Call(std::string action_name, std::string resource_text)
+      : action(std::move(action_name)), resource(std::move(resource_text)) {}
+
+  std::string action;    // the tool or function the credential must name
+  std::string resource;  // what it acts on, exactly as the credential says it
+
+  // The rest is optional. Empty text means there is none.
+  std::string target;            // your service, when it is not the policy's target
+  std::string tier;              // "routine", "sensitive" or "critical"; else the rule's
+  std::optional<double> amount;  // what the call spends; the credential must say the same
+  bool consume = true;           // false for a document that may be shown many times
+  std::string session_voucher;   // a SessionVoucher that came with the call, as JSON
+  std::string resource_as_sent;  // a second text for the same call that counts too
+  std::string resource_error;    // why you could not make the resource: the call is refused
+  std::string peer_spiffe_id;    // the caller's SPIFFE ID; a guard that cannot check it refuses
+  std::string log_resource;      // what the log line shows in place of the resource
+};
+
+// The guard's answer. Read allowed() and nothing else to decide. Empty text
+// means there is none.
+class Decision {
+ public:
+  bool allowed() const noexcept { return allowed_; }
+  explicit operator bool() const noexcept { return allowed_; }
+
+  const std::string& reason() const { return reason_; }    // why it was refused
+  const std::string& detail() const { return detail_; }    // more about the reason
+  const std::string& help() const { return help_; }        // what the caller can do next
+  const std::string& code() const { return code_; }        // for your own log and tests
+  const std::string& note() const { return note_; }        // for your own log, never for the caller
+  const std::string& issuer() const { return issuer_; }    // the DID that signed
+  const std::string& rule_id() const { return rule_id_; }  // the rule that allowed it
+  const std::string& tier() const { return tier_; }
+  const std::string& passport_json() const { return passport_; }  // the verified credential
+
+  // After check_tool_call, on a yes: the tool and the arguments that were
+  // checked. Run these, not the ones in the request.
+  const std::string& tool() const { return tool_; }
+  const std::string& arguments_json() const { return arguments_; }
+
+  // The refusal as JSON, to send back to the caller of `tool_name`.
+  std::string refusal_json(const std::string& tool_name) const {
+    using guard_detail::Json;
+    Json out = Json::object();
+    out.set("error", Json::text("refused"));
+    out.set("reason", Json::text(reason_));
+    out.set("tool", Json::text(guard_detail::is_utf8(tool_name) ? tool_name : std::string()));
+    if (!detail_.empty()) out.set("detail", Json::text(detail_));
+    if (!help_.empty()) out.set("help", Json::text(help_));
+    return out.dump();
+  }
+
+ private:
+  friend class Guard;
+
+  Decision() = default;
+
+  // Read one decision of the core. This is the one place a call is allowed:
+  // the core says "allowed": true, at a step where it may say so.
+  Decision(const guard_detail::Json& from, bool may_allow) {
+    reason_ = from.at("reason").as_text_or_empty();
+    detail_ = from.at("detail").as_text_or_empty();
+    help_ = member(from, "help");
+    code_ = member(from, "code");
+    note_ = member(from, "note");
+    issuer_ = member(from, "issuer");
+    rule_id_ = member(from, "ruleId");
+    tier_ = member(from, "tier");
+    log_ = from.at("log").as_text();
+    const guard_detail::Json* passport = from.find("passport");
+    if (passport != nullptr && !passport->is_null()) passport_ = passport->dump();
+    const bool yes = from.at("allowed").as_boolean();
+    if (yes && !may_allow) throw VouchError("the core allowed a call at a step that cannot");
+    allowed_ = yes;
+  }
+  static std::string member(const guard_detail::Json& from, const char* name) {
+    const guard_detail::Json* found = from.find(name);
+    return found != nullptr ? found->as_text_or_empty() : std::string();
+  }
+
+  // A refusal this header gives by itself, in fixed words.
+  static Decision refused(const char* reason, const char* detail, const char* note) {
+    Decision out;
+    out.reason_ = reason;
+    out.detail_ = detail;
+    out.note_ = note;
+    out.help_ = help_for(reason, detail);
+    out.log_ = std::string("DENY   -  -  -  ") + reason + " (" + detail + ") [" + note + "]";
+    return out;
+  }
+
+  bool allowed_ = false;
+  std::string reason_, detail_, help_, code_, note_, issuer_, rule_id_, tier_, passport_, log_;
+  std::string tool_, arguments_;
+};
+
+// A guarded function did not run. The message is the reason; help() says what
+// the caller can do next.
+class RefusedError : public VouchError {
+ public:
+  explicit RefusedError(const Decision& decision)
+      : VouchError(decision.reason().empty() ? "refused" : decision.reason()) {}
+};
+
+// Everything here is optional. The guard calls these functions from every
+// thread that asks it something. One that throws counts as no answer.
+struct GuardOptions {
+  // Where used credentials are remembered. Default: this program's memory.
+  std::shared_ptr<ReplayStore> replay_store;
+
+  // These fetch over the network, and give back the text they got. Use https
+  // only, do not follow redirects, and limit the time and the size. Without
+  // one, a credential that needs it is refused.
+  std::function<std::string(const std::string& did)> fetch_document;     // a DID document
+  std::function<std::string(const std::string& did)> fetch_did_log;      // a did:webvh log
+  std::function<std::string(const std::string& url)> fetch_status_list;  // a status list
+  // A status list you kept from an earlier fetch, or empty text. When it cannot
+  // be used any more, the guard calls fetch_status_list.
+  std::function<std::string(const std::string& url)> kept_status_list;
+
+  // What you know about the caller, by its DID. A policy can ask for these.
+  std::function<std::string(const std::string& did)> authority_source;  // its authority facts, as JSON
+  std::function<std::string(const std::string& did)> last_pulse;  // its last heartbeat's time, or empty
+  // Its authority epoch, from each authority that gave one, as JSON such as
+  // {"by": {"did:web:authority.example": 7}}.
+  std::function<std::string(const std::string& did)> epochs;
+  std::string escrow_key;  // the escrow's Ed25519 public key (a Multikey), for sealed reasons
+
+  // The time now. Default: the system clock.
+  std::function<std::chrono::system_clock::time_point()> clock;
+  // Gets one line for each decision, safe to write to a log as it is.
+  std::function<void(const std::string& line)> log;
+};
+
+// Decides whether a call may run. Make one when your program starts, and use it
+// from as many threads as you like.
+class Guard {
+ public:
+  explicit Guard(Policy policy, GuardOptions options = GuardOptions()) try
+      : policy_(std::move(policy)), options_(std::move(options)) {
+    using guard_detail::Json;
+    if (!options_.replay_store) {
+      // The address is not shown: it can hold a password.
+      if (policy_.effective_.at("network").at("replayStore").as_text() != "memory") {
+        throw PolicyError(
+            "the policy names a shared replay store (network.replayStore), and the C++ SDK has none "
+            "built in: give the guard yours as replay_store");
+      }
+      options_.replay_store = default_replay_store();
+    }
+    if (options_.fetch_document) can_.push_back("documents");
+    if (options_.fetch_did_log) can_.push_back("logs");
+    if (options_.fetch_status_list) can_.push_back("statusLists");
+    if (options_.authority_source) can_.push_back("authority");
+    if (options_.last_pulse) can_.push_back("lastPulse");
+    if (options_.epochs) can_.push_back("epochs");
+    const Json& trust = policy_.effective_.at("trust");
+    for (const char* name : {"roots", "issuers"}) {
+      const Json* dids = trust.find(name);
+      if (dids == nullptr) continue;
+      for (const Json& did : dids->as_list()) {
+        if (did.as_text().rfind("did:webvh:", 0) == 0) {
+          guard_detail::DidVersions::shared().never_forget(did.as_text());
+        }
+      }
+    }
+    fetch_budget_ = std::min(
+        guard_detail::duration_of(policy_.effective_.at("network").at("fetchBudget").as_text()),
+        std::chrono::seconds(300));
+    // A library without the guard, or a policy or a revoked list that cannot be
+    // used, is an error here and not at the first call.
+    Json request = Json::object();
+    request.set("policy", Json::text(policy_.text_));
+    const std::optional<std::string> listed = policy_.revoked_.read();
+    request.set("revokedList", listed ? Json::text(*listed) : Json());
+    request.set("can", can());
+    std::vector<std::string> errors =
+        guard_detail::error_lines(guard_detail::ask_core(vouch_guard_rules, "start", std::move(request)));
+    if (!errors.empty()) throw PolicyError(std::move(errors));
+  } catch (const JsonError& e) {
+    throw PolicyError(e.what());
+  }
+  explicit Guard(const Rules& rules, GuardOptions options = GuardOptions())
+      : Guard(rules.policy(), std::move(options)) {}
+
+  const Policy& policy() const { return policy_; }
+
+  // May this call run? `credential` is the text as it was received, and empty
+  // when there was none.
+  Decision check(const std::string& credential, const Call& call) const {
+    using guard_detail::Json;
+    return decided([&]() -> Decision {
+      if (!guard_detail::is_utf8(credential)) {
+        return Decision::refused(REASON_NOT_READABLE, DETAIL_NOT_JSON, "the credential is not UTF-8");
+      }
+      if (call.amount && !std::isfinite(*call.amount)) {
+        return Decision::refused(REASON_MISMATCH, DETAIL_CALL_AMOUNT, "the amount is not a number");
+      }
+      Json asked = Json::object();
+      const std::pair<const char*, const std::string&> texts[] = {
+          {"action", call.action},
+          {"resource", call.resource},
+          {"target", call.target},
+          {"tier", call.tier},
+          {"resourceAsSent", call.resource_as_sent},
+          {"resourceError", call.resource_error},
+          {"peerSpiffeId", call.peer_spiffe_id},
+          {"logResource", call.log_resource},
+      };
+      for (const auto& [name, text] : texts) {
+        if (!guard_detail::is_utf8(text)) {
+          return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL, "the call is not UTF-8");
+        }
+        const bool needed = &text == &call.action || &text == &call.resource;
+        if (needed || !text.empty()) asked.set(name, Json::text(text));
+      }
+      if (call.amount) asked.set("amount", Json::number(*call.amount));
+      asked.set("consume", Json::boolean(call.consume));
+      if (!call.session_voucher.empty()) asked.set("sessionVoucher", voucher(call.session_voucher));
+      return ask(Json::text_or_null(credential), asked, call.consume);
+    });
+  }
+
+  // Run `work` when the call is allowed, and give back what it gives back. Else
+  // throw RefusedError, and `work` does not run.
+  template <class Work>
+  decltype(auto) run(const std::string& credential, const Call& call, Work&& work) const {
+    const Decision decision = check(credential, call);
+    if (!decision.allowed()) throw RefusedError(decision);
+    return std::forward<Work>(work)();
+  }
+
+  // Check an MCP tools/call, from the text of its "params". On a yes, run
+  // decision.tool() with decision.arguments_json(): those are what was checked.
+  //
+  // `resource` says what the call acts on, such as "customers/{id}". Without it
+  // the caller signs all the arguments. `amount` names the argument that holds
+  // what the call spends. `schema_defaults` is the tool's own defaults, as JSON.
+  Decision check_tool_call(const std::string& params_json, const std::string& resource = std::string(),
+                           const std::string& amount = std::string(),
+                           const std::string& schema_defaults = std::string()) const {
+    using guard_detail::Json;
+    return decided([&]() -> Decision {
+      Json request = Json::object();
+      try {
+        request.set("params", Json::parse(params_json));
+      } catch (const JsonError&) {
+        return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL,
+                                 "the params are not JSON with one reading");
+      }
+      request.set("resource", Json::text_or_null(resource));
+      request.set("amount", Json::text_or_null(amount));
+      request.set("schemaDefaults",
+                  schema_defaults.empty() ? Json::object() : Json::parse(schema_defaults));
+      const Json read = guard_detail::ask_core(vouch_guard_rules, "toolCall", std::move(request));
+      const Json& credential = read.at("credential");
+      if (!credential.is_null()) credential.as_text();
+      const std::string tool = read.at("call").at("action").as_text();
+      const std::string arguments = read.at("arguments").dump();
+      Decision out = ask(credential, read.at("call"), true);
+      if (out.allowed()) {
+        out.tool_ = tool;
+        out.arguments_ = arguments;
+      }
+      return out;
+    });
+  }
+
+ private:
+  using Json = guard_detail::Json;
+  using Clock = std::chrono::steady_clock;
+
+  static constexpr int kMaxRounds = 64;
+
+  // Every check goes through here. Whatever goes wrong, the answer is no.
+  template <class Work>
+  Decision decided(Work&& work) const {
+    Decision out;
+    try {
+      out = work();
+    } catch (const VouchError&) {
+      out = failed("the core gave no answer the guard can use");
+    } catch (const JsonError&) {
+      out = failed("the core gave no answer the guard can use");
+    } catch (...) {
+      out = failed("the guard could not finish the check");
+    }
+    if (options_.log) {
+      try {
+        options_.log(out.log_);
+      } catch (...) {
+        out = failed("the log did not take the line");
+      }
+    }
+    return out;
+  }
+  static Decision failed(const char* note) {
+    return Decision::refused(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note);
+  }
+
+  // The voucher as JSON. Text that is not JSON goes to the core as it is, and
+  // counts as no voucher there.
+  static Json voucher(const std::string& text) {
+    try {
+      return Json::parse(text);
+    } catch (const JsonError&) {
+      return Json::text(text);
+    }
+  }
+
+  std::chrono::system_clock::time_point now() const {
+    return options_.clock ? options_.clock() : std::chrono::system_clock::now();
+  }
+
+  // The rounds of one decision. The core says what to do next, and sees all of
+  // it again in each round: the same call, and every answer so far.
+  Decision ask(const Json& credential, const Json& call, bool consume) const {
+    auto moment = now();
+    const Clock::time_point deadline = Clock::now() + fetch_budget_;
+    Json request = Json::object();
+    request.set("policy", Json::text(policy_.text_));
+    request.set("credential", credential);
+    request.set("call", call);
+    request.set("revokedList", revoked_list());  // read once, for all of this call
+    request.set("can", can());
+    if (!options_.escrow_key.empty()) request.set("escrowKey", Json::text(options_.escrow_key));
+    Json answers = Json::object();
+    for (int round = 1; round <= kMaxRounds; round++) {
+      moment = std::max(moment, now());  // a fetch takes time, and time only goes on
+      request.set("now", Json::text(guard_detail::protocol_time(moment)));
+      request.set("answers", answers);
+      const Json step = guard_detail::ask_core(vouch_guard_rules, "step", request);
+      const std::string& next = step.at("next").as_text();
+      if (next == "fetch") {
+        fetch(step.at("fetch"), answers, deadline);
+        continue;
+      }
+      if (next != "mark" && next != "done") throw VouchError("the core named a step the guard does not know");
+      const Json& seen = step.at("seen");
+      for (const std::string& did : seen.names()) {
+        if (!guard_detail::DidVersions::shared().keep(did, seen.at(did).as_text())) {
+          throw VouchError("a later version of a DID's log was seen in the meantime");
+        }
+      }
+      // A call that uses its credential up is allowed by "mark" and never here.
+      return next == "mark" ? mark(step, moment) : Decision(step.at("decision"), !consume);
+    }
+    throw VouchError("the decision took too many rounds");
+  }
+
+  // Mark the credential as used, last of all. The core gave three finished
+  // answers, and only a clear first use picks the one that can allow.
+  Decision mark(const Json& step, std::chrono::system_clock::time_point moment) const {
+    const Json& replay = step.at("replay");
+    const std::string& key = replay.at("key").as_text();
+    const double expires_at = replay.at("expiresAt").as_number();
+    if (key.empty()) throw VouchError("the core gave no key to remember");
+    const auto since_1970 = std::max(moment, now()).time_since_epoch();
+    const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(since_1970).count();
+    const double seconds = static_cast<double>(micros) / 1e6;
+    if (seconds > expires_at) throw VouchError("the credential ended during the check");
+    bool first = false;
+    const char* answer = "ifFailed";
+    try {
+      first = options_.replay_store->check_and_mark(key, expires_at, seconds);
+      answer = first ? "ifFirst" : "ifUsed";
+    } catch (...) {
+      // The store could not say. That is not a first use.
+    }
+    return Decision(step.at(answer), first);
+  }
+
+  Json can() const {
+    Json out = Json::array();
+    for (const std::string& kind : can_) out.push(Json::text(kind));
+    return out;
+  }
+
+  // Get what the core asked for, into `answers`. What cannot be had is null,
+  // and is never left out. The core asks for each thing once.
+  void fetch(const Json& asked, Json& answers, Clock::time_point deadline) const {
+    bool anything = false;
+    for (const std::string& kind : asked.names()) {
+      const std::string source = kind == "freshStatusLists" ? "statusLists" : kind;
+      const Json* old = answers.find(kind);
+      Json found = old != nullptr ? *old : Json::object();
+      for (const Json& each : asked.at(kind).as_list()) {
+        if (std::find(can_.begin(), can_.end(), source) == can_.end()) {
+          throw VouchError("the core asked for something the guard cannot get");
+        }
+        const std::string& name = each.as_text();
+        if (found.find(name) != nullptr) throw VouchError("the core asked for the same thing twice");
+        anything = true;
+        Json got;
+        try {
+          if (Clock::now() < deadline) got = answer_for(kind, name);
+        } catch (...) {
+          // No answer: it stays null.
+        }
+        found.set(name, std::move(got));
+      }
+      answers.set(kind, std::move(found));
+    }
+    if (!anything) throw VouchError("the core asked for nothing");
+  }
+
+  // Ask one of the host's functions. A text that was fetched goes to the core
+  // as text, and the core reads it.
+  Json answer_for(const std::string& kind, const std::string& name) const {
+    if (kind == "documents") return Json::text_or_null(options_.fetch_document(name));
+    if (kind == "statusLists" || kind == "freshStatusLists") {
+      const bool may_be_kept = kind == "statusLists" && options_.kept_status_list;
+      const std::string kept = may_be_kept ? options_.kept_status_list(name) : std::string();
+      if (kept.empty()) return Json::text_or_null(options_.fetch_status_list(name));
+      Json out = Json::object();
+      out.set("kept", Json::boolean(true));
+      out.set("list", Json::text(kept));
+      return out;
+    }
+    if (kind == "authority") return Json::parse(options_.authority_source(name));
+    if (kind == "epochs") return Json::parse(options_.epochs(name));
+    Json out = Json::object();
+    if (kind == "lastPulse") {
+      out.set("at", Json::text_or_null(options_.last_pulse(name)));
+    } else {
+      out.set("text", Json::text(options_.fetch_did_log(name)));
+      out.set("seen", Json::text_or_null(guard_detail::DidVersions::shared().newest(name)));
+    }
+    return out;
+  }
+
+  // This server's revoked list for one call: null when it has none, and empty
+  // text, which refuses every call, when it cannot be read.
+  Json revoked_list() const {
+    try {
+      const std::optional<std::string> listed = policy_.revoked_.read();
+      return listed ? Json::text(*listed) : Json();
+    } catch (const PolicyError& problem) {
+      if (options_.log) options_.log(std::string("Vouch Protocol: ") + problem.what());
+    }
+    return Json::text("");
+  }
+
+  Policy policy_;
+  GuardOptions options_;
+  std::vector<std::string> can_;  // what the core may ask this guard for
+  std::chrono::seconds fetch_budget_{0};
+};
+
+}  // namespace vouch
+
+#endif  // VOUCH_GUARD_HPP
