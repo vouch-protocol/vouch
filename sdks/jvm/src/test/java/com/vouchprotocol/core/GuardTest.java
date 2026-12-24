@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.sun.jna.Native;
 
@@ -29,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -107,6 +107,17 @@ class GuardTest {
         assertTrue(asked.containsKey("revokedList") && asked.get("revokedList") == null);
         assertEquals(Collections.emptyMap(), asked.get("answers"));
         assertEquals(Collections.singletonList("statusLists"), core.asked("start").get(0).get("can"));
+    }
+
+    @Test
+    void anEmptyTargetIsGivenAndAResourceThatCouldNotBeMadeStaysNull() {
+        FakeCore core = FakeCore.with(FakeCore.mark("k", LATER));
+        guard(core, quiet()).check("{}", new Call("read", "reports/q3").target(""));
+        assertEquals("", JsonReader.member(core.asked("step").get(0).get("call"), "target"));
+        String call = "{\"action\":\"read\",\"resource\":null,\"resourceError\":\"OwnCredential\",\"laterRound\":true}";
+        core = FakeCore.with("{\"credential\":null,\"call\":" + call + ",\"arguments\":{}}", FakeCore.done(FakeCore.NO));
+        guard(core, quiet()).checkToolCall(PARAMS);
+        assertEquals(call, GuardNative.write(core.asked("step").get(0).get("call")));
     }
 
     @Test
@@ -645,7 +656,8 @@ class GuardTest {
         assertEquals(PARAMS, GuardNative.write(read.get("params")));
         assertEquals("reports/{path}", read.get("resource"));
         assertTrue(read.containsKey("amount") && read.get("amount") == null);
-        assertEquals("{}", GuardNative.write(read.get("schemaDefaults")));
+        assertTrue(read.containsKey("inputSchema") && read.get("inputSchema") == null);
+        assertTrue(read.containsKey("schemaDefaults") && read.get("schemaDefaults") == null);
         // The call comes back to the core exactly as the core wrote it.
         assertEquals(call, GuardNative.write(core.asked("step").get(0).get("call")));
         assertEquals("text", core.asked("step").get(0).get("credential"));
@@ -672,7 +684,7 @@ class GuardTest {
             refused(guard(read, FakeCore.mark("k", LATER)).checkToolCall(PARAMS), GuardReason.DID_NOT_VERIFY, FAILED);
         }
         refused(guard(good, FakeCore.mark("k", LATER)).checkToolCall(PARAMS, (Guard.Tool) null), GuardReason.DID_NOT_VERIFY, FAILED);
-        refused(guard(good, FakeCore.mark("k", LATER)).checkToolCall(PARAMS, new Guard.Tool().schemaDefaults("[]")),
+        refused(guard(good, FakeCore.mark("k", LATER)).checkToolCall(PARAMS, new Guard.Tool().inputSchema("[]")),
                 GuardReason.DID_NOT_VERIFY, FAILED);
         refused(guard(new UnsatisfiedLinkError("old")).checkToolCall(PARAMS), GuardReason.DID_NOT_VERIFY, FAILED);
     }
@@ -756,7 +768,6 @@ class GuardTest {
 
     static Map<String, Object> vectors(String name) throws IOException {
         Path file = Paths.get("..", "..", "test-vectors", name).toAbsolutePath().normalize();
-        assumeTrue(Files.exists(file), name + " is not there yet");
         return JsonReader.objectStrict(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
     }
 
@@ -901,7 +912,6 @@ class GuardTest {
     @Test
     void theDecisionsOfTheSharedVectors(@TempDir Path dir) throws Exception {
         Map<String, Object> vectors = vectors("guard-decision/vector.json");
-        PolicyTest.assumeCore();
         int ran = 0;
         for (Map<String, Object> c : list(vectors.get("cases"))) {
             if (c.containsKey("languages") && !GuardNative.texts(c.get("languages")).contains("java")) continue;
@@ -942,7 +952,6 @@ class GuardTest {
     @Test
     void theToolCallsOfTheSharedVectors() throws Exception {
         Map<String, Object> vectors = vectors("resource-template/tool-call.json");
-        PolicyTest.assumeCore();
         List<Map<String, Object>> stepped = new ArrayList<>();
         List<Map<String, Object>> read = new ArrayList<>();
         // The real core, with a look at what goes between it and the guard.
@@ -990,7 +999,6 @@ class GuardTest {
 
     @Test
     void theReasonsAreTheCoresOwn() {
-        PolicyTest.assumeCore();
         Map<String, Object> answer = GuardNative.ask(GuardNative.CORE::guardRules, Collections.singletonMap("fn", "reasons"));
         assertEquals(new HashSet<>(GuardReason.ALL), new HashSet<>(GuardNative.texts(answer.get("reasons"))));
     }
@@ -1000,15 +1008,51 @@ class GuardTest {
                 + ",\"_meta\":{\"com.vouch-protocol/credential\":" + GuardNative.write(credential) + "}}";
     }
 
+    @Test
+    void theToolsOwnSchemaCounts() {
+        AgentIdentity boss = AgentIdentity.create(null);
+        Guard gate = new Guard(new Rules().target("crm").issuers(boss.did()).allow("read_customer", "**"),
+                new Guard.Options().replayStore(new MemoryReplayStore()).log((line, d) -> { }));
+        Supplier<String> signed = () -> boss.sign("read_customer", "crm", "customers/7");
+        Guard.Tool tool = new Guard.Tool().resource("customers/{id}")
+                .inputSchema("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"limit\":{\"default\":10}}}");
+        Decision d = gate.checkToolCall(toolCall("{\"id\":7}", signed.get()), tool);
+        assertTrue(d.allowed(), d.toString());
+        assertEquals("{\"id\":7,\"limit\":10}", GuardNative.write(new TreeMap<>(d.arguments())));
+
+        // The defaults alone do the same. A schema and other defaults do not go together.
+        assertTrue(gate.checkToolCall(toolCall("{\"id\":7}", signed.get()),
+                new Guard.Tool().resource("customers/{id}").schemaDefaults("{\"limit\":10}")).allowed());
+        String schema = "{\"properties\":{\"id\":{},\"limit\":{\"default\":10}}}";
+        refused(gate.checkToolCall(toolCall("{\"id\":7}", signed.get()), new Guard.Tool().resource("customers/{id}")
+                .inputSchema(schema).schemaDefaults("{\"limit\":10}")), GuardReason.DID_NOT_VERIFY, FAILED);
+        assertTrue(gate.checkToolCall(toolCall("{\"id\":7}", signed.get()), new Guard.Tool().resource("customers/{id}")
+                .inputSchema(schema).schemaDefaults("{}")).allowed());
+
+        // The template names an argument that this tool does not read.
+        Guard.Tool other = new Guard.Tool().resource("customers/{id}").inputSchema("{\"properties\":{\"customer\":{}}}");
+        assertEquals(GuardReason.MISMATCH, gate.checkToolCall(toolCall("{\"id\":7,\"customer\":8}", signed.get()), other).reason());
+
+        // The tool has a credential argument of its own, and the guard would take it away.
+        Guard.Tool own = new Guard.Tool().resource("customers/{id}").inputSchema("{\"properties\":{\"id\":{},\"credential\":{}}}");
+        assertEquals(GuardReason.NOT_PROTECTED,
+                gate.checkToolCall(toolCall("{\"id\":7,\"credential\":\"the tool's\"}", signed.get()), own).reason());
+
+        // The answer to a question the tool asked is a new call, and needs a new credential.
+        String once = signed.get();
+        assertTrue(gate.checkToolCall(toolCall("{\"id\":7}", once), tool).allowed());
+        String again = toolCall("{\"id\":7}", once).replace("\"_meta\"", "\"requestState\":\"s\",\"_meta\"");
+        refused(gate.checkToolCall(again, tool), GuardReason.ALREADY_USED, "each round of a call needs a new credential");
+    }
+
     // -- from signing to a decision, on the real core -------------------------------------
 
     @Test
     void aSignedCallIsAllowedOnceAndNothingElseIs() throws Exception {
-        PolicyTest.assumeCore();
         AgentIdentity boss = AgentIdentity.create(null);
         AgentIdentity other = AgentIdentity.create(null);
         Guard gate = new Guard(new Rules().target("crm").issuers(boss.did()).allow("read_customer", "customers/**"),
-                new Guard.Options().replayStore(new MemoryReplayStore()));
+                new Guard.Options().replayStore(new MemoryReplayStore()).log((line, d) -> { }));
         Call call = new Call("read_customer", "customers/7");
         String signed = boss.sign("read_customer", "crm", "customers/7");
         refused(gate.check(signed.replace("customers/7", "customers/8"), new Call("read_customer", "customers/8")),
@@ -1021,6 +1065,9 @@ class GuardTest {
         refused(gate.check(null, call), GuardReason.NO_CREDENTIAL, null);
         assertEquals(1, from100Threads(() -> gate.check(signed, call).allowed()));
         refused(gate.check(signed, call), GuardReason.ALREADY_USED, null);
+        // An empty target is a target, and nobody signed for that one.
+        assertFalse(gate.check(boss.sign("read_customer", "crm", "customers/7"),
+                new Call("read_customer", "customers/7").target("")).allowed());
         assertEquals("row 7", gate.run(boss.sign("read_customer", "crm", "customers/7"), call, () -> "row 7"));
         String params = toolCall("{\"id\":7}", boss.sign("read_customer", "crm", "customers/7"));
         Decision tool = gate.checkToolCall(params, "customers/{id}");

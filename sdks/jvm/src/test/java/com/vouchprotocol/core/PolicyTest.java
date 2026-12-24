@@ -37,17 +37,6 @@ class PolicyTest {
     static final String GOOD = "{\"version\":1,\"target\":\"files\",\"trust\":{\"allowAnyIssuer\":true},"
             + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"read\",\"resource\":\"reports/**\"}]}]}";
 
-    /** Skips a test that needs the policy and the guard of the core, when the library was built without them. */
-    static void assumeCore() {
-        boolean ready = true;
-        try {
-            Policy.fromJson(GOOD);
-        } catch (PolicyException e) {
-            ready = !e.getMessage().contains("gave no usable answer");
-        }
-        assumeTrue(ready, "this library has no policy and guard yet");
-    }
-
     static Path file(Path dir, String name, String text, String mode) throws Exception {
         Path file = Files.write(dir.resolve(name), text.getBytes(StandardCharsets.UTF_8));
         if (!Platform.isWindows()) Files.setPosixFilePermissions(file, PosixFilePermissions.fromString(mode));
@@ -418,7 +407,6 @@ class PolicyTest {
     @Test
     void thePoliciesOfTheSharedVectors() throws Exception {
         Map<String, Object> vectors = GuardTest.vectors("policy-rules/effective.json");
-        assumeCore();
         for (Map<String, Object> c : GuardTest.list(vectors.get("cases"))) {
             Map<String, Object> request = new HashMap<>();
             request.put("textB64", Base64.getEncoder().encodeToString(((String) c.get("policy")).getBytes(StandardCharsets.UTF_8)));
@@ -432,7 +420,6 @@ class PolicyTest {
 
     @Test
     void rulesWriteAPolicyDocument() {
-        assumeCore();
         AgentIdentity boss = AgentIdentity.create(null);
         Rules none = new Rules().target("crm").trustedRoot(boss.did());
         Rules rules = none.allow("read_customer", "customers/**")

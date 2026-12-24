@@ -217,7 +217,8 @@ public final class Guard {
             request.put("params", JsonReader.objectStrict(paramsJson));
             request.put("resource", tool.resource);
             request.put("amount", tool.amount);
-            request.put("schemaDefaults", JsonReader.objectStrict(tool.schemaDefaults));
+            request.put("inputSchema", tool.inputSchema == null ? null : JsonReader.objectStrict(tool.inputSchema));
+            request.put("schemaDefaults", tool.schemaDefaults == null ? null : JsonReader.objectStrict(tool.schemaDefaults));
             Map<String, Object> read = GuardNative.ask(core::guardRules, request);
             Object credential = read.get("credential");
             if (credential != null && !(credential instanceof String)) {
@@ -675,7 +676,8 @@ public final class Guard {
     public static final class Tool {
         private String resource;
         private String amount;
-        private String schemaDefaults = "{}";
+        private String inputSchema;
+        private String schemaDefaults;
 
         /** A tool whose credential is for exactly the arguments of the call. */
         public Tool() {}
@@ -704,8 +706,22 @@ public final class Guard {
         }
 
         /**
-         * The values the tool's own schema fills in for arguments that are left
-         * out.
+         * The tool's input schema, as your server lists it. The guard fills in
+         * its defaults, and checks that the tool reads what the credential was
+         * signed for.
+         *
+         * @param json the schema, a JSON object
+         * @return this
+         */
+        public Tool inputSchema(String json) {
+            this.inputSchema = Objects.requireNonNull(json, "json");
+            return this;
+        }
+
+        /**
+         * The values the tool fills in for arguments that are left out, for a
+         * server that does not have the schema at hand. Give this or
+         * {@link #inputSchema}: with both, every call is refused.
          *
          * @param json a JSON object, such as {@code {"limit": 10}}
          * @return this
