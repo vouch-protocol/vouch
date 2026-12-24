@@ -3,15 +3,59 @@
 //! It reads no file, clock or network. The host asks with `step` until the
 //! answer is `done`, and hands over what `fetch` asked for on the way. The
 //! order of the checks is kept here, so no language can get it wrong.
+//!
+//! The steps, in order. The first failure wins.
+//!
+//! 1. Read the credential (size, nesting, a JSON object).
+//! 2. Is the claimed issuer accepted? Nothing is fetched before this.
+//! 3. Is the claimed intent exactly this call, and no grant?
+//! 4. How long is it valid, and does it need a delegation chain?
+//! 5. The rules, on the claimed values. When they refuse, the credential is
+//!    still verified: a genuine one hears the rules' reason, any other hears
+//!    that it did not verify.
+//! 6. Verify it: the proofs, the chain from a trusted root down, this
+//!    server's revoked list, the status lists.
+//! 7. Steps 3 to 5 again, on the verified values.
+//! 8. How fresh the tier wants the caller's standing: session, authority,
+//!    intent seal, grant epochs. Then the caller's workspace.
+//! 9. Hand the replay key over, last, with one finished answer for each thing
+//!    the store may say.
+//! 10. Allow.
+//!
+//! Every round starts again from step 1 with everything handed over so far. So
+//! the last round decides alone, and nothing is carried over on the host's
+//! word. An answer that was not asked for, or one left out, is a refusal.
 
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 
-use crate::call_text::tool_call_json;
-use crate::error::Result;
-use crate::rule_request::{not_built, rule_name, unknown_rule};
+use crate::authority_state::{did_key_ed25519, parse_json_no_duplicates};
+use crate::call_text::{tool_call_json, TEMPLATE_ERROR};
+use crate::decision;
+use crate::did_web::{parse_did_web, py_space};
+use crate::did_webvh::{self, LogClock, VerifyOptions};
+use crate::error::{CoreError, Result};
+use crate::grant_chain::{
+    is_replica_grant, py_repr, py_repr_float, py_repr_str, REASON_REPLICA_CHAIN_TOO_LONG,
+    REPLICA_OF,
+};
+use crate::help::help_for;
+use crate::nesting::text_too_deep;
+use crate::policy::{self, ChainCheck, Policy, TierPolicy};
+use crate::py_printable::is_printable;
+use crate::reasoning::{recheck_intent_freshness, FreshnessRequirement, TIER_CRITICAL, TIER_HIGH};
+use crate::revoked_list::RevokedList;
+use crate::rule_request::{object, rule_name, unknown_rule};
+use crate::rules::{self, RuleDecision};
+use crate::session_voucher::{self, key_from_json};
+use crate::status_list;
+use crate::time::parse_protocol_time_ns;
 
-/// The most rounds of `step` one call may take. One more is a refusal.
-pub const MAX_ROUNDS: usize = 5;
+pub use crate::session_voucher::{REASON_AUTHORITY, REASON_LOW_TRUST, REASON_NO_SESSION};
+
+/// The most rounds of `step` one call may take. One more is a refusal. The
+/// length of the chain sets the number: one round for each document or log,
+/// one for all status lists, one for all facts, and the last.
+pub const MAX_ROUNDS: usize = 64;
 
 const RULES: &[&str] = &["start", "reasons", "toolCall", "step"];
 
@@ -27,18 +71,2092 @@ pub fn rules_json(request: &Value) -> Result<Value> {
     }
 }
 
-/// `{"fn": "start", "policy": text, "revokedList": text | null}` to
-/// `{"errors": []}`. Run once, when a guard is made.
-fn start_json(_request: &Value) -> Result<Value> {
-    not_built("start")
-}
+// ---------------------------------------------------------------------------
+// The words of a refusal, the same in every language
+// ---------------------------------------------------------------------------
+
+pub const REASON_NO_CREDENTIAL: &str = "no credential";
+pub const REASON_NOT_READABLE: &str = "credential not readable";
+pub const REASON_BODY_TOO_LARGE: &str = "request body too large";
+pub const REASON_UNTRUSTED_ISSUER: &str = "untrusted issuer";
+pub const REASON_DID_NOT_VERIFY: &str = "credential did not verify";
+pub const REASON_MISMATCH: &str = "credential does not match request";
+pub const REASON_ALREADY_USED: &str = "credential already used";
+pub const REASON_REVOKED: &str = "credential revoked";
+pub const REASON_SUSPENDED: &str = "credential suspended";
+pub const REASON_STATUS_UNAVAILABLE: &str = "revocation status unavailable";
+pub const REASON_GRANT_REVOKED: &str = "grant revoked";
+pub const REASON_GRANT_SUSPENDED: &str = "grant suspended";
+pub const REASON_GRANT_STATUS_UNAVAILABLE: &str = "grant status unavailable";
+pub const REASON_NOT_PROTECTED: &str = "tool is not protected";
+pub const REASON_BUSY: &str = "too many credential checks in progress";
+pub const REASON_BUSY_ISSUER: &str = "too many credential checks in progress for this issuer";
+pub const REASON_INTENT: &str = "intent not fresh";
+
+// Details under "credential not readable".
+pub const DETAIL_NOT_JSON: &str = "not valid JSON";
+pub const DETAIL_TOO_DEEP: &str = "nested too deeply";
+pub const DETAIL_NOT_OBJECT: &str = "credential must be a JSON object";
+pub const DETAIL_TOO_LARGE: &str = "credential too large";
+// Details under "credential did not verify".
+pub const DETAIL_NO_ISSUER: &str = "no issuer";
+pub const DETAIL_FAILED: &str = "signature, issuer binding, or validity window failed";
+pub const DETAIL_CHAIN_REQUIRED: &str = "delegation chain required";
+pub const DETAIL_CHAIN_UNTRUSTED: &str = "delegation chain is not trusted";
+pub const DETAIL_SCOPE: &str = "scope exceeds the delegating grant";
+pub const DETAIL_GRANT_EXPIRED: &str = "a delegating grant has expired";
+pub const DETAIL_GRANT_NOT_YET_VALID: &str = "a delegating grant is not valid yet";
+pub const DETAIL_GRANT_WINDOW: &str = "validity window reaches outside the delegating grant's";
+pub const DETAIL_LIFETIME: &str = "validity window is longer than this server accepts";
+pub const DETAIL_STORE_UNAVAILABLE: &str = "replay store unavailable";
+// Details under "credential does not match request".
+pub const DETAIL_GRANT: &str = "a delegation grant is not a call credential";
+pub const DETAIL_NOT_CANONICAL: &str = "arguments cannot be canonicalized";
+pub const DETAIL_TEMPLATE: &str = "an argument does not fit the resource template";
+pub const DETAIL_RESOURCE: &str = "intent.resource does not match these arguments";
+pub const DETAIL_AMOUNT: &str = "intent.amount does not match the amount this call spends";
+pub const DETAIL_CALL_AMOUNT: &str =
+    "the call's amount is not a finite number the guard can compare";
+pub const DETAIL_NO_TARGET: &str = "the policy has no target, the name callers sign for";
+// Detail under "tool is not protected".
+pub const DETAIL_OWN_CREDENTIAL: &str =
+    "the tool has a `credential` argument of its own, and the guard reads the caller's \
+     credential there: remove the tool's argument or give it another name";
+// Details for a refusal by this server's own revoked list.
+pub const DETAIL_REVOKED_AGENT: &str = "this server revoked the agent, or one above it";
+pub const DETAIL_REVOKED_GRANT: &str = "this server revoked it";
+pub const DETAIL_REVOKED_LIST: &str = "this server's revoked list cannot be used";
+// Detail under "authority not fresh".
+pub const DETAIL_GRANT_EPOCH: &str =
+    "a delegating grant is not under its delegate's current authority epoch";
+// Detail under "untrusted issuer".
+pub const DETAIL_NO_WORKSPACE_CHECK: &str =
+    "this server does not check which workspace a call comes from";
+
+/// Follows the issuer's DID when the policy trusts roots and the caller has no
+/// grant.
+const NO_GRANT: &str = ", with no grant from a trusted root";
+
+/// Every reason a guard can give, the rules' reasons included.
+pub const REASONS: &[&str] = &[
+    REASON_NO_CREDENTIAL,
+    REASON_NOT_READABLE,
+    REASON_BODY_TOO_LARGE,
+    REASON_UNTRUSTED_ISSUER,
+    REASON_DID_NOT_VERIFY,
+    REASON_MISMATCH,
+    REASON_ALREADY_USED,
+    REASON_REVOKED,
+    REASON_SUSPENDED,
+    REASON_STATUS_UNAVAILABLE,
+    REASON_GRANT_REVOKED,
+    REASON_GRANT_SUSPENDED,
+    REASON_GRANT_STATUS_UNAVAILABLE,
+    REASON_NOT_PROTECTED,
+    REASON_BUSY,
+    REASON_BUSY_ISSUER,
+    REASON_NO_SESSION,
+    REASON_LOW_TRUST,
+    REASON_AUTHORITY,
+    REASON_INTENT,
+    rules::REASON_UNKNOWN_DID,
+    rules::REASON_NO_MATCHING_RULE,
+    rules::REASON_RESOURCE_OUTSIDE_SCOPE,
+    rules::REASON_INVALID_RESOURCE,
+    rules::REASON_MALFORMED_RULES,
+];
+
+/// Every fixed detail. A detail that quotes a short value is not here.
+pub const DETAILS: &[&str] = &[
+    DETAIL_NOT_JSON,
+    DETAIL_TOO_DEEP,
+    DETAIL_NOT_OBJECT,
+    DETAIL_TOO_LARGE,
+    DETAIL_NO_ISSUER,
+    DETAIL_FAILED,
+    DETAIL_CHAIN_REQUIRED,
+    DETAIL_CHAIN_UNTRUSTED,
+    DETAIL_SCOPE,
+    DETAIL_GRANT_EXPIRED,
+    DETAIL_GRANT_NOT_YET_VALID,
+    DETAIL_GRANT_WINDOW,
+    DETAIL_LIFETIME,
+    DETAIL_STORE_UNAVAILABLE,
+    DETAIL_GRANT,
+    DETAIL_NOT_CANONICAL,
+    DETAIL_TEMPLATE,
+    DETAIL_RESOURCE,
+    DETAIL_NO_TARGET,
+    DETAIL_OWN_CREDENTIAL,
+    DETAIL_AMOUNT,
+    DETAIL_CALL_AMOUNT,
+    DETAIL_REVOKED_AGENT,
+    DETAIL_REVOKED_GRANT,
+    DETAIL_REVOKED_LIST,
+    DETAIL_GRANT_EPOCH,
+    DETAIL_NO_WORKSPACE_CHECK,
+];
 
 /// `{"fn": "reasons"}` to `{"reasons": [...], "details": [...]}`.
-fn reasons_json(_request: &Value) -> Result<Value> {
-    not_built("reasons")
+fn reasons_json(request: &Value) -> Result<Value> {
+    object(request, &["fn"])?;
+    Ok(json!({ "reasons": REASONS, "details": DETAILS }))
 }
 
+/// Why a call is refused. The note is for the server's log, never the caller.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Refusal {
+    reason: &'static str,
+    detail: Option<String>,
+    note: Option<String>,
+}
+
+impl Refusal {
+    fn new(reason: &'static str) -> Self {
+        Refusal {
+            reason,
+            detail: None,
+            note: None,
+        }
+    }
+
+    /// "credential did not verify", with no more said than that.
+    fn failed(note: Option<&str>) -> Self {
+        Refusal::new(REASON_DID_NOT_VERIFY)
+            .detail(DETAIL_FAILED)
+            .note(note)
+    }
+
+    fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    /// Adds a note, unless there is one.
+    fn note(mut self, note: Option<impl Into<String>>) -> Self {
+        self.note = self.note.or(note.map(Into::into));
+        self
+    }
+}
+
+/// Why a round ends before the call is allowed.
+enum Stop {
+    Refuse(Refusal),
+    /// What the host fetches before the next round.
+    Fetch(Map<String, Value>),
+}
+
+impl From<Refusal> for Stop {
+    fn from(why: Refusal) -> Self {
+        Stop::Refuse(why)
+    }
+}
+
+impl From<Halt> for Stop {
+    fn from(halt: Halt) -> Self {
+        match halt {
+            Halt::Fetch(wanted) => Stop::Fetch(wanted),
+            Halt::Host(note) => Refusal::failed(Some(note)).into(),
+            Halt::Refused(why) => verify_refusal(&why.reason).note(why.note).into(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The start
+// ---------------------------------------------------------------------------
+
+/// `{"fn": "start", "policy": text, "revokedList": text | null, "can":
+/// [...]}` to `{"errors": []}`. Run once, when a guard is made: with an error,
+/// there is no guard. `can` is what the host will say in `step`, and may be
+/// left out when it can fetch no authority facts.
+fn start_json(request: &Value) -> Result<Value> {
+    let members = object(request, &["fn", "policy", "revokedList", "can"])?;
+    let can = match members.get("can") {
+        None => Vec::new(),
+        Some(v) => kinds(v)?,
+    };
+    let revoked = text_or_null(members, "revokedList")?;
+    let errors = match policy::load(needed_text(members, "policy")?, "policy") {
+        Err(errors) if errors.is_empty() => vec!["the policy did not load".to_string()],
+        Err(errors) => errors,
+        Ok(policy) => policy_problem(&policy, &can)
+            .or_else(|| {
+                RevokedList::from_text(revoked?)
+                    .err()
+                    .map(|e| format!("the revoked list cannot be used: {e}"))
+            })
+            .into_iter()
+            .collect(),
+    };
+    Ok(json!({ "errors": errors }))
+}
+
+/// Why no guard can be made from this policy as it is written, or None.
+fn policy_problem(p: &Policy, can: &[&str]) -> Option<String> {
+    let trust = &p.trust;
+    let nobody = trust.issuers.is_empty() && trust.keys.is_empty() && trust.roots.is_empty();
+    if nobody && !trust.allow_any_issuer {
+        return Some(
+            "the guard needs to know who may call it, and the policy trusts nobody yet: run \
+             vouch trust yourcompany.com (or set trust.issuers, trust.keys or trust.roots, or \
+             trust.allowAnyIssuer for an open endpoint)"
+                .into(),
+        );
+    }
+    if p.rules.is_empty() {
+        return Some("the guard has no rules, so it would refuse every call".into());
+    }
+    if p.checks.chain == ChainCheck::Required && trust.roots.is_empty() {
+        return Some(
+            "a chain is required but trust.roots is empty, so nothing says where a chain may start"
+                .into(),
+        );
+    }
+    if trust.accept_delegates == Some(true) && trust.roots.is_empty() {
+        return Some("accepting delegates needs trust.roots".into());
+    }
+    if !(1..=12 * 3600).contains(&p.credential.max_lifetime) {
+        return Some(
+            "credential.maxLifetime must be between 1s and 12h, so every accepted credential \
+             stays single use"
+                .into(),
+        );
+    }
+    if !can.contains(&"authority") {
+        if let Some((name, _)) = tiers(p).into_iter().find(|(_, t)| needs_authority(t)) {
+            return Some(format!(
+                "freshness tier \"{name}\" checks authority state but this component has no \
+                 authority source"
+            ));
+        }
+    }
+    let validators = &p.heartbeat.trusted_validators;
+    if validators.is_empty() {
+        if let Some((name, _)) = tiers(p).into_iter().find(|(_, t)| t.require_session) {
+            return Some(format!(
+                "freshness tier \"{name}\" requires a session but heartbeat.trustedValidators is \
+                 empty"
+            ));
+        }
+    }
+    for did in validators {
+        let shown: String = did.chars().take(80).collect();
+        if trust.key(did).is_some() || did_key_ed25519(did).is_some() {
+            continue;
+        }
+        return Some(if did.starts_with("did:key:") {
+            format!("heartbeat.trustedValidators: {shown} is not a usable did:key")
+        } else {
+            format!("heartbeat.trustedValidators: {shown} has no key; pin it in trust.keys")
+        });
+    }
+    None
+}
+
+fn tiers(p: &Policy) -> [(&'static str, &TierPolicy); 3] {
+    let f = &p.freshness;
+    [
+        ("routine", &f.routine),
+        ("sensitive", &f.sensitive),
+        ("critical", &f.critical),
+    ]
+}
+
+/// Whether the tier's written authority settings turn a check on.
+fn needs_authority(tier: &TierPolicy) -> bool {
+    tier.authority
+        .is_some_and(|a| a.enforce_epoch || a.require_live_cosign)
+}
+
+// ---------------------------------------------------------------------------
+// The request
+// ---------------------------------------------------------------------------
+
+/// What a host may be asked to fetch.
+const KINDS: [&str; 6] = [
+    "documents",
+    "logs",
+    "statusLists",
+    "authority",
+    "lastPulse",
+    "epochs",
+];
+
+/// What a host may answer besides: a status list it had kept, fetched again.
+const FRESH: &str = "freshStatusLists";
+
+fn bad(text: impl Into<String>) -> CoreError {
+    CoreError::Json(text.into())
+}
+
+/// A member that must be there, and may be null.
+fn needed<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a Value> {
+    members.get(name).ok_or_else(|| {
+        bad(format!(
+            "\"{name}\" is missing: write null when there is none"
+        ))
+    })
+}
+
+fn text_or_null<'a>(members: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>> {
+    match needed(members, name)? {
+        Value::Null => Ok(None),
+        Value::String(text) => Ok(Some(text)),
+        _ => Err(bad(format!("\"{name}\" must be text, or null"))),
+    }
+}
+
+fn needed_text<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
+    text_or_null(members, name)?.ok_or_else(|| bad(format!("\"{name}\" must be text")))
+}
+
+/// `can`: the kinds of thing the host can fetch.
+fn kinds(value: &Value) -> Result<Vec<&'static str>> {
+    let wrong = || bad(format!("\"can\" must be a list of: {}", KINDS.join(", ")));
+    value
+        .as_array()
+        .ok_or_else(wrong)?
+        .iter()
+        .map(|name| {
+            let known = KINDS.iter().find(|k| name.as_str() == Some(k));
+            known.copied().ok_or_else(wrong)
+        })
+        .collect()
+}
+
+/// One call, as the host describes it.
+struct Call<'a> {
+    action: &'a str,
+    /// None when it could not be made: see `resource_error`.
+    resource: Option<&'a str>,
+    /// A second text for the same call that counts too: its arguments as they
+    /// were sent, before defaults were filled in.
+    resource_as_sent: Option<&'a str>,
+    resource_error: Option<&'a str>,
+    target: Option<&'a str>,
+    tier: Option<&'a str>,
+    /// What the call spends. A value that is not a number is kept, and refuses
+    /// the call.
+    amount: Option<&'a Value>,
+    /// Use the credential up. False only for a published document that is
+    /// shown again and again, such as an agent card.
+    consume: bool,
+    session_voucher: Option<&'a Value>,
+    peer_spiffe_id: Option<&'a str>,
+    log_resource: Option<&'a str>,
+}
+
+impl<'a> Call<'a> {
+    fn read(value: &'a Value) -> Result<Self> {
+        let members = object(
+            value,
+            &[
+                "action",
+                "resource",
+                "resourceAsSent",
+                "resourceError",
+                "target",
+                "tier",
+                "amount",
+                "consume",
+                "sessionVoucher",
+                "peerSpiffeId",
+                "logResource",
+            ],
+        )?;
+        let text = |name: &str| match members.contains_key(name) {
+            true => text_or_null(members, name),
+            false => Ok(None),
+        };
+        Ok(Call {
+            action: needed_text(members, "action")?,
+            resource: text_or_null(members, "resource")?,
+            resource_as_sent: text("resourceAsSent")?,
+            resource_error: text("resourceError")?,
+            target: text("target")?,
+            tier: text("tier")?.filter(|t| !t.is_empty()),
+            amount: members.get("amount"),
+            consume: match members.get("consume") {
+                None => true,
+                Some(Value::Bool(b)) => *b,
+                Some(_) => return Err(bad("\"consume\" must be true or false")),
+            },
+            session_voucher: members.get("sessionVoucher").filter(|v| !v.is_null()),
+            peer_spiffe_id: text("peerSpiffeId")?,
+            log_resource: text("logResource")?,
+        })
+    }
+}
+
+/// What the host fetched, and what it was asked for. Every round asks again
+/// from the start, so an answer counts only when this check asked for it, and
+/// a `fetch` names only what has no answer yet.
+pub(crate) struct Answers<'a> {
+    given: Vec<(&'static str, &'a Map<String, Value>)>,
+    asked: Vec<(&'static str, String)>,
+    rounds: usize,
+}
+
+impl<'a> Answers<'a> {
+    pub(crate) fn read(value: &'a Value) -> Result<Self> {
+        let mut given = Vec::new();
+        let kinds = [&KINDS[..], &[FRESH]].concat();
+        for (kind, answers) in object(value, &kinds)? {
+            let kind = kinds.iter().find(|k| *k == kind).copied();
+            let answers = answers.as_object();
+            given.push(
+                kind.zip(answers)
+                    .ok_or_else(|| bad("each kind of answer must be an object"))?,
+            );
+        }
+        Ok(Answers {
+            given,
+            asked: Vec::new(),
+            rounds: 1,
+        })
+    }
+
+    fn get(&self, kind: &str, name: &str) -> Option<&'a Value> {
+        self.given.iter().find(|(k, _)| *k == kind)?.1.get(name)
+    }
+
+    /// Asks for one round's worth of things. Goes on when they are all here,
+    /// and stops the check when they are not.
+    fn ask(&mut self, wanted: Vec<(&'static str, String)>) -> core::result::Result<(), Halt> {
+        let mut new: Vec<(&'static str, String)> = Vec::new();
+        for item in wanted {
+            if !self.asked.contains(&item) && !new.contains(&item) {
+                new.push(item);
+            }
+        }
+        if new.is_empty() {
+            return Ok(());
+        }
+        if self.rounds == MAX_ROUNDS {
+            return Err(Halt::Host("the check needs too many rounds of fetching"));
+        }
+        self.rounds += 1;
+        self.asked.extend(new.iter().cloned());
+        let here = new.iter().filter(|(k, n)| self.get(k, n).is_some()).count();
+        if here == new.len() {
+            return Ok(());
+        }
+        if here > 0 {
+            return Err(Halt::Host("the host left out an answer"));
+        }
+        self.only_what_was_asked()?;
+        let mut fetch: Map<String, Value> = Map::new();
+        for (kind, name) in new {
+            let names = fetch.entry(kind).or_insert_with(|| json!([]));
+            if let Value::Array(names) = names {
+                names.push(json!(name));
+            }
+        }
+        Err(Halt::Fetch(fetch))
+    }
+
+    /// Refuses when the host handed over something this check did not ask for.
+    pub(crate) fn only_what_was_asked(&self) -> core::result::Result<(), Halt> {
+        let asked =
+            |kind: &str, name: &str| self.asked.iter().any(|(k, n)| *k == kind && n == name);
+        let all_asked = self
+            .given
+            .iter()
+            .all(|(kind, answers)| answers.keys().all(|name| asked(kind, name)));
+        match all_asked {
+            true => Ok(()),
+            false => Err(Halt::Host("the host gave an answer that was not asked for")),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Verify one credential, and ask the host on the way
+// ---------------------------------------------------------------------------
+
+/// The host of one check: what it can fetch, and what it fetched.
+pub(crate) struct Host<'a> {
+    pub(crate) now_ns: i128,
+    pub(crate) can: Vec<&'static str>,
+    pub(crate) answers: Answers<'a>,
+    /// False: no DID document or log is read.
+    pub(crate) did_resolution: bool,
+    /// The only hosts to fetch from. Empty means any.
+    pub(crate) hosts: &'a [String],
+    /// The newest version of every did:webvh log that verified, by DID, for
+    /// the host to remember.
+    pub(crate) seen: Map<String, Value>,
+}
+
+/// Why a check goes no further in this round.
+pub(crate) enum Halt {
+    /// The host fetches these and comes again.
+    Fetch(Map<String, Value>),
+    /// The host did not keep to the rounds. The text is for the log.
+    Host(&'static str),
+    Refused(NotVerified),
+}
+
+/// A credential that does not verify.
+pub(crate) struct NotVerified {
+    /// The verifier's reason, as [`decision::decide`] gives it.
+    pub(crate) reason: String,
+    /// More about it, for the log.
+    pub(crate) note: Option<String>,
+}
+
+impl From<NotVerified> for Halt {
+    fn from(why: NotVerified) -> Self {
+        Halt::Refused(why)
+    }
+}
+
+/// Verify one credential. The order is always this one:
+///
+/// 1. every check that needs nothing fetched;
+/// 2. the delegation chain from the trusted root down, asking for one DID
+///    document or did:webvh log at a time. A DID is looked up only when every
+///    grant above it has verified, so a stranger never chooses a host;
+/// 3. the signatures, and the server's own `revoked` list;
+/// 4. the status lists, all in one round, none older than `max_age` seconds.
+///
+/// `request` is a decision request ([`decision::decide_json_with_clock`]) with
+/// the credential as an object, and without documents or status lists. The
+/// answer is the verifier's, for a credential that is valid. Nothing is marked
+/// used.
+pub(crate) fn verify_credential(
+    mut request: Value,
+    revoked: Option<&str>,
+    max_age: Option<u64>,
+    host: &mut Host,
+) -> core::result::Result<Value, Halt> {
+    let clock = LogClock::At(host.now_ns);
+    let credential = request["credential"].clone();
+    let links = chain_of(&credential);
+    let mut above = links.iter().rev().skip(1);
+    let replica = above.any(|l| l.get("parentCredential").is_some_and(is_replica_grant));
+    let ask = |rule: fn(&Value, LogClock) -> Result<Value>, request: &Value| {
+        let answer = rule(request, clock).map_err(|error| NotVerified {
+            reason: error.to_string(),
+            note: None,
+        })?;
+        // The two names a refusal has in the verifier's answers.
+        let reason = answer.get("refusal").or_else(|| answer.get("reason"));
+        let refused = reason.is_some_and(|r| !r.is_null());
+        if !refused && answer.get("valid") != Some(&Value::Bool(false)) {
+            return Ok(answer);
+        }
+        let text = |name: &str| answer.get(name).and_then(Value::as_str).map(String::from);
+        Err(NotVerified {
+            reason: reason.and_then(Value::as_str).unwrap_or_default().into(),
+            note: replica
+                .then(|| REASON_REPLICA_CHAIN_TOO_LONG.to_string())
+                .or_else(|| text("revokedEntry").map(|entry| format!("revoked_list:{entry}")))
+                .or_else(|| text("cause")),
+        })
+    };
+
+    // What needs nothing fetched comes first, and says what to fetch.
+    let documents = with(&request, "phase", json!("documents"));
+    let plan = ask(decision::fetch_plan_json_with_clock, &documents)?;
+    let wanted = plan["dids"].as_array().cloned().unwrap_or_default();
+
+    request["documents"] = json!({});
+    let signers = links.iter().filter_map(|link| link["issuer"].as_str());
+    let signers = signers.chain(decision::issuer_did(&credential));
+    for (i, did) in signers.enumerate() {
+        let kind = match did_webvh::is_did_webvh(did) {
+            true => "logs",
+            false => "documents",
+        };
+        let known = request["documents"].get(did).is_some();
+        if known || !wanted.contains(&json!(did)) || !host.may_read(kind, did) {
+            continue;
+        }
+        if i > 0 {
+            let above = with(&request, "throughLink", json!(i));
+            ask(decision::delegation_chain_json_with_clock, &above)?;
+        }
+        host.answers.ask(vec![(kind, did.to_string())])?;
+        let document = match kind {
+            "logs" => host.log_state(did),
+            _ => host.answers.get(kind, did).and_then(object_or_text),
+        };
+        if let Some(document) = document {
+            request["documents"][did] = document;
+        }
+    }
+
+    let mut first = with(&request, "checkStatus", json!(false));
+    if let Some(list) = revoked {
+        first["revokedList"] = json!(list);
+    }
+    let verified = ask(decision::decide_json_with_clock, &first)?;
+    if request["checkStatus"] == Value::Bool(false) {
+        return Ok(verified);
+    }
+    let lists = with(&request, "phase", json!("statusLists"));
+    let plan = ask(decision::fetch_plan_json_with_clock, &lists)?;
+    let urls = plan["statusLists"].as_array().into_iter().flatten();
+    let urls: Vec<String> = urls.filter_map(|u| u.as_str().map(String::from)).collect();
+    if urls.is_empty() {
+        return Ok(verified);
+    }
+    let mut fresh = Vec::new();
+    loop {
+        let lists = host.status_lists(&urls, &fresh, max_age)?;
+        request["statusLists"] = lists.usable;
+        let why = match ask(decision::decide_json_with_clock, &request) {
+            Ok(verified) => return Ok(verified),
+            Err(why) => why,
+        };
+        let reason = why.reason.strip_prefix("delegation_");
+        if reason.unwrap_or(&why.reason) != status_list::STATUS_UNAVAILABLE {
+            return Err(why.into());
+        }
+        if lists.again.is_empty() {
+            let note = why.note.or(Some(lists.unused.into()));
+            return Err(NotVerified { note, ..why }.into());
+        }
+        // A copy the host had kept may be the reason. Each is asked for again
+        // once.
+        let again = lists.again.iter().map(|url| (FRESH, url.clone()));
+        host.answers.ask(again.collect())?;
+        fresh.extend(lists.again);
+    }
+}
+
+/// The status lists of one check.
+struct StatusLists {
+    /// The ones that may be used, by URL.
+    usable: Value,
+    /// The kept ones to ask for again, when a list turns out to be no good:
+    /// the ones known to be bad, else all of them.
+    again: Vec<String>,
+    /// Why the first one that may not be used was left out, for the log.
+    unused: &'static str,
+}
+
+impl Host<'_> {
+    /// Whether a DID's document or log may be asked for.
+    fn may_read(&self, kind: &str, did: &str) -> bool {
+        let listed = |host: String| self.hosts.is_empty() || host_listed(&host, self.hosts);
+        self.did_resolution && self.can.contains(&kind) && web_host(did).is_some_and(listed)
+    }
+
+    /// The document a did:webvh log gives for its DID, once the whole log has
+    /// verified and still holds the newest version this host has seen. What
+    /// verified is remembered, also from a log that ends the DID.
+    ///
+    /// The answer must say what was seen, null for nothing: a host that leaves
+    /// it out has no way to notice an old log.
+    fn log_state(&mut self, did: &str) -> Option<Value> {
+        let answer = self.answers.get("logs", did)?.as_object()?;
+        let (text, seen) = (answer.get("text")?.as_str()?, answer.get("seen")?);
+        let options = match seen {
+            _ if answer.len() != 2 => return None,
+            Value::Null => VerifyOptions::new(),
+            seen => VerifyOptions::new()
+                .with_seen_version_id(seen.as_str()?)
+                .ok()?,
+        };
+        let state = did_webvh::verify_log(did, text.as_bytes(), self.now_ns, &options);
+        let (document, version) = match state {
+            Ok(state) => (Some(state.document), Some(state.latest_version_id)),
+            Err(problem) => (None, problem.latest_version_id),
+        };
+        if let Some(version) = version {
+            self.seen.insert(did.into(), json!(version));
+        }
+        document
+    }
+
+    /// The status lists at `urls`, after asking for them. The ones in `fresh`
+    /// were asked for again.
+    fn status_lists(
+        &mut self,
+        urls: &[String],
+        fresh: &[String],
+        max_age: Option<u64>,
+    ) -> core::result::Result<StatusLists, Halt> {
+        if self.can.contains(&"statusLists") {
+            let wanted = urls.iter();
+            let wanted = wanted.filter(|url| url_problem(url, self.hosts).is_none());
+            let wanted = wanted.map(|url| ("statusLists", url.clone())).collect();
+            self.answers.ask(wanted)?;
+        }
+        let mut unused = None;
+        let mut usable = json!({});
+        let (mut kept, mut kept_and_bad) = (Vec::new(), Vec::new());
+        for url in urls {
+            let again = fresh.contains(url);
+            let kind = if again { FRESH } else { "statusLists" };
+            let answer = self.answers.get(kind, url);
+            let (list, was_kept) = answer.map_or((None, false), kept_list);
+            let problem = url_problem(url, self.hosts).or_else(|| match &list {
+                None => Some("the status list could not be fetched"),
+                Some(list) => max_age.and_then(|max| self.age_problem(list, max)),
+            });
+            if was_kept && !again {
+                match problem {
+                    None => kept.push(url.clone()),
+                    Some(_) => kept_and_bad.push(url.clone()),
+                }
+            }
+            match (problem, list) {
+                (None, Some(list)) => usable[url] = list,
+                _ => unused = unused.or(problem),
+            }
+        }
+        let does_not_fit = "the status list does not fit this credential: it has expired, its \
+                            signature is wrong, or it is another list";
+        Ok(StatusLists {
+            usable,
+            again: match kept_and_bad.is_empty() {
+                true => kept,
+                false => kept_and_bad,
+            },
+            unused: unused.unwrap_or(does_not_fit),
+        })
+    }
+
+    fn age_problem(&self, list: &Value, max_age: u64) -> Option<&'static str> {
+        let issued = list.get("validFrom").and_then(Value::as_str);
+        match issued.and_then(|t| parse_protocol_time_ns(t).ok()) {
+            None => Some("the status list has no validFrom, so its age is not known"),
+            Some(issued) => (self.now_ns - issued > seconds(max_age))
+                .then_some("the status list is older than this tier accepts"),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// One round
+// ---------------------------------------------------------------------------
+
 /// One round of a decision. The answer's `next` is `fetch`, `mark` or `done`.
-fn step_json(_request: &Value) -> Result<Value> {
-    not_built("step")
+/// The last two bring `seen`, the newest version of each did:webvh log that
+/// verified: the host remembers them, and says so with the log next time.
+///
+/// The request is `{"fn": "step", "policy": text, "credential": the text as
+/// received | null, "call": {...}, "now", "revokedList": text | null, "can":
+/// [...], "answers": {...}}`, and maybe `"escrowKey"`, the key an intent
+/// seal's receipt is checked with. All but the last must be there.
+///
+/// The last round decides alone, on what it is given. So the host takes one
+/// copy of everything before the first round, hands that copy over in every
+/// round, and then runs that call and no other.
+///
+/// The call may run only when a decision says `"allowed": true`. With `mark`,
+/// the host asks its replay store about `replay` once and takes the one answer
+/// that fits. An error is a refusal.
+fn step_json(request: &Value) -> Result<Value> {
+    let members = object(
+        request,
+        &[
+            "fn",
+            "policy",
+            "credential",
+            "call",
+            "now",
+            "revokedList",
+            "can",
+            "answers",
+            "escrowKey",
+        ],
+    )?;
+    let now = needed_text(members, "now")?;
+    let now_ns = parse_protocol_time_ns(now)?.div_euclid(1000) * 1000;
+    let policy = policy::load(needed_text(members, "policy")?, "policy")
+        .map_err(|_| bad("the policy did not load"))?;
+    let mut check = Check {
+        policy: &policy,
+        call: Call::read(needed(members, "call")?)?,
+        now: decision::format_time_micros(now_ns)?,
+        host: Host {
+            now_ns,
+            can: kinds(needed(members, "can")?)?,
+            answers: Answers::read(needed(members, "answers")?)?,
+            did_resolution: policy.network.did_resolution,
+            hosts: &policy.network.fetch_hosts,
+            seen: Map::new(),
+        },
+        revoked: text_or_null(members, "revokedList")?,
+        escrow_key: members.get("escrowKey").filter(|v| !v.is_null()),
+        known: Known::default(),
+    };
+    let mut reply = match check.decide(needed(members, "credential")?) {
+        Err(Stop::Fetch(wanted)) => json!({ "next": "fetch", "fetch": wanted }),
+        Err(Stop::Refuse(why)) => {
+            json!({ "next": "done", "decision": check.refused(why).to_json() })
+        }
+        Ok((allowed, None)) => json!({ "next": "done", "decision": allowed.to_json() }),
+        Ok((allowed, Some(replay))) => {
+            let used = check.refused(Refusal::new(REASON_ALREADY_USED));
+            let failed = Refusal::new(REASON_DID_NOT_VERIFY).detail(DETAIL_STORE_UNAVAILABLE);
+            json!({
+                "next": "mark",
+                "replay": replay,
+                "ifFirst": allowed.to_json(),
+                "ifUsed": used.to_json(),
+                "ifFailed": check.refused(failed).to_json(),
+            })
+        }
+    };
+    if reply["next"] != "fetch" {
+        reply["seen"] = Value::Object(check.host.seen);
+    }
+    Ok(reply)
+}
+
+/// The guard's answer for one call.
+struct Decision {
+    allowed: bool,
+    reason: Option<&'static str>,
+    detail: Option<String>,
+    note: Option<String>,
+    rule_id: Option<String>,
+    known: Known,
+    /// The action and what it acts on, as a log line shows them.
+    shown: String,
+}
+
+/// What the check has learnt so far. It goes into every decision.
+#[derive(Clone, Default)]
+struct Known {
+    /// The issuer's DID, when it is safe to print.
+    issuer: Option<String>,
+    /// The tier, once the freshness checks use it.
+    tier: Option<String>,
+    /// The verified credential in short, once it has verified.
+    passport: Option<Value>,
+}
+
+impl Decision {
+    fn to_json(&self) -> Value {
+        let help = self
+            .reason
+            .and_then(|reason| help_for(reason, self.detail.as_deref()));
+        json!({
+            "allowed": self.allowed,
+            "reason": self.reason,
+            "detail": self.detail,
+            "help": help,
+            "code": null,
+            "note": self.note,
+            "issuer": self.known.issuer,
+            "ruleId": self.rule_id,
+            "tier": self.known.tier,
+            "passport": self.known.passport,
+            "log": self.log_line(),
+        })
+    }
+
+    /// One line for the server's log. A newline or a control code in what the
+    /// caller sent could forge a line, so such a text is not shown.
+    fn log_line(&self) -> String {
+        let mut line = format!(
+            "{}  {}  {}",
+            if self.allowed { "ALLOW" } else { "DENY " },
+            self.known
+                .issuer
+                .as_deref()
+                .map_or("-".into(), |d| loggable(d, 160)),
+            self.shown,
+        );
+        if let Some(reason) = self.reason {
+            line.push_str(&format!("  {reason}"));
+        }
+        for (open, text, close) in [(" (", &self.detail, ")"), (" [", &self.note, "]")] {
+            if let Some(text) = text {
+                let text = loggable(&shortened(text, 160), 160);
+                line.push_str(&format!("{open}{text}{close}"));
+            }
+        }
+        line
+    }
+}
+
+/// One check of one call, from step 1, with everything handed over so far.
+struct Check<'a> {
+    policy: &'a Policy,
+    call: Call<'a>,
+    now: String,
+    host: Host<'a>,
+    /// This server's revoked list. Empty text is a list that cannot be read.
+    revoked: Option<&'a str>,
+    escrow_key: Option<&'a Value>,
+    known: Known,
+}
+
+/// A credential that verified.
+struct Verified {
+    credential: Value,
+    passport: Value,
+    /// The Ed25519 key it was checked with, as Multikey text.
+    issuer_key: Value,
+    /// `{"key", "expiresAt"}` for the replay store.
+    replay: Value,
+}
+
+impl<'a> Check<'a> {
+    /// The steps, in order. The decision to allow, with what the replay store
+    /// must be asked first.
+    fn decide(&mut self, raw: &Value) -> core::result::Result<(Decision, Option<Value>), Stop> {
+        let p = self.policy;
+        if let Some(problem) = policy_problem(p, &self.host.can) {
+            return Err(Refusal::failed(Some(&problem)).into());
+        }
+
+        // 1. Read the credential.
+        let text = match raw {
+            Value::Null => return Err(Refusal::new(REASON_NO_CREDENTIAL).into()),
+            Value::String(s) if s.is_empty() => {
+                return Err(Refusal::new(REASON_NO_CREDENTIAL).into())
+            }
+            Value::String(s) => s,
+            _ => return Err(not_readable(DETAIL_NOT_OBJECT).into()),
+        };
+        // This reading is only for the claims. Whether the text verifies is
+        // decided on a strict one, in step 6.
+        let credential = read_claims(text, p.credential.max_bytes)?;
+
+        // 2. The claimed issuer, before anything is fetched.
+        let claimed = match credential.get("issuer") {
+            Some(Value::Object(issuer)) => issuer.get("id"),
+            other => other,
+        };
+        let Some(claimed) = claimed.and_then(Value::as_str).filter(|d| !d.is_empty()) else {
+            return Err(Refusal::new(REASON_DID_NOT_VERIFY)
+                .detail(DETAIL_NO_ISSUER)
+                .into());
+        };
+        self.known.issuer = printable_did(claimed);
+        if !self.accepts(claimed, has_chain(&credential)) {
+            let grant = if p.trust.roots.is_empty() {
+                ""
+            } else {
+                NO_GRANT
+            };
+            return Err(Refusal {
+                detail: self.known.issuer.as_ref().map(|d| format!("{d}{grant}")),
+                ..Refusal::new(REASON_UNTRUSTED_ISSUER)
+            }
+            .into());
+        }
+
+        // 3. The claimed intent is this call.
+        let claimed_intent = &credential["credentialSubject"]["intent"];
+        let resource = self.resource(claimed_intent)?;
+        let target = self.call.target.or(p.target.as_deref());
+        self.is_this_call(claimed_intent, target, resource)?;
+
+        // 4. How long it lasts and whether it needs a chain, as claimed.
+        self.lifetime(&credential, false)?;
+        self.chain_rule(claimed, has_chain(&credential))?;
+        if !p.network.fetch_hosts.is_empty() {
+            let dids = chain_of(&credential)
+                .iter()
+                .flat_map(|link| [link.get("issuer"), link.get("subject")])
+                .filter_map(|did| did.and_then(Value::as_str));
+            for host in core::iter::once(claimed)
+                .chain(dids)
+                .filter_map(|d| self.host_of(d))
+            {
+                if !host_listed(&host, &p.network.fetch_hosts) {
+                    return Err(Refusal::failed(Some("host not in fetchHosts")).into());
+                }
+            }
+        }
+
+        // 5. The rules, on the claimed values. What an `except` says of the
+        // DIDs in the chain waits for step 7, once the chain has verified.
+        let asked_target = target.unwrap_or_default();
+        let rule = p
+            .rules
+            .check(claimed, self.call.action, asked_target, resource, Some(&[]));
+        let tier = self.tier_for(&rule);
+
+        // 6. Verify, without using the credential up.
+        let verified = match self.verify(text, claimed, &tier) {
+            Err(Stop::Refuse(why)) if !rule.allow => {
+                let early = format!("rules before verification: {}", rule.reason);
+                return Err(why.note(Some(early)).into());
+            }
+            other => other?,
+        };
+        let passport = &verified.passport;
+        self.known.passport = Some(passport.clone());
+        if !rule.allow {
+            return Err(rules_refusal(&rule).into());
+        }
+
+        // 7. The verified values again.
+        self.is_this_call(&passport["intent"], target, resource)?;
+        self.lifetime(passport, true)?;
+        let links = passport["delegationChain"].as_array();
+        let links = links.map(Vec::as_slice).unwrap_or_default();
+        let issuer = passport["iss"].as_str().unwrap_or_default();
+        self.chain_rule(issuer, !links.is_empty())?;
+        let above = links.iter().rev().skip(1);
+        if above.clone().any(|l| l["intent"].get(REPLICA_OF).is_some()) {
+            return Err(Refusal::failed(Some(REASON_REPLICA_CHAIN_TOO_LONG)).into());
+        }
+        let chain: Vec<String> = links
+            .iter()
+            .flat_map(|link| [&link["issuer"], &link["subject"]])
+            .filter_map(|did| did.as_str().map(String::from))
+            .collect();
+        let rule = p.rules.check(
+            issuer,
+            self.call.action,
+            asked_target,
+            resource,
+            Some(&chain),
+        );
+        if !rule.allow {
+            return Err(rules_refusal(&rule).into());
+        }
+
+        // 8. How fresh the tier wants the caller's standing.
+        let tier = self.tier_for(&rule);
+        self.known.tier = Some(tier.clone());
+        self.freshness(&tier, issuer, links, &verified)?;
+        if self.call.peer_spiffe_id.is_some() {
+            // The server read the caller's workspace, and nothing here checks
+            // it.
+            return Err(Refusal::new(REASON_UNTRUSTED_ISSUER)
+                .detail(DETAIL_NO_WORKSPACE_CHECK)
+                .into());
+        }
+        self.host.answers.only_what_was_asked()?;
+
+        // 9. and 10. Allow, once the store says that this is the first use.
+        let allowed = Decision {
+            allowed: true,
+            reason: None,
+            detail: None,
+            note: None,
+            rule_id: rule.rule_id,
+            known: self.known.clone(),
+            shown: self.shown(),
+        };
+        Ok((allowed, self.call.consume.then_some(verified.replay)))
+    }
+
+    fn refused(&self, why: Refusal) -> Decision {
+        Decision {
+            allowed: false,
+            reason: Some(why.reason),
+            detail: why.detail,
+            note: why.note,
+            rule_id: None,
+            known: self.known.clone(),
+            shown: self.shown(),
+        }
+    }
+
+    /// The action and what it acts on, for the log.
+    fn shown(&self) -> String {
+        let resource = match (self.call.log_resource, self.call.resource) {
+            (Some(text), _) => loggable(&shortened(text, 300), 300),
+            (None, Some(r)) if r.chars().count() <= 128 && r.chars().all(is_printable) => r.into(),
+            _ => "-".into(),
+        };
+        format!("{}  {resource}", loggable(self.call.action, 160))
+    }
+
+    fn accepts(&self, issuer: &str, chained: bool) -> bool {
+        let trust = &self.policy.trust;
+        let listed = |dids: &[String]| dids.iter().any(|d| d == issuer);
+        listed(&trust.issuers)
+            || trust.key(issuer).is_some()
+            || (trust.delegates_accepted() && chained)
+            || listed(&trust.roots)
+            || trust.allow_any_issuer
+    }
+
+    /// The tier of a call: its own, else the rule's, else the policy's.
+    fn tier_for(&self, rule: &RuleDecision) -> String {
+        let default = &self.policy.freshness.default_tier;
+        let own = self.call.tier.or(rule.tier.as_deref());
+        own.unwrap_or(default).to_string()
+    }
+
+    /// The text the credential must be signed for.
+    fn resource(&self, claimed_intent: &Value) -> core::result::Result<&'a str, Refusal> {
+        let resource = match (self.call.resource_error, self.call.resource) {
+            (None, Some(resource)) => resource,
+            (error, _) => {
+                let (kind, why) = match error.unwrap_or("None").split_once(": ") {
+                    Some((kind, why)) => (kind, why),
+                    None => (error.unwrap_or("None"), ""),
+                };
+                let detail = match (kind == TEMPLATE_ERROR, why) {
+                    (false, _) => DETAIL_NOT_CANONICAL.to_string(),
+                    (true, "") => DETAIL_TEMPLATE.to_string(),
+                    (true, why) => format!("{DETAIL_TEMPLATE}: {why}"),
+                };
+                return Err(Refusal::new(REASON_MISMATCH)
+                    .detail(detail)
+                    .note(Some(kind)));
+            }
+        };
+        // Signed for the arguments as they were sent: from here on, that is
+        // the one text everything is checked against.
+        let claimed = claimed_intent.get("resource").and_then(Value::as_str);
+        Ok(match self.call.resource_as_sent {
+            Some(sent) if claimed == Some(sent) => sent,
+            _ => resource,
+        })
+    }
+
+    /// Refuses when `intent` is not exactly this call.
+    fn is_this_call(
+        &self,
+        intent: &Value,
+        target: Option<&str>,
+        resource: &str,
+    ) -> core::result::Result<(), Refusal> {
+        let mismatch = |detail: String| Err(Refusal::new(REASON_MISMATCH).detail(detail));
+        let is = |name: &str, want: &str| intent.get(name).and_then(Value::as_str) == Some(want);
+        if intent.get("delegatee").is_some() {
+            // A grant hands authority to another agent, which signs its own
+            // credential for each call.
+            return mismatch(DETAIL_GRANT.into());
+        }
+        if !is("action", self.call.action) {
+            return mismatch(format!(
+                "intent.action is {}, called {}",
+                short_repr(intent.get("action")),
+                py_repr_str(self.call.action)
+            ));
+        }
+        let Some(target) = target else {
+            return mismatch(DETAIL_NO_TARGET.into());
+        };
+        if !is("target", target) {
+            return mismatch(format!(
+                "intent.target is {}, this server is {}",
+                short_repr(intent.get("target")),
+                py_repr_str(target)
+            ));
+        }
+        if !is("resource", resource) {
+            return mismatch(DETAIL_RESOURCE.into());
+        }
+        let Some(amount) = self.call.amount else {
+            return Ok(());
+        };
+        let Some(spends) = comparable_amount(amount) else {
+            return mismatch(DETAIL_CALL_AMOUNT.into());
+        };
+        match intent.get("amount").and_then(comparable_amount) {
+            Some(stated) if stated == spends => Ok(()),
+            _ => mismatch(DETAIL_AMOUNT.into()),
+        }
+    }
+
+    /// Refuses a window longer than the policy accepts. A window that cannot
+    /// be read is refused when `strict`, and left to the verifier before that.
+    fn lifetime(&self, dates: &Value, strict: bool) -> core::result::Result<(), Refusal> {
+        let time = |name: &str| parse_protocol_time_ns(dates.get(name)?.as_str()?).ok();
+        let Some((from, until)) = time("validFrom").zip(time("validUntil")) else {
+            return match strict {
+                true => Err(Refusal::failed(None)),
+                false => Ok(()),
+            };
+        };
+        let limits = &self.policy.credential;
+        let limit = match self.call.consume {
+            true => limits.max_lifetime,
+            false => limits.max_presentation_lifetime,
+        };
+        if until - from > seconds(limit) {
+            return Err(Refusal::new(REASON_DID_NOT_VERIFY).detail(DETAIL_LIFETIME));
+        }
+        Ok(())
+    }
+
+    /// Refuses a credential without a chain where the policy wants one.
+    fn chain_rule(&self, issuer: &str, chained: bool) -> core::result::Result<(), Refusal> {
+        let roots = &self.policy.trust.roots;
+        let stranger = !roots.is_empty() && !roots.iter().any(|r| r == issuer);
+        if !chained && (self.policy.checks.chain == ChainCheck::Required || stranger) {
+            return Err(Refusal::new(REASON_DID_NOT_VERIFY).detail(DETAIL_CHAIN_REQUIRED));
+        }
+        Ok(())
+    }
+
+    /// The host a DID's document or log is fetched from, lower case and with
+    /// its port. None for a DID that is not fetched, and for a pinned one.
+    fn host_of(&self, did: &str) -> Option<String> {
+        if self.policy.trust.key(did).is_some() {
+            return None;
+        }
+        web_host(did)
+    }
+
+    // -- step 6 ---------------------------------------------------------------
+
+    /// Verify the credential. Nothing is marked used.
+    fn verify(
+        &mut self,
+        text: &str,
+        claimed: &str,
+        tier: &str,
+    ) -> core::result::Result<Verified, Stop> {
+        // The one strict reading: a member named twice is refused.
+        let credential = parse_json_no_duplicates(text).map_err(|_| Refusal::failed(None))?;
+        let request = self.verify_request(&credential, claimed);
+        let max_age = self.policy.freshness.tier(tier).status_max_age;
+        let mut answer = verify_credential(request, self.revoked, Some(max_age), &mut self.host)?;
+        let passport = answer["passport"].take();
+        let valid = answer.get("valid") == Some(&Value::Bool(true));
+        if !valid || passport["iss"].as_str() != Some(claimed) {
+            return Err(Refusal::failed(None).into());
+        }
+        let replay = &answer["replay"];
+        Ok(Verified {
+            passport,
+            issuer_key: answer["issuerKey"].clone(),
+            replay: json!({ "key": replay["key"], "expiresAt": replay["expiresAt"] }),
+            credential,
+        })
+    }
+
+    /// What the verifier needs from the policy.
+    fn verify_request(&self, credential: &Value, claimed: &str) -> Value {
+        let p = self.policy;
+        let mut request = json!({
+            "credential": credential,
+            "now": self.now,
+            "clockSkewSeconds": p.credential.clock_skew,
+            "requirePostQuantum": p.credential.require_post_quantum,
+            "checkStatus": p.checks.revocation,
+            "trustedRoots": p.trust.chain_roots(),
+            // Who needs a chain at all is decided by `chain_rule`.
+            "chainRequiredOutsideRoots": false,
+            "documents": {},
+            "resolvedKeys": {},
+            "mldsa44Keys": {},
+            "slhdsa128Keys": {},
+        });
+        if !p.credential.require_suites.is_empty() {
+            request["requireSuites"] = json!(p.credential.require_suites);
+        }
+        for (did, pin) in &p.trust.keys {
+            request["resolvedKeys"][did] = json!(pin.ed25519);
+            for (key, all, own) in [
+                (&pin.mldsa44, "mldsa44Keys", "mldsa44PublicKey"),
+                (&pin.slhdsa128, "slhdsa128Keys", "slhdsa128PublicKey"),
+            ] {
+                if let Some(key) = key {
+                    request[all][did] = json!(key);
+                    if did == claimed {
+                        request[own] = json!(key);
+                    }
+                }
+            }
+        }
+        request
+    }
+
+    // -- step 8 ---------------------------------------------------------------
+
+    /// The tier's checks: a live session and its trust, the authority behind
+    /// the caller, the intent seal, and on every tier the grants' epochs.
+    fn freshness(
+        &mut self,
+        tier: &str,
+        issuer: &str,
+        links: &[Value],
+        verified: &Verified,
+    ) -> core::result::Result<(), Stop> {
+        let p = self.policy;
+        let settings = p.freshness.tier(tier);
+        self.session(settings, issuer, verified)?;
+
+        // Everything else that has to be asked for, in one round.
+        let authority = self.host.can.contains(&"authority");
+        let checks_epochs = |t: &TierPolicy| t.authority.is_some_and(|a| a.enforce_epoch);
+        // A source of authority facts knows the epochs too.
+        let epochs = match self.host.can.contains(&"epochs") {
+            true => Some("epochs"),
+            false if authority && tiers(p).iter().any(|(_, t)| checks_epochs(t)) => {
+                Some("authority")
+            }
+            false => None,
+        };
+        let mut wanted: Vec<(&'static str, String)> = Vec::new();
+        if authority {
+            wanted.push(("authority", issuer.into()));
+        }
+        if settings.intent_seal_max_age.is_some() && self.host.can.contains(&"lastPulse") {
+            wanted.push(("lastPulse", issuer.into()));
+        }
+        if let Some(kind) = epochs {
+            let recorded = links
+                .iter()
+                .filter(|l| recorded_epoch(l).flatten().is_some());
+            let dids = recorded.filter_map(|l| l["subject"].as_str().filter(|d| !d.is_empty()));
+            wanted.extend(dids.map(|did| (kind, did.to_string())));
+        }
+        self.host.answers.ask(wanted)?;
+
+        if authority {
+            self.authority(tier, settings, issuer, links, verified)?;
+        }
+        if let Some(max_age) = settings.intent_seal_max_age {
+            let Some(last_pulse) = self.last_pulse(issuer) else {
+                // As in the reference, nothing more is said then.
+                self.known.issuer = None;
+                self.known.passport = None;
+                return Err(Refusal::failed(Some("the last pulse could not be read")).into());
+            };
+            self.seal(tier, max_age, last_pulse, &verified.credential)?;
+        }
+        if let Some(kind) = epochs {
+            let epoch_of = |did: &str| {
+                let answer = self.host.answers.get(kind, did)?.as_object()?;
+                match (kind, answer.len(), answer.get("epoch")) {
+                    ("authority", _, _) => Some(self.last_seen_epoch(answer)),
+                    (_, 1, Some(epoch)) => Some(epoch.clone()),
+                    (_, 1, None) => Some(self.highest_epoch(answer.get("by")?)),
+                    _ => None,
+                }
+            };
+            if let Some(note) = grant_epoch_problem(links, epoch_of) {
+                return Err(Refusal::new(REASON_AUTHORITY)
+                    .detail(DETAIL_GRANT_EPOCH)
+                    .note(Some(note))
+                    .into());
+            }
+        }
+        Ok(())
+    }
+
+    /// The highest epoch in `{authority: epoch}`, leaving out what an
+    /// authority on this server's own revoked list said. Null when none is
+    /// left, or when one is no epoch.
+    fn highest_epoch(&self, by: &Value) -> Value {
+        let list = self.revoked.map(RevokedList::from_text);
+        let counts = |authority: &str| match &list {
+            None => true,
+            Some(list) => list.as_ref().is_ok_and(|l| !l.names(authority)),
+        };
+        let said = by.as_object().into_iter().flatten();
+        let epochs: Option<Vec<u64>> = said
+            .filter(|(authority, _)| counts(authority))
+            .map(|(_, epoch)| epoch_value(epoch))
+            .collect();
+        json!(epochs.and_then(|epochs| epochs.into_iter().max()))
+    }
+
+    /// `lastSeenEpoch` in the authority facts: a number, or who said which.
+    fn last_seen_epoch(&self, facts: &Map<String, Value>) -> Value {
+        match facts.get("lastSeenEpoch") {
+            None => Value::Null,
+            Some(Value::Object(said)) if said.len() == 1 && said.contains_key("by") => {
+                self.highest_epoch(&said["by"])
+            }
+            // Anything else that is no number is refused where it is read.
+            Some(other) => other.clone(),
+        }
+    }
+
+    /// What `rule` answers: `{"refusal": null | {"reason", "note"}}`. An error
+    /// is a refusal with the reason `otherwise`.
+    fn refusal_of(
+        &self,
+        rule: fn(&Value) -> Result<Value>,
+        mut request: Value,
+        otherwise: &'static str,
+        note: &str,
+    ) -> core::result::Result<(), Refusal> {
+        request["now"] = json!(self.now);
+        request["clockSkewSeconds"] = json!(self.policy.credential.clock_skew);
+        request["revokedList"] = json!(self.revoked);
+        let answer = match rule(&request) {
+            Ok(answer) => answer,
+            Err(_) => return Err(Refusal::new(otherwise).note(Some(note))),
+        };
+        match answer.get("refusal") {
+            Some(Value::Null) => Ok(()),
+            refusal => {
+                let text = |name| refusal.and_then(|r| r.get(name)).and_then(Value::as_str);
+                let reason = [REASON_NO_SESSION, REASON_LOW_TRUST, REASON_AUTHORITY]
+                    .into_iter()
+                    .find(|r| text("reason") == Some(r));
+                Err(Refusal::new(reason.unwrap_or(otherwise)).note(text("note")))
+            }
+        }
+    }
+
+    fn session(
+        &self,
+        tier: &TierPolicy,
+        issuer: &str,
+        verified: &Verified,
+    ) -> core::result::Result<(), Refusal> {
+        let p = self.policy;
+        let mut validators = Map::new();
+        for did in &p.heartbeat.trusted_validators {
+            // A did:key carries its own key.
+            let key = p.trust.key(did).map(|pin| &pin.ed25519);
+            validators.insert(did.clone(), json!(key));
+        }
+        let request = json!({
+            "requireSession": tier.require_session,
+            "trustThreshold": tier.trust_threshold,
+            "voucher": self.call.session_voucher,
+            "issuer": issuer,
+            "issuerKey": verified.issuer_key,
+            "validators": validators,
+            "quorum": p.heartbeat.quorum,
+        });
+        self.refusal_of(
+            session_voucher::session_refusal_json,
+            request,
+            REASON_NO_SESSION,
+            "voucher_malformed:ValueError",
+        )
+    }
+
+    fn authority(
+        &self,
+        tier: &str,
+        settings: &TierPolicy,
+        issuer: &str,
+        links: &[Value],
+        verified: &Verified,
+    ) -> core::result::Result<(), Refusal> {
+        let facts = self.host.answers.get("authority", issuer);
+        let Some(facts) = facts
+            .filter(|f| facts_readable(f))
+            .and_then(Value::as_object)
+        else {
+            return Err(
+                Refusal::new(REASON_AUTHORITY).note(Some("the authority source gave no answer"))
+            );
+        };
+        let mut facts = facts.clone();
+        facts.insert("lastSeenEpoch".into(), self.last_seen_epoch(&facts));
+        let rule = settings.authority_rule();
+        let request = json!({
+            "tier": tier,
+            "enforceEpoch": rule.enforce_epoch,
+            "requireLiveCosign": rule.require_live_cosign,
+            "voucher": self.call.session_voucher,
+            "issuer": issuer,
+            "issuerKey": verified.issuer_key,
+            "chain": links,
+            "facts": facts,
+        });
+        self.refusal_of(
+            session_voucher::authority_refusal_json,
+            request,
+            REASON_AUTHORITY,
+            "the authority facts cannot be read",
+        )
+    }
+
+    /// The time of the caller's last heartbeat pulse, or None when the host
+    /// could not say. With no pulse known, every seal is after it, so only the
+    /// receipt and the tier's own limit decide.
+    fn last_pulse(&self, issuer: &str) -> Option<&'a str> {
+        const NONE_KNOWN: &str = "1970-01-01T00:00:00Z";
+        if !self.host.can.contains(&"lastPulse") {
+            return Some(NONE_KNOWN);
+        }
+        let answer = self.host.answers.get("lastPulse", issuer)?.as_object()?;
+        match answer.get("at")? {
+            Value::Null => Some(NONE_KNOWN),
+            at => at.as_str(),
+        }
+    }
+
+    /// The intent seal, on a tier whose policy sets `intentSealMaxAge`: the
+    /// credential's escrow receipt must verify under the escrow key, and be
+    /// recent enough.
+    fn seal(
+        &self,
+        tier: &str,
+        max_age: u64,
+        last_pulse: &str,
+        credential: &Value,
+    ) -> core::result::Result<(), Refusal> {
+        let not_fresh = |note: &str| {
+            let note = shortened(note, 120);
+            Err(Refusal::new(REASON_INTENT).note(Some(note)))
+        };
+        let number = match tier {
+            "routine" => 0,
+            "sensitive" => TIER_HIGH,
+            _ => TIER_CRITICAL,
+        };
+        let required = FreshnessRequirement {
+            require_fresh_seal: true,
+            max_age_seconds: i64::try_from(max_age).unwrap_or(0),
+            max_age: None,
+        };
+        // No key verifies nothing: then every receipt is refused.
+        let key = self.escrow_key.and_then(key_from_json).map(|(key, _)| key);
+        let checked = recheck_intent_freshness(
+            credential,
+            number,
+            last_pulse,
+            required,
+            &self.now,
+            i64::try_from(self.policy.credential.clock_skew).unwrap_or(-1),
+            Some(key.as_deref().unwrap_or_default()),
+        );
+        match checked {
+            Err(_) => not_fresh("intent_recheck_error"),
+            Ok(Some(why)) => not_fresh(&why),
+            Ok(None) => match self.escrow_revoked(key.as_deref().unwrap_or_default(), credential) {
+                true => not_fresh("escrow_revoked"),
+                false => Ok(()),
+            },
+        }
+    }
+
+    /// Whether this server revoked the escrow, by any name it knows it by: the
+    /// did:key of its key, a DID the policy pins that key for, or the DID the
+    /// receipt names. A list or a key that cannot be read counts as a yes.
+    fn escrow_revoked(&self, key: &[u8], credential: &Value) -> bool {
+        let Some(text) = self.revoked else {
+            return false;
+        };
+        let Ok((list, own)) = RevokedList::from_text(text).and_then(|l| {
+            Ok((
+                l,
+                crate::multikey::encode_ed25519_public(key).map_err(|e| e.to_string())?,
+            ))
+        }) else {
+            return true;
+        };
+        let pins = &self.policy.trust.keys;
+        let pinned = pins.iter().filter(|(_, pin)| pin.ed25519 == own);
+        let receipt = &credential["credentialSubject"]["justification"]["escrowReceipt"];
+        list.names(&format!("did:key:{own}"))
+            || pinned.into_iter().any(|(did, _)| list.names(did))
+            || list.refuses(receipt).is_some()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/// The deepest a credential may nest, the same in every language.
+const MAX_CREDENTIAL_NESTING: usize = 64;
+
+fn not_readable(detail: &str) -> Refusal {
+    Refusal::new(REASON_NOT_READABLE).detail(detail)
+}
+
+/// A fetched JSON object, or the text of one. None for anything else.
+fn object_or_text(fetched: &Value) -> Option<Value> {
+    match fetched {
+        Value::String(text) => parse_json_no_duplicates(text).ok(),
+        other => Some(other.clone()),
+    }
+    .filter(Value::is_object)
+}
+
+/// The status list in an answer, and whether the host had it from before:
+/// `{"kept": true, "list": the list}`.
+fn kept_list(answer: &Value) -> (Option<Value>, bool) {
+    match answer.get("kept") {
+        None => (object_or_text(answer), false),
+        Some(kept) => {
+            let list = answer.get("list").and_then(object_or_text);
+            (list, kept == &Value::Bool(true))
+        }
+    }
+}
+
+/// The credential's own words, before anything is verified.
+fn read_claims(text: &str, max_bytes: u64) -> core::result::Result<Value, Refusal> {
+    if text.len() as u64 > max_bytes {
+        return Err(not_readable(DETAIL_TOO_LARGE));
+    }
+    if text_too_deep(text.as_bytes(), MAX_CREDENTIAL_NESTING) {
+        return Err(not_readable(DETAIL_TOO_DEEP));
+    }
+    let value: Value = serde_json::from_str(text)
+        .or_else(|_| serde_json::from_str(&without_half_letters(text)))
+        .map_err(|_| not_readable(DETAIL_NOT_JSON))?;
+    match value.is_object() {
+        true => Ok(value),
+        false => Err(not_readable(DETAIL_NOT_OBJECT)),
+    }
+}
+
+/// `text` with every escaped half of a letter, such as `\ud800`, written as
+/// U+FFFF, which is no letter and is never shown. The reference reads such
+/// JSON, so its claims are answered first. It never verifies.
+fn without_half_letters(text: &str) -> String {
+    let unit = |at: usize| {
+        let hex = text.get(at..at + 6)?.strip_prefix("\\u")?;
+        u32::from_str_radix(hex, 16).ok()
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    while let Some(at) = text[done..].find('\\').map(|i| done + i) {
+        out.push_str(&text[done..at]);
+        let long = match (unit(at), unit(at + 6)) {
+            (Some(0xd800..=0xdbff), Some(0xdc00..=0xdfff)) => 12,
+            (Some(0xd800..=0xdfff), _) => {
+                out.push_str("\\uffff");
+                done = at + 6;
+                continue;
+            }
+            // Any other escape: the backslash and what follows it.
+            _ => 1 + text[at + 1..].chars().next().map_or(0, char::len_utf8),
+        };
+        done = at + long;
+        out.push_str(&text[at..done]);
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
+/// The links of a credential's delegation chain, none when it has no chain.
+fn chain_of(credential: &Value) -> &[Value] {
+    let chain = credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("delegationChain"));
+    chain.and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+fn has_chain(credential: &Value) -> bool {
+    !chain_of(credential).is_empty()
+}
+
+/// `request` with one more member.
+fn with(request: &Value, name: &str, value: Value) -> Value {
+    let mut out = request.clone();
+    out[name] = value;
+    out
+}
+
+fn seconds(n: u64) -> i128 {
+    i128::from(n) * 1_000_000_000
+}
+
+fn rules_refusal(rule: &RuleDecision) -> Refusal {
+    // The caller is not told which entry left the resource out.
+    let fence = rule.fence.as_ref();
+    Refusal::new(rule.reason).note(fence.map(|id| format!("an except in rule {id}")))
+}
+
+/// The fixed words for a failed verification. Nothing fetched is repeated.
+fn verify_refusal(reason: &str) -> Refusal {
+    let here = |reason, detail: &str| Refusal::new(reason).detail(detail);
+    let did_not = |detail: &str| here(REASON_DID_NOT_VERIFY, detail);
+    match reason {
+        status_list::STATUS_REVOKED => Refusal::new(REASON_REVOKED),
+        status_list::STATUS_SUSPENDED => Refusal::new(REASON_SUSPENDED),
+        status_list::STATUS_UNAVAILABLE => Refusal::new(REASON_STATUS_UNAVAILABLE),
+        "delegation_revoked" => Refusal::new(REASON_GRANT_REVOKED),
+        "delegation_suspended" => Refusal::new(REASON_GRANT_SUSPENDED),
+        "delegation_status_unavailable" => Refusal::new(REASON_GRANT_STATUS_UNAVAILABLE),
+        crate::revoked_list::REASON_AGENT => here(REASON_REVOKED, DETAIL_REVOKED_AGENT),
+        crate::revoked_list::REASON_GRANT => here(REASON_GRANT_REVOKED, DETAIL_REVOKED_GRANT),
+        crate::revoked_list::REASON_UNAVAILABLE => {
+            here(REASON_STATUS_UNAVAILABLE, DETAIL_REVOKED_LIST)
+        }
+        "delegation_expired" => did_not(DETAIL_GRANT_EXPIRED),
+        "delegation_not_yet_valid" => did_not(DETAIL_GRANT_NOT_YET_VALID),
+        "scope_exceeds_parent:time" => did_not(DETAIL_GRANT_WINDOW),
+        "untrusted_principal" => did_not(DETAIL_CHAIN_UNTRUSTED),
+        decision::REASON_CHAIN_REQUIRED => did_not(DETAIL_CHAIN_REQUIRED),
+        r if r.starts_with("scope_exceeds_parent:") => did_not(DETAIL_SCOPE),
+        r if r.starts_with("the chain's starting point") => did_not(DETAIL_CHAIN_UNTRUSTED),
+        _ => did_not(DETAIL_FAILED),
+    }
+}
+
+/// The largest integer every language holds exactly (2^53 - 1).
+const MAX_SAFE_AMOUNT: f64 = 9_007_199_254_740_991.0;
+
+/// An amount every guard compares the same way: a number of at most 2^53 - 1
+/// in size, where a double holds every integer exactly.
+fn comparable_amount(value: &Value) -> Option<f64> {
+    let Value::Number(n) = value else {
+        return None;
+    };
+    n.as_f64()
+        .filter(|f| f.is_finite() && f.abs() <= MAX_SAFE_AMOUNT)
+}
+
+/// Where a grant records its delegate's authority epoch.
+const GRANT_EPOCH_KEY: &str = "delegateeEpoch";
+
+/// A value as an epoch: a whole number from 0 to 2^53 - 1. `3.0` reads as 3.
+fn epoch_value(value: &Value) -> Option<u64> {
+    let f = comparable_amount(value)?;
+    (f >= 0.0 && f.fract() == 0.0).then_some(f as u64)
+}
+
+/// The epoch a verified link records: None when it records none, and
+/// `Some(None)` when what it records is no epoch.
+fn recorded_epoch(link: &Value) -> Option<Option<u64>> {
+    link["intent"].get(GRANT_EPOCH_KEY).map(epoch_value)
+}
+
+/// None when every grant's recorded epoch is the one its delegate holds now,
+/// else a note that says which one is not. `epoch_of` is what the host knows
+/// for a DID (null when it knows none), or None when it could not say. The
+/// last grant is checked first and must record an epoch.
+fn grant_epoch_problem(
+    links: &[Value],
+    epoch_of: impl Fn(&str) -> Option<Value>,
+) -> Option<String> {
+    for (i, link) in links.iter().enumerate().rev() {
+        let last = i + 1 == links.len();
+        let note = |code: &str, more: &[String]| {
+            let place = (!last).then(|| format!("link={i}"));
+            let parts: Vec<String> = place.into_iter().chain(more.iter().cloned()).collect();
+            Some(match parts.is_empty() {
+                true => code.to_string(),
+                false => format!("{code}:{}", parts.join(",")),
+            })
+        };
+        let recorded = match recorded_epoch(link) {
+            None if last => return note("grant_epoch_missing", &[]),
+            None => continue,
+            Some(None) => return note("grant_epoch_malformed", &[]),
+            Some(Some(epoch)) => epoch,
+        };
+        let Some(did) = link["subject"].as_str().filter(|d| !d.is_empty()) else {
+            return note("authority_epoch_unknown", &[]);
+        };
+        let Some(known) = epoch_of(did) else {
+            return note("epoch_source_failed", &[]);
+        };
+        let Some(current) = epoch_value(&known) else {
+            return note("authority_epoch_unknown", &[]);
+        };
+        let both = [format!("grant={recorded}"), format!("current={current}")];
+        match recorded.cmp(&current) {
+            core::cmp::Ordering::Less => return note("grant_epoch_stale", &both),
+            core::cmp::Ordering::Greater => return note("grant_epoch_ahead", &both),
+            core::cmp::Ordering::Equal => {}
+        }
+    }
+    None
+}
+
+/// Whether the host's authority facts are an object of the known members, each
+/// of the right kind. One that is not would be passed over in silence.
+fn facts_readable(facts: &Value) -> bool {
+    let readable = |(name, v): (&String, &Value)| match name.as_str() {
+        "currentStatus" => v.is_null() || v.is_string(),
+        "liveCosignOk" => v.is_null() || v.is_boolean(),
+        "equivocationKeys" => v.is_null() || v.is_object(),
+        "lastSeenEpoch" | "state" | "trustedAuthorities" | "voucherEpoch" | "equivocations" => true,
+        _ => false,
+    };
+    facts.as_object().is_some_and(|m| m.iter().all(readable))
+}
+
+/// The host of a did:web or did:webvh DID, lower case and with its port.
+fn web_host(did: &str) -> Option<String> {
+    let (host, port) = if did_webvh::is_did_webvh(did) {
+        let parsed = did_webvh::parse(did).ok()?;
+        (parsed.host, parsed.port)
+    } else {
+        let parsed = parse_did_web(did).ok()?;
+        (parsed.host, parsed.port)
+    };
+    let host = host.to_lowercase();
+    Some(match port {
+        Some(port) => format!("{host}:{port}"),
+        None => host,
+    })
+}
+
+/// Whether `host` is one of `hosts`. A name with no port and the same name on
+/// port 443 are one host. A subdomain or any other port is a different one.
+fn host_listed(host: &str, hosts: &[String]) -> bool {
+    let plain = |h: &str| {
+        let h = h.to_lowercase();
+        h.strip_suffix(":443").map(String::from).unwrap_or(h)
+    };
+    hosts.iter().any(|h| plain(h) == plain(host))
+}
+
+/// Why a status list is not fetched from `url`, or None: it must be https with
+/// no user name or password, and on one of `hosts` when there are any.
+fn url_problem(url: &str, hosts: &[String]) -> Option<&'static str> {
+    let rest = match url.get(..8) {
+        Some(scheme) if scheme.eq_ignore_ascii_case("https://") => &url[8..],
+        _ => "",
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if host.is_empty() || host.contains(|c| c == '@' || c == '\\' || py_space(c)) {
+        return Some("a status list URL is https with no user name or password");
+    }
+    if hosts.is_empty() {
+        return None;
+    }
+    let (name, port) = host.split_once(':').unwrap_or((host, ""));
+    let named = match port.parse::<u16>() {
+        _ if port.is_empty() => Some(name.to_string()),
+        Ok(n) if port.bytes().all(|b| b.is_ascii_digit()) => Some(format!("{name}:{n}")),
+        _ => None,
+    };
+    match named.is_some_and(|h| host_listed(&h, hosts)) {
+        true => None,
+        false => Some("the status list host is not in network.fetchHosts"),
+    }
+}
+
+/// `text`, or its start and "..." when it has more than `limit` characters.
+fn shortened(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.into();
+    }
+    let start: String = text.chars().take(limit - 3).collect();
+    format!("{start}...")
+}
+
+/// `text` when it is printable and has at most `limit` characters, else a
+/// stand-in, so a log line stays one line.
+fn loggable(text: &str, limit: usize) -> String {
+    match text.chars().count() <= limit && text.chars().all(is_printable) {
+        true => text.into(),
+        false => "<unprintable>".into(),
+    }
+}
+
+/// A DID for a refusal or a log line, or None when it is not a plain one.
+fn printable_did(did: &str) -> Option<String> {
+    let plain = did.chars().all(|c| is_printable(c) && !py_space(c));
+    (did.chars().count() <= 256 && plain).then(|| did.into())
+}
+
+/// A short form of an unverified value for a refusal's detail, escaped as the
+/// reference shows it: a list or an object as JSON.
+fn short_repr(value: Option<&Value>) -> String {
+    let text = match value {
+        Some(v @ (Value::Array(_) | Value::Object(_))) => json_text(v),
+        other => py_repr(other),
+    };
+    shortened(&text, 80)
+}
+
+/// JSON with no spaces, a fraction written as the reference writes it.
+fn json_text(value: &Value) -> String {
+    match value {
+        Value::Number(n) if n.is_f64() => py_repr_float(n.as_f64().unwrap_or_default()),
+        Value::Array(items) => {
+            let items: Vec<String> = items.iter().map(json_text).collect();
+            format!("[{}]", items.join(","))
+        }
+        Value::Object(members) => {
+            let members = members.iter();
+            let members: Vec<String> = members
+                .map(|(k, v)| format!("{}:{}", json!(k), json_text(v)))
+                .collect();
+            format!("{{{}}}", members.join(","))
+        }
+        other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_yes_is_written_in_one_place() {
+        let source = include_str!("guard.rs");
+        let code = source.split("#[cfg(test)]").next().unwrap();
+        let count = |text: &str| code.matches(text).count();
+        assert_eq!(count("allowed: true"), 1);
+        assert_eq!(count("allowed: false"), 1);
+        // The field, the two above, and the answer's member that copies it.
+        assert_eq!(count("allowed: "), 3);
+        assert_eq!(count("\"allowed\": self.allowed"), 1);
+        assert_eq!(count("\"allowed\": "), 1 + count("`\"allowed\": true`"));
+        for other in [
+            "allowed =",
+            ".allowed=",
+            "\"allowed\"]",
+            "Decision::default",
+        ] {
+            assert_eq!(count(other), 0, "{other}");
+        }
+        // Nothing else makes a decision.
+        assert_eq!(count("Decision {\n            allowed: "), 2);
+    }
+
+    #[test]
+    fn a_check_ends_after_the_most_rounds() {
+        let given: Map<String, Value> = (0..MAX_ROUNDS)
+            .map(|i| (format!("did:web:{i}.example"), Value::Null))
+            .collect();
+        let request = json!({ "documents": given });
+        let mut answers = Answers::read(&request).ok().unwrap();
+        let mut ask = |i: usize| answers.ask(vec![("documents", format!("did:web:{i}.example"))]);
+        for i in 0..MAX_ROUNDS - 1 {
+            assert!(ask(i).is_ok(), "{i}");
+        }
+        // Something it has asked for before takes no round.
+        assert!(ask(0).is_ok());
+        let Err(Halt::Host(note)) = ask(MAX_ROUNDS - 1) else {
+            panic!("one round too many");
+        };
+        assert_eq!(note, "the check needs too many rounds of fetching");
+        let Stop::Refuse(why) = Halt::Host(note).into() else {
+            panic!("no refusal");
+        };
+        assert_eq!(why.reason, REASON_DID_NOT_VERIFY);
+    }
+
+    #[test]
+    fn grant_epochs_answer_as_the_shared_vector_says() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/grant-epoch/vector.json"
+        );
+        let text = std::fs::read_to_string(path).expect("read the vector");
+        let all: Value = serde_json::from_str(&text).unwrap();
+        let cases = all["cases"].as_array().unwrap();
+        assert!(cases.len() > 30);
+        for case in cases {
+            let links = case["links"].as_array().unwrap();
+            let fails = case["source_fails"] == true;
+            let epoch_of = |did: &str| {
+                let known = case["epochs"].get(did).cloned();
+                (!fails).then(|| known.unwrap_or(Value::Null))
+            };
+            let got = json!(grant_epoch_problem(links, epoch_of));
+            // Only the host knows the name of what went wrong in its source.
+            let want = case.get("expected").or_else(|| case.get("expected_code"));
+            assert_eq!(Some(&got), want, "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn hosts_are_compared_whole() {
+        let hosts = ["company.example".to_string(), "b.example:8443".to_string()];
+        for (host, listed) in [
+            ("company.example", true),
+            ("Company.Example", true),
+            ("company.example:443", true),
+            ("company.example:8443", false),
+            ("a.company.example", false),
+            ("company.example.evil", false),
+            ("b.example:8443", true),
+            ("b.example", false),
+            ("", false),
+        ] {
+            assert_eq!(host_listed(host, &hosts), listed, "{host}");
+        }
+        for (url, fine) in [
+            ("https://company.example/list", true),
+            ("HTTPS://COMPANY.example/list", true),
+            ("https://company.example:443", true),
+            ("https://company.example:0443/", true),
+            ("https://company.example:/", true),
+            ("https://company.example?x", true),
+            ("https://company.example:8443/", false),
+            ("https://company.example:44x/", false),
+            ("https://company.example:+443/", false),
+            ("https://company.example:99999/", false),
+            ("http://company.example/", false),
+            ("https:/company.example/", false),
+            ("https:///company.example/", false),
+            ("https://a@company.example/", false),
+            ("https://company.example\\@evil.example/", false),
+            ("https://company.example .evil/", false),
+            ("https://evil.example/company.example", false),
+            ("https://evil.example#company.example", false),
+            ("ht\u{e9}ps://company.example/", false),
+            ("", false),
+        ] {
+            assert_eq!(url_problem(url, &hosts).is_none(), fine, "{url}");
+        }
+        assert!(url_problem("https://anywhere.example/", &[]).is_none());
+        assert!(url_problem("http://anywhere.example/", &[]).is_some());
+    }
+
+    #[test]
+    fn values_are_shown_as_the_reference_shows_them() {
+        for (value, shown) in [
+            (json!(null), "None"),
+            (json!(1.0), "1.0"),
+            (json!(-0.0), "-0.0"),
+            (json!(1e-7), "1e-07"),
+            (json!(9007199254740993u64), "9007199254740993"),
+            (json!("a\tb"), "'a\\tb'"),
+            (json!([1.0, 1e16, "é\n"]), "[1.0,1e+16,\"é\\n\"]"),
+            (json!({"b": {"a": null}}), "{\"b\":{\"a\":null}}"),
+        ] {
+            assert_eq!(short_repr(Some(&value)), shown);
+        }
+        assert_eq!(short_repr(None), "None");
+        let long = short_repr(Some(&json!("é".repeat(200))));
+        assert_eq!(long.chars().count(), 80);
+        assert!(long.ends_with("é..."));
+    }
+
+    #[test]
+    fn half_letters_are_read_and_never_shown() {
+        for (text, read) in [
+            (r#""a\ud800b""#, "a\u{ffff}b"),
+            (r#""\udc00\ud800""#, "\u{ffff}\u{ffff}"),
+            (r#""\ud83d\ude00\ud83d""#, "\u{1f600}\u{ffff}"),
+            (r#""\\ud800é\"\ud800""#, "\\ud800é\"\u{ffff}"),
+        ] {
+            let mended: Value = serde_json::from_str(&without_half_letters(text)).unwrap();
+            assert_eq!(mended, read);
+        }
+        for text in [
+            "",
+            "\\",
+            "\\é",
+            "\\u",
+            "\\ud80",
+            "\\ud800\\",
+            "\\u+d80",
+            "é\\ud800",
+        ] {
+            let _ = without_half_letters(text);
+        }
+        assert_eq!(printable_did("did:web:\u{ffff}.example"), None);
+    }
+
+    #[test]
+    fn a_log_line_stays_one_line() {
+        for bad in ["a\nALLOW", "a\u{2028}b", "a\u{1b}[2K", &"x".repeat(161)] {
+            assert_eq!(loggable(bad, 160), "<unprintable>");
+        }
+        assert_eq!(loggable(&shortened(&"x".repeat(400), 160), 160).len(), 160);
+    }
+
+    #[test]
+    fn facts_of_an_unknown_kind_are_no_answer() {
+        assert!(facts_readable(&json!({})));
+        assert!(facts_readable(
+            &json!({"lastSeenEpoch": 3, "currentStatus": null})
+        ));
+        for facts in [
+            json!(null),
+            json!([]),
+            json!("active"),
+            json!({"status": "revoked"}),
+            json!({"currentStatus": 7}),
+            json!({"liveCosignOk": "yes"}),
+            json!({"equivocationKeys": []}),
+        ] {
+            assert!(!facts_readable(&facts), "{facts}");
+        }
+    }
 }
