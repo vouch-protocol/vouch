@@ -349,6 +349,21 @@ Unknown or duplicate keys are refused, and \`vouch policy check\` points at each
         helpLinks: [{ label: 'The policy file', href: '/help/#policy-file' }],
       },
       {
+        q: 'Can I write the rules in Python instead of JSON?',
+        a: `Yes. \`Rules\` writes the same rules as the policy file, in Python:
+
+\`\`\`python
+from vouch.policy import Rules
+
+rules = Rules(target="crm", roots=["did:key:z6Mk..."]).allow("read_customer", resource="customers/**")
+\`\`\`
+
+It is read the same way the file is, so the checks are the same, and so are the messages when something is wrong. \`Rules()\` on its own allows nothing. Each \`.allow(...)\` adds one rule, and every rule needs a resource.
+
+Pass it wherever a policy goes: \`Guard(rules)\`, \`FastMCP("crm", policy=rules)\`, or \`vouch.verify(credential, policy=rules)\`.`,
+        helpLinks: [{ label: 'Write the rules in Python', href: '/help/#rules-in-python' }],
+      },
+      {
         q: 'Which pip extras are there?',
         a: `The base \`pip install vouch-protocol\` has everything signing and checking need. Everything else is an extra named after the feature, for example \`pip install "vouch-protocol[langchain]"\` or \`"vouch-protocol[mcp]"\`.
 
@@ -658,6 +673,19 @@ None of that lets a call through unchecked. Each call needs a credential of its 
 
 In TypeScript, \`@vouch-protocol-official/mcp-guard\` works with both lines too. On \`@modelcontextprotocol/sdk\` 1.24 and newer, import \`McpServer\` from \`@vouch-protocol-official/mcp-guard\`. On \`@modelcontextprotocol/server\` 2.x, import it from \`@vouch-protocol-official/mcp-guard/server\`.`,
         helpLinks: [{ label: 'A protected MCP server', href: '/help/#protected-mcp-server' }],
+      },
+      {
+        q: 'How do I call a protected MCP tool from my own Python code?',
+        a: `One line signs the call and sends it:
+
+\`\`\`python
+result = await agent_id.call(session, "read_customer", id=1, target="crm")
+\`\`\`
+
+\`agent_id\` is your agent, and \`session\` is your MCP client session (on mcp 2.x, a \`Client\`). The server says what to sign for each tool, and \`call\` signs exactly that, with a new credential for each call. With a grant, leave out \`target=\`: the grant's target is used.
+
+If the server doesn't say clearly what to sign, or the call doesn't fit, nothing is sent. You get \`CallNotSent\`, and the message says what to fix.`,
+        helpLinks: [{ label: 'One line from Python', href: '/help/#call-from-python' }],
       },
       {
         q: 'How do I protect a web API?',

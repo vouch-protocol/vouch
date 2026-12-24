@@ -191,6 +191,17 @@ By default, every guard keeps a credential to one hour, binds it to the exact ca
 
 To sign a list of tools in one line, use `vouch.sign_tools([...])`.
 
+To write the rules in Python, with no JSON, use `vouch.policy.Rules`:
+
+```python
+from vouch.policy import Rules
+
+rules = Rules(target="crm", roots=[boss_did]).allow("read_customer", resource="customers/**")
+guard = Guard(rules)
+```
+
+`Rules` writes the policy file's own text and reads it with the same loader, so the checks and the messages are the same. `Rules()` allows nothing. Each `.allow(...)` adds one rule, and every rule needs a resource. A rule is for every caller the policy trusts, unless `did=` names one. Use it wherever a policy goes: `Guard`, `FastMCP(policy=...)`, the MCP signer and `vouch.verify(..., policy=...)`. `rules.to_dict()` gives the policy file's JSON.
+
 ## Session Vouchers (Heartbeat Protocol)
 
 A session voucher lets a long-running agent keep proving it's still healthy. The agent checks in regularly (a heartbeat), and its trust fades if it stops.

@@ -442,6 +442,16 @@ You can also write the policy by hand. This one lets a single agent pay invoices
 }
 ```
 
+Or write the same rules in Python, with no JSON. They are checked exactly as the file is, and `Rules()` on its own allows nothing:
+
+```python
+from vouch.policy import Rules
+
+rules = Rules(target="payments", issuers=["did:key:z6Mk..."]).allow("pay", resource="invoice/*")
+```
+
+Pass `rules` wherever a policy goes: `Guard(rules)`, `FastMCP("payments", policy=rules)`, or `vouch.verify(credential, policy=rules)`.
+
 Then one guard decides every call, and a thin adapter puts it in front of your framework. Each credential must name exactly this call (its action, this service as the target, and the call's resource), come from a trusted issuer, live no longer than the policy allows, and be unused. It is marked used only after every other check passes.
 
 ```python
@@ -492,6 +502,14 @@ def pay_invoice(number: str) -> str:
 # For a tool that spends, amount="amount" holds a grant's spending cap to what it really spends.
 # Already have a server? vouch.guard.mcp.guard_server(server, resource={"pay_invoice":
 # "invoice/{number}"}) guards its tool calls.
+```
+
+On the calling side, one line signs a call and sends it. `call` reads what the server says to sign for the tool, signs exactly that with a new credential, and sends it. If the server doesn't say clearly, nothing is sent:
+
+```python
+result = await agent_id.call(session, "pay_invoice", number="42", target="payments")
+# agent_id is your vouch.Agent; session is your MCP ClientSession (on mcp 2.x, a Client).
+# With a grant, leave out target=: the grant's target is used.
 ```
 
 ```python

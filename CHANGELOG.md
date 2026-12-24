@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Call a guarded MCP tool in one line.** Before, you described each call twice: once to sign it and once to send it. Now one line does both: `await agent_id.call(session, "read_customer", id=1, target="crm")`. It reads what the server says to sign for that tool, signs exactly that with a new credential, and sends it. On the newest MCP it signs each round of a call again. If the server doesn't say clearly what to sign, or the call doesn't fit, or your grant doesn't cover it, nothing is sent: you get `CallNotSent`, and the message says what to fix. With a grant you can leave out `target=`: the grant's target is used. It works with MCP 1.x and 2.x.
+- **Write your rules in Python.** `Rules` writes the same rules as `vouch-policy.json`, with no JSON. For example: `Rules(target="crm", roots=[boss]).allow("read_customer", resource="customers/**")`. It is checked exactly as the file is, and a mistake gives the same message. `Rules()` on its own allows nothing. Use it wherever a policy goes: `Guard(rules)`, `FastMCP(policy=rules)`, the MCP signer and `vouch.verify(..., policy=rules)`.
+- **A guarded MCP server now says what to sign for every tool.** Before, it said so only for a tool with `resource=`. Now a tool that signs all its arguments says so too, as `{"arguments": "all"}` in the tool's `_meta`. That is what lets `call` sign any guarded tool.
+
 ### Changed
 
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.

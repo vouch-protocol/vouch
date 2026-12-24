@@ -667,7 +667,7 @@ By default, a credential authorises one call with one set of arguments. It may b
 - Put a character such as `/` between two fields, so that one text stands for one call.
 - The signature covers what the template names and nothing else. With `pay/{to}` the amount isn't signed for, so add `amount="amount"` (below), or write `pay/{amount}/{to}`. At start the server names each argument a template leaves out.
 - A list, an object, or an argument a call may leave out and that has no default has no place in a template. At start the server names one that does. For a tool that takes one, `resource=` can be a function of the arguments, for example `resource=lambda args: args["path"].lower()`. A function gets the arguments as JSON values, the way a client sends them, also when your code calls the tool function itself. So for a tool `ship(order: Order)` it reads `args["order"]["id"]`. If your callers don't need a grant, leave `resource=` out: the signature then covers every argument.
-- The server shows the template to every client, in the tool's description and in the tool's `_meta` under `com.vouch-protocol/intent`. A function can't be shown, so tell your clients what it returns.
+- The server shows the template to every client, in the tool's description and in the tool's `_meta` under `com.vouch-protocol/intent`. A guarded tool with no `resource=` shows `{"arguments": "all"}` there. A function can't be shown, so tell your clients what it returns.
 - When your policy has `trust.roots`, the server names at start each protected tool with no `resource=`, because a grant for a path can't cover it.
 
 For a tool that spends, the company writes the most one call may spend into the grant:
@@ -688,7 +688,19 @@ The client then states the same amount: `sign_intent("pay", ..., amount=50)`. So
 
 ### How the client gets a credential
 
-The client signs each call itself. It sends the credential in the MCP request's `_meta`, under `com.vouch-protocol/credential` (`vouch.guard.CREDENTIAL_META_KEY`). That keeps it out of the model's sight.
+In Python, one line signs a call and sends it:
+
+```python
+result = await agent_id.call(session, "read_file", path="reports/q3.txt", target="files")
+```
+
+- `agent_id` is a `vouch.Agent`. `session` is an MCP `ClientSession`, or on mcp 2.x a `Client`.
+- It reads what the server publishes for the tool, in the tool's `_meta` under `com.vouch-protocol/intent`, and signs exactly that: the filled-in template, or every argument when the server says `{"arguments": "all"}`.
+- Each call, and on mcp 2.x each round of a call, gets a new credential that lasts 60 seconds.
+- `target=` is never read from the server. Under a grant it can be left out, and the grant's target is used. Pass the grant as `parent_credential=`, or set `VOUCH_GRANT`.
+- When the server says nothing clear about the tool, when the arguments don't fit, or when the grant doesn't cover the call, it raises `vouch.exceptions.CallNotSent` and sends nothing.
+
+By hand, the client signs each call itself. It sends the credential in the MCP request's `_meta`, under `com.vouch-protocol/credential` (`vouch.guard.CREDENTIAL_META_KEY`). That keeps it out of the model's sight.
 
 The credential's fields:
 

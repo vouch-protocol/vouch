@@ -34,6 +34,13 @@ on a tool says what the call acts on instead, as a path a grant can cover and a
 rule can match: ``@mcp.tool(resource="reports/{path}")``. The server tells agents
 about it.
 
+Every guarded tool's listing says what to sign, in its ``_meta`` under
+``com.vouch-protocol/intent``: ``{"resource": "reports/{path}"}`` for a
+template, ``{"arguments": "all"}`` for a tool that signs all its arguments, and
+``"amount"`` beside either when the tool names one. A ``resource=`` function
+says nothing there, as only the server can run it. ``Agent.call`` reads this
+listing and signs exactly what it says.
+
 ``guard_server(server, guard=...)`` guards a server that is already built: an
 SDK low-level ``Server`` or the SDK's own ``FastMCP`` / ``MCPServer``, by gating
 the registered ``tools/call`` handler (the arguments are bound exactly as the

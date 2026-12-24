@@ -344,3 +344,45 @@ def test_the_mcp_signer_takes_rules():
         assert not held.rules.check(DID, "read", "files", "secrets/a")
     finally:
         mcp_signer._policy_cache.clear()
+
+
+def test_verify_takes_rules():
+    from vouch import Signer, generate_identity, verify
+
+    kp = generate_identity()
+    signer = Signer(private_key=kp.private_key_jwk, did=kp.did)
+    credential = signer.sign(intent={"action": "read", "target": "crm", "resource": "c/1"})
+    other = generate_identity().did
+
+    refused = verify(
+        credential, policy=Rules(target="crm", issuers=[other]).allow("read", resource="**")
+    )
+    assert not refused.valid and refused.reason == "the policy does not trust this issuer"
+    out = verify(
+        credential, policy=Rules(target="crm", issuers=[kp.did]).allow("read", resource="**")
+    )
+    assert out.valid, out.reason
+
+
+def test_the_help_guide_example_runs_as_written():
+    """The help guide's Rules example, with a real DID for the placeholder."""
+    pytest.importorskip("mcp")
+    from vouch.keys import generate_identity
+
+    help_data = os.path.join(HERE, "..", "website", "src", "app", "help", "help-data.ts")
+    if not os.path.exists(help_data):
+        pytest.skip("website sources are not part of this checkout")
+    with open(help_data, encoding="utf-8") as handle:
+        text = handle.read().replace("\\`", "`")
+    at = text.index('Rules(target="crm", roots=["did:key:z6Mk..."])')
+    start = text.rindex("```python\n", 0, at) + len("```python\n")
+    code = text[start : text.index("```", at)]
+    boss = generate_identity().did
+    space: Dict[str, Any] = {}
+    exec(compile(code.replace("did:key:z6Mk...", boss), "help-data.ts", "exec"), space)
+    rules = space["rules"]
+    assert len(rules) == 2 and space["mcp"].name == "crm"
+    check = rules.policy().rules.check
+    assert check(boss, "read_customer", "crm", "customers/7/notes").allow
+    assert not check(boss, "update_customer", "crm", "customers/7/notes").allow
+    assert not check(boss, "delete_customer", "crm", "customers/7").allow
