@@ -16,7 +16,7 @@ Try it:
 """
 
 from fastapi import FastAPI, Header, HTTPException
-from typing import Optional
+from typing import Annotated, List, Optional
 import os
 import sys
 
@@ -35,10 +35,15 @@ app = FastAPI(
 TRUSTED_PUBLIC_KEY = sys.argv[1] if len(sys.argv) > 1 else None
 
 
-def verify_header(vouch_credential: Optional[str]):
-    """Verify the credential from the header, or raise the right HTTP error."""
-    if not vouch_credential:
+def verify_header(sent: Optional[List[str]]):
+    """Verify the credential from the header, or raise the right HTTP error.
+
+    ``sent`` holds the header's value once for each time the request sends it."""
+    if not sent or not any(sent):
         raise HTTPException(status_code=400, detail="Missing Vouch-Credential header")
+    if len(sent) > 1:
+        raise HTTPException(status_code=400, detail="Send the Vouch-Credential header once")
+    vouch_credential = sent[0]
 
     # A credential is accepted once per verifier, so a replayed one is refused.
     is_valid, passport = vouch.verify(vouch_credential, public_key=TRUSTED_PUBLIC_KEY)
@@ -50,7 +55,7 @@ def verify_header(vouch_credential: Optional[str]):
 
 @app.post("/api/resource")
 async def protected_resource(
-    vouch_credential: Optional[str] = Header(None, alias="Vouch-Credential"),
+    vouch_credential: Annotated[Optional[List[str]], Header(alias="Vouch-Credential")] = None,
 ):
     """
     Protected endpoint requiring a valid Vouch Protocol credential.
@@ -69,7 +74,7 @@ async def protected_resource(
 
 @app.post("/agent/connect")
 async def agent_connect(
-    vouch_credential: Optional[str] = Header(None, alias="Vouch-Credential"),
+    vouch_credential: Annotated[Optional[List[str]], Header(alias="Vouch-Credential")] = None,
 ):
     """Agent connection endpoint."""
     passport = verify_header(vouch_credential)

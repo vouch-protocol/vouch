@@ -823,7 +823,7 @@ How it picks a key:
 
 Whichever key is active signs as \`<did>#key-1\`. So the \`#key-1\` entry in your DID document must hold the public key of the key that's signing right now. The \`key_id\` values are labels for your own records and for the \`on_rotation\` callback. They don't appear in the credential.
 
-Removing a key takes up to five minutes to reach every verifier. The guards (the FastAPI \`RouteGuard\`, the Hasura webhook, the MCP guard and the others) keep each did:web DID document they fetch for 300 seconds. So a guard that fetched your document just before you removed a key can still accept that key for up to five minutes.
+Removing a key takes up to five minutes to reach every verifier. The guards (the FastAPI \`RouteGuard\`, the Hasura webhook, the MCP guard and the others) keep each did:web DID document they fetch for 300 seconds. So a guard that fetched your document just before you removed a key can still accept that key for up to five minutes. In Go, your fetch function decides how long a document is kept, so keep it for at most 300 seconds too.
 
 If a key leaked, remove it from the DID document and also revoke the credentials it signed. Or restart the guards so they forget what they kept.
 `,
@@ -1327,6 +1327,8 @@ The verifier also stops downgrades, where someone strips the post-quantum proof 
 - you supply an ML-DSA-44 key
 - you require the post-quantum profile
 - the issuer's DID document publishes an ML-DSA-44 key
+
+**Servers in Go** need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves.
 
 ## DID Document layout
 
@@ -2148,7 +2150,7 @@ Because they share the engine, they share the same safe defaults. There's nothin
 - **Rules always apply.** A guard with no rules won't start.
 - **HTTP bodies are covered.** The resource is \`METHOD <url>\`, with the method in capitals. A POST, PUT or PATCH credential also covers the body (\`POST <url>#sha256:<hex>\`; an empty body hashes zero bytes). So does a DELETE that has a body. \`bindBody: false\` (\`bind_body=False\` in Python) leaves it as \`METHOD <url>\`.
 - **Roots and chains.** With \`trust.roots\` set, an issuer you didn't list is accepted if it holds a permission chain from a root and stays within its grant (\`acceptDelegates\`). A credential with no chain is accepted only from a root itself.
-- **One header.** A credential travels in the \`Vouch-Credential\` header (a SessionVoucher in \`Vouch-Session-Voucher\`).
+- **One header.** A credential travels in the \`Vouch-Credential\` header, sent once (a SessionVoucher in \`Vouch-Session-Voucher\`). A request that sends two credentials is refused.
 - **Blocking a DID is revocation.** Give the guard a revocation registry (\`Guard(policy, revocation_registry=registry)\`) to refuse a DID wherever it appears in a chain.
 
 ## Ask it in Python
@@ -3423,7 +3425,7 @@ Each of these checks something specific. Say whom you trust, and the verifier do
 | Media server | \`vouch media serve\` (\`vouch.servers.media\`) listens on \`127.0.0.1:21001\`. Change that with \`VOUCH_MEDIA_HOST\` and \`VOUCH_MEDIA_PORT\` (or \`--host\` and \`--port\`). Every request except the health checks sends \`Authorization: Bearer <token>\`. The token is \`VOUCH_MEDIA_TOKEN\`, or the one the server keeps in \`$VOUCH_DIR/media-token\`, which also limits it to this machine. Any other address needs a token. It signs with the key \`VOUCH_KEY\` names. The policy file's \`network.allowedOrigins\` and \`network.allowedHosts\` say which web origins and host names it serves. Pass \`--trust-anchors\` the PEM file of the C2PA trust list (and your own CA): with c2pa-python 0.29 and later, \`/verify\` reports every manifest whose CA is not in it as invalid, including images the server signed itself. A PEM file with text around the certificates is accepted. |
 | Signing sidecar and the browser extension | The browser extension and the SDK clients talk to the one Go sidecar (port 8877). A browser origin must be listed in the policy's \`network.allowedOrigins\`, and then every call carries a token (the sidecar makes one in \`~/.vouch/sidecar-token\` if you set none). With \`signing.consent\` set to \`first-use\` or \`always\`, the sidecar asks the person at the machine before it signs. \`POST /sign/content\` signs text for the extension. |
 | Browser extension | A signer you haven't trusted shows as "Not verified", with a "Trust this key" button. Trusting a key takes a click and a confirmation. If a later block for the same email is signed by a different key, it shows "Identity Changed!". |
-| A2A agent cards | \`vouch.guard.a2a.check_agent_card(guard, card)\` needs the issuer to be in \`trust.issuers\` or \`trust.keys\`. Otherwise the card checks out only when its issuer is the \`did:web\` of the same host as the card's https url. The credential carries a fingerprint of the whole card, so a credential moved onto another card is refused. |
+| A2A agent cards | \`vouch.guard.a2a.check_agent_card(guard, card)\` needs the issuer to be in \`trust.issuers\`, \`trust.keys\` or \`trust.roots\`. Otherwise the card checks out only when its issuer is the \`did:web\` of the same host as the card's https url. The same goes for every other address where the card says the agent can be called, such as each entry of \`supportedInterfaces\`. Under a grant from one of \`trust.roots\`, the grant's target lists every address in the card, as one text or as a list. The provider's website, the documents, the icon and the login service may be on any host. Each address is a plain https address (\`http://localhost\` will do on your own computer), and an interface's \`tenant\` is one plain name. Signing a card checks the same, and says which address to change. The credential carries a fingerprint of the whole card, so a credential moved onto another card is refused. |
 | AAT chains | \`verify_chain_file(path, expected_root=...)\` takes the root key from your own configuration. The MCP signer reads it from \`--aat-root-key\`. |
 | Transports | Outgoing requests go to the address that was checked. A rendezvous (a meeting point where agents find each other) keeps a record only when its sequence number is newer than the one it holds for that DID, and keeps a record for 24 hours at most. The client refuses a record for another facet, a record with no sequence number, and one older than the newest it has accepted. The server limits how fast one source can add new records (answering 429), reads at most 16 KiB per record and holds at most 100,000 records. An envelope's \`content_digest\` is a plain hash that catches accidental damage. The proof inside the payload is what proves who sent it. |
 | Claude Code attribution | The hooks sign each edit with an AI-session key kept in \`~/.vouch/attribution-keys/\`. \`vouch attribute verify --ai-key did:key:...\` pins the AI key you expect. |
@@ -4764,7 +4766,7 @@ is_revoked = await registry.is_revoked("did:web:compromised-agent.example.com")
 \`is_revoked\` checks two places:
 
 1. The registry's own store.
-2. For a did:web DID, the list its domain publishes at \`/.well-known/did-revocations.json\`. It's fetched safely and cached for 300 seconds (\`remote_cache_ttl=\`).
+2. For a did:web DID, the list its domain publishes at \`/.well-known/did-revocations.json\`. It's fetched safely and cached for 300 seconds (\`remote_cache_ttl=\`). It is JSON that names each member once.
 
 If either can't answer, it raises \`RevocationUnavailable\` and caches nothing. In other words, when in doubt it says no.
 

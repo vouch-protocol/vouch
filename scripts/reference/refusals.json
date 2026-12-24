@@ -144,16 +144,28 @@
     "fix": "Sign a shorter credential, or raise credential.maxLifetime (at most 12h)."
   },
   "arguments cannot be canonicalized": {
-    "meaning": "The function's arguments cannot be turned into canonical JSON, so the guard cannot work out the resource.",
-    "fix": "Pass arguments JSON can carry: text, numbers, booleans, lists and objects with text keys."
+    "meaning": "The function's arguments cannot be turned into canonical JSON, so the guard cannot work out the resource. An OpenAI tool call gets this too when it names an argument twice, or its arguments are not JSON, or are nested more than 64 levels deep.",
+    "fix": "Pass arguments JSON can carry: text, numbers, booleans, lists and objects with text keys. Send them as JSON text, name each argument once, and nest them at most 64 levels deep."
   },
   "an argument does not fit the resource template": {
     "meaning": "The tool says what a call acts on with a template such as `reports/{path}`, and an argument it names is missing or null, is a list or an object, holds a path or web address of its own, or holds the character that divides two fields.",
     "fix": "Send the argument the template names as text, a number, or true or false, such as `q3` for `reports/{path}`."
   },
   "not valid JSON": {
-    "meaning": "The credential is not valid JSON.",
-    "fix": "Send the credential exactly as the signer returned it, as JSON text."
+    "meaning": "The credential is not valid JSON. A request that sends two credentials gets this too.",
+    "fix": "Send the credential exactly as the signer returned it, as JSON text, in one header."
+  },
+  "the card does not match its credential: it was changed after signing, or the credential was signed for another card": {
+    "meaning": "The agent card is not the card its credential was signed for. Something in the card changed after it was signed, or the credential comes from another card.",
+    "fix": "Sign the card again with `sign_agent_card` after every change, and send the card exactly as it was signed."
+  },
+  "an address in the card is not a plain https address": {
+    "meaning": "An address in the agent card does not read one way. With `credential not readable` it is the card's `url`, the `url` of an interface or an interface's `tenant`, whoever signed the card. With `untrusted issuer` it is an address in a member of the card's own that is not https, from a signer your policy does not list. The guard's log names the member.",
+    "fix": "Write each address as `https://`, a host, and maybe a port and a path, such as `https://agents.example.com/a2a`, and the tenant as one plain name. A card for your own computer can use `http://localhost` when the policy lists its signer."
+  },
+  "an address in the card does not belong to the agent that signed it": {
+    "meaning": "The card is signed by a `did:web`, or under a grant, and one of its addresses is on another host, outside the path the `did:web` names, or outside the grant's `target`. The guard's log names the member.",
+    "fix": "Ask the sender to take that address out, to sign with a DID you list, or to get a grant whose `target` lists every address in the card. If you trust the signer for all its addresses, list its DID in `trust.issuers` or `trust.keys`."
   },
   "credential must be a JSON object": {
     "meaning": "The credential is JSON, but not an object.",

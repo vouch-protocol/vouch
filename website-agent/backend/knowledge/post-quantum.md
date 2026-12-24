@@ -447,6 +447,9 @@ A verifier needs the ML-DSA-44 key to check it:
 - A did:key carries only the Ed25519 key. So a verifier is given the ML-DSA-44
   key directly (`mldsa44_public_key=` in Python, `mldsa44PublicKey` in
   TypeScript).
+- Servers in Go need a function that fetches DID documents:
+  `signer.WithGuardDIDDocumentFetcher(fetch)`. Python and TypeScript servers
+  fetch them by themselves.
 
 The sidecar signs with the two keys saved in your identity:
 

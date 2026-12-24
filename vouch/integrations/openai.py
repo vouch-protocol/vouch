@@ -400,6 +400,8 @@ def _sign_function_tool(
 
     async def on_invoke_tool(ctx: Any, input_json: str) -> Any:
         await _ask_first(settings)
+        # Nothing signed yet for this call, also when its arguments refuse it.
+        _current_credential.set(None)
         try:
             credential = _sign(settings, _parse_args(input_json))
         except (SigningRefusedError, ValueError) as e:
@@ -450,7 +452,8 @@ def sign_tool_call(
     Raises:
       SigningRefusedError: there is no identity to sign the call, so do not
         run it. The message says what to do, for example run ``vouch init``.
-      ValueError: the call reaches outside the grant ``VOUCH_GRANT`` names.
+      ValueError: the call reaches outside the grant ``VOUCH_GRANT`` names, or
+        its arguments are not JSON, name one thing twice, or are nested too deeply.
 
     Example::
 

@@ -1,0 +1,31 @@
+{
+ "now": "2026-12-01T10:01:00Z",
+ "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-00000000004e\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5JThRqRF4Q3ZkUQBPBhN7zxB2ZwU6a4ZforC1FSJyzhrXVzihh1d2TuJ3C7MYkgtp5uG8QVt4deZWbnWj2F5DzuR\"}}",
+ "listed": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:web:agent.example\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}]}",
+ "pinned": "{\"version\":1,\"target\":\"files\",\"trust\":{\"keys\":{\"did:web:agent.example\":\"z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2\"}},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}]}",
+ "document": {
+  "@context": [
+   "https://www.w3.org/ns/did/v1",
+   "https://w3id.org/security/multikey/v1"
+  ],
+  "id": "did:web:agent.example",
+  "verificationMethod": [
+   {
+    "id": "did:web:agent.example#key-1",
+    "type": "Multikey",
+    "controller": "did:web:agent.example",
+    "publicKeyMultibase": "z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2"
+   },
+   {
+    "id": "did:web:agent.example#key-2",
+    "type": "Multikey",
+    "controller": "did:web:agent.example",
+    "publicKeyMultibase": "z4sdctNQyqar1dDKJxGScbDBTAwHMAmHgHveUPwaiw6CXPVr3KfogwEjNhgp2kUJNNhjCX7AzQg2eKzhynqzftkgvMswv6DYNUDG2z3dThceo6uVJxW3oTgZ1eTEMgqZ1t6pTMzHbEjPJKD7Sdu8uBmsKKZC8UqtKj9V5qTaukaDJVG8odEFqVcL8yquHg72w3A2XQAXXKuKcGWYv4KSdKUCDt7GZwkRBXsfufgdTXQ4SWMhqtTzLf8D6z8HnxP7XTajJsabEWTZSDUSLjfAddxfxe7BZZYHq97CQarykxJ727DBbfNPQWYMZEapkTnxKcx64StyokSci1tjUYQ4DnaEGbPdJ9gCKWhr3grstEKoQCyMFJ5Vefq4sF5pa8Z5Ts41pa7QvJFPzvbgeg6WPM2JQmSsJ72VMR49GLZ1KNehpdRFArZgCgP6NR8PgfKLd89YRPxZ6gLpaazZi2MSEv7dQ9QaatW8B4CYGfTTgeaM5CQTyLBtstEyDMJFR1zZfiyxbGG76XZw1Q3iNgkzJ4y5YyH6v4JB9z7V6MBhRdGmZZVf6rtbzbE7pTQNyQ3ib8mi3NbcwW3pXgGehX4UtRMivdcswCtcbiHxUfRrm51w4AWaCVn8xTRCUF1ydPViiDL56bVaSJS5CFHUEoEd7SySt6ocPb9oJ6nNKA9JStwvez1sFRcGgRwTTxPTa7Jz6PUAf51WYLXZEVY1N2AHEYJ9ceRekFmz1FwSh7Xju7a7u8d5GD1sLpVKbULBaGkiz5Tdqa2x841S5NrdFdsL8HdyiJ9Qj7rmt76vGxuBB361jtegkmC4X5hjkLubFDdeJKc5AyDAiRyFsUXtaBh9Efa2qi8iRZ1R8ySh6Snxkkopmh9tyKrPyYJvu8Du8gdnHLWBp5TmkZyyEyz8Uy8ey3j24yDP2r2S84X8keNLNb1hxJ31GDKHKtjeHHuzaYcMvyiJuUgMkW8CiibtpxbtiE2RfxJ8UP99TJQM4ymoQoTEuBusv8WtGLQDLLc5EdkyBYPhrZC4T43tGd7ukbVrwHV82BKNDBKeSt7TZ1WqY7cNdDAmUhnCosL8HLq7h1M78wStKGxdBVpmqYfsdYRy9Y3Xgeo8TakekENnFUtMUmFJQV253usb3PeCervkicNDsZKpDPEUJ5a56kjy7Ns2TWt8ci5sX3BTwrPy2gU8VBo6vNKWsYrxy4rkzJV2f4GsCjgUS9i2vukwaawiY6GXgZWFVJH669YtSMCeNGpfLdibkKBLFToprnxWyxhq1ZTa5twN4FENabQ3nuTdpufqGLbxLwCag3UuSG5Q1p9UJuLUZGkd5xztdUYLHwHu1y2GLakLrEaq3k8hXLpcpzfTa4p3qNv7n8tDsAondpbf5qM9Mh3uxCqAjCUwm5wN4qADd5bfgKWxhcK7NECgf6QwvmCcuB3o2t4vCJwPuhv3y6CP4CmSeDCHtUbneCT3cTJLXjP3NhvyXpZVxnDPPVrR5egZUS2aqPP8S99P7dF14hNao87pyHqbNF8LfnW8KW4vfWEXazQrqBPjyw7WB66581Rxk1oq5ovvi55pH8DyCe3pDur2FUzZ55k636hnhjT4VPfUMWSBpXyLKtd72QCPjZdNDf9TKXE1hxjsjLuCz8GSodDNiEqDSqudnxhr4VsQjHmYEdpDCjir93ortTCdSBRJ2nUW9KGneWgyNPQn9pXyGEzDGpRooYRHFEmB7kq1VRdLEK3jo2YRoCJYwp5ZMMeY7tVHbfAZwYfVerhdNi6ZnwBghod6TfohXyufaECTxDAZ"
+   }
+  ],
+  "assertionMethod": [
+   "did:web:agent.example#key-1",
+   "did:web:agent.example#key-2"
+  ]
+ }
+}
