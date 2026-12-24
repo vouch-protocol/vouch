@@ -7,7 +7,8 @@
 //! - Each text is plain printable text of at most 160 characters. Anything
 //!   else becomes a stand-in such as `<action>`.
 //! - A refused call says why in fixed words. Who sent it stays off the span,
-//!   unless the operator named that DID.
+//!   unless the operator named that DID. A caller can also write a DID as the
+//!   name of the tool, so a refused action that holds one is `<action>`.
 //! - The resource, the arguments, the keys and the proofs are never read.
 //!
 //! The names are those in `docs/observability/opentelemetry.md`. The Python
@@ -169,7 +170,11 @@ fn guard_span(request: &Value) -> Result<Value> {
     let call = members.get("call").unwrap_or(&Value::Null);
 
     let mut span = Span::new("guard");
-    span.set(ACTION, action_name(call.get("action")));
+    let mut action = plain(call.get("action"), ACTION_STAND_IN);
+    if !allowed && action.as_deref().is_some_and(names_a_did) {
+        action = Some(ACTION_STAND_IN.into());
+    }
+    span.set(ACTION, action);
     span.set(TRANSPORT, label(members.get("transport"), "<transport>"));
     span.set(TIER, label(call.get("tier"), "<tier>"));
     if !allowed {
@@ -199,7 +204,10 @@ fn verify_span(request: &Value) -> Result<Value> {
     if let Some(passport) = decision.get("passport").filter(|p| p.is_object()) {
         let intent = passport.get("intent");
         span.passport(Some(passport));
-        span.set(ACTION, action_name(intent.and_then(|i| i.get("action"))));
+        span.set(
+            ACTION,
+            plain(intent.and_then(|i| i.get("action")), ACTION_STAND_IN),
+        );
         let credential = document(members, "credential");
         span.set(PROOF, credential.as_deref().and_then(proof_suites));
     }
@@ -238,7 +246,7 @@ fn sign_span(request: &Value) -> Result<Value> {
         "sign"
     });
     span.set(DID, label(Some(did), DID_STAND_IN));
-    span.set(ACTION, action_name(said("action")));
+    span.set(ACTION, plain(said("action"), ACTION_STAND_IN));
     span.set(DELEGATEE, plain(delegatee, DID_STAND_IN));
     if let Some(credential) = document(members, "credential") {
         span.set(
@@ -373,27 +381,6 @@ fn plain(value: Option<&Value>, stand_in: &str) -> Option<String> {
 /// [`plain`], with nothing for an empty text.
 fn label(value: Option<&Value>, stand_in: &str) -> Option<String> {
     plain(value.filter(|v| v.as_str() != Some("")), stand_in)
-}
-
-fn action_name(value: Option<&Value>) -> Option<String> {
-    let value = value.filter(|v| !v.is_null())?;
-    Some(
-        value
-            .as_str()
-            .map_or(ACTION_STAND_IN, showable_action)
-            .into(),
-    )
-}
-
-/// An action's name as it may go on a span: plain printable text of at most
-/// 160 characters, else `<action>`. A caller picks this text, so a name that
-/// holds a DID is not shown either.
-pub fn showable_action(action: &str) -> &str {
-    if is_showable(action) && !names_a_did(action) {
-        action
-    } else {
-        ACTION_STAND_IN
-    }
 }
 
 /// Whether `did:method:` and something after it are anywhere in the text.

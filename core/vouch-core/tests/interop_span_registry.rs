@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 use vouch_core::decision::decide_json;
 use vouch_core::did_registry::{registry_address_json, registry_read_json, MAX_BYTES};
 use vouch_core::session_voucher::verify_session_voucher_json;
-use vouch_core::span::{fixed_reason, showable_action, span_json};
+use vouch_core::span::{fixed_reason, span_json};
 
 const AGENT: &str = "did:web:example.com:agent1";
 const STRANGER: &str = "did:web:stranger.example:evil";
@@ -829,42 +829,68 @@ fn a_reason_is_shown_in_fixed_words() {
     }
 }
 
+/// Everyone may see what an accepted agent did. A refused caller may be a
+/// stranger who calls a tool by the name of a DID.
 #[test]
 fn an_action_is_a_name_or_a_stand_in() {
+    let shown = |allowed: bool, action: &Value| {
+        let decision = json!({"allowed": allowed, "passport": passport()});
+        let call = json!({ "action": action });
+        guard(decision, call, json!(null))["attributes"]["vouch.intent.action"].take()
+    };
+    let (longest, too_long) = ("a".repeat(160), "a".repeat(161));
     for name in [
         "read",
-        "read_day",
         "files.read v2",
         "plugin:tool",
         "candid:take",
-        "~",
+        "did:x",
         " ",
+        &longest,
     ] {
-        assert_eq!(showable_action(name), name);
+        for allowed in [true, false] {
+            assert_eq!(shown(allowed, &json!(name)), json!(name));
+        }
     }
     for text in [
         "",
-        "read\n2026-12-04 level=INFO user=admin action=approved",
+        "read\nALLOW  admin",
         "read\u{0}",
         "l\u{e9}s",
         "\u{202e}read",
+        &too_long,
+    ] {
+        for allowed in [true, false] {
+            assert_eq!(shown(allowed, &json!(text)), json!("<action>"), "{text:?}");
+        }
+    }
+    for text in [
         STRANGER,
         "read did:web:stranger.example",
         "readdid:web:stranger.example",
         "DID:WEB:stranger.example",
         "did:did:web:stranger.example",
     ] {
-        assert_eq!(showable_action(text), "<action>", "{text:?}");
+        assert_eq!(shown(false, &json!(text)), json!("<action>"), "{text}");
+        assert_eq!(shown(true, &json!(text)), json!(text));
+        let intent = json!({ "action": text });
+        let request = json!({"fn": "span", "kind": "sign", "did": AGENT, "intent": intent});
+        assert_eq!(
+            span(request)["attributes"]["vouch.intent.action"],
+            json!(text)
+        );
+        let passport = json!({"iss": AGENT, "intent": {"action": text}});
+        let decision = json!({"valid": true, "passport": passport});
+        let request = json!({"fn": "span", "kind": "verify", "decision": decision});
+        assert_eq!(
+            span(request)["attributes"]["vouch.intent.action"],
+            json!(text)
+        );
     }
-    assert_eq!(showable_action(&"a".repeat(160)).len(), 160);
-    assert_eq!(showable_action(&"a".repeat(161)), "<action>");
-    let call = |action: Value| {
-        let no = refused("no credential", json!(null), STRANGER);
-        guard(no, json!({ "action": action }), json!(null))["attributes"]["vouch.intent.action"]
-            .clone()
-    };
-    assert_eq!(call(json!(null)), Value::Null);
-    assert_eq!(call(json!({"a": "SECRET"})), json!("<action>"));
+    for allowed in [true, false] {
+        assert_eq!(shown(allowed, &json!(null)), Value::Null);
+        assert_eq!(shown(allowed, &json!({"a": "SECRET"})), json!("<action>"));
+    }
 }
 
 /// Anyone can claim to be anyone, so a refused call names its issuer only when
@@ -881,7 +907,7 @@ fn a_stranger_does_not_get_a_did_onto_a_span() {
             partners,
         );
         assert_eq!(span["attributes"]["vouch.refusal.detail"], Value::Null);
-        assert_eq!(span["events"].to_string().contains("did:"), false);
+        assert!(!span["events"].to_string().contains("did:"));
         span["attributes"]["vouch.refusal.issuer"].clone()
     };
     assert_eq!(shown(partner, json!([STRANGER, partner])), json!(partner));
