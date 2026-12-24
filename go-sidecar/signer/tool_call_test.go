@@ -291,7 +291,7 @@ func TestTheToolsDefaultsCount(t *testing.T) {
 		return g.CheckToolCall(params(t, "read", args, credential(t, agent, "read", resource)),
 			signer.ToolCallOptions{Resource: template, InputSchema: schema})
 	}
-	if d := check(map[string]any{}, "c/7", "c/{id}"); !d.Allowed || string(d.Arguments) != "{}" {
+	if d := check(map[string]any{}, "c/7", "c/{id}"); !d.Allowed || string(d.Arguments) != `{"id":7}` {
 		t.Errorf("the default in a template: %+v", d)
 	}
 	// Signed for the arguments as sent, or with the default filled in.
@@ -308,6 +308,27 @@ func TestTheToolsDefaultsCount(t *testing.T) {
 		signer.GuardReasonMismatch, signer.GuardDetailTemplate)
 	refusedWith(t, "a schema that is no object", g.CheckToolCall(params(t, "read", map[string]any{"id": 7}, credential(t, agent, "read", "c/7")),
 		signer.ToolCallOptions{Resource: "c/{id}", InputSchema: `[]`}), signer.GuardReasonMismatch, signer.GuardDetailNotCanonical)
+}
+
+// A tool that takes a "credential" for itself would never get it.
+func TestAToolWithACredentialOfItsOwn(t *testing.T) {
+	agent := newParty(t)
+	g := toolGuard(t, agent)
+	check := func(schema string) signer.ToolCallDecision {
+		args := map[string]any{"id": 7, "credential": "the tool's"}
+		return g.CheckToolCall(params(t, "read", args, credential(t, agent, "read", "c/7")),
+			signer.ToolCallOptions{Resource: "c/{id}", InputSchema: schema})
+	}
+	for _, schema := range []string{
+		`{"properties":{"id":{},"credential":{"type":"object"}}}`,
+		`{"properties":{"id":{},"credential":{"type":"string"}},"required":["credential"]}`,
+	} {
+		refusedWith(t, schema, check(schema), signer.GuardReasonNotProtected, signer.GuardDetailOwnCredential)
+	}
+	// Text that may be left out is where a client without _meta puts the caller's.
+	if d := check(`{"properties":{"id":{},"credential":{"type":"string"}}}`); !d.Allowed || string(d.Arguments) != `{"id":7}` {
+		t.Errorf("the guard's own: %+v", d)
+	}
 }
 
 func TestATemplateThatNamesNoArgumentCoversNoCallWithSome(t *testing.T) {

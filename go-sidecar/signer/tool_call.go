@@ -48,6 +48,11 @@ const (
 	// GuardDetailNewRound is added when a later round of a call comes with no
 	// credential of its own.
 	GuardDetailNewRound = "each round of a call needs a new credential"
+	// GuardReasonNotProtected, with GuardDetailOwnCredential, refuses a call
+	// that sends a "credential" the tool takes for itself.
+	GuardReasonNotProtected  = "tool is not protected"
+	GuardDetailOwnCredential = "the tool has a `credential` argument of its own, and the guard reads the caller's " +
+		"credential there: remove the tool's argument or give it another name"
 )
 
 // ToolCallOptions says how the calls to one tool are checked.
@@ -55,6 +60,9 @@ type ToolCallOptions struct {
 	// Resource says what a call acts on, as a template filled from its
 	// arguments: "customers/{id}". A grant for "customers" then covers it.
 	// Left empty, a credential is for exactly the call's arguments.
+	//
+	// A signature does not cover an argument the template does not name. Name
+	// every one that matters.
 	Resource string
 	// Amount names the argument that holds what a call spends, so that a
 	// spending cap in the caller's grant holds for it: the credential must
@@ -75,8 +83,9 @@ type ToolCallDecision struct {
 	GuardDecision
 	// Name is the tool the call is for. Run that one, and no other.
 	Name string
-	// Arguments are the arguments that were checked, as a JSON object, without
-	// the credential. Hand the tool these. Nil when the call is refused.
+	// Arguments are the arguments that were checked, as a JSON object: the ones
+	// sent, with the tool's defaults for the rest, and without the credential.
+	// Hand the tool these, and nothing else. Nil when the call is refused.
 	Arguments json.RawMessage
 }
 
@@ -109,17 +118,30 @@ func (g *Guard) CheckToolCall(params any, opts ToolCallOptions) ToolCallDecision
 		return ToolCallDecision{GuardDecision: decision, Name: read.name}
 	}
 	args := callArguments{sent: read.arguments, resource: opts.Resource, amount: opts.Amount, problem: read.problem}
+	schema := readSchema(opts.InputSchema)
+	args.defaults, args.names = schema.defaults, schema.names
 	if args.problem == nil {
-		args.defaults, args.names, args.problem = readSchema(opts.InputSchema)
+		args.problem = schema.problem
 	}
 	out := ToolCallDecision{Name: read.name}
+	if schema.ownCredential && read.bothPlaces {
+		out.GuardDecision = g.concluded(call, "-", func() GuardDecision {
+			return guardDeny(GuardReasonNotProtected, GuardDetailOwnCredential)
+		})
+		return out
+	}
 	out.GuardDecision = g.checkArguments(read.credential, call, args, func(d *GuardDecision) {
 		if read.laterRound && (d.Reason == GuardReasonNoCredential || d.Reason == GuardReasonAlreadyUsed) {
 			d.Detail = strings.TrimPrefix(d.Detail+"; "+GuardDetailNewRound, "; ")
 		}
 	})
 	if out.Allowed {
-		out.Arguments = read.text
+		text, err := core.Marshal(args.counted())
+		if err != nil { // they were read from JSON a moment ago
+			out.GuardDecision = guardDeny(GuardReasonMismatch, GuardDetailNotCanonical)
+			return out
+		}
+		out.Arguments = text
 	}
 	return out
 }
@@ -360,12 +382,12 @@ func argumentsDigest(args callArguments) string {
 // toolCall is one tools/call, read.
 type toolCall struct {
 	name       string
-	credential any             // nil when none was sent
-	voucher    any             // nil when none was sent
-	arguments  map[string]any  // without the credential
-	text       json.RawMessage // the same, as JSON
-	laterRound bool            // it answers a question the tool asked
-	problem    error           // why the arguments cannot be read, when they cannot
+	credential any            // nil when none was sent
+	voucher    any            // nil when none was sent
+	arguments  map[string]any // without the credential
+	bothPlaces bool           // a credential came in _meta, and an argument of that name too
+	laterRound bool           // it answers a question the tool asked
+	problem    error          // why the arguments cannot be read, when they cannot
 }
 
 // readToolCall reads the params of a tools/call. The second value says why they
@@ -401,8 +423,11 @@ func readToolCall(params any) (toolCall, string) {
 	if text := fields["arguments"]; isGiven(text) && json.Unmarshal(text, &args) != nil {
 		out.problem = errors.New("the arguments are not an object")
 	}
+	argument := sentValue(args[credentialArgument])
 	if out.credential = sentValue(meta[CredentialMetaKey]); out.credential == nil {
-		out.credential = sentValue(args[credentialArgument])
+		out.credential = argument
+	} else {
+		out.bothPlaces = argument != nil
 	}
 	if voucher := meta[SessionVoucherMetaKey]; sentValue(voucher) != nil {
 		out.voucher = voucher
@@ -416,14 +441,10 @@ func readToolCall(params any) (toolCall, string) {
 		out.problem = errors.New("the call holds half of a Unicode character")
 		return out, ""
 	}
-	delete(args, credentialArgument)
-	if args == nil {
-		args = map[string]json.RawMessage{}
+	if args != nil {
+		out.arguments, out.problem = readArguments(fields["arguments"])
+		delete(out.arguments, credentialArgument)
 	}
-	if out.text, err = core.Marshal(args); err == nil {
-		out.arguments, err = readArguments(out.text)
-	}
-	out.problem = err
 	return out, ""
 }
 
@@ -480,34 +501,43 @@ func readArguments(text []byte) (map[string]any, error) {
 // errSchema is an input schema that says nothing readable.
 var errSchema = errors.New("the tool's input schema is not a JSON object")
 
-// readSchema is what a tool's input schema says about its arguments: the
-// default of each one that has one, and the names of them all (nil when the
-// schema does not list any).
-func readSchema(schema any) (map[string]any, []string, error) {
+// inputSchema is what a tool's input schema says about its arguments.
+type inputSchema struct {
+	defaults map[string]any // of each argument that has one
+	names    []string       // of them all, nil when the schema lists none
+	// ownCredential: the tool takes an argument named "credential" for itself. A
+	// guard's own is text that may be left out.
+	ownCredential bool
+	problem       error
+}
+
+func readSchema(schema any) inputSchema {
 	if schema == nil {
-		return nil, nil, nil
+		return inputSchema{}
 	}
 	text, err := jsonText(schema)
 	if err != nil {
-		return nil, nil, errSchema
+		return inputSchema{problem: errSchema}
 	}
 	whole, err := readArguments(text)
 	if err != nil {
-		return nil, nil, errSchema
+		return inputSchema{problem: errSchema}
 	}
 	properties, _ := whole["properties"].(map[string]any)
-	defaults := map[string]any{}
-	var names []string
+	required, _ := whole["required"].([]any)
+	out := inputSchema{defaults: map[string]any{}}
 	for name, value := range properties {
+		field, _ := value.(map[string]any)
 		if name == credentialArgument {
+			out.ownCredential = field["type"] != "string" || slices.Contains(required, any(credentialArgument))
 			continue
 		}
-		names = append(names, name)
-		if field, _ := value.(map[string]any); field["default"] != nil {
-			defaults[name] = field["default"]
+		out.names = append(out.names, name)
+		if field["default"] != nil {
+			out.defaults[name] = field["default"]
 		}
 	}
-	return defaults, names, nil
+	return out
 }
 
 // -- the resource -----------------------------------------------------------------
