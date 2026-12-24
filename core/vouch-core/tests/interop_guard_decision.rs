@@ -227,6 +227,37 @@ fn a_guard_is_made_for_the_policies_of_the_vector() {
 }
 
 #[test]
+fn a_policy_no_guard_is_made_for_never_allows() {
+    // A host that did not ask at the start hears it with every call.
+    let all = vector("vector.json");
+    let good = case(&all, "a good credential");
+    let mut refused = 0;
+    for start in all["start"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| is_ours(s))
+    {
+        for tier in ["routine", "sensitive", "critical"] {
+            let mut request = request(&good, &json!({}));
+            request["policy"] = start["policy"].clone();
+            request["can"] = start["can"].clone();
+            request["call"]["tier"] = json!(tier);
+            let reply = rules_json(&request);
+            if start["error"].is_null() {
+                continue;
+            }
+            // An error, or a refusal that says so in the log.
+            if let Ok(reply) = reply {
+                refused_with(&reply, start["error"].as_str().unwrap());
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused >= 12, "{refused}");
+}
+
+#[test]
 fn a_guard_is_not_made_with_a_revoked_list_that_cannot_be_used() {
     let good = case(&vector("vector.json"), "a good credential");
     let start = |list: Value| {
@@ -1031,6 +1062,43 @@ fn a_last_seen_epoch_only_a_revoked_authority_said_does_not_count() {
         ] {
             assert_eq!(judge(wrong, Value::Null), false);
         }
+    }
+}
+
+#[test]
+fn authority_facts_that_cannot_be_read_are_no_answer() {
+    let good = case(
+        &vector("vector.json"),
+        "authority: the epoch is the current one",
+    );
+    let facts = good["answers"]["authority"].as_object().unwrap();
+    let (did, facts) = facts.iter().next().unwrap();
+    let judge = |facts: Value| {
+        let mut case = good.clone();
+        case["answers"]["authority"][did] = facts;
+        run(&case).decision
+    };
+    let with = |name: &str, value: Value| {
+        let mut facts = facts.clone();
+        facts[name] = value;
+        judge(facts)
+    };
+    assert_eq!(judge(facts.clone())["allowed"], true);
+    assert_eq!(with("currentStatus", Value::Null)["allowed"], true);
+    for decision in [
+        // A name the core does not know may be a no that was spelled wrong.
+        with("currentstatus", json!("revoked")),
+        with("status", json!("revoked")),
+        with("currentStatus", json!(["revoked"])),
+        with("liveCosignOk", json!("false")),
+        with("equivocationKeys", json!([])),
+        judge(json!([])),
+        judge(json!("active")),
+        judge(Value::Null),
+    ] {
+        assert_eq!(decision["allowed"], false, "{decision}");
+        assert_eq!(decision["reason"], "authority not fresh", "{decision}");
+        assert_eq!(decision["note"], "the authority source gave no answer");
     }
 }
 
