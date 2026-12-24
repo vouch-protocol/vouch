@@ -17,6 +17,11 @@
  *   { parentCredential: grant },
  * );
  * ```
+ *
+ * The client talks to the sidecar's own address and follows no redirect. Over
+ * plain http it sends the token only to this machine (127.0.0.1, ::1 or
+ * localhost). To send a token to a sidecar on another machine, give that
+ * sidecar an https address.
  */
 
 import { throughForeignLink } from './link-owner';
@@ -24,13 +29,23 @@ import { throughForeignLink } from './link-owner';
 /** Where a sidecar listens unless told otherwise. */
 export const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:8877';
 
+/**
+ * The most bytes read of one answer. A verifier takes a delegation chain of at
+ * most 1 MiB, so every credential a verifier takes fits.
+ */
+export const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
+
 export interface SidecarClientConfig {
   /** The sidecar's address (default: VOUCH_SIDECAR_URL, else http://127.0.0.1:8877). */
   url?: string;
   /**
    * The bearer token. Defaults to VOUCH_SIDECAR_TOKEN, then (in Node.js) the
    * file ~/.vouch/sidecar-token the sidecar saves when it lets the browser
-   * extension in. In a browser you pass it in.
+   * extension in. In a browser you pass it in. It is sent over https, or over
+   * plain http to this machine (127.0.0.1, ::1 or localhost). A call that
+   * would send it over plain http to another host is refused. The saved file
+   * is for the sidecar on this machine: over plain http to another host, calls
+   * are made without it.
    */
   token?: string;
   /**
@@ -155,6 +170,33 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
 
 const TOKEN_FILE = '~/.vouch/sidecar-token';
 
+/** Whether a host, as a URL holds it, is this machine: localhost, 127.x.x.x or ::1. */
+function isThisMachine(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '[::1]' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname);
+}
+
+/** The body as text, or undefined when it is larger than `limit` bytes. */
+async function readUpTo(response: Response, limit: number): Promise<string | undefined> {
+  if (typeof response.body?.getReader !== 'function') {
+    const text = await response.text();
+    return new TextEncoder().encode(text).length > limit ? undefined : text;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined);
+      return undefined;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 function canBeSeen(fs: { lstatSync(file: string): unknown }, file: string): boolean {
   try {
     fs.lstatSync(file);
@@ -180,12 +222,16 @@ function canBeSeen(fs: { lstatSync(file: string): unknown }, file: string): bool
 export class SidecarClient {
   readonly url: string;
   private readonly token: string | undefined;
+  /** The token came from the saved file, so it is for the sidecar on this machine. */
+  private readonly tokenIsSaved: boolean;
   private readonly timeout: number;
 
   constructor(config: SidecarClientConfig = {}) {
     const envUrl = isNode ? globalThis.process.env?.VOUCH_SIDECAR_URL : undefined;
     this.url = (config.url ?? envUrl ?? DEFAULT_SIDECAR_URL).replace(/\/+$/, '');
     this.token = resolveSidecarToken(config.token);
+    const named = config.token?.trim() || (isNode && globalThis.process.env?.VOUCH_SIDECAR_TOKEN?.trim());
+    this.tokenIsSaved = this.token !== undefined && !named;
     this.timeout = config.timeout ?? 10000;
   }
 
@@ -236,34 +282,107 @@ export class SidecarClient {
     return this.call('GET', '/pubkey');
   }
 
+  /** The address of one call: http or https. Throws SidecarError when it is not one. */
+  private address(path: string): URL {
+    // What fetch resolves an address without a host against, in a page.
+    const page = globalThis as { document?: { baseURI?: string }; location?: { href?: string } };
+    let at: URL | undefined;
+    try {
+      at = new URL(this.url + path, page.document?.baseURI ?? page.location?.href);
+    } catch {
+      at = undefined;
+    }
+    const usable = at !== undefined && (at.protocol === 'http:' || at.protocol === 'https:');
+    if (at !== undefined && usable ? at.username || at.password : this.url.includes('@')) {
+      // Not shown: it can hold a password.
+      throw new SidecarError(
+        0,
+        "the sidecar's address holds a user name or a password, so it is not used: " +
+          'leave them out, and pass the token as token or VOUCH_SIDECAR_TOKEN'
+      );
+    }
+    if (at === undefined || !usable) {
+      throw new SidecarError(
+        0,
+        `${JSON.stringify(this.url)} is not the address of a sidecar: it is http:// or https:// with ` +
+          `a host, such as ${DEFAULT_SIDECAR_URL}`
+      );
+    }
+    return at;
+  }
+
+  /** The token to send to `at`, or undefined when there is none for it. */
+  private tokenFor(at: URL): string | undefined {
+    if (!this.token) return undefined;
+    if (at.protocol !== 'https:' && !isThisMachine(at.hostname)) {
+      if (this.tokenIsSaved) return undefined;
+      throw new SidecarError(
+        0,
+        `the token is not sent to ${at.hostname} over plain http: that is for a sidecar on this ` +
+          'machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave ' +
+          'the token out when it needs none'
+      );
+    }
+    if (!/^[\x20-\x7e]+$/.test(this.token)) {
+      throw new SidecarError(0, 'the sidecar token holds a character that cannot be sent, such as a line break');
+    }
+    return this.token;
+  }
+
   private async call(
     method: 'GET' | 'POST',
     path: string,
     body?: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
+    const at = this.address(path);
+    const token = this.tokenFor(at);
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    if (token) headers.Authorization = `Bearer ${token}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeout);
     let response: Response;
+    let text: string | undefined;
     try {
-      response = await fetch(this.url + path, {
+      response = await fetch(at.href, {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
+        redirect: 'error',
         signal: controller.signal,
       });
+      text = await readUpTo(response, MAX_ANSWER_BYTES);
     } catch (error) {
-      throw new SidecarError(
-        0,
-        `cannot reach the sidecar at ${this.url}: ${error instanceof Error ? error.message : String(error)}`
-      );
+      throw new SidecarError(0, `cannot reach the sidecar at ${this.url}: ${whyNot(error)}`);
     } finally {
       clearTimeout(timer);
     }
-    const text = await response.text();
-    if (!response.ok) throw new SidecarError(response.status, text.trim() || response.statusText);
+    if (text === undefined) {
+      throw new SidecarError(
+        0,
+        `the answer from ${this.url} is larger than ${MAX_ANSWER_BYTES} bytes, so it is not used`
+      );
+    }
+    if (!response.ok) {
+      let reason = text.trim() || response.statusText;
+      if (response.status === 401 && this.token && !token) {
+        reason +=
+          ` (the token in ${TOKEN_FILE} is not sent to another host over plain http: ` +
+          'give the sidecar an https address)';
+      }
+      throw new SidecarError(response.status, reason);
+    }
     return JSON.parse(text) as Record<string, unknown>;
   }
+}
+
+/** What stopped a request, in words. Node keeps the reason in `cause`. */
+function whyNot(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const cause = (error as { cause?: unknown }).cause;
+  const deeper = cause instanceof Error && cause.message ? ` (${cause.message})` : '';
+  if (/redirect/i.test(deeper)) {
+    return "it sent a redirect, and redirects are not followed: check the sidecar's address";
+  }
+  return error.message + deeper;
 }

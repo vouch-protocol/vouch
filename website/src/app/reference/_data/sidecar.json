@@ -135,22 +135,22 @@
         {
           "name": "sign an intent",
           "status": 200,
-          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}}' \\\n  http://127.0.0.1:8877/sign"
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}}' \\\n  http://127.0.0.1:8877/sign"
         },
         {
           "name": "sign for one minute",
           "status": 200,
-          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}, \"validSeconds\": 60}' \\\n  http://127.0.0.1:8877/sign"
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}, \"validSeconds\": 60}' \\\n  http://127.0.0.1:8877/sign"
         },
         {
           "name": "no intent",
           "status": 400,
-          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"validSeconds\": 60}' \\\n  http://127.0.0.1:8877/sign"
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"validSeconds\": 60}' \\\n  http://127.0.0.1:8877/sign"
         },
         {
           "name": "unknown member",
           "status": 400,
-          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}, \"lifetime\": 60}' \\\n  http://127.0.0.1:8877/sign"
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}, \"lifetime\": 60}' \\\n  http://127.0.0.1:8877/sign"
         }
       ]
     },
@@ -290,7 +290,7 @@
         {
           "name": "sign with both proofs",
           "status": 200,
-          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}}' \\\n  http://127.0.0.1:8877/sign/hybrid"
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}}' \\\n  http://127.0.0.1:8877/sign/hybrid"
         }
       ]
     },
@@ -357,12 +357,12 @@
         {
           "name": "sign text",
           "status": 200,
-          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"content\": \"I approve the Q3 report.\"}' \\\n  http://127.0.0.1:8877/sign/content"
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"content\": \"I approve the Q3 report.\"}' \\\n  http://127.0.0.1:8877/sign/content"
         },
         {
           "name": "empty text",
           "status": 400,
-          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"content\": \"\"}' \\\n  http://127.0.0.1:8877/sign/content"
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  --noproxy '*' \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"content\": \"\"}' \\\n  http://127.0.0.1:8877/sign/content"
         }
       ]
     },

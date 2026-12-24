@@ -17,16 +17,22 @@ the intent against it and builds the delegation links itself::
 The token comes from ``VOUCH_SIDECAR_TOKEN``, else from ``~/.vouch/sidecar-token``
 when that file exists (the sidecar saves it there when it lets the browser
 extension in).
+
+The client talks to the sidecar's own address and to nothing else: it uses no
+proxy, also when the environment names one, and it follows no redirect. Over
+plain http it sends the token only to this machine (127.0.0.1, ::1 or
+localhost). To send a token to a sidecar on another machine, give that sidecar
+an https address.
 """
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
-import urllib.error
-import urllib.request
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
+from urllib.parse import SplitResult, urlsplit
 
 from vouch.delegation.grants import ParentCredential
 from vouch.delegation.grants import delegation_links as delegation_links
@@ -34,6 +40,10 @@ from vouch.delegation.grants import delegation_links as delegation_links
 DEFAULT_URL = "http://127.0.0.1:8877"
 TOKEN_ENV = "VOUCH_SIDECAR_TOKEN"
 URL_ENV = "VOUCH_SIDECAR_URL"
+
+#: The most bytes read of one answer. A verifier takes a delegation chain of at
+#: most 1 MiB, so every credential a verifier takes fits.
+MAX_ANSWER_BYTES = 4 * 1024 * 1024
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +106,11 @@ class SidecarClient:
       url: the sidecar's address (default ``VOUCH_SIDECAR_URL``, else
         http://127.0.0.1:8877).
       token: the bearer token (default ``VOUCH_SIDECAR_TOKEN``, else the saved
-        token file, else none).
+        token file, else none; "" for none). It is sent over https, or over
+        plain http to this machine (127.0.0.1, ::1 or localhost). A call that
+        would send it over plain http to another host is refused. The saved
+        token file is for the sidecar on this machine: over plain http to
+        another host, calls are made without it.
       timeout: seconds to wait for an answer. A sidecar started with
         ``--consent`` waits for a person, so give it longer.
     """
@@ -108,7 +122,12 @@ class SidecarClient:
         timeout: float = 10.0,
     ) -> None:
         self.url = (url or os.environ.get(URL_ENV) or DEFAULT_URL).rstrip("/")
-        self.token = token if token is not None else (os.environ.get(TOKEN_ENV) or _saved_token())
+        self._saved: Optional[str] = None
+        if token is None:
+            token = os.environ.get(TOKEN_ENV) or None
+        if token is None:
+            token = self._saved = _saved_token()
+        self.token = token
         self.timeout = timeout
 
     def sign(
@@ -166,23 +185,119 @@ class SidecarClient:
         """The public keys in Multikey form."""
         return self._call("GET", "/pubkey")
 
+    def _address(self, path: str) -> SplitResult:
+        """The address of one call: http or https, with a host.
+
+        Raises:
+          SidecarError: the sidecar's address is not one.
+        """
+        try:
+            at = urlsplit(self.url + path)
+            usable = at.scheme in ("http", "https") and bool(at.hostname) and at.port != 0
+        except ValueError:  # a broken port or IPv6 address
+            usable = False
+        if "@" in (at.netloc if usable else self.url):  # not shown: it can hold a password
+            raise SidecarError(
+                0,
+                "the sidecar's address holds a user name or a password, so it is not used: "
+                "leave them out, and pass the token as token or VOUCH_SIDECAR_TOKEN",
+            )
+        if not usable:
+            raise SidecarError(
+                0,
+                f"{self.url!r} is not the address of a sidecar: it is http:// or https:// with "
+                f"a host, such as {DEFAULT_URL}",
+            )
+        return at
+
+    def _token_for(self, at: SplitResult) -> Optional[str]:
+        """The token to send to ``at``, or None when there is none for it.
+
+        Raises:
+          SidecarError: the token would leave this machine over plain http, or
+            no header can hold it.
+        """
+        from vouch.servers.common import is_loopback_host
+
+        if not self.token:
+            return None
+        if at.scheme != "https" and not is_loopback_host(at.hostname or ""):
+            if self.token == self._saved:
+                return None
+            raise SidecarError(
+                0,
+                f"the token is not sent to {at.hostname} over plain http: that is for a sidecar "
+                "on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https "
+                "address, or leave the token out when it needs none",
+            )
+        if not (self.token.isascii() and self.token.isprintable()):
+            raise SidecarError(
+                0, "the sidecar token holds a character that cannot be sent, such as a line break"
+            )
+        return self.token
+
     def _call(self, method: str, path: str, body: Optional[Dict[str, Any]] = None) -> Any:
-        headers = {"Accept": "application/json"}
+        at = self._address(path)
+        token = self._token_for(at)
+        headers = {"Accept": "application/json", "Connection": "close"}
         data = None
         if body is not None:
             data = json.dumps(body, separators=(",", ":"), allow_nan=False).encode("utf-8")
             headers["Content-Type"] = "application/json"
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
-        request = urllib.request.Request(self.url + path, data=data, headers=headers, method=method)
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310
-                return json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            reason = e.read().decode("utf-8", "replace").strip() or e.reason
-            raise SidecarError(e.code, str(reason)) from None
-        except (urllib.error.URLError, OSError) as e:
-            raise SidecarError(0, f"cannot reach the sidecar at {self.url}: {e}") from None
+            status, said, answer = self._exchange(at, method, data, headers)
+        except (http.client.HTTPException, OSError, UnicodeError) as e:
+            why = str(e) or type(e).__name__
+            raise SidecarError(0, f"cannot reach the sidecar at {self.url}: {why}") from None
+        if 200 <= status < 300:
+            return json.loads(answer.decode("utf-8"))
+        if 300 <= status < 400:
+            raise SidecarError(
+                status,
+                "it sent a redirect, and redirects are not followed: check the sidecar's address "
+                f"({self.url})",
+            )
+        reason = answer.decode("utf-8", "replace").strip() or said or "no reason given"
+        if status == 401 and self.token and not token:
+            reason += (
+                " (the token in ~/.vouch/sidecar-token is not sent to another host over plain "
+                "http: give the sidecar an https address)"
+            )
+        raise SidecarError(status, reason)
+
+    def _exchange(
+        self, at: SplitResult, method: str, data: Optional[bytes], headers: Dict[str, str]
+    ) -> Tuple[int, str, bytes]:
+        """One request and its answer, straight to the host ``at`` names.
+        ``http.client`` knows no proxy and follows no redirect.
+
+        Raises:
+          SidecarError: the answer is larger than ``MAX_ANSWER_BYTES``.
+          http.client.HTTPException, OSError, UnicodeError: there was no answer.
+        """
+        secure = at.scheme == "https"
+        make = http.client.HTTPSConnection if secure else http.client.HTTPConnection
+        port = at.port if at.port is not None else (443 if secure else 80)
+        connection = make(at.hostname or "", port, timeout=self.timeout)
+        try:
+            target = (at.path or "/") + (f"?{at.query}" if at.query else "")
+            connection.request(method, target, body=data, headers=headers)
+            response = connection.getresponse()
+            answer = bytearray()
+            while len(answer) <= MAX_ANSWER_BYTES:
+                piece = response.read(min(65536, MAX_ANSWER_BYTES + 1 - len(answer)))
+                if not piece:
+                    return response.status, response.reason, bytes(answer)
+                answer += piece
+            raise SidecarError(
+                0,
+                f"the answer from {self.url} is larger than {MAX_ANSWER_BYTES} bytes, so it is "
+                "not used",
+            )
+        finally:
+            connection.close()
 
 
 __all__: List[str] = ["DEFAULT_URL", "SidecarClient", "SidecarError", "delegation_links"]

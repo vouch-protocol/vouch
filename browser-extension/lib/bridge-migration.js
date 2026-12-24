@@ -76,13 +76,14 @@ async function getBridgeToken() {
 }
 
 /**
- * fetch() to the Bridge with the token in the Authorization header.
+ * fetch() to the Bridge with the token in the Authorization header. Only the
+ * Bridge itself gets the request: a redirect is an error.
  */
 async function bridgeFetch(path, options = {}) {
     const headers = Object.assign({}, options.headers);
     const token = await getBridgeToken();
     if (token) headers['Authorization'] = `Bearer ${token}`;
-    return fetch(`${BRIDGE_URL}${path}`, Object.assign({}, options, { headers }));
+    return fetch(`${BRIDGE_URL}${path}`, Object.assign({}, options, { headers, redirect: 'error' }));
 }
 
 /**
