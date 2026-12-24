@@ -159,8 +159,8 @@ impl<'t> Finder<'t> {
     fn longest(&mut self, alo: usize, ahi: usize, blo: usize, bhi: usize) -> (usize, usize, usize) {
         let (a, b) = (self.a, self.b);
         let (mut besti, mut bestj, mut bestsize) = (alo, blo, 0usize);
-        for i in alo..ahi {
-            if let Some(places) = self.places.get(a[i]) {
+        for (i, line) in a.iter().enumerate().take(ahi).skip(alo) {
+            if let Some(places) = self.places.get(line) {
                 for &j in places {
                     if j < blo {
                         continue;

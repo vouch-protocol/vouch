@@ -765,10 +765,10 @@ fn shape_problem(manifest: &Value) -> Option<String> {
                     ))
                 }
             };
-            if !region
+            if region
                 .get("source")
                 .and_then(Value::as_str)
-                .is_some_and(|s| Source::from_word(s).is_some())
+                .is_none_or(|s| Source::from_word(s).is_none())
             {
                 return Some(format!(
                     "{path}: lines {start}-{end} have an unknown source"
@@ -973,7 +973,7 @@ fn ai_region_problems(
         }
         claimed.extend(digests.iter().copied());
     }
-    let none_attested = att.digests.as_ref().map_or(true, Vec::is_empty);
+    let none_attested = att.digests.as_ref().is_none_or(Vec::is_empty);
     if !claimed.is_empty() && none_attested {
         problems.push(format!(
             "{path}: the AI attestation lists no AI lines to back these regions"
