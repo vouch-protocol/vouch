@@ -216,8 +216,8 @@ fn read_json(request: &Value) -> Result<Value> {
 /// this, after looking at the file. It cuts the file back to the end of its
 /// last whole line and touches nothing else. A last line that is a whole entry
 /// and only lacks its newline stays, and so does everything when the file ends
-/// with a newline: the answer is then 0. A last line that is not cut off and
-/// is not an entry either is refused, for a person to look at.
+/// with a newline: the answer is then 0. A last line that this library cannot
+/// read as either is refused, for a person to look at.
 fn truncate_torn_tail_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "path"])?;
     let path = path_member(members)?;
@@ -243,8 +243,9 @@ fn truncate_torn_tail_json(request: &Value) -> Result<Value> {
         }
         Tail::Unsure => {
             return refuse(
-                "the last line of the trail file is not cut off, and it is not an entry \
-                 either. Nothing was removed: look at the file and fix it by hand",
+                "the last line of the trail file is whole text that this library cannot \
+                 read as an entry or as a cut line. Nothing was removed: look at the file \
+                 and fix it by hand",
             )
         }
     };
@@ -415,7 +416,6 @@ impl Tracked {
             && self.opened.count <= self.chain.count
             && (self.opened.count != self.chain.count || self.opened.head == self.chain.head)
             && self.last.len <= self.size
-            && (self.size > 0 || self.last.len == 0)
             && (self.chain.count == 0 || self.size > 0)
             && (self.exists || not_made_yet)
             && self.seen.is_none_or(|s| s[2] == self.size)
@@ -987,16 +987,23 @@ struct Held<'a>(&'a File);
 impl<'a> Held<'a> {
     /// The writer's lock. It waits while another program holds the file.
     fn exclusive(file: &'a File) -> Result<Self> {
-        file.lock()
-            .map_err(|e| refusal(format!("could not lock the trail file ({})", e.kind())))?;
-        Ok(Held(file))
+        Self::take(file, File::lock)
     }
 
     /// A reader's lock. It waits while a writer is part way through a line.
     fn shared(file: &'a File) -> Result<Self> {
-        file.lock_shared()
-            .map_err(|e| refusal(format!("could not lock the trail file ({})", e.kind())))?;
-        Ok(Held(file))
+        Self::take(file, File::lock_shared)
+    }
+
+    /// Wait for the lock, again when a signal cuts the wait short.
+    fn take(file: &'a File, lock: fn(&File) -> io::Result<()>) -> Result<Self> {
+        loop {
+            match lock(file) {
+                Ok(()) => return Ok(Held(file)),
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return refuse(format!("could not lock the trail file ({})", e.kind())),
+            }
+        }
     }
 }
 
