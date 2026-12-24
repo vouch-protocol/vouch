@@ -108,6 +108,7 @@ from vouch.heartbeat.session import (
     MAX_EVIDENCE_ITEMS,
     HeartbeatError,
     SessionLimitError,
+    _MAX_ACTIONS_PER_HEARTBEAT,
     _parse_iso,
 )
 from vouch.heartbeat.validator import (
@@ -134,7 +135,8 @@ Coordinator = Union[HeartbeatValidator, HeartbeatQuorum]
 # a body of 1 MiB holds the largest number of leaf hashes accepted with room
 # to spare. Anything larger is refused before it is read in full.
 MAX_HEARTBEAT_BYTES = 1024 * 1024
-MAX_ACTION_LEAF_HASHES = 10_000
+# The most action leaf hashes the SDK's sessions put in one heartbeat.
+MAX_ACTION_LEAF_HASHES = _MAX_ACTIONS_PER_HEARTBEAT
 MAX_REVOKE_BYTES = 16 * 1024
 # Values kept for every session are bounded, so the session cap bounds memory.
 MAX_DID_LENGTH = 1024
@@ -279,6 +281,22 @@ def _coordinator_dids(coordinator: Any) -> List[str]:
         return [qv.validator.validator_did for qv in coordinator.validators]
     did = getattr(coordinator, "validator_did", None)
     return [did] if isinstance(did, str) else []
+
+
+def _names_to_use(coordinator: Any, signer: Any) -> List[str]:
+    """The validator DIDs an agent names in a heartbeat's audience here: every
+    member of a quorum, else this validator."""
+    members = getattr(coordinator, "quorum_members", None)
+    if not members and isinstance(coordinator, HeartbeatQuorum):
+        members = _coordinator_dids(coordinator)
+    return list(members) if members else [signer.did]
+
+
+def _names_no_validator(result: Dict[str, Any]) -> bool:
+    """Whether a refusal says the heartbeat named no validator (for a quorum
+    run in one process, what any of its validators said)."""
+    said = [result.get("reasons")] + list((result.get("rejections") or {}).values())
+    return any("audience_missing" in (reasons or []) for reasons in said)
 
 
 def _coordinator_now(coordinator: Any) -> datetime:
@@ -512,7 +530,8 @@ def create_validator_app(
         When both are given, both must allow.
       max_body_bytes: the largest heartbeat body read; larger ones get 413.
       max_action_leaf_hashes: the most action leaf hashes one heartbeat may
-        carry; more get 400.
+        carry; more get 400 (`too_many_action_leaf_hashes`). The default is
+        the most a HeartbeatSession puts in one heartbeat.
       co_signers: for a quorum run in one process, the Signers of the other
         validators. Each one that approved adds its own proof to the voucher,
         so verifiers can count M of N with
@@ -644,10 +663,9 @@ def create_validator_app(
     @app.get("/healthz")
     async def healthz() -> Dict[str, Any]:
         answer: Dict[str, Any] = {"ok": True, "validator": signer.get_did()}
-        members = getattr(coordinator, "quorum_members", None)
-        if members:
-            # Quorum mode: an agent names all of these in its audience.
-            answer["quorum"] = list(members)
+        if getattr(coordinator, "quorum_members", None) or isinstance(coordinator, HeartbeatQuorum):
+            # A quorum: an agent names all of these in its audience.
+            answer["quorum"] = _names_to_use(coordinator, signer)
         max_missed = _coordinator_max_missed(coordinator)
         if max_missed is not None:
             # An agent sends at least this many earlier canary reveals.
@@ -706,6 +724,12 @@ def create_validator_app(
         # agent's HTTP client sees it as a failure and resends.
         result = await run_in_threadpool(_validate, body)
         if not result["ok"]:
+            if _names_no_validator(result):
+                names = _names_to_use(coordinator, signer)
+                result["help"] = (
+                    "This validator takes only heartbeats that name it. Put this in the "
+                    f"heartbeat's audience: {', '.join(names)}"
+                )
             if _session_latch(coordinator, did, session_id) is not None:
                 # The session latched (or already was): its voucher is no
                 # longer current, so it is never served again.

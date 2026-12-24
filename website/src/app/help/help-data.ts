@@ -4846,6 +4846,8 @@ The validator checks:
 
 The one exception is an agent the operator hasn't listed. Its latch is let go a day after it happened, or sooner when such latches fill their share of the room.
 
+A lapse doesn't stop the agent. \`HeartbeatScheduler\` goes on in a new session that names the lapsed one. A broken chain is reported to you instead, because it means a second copy of the key is running.
+
 A lapse is caught only while the validator still keeps the session. A session that stays quiet past the idle time (10 intervals, 10 minutes with the defaults) ends instead. The validator drops it, and the agent's next heartbeat starts a new session with a fresh chain.
 
 **An agent can't vouch for itself.** A verifier refuses a voucher whose issuer is its own subject. It also refuses one whose proof verifies under the agent's own key, whatever DID the proof names. A guard compares the key the caller's credential verifies under. \`verify_session_voucher\` takes that key as \`subject_public_key\` (for a did:key subject, the key is read from its DID).
@@ -4977,6 +4979,12 @@ A few rules about resends:
 - Resend at the next tick, not in a tight loop. Each resend is dated at least a second after the one before. So quick resends push the date ahead of the clock, and a quorum member refuses a heartbeat dated more than 2 seconds ahead of its own clock.
 
 If signing fails (say a remote signer times out), the chain stays where it was, and the next tick builds the same interval again.
+
+**After a pause, the agent recovers by itself.** Say the computer slept, and the validator answers that the session lapsed. The scheduler then starts a new session that follows the lapsed one, and the next heartbeat opens it and gets a voucher.
+
+One heartbeat reports up to 10,000 actions. The rest go into the next one. Actions that wait are kept as short hashes, and none is dropped. Past 40,000 waiting, the session logs a warning: record fewer actions, or send heartbeats more often.
+
+**One process, one session.** If your program forks, make a new \`HeartbeatSession\` in the child. The parent's session refuses to work there, and the error says what to do. When both processes go on, give the child an identity of its own (\`vouch.delegation.replica.issue_replica_identity\`).
 
 If a heartbeat was built and never sent, the next one still works. It carries the reveals of the heartbeats before it, and the validator counts the skipped interval as missed.
 
@@ -5258,7 +5266,7 @@ async def submit(request):
 - It moves on to a new heartbeat when at least one member accepted, and resends only when none did.
 - Set \`quorum_threshold\` to the number of copies your verifiers ask for (the default is a majority, 2 of 3). When fewer members accept a heartbeat, \`beat_once\` raises \`HeartbeatQuorumNotMet\`.
 - A member that missed a heartbeat takes the next one, using the earlier reveals it carries (see Canary Commitments).
-- When a member answers that the session lapsed, the scheduler starts a new session, and its next heartbeat opens it at every member.
+- When a member answers that the session lapsed, the scheduler starts a new session, and its next heartbeat opens it at every member. One validator on its own works the same way.
 - It does the same when one member has refused more than \`max_missed_intervals\` heartbeats in a row (default 2). Out-of-order and broken-chain answers don't count toward that.
 
 **A broken chain is different.** It means a second copy of the agent's key is sending heartbeats in this session. So the scheduler never hides it behind a new session.
