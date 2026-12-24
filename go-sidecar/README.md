@@ -135,7 +135,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \
   ghcr.io/vouch-protocol/sidecar:latest --host 0.0.0.0
 ```
 
-Inside a container the sidecar listens on all addresses for the port mapping to reach it, so it needs `VOUCH_SIDECAR_TOKEN`. In a Kubernetes pod, where the agent shares localhost with the sidecar, leave `--host` and the token out.
+Inside a container the sidecar listens on all addresses for the port mapping to reach it, so it needs `VOUCH_SIDECAR_TOKEN`. In a Kubernetes pod, where the agent shares localhost with the sidecar, leave `--host` and the token out. The SDK clients send a token over plain http only to this machine. For a sidecar on another machine, use an https address.
 
 ## Use it as a Go module
 

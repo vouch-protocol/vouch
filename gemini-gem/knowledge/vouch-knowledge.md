@@ -2385,6 +2385,17 @@ From TypeScript, `SidecarClient` in `@vouch-protocol-official/sdk` does the same
 The token comes from `VOUCH_SIDECAR_TOKEN`, or from `~/.vouch/sidecar-token`
 when the sidecar saved one.
 
+How both clients call the sidecar:
+
+- They follow no redirect. The Python client uses no proxy, also when
+  `http_proxy` is set.
+- Over plain http they send the token only to this machine (`127.0.0.1`, `::1` or
+  `localhost`). To send a token to a sidecar on another machine, give that
+  sidecar an https address.
+- The saved token file is for the sidecar on this machine. Over plain http to
+  another machine, calls go out without it.
+- An answer larger than 4 MiB is not used.
+
 The browser extension talks to the same sidecar. It sends its origin, which must
 be listed in `network.allowedOrigins`. When `signing.consent` is `first-use` or
 `always`, the sidecar asks the person at the machine before it signs. A first-use
@@ -2561,18 +2572,14 @@ Run the sidecar on `localhost:8877`. Your application calls
 services:
     llm-app:
         image: your-llm-app
-        environment:
-            - VOUCH_SIDECAR_URL=http://vouch-sidecar:8877
-            - VOUCH_SIDECAR_TOKEN=${VOUCH_SIDECAR_TOKEN}
+        network_mode: "service:vouch-sidecar" # shares localhost with the sidecar
         depends_on:
             - vouch-sidecar
 
     vouch-sidecar:
         image: ghcr.io/vouch-protocol/sidecar:0.8.0
         user: "1000:1000" # your own user and group ids, from `id -u` and `id -g`
-        command: --did did:web:agent.example.com --key /keys/agent.json --policy /policy/vouch-policy.json --host 0.0.0.0
-        environment:
-            - VOUCH_SIDECAR_TOKEN=${VOUCH_SIDECAR_TOKEN}
+        command: --did did:web:agent.example.com --key /keys/agent.json --policy /policy/vouch-policy.json
         volumes:
             - ./secrets/agent.json:/keys/agent.json:ro
             - ./policy:/policy:ro # the folder with vouch-policy.json, so `vouch revoke` there counts too
@@ -2589,9 +2596,16 @@ and runs one binary. It's signed with cosign and a build provenance record. Chec
 an image with
 `gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.8.0 --repo vouch-protocol/vouch`.
 
-The sidecar listens on `127.0.0.1` by default. Here the app reaches it from
-another container, so it listens on all addresses, and `/sign` requires the
-shared token as `Authorization: Bearer <token>`.
+The sidecar listens on `127.0.0.1` by default. The app shares the sidecar's
+network here, so it reaches the sidecar at `http://127.0.0.1:8877`, and nothing
+else on the network can. If the app publishes a port, list it under `ports:` of
+`vouch-sidecar`.
+
+When the app has to be on a network of its own, start the sidecar with
+`--host 0.0.0.0` and `VOUCH_SIDECAR_TOKEN`. `/sign` then requires the token as
+`Authorization: Bearer <token>`. The SDK clients send a token to another
+container over https only, so put an https address in front of the sidecar and
+name it in `VOUCH_SIDECAR_URL`.
 
 #### Kubernetes sidecar container
 
@@ -12094,6 +12108,11 @@ ok, passport = vouch.verify(
 )
 ```
 
+An `Agent` signs with the post-quantum key its identity holds, so every run signs
+with the same key: `agent.signer.sign_hybrid(...)`. `agent.verify(...)` checks what
+the agent signed itself. When the identity has no post-quantum key, the error names
+the command that adds one: `vouch init --did <did> --add-post-quantum-key`.
+
 ### Verification
 
 Verifying checks a credential before you act on it:
@@ -12606,8 +12625,9 @@ computers. The credential gets two proofs: the usual Ed25519 one and an ML-DSA-4
 one.
 
 ```ts
-// The Signer manages its own ML-DSA-44 keypair. Call signHybrid
-// with the same options shape as sign.
+// A Signer built this way makes its own ML-DSA-44 key on first use. An Agent
+// signs with the key its identity holds: call agent.signer.signHybrid. Call
+// signHybrid with the same options shape as sign.
 const signedHybrid = await signer.signHybrid({
     intent: {
         action: 'submit_claim',
@@ -12898,6 +12918,8 @@ This keeps signing keys out of the TS / Node process entirely.
 
 - The token comes from `VOUCH_SIDECAR_TOKEN`, or from `~/.vouch/sidecar-token` in
   Node.
+- Over plain http the token goes only to this machine. To send it to a sidecar on
+  another machine, give that sidecar an https address.
 - To act under a grant, pass it as `parentCredential`. Or set `VOUCH_GRANT` to
   the grant's file where the sidecar runs, and leave it out here.
 - `npx vouch-sidecar-ts` finds and starts the Go binary for you (see
@@ -13131,7 +13153,7 @@ The agent code doesn't change. Two things do:
 - The DID. Production agents use a real did:web rooted on your domain.
 - The key. Production loads it from KMS (a cloud key service).
 
-When the sidecar isn't on the loopback address (your own machine), set `VOUCH_SIDECAR_TOKEN` and send it as `Authorization: Bearer <token>`.
+When the sidecar isn't on the loopback address (your own machine), set `VOUCH_SIDECAR_TOKEN` and send it as `Authorization: Bearer <token>`. The SDK clients send a token to another machine over https only, so give the sidecar an https address.
 
 ---
 
