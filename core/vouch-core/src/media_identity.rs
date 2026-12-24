@@ -309,7 +309,11 @@ fn claim_generator(manifest: &Map<String, Value>) -> Option<String> {
 /// object.
 fn active_manifest(report: &Map<String, Value>) -> Option<&Map<String, Value>> {
     let label = report.get("active_manifest")?.as_str()?;
-    let active = report.get("manifests")?.as_object()?.get(label)?.as_object()?;
+    let active = report
+        .get("manifests")?
+        .as_object()?
+        .get(label)?
+        .as_object()?;
     (!active.is_empty()).then_some(active)
 }
 
@@ -403,7 +407,10 @@ fn extract_identity(active: Option<&Map<String, Value>>) -> Option<Identity> {
         credential_type: non_empty(credential.get("type")).unwrap_or_else(|| "FREE".into()),
         issued_at: text(credential.get("issued_at")),
         expires_at: text(credential.get("expires_at")),
-        credential: data.get("vouch_credential").filter(|c| c.is_object()).cloned(),
+        credential: data
+            .get("vouch_credential")
+            .filter(|c| c.is_object())
+            .cloned(),
         version,
     })
 }
@@ -500,7 +507,9 @@ fn claim_signer_member(members: &Map<String, Value>) -> Result<String> {
         (Some(signer), None) => {
             let hex = signer.strip_prefix("sha256:").unwrap_or("");
             if hex.len() != 64 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-                return Err(bad("\"claimSigner\" must be \"sha256:\" and 64 lowercase hex digits"));
+                return Err(bad(
+                    "\"claimSigner\" must be \"sha256:\" and 64 lowercase hex digits",
+                ));
             }
             Ok(signer.to_string())
         }
@@ -619,7 +628,9 @@ pub(crate) fn identity_bind_json(request: &Value) -> Result<Value> {
     let credential = match (has("seedB64"), has("publicKeyB64")) {
         (true, false) => {
             if has("unsigned") || has("signatureB64") {
-                return Err(bad("\"unsigned\" and \"signatureB64\" go with \"publicKeyB64\""));
+                return Err(bad(
+                    "\"unsigned\" and \"signatureB64\" go with \"publicKeyB64\"",
+                ));
             }
             let seed = b64_member(members, "seedB64")?;
             issuance::issue_credential(&issue, &seed)?
@@ -748,17 +759,22 @@ pub(crate) fn manifest_json(request: &Value) -> Result<Value> {
     let (assertion, did, name, bound) = match optional_text(members, "identity")? {
         Some(text) => {
             if members.contains_key("did") || members.contains_key("displayName") {
-                return Err(bad("give \"identity\", or \"did\" and \"displayName\", not both"));
+                return Err(bad(
+                    "give \"identity\", or \"did\" and \"displayName\", not both",
+                ));
             }
             let assertion = parse_json_no_duplicates(text)?;
             let label = assertion.get("label").and_then(Value::as_str);
             let data = assertion.get("data").and_then(Value::as_object);
             let did = data.and_then(|d| d.get("did")).and_then(Value::as_str);
-            let name = data.and_then(|d| d.get("display_name")).and_then(Value::as_str);
+            let name = data
+                .and_then(|d| d.get("display_name"))
+                .and_then(Value::as_str);
             let (Some(IDENTITY_LABEL), Some(did), Some(name)) = (label, did, name) else {
                 return Err(bad("\"identity\" is not a vouch.identity assertion"));
             };
-            let bound = data.is_some_and(|d| d.get("vouch_credential").is_some_and(Value::is_object));
+            let bound =
+                data.is_some_and(|d| d.get("vouch_credential").is_some_and(Value::is_object));
             (assertion.clone(), did.to_string(), name.to_string(), bound)
         }
         None => {
@@ -1010,9 +1026,7 @@ impl<'a> Answers<'a> {
             let used = |name: &str| self.used.iter().any(|(k, n)| *k == kind && n == name);
             let ok = match answer {
                 Value::Object(m) if MAPPED.contains(&kind) => m.keys().all(|n| used(n)),
-                _ if kind == "storeReason" => {
-                    self.used.iter().any(|(k, _)| *k == "storeB64")
-                }
+                _ if kind == "storeReason" => self.used.iter().any(|(k, _)| *k == "storeB64"),
                 _ => used(""),
             };
             if !ok {
@@ -1184,7 +1198,9 @@ pub(crate) fn c2pa_step_json(request: &Value) -> Result<Value> {
     let outcome = match (report, embedded) {
         (_, Some(false)) => Ok(Outcome::unread(
             REASON_REMOTE_MANIFEST.into(),
-            Some(format!("the file could not be checked: {REASON_REMOTE_MANIFEST}")),
+            Some(format!(
+                "the file could not be checked: {REASON_REMOTE_MANIFEST}"
+            )),
         )),
         (None, _) => {
             let reason = match read_error {
@@ -1218,7 +1234,11 @@ pub(crate) fn c2pa_step_json(request: &Value) -> Result<Value> {
 }
 
 /// The check of a file whose reader gave a report.
-fn check(req: &Request<'_>, report: &Map<String, Value>, answers: &mut Answers<'_>) -> Walk<Outcome> {
+fn check(
+    req: &Request<'_>,
+    report: &Map<String, Value>,
+    answers: &mut Answers<'_>,
+) -> Walk<Outcome> {
     let state = report.get("validation_state");
     let failures = failure_codes(report);
     let active = active_manifest(report);
@@ -1287,7 +1307,9 @@ fn check(req: &Request<'_>, report: &Map<String, Value>, answers: &mut Answers<'
             Value::Null => {
                 let reason = match store_reason {
                     Some(manifest_store::NO_STORE) => REASON_REMOTE_MANIFEST.to_string(),
-                    Some(why) => format!("the C2PA manifest store could not be taken from the file: {why}"),
+                    Some(why) => {
+                        format!("the C2PA manifest store could not be taken from the file: {why}")
+                    }
                     None => "the C2PA manifest store could not be taken from the file".into(),
                 };
                 out.covenant_reason = Some(format!("the file could not be checked: {reason}"));
@@ -1295,7 +1317,11 @@ fn check(req: &Request<'_>, report: &Map<String, Value>, answers: &mut Answers<'
                 out.identity_reason = Some(NOT_VALIDATED.into());
                 return Ok(out);
             }
-            _ => return Err(Stop::Error(bad("\"answers.storeB64\" must be text or null"))),
+            _ => {
+                return Err(Stop::Error(bad(
+                    "\"answers.storeB64\" must be text or null",
+                )))
+            }
         }
     }
     out.valid = true;
@@ -1323,7 +1349,12 @@ fn check(req: &Request<'_>, report: &Map<String, Value>, answers: &mut Answers<'
 
 /// The covenant of a valid manifest, or why there is none to use.
 fn covenant_of(labelled: &[&Map<String, Value>], out: &mut Outcome) {
-    let label = |a: &Map<String, Value>| a.get("label").and_then(Value::as_str).unwrap_or("").to_string();
+    let label = |a: &Map<String, Value>| {
+        a.get("label")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
     let exact: Vec<&&Map<String, Value>> = labelled
         .iter()
         .filter(|a| is_label(&label(a), COVENANT_LABEL, |c| c.is_ascii_digit()))
@@ -1339,8 +1370,10 @@ fn covenant_of(labelled: &[&Map<String, Value>], out: &mut Outcome) {
         match found.get("data") {
             Some(data @ Value::Object(_)) => out.covenant = Some(data.to_string()),
             _ => {
-                out.covenant_reason =
-                    Some("the covenant could not be read: the covenant assertion is not an object".into())
+                out.covenant_reason = Some(
+                    "the covenant could not be read: the covenant assertion is not an object"
+                        .into(),
+                )
             }
         }
     }
@@ -1447,7 +1480,11 @@ fn claim_signer(
     let second = match answers.one("secondReport", "", json!({"readAgain": true}))? {
         Value::String(text) => read_report(text).ok(),
         Value::Null => None,
-        _ => return Err(Stop::Error(bad("\"answers.secondReport\" must be text or null"))),
+        _ => {
+            return Err(Stop::Error(bad(
+                "\"answers.secondReport\" must be text or null",
+            )))
+        }
     };
     let Some(second) = second else {
         return Ok(Err("the manifest store could not be checked again".into()));
@@ -1487,7 +1524,11 @@ fn claim_signer(
                         "the manifest signature could not be checked by the host".into(),
                     ))
                 }
-                _ => return Err(Stop::Error(bad("a signature answer must be true, false or null"))),
+                _ => {
+                    return Err(Stop::Error(bad(
+                        "a signature answer must be true, false or null",
+                    )))
+                }
             }
         }
     }
@@ -1519,7 +1560,8 @@ fn verify_credential(
     did: &str,
     answers: &mut Answers<'_>,
 ) -> Walk<Option<String>> {
-    let does_not = |reason: &str| Some(format!("the identity credential does not verify: {reason}"));
+    let does_not =
+        |reason: &str| Some(format!("the identity credential does not verify: {reason}"));
     let mut input = DecisionInput::new(credential.clone(), req.now);
     input.expected_resource = Some(expected);
     input.check_status = req.check_status;
@@ -1530,7 +1572,7 @@ fn verify_credential(
     if let Some(refusal) = &plan.refusal {
         return Ok(does_not(refusal));
     }
-    // Only did:web documents are asked for here. A did:webvh log is not.
+    // The host is asked for did:web documents.
     let wanted: Vec<String> = plan
         .dids
         .iter()
@@ -1608,7 +1650,11 @@ mod tests {
         assert!(!is_label("vouch.identity_1", IDENTITY_LABEL, ascii));
         assert!(!is_label("vouch.identityx", IDENTITY_LABEL, ascii));
         assert!(!is_label("vouch.identity__\u{661}", IDENTITY_LABEL, ascii));
-        assert!(is_label("vouch.identity__\u{661}", IDENTITY_LABEL, char::is_numeric));
+        assert!(is_label(
+            "vouch.identity__\u{661}",
+            IDENTITY_LABEL,
+            char::is_numeric
+        ));
         assert!(is_covenant_like("  VOUCH.Covenant.v2 "));
         assert!(!is_covenant_like("my.vouch.covenant"));
     }

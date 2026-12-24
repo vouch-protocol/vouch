@@ -69,10 +69,17 @@ fn rsa_spki(modulus_bytes: usize) -> Vec<u8> {
 
 /// A certificate for `spki`, signed by a throwaway CA. The serial is 4660.
 fn certificate(spki: Vec<u8>) -> Vec<u8> {
+    certificate_from(spki, b"260101000000Z", b"\x13\x05probe")
+}
+
+/// The same, valid from `not_before` (a UTCTime) and with `common_name`
+/// (a whole DER string) as its subject.
+fn certificate_from(spki: Vec<u8>, not_before: &[u8], common_name: &[u8]) -> Vec<u8> {
     let ca = Ed25519KeyPair::from_seed(&[9; 32]);
     let alg = seq(&[tlv(0x06, ED_OID)]);
-    let validity = seq(&[tlv(0x17, b"260101000000Z"), tlv(0x17, b"280101000000Z")]);
-    let name = seq(&[]);
+    let validity = seq(&[tlv(0x17, not_before), tlv(0x17, b"280101000000Z")]);
+    let pair = seq(&[tlv(0x06, &[0x55, 0x04, 0x03]), common_name.to_vec()]);
+    let name = seq(&[tlv(0x31, &pair)]);
     let tbs = seq(&[
         tlv(0xa0, &tlv(0x02, &[2])),
         tlv(0x02, &[0x12, 0x34]),
@@ -183,7 +190,12 @@ impl Store {
         let signature = (self.sign)(&tbs);
         let cose = [
             head(6, 18),
-            carray(&[cbytes(&protected), cmap(&self.unprotected), vec![0xf6], cbytes(&signature)]),
+            carray(&[
+                cbytes(&protected),
+                cmap(&self.unprotected),
+                vec![0xf6],
+                cbytes(&signature),
+            ]),
         ]
         .concat();
         let claim_box = superbox(b"c2cl", "c2pa.claim.v2", &[jbox(b"cbor", &claim)]);
@@ -210,12 +222,21 @@ fn wav(stores: &[Vec<u8>]) -> Vec<u8> {
             body.push(0);
         }
     }
-    [b"RIFF".to_vec(), (body.len() as u32).to_le_bytes().to_vec(), body].concat()
+    [
+        b"RIFF".to_vec(),
+        (body.len() as u32).to_le_bytes().to_vec(),
+        body,
+    ]
+    .concat()
 }
 
 fn png(store: &[u8]) -> Vec<u8> {
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-    for (kind, payload) in [(&b"IHDR"[..], &[0u8; 13][..]), (b"caBX", store), (b"IEND", &[])] {
+    for (kind, payload) in [
+        (&b"IHDR"[..], &[0u8; 13][..]),
+        (b"caBX", store),
+        (b"IEND", &[]),
+    ] {
         out.extend((payload.len() as u32).to_be_bytes());
         out.extend(kind);
         out.extend(payload);
@@ -260,7 +281,13 @@ fn store_of(data: &[u8], mime: &str) -> Value {
 
 /// A `vouch.identity` assertion bound by `key` to a manifest signed with the
 /// certificate `leaf`.
-fn bound(key: &Ed25519KeyPair, leaf: &[u8], media: &str, title: &str, content: Option<&str>) -> Value {
+fn bound(
+    key: &Ed25519KeyPair,
+    leaf: &[u8],
+    media: &str,
+    title: &str,
+    content: Option<&str>,
+) -> Value {
     let mut req = json!({
         "fn": "identityBind", "did": key.did_key(), "displayName": "Asha", "media": media,
         "claimSigner": fingerprint(leaf), "title": title, "now": NOW,
@@ -383,8 +410,14 @@ fn a_bound_identity_verifies_in_a_wav_png_and_jpeg() {
     assert_eq!(done["claimGenerator"], json!("Vouch Protocol/1.0.0"));
 
     let pixels = "ab".repeat(32);
-    let image = report(vec![bound(&k, &store.leaf, "image", "voice", Some(&pixels))], "voice");
-    for (data, mime) in [(png(&store.bytes()), "image/png"), (jpeg(&store.bytes()), "image/jpeg")] {
+    let image = report(
+        vec![bound(&k, &store.leaf, "image", "voice", Some(&pixels))],
+        "voice",
+    );
+    for (data, mime) in [
+        (png(&store.bytes()), "image/png"),
+        (jpeg(&store.bytes()), "image/jpeg"),
+    ] {
         let mut host = Host::new(data, &image);
         host.mime = mime;
         host.media = "image";
@@ -413,7 +446,10 @@ fn another_algorithm_is_checked_by_the_host() {
         unprotected: Vec::new(),
         signature_box_twice: false,
     };
-    let rep = report(vec![bound(&k, &store.leaf, "audio", "voice", None)], "voice");
+    let rep = report(
+        vec![bound(&k, &store.leaf, "audio", "voice", None)],
+        "voice",
+    );
     let mut host = Host::new(wav(&[store.bytes()]), &rep);
     let first = rule(host.request(&json!({}))).unwrap();
     assert_eq!(first["need"], json!({"store": true}));
@@ -425,7 +461,10 @@ fn another_algorithm_is_checked_by_the_host() {
         host.signature = answer;
         let done = host.run();
         assert_eq!(done["identityVerified"], json!(false));
-        assert!(done["identityReason"].as_str().unwrap().contains(why), "{done}");
+        assert!(
+            done["identityReason"].as_str().unwrap().contains(why),
+            "{done}"
+        );
     }
     // An RSA key under 2048 bits never reaches the host.
     let small = Store {
@@ -433,7 +472,10 @@ fn another_algorithm_is_checked_by_the_host() {
         alg: -37,
         ..store
     };
-    let rep = report(vec![bound(&k, &small.leaf, "audio", "voice", None)], "voice");
+    let rep = report(
+        vec![bound(&k, &small.leaf, "audio", "voice", None)],
+        "voice",
+    );
     let done = Host::new(wav(&[small.bytes()]), &rep).run();
     assert!(done["identityReason"]
         .as_str()
@@ -477,7 +519,10 @@ fn an_identity_copied_to_another_manifest_or_named_by_a_forger_is_only_claimed()
     assert_eq!(done["identityVerified"], json!(false));
     assert!(reason(&done).contains("does not verify"), "{done}");
     assert_eq!(done["claimedIdentity"]["did"], json!(k.did_key()));
-    assert_eq!(done["unverifiedFields"], json!(["title", "claimGenerator", "signedAt"]));
+    assert_eq!(
+        done["unverifiedFields"],
+        json!(["title", "claimGenerator", "signedAt"])
+    );
     // Another certificate signed the claim.
     let other = Store::ed(&key(4));
     let done = Host::new(wav(&[other.bytes()]), &rep).run();
@@ -491,7 +536,10 @@ fn an_identity_copied_to_another_manifest_or_named_by_a_forger_is_only_claimed()
     assert_eq!(done["identity"], json!(null));
     // No credential at all.
     let mut bare = bound(&k, &store.leaf, "audio", "voice", None);
-    bare["data"].as_object_mut().unwrap().remove("vouch_credential");
+    bare["data"]
+        .as_object_mut()
+        .unwrap()
+        .remove("vouch_credential");
     let done = Host::new(data.clone(), &report(vec![bare], "voice")).run();
     assert_eq!(
         reason(&done),
@@ -516,7 +564,9 @@ fn the_store_must_be_the_one_the_reader_checked() {
     let mut changed = rep.clone();
     changed["validation_state"] = json!("Trusted");
     host.second = Some(changed.to_string());
-    assert!(reason(&host.run()).ends_with("the manifest store found is not the one the reader checked"));
+    assert!(
+        reason(&host.run()).ends_with("the manifest store found is not the one the reader checked")
+    );
     host.second = None;
     assert!(reason(&host.run()).ends_with("the manifest store could not be checked again"));
     host.second = Some("{\"a\":1,\"a\":1}".into());
@@ -558,11 +608,70 @@ fn the_signature_header_is_read_strictly() {
     let done = Host::new(wav(&[store.bytes()]), &rep).run();
     assert!(reason(&done).ends_with("unsigned header has an unexpected label"));
     store.unprotected = vec![(ctext("pad"), cbytes(&[0; 4])), (cint(-3), cint(1))];
-    assert_eq!(Host::new(wav(&[store.bytes()]), &rep).run()["identityVerified"], json!(true));
+    assert_eq!(
+        Host::new(wav(&[store.bytes()]), &rep).run()["identityVerified"],
+        json!(true)
+    );
     store.unprotected = Vec::new();
     store.signature_box_twice = true;
     let done = Host::new(wav(&[store.bytes()]), &rep).run();
     assert!(reason(&done).ends_with("the manifest does not have exactly one signature"));
+}
+
+#[test]
+fn a_certificate_is_read_strictly_in_a_store_and_in_pem() {
+    let k = key(7);
+    let spki = ed_spki(&k.public_key());
+    let bad = [
+        certificate_from(spki.clone(), b"260230000000Z", b"\x13\x05probe"),
+        certificate_from(spki.clone(), b"2601010000Z", b"\x13\x05probe"),
+        certificate_from(spki.clone(), b"260101000000Z", b"\x13\x05pr*be"),
+        certificate_from(spki.clone(), b"260101000000Z", b"\x0c\x02\xff\xfe"),
+        certificate_from(spki.clone(), b"260101000000Z", b"\x30\x00"),
+        // An Ed448 key: not one a C2PA signature uses.
+        certificate(seq(&[
+            seq(&[tlv(0x06, &[0x2b, 0x65, 0x71])]),
+            bits(&[1; 57]),
+        ])),
+    ];
+    let good = certificate(spki.clone());
+    let pem = |der: &[u8]| {
+        format!(
+            "note\n-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+            STANDARD.encode(der)
+        )
+    };
+    let bind = |chain: String| {
+        rule(json!({
+            "fn": "identityBind", "did": k.did_key(), "displayName": "Asha", "media": "audio",
+            "certificateChainPem": chain, "title": "voice", "now": NOW,
+            "seedB64": STANDARD.encode(k.seed()),
+        }))
+    };
+    let from_pem = bind(pem(&good)).unwrap();
+    let mut store = Store::ed(&k);
+    store.leaf = good;
+    let bound_here = bound(&k, &store.leaf, "audio", "voice", None);
+    assert_eq!(
+        from_pem["resource"],
+        bound_here["data"]["vouch_credential"]["credentialSubject"]["intent"]["resource"]
+    );
+    let done = Host::new(wav(&[store.bytes()]), &report(vec![bound_here], "voice")).run();
+    assert_eq!(done["identityVerified"], json!(true), "{done}");
+
+    for leaf in bad {
+        assert!(bind(pem(&leaf)).unwrap_err().contains("PEM"));
+        store.leaf = leaf;
+        let rep = report(
+            vec![bound(&k, &store.leaf, "audio", "voice", None)],
+            "voice",
+        );
+        let done = Host::new(wav(&[store.bytes()]), &rep).run();
+        assert!(
+            reason(&done).ends_with("the signing certificate could not be read"),
+            "{done}"
+        );
+    }
 }
 
 #[test]
@@ -571,14 +680,18 @@ fn a_report_that_is_not_valid_or_not_read_is_refused() {
     let data = wav(&[store.bytes()]);
     let mut bad = rep.clone();
     bad["validation_state"] = json!("Invalid");
-    bad["validation_results"] = json!({"activeManifest": {"failure": [{"code": "claimSignature.mismatch"}, {}]}});
+    bad["validation_results"] =
+        json!({"activeManifest": {"failure": [{"code": "claimSignature.mismatch"}, {}]}});
     let done = Host::new(data.clone(), &bad).run();
     assert_eq!(done["valid"], json!(false));
     assert_eq!(
         done["reason"],
         json!("C2PA validation failed (state Invalid, failures: claimSignature.mismatch, unknown)")
     );
-    assert_eq!(done["identityReason"], json!("the manifest did not validate"));
+    assert_eq!(
+        done["identityReason"],
+        json!("the manifest did not validate")
+    );
     assert_eq!(done["claimedIdentity"]["displayName"], json!("Asha"));
 
     let mut host = Host::new(data.clone(), &rep);
@@ -600,7 +713,10 @@ fn a_report_that_is_not_valid_or_not_read_is_refused() {
     request["readError"] = json!("ManifestNotFound");
     request["noManifest"] = json!(true);
     let done = rule(request).unwrap();
-    assert_eq!(done["reason"], json!("No readable C2PA manifest: ManifestNotFound"));
+    assert_eq!(
+        done["reason"],
+        json!("No readable C2PA manifest: ManifestNotFound")
+    );
     assert_eq!(done["covenantReason"], json!(null));
 }
 
@@ -624,16 +740,32 @@ fn the_host_answers_only_what_was_asked() {
     assert!(rule(request).is_err());
     let mut request = host.request(&json!({}));
     request["media"] = json!("video");
-    assert!(rule(request).unwrap_err().contains("unknown media kind: video"));
+    assert!(rule(request)
+        .unwrap_err()
+        .contains("unknown media kind: video"));
     // A pixel digest that is not a digest, and a signature answer that is not
     // true, false or null.
     let k = key(1);
-    let image = report(vec![bound(&k, &store.leaf, "image", "voice", Some(&"ab".repeat(32)))], "voice");
+    let image = report(
+        vec![bound(
+            &k,
+            &store.leaf,
+            "image",
+            "voice",
+            Some(&"ab".repeat(32)),
+        )],
+        "voice",
+    );
     let mut host = Host::new(png(&store.bytes()), &image);
     host.mime = "image/png";
     host.media = "image";
     let found = store_of(&host.data, "image/png");
-    for pixels in [json!("AB".repeat(32)), json!("ab"), json!(3), json!({"a": 1})] {
+    for pixels in [
+        json!("AB".repeat(32)),
+        json!("ab"),
+        json!(3),
+        json!({"a": 1}),
+    ] {
         let answers = json!({
             "storeB64": found["storeB64"], "storeReason": null, "content": {"3": pixels},
         });
@@ -691,10 +823,18 @@ fn covenants_are_handed_over_only_from_a_valid_manifest() {
     let (k, store, _) = audio_case();
     let data = wav(&[store.bytes()]);
     let identity = bound(&k, &store.leaf, "audio", "voice", None);
-    let covenant = json!({"label": "vouch.covenant", "data": {"policies": {"ai_training": "DENY"}}});
-    let done = Host::new(data.clone(), &report(vec![identity.clone(), covenant.clone()], "voice")).run();
+    let covenant =
+        json!({"label": "vouch.covenant", "data": {"policies": {"ai_training": "DENY"}}});
+    let done = Host::new(
+        data.clone(),
+        &report(vec![identity.clone(), covenant.clone()], "voice"),
+    )
+    .run();
     let text = done["covenant"].as_str().unwrap();
-    assert_eq!(serde_json::from_str::<Value>(text).unwrap(), covenant["data"]);
+    assert_eq!(
+        serde_json::from_str::<Value>(text).unwrap(),
+        covenant["data"]
+    );
     let mut odd = covenant.clone();
     odd["label"] = json!("VOUCH.covenant.v9");
     let done = Host::new(data.clone(), &report(vec![identity.clone(), odd], "voice")).run();
@@ -704,10 +844,16 @@ fn covenants_are_handed_over_only_from_a_valid_manifest() {
     );
     let done = Host::new(
         data.clone(),
-        &report(vec![identity.clone(), covenant.clone(), covenant.clone()], "voice"),
+        &report(
+            vec![identity.clone(), covenant.clone(), covenant.clone()],
+            "voice",
+        ),
     )
     .run();
-    assert_eq!(done["covenantReason"], json!("the manifest has more than one covenant"));
+    assert_eq!(
+        done["covenantReason"],
+        json!("the manifest has more than one covenant")
+    );
     let mut bad = report(vec![identity, covenant], "voice");
     bad["validation_state"] = json!("Invalid");
     let done = Host::new(data, &bad).run();
@@ -721,7 +867,11 @@ fn covenants_are_handed_over_only_from_a_valid_manifest() {
 #[test]
 fn the_store_is_found_in_each_file_type() {
     let store = Store::ed(&key(1)).bytes();
-    for (data, mime) in [(wav(&[store.clone()]), "audio/wav"), (png(&store), "image/png"), (jpeg(&store), "image/jpeg")] {
+    for (data, mime) in [
+        (wav(&[store.clone()]), "audio/wav"),
+        (png(&store), "image/png"),
+        (jpeg(&store), "image/jpeg"),
+    ] {
         let got = store_of(&data, mime);
         assert_eq!(got["storeB64"], json!(STANDARD.encode(&store)), "{mime}");
     }
@@ -754,8 +904,12 @@ fn identity_bind_refuses_what_python_refuses() {
         rule(r)
     };
     assert!(with("seedB64", json!(STANDARD.encode([2u8; 32]))).is_err());
-    assert!(with("content", json!(null)).unwrap_err().contains("needs the image's content digest"));
-    assert!(with("media", json!("video")).unwrap_err().contains("unknown media kind"));
+    assert!(with("content", json!(null))
+        .unwrap_err()
+        .contains("needs the image's content digest"));
+    assert!(with("media", json!("video"))
+        .unwrap_err()
+        .contains("unknown media kind"));
     assert!(with("claimSigner", json!("sha256:XYZ")).is_err());
     assert!(with("certificateChainPem", json!("x")).is_err());
     assert!(with("validSeconds", json!(0)).is_err());
@@ -767,7 +921,9 @@ fn identity_bind_refuses_what_python_refuses() {
     held.as_object_mut().unwrap().remove("seedB64");
     held["publicKeyB64"] = json!(STANDARD.encode(k.public_key()));
     let prepared = rule(held.clone()).unwrap();
-    let input = STANDARD.decode(prepared["signingInput"].as_str().unwrap()).unwrap();
+    let input = STANDARD
+        .decode(prepared["signingInput"].as_str().unwrap())
+        .unwrap();
     let mut finish = held.clone();
     finish["issuedAt"] = prepared["issuedAt"].clone();
     finish["unsigned"] = prepared["unsigned"].clone();
@@ -797,7 +953,10 @@ fn the_manifest_definition_carries_the_identity() {
     assert_eq!(manifest["title"], json!("voice"));
     assert_eq!(manifest["assertions"][1], assertion);
     assert_eq!(manifest["assertions"][3]["label"], json!("vouch.covenant"));
-    assert_eq!(manifest["assertions"][0]["data"]["actions"][0]["when"], json!(NOW));
+    assert_eq!(
+        manifest["assertions"][0]["data"]["actions"][0]["when"],
+        json!(NOW)
+    );
     // Unbound, with a covenant: a warning.
     let answer = rule(json!({
         "fn": "manifest", "media": "audio", "title": "voice", "did": k.did_key(),
@@ -814,7 +973,10 @@ fn the_manifest_definition_carries_the_identity() {
     let image: Value = serde_json::from_str(image["manifest"].as_str().unwrap()).unwrap();
     assert_eq!(image["format"], json!("application/octet-stream"));
     assert_eq!(image["assertions"][1]["data"]["name"], json!("My photo"));
-    assert_eq!(image["assertions"][2]["data"]["credential"]["issued_at"], json!("2026-12-24T10:00:00+00:00"));
+    assert_eq!(
+        image["assertions"][2]["data"]["credential"]["issued_at"],
+        json!("2026-12-24T10:00:00+00:00")
+    );
     assert!(rule(json!({
         "fn": "manifest", "media": "image", "title": "p", "did": "did:web:a", "displayName": "A",
         "now": NOW, "covenant": "{}",
@@ -825,7 +987,9 @@ fn the_manifest_definition_carries_the_identity() {
 #[test]
 fn self_check_lets_only_a_missing_trust_anchor_pass() {
     let (_, _, rep) = audio_case();
-    let check = |r: Value| rule(json!({"fn": "selfCheck", "report": r.to_string(), "embedded": true})).unwrap();
+    let check = |r: Value| {
+        rule(json!({"fn": "selfCheck", "report": r.to_string(), "embedded": true})).unwrap()
+    };
     assert_eq!(check(rep.clone())["ok"], json!(true));
     let mut untrusted = rep.clone();
     untrusted["validation_results"] =
@@ -837,7 +1001,11 @@ fn self_check_lets_only_a_missing_trust_anchor_pass() {
         .push(json!({"code": "assertion.dataHash.mismatch"}));
     assert_eq!(check(untrusted)["ok"], json!(false));
     let none = rule(json!({"fn": "selfCheck", "report": null, "readError": "boom"})).unwrap();
-    assert_eq!(none["reason"], json!("the signed manifest could not be read: boom"));
-    let remote = rule(json!({"fn": "selfCheck", "report": rep.to_string(), "embedded": false})).unwrap();
+    assert_eq!(
+        none["reason"],
+        json!("the signed manifest could not be read: boom")
+    );
+    let remote =
+        rule(json!({"fn": "selfCheck", "report": rep.to_string(), "embedded": false})).unwrap();
     assert_eq!(remote["ok"], json!(false));
 }

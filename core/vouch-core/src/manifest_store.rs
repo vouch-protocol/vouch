@@ -103,7 +103,11 @@ fn truncated() -> Why {
     why("CBOR data is truncated")
 }
 
-fn cbor_item(data: &[u8], mut pos: usize, depth: usize) -> core::result::Result<(Cbor<'_>, usize), Why> {
+fn cbor_item(
+    data: &[u8],
+    mut pos: usize,
+    depth: usize,
+) -> core::result::Result<(Cbor<'_>, usize), Why> {
     if depth > MAX_CBOR_DEPTH {
         return Err(why("CBOR data is nested too deeply"));
     }
@@ -126,9 +130,7 @@ fn cbor_item(data: &[u8], mut pos: usize, depth: usize) -> core::result::Result<
         pos += width;
         arg
     } else {
-        return Err(why(
-            "CBOR indefinite or reserved lengths are not accepted",
-        ));
+        return Err(why("CBOR indefinite or reserved lengths are not accepted"));
     };
     let left = (data.len() - pos) as u64;
     match major {
@@ -292,7 +294,10 @@ fn boxes(buf: &[u8], start: usize, end: usize) -> core::result::Result<Vec<JBox<
 }
 
 /// The type and label of a `jumb` superbox.
-fn description<'a>(buf: &'a [u8], b: &JBox<'a>) -> core::result::Result<(&'a [u8], Option<&'a str>), Why> {
+fn description<'a>(
+    buf: &'a [u8],
+    b: &JBox<'a>,
+) -> core::result::Result<(&'a [u8], Option<&'a str>), Why> {
     if b.kind != JUMB {
         return Err(why("expected a JUMBF superbox"));
     }
@@ -433,7 +438,10 @@ const DOES_NOT_CHECK_OUT: &str =
 /// The signature over the claim of the manifest labelled `label`, with its
 /// signing certificate. Nothing is checked with a key yet: see
 /// [`check_claim_signature`].
-pub(crate) fn claim_signature(store: &[u8], label: &str) -> core::result::Result<ClaimSignature, Why> {
+pub(crate) fn claim_signature(
+    store: &[u8],
+    label: &str,
+) -> core::result::Result<ClaimSignature, Why> {
     let top = boxes(store, 0, store.len())?;
     let root = match top.as_slice() {
         [root] if root.kind == JUMB => *root,
@@ -544,7 +552,11 @@ fn signed_leaf(cose: &Cbor<'_>, claim: &[u8]) -> core::result::Result<ClaimSigna
         {
             match &chain[0] {
                 Cbor::Bytes(cert) => *cert,
-                _ => return Err(why("the manifest signature has no certificate chain in its signed header")),
+                _ => {
+                    return Err(why(
+                        "the manifest signature has no certificate chain in its signed header",
+                    ))
+                }
             }
         }
         _ => {
@@ -568,7 +580,9 @@ fn signed_leaf(cose: &Cbor<'_>, claim: &[u8]) -> core::result::Result<ClaimSigna
 /// Checks that the signing certificate's key fits the algorithm, and checks
 /// an Ed25519 signature here. For the other algorithms the host checks the
 /// signature with its own platform's code.
-pub(crate) fn check_claim_signature(signed: &ClaimSignature) -> core::result::Result<SignatureCheck, Why> {
+pub(crate) fn check_claim_signature(
+    signed: &ClaimSignature,
+) -> core::result::Result<SignatureCheck, Why> {
     let alg = Alg::from_cose(signed.alg).ok_or_else(|| {
         why("the manifest signature uses an algorithm this verifier does not support")
     })?;
@@ -588,10 +602,12 @@ pub(crate) fn check_claim_signature(signed: &ClaimSignature) -> core::result::Re
         ));
     }
     match &certificate.key {
-        PublicKey::Ed25519(key) => match crate::keys::verify(key, &signed.data, &signed.signature) {
-            Ok(true) => Ok(SignatureCheck::Holds),
-            _ => Err(why(DOES_NOT_CHECK_OUT)),
-        },
+        PublicKey::Ed25519(key) => {
+            match crate::keys::verify(key, &signed.data, &signed.signature) {
+                Ok(true) => Ok(SignatureCheck::Holds),
+                _ => Err(why(DOES_NOT_CHECK_OUT)),
+            }
+        }
         _ => Ok(SignatureCheck::Host(alg)),
     }
 }
@@ -684,7 +700,9 @@ fn riff_store(data: &[u8]) -> core::result::Result<&[u8], Why> {
             return Err(why("a RIFF chunk is truncated"));
         }
         let kind = &data[pos..pos + 4];
-        let length = u32::from_le_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]]) as usize;
+        let length =
+            u32::from_le_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]])
+                as usize;
         if length > end - pos - 8 {
             return Err(why("a RIFF chunk is truncated"));
         }
@@ -777,8 +795,7 @@ fn jpeg_store(data: &[u8]) -> core::result::Result<Vec<u8>, Why> {
 }
 
 /// The words for a file type whose store is not looked for here.
-pub(crate) const TYPE_NOT_READ: &str =
-    "the manifest store of this file type is not read here";
+pub(crate) const TYPE_NOT_READ: &str = "the manifest store of this file type is not read here";
 
 /// The store in a file, exactly one of it.
 ///
@@ -824,7 +841,10 @@ mod tests {
         assert!(cbor_decode(&[0x01, 0x01]).is_err());
         let mut deep = vec![0x81u8; 17];
         deep.push(0x01);
-        assert_eq!(cbor_decode(&deep).unwrap_err(), "CBOR data is nested too deeply");
+        assert_eq!(
+            cbor_decode(&deep).unwrap_err(),
+            "CBOR data is nested too deeply"
+        );
         assert!(cbor_decode(&deep[1..]).is_ok());
     }
 
