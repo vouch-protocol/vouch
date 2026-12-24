@@ -489,6 +489,7 @@ def reason_of(case: Dict[str, Any]) -> Optional[str]:
 
 
 def build() -> Dict[str, Any]:
+    kit.COUNT["ids"] = 0
     spans = [*guards(), *signings(), *checks()]
     partners: Sequence[Any] = (
         None,

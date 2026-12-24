@@ -548,6 +548,7 @@ def sessions() -> List[Dict[str, Any]]:
 
 
 def build() -> Dict[str, Any]:
+    kit.COUNT["ids"] = 0
     return {
         "description": (
             "The tool calls an OpenAI model asks for, and the question Hasura asks its webhook: "

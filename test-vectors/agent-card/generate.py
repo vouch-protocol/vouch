@@ -496,6 +496,7 @@ def unreadable() -> List[Dict[str, Any]]:
 
 
 def build() -> Dict[str, Any]:
+    kit.COUNT["ids"] = 0
     return {
         "description": (
             "Whether the credential on an A2A Agent Card is good for that card. README.md says "
