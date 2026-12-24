@@ -3,10 +3,11 @@
 use std::collections::BTreeSet;
 use std::fs::{File, Metadata};
 use std::io::{ErrorKind, Read};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::{absolute, Path, PathBuf};
 use std::sync::Mutex;
 
-use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
 use crate::authority_state::parse_json_no_duplicates;
@@ -80,9 +81,6 @@ pub struct Policy {
     /// The policy as text, which the guard hands to the core.
     pub(super) text: String,
     pub(super) read: core::Policy,
-    /// Whether used credentials may be remembered in this program's memory.
-    /// A policy can name a store that several servers share.
-    pub(super) memory_store: bool,
     /// The whole path of the file it came from.
     file: Option<PathBuf>,
 }
@@ -116,10 +114,11 @@ impl Policy {
         let bytes = read_own_file(file, "policy file")?.ok_or_else(|| {
             PolicyError::new(format!(
                 "{source}: there is no such file. To make it: pip install vouch-protocol, then \
-                 vouch policy init {source} --root yourcompany.com"
+                 vouch policy init {} --root yourcompany.com",
+                shell_word(&source)
             ))
         })?;
-        let mut policy = Self::read("textB64", STANDARD.encode(bytes).into(), &source)?;
+        let mut policy = Self::read(&bytes, &source)?;
         // Links and ".." stay in it: only the system knows where they lead.
         policy.file = Some(absolute(file).map_err(|e| {
             PolicyError::new(format!("{source}: its folder is not known ({})", e.kind()))
@@ -129,7 +128,7 @@ impl Policy {
 
     /// The policy in this text, which is what a policy file holds.
     pub fn from_json(text: &str) -> Result<Self, PolicyError> {
-        Self::read("textB64", STANDARD.encode(text).into(), "<memory>")
+        Self::read(text.as_bytes(), "<memory>")
     }
 
     /// Where it came from: a file's name, `<memory>` or `<rules>`.
@@ -164,20 +163,14 @@ impl Policy {
         self.read.rules.check(did, action, target, resource, chain)
     }
 
-    /// Have the core read a policy: the bytes of a file, or a document.
-    fn read(member: &str, given: Value, source: &str) -> Result<Self, PolicyError> {
-        let unreadable = || PolicyError::new(format!("{source}: it cannot be read"));
-        let store =
-            std::env::var_os("VOUCH_REPLAY_STORE").map(|s| s.to_string_lossy().into_owned());
-        let answer = ask(&json!({
-            "fn": "load", member: given, "source": source, "replayStoreEnv": store,
-        }))?;
-        let text = answer["text"].as_str().ok_or_else(unreadable)?;
-        let store = &answer["policy"]["network"]["replayStore"];
+    /// Have the core read a policy.
+    pub(super) fn read(bytes: &[u8], source: &str) -> Result<Self, PolicyError> {
+        let store = std::env::var_os("VOUCH_REPLAY_STORE");
+        let store = store.map(|store| store.to_string_lossy().into_owned());
+        let read = core::load_bytes(bytes, source, store.as_deref()).map_err(PolicyError)?;
         Ok(Policy {
-            read: core::load(text, source).map_err(PolicyError)?,
-            text: text.into(),
-            memory_store: store.as_str().ok_or_else(unreadable)? == "memory",
+            text: String::from_utf8_lossy(bytes).into_owned(),
+            read,
             file: None,
         })
     }
@@ -190,7 +183,6 @@ impl Policy {
         Policy {
             text: "the policy".into(),
             read,
-            memory_store: true,
             file,
         }
     }
@@ -252,7 +244,7 @@ impl<T: Into<String>, const N: usize> From<[T; N]> for DidList {
 /// Rules written in code. They are checked as the policy file is, and nothing
 /// is allowed until [`allow`](Self::allow) says so.
 ///
-/// ```no_run
+/// ```
 /// use vouch_core::sdk::{AgentIdentity, Guard, RuleOptions, Rules};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -306,7 +298,7 @@ impl Rules {
 
     /// Start from the text of a policy, for the parts that have no method here.
     pub fn from_json(text: &str) -> Result<Self, PolicyError> {
-        Policy::from_json(text)?;
+        Policy::read(text.as_bytes(), "<rules>")?;
         let document = parse_json_no_duplicates(text);
         Ok(Self::of(
             document.map_err(|e| PolicyError::new(e.to_string()))?,
@@ -406,7 +398,7 @@ impl TryFrom<Rules> for Policy {
     fn try_from(rules: Rules) -> Result<Self, PolicyError> {
         match rules.problem {
             Some(problem) => Err(problem),
-            None => Self::read("document", rules.document, "<rules>"),
+            None => Self::read(rules.document.to_string().as_bytes(), "<rules>"),
         }
     }
 }
@@ -440,10 +432,17 @@ fn read_own_file(file: &Path, kind: &str) -> Result<Option<Vec<u8>>, PolicyError
     if !info.is_file() {
         return Err(not_a_file());
     }
-    if let Some(why) = others_can_write(&info) {
-        return Err(PolicyError::new(format!(
-            "{shown}: {kind} can be changed by other users ({why})"
-        )));
+    let changed_by = |who: String| {
+        PolicyError::new(format!(
+            "{shown}: {kind} can be changed by other users ({who})"
+        ))
+    };
+    if owned_by_another(&info) {
+        return Err(changed_by("it belongs to another user".into()));
+    }
+    if others_can_write(&info) {
+        let name = shell_word(&shown.to_string());
+        return Err(changed_by(format!("to fix it, run: chmod go-w {name}")));
     }
     let mut bytes = Vec::new();
     opened
@@ -458,34 +457,43 @@ fn read_own_file(file: &Path, kind: &str) -> Result<Option<Vec<u8>>, PolicyError
     Ok(Some(bytes))
 }
 
-/// Why a user other than the file's owner and root can change it, if one can.
+/// A name as a shell reads it.
+fn shell_word(name: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
+    match name.chars().all(plain) {
+        true => name.into(),
+        false => format!("'{}'", name.replace('\'', r#"'"'"'"#)),
+    }
+}
+
+/// Whether a file belongs to a user other than this one and root.
 #[cfg(unix)]
-fn others_can_write(info: &Metadata) -> Option<&'static str> {
-    use std::os::unix::fs::MetadataExt;
+fn owned_by_another(info: &Metadata) -> bool {
     extern "C" {
         fn geteuid() -> u32;
     }
     // SAFETY: it takes nothing, touches no memory and never fails.
     let me = unsafe { geteuid() };
-    if info.uid() != 0 && info.uid() != me {
-        return Some("it belongs to another user");
-    }
-    let by_group = info.mode() & 0o020 != 0 && {
-        let names = |file| std::fs::read_to_string(file).unwrap_or_default();
-        !own_group(
-            info.uid(),
-            info.gid(),
-            &names("/etc/passwd"),
-            &names("/etc/group"),
-        )
-    };
-    (by_group || info.mode() & 0o002 != 0).then_some("to fix it, run chmod go-w on it")
+    info.uid() != 0 && info.uid() != me
+}
+
+/// Whether a user other than the file's owner and root may write to it.
+#[cfg(unix)]
+fn others_can_write(info: &Metadata) -> bool {
+    let names = |file| std::fs::read_to_string(file).unwrap_or_default();
+    let by_group = |uid, gid| !own_group(uid, gid, &names("/etc/passwd"), &names("/etc/group"));
+    info.mode() & 0o002 != 0 || info.mode() & 0o020 != 0 && by_group(info.uid(), info.gid())
 }
 
 /// The mode of a file does not hold the access rules here.
 #[cfg(not(unix))]
-fn others_can_write(_info: &Metadata) -> Option<&'static str> {
-    None
+fn owned_by_another(_info: &Metadata) -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+fn others_can_write(_info: &Metadata) -> bool {
+    false
 }
 
 /// Whether a group is this user's own: their main group, with nobody else in
@@ -684,7 +692,11 @@ mod tests {
         let path = folder.file("p", "{}");
         for mode in [0o602, 0o666, 0o622] {
             chmod(&path, mode);
-            assert!(read(&path).unwrap_err().contains("changed by other users"));
+            let error = read(&path).unwrap_err();
+            assert!(
+                error.contains(&format!("chmod go-w {}", path.display())),
+                "{error}"
+            );
         }
         chmod(&path, 0o644);
         assert!(read(&path).is_ok());
@@ -727,6 +739,33 @@ mod tests {
         assert!(!own_group(1000, 50, passwd, "staff:x:50:\n"));
         assert!(!own_group(4_000_000, 1000, passwd, "ann:x:1000:\n"));
         assert!(!own_group(1000, 1000, "", "ann:x:1000:\n"));
+    }
+
+    #[test]
+    fn a_name_is_shown_as_a_shell_reads_it() {
+        assert_eq!(shell_word("a/b-1.json"), "a/b-1.json");
+        assert_eq!(shell_word("a b"), "'a b'");
+        assert_eq!(shell_word("it's; rm"), r#"'it'"'"'s; rm'"#);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_of_another_user_is_refused() {
+        let folder = Folder::new();
+        let mine = folder.file("p", "{}").metadata().unwrap();
+        assert!(!owned_by_another(&mine));
+        // Most systems have such a file here. Root counts as this user.
+        let logs = std::fs::read_dir("/var/log")
+            .into_iter()
+            .flatten()
+            .flatten();
+        let theirs = logs
+            .filter(|entry| entry.metadata().is_ok_and(|info| info.is_file()))
+            .find(|entry| ![0, mine.uid()].contains(&entry.metadata().unwrap().uid()));
+        if let Some(theirs) = theirs {
+            let error = read(&theirs.path()).unwrap_err();
+            assert!(error.contains("another user") || error.contains("permission denied"));
+        }
     }
 
     #[test]

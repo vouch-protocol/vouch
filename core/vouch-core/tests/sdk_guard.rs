@@ -1,13 +1,515 @@
-//! The Rust SDK as a program uses it.
+//! The Rust SDK as a program uses it, with the real core.
 #![cfg(feature = "sdk")]
 
-use vouch_core::sdk::{Guard, Policy, Rules};
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime};
 
-/// A build whose core cannot read a policy makes no guard at all.
+use serde_json::json;
+use vouch_core::sdk::{
+    grant_chain, AgentIdentity, BoxError, Call, Decision, DelegateOptions, Guard, GuardOptions,
+    MemoryReplayStore, Policy, ReplayStore, RuleOptions, Rules, SignOptions, ToolOptions,
+};
+
+fn agent() -> AgentIdentity {
+    AgentIdentity::create().unwrap()
+}
+
+fn options() -> GuardOptions {
+    GuardOptions::new().replay_store(MemoryReplayStore::new())
+}
+
+/// Whoever `boss` trusts may read customers.
+fn rules(boss: &AgentIdentity) -> Rules {
+    let rules = Rules::new("crm").trusted_root(boss.did());
+    rules.allow("read_customer", "customers/**").unwrap()
+}
+
+fn gate(rules: Rules) -> Guard {
+    Guard::with_options(rules, options()).unwrap()
+}
+
+fn read(id: u32) -> Call {
+    Call::new("read_customer", format!("customers/{id}"))
+}
+
+fn sign(agent: &AgentIdentity, id: u32) -> String {
+    let resource = format!("customers/{id}");
+    agent.sign("read_customer", "crm", &resource).unwrap()
+}
+
+fn under(grant: &str) -> SignOptions<'_> {
+    SignOptions {
+        parent_credential: Some(grant),
+        ..Default::default()
+    }
+}
+
+#[track_caller]
+fn assert_refused(decision: Decision, reason: &str) {
+    assert!(!decision.allowed);
+    assert_eq!(decision.reason.as_deref(), Some(reason), "{decision:?}");
+    assert!(decision.help.is_some());
+    assert!(decision.arguments.is_none());
+}
+
 #[test]
-fn a_core_without_the_rules_makes_no_guard() {
+fn a_signed_call_runs_once() {
+    let boss = agent();
+    let gate = gate(rules(&boss));
+    let credential = sign(&boss, 7);
+    let runs = AtomicUsize::new(0);
+    let run = || {
+        gate.run(&credential, &read(7), || {
+            runs.fetch_add(1, Ordering::SeqCst)
+        })
+    };
+    assert_eq!(run(), Ok(0));
+    let refused = run().unwrap_err();
+    assert_eq!(refused.reason, "credential already used");
+    assert!(refused.help.is_some());
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_yes_says_who_and_by_which_rule() {
+    let boss = agent();
+    let options = RuleOptions {
+        id: Some("readers"),
+        ..Default::default()
+    };
+    let rules = Rules::new("crm").trusted_root(boss.did());
+    let gate = gate(
+        rules
+            .allow_with("read_customer", "customers/**", options)
+            .unwrap(),
+    );
+    let decision = gate.check(&sign(&boss, 7), &read(7));
+    assert!(decision.allowed, "{decision:?}");
+    assert_eq!(decision.issuer.as_deref(), Some(boss.did()));
+    assert_eq!(decision.rule_id.as_deref(), Some("readers"));
+    assert_eq!(decision.passport.unwrap()["iss"], boss.did());
+    assert!(decision.reason.is_none() && decision.help.is_none());
+}
+
+#[test]
+fn nothing_is_allowed_without_a_rule() {
+    let boss = agent();
+    let none = Rules::new("crm").trusted_root(boss.did());
+    assert!(Guard::new(none)
+        .unwrap_err()
+        .to_string()
+        .contains("no rules"));
+    let nobody = Rules::new("crm").allow("read_customer", "customers/**");
+    assert!(Guard::new(nobody.unwrap()).is_err());
+
+    let gate = gate(rules(&boss));
+    let erase = boss.sign("erase_customer", "crm", "customers/7").unwrap();
+    assert_refused(
+        gate.check(&erase, &Call::new("erase_customer", "customers/7")),
+        "no matching rule",
+    );
+    let pay = boss.sign("read_customer", "crm", "salaries/7").unwrap();
+    assert_refused(
+        gate.check(&pay, &Call::new("read_customer", "salaries/7")),
+        "resource outside scope",
+    );
+}
+
+#[test]
+fn a_mistake_in_a_rule_is_found_where_it_is_made() {
     let rules = Rules::new("crm").trusted_root("did:web:boss.example.com");
-    assert!(rules.clone().allow("read", "customers/**").is_err());
-    assert!(Guard::new(rules).is_err());
-    assert!(Policy::from_json("{\"version\": 1}").is_err());
+    let error = rules.clone().allow("read_customer", "").unwrap_err();
+    assert_eq!(
+        error.errors(),
+        ["<rules>: /rules/0/allow/0/resource: must be a non-empty string"]
+    );
+    assert!(!error.help().is_empty());
+    let tier = RuleOptions {
+        tier: Some("huge"),
+        ..Default::default()
+    };
+    assert!(rules
+        .clone()
+        .allow_with("read_customer", "customers/**", tier)
+        .is_err());
+    // The one it was called on is as it was.
+    assert!(rules.allow("read_customer", "customers/**").is_ok());
+    let root = Rules::new("crm").trusted_root("nobody at all");
+    assert!(root.allow("read_customer", "customers/**").is_err());
+}
+
+#[test]
+fn a_call_that_is_not_the_signed_one_is_refused() {
+    let boss = agent();
+    let gate = gate(rules(&boss));
+    let credential = sign(&boss, 7);
+    let mismatch = "credential does not match request";
+    assert_refused(gate.check(&credential, &read(8)), mismatch);
+    assert_refused(
+        gate.check(&credential, &Call::new("erase_customer", "customers/7")),
+        mismatch,
+    );
+    let elsewhere = Call {
+        target: Some("payroll".into()),
+        ..read(7)
+    };
+    assert_refused(gate.check(&credential, &elsewhere), mismatch);
+    assert_refused(gate.check("", &read(7)), "no credential");
+    assert_refused(gate.check("{", &read(7)), "credential not readable");
+    // None of that used it up.
+    assert!(gate.check(&credential, &read(7)).allowed);
+}
+
+#[test]
+fn a_credential_that_was_changed_or_forged_is_refused() {
+    let boss = agent();
+    let gate = gate(rules(&boss));
+    let changed = sign(&boss, 7).replace("customers/7", "customers/8");
+    assert_refused(gate.check(&changed, &read(8)), "credential did not verify");
+    let stranger = agent();
+    assert_refused(
+        gate.check(&sign(&stranger, 7), &read(7)),
+        "untrusted issuer",
+    );
+    let forged = sign(&stranger, 7).replace(stranger.did(), boss.did());
+    assert_refused(gate.check(&forged, &read(7)), "credential did not verify");
+}
+
+#[test]
+fn a_helper_may_do_what_it_was_given_and_no_more() {
+    let (boss, manager, helper) = (agent(), agent(), agent());
+    let gate = gate(rules(&boss));
+    let grant = boss
+        .delegate(manager.did(), "read_customer", "crm", "customers")
+        .unwrap();
+    let call = |who: &AgentIdentity, grant: &str, id| {
+        let resource = format!("customers/{id}");
+        let credential = who.sign_with("read_customer", "crm", &resource, under(grant));
+        credential.map(|credential| gate.check(&credential, &read(id)))
+    };
+    assert!(call(&manager, &grant, 7).unwrap().allowed);
+    // Without the grant, the manager is a stranger.
+    assert_refused(gate.check(&sign(&manager, 7), &read(7)), "untrusted issuer");
+
+    let part = manager
+        .delegate_with(
+            helper.did(),
+            "read_customer",
+            "crm",
+            "customers/7",
+            DelegateOptions {
+                parent_credential: Some(&grant),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let chain = grant_chain(&grant, &part).unwrap();
+    assert!(call(&helper, &chain, 7).unwrap().allowed);
+    assert!(call(&helper, &chain, 8).is_err());
+    // A grant from someone who is not trusted opens nothing.
+    let stranger = agent();
+    let own = stranger
+        .delegate(helper.did(), "read_customer", "crm", "customers")
+        .unwrap();
+    assert!(!call(&helper, &own, 7).unwrap().allowed);
+}
+
+#[test]
+fn except_holds_for_everyone() {
+    let boss = agent();
+    let options = RuleOptions {
+        except: &["customers/7"],
+        ..Default::default()
+    };
+    let rules = Rules::new("crm").trusted_root(boss.did());
+    let gate = gate(
+        rules
+            .allow_with("read_customer", "customers/**", options)
+            .unwrap(),
+    );
+    assert!(gate.check(&sign(&boss, 8), &read(8)).allowed);
+    assert_refused(
+        gate.check(&sign(&boss, 7), &read(7)),
+        "resource outside scope",
+    );
+}
+
+#[test]
+fn what_a_call_spends_is_what_was_signed() {
+    let boss = agent();
+    let rules = Rules::new("bank").trusted_root(boss.did());
+    let gate = gate(rules.allow("pay", "accounts/**").unwrap());
+    let check = |stated: Option<f64>, spent: f64| {
+        let options = SignOptions {
+            amount: stated,
+            ..Default::default()
+        };
+        let credential = boss
+            .sign_with("pay", "bank", "accounts/7", options)
+            .unwrap();
+        let call = Call {
+            amount: Some(spent),
+            ..Call::new("pay", "accounts/7")
+        };
+        gate.check(&credential, &call)
+    };
+    assert!(check(Some(20.0), 20.0).allowed);
+    assert!(check(Some(0.1), 0.1).allowed);
+    let mismatch = "credential does not match request";
+    for (stated, spent) in [
+        (Some(20.0), 80.0),
+        (None, 20.0),
+        (Some(20.0), f64::NAN),
+        (None, f64::NAN),
+        (Some(20.0), f64::INFINITY),
+        (Some(20.0), 1e300),
+    ] {
+        assert_refused(check(stated, spent), mismatch);
+    }
+}
+
+#[test]
+fn an_mcp_call_is_checked_with_its_own_arguments() {
+    let boss = agent();
+    let gate = gate(rules(&boss));
+    let tool = || ToolOptions {
+        resource: Some("customers/{id}"),
+        ..Default::default()
+    };
+    let params = |id: u32, credential: &str| {
+        json!({
+            "name": "read_customer",
+            "arguments": {"id": id},
+            "_meta": {"com.vouch-protocol/credential": credential},
+        })
+        .to_string()
+    };
+    let credential = sign(&boss, 7);
+    let other = gate.check_tool_call_with(&params(8, &credential), tool());
+    assert_refused(other, "credential does not match request");
+    let decision = gate.check_tool_call_with(&params(7, &credential), tool());
+    assert!(decision.allowed, "{decision:?}");
+    assert_eq!(decision.arguments, Some(json!({"id": 7})));
+    let again = gate.check_tool_call_with(&params(7, &credential), tool());
+    assert_refused(again, "credential already used");
+
+    let bare = json!({"name": "read_customer", "arguments": {"id": 7}}).to_string();
+    assert_refused(gate.check_tool_call_with(&bare, tool()), "no credential");
+    // An argument that would lead somewhere else.
+    let away = boss
+        .sign("read_customer", "crm", "customers/../salaries")
+        .unwrap();
+    let params = json!({
+        "name": "read_customer",
+        "arguments": {"id": "../salaries"},
+        "_meta": {"com.vouch-protocol/credential": away},
+    });
+    assert!(
+        !gate
+            .check_tool_call_with(&params.to_string(), tool())
+            .allowed
+    );
+    assert!(!gate.check_tool_call("not json").allowed);
+}
+
+#[test]
+fn a_credential_that_has_ended_is_refused() {
+    let boss = agent();
+    let credential = sign(&boss, 7);
+    let later = |seconds| {
+        let clock = move || SystemTime::now() + Duration::from_secs(seconds);
+        Guard::with_options(rules(&boss), options().clock(clock)).unwrap()
+    };
+    assert_refused(
+        later(3600).check(&credential, &read(7)),
+        "credential did not verify",
+    );
+    assert!(later(60).check(&credential, &read(7)).allowed);
+}
+
+#[test]
+fn a_store_that_fails_refuses() {
+    struct Broken;
+    impl ReplayStore for Broken {
+        fn check_and_mark(&self, _: &str, _: f64, _: f64) -> Result<bool, BoxError> {
+            Err("no answer".into())
+        }
+    }
+    let boss = agent();
+    let gate = Guard::with_options(rules(&boss), GuardOptions::new().replay_store(Broken));
+    let decision = gate.unwrap().check(&sign(&boss, 7), &read(7));
+    assert_eq!(decision.detail.as_deref(), Some("replay store unavailable"));
+    assert_refused(decision, "credential did not verify");
+}
+
+#[test]
+fn one_of_a_hundred_callers_gets_a_yes() {
+    let boss = agent();
+    let gate = gate(rules(&boss));
+    let credential = sign(&boss, 7);
+    let allowed = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..100 {
+            scope.spawn(|| {
+                if gate.check(&credential, &read(7)).allowed {
+                    allowed.fetch_add(1, Ordering::SeqCst);
+                }
+            });
+        }
+    });
+    assert_eq!(allowed.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn two_guards_share_what_was_used() {
+    let boss = agent();
+    let credential = sign(&boss, 7);
+    let guards = [rules(&boss), rules(&boss)].map(|rules| Guard::new(rules).unwrap());
+    assert!(guards[0].check(&credential, &read(7)).allowed);
+    assert!(!guards[1].check(&credential, &read(7)).allowed);
+}
+
+/// A folder of its own, gone afterwards.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("vouch-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        Folder(path)
+    }
+
+    fn write(&self, name: &str, text: &str, mode: u32) -> PathBuf {
+        let path = self.0.join(name);
+        std::fs::write(&path, text).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let _ = mode;
+        path
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_policy_file_works_as_the_rules_do() {
+    let folder = Folder::new("file");
+    let boss = agent();
+    let text = rules(&boss).to_json();
+    let file = folder.write("vouch-policy.json", &text, 0o600);
+    let guard = Guard::with_options(Policy::load_file(&file).unwrap(), options()).unwrap();
+    assert!(guard.check(&sign(&boss, 7), &read(7)).allowed);
+
+    // From the next call on, `vouch revoke` counts.
+    let list = json!({"version": 1, "revoked": [{"did": boss.did()}]});
+    folder.write("vouch-revoked.json", &list.to_string(), 0o600);
+    assert_refused(guard.check(&sign(&boss, 7), &read(7)), "credential revoked");
+    folder.write("vouch-revoked.json", "not a list", 0o600);
+    assert_refused(
+        guard.check(&sign(&boss, 7), &read(7)),
+        "revocation status unavailable",
+    );
+    // A guard does not start on such a list.
+    let policy = Policy::load_file(&file).unwrap();
+    assert!(Guard::with_options(policy, options()).is_err());
+
+    #[cfg(unix)]
+    {
+        folder.write("vouch-policy.json", &text, 0o666);
+        let error = Policy::load_file(&file).unwrap_err().to_string();
+        assert!(error.contains("changed by other users"), "{error}");
+    }
+}
+
+#[test]
+fn a_policy_with_a_mistake_is_an_error() {
+    for text in [
+        "",
+        "{",
+        "null",
+        "[]",
+        "{}",
+        r#"{"version": 2}"#,
+        r#"{"version": 1, "version": 1}"#,
+        r#"{"version": 1, "trusts": {}}"#,
+        r#"{"version": 1, "trust": {"roots": "nobody"}}"#,
+    ] {
+        assert!(Policy::from_json(text).is_err(), "{text}");
+        assert!(Rules::from_json(text).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn the_rules_alone_can_be_asked() {
+    let boss = agent();
+    let policy = Policy::try_from(rules(&boss)).unwrap();
+    let ask = |action, resource| policy.check_rules(boss.did(), action, "crm", resource, Some(&[]));
+    assert!(ask("read_customer", "customers/7").allow);
+    assert_eq!(
+        ask("read_customer", "salaries/7").reason,
+        "resource outside scope"
+    );
+    assert!(!ask("erase_customer", "customers/7").allow);
+}
+
+/// The environment belongs to the whole program, so this test runs itself
+/// again in one of its own.
+#[test]
+fn the_environment_names_the_policy_and_the_store() {
+    if let Some(want) = std::env::var_os("VOUCH_SDK_TEST") {
+        let loaded = Policy::load()
+            .and_then(Guard::new)
+            .map(|_| "a guard".to_string());
+        let got = loaded.unwrap_or_else(|e| e.to_string());
+        assert!(got.contains(want.to_str().unwrap()), "{got}");
+        return;
+    }
+    let folder = Folder::new("env");
+    let text = rules(&agent()).to_json();
+    let named = folder.write("mine.json", &text, 0o600);
+    let empty = folder.0.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let run = |want: &str, at: &PathBuf, set: &[(&str, &str)]| {
+        let done = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "the_environment_names_the_policy_and_the_store"])
+            .current_dir(at)
+            .env_remove("VOUCH_POLICY")
+            .env_remove("VOUCH_REPLAY_STORE")
+            .env("VOUCH_SDK_TEST", want)
+            .envs(set.iter().copied())
+            .output()
+            .unwrap();
+        assert!(
+            done.status.success(),
+            "{}",
+            String::from_utf8_lossy(&done.stdout)
+        );
+    };
+    let named = named.to_str().unwrap();
+    run("no policy file", &empty, &[]);
+    run("a guard", &empty, &[("VOUCH_POLICY", named)]);
+    run(
+        "there is no such file",
+        &empty,
+        &[("VOUCH_POLICY", "gone.json")],
+    );
+    folder.write("empty/vouch-policy.json", &text, 0o600);
+    run("a guard", &empty, &[]);
+    // A name that leads nowhere never falls back to the one that is there.
+    run(
+        "there is no such file",
+        &empty,
+        &[("VOUCH_POLICY", "gone.json")],
+    );
+    let shared = ("VOUCH_REPLAY_STORE", "redis://cache.example.com");
+    run("replay_store(store)", &empty, &[shared]);
 }

@@ -187,7 +187,7 @@ pub(super) static SEEN_VERSIONS: SeenVersions = SeenVersions::holding(65_536);
 const NO_RECORD: &str = "the record of seen versions cannot be used";
 
 impl SeenVersions {
-    const fn holding(most: usize) -> Self {
+    pub(super) const fn holding(most: usize) -> Self {
         let held = Mutex::new(SeenHeld {
             uses: 0,
             dids: BTreeMap::new(),
@@ -400,5 +400,56 @@ mod tests {
         let known = |did| seen.get(did).unwrap().is_some();
         assert!(known("root") && known("a") && known("c"));
         assert!(!known("b"));
+    }
+
+    #[test]
+    fn the_store_answers_as_the_shared_vectors_say() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/replay-store/cases.json"
+        );
+        let all = std::fs::read_to_string(path).unwrap();
+        let all: serde_json::Value = serde_json::from_str(&all).unwrap();
+        assert_eq!(all["defaultEntries"], DEFAULT_REPLAY_CAPACITY);
+        let store = |case: &serde_json::Value| {
+            MemoryReplayStore::with_capacity(case["entries"].as_u64().unwrap() as usize)
+        };
+        let ask = |store: &MemoryReplayStore, key: &str, asked: &serde_json::Value| {
+            let time = |name: &str| asked[name].as_f64().unwrap();
+            match store.check_and_mark(key, time("expiresAt"), time("now")) {
+                Ok(true) => "first",
+                Ok(false) => "used",
+                Err(_) => "error",
+            }
+        };
+        let cases = all["cases"].as_array().unwrap();
+        assert!(cases.len() > 10);
+        for case in cases {
+            let store = store(case);
+            for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
+                let says = ask(&store, step["key"].as_str().unwrap(), step);
+                assert_eq!(says, step["says"], "{}, step {n}", case["name"]);
+            }
+        }
+        for case in all["together"].as_array().unwrap() {
+            let store = &store(case);
+            let keys = case["keys"].as_u64().unwrap();
+            let says: Vec<&str> = std::thread::scope(|scope| {
+                let callers = 0..case["callers"].as_u64().unwrap();
+                let callers: Vec<_> = callers
+                    .map(|n| scope.spawn(move || ask(store, &format!("key {}", n % keys), case)))
+                    .collect();
+                callers.into_iter().map(|c| c.join().unwrap()).collect()
+            });
+            for (what, count) in case["says"].as_object().unwrap() {
+                let got = says.iter().filter(|says| *says == what).count();
+                assert_eq!(
+                    got,
+                    count.as_u64().unwrap() as usize,
+                    "{}: {what}",
+                    case["name"]
+                );
+            }
+        }
     }
 }

@@ -127,7 +127,7 @@ pub struct Decision {
 }
 
 /// A decision, and its line for the log. Or why there is none.
-type Answer = Result<(Decision, Option<String>), &'static str>;
+type Answer = Result<(Decision, Option<String>), String>;
 
 impl Decision {
     /// Read a decision of the core. Anything else is no decision.
@@ -155,7 +155,7 @@ impl Decision {
             };
             Some((decision, text("log")?))
         };
-        read().ok_or("the core gave no decision")
+        read().ok_or_else(|| "the core gave no decision".into())
     }
 
     /// The refusal when there is no answer. `note` says why.
@@ -197,6 +197,8 @@ impl std::fmt::Display for Refused {
 impl std::error::Error for Refused {}
 
 type Fetch = Box<dyn Fn(&str) -> Result<Value, BoxError> + Send + Sync>;
+type Clock = Box<dyn Fn() -> SystemTime + Send + Sync>;
+type Log = Box<dyn Fn(&str) + Send + Sync>;
 type Core = Box<dyn Fn(&Value) -> crate::Result<Value> + Send + Sync>;
 
 /// What a [`Guard`] uses from your program. All of it is optional.
@@ -211,8 +213,8 @@ pub struct GuardOptions {
     /// How to get each kind of thing that the core can ask for.
     fetch: Vec<(&'static str, Fetch)>,
     escrow_key: Option<String>,
-    clock: Option<Box<dyn Fn() -> SystemTime + Send + Sync>>,
-    log: Option<Box<dyn Fn(&str) + Send + Sync>>,
+    clock: Option<Clock>,
+    log: Option<Log>,
 }
 
 impl GuardOptions {
@@ -312,7 +314,7 @@ impl GuardOptions {
 ///
 /// Nothing is allowed unless a rule allows it, and every error is a no.
 ///
-/// ```no_run
+/// ```
 /// use vouch_core::sdk::{AgentIdentity, Call, Guard, Rules};
 ///
 /// # fn read_customer(id: u32) -> String { format!("customer {id}") }
@@ -386,7 +388,7 @@ impl Guard {
     fn start(policy: Policy, options: GuardOptions, core: Core) -> Result<Self, PolicyError> {
         let store: Arc<dyn ReplayStore> = match &options.replay_store {
             Some(store) => store.clone(),
-            None if policy.memory_store => default_replay_store(),
+            None if policy.read.network.replay_store == "memory" => default_replay_store(),
             None => {
                 return Err(PolicyError::new(
                     "network.replayStore names a shared store. Give the guard your client for \
@@ -464,7 +466,7 @@ impl Guard {
 
     /// [`Self::check_tool_call`], and what the tool acts on.
     ///
-    /// ```no_run
+    /// ```
     /// use vouch_core::sdk::{AgentIdentity, Guard, Rules, ToolOptions};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -489,22 +491,22 @@ impl Guard {
     pub fn check_tool_call_with(&self, params_json: &str, tool: ToolOptions) -> Decision {
         const UNREADABLE: &str = "the tool call cannot be read";
         self.answer(|| {
-            let params = parse_json_no_duplicates(params_json).map_err(|_| UNREADABLE)?;
+            let params = parse_json_no_duplicates(params_json);
             let asked = (self.core)(&json!({
                 "fn": "toolCall",
-                "params": params,
+                "params": params.map_err(|_| UNREADABLE)?,
                 "resource": tool.resource,
                 "amount": tool.amount,
                 "schemaDefaults": tool.schema_defaults,
             }))
-            .map_err(|_| UNREADABLE)?;
+            .map_err(|e| format!("{UNREADABLE}: {e}"))?;
             let credential = match &asked["credential"] {
                 Value::Null => "",
                 Value::String(text) => text,
-                _ => return Err(UNREADABLE),
+                _ => Err(UNREADABLE)?,
             };
             if !asked["call"].is_object() || !asked["arguments"].is_object() {
-                return Err(UNREADABLE);
+                Err(UNREADABLE)?;
             }
             let (mut decision, line) = self.decide(credential, &asked["call"])?;
             if decision.allowed {
@@ -516,13 +518,13 @@ impl Guard {
 
     /// The answer of `decide`, logged. No answer, for any cause, is a no.
     fn answer(&self, decide: impl FnOnce() -> Answer) -> Decision {
-        let (decision, line) = match guarded(decide).unwrap_or(Err("the check stopped halfway")) {
-            Ok(answer) => answer,
-            Err(note) => (
-                Decision::refused(note),
-                Some(format!("DENY   -  -  -  {REASON} ({DETAIL}) [{note}]")),
-            ),
-        };
+        let answer = guarded(decide).unwrap_or(Err("the check stopped halfway".into()));
+        let (decision, line) = answer.unwrap_or_else(|note| {
+            // One line in the log stays one line.
+            let note = note.replace(char::is_control, " ");
+            let line = format!("DENY   -  -  -  {REASON} ({DETAIL}) [{note}]");
+            (Decision::refused(&note), Some(line))
+        });
         match self.log(line.as_deref()) {
             Ok(()) => decision,
             Err(note) => Decision::refused(note),
@@ -583,7 +585,7 @@ impl Guard {
             if let Some(key) = &self.options.escrow_key {
                 request["escrowKey"] = key.as_str().into();
             }
-            let step = (self.core)(&request).map_err(|_| "the core gave an error")?;
+            let step = (self.core)(&request).map_err(|e| format!("the core gave an error: {e}"))?;
             match step["next"].as_str() {
                 Some("fetch") => self.fetch(&step["fetch"], &mut answers, started)?,
                 Some("mark") => {
@@ -594,10 +596,10 @@ impl Guard {
                     self.keep_seen(&step)?;
                     return Decision::read(step.get("decision"));
                 }
-                _ => return Err("the core gave an unknown answer"),
+                _ => Err("the core gave an unknown answer")?,
             }
         }
-        Err("the call needs too many lookups")
+        Err("the call needs too many lookups".into())
     }
 
     /// Get what the core asks for. What cannot be fetched is `null`, and so is
@@ -644,7 +646,7 @@ impl Guard {
         let used = Decision::read(step.get("ifUsed"))?;
         let failed = Decision::read(step.get("ifFailed"))?;
         if used.0.allowed || failed.0.allowed {
-            return Err(UNREADABLE);
+            Err(UNREADABLE)?;
         }
         let key = step["replay"]["key"].as_str().ok_or(UNREADABLE)?;
         let expires_at = step["replay"]["expiresAt"].as_f64().ok_or(UNREADABLE)?;
@@ -737,7 +739,8 @@ mod tests {
         assert!(check(&gate).allowed);
         assert!(check(&gate).allowed);
         assert_eq!(check(&gate).reason.unwrap(), "used");
-        assert_no_answer(check(&gate), "the core gave an error");
+        let note = "the core gave an error: json error: nothing more to say";
+        assert_no_answer(check(&gate), note);
     }
 
     #[test]
@@ -1031,7 +1034,7 @@ mod tests {
             [
                 "ALLOW".to_string(),
                 "DENY".into(),
-                format!("DENY   -  -  -  {REASON} ({DETAIL}) [the core gave an error]"),
+                format!("DENY   -  -  -  {REASON} ({DETAIL}) [the core gave an error: json error: nothing more to say]"),
             ]
         );
     }
@@ -1144,7 +1147,7 @@ mod tests {
         // A policy that names a shared store never falls back to memory.
         let shared = || {
             let mut shared = policy();
-            shared.memory_store = false;
+            shared.read.network.replay_store = "redis://cache.example.com".into();
             shared
         };
         let ok = json!({"errors": []});
@@ -1187,5 +1190,250 @@ mod tests {
             *asked.lock().unwrap(),
             [json!("the list"), json!("the list"), json!("")]
         );
+    }
+
+    /// A file of the shared test vectors.
+    fn vectors(name: &str) -> Value {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-vectors/");
+        let text = std::fs::read_to_string(format!("{folder}{name}")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    /// A store that says what a vector says, and remembers what it was asked.
+    struct Told(String, Seen<Value>);
+
+    impl ReplayStore for Told {
+        fn check_and_mark(&self, key: &str, expires_at: f64, _: f64) -> Result<bool, BoxError> {
+            let asked = json!({"key": key, "expiresAt": expires_at});
+            self.1.lock().unwrap().push(asked);
+            match self.0.as_str() {
+                "first" => Ok(true),
+                "used" => Ok(false),
+                _ => Err("no answer".into()),
+            }
+        }
+    }
+
+    /// A case of the guard's vectors, and a guard that is in its place.
+    struct Case {
+        case: Value,
+        gate: Guard,
+        marked: Seen<Value>,
+        fetched: Seen<(String, String)>,
+        lines: Seen<String>,
+    }
+
+    impl Case {
+        fn new(case: &Value, policy: Policy, store: &str, core: Core) -> Self {
+            let marked: Seen<Value> = Seen::default();
+            let fetched: Seen<(String, String)> = Seen::default();
+            let lines: Seen<String> = Seen::default();
+            let now = crate::time::iso_to_epoch_seconds(case["now"].as_str().unwrap()).unwrap();
+            let log = lines.clone();
+            let mut options = GuardOptions::new()
+                .replay_store(Told(store.into(), marked.clone()))
+                .clock(move || SystemTime::UNIX_EPOCH + Duration::from_secs(now as u64))
+                .log(move |line: &str| log.lock().unwrap().push(line.into()));
+            options.escrow_key = case["escrowKey"].as_str().map(Into::into);
+            let kinds = case["can"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_str);
+            for kind in kinds.chain(["freshStatusLists"]) {
+                let (answers, seen) = (case["answers"][kind].clone(), fetched.clone());
+                // One of the kinds, for as long as the program runs.
+                let kind: &'static str = kind.to_string().leak();
+                options = options.fetch(kind, move |name| {
+                    seen.lock()
+                        .unwrap()
+                        .push((kind.to_string(), name.to_string()));
+                    let answer = answers
+                        .get(name)
+                        .expect("a thing the vector has no answer for");
+                    match kind {
+                        "logs" if answer.is_object() => Ok(answer["text"].clone()),
+                        _ => Ok(answer.clone()),
+                    }
+                });
+            }
+            let mut gate = Guard::start(policy, options, core).unwrap();
+            gate.seen = Box::leak(Box::new(SeenVersions::holding(9)));
+            for (did, log) in case["answers"]["logs"].as_object().into_iter().flatten() {
+                if let Some(version) = log["seen"].as_str() {
+                    gate.seen.keep(did, version).unwrap();
+                }
+            }
+            let case = case.clone();
+            Case {
+                case,
+                gate,
+                marked,
+                fetched,
+                lines,
+            }
+        }
+
+        /// Decide the call of the vector, as JSON.
+        fn decide(&self) -> Value {
+            let credential = self.case["credential"].as_str().unwrap_or_default();
+            let decide = || self.gate.decide(credential, &self.case["call"]);
+            let d = self.gate.answer(decide);
+            let lines = self.lines.lock().unwrap();
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            json!({
+                "allowed": d.allowed, "reason": d.reason, "detail": d.detail, "help": d.help,
+                "issuer": d.issuer, "ruleId": d.rule_id, "tier": d.tier, "note": d.note,
+                "log": lines[0], "code": d.code, "passport": d.passport,
+            })
+        }
+    }
+
+    /// Whether a vector is for this SDK.
+    fn is_for_rust(case: &Value) -> bool {
+        let languages = case["languages"].as_array();
+        languages.is_none_or(|all| all.contains(&json!("rust")))
+    }
+
+    #[test]
+    fn every_decision_of_the_shared_vectors_is_the_same() {
+        let all = vectors("guard-decision/vector.json");
+        let (mut ran, mut left_out, mut wrong) = (0, 0, Vec::new());
+        for case in all["cases"].as_array().unwrap() {
+            if !is_for_rust(case) {
+                left_out += 1;
+                continue;
+            }
+            // The list comes from the vector, and not from a file.
+            let revoked = case["revokedList"].clone();
+            let core = move |request: &Value| {
+                let mut request = request.clone();
+                if request["fn"] != "toolCall" {
+                    request["revokedList"] = match request["fn"] == "start" {
+                        true => Value::Null,
+                        false => revoked.clone(),
+                    };
+                    let can = request["can"].as_array_mut().unwrap();
+                    can.retain(|kind| kind != "freshStatusLists");
+                }
+                rules_json(&request)
+            };
+            let policy = Policy::from_json(case["policy"].as_str().unwrap()).unwrap();
+            let store = case["store"].as_str().unwrap();
+            let guard = Case::new(case, policy, store, Box::new(core));
+            let mut got = guard.decide();
+            let mut want = case["expect"].clone();
+            if case["freeNote"] == true {
+                for name in ["note", "log"] {
+                    got[name] = Value::Null;
+                    want[name] = Value::Null;
+                }
+            }
+            let mut asked: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            for (kind, name) in guard.fetched.lock().unwrap().iter() {
+                asked.entry(kind.clone()).or_default().push(name.clone());
+            }
+            let marked = guard.marked.lock().unwrap().first().cloned();
+            for (what, got, want) in [
+                ("the decision", got, &want),
+                ("what was asked", json!(asked), &case["asked"]),
+                ("what was marked", json!(marked), &case["replay"]),
+            ] {
+                if got != *want {
+                    wrong.push(format!(
+                        "{}: {what}\n  got  {got}\n  want {want}",
+                        case["name"]
+                    ));
+                }
+            }
+            for (did, version) in case["seen"].as_object().unwrap() {
+                assert_eq!(
+                    guard.gate.seen.get(did).unwrap().as_deref(),
+                    version.as_str()
+                );
+            }
+            ran += 1;
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} wrong:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
+        assert!(ran > 300, "only {ran} ran, and {left_out} were left out");
+    }
+
+    #[test]
+    fn a_guard_starts_or_not_as_the_shared_vectors_say() {
+        let all = vectors("guard-decision/vector.json");
+        for case in all["start"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| is_for_rust(c))
+        {
+            let mut options = alone();
+            for kind in case["can"].as_array().unwrap() {
+                let kind: &'static str = kind.as_str().unwrap().to_string().leak();
+                options = options.fetch::<Value>(kind, |_| Err("nothing is asked".into()));
+            }
+            let text = case["policy"].as_str().unwrap();
+            let policy = Policy::read(text.as_bytes(), "<vector>");
+            let guard = policy.and_then(|p| Guard::start(p, options, Box::new(rules_json)));
+            let error = guard.err().map(|e| e.to_string());
+            assert_eq!(error.as_deref(), case["error"].as_str(), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn each_round_of_the_shared_vectors_is_asked_for() {
+        let (steps, all) = (
+            vectors("guard-decision/steps.json"),
+            vectors("guard-decision/vector.json"),
+        );
+        let all = all["cases"].as_array().unwrap();
+        for steps in steps["cases"].as_array().unwrap() {
+            let case = all.iter().find(|c| c["name"] == steps["case"]).unwrap();
+            let rounds = steps["rounds"].as_array().unwrap().clone();
+            let last = &rounds[rounds.len() - 1]["reply"];
+            let ends = match last["next"] == "mark" {
+                true => vec![
+                    ("first", "ifFirst"),
+                    ("used", "ifUsed"),
+                    ("error", "ifFailed"),
+                ],
+                false => vec![("first", "decision")],
+            };
+            for (store, name) in ends {
+                let left = Mutex::new(rounds.clone().into_iter());
+                let core = move |request: &Value| {
+                    if request["fn"] == "start" {
+                        return Ok(json!({"errors": []}));
+                    }
+                    let round = left.lock().unwrap().next().unwrap();
+                    assert_eq!(request["answers"], round["answers"]);
+                    Ok(round["reply"].clone())
+                };
+                let guard = Case::new(case, policy(), store, Box::new(core));
+                assert_eq!(guard.decide(), last[name], "{} {store}", steps["case"]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_bad_reply_of_the_shared_vectors_is_a_no() {
+        let steps = vectors("guard-decision/steps.json");
+        assert_eq!(steps["maxRounds"], MAX_ROUNDS);
+        let bad = steps["badReplies"].as_array().unwrap();
+        assert!(bad.len() > 20);
+        for bad in bad {
+            let reply = serde_json::from_str(bad["reply"].as_str().unwrap());
+            let (gate, _) = gate(alone(), reply.into_iter().collect());
+            let decision = check(&gate);
+            let got = json!({
+                "allowed": decision.allowed, "reason": decision.reason, "detail": decision.detail,
+            });
+            assert_eq!(got, steps["notUsable"], "{}", bad["name"]);
+        }
     }
 }

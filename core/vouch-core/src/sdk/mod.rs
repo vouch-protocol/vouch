@@ -11,7 +11,7 @@
 //! An agent signs what it is about to do, and a server asks its guard before
 //! it does it:
 //!
-//! ```no_run
+//! ```
 //! use vouch_core::sdk::{AgentIdentity, Call, Guard, Rules};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
