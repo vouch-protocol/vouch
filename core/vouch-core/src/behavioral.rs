@@ -17,25 +17,18 @@ use crate::rule_request::object;
 /// How many resources a digest names. More are counted, not named.
 pub const DEFAULT_MAX_RESOURCES: usize = 64;
 /// The largest whole number every JSON reader holds exactly.
-const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+pub(crate) const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 const OPS: &str = "\"op\" must be one of: build, score, check";
 
 fn refuse(message: impl Into<String>) -> CoreError {
     CoreError::Json(message.into())
 }
 
-/// A JSON whole number that is not negative. `-0` counts as 0, as a JSON
-/// integer does in the reference.
-fn whole_number(value: &Value) -> Option<u64> {
-    let Value::Number(n) = value else {
-        return None;
-    };
-    if let Some(u) = n.as_u64() {
-        return Some(u);
-    }
-    n.as_f64()
-        .filter(|f| n.is_f64() && *f == 0.0 && f.is_sign_negative())
-        .map(|_| 0)
+/// A JSON whole number that is not negative. A number read as a float is
+/// none, `-0` too: once read it cannot be told from `-0.0`, which the
+/// reference refuses, and no writer sends `-0` for a count.
+pub(crate) fn whole_number(value: &Value) -> Option<u64> {
+    value.as_u64()
 }
 
 /// A JSON number that is not true or false.
@@ -217,10 +210,8 @@ pub fn digest_problem(digest: &Value, max_resources: usize) -> Option<String> {
     let truncated = present("resourcesTruncated");
     let total = match total {
         None => None,
-        Some(v) => match v.as_u64().filter(|t| *t >= resources.len() as u64) {
+        Some(v) => match whole_number(v).filter(|t| *t >= resources.len() as u64) {
             Some(t) => Some(t),
-            // -0 is the integer 0, which is enough only for an empty list.
-            None if whole_number(v) == Some(0) && resources.is_empty() => Some(0),
             None => {
                 return Some(
                     "digest.resourcesTotal must be an integer >= len(resourcesAccessed)".into(),
@@ -455,7 +446,14 @@ mod tests {
 
     #[test]
     fn a_drift_score_is_held_to_zero_and_one() {
-        let at = |drift: f64| build(&Activity { drift, ..Activity::default() }).unwrap()["intentDriftScore"].clone();
+        let at = |drift: f64| {
+            build(&Activity {
+                drift,
+                ..Activity::default()
+            })
+            .unwrap()["intentDriftScore"]
+                .clone()
+        };
         assert_eq!(at(1.5), json!(1.0));
         assert_eq!(at(-2.0), json!(0.0));
         assert_eq!(at(0.75), json!(0.75));
@@ -534,6 +532,26 @@ mod tests {
             with("intentDriftScore", json!(2)),
             "digest.intentDriftScore must be in [0, 1], got 2"
         );
+        // A negative zero reads as a float, which is no count.
+        assert_eq!(
+            with("apiCalls", json!(-0.0)),
+            "digest.apiCalls must be a non-negative integer"
+        );
+        assert_eq!(
+            with("tokensConsumed", json!(-0.0)),
+            "digest.tokensConsumed must be a non-negative integer"
+        );
+        assert_eq!(
+            with("resourcesTotal", json!(-0.0)),
+            "digest.resourcesTotal must be an integer >= len(resourcesAccessed)"
+        );
+        let read: Value =
+            serde_json::from_str(r#"{"apiCalls": -0, "tokensConsumed": 0, "resourcesAccessed": [], "intentDriftScore": -0.0}"#)
+                .unwrap();
+        assert_eq!(
+            p(read).unwrap(),
+            "digest.apiCalls must be a non-negative integer"
+        );
         let many: Vec<String> = (0..65).map(|i| i.to_string()).collect();
         assert_eq!(
             with("resourcesAccessed", json!(many)),
@@ -553,8 +571,10 @@ mod tests {
             "tokensConsumed": 1, "x": 1}))
         .is_err());
         assert_eq!(
-            r(json!({"fn": "digest", "op": "score", "samples": [0.5, 0.25, 0.0, 0.25],
-                "scorer": "ewma", "alpha": 0.3}))
+            r(
+                json!({"fn": "digest", "op": "score", "samples": [0.5, 0.25, 0.0, 0.25],
+                "scorer": "ewma", "alpha": 0.3})
+            )
             .unwrap(),
             json!({"score": 0.28325})
         );
@@ -565,7 +585,9 @@ mod tests {
             r(json!({"fn": "digest", "op": "check", "digest": {}})).unwrap()["ok"],
             json!(false)
         );
-        assert!(r(json!({"fn": "digest", "op": "check", "digest": {}, "maxResources": -1})).is_err());
+        assert!(
+            r(json!({"fn": "digest", "op": "check", "digest": {}, "maxResources": -1})).is_err()
+        );
         assert!(r(json!({"fn": "digest"})).is_err());
     }
 }

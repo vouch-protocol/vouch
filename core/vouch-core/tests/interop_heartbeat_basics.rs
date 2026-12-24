@@ -1,7 +1,8 @@
 //! The canary chain and the behavioral digest, against the shared vectors
 //! (test-vectors/canary and test-vectors/behavioral_attestation) and against
-//! inputs an attacker would send. Everything here goes through the one JSON
-//! entry every language calls.
+//! inputs an attacker would send. Most cases go through the one JSON entry
+//! every language calls (`rules_json`); a few check the Rust functions
+//! behind it directly.
 
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
@@ -73,7 +74,12 @@ fn canary_vectors() {
     // The chain: each heartbeat commits to its own secret and shows the one
     // before.
     let c = case(&v, "canary_chain_three_intervals");
-    for (k, beat) in c["expected"]["heartbeats"].as_array().unwrap().iter().enumerate() {
+    for (k, beat) in c["expected"]["heartbeats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
         let k = k as u8;
         assert_eq!(
             canary::commitment(&pinned_secret(k)).unwrap(),
@@ -147,7 +153,10 @@ fn behavioral_vectors() {
     for (name, scorer) in [
         ("mean_drift_scorer", json!({})),
         ("max_drift_scorer", json!({"scorer": "max"})),
-        ("ewma_drift_scorer_alpha_0.3", json!({"scorer": "ewma", "alpha": 0.3})),
+        (
+            "ewma_drift_scorer_alpha_0.3",
+            json!({"scorer": "ewma", "alpha": 0.3}),
+        ),
     ] {
         let c = case(&v, name);
         let mut request = scorer;
@@ -246,7 +255,10 @@ fn a_reveal_opens_only_its_own_commitment() {
     assert!(!canary::verify_reveal(&s0, &format!("{c0} ")).unwrap());
     for (reveal, commitment) in [("", c0.as_str()), (s0.as_str(), ""), ("uAAAA", c0.as_str())] {
         assert!(canary::verify_reveal(reveal, commitment).is_err());
-        assert!(canary_rule(json!({"op": "verifyReveal", "reveal": reveal, "commitment": commitment})).is_err());
+        assert!(canary_rule(
+            json!({"op": "verifyReveal", "reveal": reveal, "commitment": commitment})
+        )
+        .is_err());
     }
     assert!(canary_rule(json!({"op": "verifyReveal", "reveal": 5, "commitment": c0})).is_err());
     assert!(canary_rule(json!({"op": "verifyReveal", "reveal": s0})).is_err());
@@ -313,6 +325,12 @@ fn the_kept_state_is_read_strictly() {
         json!({"lastCommitment": c0, "broken": 1}),
         json!([c0]),
         json!("broken"),
+        // A record that lost a member is refused, never read as a new chain.
+        json!({}),
+        json!({"lastCommitment": c0}),
+        json!({"lastCommitment": c0, "expectingReveal": true}),
+        json!({"expectingReveal": true, "broken": true}),
+        json!({"lastCommitment": c0, "broken": true}),
     ] {
         assert!(observe(&state, json!(c0), json!(s1)).is_err(), "{state}");
     }
@@ -323,7 +341,12 @@ fn the_kept_state_is_read_strictly() {
     // A broken chain read back is still broken.
     let broken = json!({"lastCommitment": c0, "expectingReveal": true, "broken": true});
     let opens = pinned_secret(0);
-    let (ok, _) = observe(&broken, json!(canary::commitment(&s1).unwrap()), json!(opens)).unwrap();
+    let (ok, _) = observe(
+        &broken,
+        json!(canary::commitment(&s1).unwrap()),
+        json!(opens),
+    )
+    .unwrap();
     assert!(!ok);
     let round = canary::VerifierState::from_json(&broken).unwrap();
     assert_eq!(round.to_json(), broken);
@@ -365,13 +388,35 @@ fn a_digest_is_built_the_reference_way() {
     assert_eq!(d["intentDriftScore"], json!(1.0));
 
     let refused = [
-        Activity { api_calls: 1 << 53, ..Activity::default() },
-        Activity { tokens_consumed: u64::MAX, ..Activity::default() },
-        Activity { resources: (0..65).map(|i| format!("r{i}")).collect(), ..Activity::default() },
-        Activity { resources: vec!["a".into(), "a".into()], ..Activity::default() },
-        Activity { resources: vec!["a".into(), "b".into()], resources_total: Some(1), ..Activity::default() },
-        Activity { drift: f64::NAN, ..Activity::default() },
-        Activity { drift: f64::INFINITY, ..Activity::default() },
+        Activity {
+            api_calls: 1 << 53,
+            ..Activity::default()
+        },
+        Activity {
+            tokens_consumed: u64::MAX,
+            ..Activity::default()
+        },
+        Activity {
+            resources: (0..65).map(|i| format!("r{i}")).collect(),
+            ..Activity::default()
+        },
+        Activity {
+            resources: vec!["a".into(), "a".into()],
+            ..Activity::default()
+        },
+        Activity {
+            resources: vec!["a".into(), "b".into()],
+            resources_total: Some(1),
+            ..Activity::default()
+        },
+        Activity {
+            drift: f64::NAN,
+            ..Activity::default()
+        },
+        Activity {
+            drift: f64::INFINITY,
+            ..Activity::default()
+        },
     ];
     for activity in refused {
         assert!(behavioral::build(&activity).is_err(), "{activity:?}");
@@ -396,15 +441,35 @@ fn a_digest_is_built_the_reference_way() {
 fn drift_scores_stay_in_range() {
     assert_eq!(behavioral::score(&[], Scorer::Mean).unwrap(), 0.0);
     assert_eq!(behavioral::score(&[0.1; 10], Scorer::Mean).unwrap(), 0.1);
-    assert_eq!(behavioral::score(&[0.2, 0.9, 0.9], Scorer::Max).unwrap(), 0.9);
-    assert_eq!(behavioral::score(&[1.0, 0.0], Scorer::Ewma(1.0)).unwrap(), 0.0);
-    for samples in [vec![1.5], vec![-0.1], vec![f64::NAN], vec![0.5, f64::INFINITY]] {
-        assert!(behavioral::score(&samples, Scorer::Mean).is_err(), "{samples:?}");
+    assert_eq!(
+        behavioral::score(&[0.2, 0.9, 0.9], Scorer::Max).unwrap(),
+        0.9
+    );
+    assert_eq!(
+        behavioral::score(&[1.0, 0.0], Scorer::Ewma(1.0)).unwrap(),
+        0.0
+    );
+    for samples in [
+        vec![1.5],
+        vec![-0.1],
+        vec![f64::NAN],
+        vec![0.5, f64::INFINITY],
+    ] {
+        assert!(
+            behavioral::score(&samples, Scorer::Mean).is_err(),
+            "{samples:?}"
+        );
     }
     for alpha in [0.0, -0.1, 1.5, f64::NAN] {
-        assert!(behavioral::score(&[0.5], Scorer::Ewma(alpha)).is_err(), "{alpha}");
+        assert!(
+            behavioral::score(&[0.5], Scorer::Ewma(alpha)).is_err(),
+            "{alpha}"
+        );
         // Refused before any sample is seen, as the reference does.
-        assert!(behavioral::score(&[], Scorer::Ewma(alpha)).is_err(), "{alpha}");
+        assert!(
+            behavioral::score(&[], Scorer::Ewma(alpha)).is_err(),
+            "{alpha}"
+        );
     }
     for bad in [
         json!({"op": "score", "samples": [true]}),
@@ -436,20 +501,69 @@ fn a_received_digest_is_checked_in_the_reference_words() {
     for (digest, words) in [
         (json!([]), "digest must be a dict"),
         (without("apiCalls"), "digest.apiCalls is required"),
-        (with("apiCalls", json!(-1)), "digest.apiCalls must be a non-negative integer"),
-        (with("tokensConsumed", json!(true)), "digest.tokensConsumed must be a non-negative integer"),
-        (with("tokensConsumed", json!(2.0)), "digest.tokensConsumed must be a non-negative integer"),
-        (with("resourcesAccessed", json!(null)), "digest.resourcesAccessed is required"),
-        (with("resourcesAccessed", json!("a")), "digest.resourcesAccessed must be a list"),
-        (with("resourcesAccessed", json!([1])), "digest.resourcesAccessed entries must be strings"),
-        (with("resourcesTotal", json!(0)), "digest.resourcesTotal must be an integer >= len(resourcesAccessed)"),
-        (with("resourcesTruncated", json!("yes")), "digest.resourcesTruncated must be a boolean"),
-        (without("intentDriftScore"), "digest.intentDriftScore is required"),
-        (with("intentDriftScore", json!(false)), "digest.intentDriftScore must be a number"),
-        (with("intentDriftScore", json!(1.5)), "digest.intentDriftScore must be in [0, 1], got 1.5"),
-        (with("intentDriftScore", json!(2)), "digest.intentDriftScore must be in [0, 1], got 2"),
+        (
+            with("apiCalls", json!(-1)),
+            "digest.apiCalls must be a non-negative integer",
+        ),
+        (
+            with("tokensConsumed", json!(true)),
+            "digest.tokensConsumed must be a non-negative integer",
+        ),
+        (
+            with("tokensConsumed", json!(2.0)),
+            "digest.tokensConsumed must be a non-negative integer",
+        ),
+        (
+            with("resourcesAccessed", json!(null)),
+            "digest.resourcesAccessed is required",
+        ),
+        (
+            with("resourcesAccessed", json!("a")),
+            "digest.resourcesAccessed must be a list",
+        ),
+        (
+            with("resourcesAccessed", json!([1])),
+            "digest.resourcesAccessed entries must be strings",
+        ),
+        (
+            with("resourcesTotal", json!(0)),
+            "digest.resourcesTotal must be an integer >= len(resourcesAccessed)",
+        ),
+        (
+            with("resourcesTruncated", json!("yes")),
+            "digest.resourcesTruncated must be a boolean",
+        ),
+        (
+            without("intentDriftScore"),
+            "digest.intentDriftScore is required",
+        ),
+        (
+            with("intentDriftScore", json!(false)),
+            "digest.intentDriftScore must be a number",
+        ),
+        (
+            with("intentDriftScore", json!(1.5)),
+            "digest.intentDriftScore must be in [0, 1], got 1.5",
+        ),
+        (
+            with("intentDriftScore", json!(2)),
+            "digest.intentDriftScore must be in [0, 1], got 2",
+        ),
+        // A negative zero reads as a float, which is no count.
+        (
+            with("apiCalls", json!(-0.0)),
+            "digest.apiCalls must be a non-negative integer",
+        ),
+        (
+            json!({"apiCalls": 0, "tokensConsumed": 0, "resourcesAccessed": [], "resourcesTotal": -0.0, "intentDriftScore": 0}),
+            "digest.resourcesTotal must be an integer >= len(resourcesAccessed)",
+        ),
     ] {
-        assert_eq!(behavioral::digest_problem(&digest, 64).as_deref(), Some(words), "{digest}");
+        assert_eq!(
+            behavioral::digest_problem(&digest, 64).as_deref(),
+            Some(words),
+            "{digest}"
+        );
         let got = digest_rule(json!({"op": "check", "digest": digest})).unwrap();
         assert_eq!(got["problem"], json!(words));
     }

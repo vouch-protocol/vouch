@@ -13,13 +13,22 @@
 //!
 //! This follows `vouch/heartbeat/canary.py` (the reference).
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use base64::{
+    alphabet,
+    engine::{
+        general_purpose::{GeneralPurpose, GeneralPurposeConfig, URL_SAFE_NO_PAD},
+        DecodePaddingMode,
+    },
+    Engine,
+};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::error::{CoreError, Result};
+use crate::merkle::{decode_hash, same_hash};
 use crate::rule_request::object;
+use crate::time_json::py_type_name;
 
 /// How many random bytes a canary secret holds.
 pub const SECRET_BYTES: usize = 32;
@@ -32,16 +41,25 @@ fn refuse(message: impl Into<String>) -> CoreError {
     CoreError::Json(message.into())
 }
 
-fn is_letter(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || c == b'-' || c == b'_'
-}
+/// Base64url that also takes a last character whose unused bits are not
+/// zero. It is used only to pick the words of a refusal.
+const LOOSE: GeneralPurpose = GeneralPurpose::new(
+    &alphabet::URL_SAFE,
+    GeneralPurposeConfig::new()
+        .with_encode_padding(false)
+        .with_decode_padding_mode(DecodePaddingMode::RequireNone)
+        .with_decode_allow_trailing_bits(true),
+);
 
-/// The 32 bytes a canary value carries, or None when it is not one. Only the
-/// canonical spelling is read: the unused bits of the last character must be
-/// zero. The bytes are wiped when they are dropped.
+/// The 32 bytes a canary secret carries, or None when it is not a canary
+/// value. Only the canonical spelling is read: base64url letters, no
+/// padding, and the unused bits of the last character zero. It takes the
+/// same texts as `lineage::is_canary_value`, and the bytes are wiped when
+/// they are dropped. Values that are not secret go through
+/// `lineage::is_canary_value` and `merkle::decode_hash` instead.
 fn decode(text: &str) -> Option<Zeroizing<[u8; SECRET_BYTES]>> {
     let body = text.strip_prefix('u')?;
-    if body.len() != BODY_LENGTH || !body.bytes().all(is_letter) {
+    if body.len() != BODY_LENGTH {
         return None;
     }
     let mut raw = Zeroizing::new([0u8; SECRET_BYTES]);
@@ -64,40 +82,28 @@ fn encode(raw: &[u8; SECRET_BYTES]) -> Zeroizing<String> {
     out
 }
 
-/// Python's name for the type of a JSON value, as the reference's messages
-/// write it.
-fn type_name(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "NoneType",
-        Value::Bool(_) => "bool",
-        Value::Number(n) if n.is_f64() => "float",
-        Value::Number(_) => "int",
-        Value::String(_) => "str",
-        Value::Array(_) => "list",
-        Value::Object(_) => "dict",
-    }
-}
-
 /// Why `value` is not a canary value, in the reference's words, or None when
-/// it is one. `name` says which value it is.
+/// it is one. `name` says which value it is. Whether it is one is decided by
+/// `lineage::is_canary_value`, the rule the heartbeat's shape check uses, so
+/// the shape check and the chain check always agree.
 pub fn value_problem(value: &Value, name: &str) -> Option<String> {
     crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); value);
     let Some(text) = value.as_str() else {
         return Some(format!(
             "{name} must be a string, not {}",
-            type_name(value)
+            py_type_name(value)
         ));
     };
-    let body = text.strip_prefix('u').unwrap_or("");
-    if body.len() != BODY_LENGTH || !body.bytes().all(is_letter) {
-        return Some(format!(
-            "{name} must be 'u' and 43 base64url characters (32 bytes, multibase)"
-        ));
+    if crate::lineage::is_canary_value(value) {
+        return None;
     }
-    if decode(text).is_none() {
+    let body = text.strip_prefix('u').unwrap_or("");
+    if body.len() == BODY_LENGTH && LOOSE.decode(body).is_ok() {
         return Some(format!("{name} is not in its canonical base64url form"));
     }
-    None
+    Some(format!(
+        "{name} must be 'u' and 43 base64url characters (32 bytes, multibase)"
+    ))
 }
 
 /// A new secret: 32 random bytes, written as a canary value. The text is
@@ -109,20 +115,20 @@ pub fn new_secret() -> Result<Zeroizing<String>> {
     Ok(encode(&raw))
 }
 
+/// The SHA-256 of a secret's 32 bytes. The secret must be a canary value,
+/// and the error never quotes it.
+fn hash_of_secret(secret: &str) -> Result<[u8; SECRET_BYTES]> {
+    let raw = decode(secret).ok_or_else(|| {
+        refuse("a canary secret must be 'u' and 43 base64url characters (32 bytes, multibase)")
+    })?;
+    Ok(Sha256::digest(&raw[..]).into())
+}
+
 /// The commitment to a secret, for the heartbeat before the one that shows
 /// it: the SHA-256 of its 32 bytes, as a canary value. The secret must be a
 /// canary value, and the error never quotes it.
 pub fn commitment(secret: &str) -> Result<String> {
-    let raw = decode(secret).ok_or_else(|| {
-        refuse("a canary secret must be 'u' and 43 base64url characters (32 bytes, multibase)")
-    })?;
-    let digest: [u8; SECRET_BYTES] = Sha256::digest(&raw[..]).into();
-    Ok(encode(&digest).to_string())
-}
-
-/// Two texts compared in a time that depends on their length only.
-fn same_text(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    Ok(encode(&hash_of_secret(secret)?).to_string())
 }
 
 /// Whether `revealed` opens `prior_commitment`, the commitment the heartbeat
@@ -138,8 +144,8 @@ pub fn verify_reveal(revealed: &str, prior_commitment: &str) -> Result<bool> {
     if let Some(problem) = value_problem(&Value::String(revealed.to_string()), "reveal") {
         return Err(refuse(problem));
     }
-    let expected = commitment(revealed)?;
-    Ok(same_text(&expected, prior_commitment))
+    let expected = hash_of_secret(revealed)?;
+    Ok(decode_hash(prior_commitment).is_some_and(|prior| same_hash(&expected, &prior)))
 }
 
 /// What a validator keeps of one canary chain: the commitment it saw last,
@@ -161,17 +167,23 @@ impl VerifierState {
         })
     }
 
-    /// The state from the form [`Self::to_json`] writes. Null is a new chain.
+    /// The state from the form [`Self::to_json`] writes. Null is a new
+    /// chain. Any other value must hold all three members, as `to_json`
+    /// writes them: a record that lost one is refused, never read as a new
+    /// chain. A state that waits for a reveal must name the commitment.
     pub fn from_json(value: &Value) -> Result<Self> {
         crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
         if value.is_null() {
             return Ok(Self::default());
         }
-        let members = object(value, &["lastCommitment", "expectingReveal", "broken"])?;
+        const MEMBERS: [&str; 3] = ["lastCommitment", "expectingReveal", "broken"];
+        let members = object(value, &MEMBERS)?;
+        if let Some(missing) = MEMBERS.iter().find(|m| !members.contains_key(**m)) {
+            return Err(refuse(format!("verifier.{missing} is required")));
+        }
         let flag = |name: &str| match members.get(name) {
-            None => Ok(false),
             Some(Value::Bool(b)) => Ok(*b),
-            Some(_) => Err(refuse(format!("verifier.{name} must be true or false"))),
+            _ => Err(refuse(format!("verifier.{name} must be true or false"))),
         };
         let last_commitment = match members.get("lastCommitment") {
             None | Some(Value::Null) => None,
@@ -182,9 +194,15 @@ impl VerifierState {
                 v.as_str().map(str::to_string)
             }
         };
+        let expecting_reveal = flag("expectingReveal")?;
+        if expecting_reveal && last_commitment.is_none() {
+            return Err(refuse(
+                "verifier.lastCommitment is required while a reveal is expected",
+            ));
+        }
         Ok(Self {
             last_commitment,
-            expecting_reveal: flag("expectingReveal")?,
+            expecting_reveal,
             broken: flag("broken")?,
         })
     }
@@ -367,6 +385,65 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_state_reads_back() {
+        for state in [
+            VerifierState::default(),
+            VerifierState {
+                last_commitment: Some(ITS_COMMITMENT.into()),
+                expecting_reveal: true,
+                broken: false,
+            },
+            VerifierState {
+                last_commitment: Some(ITS_COMMITMENT.into()),
+                expecting_reveal: true,
+                broken: true,
+            },
+            VerifierState {
+                last_commitment: None,
+                expecting_reveal: false,
+                broken: true,
+            },
+        ] {
+            assert_eq!(VerifierState::from_json(&state.to_json()).unwrap(), state);
+        }
+        assert_eq!(
+            VerifierState::from_json(&Value::Null).unwrap(),
+            VerifierState::default()
+        );
+    }
+
+    #[test]
+    fn a_secret_is_read_by_the_same_rule_as_every_canary_value() {
+        let body = &SECRET[1..];
+        let mut texts: Vec<String> = vec![
+            SECRET.into(),
+            ITS_COMMITMENT.into(),
+            String::new(),
+            "u".into(),
+            format!("u{}", "A".repeat(43)),
+            format!("u{}B", "A".repeat(42)),
+            format!("u{}=", "A".repeat(42)),
+            format!("u{}", "A".repeat(44)),
+            format!("z{body}"),
+            format!("u{body}="),
+            format!(" {SECRET}"),
+            format!("u{}", "é".repeat(21)),
+        ];
+        for bad in [b'+', b'/', b'=', b' ', b'.'] {
+            let mut t = SECRET.as_bytes().to_vec();
+            t[5] = bad;
+            texts.push(String::from_utf8(t).unwrap());
+        }
+        for text in texts {
+            let value = Value::String(text.clone());
+            let shape = crate::lineage::is_canary_value(&value);
+            assert_eq!(decode(&text).is_some(), shape, "{text}");
+            assert_eq!(value_problem(&value, "v").is_none(), shape, "{text}");
+            assert_eq!(decode_hash(&text).is_some(), shape, "{text}");
+        }
+    }
+
+    #[test]
     fn a_broken_chain_stays_broken() {
         let c0 = json!(ITS_COMMITMENT);
         let (ok, s) = observe(&VerifierState::default(), &c0, None).unwrap();
@@ -416,15 +493,28 @@ mod tests {
         let answer =
             r(json!({"fn": "canary", "op": "observe", "commitment": ITS_COMMITMENT})).unwrap();
         assert_eq!(answer["intact"], json!(true));
-        let again = r(json!({"fn": "canary", "op": "observe", "verifier": answer["verifier"],
-            "commitment": ITS_COMMITMENT, "reveal": SECRET}))
+        let again = r(
+            json!({"fn": "canary", "op": "observe", "verifier": answer["verifier"],
+            "commitment": ITS_COMMITMENT, "reveal": SECRET}),
+        )
         .unwrap();
         assert_eq!(again["intact"], json!(true));
+        let whole = |last: Value, expecting: Value, broken: Value| json!({"lastCommitment": last, "expectingReveal": expecting, "broken": broken});
         for bad in [
             json!({"broken": 1}),
             json!({"lastCommitment": "x"}),
             json!({"other": true}),
             json!([]),
+            json!({}),
+            // A record that lost a member is never a new chain.
+            json!({"lastCommitment": ITS_COMMITMENT}),
+            json!({"lastCommitment": ITS_COMMITMENT, "expectingReveal": true}),
+            json!({"lastCommitment": ITS_COMMITMENT, "broken": true}),
+            json!({"expectingReveal": false, "broken": false}),
+            whole(json!(ITS_COMMITMENT), json!(true), json!(1)),
+            whole(json!(ITS_COMMITMENT), json!(null), json!(false)),
+            // Waiting for a reveal with no commitment to open.
+            whole(json!(null), json!(true), json!(false)),
         ] {
             assert!(r(json!({"fn": "canary", "op": "observe", "verifier": bad,
                 "commitment": ITS_COMMITMENT}))

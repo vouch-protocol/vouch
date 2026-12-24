@@ -12,23 +12,22 @@
 //! This follows `vouch/credential.py` and `vouch/heartbeat/trust.py` (the
 //! reference).
 
-// The validator's and the quorum's rules call these.
-#![allow(dead_code)]
+// The validator's and the quorum's rules call the items marked
+// `allow(dead_code)`. Take the mark off an item once a rule calls it.
 
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::behavioral::MAX_SAFE_INTEGER;
+use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
 use crate::error::{CoreError, Result};
+use crate::session_voucher::SESSION_VOUCHER_TYPE;
 
 const NS_PER_SECOND: i128 = 1_000_000_000;
-const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 /// 0001-01-01T00:00:00Z and 9999-12-31T23:59:59Z, the first and the last
 /// second a protocol time can name.
 const FIRST_SECOND: i128 = -62_135_596_800;
 const LAST_SECOND: i128 = 253_402_300_799;
-pub const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
-pub const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
-pub const SESSION_VOUCHER_TYPE: &str = "SessionVoucher";
 
 fn refuse(message: impl Into<String>) -> CoreError {
     CoreError::Json(message.into())
@@ -37,6 +36,7 @@ fn refuse(message: impl Into<String>) -> CoreError {
 /// An AuthorityState the validator verified itself, as the voucher records
 /// it. Never filled from what an agent says.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)]
 pub struct VoucherAuthority {
     pub digest: String,
     pub epoch: u64,
@@ -49,6 +49,7 @@ pub struct VoucherAuthority {
 
 /// What a voucher is made of.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(dead_code)]
 pub struct VoucherParts<'a> {
     pub subject_did: &'a str,
     /// Its issuers: the validator, or every member of a quorum.
@@ -84,6 +85,7 @@ fn written(ns: i128) -> Option<String> {
 /// The unsigned SessionVoucher, member for member the reference's
 /// `build_session_voucher`. With `authority` it carries the state's digest,
 /// epoch, status and issuer (all four), and it ends no later than the state.
+#[allow(dead_code)]
 pub fn build_session_voucher(parts: &VoucherParts) -> Result<Map<String, Value>> {
     if parts.valid_seconds == 0 {
         return Err(refuse(crate::issuance::INVALID_VALID_SECONDS));
@@ -101,7 +103,9 @@ pub fn build_session_voucher(parts: &VoucherParts) -> Result<Map<String, Value>>
     // As in the reference, the full lifetime must end by the year 9999, even
     // when the authority state ends the voucher sooner.
     if written(issued).is_none() || written(expires).is_none() {
-        return Err(refuse("the voucher would start or end outside the years 1 to 9999"));
+        return Err(refuse(
+            "the voucher would start or end outside the years 1 to 9999",
+        ));
     }
     if let Some(authority) = parts.authority {
         if parts.authority_epoch.is_some() {
@@ -152,7 +156,9 @@ pub fn build_session_voucher(parts: &VoucherParts) -> Result<Map<String, Value>>
         subject.insert("sessionId".into(), session.into());
     }
     let (Some(valid_from), Some(valid_until)) = (written(issued), written(expires)) else {
-        return Err(refuse("the voucher would start or end outside the years 1 to 9999"));
+        return Err(refuse(
+            "the voucher would start or end outside the years 1 to 9999",
+        ));
     };
     let id = match parts.voucher_id {
         Some(id) => id.to_string(),
@@ -177,6 +183,7 @@ pub fn build_session_voucher(parts: &VoucherParts) -> Result<Map<String, Value>>
 /// heartbeat's content digest>, "validators": <the DIDs, sorted, each once>}`,
 /// with the version 8 and RFC 9562 variant bits set. Each validator works it
 /// out alone and gets the same answer, and a resend gets the same id.
+#[allow(dead_code)]
 pub fn quorum_voucher_id(heartbeat_digest: &str, validator_dids: &[String]) -> Result<String> {
     if heartbeat_digest.is_empty() {
         return Err(refuse("heartbeat_digest must be a non-empty string"));
@@ -208,6 +215,7 @@ pub fn quorum_voucher_id(heartbeat_digest: &str, validator_dids: &[String]) -> R
 
 /// How many seconds trust takes to fall to half: ln 2 / decayLambda. A
 /// heartbeat interval should be shorter. `decay_lambda` must be above zero.
+#[allow(dead_code)]
 pub fn half_life_seconds(decay_lambda: f64) -> Result<f64> {
     if decay_lambda.is_nan() || decay_lambda <= 0.0 {
         return Err(refuse(format!(
@@ -254,6 +262,7 @@ fn to_microseconds(seconds: f64) -> i128 {
 /// above the starting trust included). The voucher is read with the core's
 /// trust rule ([`crate::session_voucher::trust_inputs`]), which is stricter
 /// than the reference here: a voucher it cannot read is an error.
+#[allow(dead_code)]
 pub fn time_until_threshold(voucher: &Value, threshold: f64, from_ns: i128) -> Result<Option<f64>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
     let inputs = crate::session_voucher::trust_inputs(voucher)?;
@@ -414,11 +423,15 @@ mod tests {
     #[test]
     fn a_quorum_id_ignores_order_and_repeats() {
         let a = quorum_voucher_id("abc", &["did:b".into(), "did:a".into()]).unwrap();
-        let b = quorum_voucher_id("abc", &["did:a".into(), "did:b".into(), "did:a".into()]).unwrap();
+        let b =
+            quorum_voucher_id("abc", &["did:a".into(), "did:b".into(), "did:a".into()]).unwrap();
         assert_eq!(a, b);
         assert_eq!(&a[23..24], "8");
         assert!("89ab".contains(&a[28..29]));
-        assert_ne!(a, quorum_voucher_id("abd", &["did:a".into(), "did:b".into()]).unwrap());
+        assert_ne!(
+            a,
+            quorum_voucher_id("abd", &["did:a".into(), "did:b".into()]).unwrap()
+        );
         assert!(quorum_voucher_id("", &["did:a".into()]).is_err());
         assert!(quorum_voucher_id("abc", &[]).is_err());
         assert!(quorum_voucher_id("abc", &["".into()]).is_err());
@@ -459,7 +472,9 @@ mod tests {
         assert!(time_until_threshold(&json!({}), 0.5, T0).is_err());
         // Longer than Python's timedelta holds: an error there too.
         assert!(time_until_threshold(&voucher(1e-300), 0.5, T0).is_err());
-        assert!(time_until_threshold(&voucher(1e-9), 0.5, T0).unwrap().is_some());
+        assert!(time_until_threshold(&voucher(1e-9), 0.5, T0)
+            .unwrap()
+            .is_some());
         assert!(time_until_threshold(&voucher(0.01), f64::NAN, T0).is_err());
     }
 
