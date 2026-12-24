@@ -1,0 +1,922 @@
+{
+ "description": "Where a DID's own domain says which DIDs it revoked, and what such a list says. README.md says what each member is.",
+ "version": "1.0",
+ "maxBytes": 1048576,
+ "addresses": [
+  {
+   "name": "a did:web",
+   "did": "did:web:agent.example",
+   "answer": "ask",
+   "url": "https://agent.example/.well-known/did-revocations.json"
+  },
+  {
+   "name": "a did:web with a path: its domain has the list",
+   "did": "did:web:agent.example:team:billing",
+   "answer": "ask",
+   "url": "https://agent.example/.well-known/did-revocations.json"
+  },
+  {
+   "name": "a did:web with a port",
+   "did": "did:web:agent.example%3A8443",
+   "answer": "ask",
+   "url": "https://agent.example:8443/.well-known/did-revocations.json"
+  },
+  {
+   "name": "a did:web with a port in small letters",
+   "did": "did:web:agent.example%3a8443",
+   "answer": "ask",
+   "url": "https://agent.example:8443/.well-known/did-revocations.json"
+  },
+  {
+   "name": "a did:web with a port and a path",
+   "did": "did:web:agent.example%3A8443:billing",
+   "answer": "ask",
+   "url": "https://agent.example:8443/.well-known/did-revocations.json"
+  },
+  {
+   "name": "a did:web in capital letters stays as it is written",
+   "did": "did:web:Agent.Example",
+   "answer": "ask",
+   "url": "https://Agent.Example/.well-known/did-revocations.json"
+  },
+  {
+   "name": "the longest label",
+   "did": "did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+   "answer": "ask",
+   "url": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example/.well-known/did-revocations.json"
+  },
+  {
+   "name": "a did:webvh",
+   "did": "did:webvh:QmRGEVPXgKfhAbXwUVVi9HvUnzoWoZRa9yqhqjMcfuPc2N:agent.example",
+   "answer": "ask",
+   "url": "https://agent.example/.well-known/did-revocations.json"
+  },
+  {
+   "name": "a did:webvh with a port and a path",
+   "did": "did:webvh:QmRGEVPXgKfhAbXwUVVi9HvUnzoWoZRa9yqhqjMcfuPc2N:agent.example%3A8443:billing",
+   "answer": "ask",
+   "url": "https://agent.example:8443/.well-known/did-revocations.json"
+  },
+  {
+   "name": "a did:key has no domain",
+   "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+   "answer": "none",
+   "url": null
+  },
+  {
+   "name": "another method has no domain",
+   "did": "did:example:agent.example",
+   "answer": "none",
+   "url": null
+  },
+  {
+   "name": "a text that is no DID has no domain",
+   "did": "agent.example",
+   "answer": "none",
+   "url": null
+  },
+  {
+   "name": "the letters did:web in capitals are another method",
+   "did": "DID:WEB:agent.example",
+   "answer": "none",
+   "url": null
+  },
+  {
+   "name": "a did:web with no host",
+   "did": "did:web:",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with a space in its host",
+   "did": "did:web:agent .example",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with a user name in its host",
+   "did": "did:web:good.example@agent.example",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with a slash in its host",
+   "did": "did:web:agent.example/other",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with a slash written as %2F",
+   "did": "did:web:agent.example%2Fother",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with a backslash in its host",
+   "did": "did:web:good.example\\agent.example",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with an empty label",
+   "did": "did:web:agent..example",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with a dot at its end",
+   "did": "did:web:agent.example.",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with a label that is too long",
+   "did": "did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web that is an IP address",
+   "did": "did:web:127.0.0.1",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web that is an IP address as one number",
+   "did": "did:web:2130706433",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web that is an IPv6 address",
+   "did": "did:web:[::1]",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with port 0",
+   "did": "did:web:agent.example%3A0",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with a port that is too large",
+   "did": "did:web:agent.example%3A65536",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with letters that are not ASCII",
+   "did": "did:web:ag\u00e9nt.example",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with an empty path part",
+   "did": "did:web:agent.example::billing",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:web with two dots in its path",
+   "did": "did:web:agent.example:..:billing",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:webvh with a changed name for its log",
+   "did": "did:webvh:Qm123:agent.example",
+   "answer": "refuse",
+   "url": null
+  },
+  {
+   "name": "a did:webvh that is an IP address",
+   "did": "did:webvh:QmRGEVPXgKfhAbXwUVVi9HvUnzoWoZRa9yqhqjMcfuPc2N:127.0.0.1",
+   "answer": "refuse",
+   "url": null
+  }
+ ],
+ "lists": [
+  {
+   "name": "it is on the list",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "the list is empty",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [], \"updated_at\": 1796119200}"
+   },
+   "revoked": false
+  },
+  {
+   "name": "another DID is on the list",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:other.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": false
+  },
+  {
+   "name": "it is the second on the list",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:other.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "the domain has no list",
+   "did": "did:web:agent.example",
+   "fetched": "notFound",
+   "now": "2026-12-01T10:01:00Z",
+   "revoked": false
+  },
+  {
+   "name": "the list could not be fetched",
+   "did": "did:web:agent.example",
+   "fetched": "failed",
+   "now": "2026-12-01T10:01:00Z",
+   "revoked": null
+  },
+  {
+   "name": "the list of a did:web with a path",
+   "did": "did:web:agent.example:billing",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example:billing\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "a longer DID on the list is another one",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example:billing\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": false
+  },
+  {
+   "name": "a shorter DID on the list is another one",
+   "did": "did:web:agent.example:billing",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": false
+  },
+  {
+   "name": "capital letters make another DID",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:Agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": false
+  },
+  {
+   "name": "a space makes another DID",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example \", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": false
+  },
+  {
+   "name": "a did:webvh on the list",
+   "did": "did:webvh:QmRGEVPXgKfhAbXwUVVi9HvUnzoWoZRa9yqhqjMcfuPc2N:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:webvh:QmRGEVPXgKfhAbXwUVVi9HvUnzoWoZRa9yqhqjMcfuPc2N:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "a did:key is on no domain's list",
+   "did": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": false
+  },
+  {
+   "name": "counts from a time that has passed",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": 1796119259}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "counts from this second",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": 1796119260}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "counts from the next second",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": 1796119261}], \"updated_at\": 1796119200}"
+   },
+   "revoked": false
+  },
+  {
+   "name": "counts from the start of time",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": 0}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "counts from before the start of time",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": -1}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "counts from no time in particular",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": null}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "half a second before it counts",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00.5Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": 1796119261}], \"updated_at\": 1796119200}"
+   },
+   "revoked": false
+  },
+  {
+   "name": "the time it was revoked does not count",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796122860, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "on the list twice, and one counts already",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": 1796119320}, {\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": 1796119200}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "members nobody knows",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"seen\": 1}], \"updated_at\": 1796119200, \"signed_by\": \"somebody\"}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "everything a record can have",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"revoked_by\": \"did:web:boss.example\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "no word on when the list was made",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}]}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "an empty reason",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": true
+  },
+  {
+   "name": "a record with no DID",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record with an empty DID",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"did\": \"\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record whose DID is a number",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"did\": 7, \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record with no time",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"did\": \"did:web:other.example\", \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record whose time is text",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"did\": \"did:web:other.example\", \"revoked_at\": \"2026-12-01T10:00:00Z\", \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record whose time is true",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"did\": \"did:web:other.example\", \"revoked_at\": true, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record whose time has a fraction",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"did\": \"did:web:other.example\", \"revoked_at\": 1796119200.0, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record with no reason",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"did\": \"did:web:other.example\", \"revoked_at\": 1796119200}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record whose reason is null",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"did\": \"did:web:other.example\", \"revoked_at\": 1796119200, \"reason\": null}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record whose revoker is a number",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"did\": \"did:web:other.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"revoked_by\": 1}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record that counts from a text",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"did\": \"did:web:other.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": \"now\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record that counts from false",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, {\"did\": \"did:web:other.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": false}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record that is a text",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, \"did:web:agent.example\"], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record that is null",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, null], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a record that is a list",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}, [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}]], \"updated_at\": 1796119200}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "the list is not JSON",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{"
+   },
+   "revoked": null
+  },
+  {
+   "name": "nothing at all",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": ""
+   },
+   "revoked": null
+  },
+  {
+   "name": "a web page",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "<!doctype html><title>Not here</title>"
+   },
+   "revoked": null
+  },
+  {
+   "name": "the word null",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "null"
+   },
+   "revoked": null
+  },
+  {
+   "name": "the records with nothing around them",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "[{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}]"
+   },
+   "revoked": null
+  },
+  {
+   "name": "no revocations",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "revocations is null",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\":null}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "revocations is an object",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\":{}}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "text after the end",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}x"
+   },
+   "revoked": null
+  },
+  {
+   "name": "a name written in capitals",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"Revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}]}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "bytes that are not UTF-8",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "b64": "eyJyZXZvY2F0aW9ucyI6W119/w=="
+   },
+   "revoked": null
+  },
+  {
+   "name": "nested 64 deep",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [], \"updated_at\": 1796119200, \"deep\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+   },
+   "revoked": false
+  },
+  {
+   "name": "nested 65 deep",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [], \"updated_at\": 1796119200, \"deep\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+   },
+   "revoked": null
+  },
+  {
+   "name": "as large as a list may be",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}",
+    "padTo": 1048576
+   },
+   "revoked": true
+  },
+  {
+   "name": "one byte too large",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}",
+    "padTo": 1048577
+   },
+   "revoked": null
+  },
+  {
+   "name": "two lists, the last one empty",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\":[{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}],\"revocations\":[]}"
+   },
+   "revoked": null,
+   "notYet": [
+    "python"
+   ]
+  },
+  {
+   "name": "two lists, the first one empty",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\":[],\"revocations\":[{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}]}"
+   },
+   "revoked": null,
+   "notYet": [
+    "python"
+   ]
+  },
+  {
+   "name": "a record with two DIDs, the last one asked about",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:other.example\", \"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null,
+   "notYet": [
+    "python"
+   ]
+  },
+  {
+   "name": "a record with two DIDs, the first one asked about",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"did\": \"did:web:other.example\", \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null,
+   "notYet": [
+    "python"
+   ]
+  },
+  {
+   "name": "a record that counts from two times",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": 1796119259, \"effective_from\": 1796119269}], \"updated_at\": 1796119200}"
+   },
+   "revoked": null,
+   "notYet": [
+    "python"
+   ]
+  },
+  {
+   "name": "a number that JSON does not have",
+   "did": "did:web:agent.example",
+   "fetched": "ok",
+   "now": "2026-12-01T10:01:00Z",
+   "list": {
+    "text": "{\"revocations\": [], \"updated_at\": 1796119200, \"n\": NaN}"
+   },
+   "revoked": null,
+   "notYet": [
+    "python"
+   ]
+  }
+ ],
+ "together": [
+  {
+   "name": "nobody revoked it",
+   "own": false,
+   "domain": false,
+   "revoked": false,
+   "asked": [
+    "own",
+    "domain"
+   ]
+  },
+  {
+   "name": "its own store did",
+   "own": true,
+   "domain": false,
+   "revoked": true,
+   "asked": [
+    "own"
+   ]
+  },
+  {
+   "name": "the domain did",
+   "own": false,
+   "domain": true,
+   "revoked": true,
+   "asked": [
+    "own",
+    "domain"
+   ]
+  },
+  {
+   "name": "its own store did, so the domain is not asked",
+   "own": true,
+   "domain": null,
+   "revoked": true,
+   "asked": [
+    "own"
+   ]
+  },
+  {
+   "name": "its own store does not answer",
+   "own": null,
+   "domain": false,
+   "revoked": null,
+   "asked": [
+    "own"
+   ]
+  },
+  {
+   "name": "its own store does not answer, and the domain did",
+   "own": null,
+   "domain": true,
+   "revoked": null,
+   "asked": [
+    "own"
+   ]
+  },
+  {
+   "name": "the domain does not answer",
+   "own": false,
+   "domain": null,
+   "revoked": null,
+   "asked": [
+    "own",
+    "domain"
+   ]
+  },
+  {
+   "name": "its own store answers with a word",
+   "own": "yes",
+   "domain": false,
+   "revoked": null,
+   "asked": [
+    "own"
+   ]
+  },
+  {
+   "name": "the domain answers with a number",
+   "own": false,
+   "domain": 0,
+   "revoked": null,
+   "asked": [
+    "own",
+    "domain"
+   ]
+  }
+ ]
+}
