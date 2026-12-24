@@ -28,7 +28,7 @@ Wire format (Specification §11.3):
    "issued_at": "<ISO-8601 UTC>",
    "actionMerkleRoot": "u<multibase>",
    "canaryCommitment": "u<multibase>",
-   "canaryReveal": "u<multibase>" (optional on first heartbeat),
+   "canaryReveal": "u<multibase>" (not on a session's first heartbeat),
    "canaryEarlierReveals": ["u<multibase>", ...] (optional),
    "behavioralDigest": { ... per §11.3 ... },
    "actionLeafHashes": ["u<multibase>", ...],
@@ -53,7 +53,10 @@ default.
 Validator policy (HeartbeatValidator):
 
 - `subject_did` must be a DID (DID syntax), and the request must be signed
-  by it;
+  by it, under a name its key is published by (for a did:key agent
+  `did:key:<key>#<key>` or `did:key:<key>#key-1`);
+- a session's first heartbeat (`interval_index` 0) reveals no canary, and only
+  that one names a `predecessor`;
 - `issued_at` must be within `max_request_age_seconds` of the validator's clock
   and no more than `max_clock_skew_seconds` ahead of it (in quorum mode, no
   more than 15 seconds behind it and no more than 2 seconds ahead);
@@ -91,7 +94,8 @@ Validator policy (HeartbeatValidator):
 A lapse is caught only while the validator still keeps the session. A session
 that stays quiet past the idle time (`session_idle_seconds`, 10 intervals with
 the defaults) is dropped instead: it ends, and the agent's next heartbeat
-starts a new session with a fresh chain. A session that lapsed or broke while
+starts a new session with a fresh chain. (A validator with
+`lapse_requires_reset` keeps it as a lapsed one.) A session that lapsed or broke while
 kept stays refused until an operator calls `reset_session` (`POST /reset` on
 `vouch validator`). The reference store keeps the latch of an agent on the
 operator's list (`exempt`) for as long as it takes. The latches of other

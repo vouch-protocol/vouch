@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import hashlib
+import ipaddress
 import json
 import re
 import threading
@@ -185,6 +186,16 @@ _HEALTHZ_SECONDS = 5.0
 _HEALTHZ_MAX_BYTES = 64 * 1024
 
 
+def _on_this_machine(host: Optional[str]) -> bool:
+    """True for localhost and the loopback addresses."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host or "").is_loopback
+    except ValueError:
+        return False
+
+
 def _healthz_url(url: Any) -> str:
     """The /healthz address of the validator at `url`.
 
@@ -193,8 +204,6 @@ def _healthz_url(url: Any) -> str:
         this machine (nobody can change that answer on the way).
     """
     from urllib.parse import urlsplit
-
-    from vouch.servers.common import is_loopback_host
 
     try:
         parts = urlsplit(url) if isinstance(url, str) and url.isprintable() else None
@@ -205,7 +214,7 @@ def _healthz_url(url: Any) -> str:
             and parts.port != 0
             and " " not in url
             and not set("?#@") & set(url)
-            and (parts.scheme == "https" or (parts.scheme == "http" and is_loopback_host(host)))
+            and (parts.scheme == "https" or (parts.scheme == "http" and _on_this_machine(host)))
         )
     except ValueError:
         usable = False

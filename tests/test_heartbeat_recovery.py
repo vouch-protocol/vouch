@@ -494,6 +494,22 @@ def test_a_frozen_agent_stays_frozen_through_the_scheduler(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+def test_a_broken_chain_that_went_quiet_is_still_told_apart_from_a_lapse(tmp_path):
+    """The agent hears of the second copy, whatever was sent in between."""
+    s = reset_setup(tmp_path)
+    assert is_voucher(s.beat())
+    other = copy_of(s.session, s.agent)
+    assert s.validator.validate(other.build_request(now=s.clock()).to_dict()).ok
+    assert isinstance(s.beat(), HeartbeatChainBroken)
+    s.advance(20 * MINUTE)
+    stranger = HeartbeatSession(
+        subject_did=s.agent.did, signer=s.agent, predecessor={"session": s.session.session_id}
+    )
+    opening = stranger.build_request(now=s.clock()).to_dict()
+    assert s.validator.validate(opening).reasons == ["predecessor_lapsed"]
+    assert isinstance(s.beat(), HeartbeatChainBroken)
+
+
 def reset_setup(tmp_path: Any, **kw: Any) -> Setup:
     return Setup(tmp_path, lapse_requires_reset=True, **kw)
 
@@ -922,6 +938,30 @@ def test_many_actions_go_out_over_several_heartbeats(count):
     assert seen == [_encode_multibase(hash_leaf(b"action %d" % i)) for i in range(count)]
 
 
+def test_actions_recorded_while_it_beats_are_each_reported_once():
+    s = Setup()
+    threads, each = 20, 1_500
+
+    def record(worker: int) -> None:
+        for i in range(each):
+            s.session.record_action(b"%d:%d" % (worker, i))
+
+    workers = [threading.Thread(target=record, args=(n,)) for n in range(threads)]
+    for worker in workers:
+        worker.start()
+    seen: List[str] = []
+    while any(worker.is_alive() for worker in workers):
+        seen.extend(s.session.build_request(now=s.clock()).action_leaf_hashes)
+    for worker in workers:
+        worker.join()
+    while len(seen) < threads * each:
+        more = s.session.build_request(now=s.clock()).action_leaf_hashes
+        assert 0 < len(more) <= MAX_ACTIONS_PER_HEARTBEAT
+        seen.extend(more)
+    assert s.session.build_request(now=s.clock()).action_leaf_hashes == []
+    assert len(set(seen)) == len(seen) == threads * each
+
+
 def test_the_limit_is_the_one_the_service_has():
     from vouch.servers.validator.server import MAX_ACTION_LEAF_HASHES
 
@@ -1019,6 +1059,17 @@ def test_a_copy_refuses_even_when_a_lock_was_held_at_the_fork():
     s.session.build_request(now=s.agent_clock())
     with s.session._lock:
         out = in_a_copy(lambda: s.session.build_request(now=s.agent_clock()))
+    assert out["error"].startswith("HeartbeatError: this process is a copy")
+
+
+@needs_fork
+def test_a_copy_with_the_same_process_id_refuses_too(monkeypatch):
+    s = Setup()
+    s.session.build_request(now=s.agent_clock())
+    monkeypatch.setattr(os, "getpid", lambda: 1)
+    session = HeartbeatSession(subject_did=s.agent.did, signer=s.agent)
+    session.build_request(now=s.agent_clock())
+    out = in_a_copy(lambda: session.build_request(now=s.agent_clock()))
     assert out["error"].startswith("HeartbeatError: this process is a copy")
 
 
@@ -1320,6 +1371,26 @@ def test_an_address_that_cannot_be_trusted_is_refused(url):
     s = Setup()
     with pytest.raises(HeartbeatError, match="validator_url"):
         scheduler_for(s.session, s.scheduler.submit_callback, s.agent_clock, validator_url=url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://validator.example",
+        "https://validator.example:8443/base/",
+        "http://localhost:8088",
+        "http://127.0.0.1:8088/heartbeat",
+        "http://[::1]:8088",
+        "HTTP://LOCALHOST:8088",
+    ],
+)
+def test_the_addresses_it_takes(url):
+    s = Setup()
+    found = scheduler_for(
+        s.session, s.scheduler.submit_callback, s.agent_clock, validator_url=url
+    )._healthz
+    assert found.endswith("/healthz") and found.count("/healthz") == 1
+    assert "/heartbeat" not in found
 
 
 def test_an_audience_of_your_own_is_never_replaced(monkeypatch):
