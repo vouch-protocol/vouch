@@ -557,9 +557,16 @@ fn an_execution_is_for_one_announcement_and_one_action() {
     shown["credentialSubject"]["intent"]["target"] = json!("acct:thief");
     let shown = AGENT.sign(&shown);
     assert_eq!(
-        check_with(&execute(&shown, NOW), &shown, json!({})),
+        check_with(&execution, &shown, json!({})),
         json!("intent_mismatch")
     );
+    // The builders refuse to sign for it at all.
+    for request in [
+        json!({"fn": "execute", "signer": AGENT.signer(), "intentCredential": shown, "closedAt": NOW}),
+        json!({"fn": "vetoIntent", "signer": BOSS.signer(), "intentCredential": shown, "validFrom": NOW}),
+    ] {
+        assert!(call(&request).is_err());
+    }
 }
 
 #[test]

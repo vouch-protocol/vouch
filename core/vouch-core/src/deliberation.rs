@@ -503,22 +503,44 @@ fn intent_member(r: &Map<String, Value>) -> Result<Value> {
     record_text(r, "intentCredential")?.ok_or_else(|| refused("intentCredential is required"))
 }
 
-/// The action digest an announcement fixes, read without checking anything.
-/// A builder refuses a record that has none.
-fn digest_to_act_on(intent: &Value, what: &str) -> Result<Value> {
-    get(obj(intent, &["credentialSubject"]), "actionDigest")
+/// The action digest an announcement fixes. A builder refuses a record that
+/// has none, or that shows another action than the one its digest fixes, so
+/// nobody signs for a digest that does not stand for the action they saw.
+/// With `intentPublicKey`, the announcement must also be signed under that
+/// key by the agent it names. Check an announcement with `verifyIntent`
+/// before you act on it.
+fn digest_to_act_on(r: &Map<String, Value>, intent: &Value, what: &str) -> Result<Value> {
+    if let Some(key) = key_member(r, "intentPublicKey")? {
+        if !has_type(intent, INTENT_TYPE) || !signed_as_issuer(intent, Some(&key)) {
+            return Err(refused(
+                "the announcement does not verify under intentPublicKey",
+            ));
+        }
+    }
+    let subject = obj(intent, &["credentialSubject"]);
+    if get(subject, "actionDigest")
         .and_then(|d| d.get("digest"))
         .filter(|d| truthy(Some(d)))
-        .cloned()
-        .ok_or_else(|| refused(format!("intent credential has no action digest{what}")))
+        .is_none()
+    {
+        return Err(refused(format!(
+            "intent credential has no action digest{what}"
+        )));
+    }
+    announced_digest(subject).map(Value::String).ok_or_else(|| {
+        refused("the action shown in the announcement is not the one its digest fixes")
+    })
 }
 
-/// `{"signer", "intentCredential": text, "reason"? (""), "validFrom",
-/// "credentialId"?}` to `{"document", "signed"}`, the veto.
+/// `{"signer", "intentCredential": text, "intentPublicKey"?, "reason"? (""),
+/// "validFrom", "credentialId"?}` to `{"document", "signed"}`, the veto.
 pub(crate) fn veto_intent_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let (r, signer) = builder(request, &["intentCredential", "reason", "validFrom"])?;
-    let digest = digest_to_act_on(&intent_member(r)?, " to veto")?;
+    let (r, signer) = builder(
+        request,
+        &["intentCredential", "intentPublicKey", "reason", "validFrom"],
+    )?;
+    let digest = digest_to_act_on(r, &intent_member(r)?, " to veto")?;
     let reason = match r.get("reason") {
         None => String::new(),
         Some(Value::String(reason)) => reason.clone(),
@@ -537,14 +559,14 @@ pub(crate) fn veto_intent_json(request: &Value) -> Result<Value> {
     finish(&signer, credential, &valid_from)
 }
 
-/// `{"signer", "intentCredential": text, "closedAt", "credentialId"?}` to
-/// `{"document", "signed"}`, the execution. It names the announcement and
-/// repeats its action and digest.
+/// `{"signer", "intentCredential": text, "intentPublicKey"?, "closedAt",
+/// "credentialId"?}` to `{"document", "signed"}`, the execution. It names the
+/// announcement and repeats its action and digest.
 pub(crate) fn execute_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let (r, signer) = builder(request, &["intentCredential", "closedAt"])?;
+    let (r, signer) = builder(request, &["intentCredential", "intentPublicKey", "closedAt"])?;
     let intent = intent_member(r)?;
-    let digest = digest_to_act_on(&intent, "")?;
+    let digest = digest_to_act_on(r, &intent, "")?;
     let closed = crate::issuance::format_protocol_time(time(r, "closedAt")?)?;
     let action = obj(&intent, &["credentialSubject", "intent"])
         .cloned()
@@ -1413,6 +1435,41 @@ mod tests {
             json!({"vetoes": [elsewhere.to_string()], "vetoPublicKeys": {BOSS: key(8)}}),
         );
         assert_eq!(skipped, json!({"ok": true, "reason": null}));
+    }
+
+    #[test]
+    fn a_builder_signs_only_for_the_action_shown() {
+        let intent = announce("2026-12-23T11:59:00Z", 86_400);
+        // The digest of another action, put into a copy of the announcement.
+        let mut swapped = intent.clone();
+        swapped["credentialSubject"]["actionDigest"]["digest"] =
+            json!(action_digest(&json!({"action": "read", "target": "weather"})).unwrap());
+        type Build = fn(&Value) -> Result<Value>;
+        let builders: [(&str, Build, Value); 2] = [
+            (
+                "vetoIntent",
+                veto_intent_json,
+                json!({"validFrom": "2026-12-23T12:00:00Z"}),
+            ),
+            (
+                "execute",
+                execute_json,
+                json!({"closedAt": "2026-12-24T12:00:00Z"}),
+            ),
+        ];
+        for (name, build, extra) in builders {
+            let mut request = json!({
+                "fn": name, "signer": signer(BOSS, 7), "intentCredential": swapped.to_string(),
+            });
+            request.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            assert!(build(&request).is_err(), "{name}");
+            // With the agent's key the announcement must verify too.
+            request["intentCredential"] = json!(intent.to_string());
+            request["intentPublicKey"] = json!(key(1));
+            assert!(build(&request).is_ok(), "{name}");
+            request["intentPublicKey"] = json!(key(8));
+            assert!(build(&request).is_err(), "{name}");
+        }
     }
 
     #[test]
