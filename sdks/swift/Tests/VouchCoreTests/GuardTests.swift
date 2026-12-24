@@ -306,9 +306,15 @@ final class GuardTests: XCTestCase {
         assertNotUsable(gate.check("{}", call), "ever new names")
         XCTAssertEqual(asked, 64)
         let circling = ScriptedCore([Self.wantsDocument])
-        let again = try Guard(policy: policy(), core: circling.core, replayStore: MemoryReplayStore(), sources: sources)
+        var fetched = 0
+        let counting = Guard.sources({ _ in
+            fetched += 1
+            return "{}"
+        })
+        let again = try Guard(policy: policy(), core: circling.core, replayStore: MemoryReplayStore(), sources: counting)
         assertNotUsable(again.check("{}", call), "the same name again")
         XCTAssertEqual(circling.asked.count, 2)
+        XCTAssertEqual(fetched, 1, "nothing is fetched twice")
         for fetch in [
             #"{"logs":["did:webvh:x"]}"#, #"{"documents":[]}"#, #"{"documents":[7]}"#, #"{"documents":"x"}"#, "{}", "[]",
         ] {
