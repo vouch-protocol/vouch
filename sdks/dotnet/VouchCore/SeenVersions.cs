@@ -49,24 +49,32 @@ internal sealed class SeenVersions
         }
     }
 
-    /// <summary>Record a version. One that is older than the one recorded changes nothing.</summary>
-    internal void Put(string did, string version)
+    /// <summary>
+    /// Record a version. False when a newer one was recorded in the meantime, or
+    /// another one with the same number: then the log it came from does not count,
+    /// and the record stays as it is.
+    /// </summary>
+    internal bool Keep(string did, string version)
     {
         ulong number = Number(version);
         lock (_lock)
         {
             string? known = Get(did);
-            if (known is not null && Number(known) > number) return;
+            if (known == version) return true;
+            if (known is not null && Number(known) >= number) return false;
             if (_roots.ContainsKey(did))
             {
                 _roots[did] = version;
-                return;
+                return true;
             }
             LinkedListNode<string> use = known is null ? _uses.AddLast(did) : _others[did].Use;
             _others[did] = (version, use);
-            if (_others.Count <= _capacity) return;
-            _others.Remove(_uses.First!.Value);
-            _uses.RemoveFirst();
+            if (_others.Count > _capacity)
+            {
+                _others.Remove(_uses.First!.Value);
+                _uses.RemoveFirst();
+            }
+            return true;
         }
     }
 

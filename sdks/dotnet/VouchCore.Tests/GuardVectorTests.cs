@@ -37,7 +37,7 @@ public class GuardVectorTests
         {
             _case = one;
             foreach ((string did, JsonNode? log) in one["answers"]?["logs"]?.AsObject() ?? new JsonObject())
-                if (log?["seen"]?.GetValue<string>() is string version) Seen.Put(did, version);
+                if (log?["seen"]?.GetValue<string>() is string version) Seen.Keep(did, version);
         }
 
         internal Dictionary<string, List<string>> Asked { get; } = new();

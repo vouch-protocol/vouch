@@ -69,6 +69,16 @@ internal sealed class FakeStore : IReplayStore
     }
 }
 
+/// <summary>A store over a function that is handed the key and its end.</summary>
+internal sealed class ForgetfulStore : IReplayStore
+{
+    private readonly Func<string, DateTimeOffset, bool> _answer;
+
+    internal ForgetfulStore(Func<string, DateTimeOffset, bool> answer) => _answer = answer;
+
+    public bool CheckAndMark(string key, DateTimeOffset expiresAt, DateTimeOffset now) => _answer(key, expiresAt);
+}
+
 /// <summary>What the guard does around the core: nothing that goes wrong may turn into a yes.</summary>
 public class GuardTests
 {
@@ -310,7 +320,8 @@ public class GuardTests
         // Another guard of this process, and a call that is refused, keep it too. An older one never comes back.
         Assert.False(Check(fetch, Seen(FakeCore.Done(FakeCore.No("why")), """{"did:webvh:x":"3-c"}""")).Allowed);
         Assert.Equal("2-b", Given());
-        Check(fetch, Seen(FakeCore.Mark(), """{"did:webvh:x":"1-a"}"""));
+        // The core never gives an older one back, unless another call was faster: see below.
+        Unfinished(Check(fetch, Seen(FakeCore.Mark(), """{"did:webvh:x":"1-a"}""")));
         Assert.Equal("3-c", Given());
         // A log was read, and the answer does not say which version it has, or says it wrongly.
         Unfinished(Check(fetch, FakeCore.Mark().Replace("\"seen\":{},", "")));
@@ -334,12 +345,103 @@ public class GuardTests
     [Fact]
     public void ASlowFetchOrAClockThatGoesBackNeverMakesAnOldTimeCount()
     {
-        var times = new Queue<DateTimeOffset>(new[] { 100, 160, 130 }.Select(s => DateTimeOffset.FromUnixTimeSeconds(s)));
+        var times = new Queue<DateTimeOffset>(new[] { 100, 160, 130, 120, 110 }.Select(s => DateTimeOffset.FromUnixTimeSeconds(s)));
         var core = new FakeCore("""{"next":"fetch","fetch":{"documents":["did:web:a"]}}""", """{"next":"fetch","fetch":{"documents":["did:web:b"]}}""", FakeCore.Mark());
         var store = new FakeStore(() => true);
         Assert.True(Gate(core, store, () => times.Dequeue()).Check("c", Read).Allowed);
         Assert.Equal(new[] { "1970-01-01T00:01:40Z", "1970-01-01T00:02:40Z", "1970-01-01T00:02:40Z" }, core.Asked.Skip(1).Select(a => a["now"]!.GetValue<string>()));
         Assert.Equal(160, store.Marked[0].Now.ToUnixTimeSeconds());
+    }
+
+    [Fact]
+    public void AUsedCredentialThatEndsWhileItIsCheckedGetsNoSecondYes()
+    {
+        static DateTimeOffset At(long seconds) => DateTimeOffset.FromUnixTimeSeconds(seconds);
+        const string fetch = """{"next":"fetch","fetch":{"documents":["did:web:a"]}}""";
+        string mark = FakeCore.Mark().Replace("4102444800", "150");
+        // The time runs past the end in the fetch, in the core's last step, and in the store itself.
+        foreach (string slow in new[] { "fetch", "core", "store" })
+        {
+            long now = 100;
+            bool second = false;
+            void Spend(string where) { if (second && where == slow) now = 151; }
+            // A store that forgets what has ended, by a clock of its own, as a shared one does.
+            var known = new Dictionary<string, DateTimeOffset>();
+            int asked = 0;
+            var store = new ForgetfulStore((key, ends) =>
+            {
+                asked++;
+                Spend("store");
+                if (known.TryGetValue(key, out DateTimeOffset until) && until >= At(now)) return false;
+                known[key] = ends;
+                return true;
+            });
+            foreach (bool shared in new[] { true, false })
+            {
+                now = 100;
+                second = false;
+                IReplayStore used = shared ? store : new MemoryReplayStore();
+                Decision Check() => new Guard(FakeCore.PolicyOf(), new GuardOptions
+                {
+                    ReplayStore = used,
+                    Clock = () => At(now),
+                    Log = _log.Add,
+                    FetchDocument = _ => { Spend("fetch"); return "{}"; },
+                }, new FakeCore(asked => asked["answers"]!.AsObject().Count == 0 ? fetch : Late(mark)).Answer).Check("c", Read);
+                string Late(string reply) { Spend("core"); return reply; }
+
+                Assert.True(Check().Allowed);
+                Assert.Equal(GuardReason.AlreadyUsed, Check().Reason);
+                second = true;
+                Decision d = Check();
+                Assert.False(d.Allowed, slow);
+                if (shared || slow != "store") Unfinished(d);
+            }
+            // One that has ended already never gets to the store.
+            Assert.Equal(slow == "store" ? 3 : 2, asked);
+        }
+    }
+
+    [Fact]
+    public void ACredentialIsGoodToItsLastMoment()
+    {
+        string mark = FakeCore.Mark().Replace("4102444800", "150.5");
+        Decision Check(double now) => Gate(new FakeCore(mark), clock: () => DateTimeOffset.UnixEpoch.AddSeconds(now)).Check("c", Read);
+        Assert.True(Check(150.5).Allowed);
+        Unfinished(Check(150.500001));
+    }
+
+    [Fact]
+    public void OfTwoCallsAtOnceTheOneWithTheOlderDidLogIsRefused()
+    {
+        const string fetch = """{"next":"fetch","fetch":{"logs":["did:webvh:x","did:webvh:y"]}}""";
+        string Reply(string reply, string x) => reply.Replace("\"seen\":{}", "\"seen\":{\"did:webvh:x\":\"" + x + "\",\"did:webvh:y\":\"7-y\"}");
+        foreach ((string mine, string other, bool allowed) in new[] { ("2-b", "3-c", false), ("2-b", "2-z", false), ("3-c", "2-b", true), ("2-b", "2-b", true) })
+        {
+            var record = new SeenVersions();
+            Guard Make(string answer, FakeStore store, Action? meanwhile) => new(FakeCore.PolicyOf(), new GuardOptions
+            {
+                ReplayStore = store,
+                Log = _log.Add,
+                FetchDidLog = did => { if (did == "did:webvh:x") meanwhile?.Invoke(); return "log"; },
+            }, new FakeCore(fetch, answer).Answer, record);
+            void Other() => Assert.True(Make(Reply(FakeCore.Mark(), other), new FakeStore(() => true), null).Check("c", Read).Allowed);
+
+            var store = new FakeStore(() => true);
+            Decision d = Make(Reply(FakeCore.Mark(), mine), store, Other).Check("c", Read);
+            Assert.Equal(allowed, d.Allowed);
+            if (!allowed) Unfinished(d);
+            Assert.Equal(allowed ? 1 : 0, store.Marked.Count); // a refused call uses nothing up
+            Assert.Equal(allowed ? mine : other, record.Get("did:webvh:x"));
+            Assert.Equal("7-y", record.Get("did:webvh:y"));
+
+            // The same without a store, and a refusal keeps its own reason.
+            record = new SeenVersions();
+            d = Make(Reply(FakeCore.Done(FakeCore.Yes), mine), store, Other).Check("c", Read with { Consume = false });
+            Assert.Equal(allowed, d.Allowed);
+            record = new SeenVersions();
+            Assert.Equal("why", Make(Reply(FakeCore.Done(FakeCore.No("why")), mine), store, Other).Check("c", Read).Reason);
+        }
     }
 
     [Fact]
@@ -585,12 +687,14 @@ public class SeenVersionsTests
     {
         var seen = new SeenVersions();
         Assert.Null(seen.Get("a"));
-        seen.Put("a", "9-x");
-        seen.Put("a", "10-y");
-        seen.Put("a", "9-x");
+        Assert.True(seen.Keep("a", "9-x"));
+        Assert.True(seen.Keep("a", "10-y"));
+        Assert.True(seen.Keep("a", "10-y"));
+        Assert.False(seen.Keep("a", "9-x"));
+        Assert.False(seen.Keep("a", "10-z")); // another history
         Assert.Equal("10-y", seen.Get("a"));
         foreach (string bad in new[] { "", "1", "-x", "1-", "0-x", "+1-x", " 1-x", "x-1", "99999999999999999999-x" })
-            Assert.Throws<FormatException>(() => seen.Put("a", bad));
+            Assert.Throws<FormatException>(() => seen.Keep("a", bad));
         Assert.Equal("10-y", seen.Get("a"));
     }
 
@@ -598,17 +702,17 @@ public class SeenVersionsTests
     public void AFullRecordDropsTheOneUsedLongestAgoAndNeverARoot()
     {
         var seen = new SeenVersions(2);
-        seen.Put("root", "1-x");
+        seen.Keep("root", "1-x");
         seen.KeepRoot("root");
         seen.KeepRoot("root2");
-        seen.Put("a", "1-x");
-        seen.Put("b", "1-x");
+        seen.Keep("a", "1-x");
+        seen.Keep("b", "1-x");
         seen.Get("a");
-        seen.Put("c", "1-x");
+        seen.Keep("c", "1-x");
         Assert.Equal(("1-x", null, "1-x", "1-x"), (seen.Get("a"), seen.Get("b"), seen.Get("c"), seen.Get("root")));
-        seen.Put("root2", "2-x");
-        seen.Put("root2", "1-x");
-        for (int i = 0; i < 100; i++) seen.Put("other" + i, "1-x");
+        seen.Keep("root2", "2-x");
+        seen.Keep("root2", "1-x");
+        for (int i = 0; i < 100; i++) seen.Keep("other" + i, "1-x");
         Assert.Equal(("1-x", "2-x"), (seen.Get("root"), seen.Get("root2")));
     }
 
@@ -616,7 +720,7 @@ public class SeenVersionsTests
     public void ThreadsNeverTakeItBack()
     {
         var seen = new SeenVersions();
-        Parallel.For(1, 5000, i => seen.Put("a", i + "-x"));
+        Parallel.For(1, 5000, i => seen.Keep("a", i + "-x"));
         Assert.Equal("4999-x", seen.Get("a"));
     }
 }

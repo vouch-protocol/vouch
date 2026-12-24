@@ -232,6 +232,9 @@ public sealed class Guard
     /// <summary>The most questions to the core one call may take. The core needs one for each key in a chain of grants.</summary>
     private const int MaxRounds = 64;
 
+    private const string OldLog = "a newer version of a DID log was read meanwhile";
+    private const string Ended = "the credential ended while it was checked";
+
     private readonly CoreRules _core;
     private readonly JsonEncodedText _policy;
     private readonly TimeSpan _fetchBudget;
@@ -421,9 +424,7 @@ public sealed class Guard
         DateTimeOffset now = DateTimeOffset.MinValue;
         for (int round = 0; round < MaxRounds; round++)
         {
-            // A slow fetch never makes an old time count, and a clock that goes back does not either.
-            DateTimeOffset read = _clock();
-            if (read > now) now = read;
+            now = Later(now);
             JsonElement answer = GuardNative.Parse(_core(GuardNative.Request("step", w =>
             {
                 w.WriteString("policy", _policy);
@@ -442,12 +443,13 @@ public sealed class Guard
                     Fetch(answer.GetProperty("fetch"), voucher, answers, spent);
                     break;
                 case "mark":
-                    KeepSeen(answer);
+                    if (!KeepSeen(answer)) throw new InvalidOperationException(OldLog);
                     return Mark(answer, now, arguments);
                 case "done":
-                    KeepSeen(answer);
+                    bool newest = KeepSeen(answer);
                     Decision decision = Decision.Read(answer.GetProperty("decision"), arguments);
                     if (decision.Allowed && consume) throw new JsonException("a yes that did not go through the replay store");
+                    if (decision.Allowed && !newest) throw new InvalidOperationException(OldLog);
                     return decision;
                 default:
                     throw new JsonException("an answer this version does not know");
@@ -483,10 +485,22 @@ public sealed class Guard
         if (!anything) throw new JsonException("a fetch of nothing");
     }
 
-    /// <summary>Keep the versions the core read in the DID logs, whatever it decided about the call.</summary>
-    private void KeepSeen(JsonElement answer)
+    /// <summary>
+    /// Keep the versions the core read in the DID logs, whatever it decided about the
+    /// call. False when another call read a newer version of one of them meanwhile.
+    /// </summary>
+    private bool KeepSeen(JsonElement answer)
     {
-        foreach (JsonProperty did in answer.GetProperty("seen").EnumerateObject()) _seen.Put(did.Name, did.Value.GetString()!);
+        bool newest = true;
+        foreach (JsonProperty did in answer.GetProperty("seen").EnumerateObject()) newest &= _seen.Keep(did.Name, did.Value.GetString()!);
+        return newest;
+    }
+
+    /// <summary>The time now, or the one read before when the clock went back. So an old time never counts, however long a check takes.</summary>
+    private DateTimeOffset Later(DateTimeOffset before)
+    {
+        DateTimeOffset now = _clock();
+        return now > before ? now : before;
     }
 
     /// <summary>The last step: mark the credential used, and take the decision the core has ready for what the store says.</summary>
@@ -501,16 +515,23 @@ public sealed class Guard
         Decision first = Decision.Read(answer.GetProperty("ifFirst"), arguments);
         Decision used = Decision.Read(answer.GetProperty("ifUsed"));
         Decision failed = Decision.Read(answer.GetProperty("ifFailed"));
-        if (string.IsNullOrEmpty(key) || expiresAt < now || used.Allowed || failed.Allowed)
-            throw new JsonException("an answer that cannot be used");
+        if (string.IsNullOrEmpty(key) || used.Allowed || failed.Allowed) throw new JsonException("an answer that cannot be used");
+        // A store forgets a credential that has ended, so its "first use" counts only
+        // while the credential is good: right before it is asked, and when it has answered.
+        now = Later(now);
+        if (now > expiresAt) throw new InvalidOperationException(Ended);
+        bool firstUse;
         try
         {
-            return _store.CheckAndMark(key, expiresAt, now) ? first : used;
+            firstUse = _store.CheckAndMark(key, expiresAt, now);
         }
         catch (Exception)
         {
             return failed;
         }
+        if (!firstUse) return used;
+        if (Later(now) > expiresAt) throw new InvalidOperationException(Ended);
+        return first;
     }
 
     private static JsonNode? Text(string? text)
