@@ -238,13 +238,19 @@ ENTRIES = [
     if block["did"] in (ISSUER_DID, "*")
     for entry in block["allow"]
 ]
-# This gate checks the action alone. A rule that names a resource, or leaves
-# part of one out with "except", needs vouch.Guard, which checks all of it.
-if any(entry.get("resource", "**") != "**" or "except" in entry for entry in ENTRIES):
-    raise SystemExit(
-        "This starter gate checks the action alone, and the policy limits resources. "
-        "Check calls with vouch.Guard, which reads all of the policy"
-    )
+# This gate checks the action alone. A rule that says more than an action on
+# any target and resource needs vouch.Guard, which checks all of it.
+for entry in ENTRIES:
+    if (
+        not isinstance(entry.get("action"), str)
+        or (entry.get("target"), entry.get("resource")) != ("*", "**")
+        or set(entry) - {"id", "action", "target", "resource"}
+    ):
+        raise SystemExit(
+            "This starter gate checks the action alone, and a rule in the policy says more: "
+            'a target other than "*", a resource other than "**", or another key. '
+            "Check calls with vouch.Guard, which reads all of the policy"
+        )
 ALLOWED_ACTIONS = {entry["action"] for entry in ENTRIES}
 MAX_TOKEN_BYTES = 256 * 1024
 

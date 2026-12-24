@@ -994,13 +994,19 @@ ENTRIES = [
     if block["did"] in (ISSUER_DID, "*")
     for entry in block["allow"]
 ]
-# This gate checks the action alone. A rule that names a resource, or leaves
-# part of one out with "except", needs vouch.Guard, which checks all of it.
-if any(entry.get("resource", "**") != "**" or "except" in entry for entry in ENTRIES):
-    raise SystemExit(
-        "This starter gate checks the action alone, and the policy limits resources. "
-        "Check calls with vouch.Guard, which reads all of the policy"
-    )
+# This gate checks the action alone. A rule that says more than an action on
+# any target and resource needs vouch.Guard, which checks all of it.
+for entry in ENTRIES:
+    if (
+        not isinstance(entry.get("action"), str)
+        or (entry.get("target"), entry.get("resource")) != ("*", "**")
+        or set(entry) - {"id", "action", "target", "resource"}
+    ):
+        raise SystemExit(
+            "This starter gate checks the action alone, and a rule in the policy says more: "
+            'a target other than "*", a resource other than "**", or another key. '
+            "Check calls with vouch.Guard, which reads all of the policy"
+        )
 ALLOWED_ACTIONS = {entry["action"] for entry in ENTRIES}
 MAX_TOKEN_BYTES = 256 * 1024
 
@@ -1046,17 +1052,22 @@ const ISSUER_DID = @@DID_LITERAL@@;
 const ISSUER_PUBLIC_KEY = @@PUBLIC_KEY_JWK_OBJECT@@;
 @@PQ_KEY_LINES@@const POLICY = JSON.parse(readFileSync(@@POLICY_LITERAL@@, "utf-8"));
 // The policy's rules for this issuer (or every issuer, "*").
-type Entry = { action: string; resource?: string; except?: unknown };
+type Entry = { action: string; target?: unknown; resource?: unknown };
 const ENTRIES: Entry[] = POLICY.rules
   .filter((block: { did: string }) => block.did === ISSUER_DID || block.did === "*")
   .flatMap((block: { allow: Entry[] }) => block.allow);
-// This gate checks the action alone. A rule that names a resource, or leaves
-// part of one out with "except", needs the SDK's Guard, which checks all of it.
-if (ENTRIES.some((entry) => (entry.resource ?? "**") !== "**" || "except" in entry)) {
-  throw new Error(
-    "This starter gate checks the action alone, and the policy limits resources. " +
-      "Check calls with Guard from @vouch-protocol-official/sdk, which reads all of the policy",
-  );
+// This gate checks the action alone. A rule that says more than an action on
+// any target and resource needs the SDK's Guard, which checks all of it.
+const READ = ["id", "action", "target", "resource"];
+for (const entry of ENTRIES) {
+  const more = Object.keys(entry).some((key) => !READ.includes(key));
+  if (more || typeof entry.action !== "string" || entry.target !== "*" || entry.resource !== "**") {
+    throw new Error(
+      "This starter gate checks the action alone, and a rule in the policy says more: " +
+        'a target other than "*", a resource other than "**", or another key. ' +
+        "Check calls with Guard from @vouch-protocol-official/sdk, which reads all of the policy",
+    );
+  }
 }
 const ALLOWED = new Set<string>(ENTRIES.map((entry) => entry.action));
 
@@ -1170,12 +1181,8 @@ func loadAllowed(path string) (map[string]bool, error) {
 	}
 	var doc struct {
 		Rules []struct {
-			DID   string `json:"did"`
-			Allow []struct {
-				Action   string          `json:"action"`
-				Resource *string         `json:"resource"`
-				Except   json.RawMessage `json:"except"`
-			} `json:"allow"`
+			DID   string           `json:"did"`
+			Allow []map[string]any `json:"allow"`
 		} `json:"rules"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -1187,16 +1194,20 @@ func loadAllowed(path string) (map[string]bool, error) {
 			continue
 		}
 		for _, entry := range block.Allow {
-			// This gate checks the action alone. A rule that names a resource,
-			// or leaves part of one out with "except", needs the policy
-			// package's Guard, which checks all of it.
-			if (entry.Resource != nil && *entry.Resource != "**") || entry.Except != nil {
-				return nil, errors.New("this starter gate checks the action alone, and the policy limits " +
-					"resources. Check calls with the Guard of the go-sidecar policy package, which reads all of the policy")
+			// This gate checks the action alone. A rule that says more than an
+			// action on any target and resource needs the policy package's
+			// Guard, which checks all of it.
+			action, _ := entry["action"].(string)
+			more := action == "" || entry["target"] != "*" || entry["resource"] != "**"
+			for key := range entry {
+				more = more || (key != "id" && key != "action" && key != "target" && key != "resource")
 			}
-			if entry.Action != "" {
-				allowed[entry.Action] = true
+			if more {
+				return nil, errors.New("this starter gate checks the action alone, and a rule in the policy says " +
+					`more: a target other than "*", a resource other than "**", or another key. ` +
+					"Check calls with the Guard of the go-sidecar policy package, which reads all of the policy")
 			}
+			allowed[action] = true
 		}
 	}
 	if len(allowed) == 0 {
