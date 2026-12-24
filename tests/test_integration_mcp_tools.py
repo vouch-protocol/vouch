@@ -654,6 +654,31 @@ def test_robot_check_action_allows_and_denies(server_with_identity):
     assert "zone_not_allowed" in zone
 
 
+@pytest.mark.parametrize(
+    "action",
+    [
+        '{"speedMps":0.3,"speedMps":2.5,"nearHumans":true,"zone":"cell-3"}',
+        '{"speedMps":2.5,"speedMps":0.3,"nearHumans":true,"zone":"cell-3"}',
+        '{"speedMps":0.3,"\\u0073peedMps":2.5,"nearHumans":true,"zone":"cell-3"}',
+    ],
+)
+def test_robot_check_action_refuses_an_action_that_names_a_value_twice(
+    server_with_identity, action
+):
+    server, _ = server_with_identity
+    issuer, cred = _signed_scope()
+    refused = 'REJECTED: action_json names "speedMps" twice'
+    assert server.robot_check_action(cred, action, issuer.public_key_jwk, issuer.did) == refused
+    # The same for a client, whose text the server reads before the tool does.
+    sent = {
+        "scope_json": cred,
+        "action_json": action,
+        "issuer_public_key": issuer.public_key_jwk,
+        "issuer_did": issuer.did,
+    }
+    assert refused in str(asyncio.run(server.mcp.call_tool("robot_check_action", sent)))
+
+
 def test_robot_check_action_refuses_unsigned_scopes_and_odd_actions(server_with_identity):
     server, _ = server_with_identity
     issuer, cred = _signed_scope()

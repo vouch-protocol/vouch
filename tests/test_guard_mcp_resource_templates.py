@@ -741,3 +741,57 @@ def test_a_refusal_says_which_argument_does_not_fit_and_why(held):
             "an argument does not fit the resource template: " + why[:30]
         )
         assert why in got["detail"]
+
+
+# -- tool schemas of any shape still list ---------------------------------------
+
+ODD_SCHEMAS = [
+    {"type": "object", "properties": {"x": True}},
+    {"type": "object", "properties": {"x": False}},
+    {"type": "object", "properties": {"x": {"anyOf": None}}},
+    {"type": "object", "properties": {"x": {"oneOf": {"type": "string"}}}},
+    {"type": "object", "properties": {"x": {"type": 5}}},
+    {"type": "object", "properties": {"x": {"type": [None, "string", {}]}}},
+    {"type": "object", "properties": {"x": {"$ref": "#/$defs/E"}}, "$defs": ["E"]},
+    {"type": "object", "properties": {"x": {"type": "string"}}, "required": 5},
+    {"type": "object", "properties": {"x": {"anyOf": [True, None, {"type": "string"}]}}},
+]
+
+
+@pytest.mark.parametrize("schema", ODD_SCHEMAS, ids=str)
+def test_advice_takes_a_schema_of_any_shape(schema):
+    """A property that is ``true`` or ``false``, or an ``anyOf`` that is no
+    list, counts as any type: the owner is told, and nothing raises."""
+    from vouch.guard.mcp import _advice
+
+    shown = lambda tool, r: r  # noqa: E731
+    for resource in (None, "t/{x}", "t"):
+        lines = _advice([("t", schema, resource, None)], True, shown)
+        assert all(isinstance(line, str) for line in lines)
+    lines = _advice([("t", schema, "t/{x}", None)], False, shown)
+    if schema["properties"]["x"] in (True, False) or "anyOf" in schema["properties"]["x"]:
+        assert any("names x" in line for line in lines)
+
+
+@pytest.mark.parametrize("schema", ODD_SCHEMAS[:3], ids=str)
+def test_a_guarded_server_lists_tools_whose_schema_holds_true_or_null(schema, caplog):
+    root = identity()[0]
+    guard = make_server(root).vouch_guard
+    server = sdk_server()
+    server._tool_manager.get_tool("read_file").parameters = schema
+    guard_server(server, guard=guard, resource={"read_file": "reports/{x}"})
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        refused, _, tools = over_mcp(server, "ping", {})
+    assert {"read_file", "ping"} <= set(tools)
+    assert "the resource of read_file names x" in caplog.text
+
+    own = make_server(root)
+
+    @own.tool(resource="reports/{x}")
+    def read_file(x: str) -> str:
+        return x
+
+    own._tool_manager.get_tool("read_file").parameters = schema
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        own._vouch_check_ready()
+    assert "read_file" in listing(own)
