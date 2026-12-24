@@ -713,9 +713,9 @@ class HeartbeatSession:
 
     Example:
       ```python
-      from vouch import Agent, HeartbeatSession
+      from vouch import AgentIdentity, HeartbeatSession
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
       session.record_action(b"read:calendar")
       request = session.build_request().to_dict()  # send this to your validator

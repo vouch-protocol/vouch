@@ -10,9 +10,9 @@
  *
  * ```ts
  * import { generateText, tool } from 'ai';
- * import { Agent, signAiSdkTools } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, signAiSdkTools } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create();
+ * const agent = await AgentIdentity.create();
  * const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
  * await generateText({ model, tools, prompt: 'Weather in Paris?' });
  * ```

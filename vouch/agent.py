@@ -5,19 +5,19 @@ The ``AgentIdentity`` wrapper: one object that holds an identity and signs/verif
 the older name and keeps working everywhere, with no warning.
 
 The minimal flow mints keys, builds a Signer from two unpacked fields, then
-carries the public key around separately to verify. ``Agent`` collapses that
+carries the public key around separately to verify. ``AgentIdentity`` collapses that
 into a single object you pass around::
 
-    agent = vouch.Agent("agent.example")          # mints identity, holds signer
+    agent = vouch.AgentIdentity("agent.example")  # mints identity, holds signer
     signed = agent.sign(action="read", target="did:web:files",
                         resource="https://files/x")
     ok, who = agent.verify(signed)                 # knows its own key
     agent.did, agent.public_key_jwk               # plain attributes
 
     # rehydrate from stored keys / env, no new identity minted:
-    agent2 = vouch.Agent.load(private_key_jwk, did)
+    agent2 = vouch.AgentIdentity.load(private_key_jwk, did)
 
-``Agent`` is sugar over the existing :class:`~vouch.signer.Signer`,
+``AgentIdentity`` is sugar over the existing :class:`~vouch.signer.Signer`,
 :class:`~vouch.verifier.Verifier`, and :func:`~vouch.keys.generate_identity`.
 The credential it signs is the same dict those produce; nothing about the wire
 format changes.

@@ -850,9 +850,9 @@ export interface StructureOnlyOptions {
  *
  * @example
  * ```ts
- * import { Agent, Verifier } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, Verifier } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create(undefined, { persist: false });
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const credential = await agent.sign({
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });
@@ -1379,9 +1379,9 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
  *
  * @example
  * ```ts
- * import { Agent, verify } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, verify } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create(undefined, { persist: false });
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const credential = await agent.sign({
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });

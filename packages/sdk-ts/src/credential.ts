@@ -20,9 +20,9 @@ import { verify } from './verifier';
  *
  * @example
  * ```ts
- * import { Agent, Credential } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, Credential } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create(undefined, { persist: false });
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const signed = await agent.sign({
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });

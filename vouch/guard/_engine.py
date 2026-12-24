@@ -234,9 +234,9 @@ class Call:
 
     Example:
       ```python
-      from vouch import Agent, Call, Guard, Policy
+      from vouch import AgentIdentity, Call, Guard, Policy
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       guard = Guard(Policy.from_dict({
           "version": 1,
           "target": "ledger",
@@ -270,9 +270,9 @@ class Decision:
 
     Example:
       ```python
-      from vouch import Agent, Call, Guard, Policy
+      from vouch import AgentIdentity, Call, Guard, Policy
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       guard = Guard(Policy.from_dict({
           "version": 1,
           "target": "ledger",
@@ -374,9 +374,9 @@ class Guard:
 
     Example:
       ```python
-      from vouch import Agent, Call, Guard, Policy
+      from vouch import AgentIdentity, Call, Guard, Policy
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       guard = Guard(Policy.from_dict({
           "version": 1,
           "target": "ledger",

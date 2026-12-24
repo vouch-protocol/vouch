@@ -797,9 +797,9 @@ def current_credential() -> Optional[Dict[str, Any]]:
 
     Example:
       ```python
-      from vouch import Agent, current_credential, sign_intent
+      from vouch import AgentIdentity, current_credential, sign_intent
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       sign_intent("read", target="reports-api", resource="reports/q3", signer=agent.signer)
       print(current_credential()["issuer"] == agent.did)  # True
       ```
@@ -869,9 +869,9 @@ def sign_intent(
 
     Example:
       ```python
-      from vouch import Agent, sign_intent
+      from vouch import AgentIdentity, sign_intent
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = sign_intent("read", target="reports-api", resource="reports/q3", signer=agent.signer)
       print(credential["credentialSubject"]["intent"]["action"])  # read
       ```
@@ -1007,10 +1007,10 @@ def delegate(
 
     Example:
       ```python
-      from vouch import Agent, delegate
+      from vouch import AgentIdentity, delegate
 
-      boss = Agent(persist=False)
-      helper = Agent(persist=False)
+      boss = AgentIdentity(persist=False)
+      helper = AgentIdentity(persist=False)
       grant = delegate(action="read", target="reports-api", resource="reports",
                        to=helper.did, signer=boss.signer, valid_seconds=3600)
       print(grant["credentialSubject"]["intent"]["delegatee"] == helper.did)  # True
@@ -1561,9 +1561,9 @@ def signed(
 
     Example:
       ```python
-      from vouch import Agent, current_credential, signed
+      from vouch import AgentIdentity, current_credential, signed
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
 
       @signed(action="charge", target="billing-api", signer=agent.signer)
       def charge(invoice_id: str, amount: int) -> str:
@@ -2045,9 +2045,9 @@ def sign_tools(
 
     Example:
       ```python
-      from vouch import Agent, current_credential, sign_tools
+      from vouch import AgentIdentity, current_credential, sign_tools
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
 
       def read_report(name: str) -> str:
           return f"contents of {name}"

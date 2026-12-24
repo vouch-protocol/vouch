@@ -201,9 +201,9 @@ class VerifyOutcome(tuple):
     Example:
       ```python
       import vouch
-      from vouch import Agent
+      from vouch import AgentIdentity
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       outcome = vouch.verify(credential, agent.public_key_jwk)
       print(outcome.valid, outcome.reason)  # True None
@@ -310,9 +310,9 @@ class Passport:
 
     Example:
       ```python
-      from vouch import Agent
+      from vouch import AgentIdentity
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = agent.verify(credential)
       print(passport.iss == agent.did, passport.intent["action"])  # True read
@@ -1158,9 +1158,9 @@ class Verifier:
 
     Example:
       ```python
-      from vouch import Agent, Verifier
+      from vouch import AgentIdentity, Verifier
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       verifier = Verifier()  # keep one verifier: it remembers used credentials
       ok, passport = verifier.verify(credential, agent.public_key_jwk)
@@ -2446,9 +2446,9 @@ def verify(
     Example:
       ```python
       import vouch
-      from vouch import Agent
+      from vouch import AgentIdentity
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = vouch.verify(credential, agent.public_key_jwk)
       print(ok, passport.iss == agent.did)  # True True

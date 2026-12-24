@@ -5,7 +5,7 @@
  * older name and keeps working everywhere, with no warning.
  *
  * ```typescript
- * const agent = await Agent.create('agent.example');
+ * const agent = await AgentIdentity.create('agent.example');
  * const signed = await agent.sign({
  *   action: 'read', target: 'did:web:files', resource: 'https://files/x',
  * });
@@ -79,9 +79,9 @@ export interface AgentVerifyOptions extends VerifyOptions {
  *
  * @example
  * ```ts
- * import { Agent } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create(undefined, { persist: false }); // a did:key, in memory only
+ * const agent = await AgentIdentity.create(undefined, { persist: false }); // a did:key, in memory only
  * const credential = await agent.sign({
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });
