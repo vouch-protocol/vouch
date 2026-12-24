@@ -183,28 +183,32 @@ func (g *Guard) checkArguments(credential any, call GuardCall, args callArgument
 	if named := text + " " + shown; err == nil && args.resource != "" && len(named) <= 128 && printableASCII(text) {
 		shown = named
 	}
+	if args.amount != "" {
+		spends := args.spends()
+		call.Amount = &spends
+	}
 	return g.concluded(call, shown, func() GuardDecision {
-		var d GuardDecision
-		if err != nil {
-			d = g.unreadable(credential, call, err)
-		} else {
-			call.Resource = text
-			if asSent != text && g.signedFor(credential, asSent) {
-				// Signed for the arguments as they were sent, before the
-				// defaults were filled in: the same call.
-				call.Resource = asSent
-			}
-			if args.amount != "" {
-				spends := args.spends()
-				call.Amount = &spends
-			}
-			d = g.decide(credential, call)
-		}
+		d := g.decideResource(credential, call, text, asSent, err)
 		if then != nil && !d.Allowed {
 			then(&d)
 		}
 		return d
 	})
+}
+
+// decideResource decides a call for the resource its arguments make, or refuses
+// it for the reason they make none. A credential counts too when it is for the
+// arguments as they were sent, before the tool's defaults were filled in: it is
+// the same call.
+func (g *Guard) decideResource(credential any, call GuardCall, text, asSent string, problem error) GuardDecision {
+	if problem != nil {
+		return g.unreadable(credential, call, problem)
+	}
+	call.Resource = text
+	if asSent != text && g.signedFor(credential, asSent) {
+		call.Resource = asSent
+	}
+	return g.decide(credential, call)
 }
 
 // concluded is what Check does around a decision: a panic refuses, a refusal
