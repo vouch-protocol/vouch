@@ -20,6 +20,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -275,6 +276,46 @@ class GuardTest {
         assertEquals(0, marked.get());
     }
 
+    @Test
+    void theClockIsReadOnceMoreJustBeforeTheMark() {
+        Instant ends = Instant.ofEpochSecond(LATER);
+        for (long past : new long[] {0, 1}) {
+            FakeCore core = FakeCore.with(FakeCore.mark("k", LATER));
+            // The core still sees the credential's last moment. The mark comes at that moment, or just after it.
+            List<Instant> times = new ArrayList<>(Arrays.asList(ends, ends.plus(past, ChronoUnit.MICROS)));
+            List<Instant> marked = new ArrayList<>();
+            Decision d = guard(core, quiet().clock(new Clock() {
+                @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+                @Override public Clock withZone(ZoneId zone) { return this; }
+                @Override public Instant instant() { return times.remove(0); }
+            }).replayStore((key, until, now) -> marked.add(now))).check("{}", READ);
+            assertTrue(times.isEmpty(), "the clock was read twice");
+            assertEquals(ends.toString(), core.asked("step").get(0).get("now"));
+            assertEquals(past == 0, d.allowed());
+            assertEquals(past == 0 ? 1 : 0, marked.size());
+        }
+    }
+
+    @Test
+    void aSlowFetchPastTheEndGivesAUsedCredentialNoSecondYes() {
+        Instant[] now = {NOW};
+        Guard.Options options = quiet().clock(new Clock() {
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { return this; }
+            @Override public Instant instant() { return now[0]; }
+        }).fetchStatusList(url -> "{}");
+        assertTrue(guard(FakeCore.with(FakeCore.mark("k", LATER)), options).check("{}", READ).allowed());
+        // The core answers as if the time it was told were still the first one.
+        FakeCore core = FakeCore.with(askFor("statusLists", "https://a.example/1"), FakeCore.mark("k", LATER));
+        Decision d = guard(core, options.fetchStatusList(url -> {
+            now[0] = Instant.ofEpochSecond(LATER + 1);
+            return "{}";
+        })).check("{}", READ);
+        refused(d, GuardReason.DID_NOT_VERIFY, FAILED);
+        assertEquals("the credential ended during the check", d.note());
+        assertEquals(Instant.ofEpochSecond(LATER + 1).toString(), core.asked("step").get(1).get("now"));
+    }
+
     // -- fetching -----------------------------------------------------------------
 
     @Test
@@ -473,6 +514,31 @@ class GuardTest {
             assertEquals(0, marked.get());
             assertEquals("5-Qm", versions.get(WEBVH));
         }
+    }
+
+    @Test
+    void ofTwoCallsWithTwoVersionsOfOneLogTheOlderIsRefused() {
+        DidVersions versions = new DidVersions(10);
+        AtomicInteger marked = new AtomicInteger();
+        Decision[] newer = {null};
+        // While the first call fetches the older log, a second one is decided on the newer log.
+        FakeCore second = FakeCore.with(askFor("logs", WEBVH), seen(FakeCore.mark("b", LATER), "\"3-Qm\""));
+        FakeCore first = FakeCore.with(askFor("logs", WEBVH), seen(FakeCore.mark("a", LATER), "\"2-Qm\""));
+        Guard.Options options = logs(versions).replayStore((key, until, now) -> marked.incrementAndGet() > 0);
+        options.fetchDidLog(did -> {
+            Guard.Options other = quiet().fetchDidLog(same -> "the newer log");
+            other.versions = versions;
+            newer[0] = guard(second, other).check("{}", READ);
+            return "the older log";
+        });
+        Decision older = guard(first, options).check("{}", READ);
+        assertTrue(newer[0].allowed());
+        refused(older, GuardReason.DID_NOT_VERIFY, FAILED);
+        assertEquals("a DID's log is older than one that was seen before", older.note());
+        assertEquals(0, marked.get());
+        assertEquals("3-Qm", versions.get(WEBVH));
+        // The core was told of the newer one too.
+        assertTrue(GuardNative.write(first.asked("step").get(1).get("answers")).contains("\"seen\":\"3-Qm\""));
     }
 
     @Test
