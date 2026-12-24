@@ -380,7 +380,7 @@ rules = Rules(target="crm", roots=["did:key:z6Mk..."]).allow("read_customer", re
 
 It is read the same way the file is, so the checks are the same, and so are the messages when something is wrong. \`Rules()\` on its own allows nothing. Each \`.allow(...)\` adds one rule, and every rule needs a resource.
 
-Pass it wherever a policy goes: \`Guard(rules)\`, \`FastMCP("crm", policy=rules)\`, or \`vouch.verify(credential, policy=rules)\`.`,
+Pass it wherever a policy goes: \`Guard(rules)\`, \`FastMCP("crm", policy=rules)\`, or \`vouch.verify(credential, policy=rules)\`. \`vouch.verify\` then checks the credential against those rules too.`,
         helpLinks: [{ label: 'Write the rules in Python', href: '/help/#rules-in-python' }],
       },
       {
@@ -702,7 +702,7 @@ In TypeScript, \`@vouch-protocol-official/mcp-guard\` works with both lines too.
 result = await agent_id.call(session, "read_customer", id=1, target="crm")
 \`\`\`
 
-\`agent_id\` is your agent, and \`session\` is your MCP client session (on mcp 2.x, a \`Client\`). The server says what to sign for each tool, and \`call\` signs exactly that, with a new credential for each call. With a grant, leave out \`target=\`: the grant's target is used.
+\`agent_id\` is your \`AgentIdentity\`, and \`session\` is your MCP client session (on mcp 2.x, a \`Client\`). The server says what to sign for each tool, and \`call\` signs exactly that, with a new credential for each call. With a grant, leave out \`target=\`: the grant's target is used.
 
 If the server doesn't say clearly what to sign, or the call doesn't fit, nothing is sent. You get \`CallNotSent\`, and the message says what to fix.`,
         helpLinks: [{ label: 'One line from Python', href: '/help/#call-from-python' }],

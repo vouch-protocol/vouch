@@ -461,7 +461,7 @@ from vouch.policy import Rules
 rules = Rules(target="payments", issuers=["did:key:z6Mk..."]).allow("pay", resource="invoice/*")
 ```
 
-Pass `rules` wherever a policy goes: `Guard(rules)`, `FastMCP("payments", policy=rules)`, or `vouch.verify(credential, policy=rules)`.
+Pass `rules` wherever a policy goes: `Guard(rules)`, `FastMCP("payments", policy=rules)`, or `vouch.verify(credential, policy=rules)`. `vouch.verify` then checks the credential against those rules too.
 
 Then one guard decides every call, and a thin adapter puts it in front of your framework. Each credential must name exactly this call (its action, this service as the target, and the call's resource), come from a trusted issuer, live no longer than the policy allows, and be unused. It is marked used only after every other check passes.
 
@@ -519,7 +519,7 @@ On the calling side, one line signs a call and sends it. `call` reads what the s
 
 ```python
 result = await agent_id.call(session, "pay_invoice", number="42", target="payments")
-# agent_id is your vouch.Agent; session is your MCP ClientSession (on mcp 2.x, a Client).
+# agent_id is your vouch.AgentIdentity; session is your MCP ClientSession (on mcp 2.x, a Client).
 # With a grant, leave out target=: the grant's target is used.
 ```
 

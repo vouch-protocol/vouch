@@ -35,7 +35,8 @@ class Rules:
     Each :meth:`allow` adds one rule and gives back a new ``Rules``; the one
     it was called on does not change. Use it wherever a policy is taken:
     ``FastMCP(policy=rules)``, ``Guard(rules)``, ``guard_server(...)``, the
-    MCP signer, ``vouch.verify(..., policy=rules)``.
+    MCP signer, ``vouch.verify(..., policy=rules)`` (which then checks the
+    credential's action, target and resource against the rules too).
 
     Nothing is allowed by default. ``Rules()`` allows nothing. A rule needs a
     resource (it never means "everything"), and a target, its own or the one

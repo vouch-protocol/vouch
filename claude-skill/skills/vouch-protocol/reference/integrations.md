@@ -696,9 +696,9 @@ In Python, one line signs a call and sends it:
 result = await agent_id.call(session, "read_file", path="reports/q3.txt", target="files")
 ```
 
-- `agent_id` is a `vouch.Agent`. `session` is an MCP `ClientSession`, or on mcp 2.x a `Client`.
+- `agent_id` is a `vouch.AgentIdentity`. `session` is an MCP `ClientSession`, or on mcp 2.x a `Client`.
 - It reads what the server publishes for the tool, in the tool's `_meta` under `com.vouch-protocol/intent`, and signs exactly that: the filled-in template, or every argument when the server says `{"arguments": "all"}`.
-- Each call, and on mcp 2.x each round of a call, gets a new credential that lasts 60 seconds.
+- Each call, and on mcp 2.x each round of a call (up to three rounds for one call), gets a new credential that lasts 60 seconds.
 - `target=` is never read from the server. Under a grant it can be left out, and the grant's target is used. Pass the grant as `parent_credential=`, or set `VOUCH_GRANT`.
 - When the server says nothing clear about the tool, when the arguments don't fit, or when the grant doesn't cover the call, it raises `vouch.exceptions.CallNotSent` and sends nothing.
 

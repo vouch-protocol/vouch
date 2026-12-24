@@ -398,8 +398,9 @@ class Agent:
         What is signed is what the server publishes for the tool: a resource
         template filled from the arguments, or all the arguments. The target
         is ``target=``, or the one the agent's grant is for, and never what
-        the server says. Each call (and each round of one) gets a credential
-        of its own, valid for 60 seconds, sent in the call's ``_meta``.
+        the server says. Each call (and on MCP 2.x each round of one, up to
+        three rounds for one call) gets a credential of its own, valid for 60
+        seconds, sent in the call's ``_meta``.
 
         Returns what ``session.call_tool`` returns; a refusal by the server
         comes back the same way, as an error result.
@@ -407,7 +408,9 @@ class Agent:
         Raises:
           vouch.exceptions.CallNotSent: the call was not sent, because the
             server says nothing clear about what to sign for the tool, the
-            arguments do not fit it, or the call is outside the grant.
+            arguments do not fit it, or the call is outside the grant. Or a
+            later round was not sent, because the server asked for more
+            rounds than one call may take.
         """
         from vouch._mcp_call import call_tool
 

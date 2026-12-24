@@ -1,4 +1,4 @@
-"""Call a tool on a guarded MCP server from plain Python: :meth:`vouch.Agent.call`.
+"""Call a tool on a guarded MCP server from plain Python: :meth:`vouch.AgentIdentity.call`.
 
 One line signs the call and sends it::
 
@@ -23,7 +23,8 @@ credential that another server accepts.
 
 Each call gets a credential of its own, valid for 60 seconds. On MCP 2.x a
 tool may ask for more input and expect the call again: each round is signed
-afresh, just before it is sent.
+afresh, just before it is sent, up to :data:`~vouch._mcp_sign.MAX_ROUNDS`
+rounds for one call, and at most one later round that answers nothing.
 
 The signing itself is :class:`vouch._mcp_sign.CallSigning`, the
 same path :class:`~vouch.integrations.langchain.mcp.SignEachCall` signs
@@ -71,7 +72,7 @@ async def call_tool(
     """Sign one call to ``tool`` for exactly what the server publishes, and send it.
 
     Args:
-      agent: the :class:`vouch.Agent` that signs.
+      agent: the :class:`vouch.AgentIdentity` that signs.
       session: an MCP 1.x ``ClientSession``, an MCP 2.x ``Client``, or an MCP
         2.x ``ClientSession``.
       tool: the tool's name.

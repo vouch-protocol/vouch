@@ -2115,7 +2115,7 @@ mcp = FastMCP("crm", policy=rules)
 - A rule is for every caller the policy trusts, unless you name one with \`did=\`.
 - A mistake stops at the line that made it, with the same message the file gives: \`<rules>: /rules/0/allow/0/resource: must be a non-empty string\`.
 
-Use it wherever a policy goes: \`Guard(rules)\`, \`FastMCP(policy=rules)\`, the MCP signer, and \`vouch.verify(credential, policy=rules)\`. \`rules.to_dict()\` gives the same rules as a policy file's JSON, to save or to check with \`vouch policy check\`.
+Use it wherever a policy goes: \`Guard(rules)\`, \`FastMCP(policy=rules)\`, the MCP signer, and \`vouch.verify(credential, policy=rules)\`, which then checks the credential against the rules too. \`rules.to_dict()\` gives the same rules as a policy file's JSON, to save or to check with \`vouch policy check\`.
 
 ## Add or remove a trusted root
 
@@ -3111,10 +3111,10 @@ In a program of your own, one line signs a call and sends it:
 result = await agent_id.call(session, "read_file", path="reports/q3.txt", target="files")
 \`\`\`
 
-- \`agent_id\` is your agent (\`vouch.Agent\`). \`session\` is the MCP client session you opened, or on mcp 2.x a \`Client\`.
+- \`agent_id\` is your \`vouch.AgentIdentity\`. \`session\` is the MCP client session you opened, or on mcp 2.x a \`Client\`.
 - The server tells every client what to sign for each tool. \`call\` reads that, and signs exactly that.
 - Each call gets a new credential that lasts 60 seconds. It goes in the call's \`_meta\`, out of the model's sight.
-- On the newest MCP, a tool can ask a question before it finishes. \`call\` signs each round again.
+- On the newest MCP, a tool can ask a question before it finishes. \`call\` signs each round again, up to three rounds for one call.
 - \`target=\` is the name the server's policy checks calls against. It is the server's name, unless its policy names another. With a grant, leave it out: \`call\` uses the grant's target. Pass the grant with \`parent_credential=grant\`, or start the program with \`VOUCH_GRANT=grant.json\`.
 
 If the server doesn't say clearly what to sign for a tool, the call is not sent. It's the same when the arguments don't fit, or when the grant doesn't cover the call. You get \`CallNotSent\`, and the message says what to fix. A call is never sent unsigned.

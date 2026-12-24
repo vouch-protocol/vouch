@@ -145,6 +145,10 @@ def test_a_lesson_is_a_notebook_with_its_outputs_cleared(path):
 
 def test_the_first_lesson_teaches_the_new_name_and_runs_in_a_throwaway_folder():
     source = "".join("".join(cell["source"]) for cell in _load(FIRST_LESSON)["cells"])
+    # It shows the one-line call and the rules in Python.
+    assert "await assistant.call(client, " in source
+    assert "await helper.call(client, " in source
+    assert "from vouch.policy import Rules" in source
     assert "from vouch import AgentIdentity" in source
     assert "`Agent` is the same class" in source
     assert "the note uses the older name, Agent" in source
@@ -172,10 +176,13 @@ def test_the_first_lesson_allows_and_refuses_what_it_says(tmp_path):
         "allowed: customer 1: Ada Lovelace",
         "refused: credential already used",
         "allowed: customer 7: Ada Lovelace",
-        "refused before sending: Delegation violates resource-narrowing rule: child "
-        "resource 'customer/8' is not a sub-resource of parent 'customer/7'",
+        "refused before sending: read_customer was not sent: it cannot be signed under the "
+        "grant (Delegation violates resource-narrowing rule: child resource 'customer/8' is "
+        "not a sub-resource of parent 'customer/7')",
         "refused: untrusted issuer",
     ], "\n".join(out)
+    # The rules written in Python are the policy file's rules.
+    assert "the same rules as the file: True" in out
     # The lesson worked in its own folder under the temporary one, and removed it.
     folder = next(line for line in out if line.startswith("lesson folder: "))
     lesson = Path(folder[len("lesson folder: ") :])
@@ -235,7 +242,7 @@ def answers(text):
 server = None
 for text in ['{"reason": "no credential"}', "not JSON", '{"error": "x"}', '["a"]', "null"]:
     connect = answers(text)
-    await call("read_customer", {"number": 1})
+    await send("read_customer", {"number": 1})
 """
     notebook = _write_notebook(
         tmp_path,
