@@ -81,7 +81,18 @@ export interface McpCallOptions {
   parentCredential?: VouchCredential | VouchCredential[];
 }
 
-/** A call to a guarded MCP server was not sent, so the server never saw it. The message says why, and what to do. */
+/**
+ * A call to a guarded MCP server was not sent, so the server never saw it. The
+ * message says why, and what to do.
+ *
+ * @example
+ * ```ts
+ * import { CallNotSent } from '@vouch-protocol-official/sdk';
+ *
+ * const error = new CallNotSent('read_customer was not sent: say which server this is, with target');
+ * console.log(error.name); // CallNotSent
+ * ```
+ */
 export class CallNotSent extends Error {
   /** What to do next, in one or two plain sentences, when the table has help for it. */
   declare readonly help?: string;

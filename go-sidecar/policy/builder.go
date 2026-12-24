@@ -96,7 +96,7 @@ func section(name string, value any) RulesOption {
 			s.refuse("add rules with Allow(...), one at a time")
 			return
 		}
-		plain, err := plainValue(value)
+		plain, err := plainCopy(value)
 		if err != nil {
 			s.refuse(err.Error())
 			return
@@ -267,9 +267,9 @@ func policyJSON(value any) ([]byte, error) {
 	return raw, nil
 }
 
-// plainValue is a copy of value as plain JSON values, so that nothing the
+// plainCopy is a copy of value as plain JSON values, so that nothing the
 // caller changes later changes these rules.
-func plainValue(value any) (any, error) {
+func plainCopy(value any) (any, error) {
 	raw, err := policyJSON(value)
 	if err != nil {
 		return nil, err
