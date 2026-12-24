@@ -118,7 +118,7 @@ const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-a
 
 The grant does not have to be in the code. Start your program with `VOUCH_GRANT=grant.json`, and `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools` sign every call under the grant in that file. A call it does not cover does not run.
 
-A call that cannot be signed answers the model with the reason, or throws with `onRefused: 'throw'`. `company.delegate({ ..., maxSpend: 100 })` caps what one call may spend, and `amount` then names what each call spends. The tool gets its credential as `vouchCredential` in its call options.
+A call that cannot be signed answers the model with the reason, or throws with `onRefused: 'throw'`. `company.delegate({ ..., maxSpend: 100 })` caps what one call may spend, and `amount` then names what each call spends. The tool runs only with the credential the signer made for that very call, and gets it as `vouchCredential` in its call options. It also gets one copy of its input that cannot be changed: the one the call was signed from. The input must be plain JSON values: one that holds a class instance, a URL, a `Date`, a `Map` or `Set`, or a typed array is refused, and the tool does not run. A tool that changes its input should change a copy of it.
 
 ## Signing Mastra tools
 
@@ -131,7 +131,7 @@ const me = await VouchAgent.create();
 const tools = signMastraTools({ readDay }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' });
 ```
 
-Each tool keeps its class, so Mastra still treats it as a Mastra tool. Its context carries the credential as `vouchCredential`. The default target is `mastra:tool`.
+Each tool keeps its class, so Mastra still treats it as a Mastra tool. The tool runs only with the credential the signer made for that very call, and its context carries that credential as `vouchCredential`. The default target is `mastra:tool`.
 
 ## Traces with OpenTelemetry
 

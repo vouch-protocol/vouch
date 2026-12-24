@@ -750,9 +750,9 @@ These are signatures. They make a record impossible to forge. They don't hide wh
     body: `
 ## The three numbers
 
-- **The last number (4.4.0 to 4.4.1): fixes.** Nothing you wrote needs to change. Upgrade any time.
-- **The middle number (4.3 to 4.4): new things.** You can choose to use them. Sometimes a security check is also made stricter on purpose, and the release notes list every one. In 4.4, for example, a private key file that other users can read is now refused.
-- **The first number (3.x to 4.0): a change to how you sign or verify.** Read the upgrade notes first.
+- **The last number (4.4.0 to 4.4.1): fixes.** Bug fixes, security fixes, clearer messages, and support for newer versions of tools Vouch Protocol already works with. Nothing you wrote should need to change. A security fix can make a check stricter, and the release notes list every such change plainly.
+- **The middle number (4.3 to 4.4): new things to use,** such as a new command, function or option. Nothing changes for you unless you use them. New things wait and ship together, about once a month at most.
+- **The first number (3.x to 4.0): a change you must act on.** Your own code or files need a change to keep working. This is rare, and such changes ship together. Read the upgrade notes first.
 
 ## How to upgrade safely
 
@@ -762,7 +762,7 @@ Upgrade the services that verify before the ones that sign. A new kind of record
 
 ## Each package counts on its own
 
-The Python package is at 4.4.0 while the TypeScript SDK is at 5.4.0. The CHANGELOG says which versions go together.
+The Python package is at 4.4.1 while the TypeScript SDK is at 5.4.1. Only a package that changed gets a new number. The CHANGELOG says which versions go together.
 
 ## Numbers that aren't package versions
 

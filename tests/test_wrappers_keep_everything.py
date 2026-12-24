@@ -130,12 +130,11 @@ ORDERS = [
 #: Orders a developer would write. They must work, not be refused.
 SENSIBLE = {
     ("audit", "register"),
-    ("audit", "sign", "register"),
     ("sign", "register"),
     ("sign", "audit", "register"),
     ("audit", "require"),
     ("sign", "require"),
-    ("audit", "sign", "require"),
+    ("sign", "audit", "require"),
     ("sign", "sign"),
     ("require", "require"),
     ("register", "register"),
@@ -180,6 +179,17 @@ def test_no_order_of_wrappers_loses_one():
             assert (len(trace.body), trace.audits) == (1, order.count("audit")), order
             assert len(trace.signatures) == ("sign" in order), order
     assert not (refused & SENSIBLE), refused & SENSIBLE
+    # Signing over a decorator that passes every argument on (as this audit
+    # one does, through ``*args, **kwargs``) names them by the function inside,
+    # so those orders work, under the grant too, called by keyword.
+    assert (
+        not {
+            ("audit", "sign"),
+            ("audit", "sign", "register"),
+            ("audit", "sign", "require"),
+        }
+        & refused
+    )
     # One check per call: a second guard would find the credential used.
     for order in itertools.permutations(("require", "register")):
         assert order in refused
@@ -672,20 +682,24 @@ def test_a_grant_binds_on_a_tool_however_it_was_signed_before(framework):
 
 
 def test_a_credential_is_handed_to_one_call_only():
+    """The credential handed over is the one the call runs with, whatever
+    was signed in between, and it is good for one call."""
+    from vouch import sign_intent
     from vouch._wrapped import handing_over
 
     seen = []
     pay = signed(_function(seen), signer=AGENT.signer)
     other = signed(_function(seen), signer=AGENT.signer)
-    with handing_over(pay):
+    handed = sign_intent("pay", target="t", resource="r", signer=AGENT.signer)
+    with handing_over(pay, handed):
         other("bob")
-        assert seen.pop() is not None  # another function signs its own call
+        assert seen.pop() not in (None, handed)  # another function signs its own call
         pay("bob")
-        assert seen.pop() is current_credential()
+        assert seen.pop() is handed is current_credential()
         pay("bob")
-        assert seen.pop()["id"]
+        assert seen.pop()["id"] != handed["id"]
     contexts = []
-    with handing_over(pay):  # the tool never ran its function
+    with handing_over(pay, handed):  # the tool never ran its function
         contexts.append(contextvars.copy_context())
     current = current_credential()
     for run in (lambda: pay("bob"), lambda: contexts[0].run(pay, "bob")):

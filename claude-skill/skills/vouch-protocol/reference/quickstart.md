@@ -71,10 +71,17 @@ writes that file for you to host.
 - `vouch init --env` prints the two `export` lines for a saved identity.
 
 **When the identity can't be used** (several saved and none named, locked with no
-passphrase set, or damaged), `sign_tools` signs nothing and logs why.
+passphrase set, or damaged), a call through `sign_tools` doesn't run. It raises
+`SigningRefusedError`, and the message says why (an OpenAI Agents SDK
+`FunctionTool` answers the model with that message). With no identity saved at all,
+a program you run yourself at a terminal first asks once whether to make one
+now. Only the computer's admin account can let such calls run unsigned (see `vouch unsigned`).
 
 - `vouch.autosign.identity_problem()` returns that text ("no identity is saved:
   run `vouch init`" when there is none), or `None` when an identity was found.
+  When looking for the identity fails, a signed call is refused with that
+  error in its message, and `identity_problem()` returns "looking for the
+  identity failed (...)". The next look comes two seconds later.
 - `current_credential()` is `None` after a call that couldn't be signed.
 
 ```python

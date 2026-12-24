@@ -1,6 +1,6 @@
 {
   "name": "@vouch-protocol-official/mcp-guard",
-  "version": "4.4.0",
+  "version": "4.4.1",
   "description": "Vouch Protocol guarded MCP servers: change one import and every tool checks a credential before it acts. A thin adapter over the SDK's guard engine.",
   "license": "Apache-2.0",
   "repository": {
@@ -32,6 +32,16 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./server": {
+      "import": {
+        "types": "./dist/server.d.ts",
+        "default": "./dist/server.js"
+      },
+      "require": {
+        "types": "./dist/server.d.cts",
+        "default": "./dist/server.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -39,18 +49,29 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts --format cjs,esm --dts --clean",
+    "build": "tsup",
     "prepublishOnly": "npm run build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "peerDependencies": {
-    "@modelcontextprotocol/sdk": ">=1.24.0",
+    "@modelcontextprotocol/sdk": ">=1.24.0 <2",
+    "@modelcontextprotocol/server": ">=2.0.0 <3",
     "@vouch-protocol-official/sdk": ">=5.4.0",
     "zod": "^3.25.0 || ^4.0.0"
   },
+  "peerDependenciesMeta": {
+    "@modelcontextprotocol/sdk": {
+      "optional": true
+    },
+    "@modelcontextprotocol/server": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@noble/post-quantum": "^0.4.0",
     "@types/node": "^20.11.0",
     "tsup": "^8.0.0",

@@ -339,9 +339,9 @@ def _resolve_identity(
     if spec is not None:
         try:
             jwk, file_did = load_private_key(spec, env.get(PASSPHRASE_ENV) or None)
+            chosen = did or env.get(DID_ENV) or file_did or did_key_for(jwk, spec)
         except KeySourceError as e:
             raise SetupError(str(e)) from None
-        chosen = did or env.get(DID_ENV) or file_did or did_key_for(jwk)
         return ResolvedIdentity(chosen, _checked_private_jwk(jwk), KEY_FROM_ENV)
 
     if dev:

@@ -328,7 +328,7 @@ stops only itself, and the log names it. For an agent at a domain (a did:web),
 the binding is checked with the key its call was checked with. A bundle can be the path of a PEM
 file: `{ 'example.org': 'workspaces-ca.pem' }`.
 
-**How `peerCertificate` reads the peer.** It's off unless given. The guard needs
+**How `peerCertificate` reads the peer.** It's off unless given. On an MCP server it's for `@vouch-protocol-official/mcp-guard` on `@modelcontextprotocol/sdk` 1.x, where each request comes with its TLS connection. The `/server` entry refuses it. The guard needs
 `spiffe` as well: with a reader and no bindings there is nothing to check, so
 that is an error that shows what to add.
 
@@ -423,7 +423,15 @@ const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-a
 
 - A call that can't be signed answers the model with the reason, or throws with
   `onRefused: 'throw'`.
+- The tool runs only with the credential the signer made for that very call. A
+  signer that gives back nothing, a credential for other arguments, or one it
+  gave before (even to a call running at the same time) is refused the same way.
 - The tool gets its credential as `vouchCredential` in its call options.
+- The tool gets one copy of its input that cannot be changed: the one the call
+  was signed from. The input must be plain JSON values: one that holds a class
+  instance, a URL, a `Date`, a `Map` or `Set`, or a typed array is refused, and
+  the tool does not run. A tool that changes its input should change a copy of
+  it.
 - `amount` signs what a call spends.
 
 ## Mastra
@@ -432,6 +440,8 @@ const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-a
 `createTool`) you give an Agent.
 
 - Each tool keeps its class, so Mastra still treats it as a Mastra tool.
+- The tool runs only with the credential the signer made for that very call,
+  checked the way `signAiSdkTools` checks it.
 - Its context carries `vouchCredential`.
 - The options are those of `signAiSdkTools`, and the default target is
   `mastra:tool`.

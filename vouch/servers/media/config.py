@@ -183,9 +183,9 @@ def load_held_key(env: Optional[Dict[str, str]] = None) -> Tuple[Dict[str, str],
         )
     try:
         jwk_text, file_did = load_private_key(spec, passphrase_from_env())
+        did = named or file_did or did_key_for(jwk_text, spec)
     except KeySourceError as e:
         raise BridgeConfigError(str(e)) from None
-    did = named or file_did or did_key_for(jwk_text)
     return {did: _private_jwk_json(did, jwk_text)}, did
 
 

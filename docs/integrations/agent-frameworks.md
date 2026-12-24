@@ -23,16 +23,20 @@ Think of it as a signed work order. Before the tool runs, the wrapper writes dow
 2. If the agent works under a grant (`parent=`), the call is signed as a link of that grant's chain. The grant can only narrow what the agent may do.
 3. If the call cannot be signed, the tool does not run. The model gets the refusal as the tool's answer, so it sees why and the run goes on.
 
+A function you signed yourself with `@signed`, and passed in with no settings of its own, is left as it is: it signs, or refuses, each call itself. Its refusal is an error from inside the tool, so the framework reports it the way it reports any tool error, and Pydantic AI stops the run. `on_refused` does not apply to it. [Deterministic signing](deterministic-signing.md) says what each framework shows the model.
+
 A call cannot be signed when:
 
 - there is no identity to sign it (run `vouch init`, or pass `signer=`);
+- its arguments cannot be signed as they are: a path with a `..` part, an amount below zero, or a value with no exact JSON form, such as text that is not valid Unicode;
+- the signer fails, or gives back something other than the credential for that call (an adapter around an `Agent` hands back the very object `Agent.sign` returned, never a copy);
 - it reaches outside the grant (another action, target or resource);
 - it spends more than the grant's `maxSpend`, or does not say what it spends under a grant that caps spend;
 - the grant has expired.
 
-A tool never runs unsigned. Anything a wrapper does not know how to sign is refused with `TypeError` when you wrap it, so it cannot slip through.
+A tool never runs unsigned on its own. Anything a wrapper does not know how to sign is refused with `TypeError` when you wrap it, so it cannot slip through. In Python, only your computer's admin account can let calls that cannot be signed run unsigned: `vouch unsigned run` prints the one line to run with `sudo` (see [deterministic signing](deterministic-signing.md)). No code argument and no environment variable turns it on, and a call under a grant, or one refused for its own arguments, is still refused. The TypeScript wrappers always refuse.
 
-The refusal the model sees starts with `Refused by Vouch Protocol, so the tool did not run:` and then says why. Pass `on_refused="raise"` (TypeScript: `onRefused: 'throw'`) to raise `SigningRefusedError` instead.
+The refusal the model sees starts with `Refused by Vouch Protocol, so the tool did not run:` and then says why. Pass `on_refused="raise"` to raise `SigningRefusedError` instead. In TypeScript, the AI SDK wrapper's `onRefused: 'throw'` throws `AiSdkSigningRefused`.
 
 ## The options
 
@@ -47,8 +51,8 @@ Every wrapper takes the same options:
 | `resource` | Like `target`. Under a grant that narrows the resource, pass a template that names the arguments, for example `"calendar:{user}/{day}"`. |
 | `amount` | The argument that holds what a call spends, or a function of the arguments. Signed as `intent.amount` and checked against the grant's `maxSpend`. |
 | `valid_seconds` | How long each call's credential stays valid. |
-| `on_signed` | Receives each credential, for your log or to pass on. If it raises, the call is refused and does not run. |
-| `on_refused` | `"answer"` (the default) or `"raise"`. |
+| `on_signed` | Receives each credential, for your log or to pass on. If it raises, the call is refused and does not run. It must be a plain function: nothing awaits it, so an async one is refused when the tool is made. |
+| `on_refused` | `"answer"` (the default) or `"raise"`. A function you signed with `@signed` refuses for itself, so it does not use this. |
 
 The credential for the call in progress is also available to the tool body as `vouch.current_credential()`.
 

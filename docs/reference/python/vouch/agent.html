@@ -326,7 +326,10 @@ opt-in action so it does not leak by accident.</p>
             <div class="docstring"><p>Sign an intent as a Vouch Credential. Same return as
 <code>Signer.sign()</code>; <code>parent_credential</code> is a grant or a grant chain
 (a list of grants, root first). Left out, it is the grant the
-environment variable <code>VOUCH_GRANT</code> names, when there is one.</p>
+environment variable <code>VOUCH_GRANT</code> names, when there is one. What
+comes back is checked as the tool helpers check it: a credential for
+this very intent, signed with this agent's key, valid now and never
+given before.</p>
 </div>
 
 

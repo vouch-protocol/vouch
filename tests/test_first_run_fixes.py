@@ -156,17 +156,18 @@ def test_protect_refuses_to_pick_between_several_identities(keystore, caplog):
     ran = []
     tool = vouch.sign_tools([lambda: ran.append(1)])[0]
     with caplog.at_level(logging.ERROR, logger="vouch.autosign"):
-        tool()
-    # The tool still runs (signing never blocks it), but nothing is signed as
-    # an identity nobody chose.
-    assert ran == [1] and autosign.current_credential() is None
+        with pytest.raises(autosign.SigningRefusedError, match="set VOUCH_DID"):
+            tool()
+    # The tool does not run, and nothing is signed as an identity nobody chose.
+    assert ran == [] and autosign.current_credential() is None
     problem = autosign.identity_problem()
     expected = (
         f"several identities are saved ({', '.join(sorted([first.did, second.did]))}): set "
         "VOUCH_DID to the one to sign as"
     )
     assert problem == expected
-    assert expected in caplog.text and "Tool calls are not signed until then" in caplog.text
+    assert expected in caplog.text
+    assert "Calls that must be signed are refused until then" in caplog.text
 
 
 def test_protect_signs_as_the_identity_vouch_did_names(keystore, monkeypatch):

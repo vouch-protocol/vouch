@@ -14,6 +14,10 @@ grant, or with no identity to sign it does not run: the model gets the
 refusal as the tool's output and the run goes on. Pass
 ``on_refused="raise"`` to raise :class:`SigningRefusedError` instead.
 
+A function you signed yourself with ``@signed``, passed with no settings of
+its own, is left as it is: it signs, or refuses, each call itself, and the
+agent gives the model its refusal as an error result.
+
 Example::
 
     from llama_index.core.agent.workflow import FunctionAgent
@@ -37,6 +41,7 @@ from llama_index.core.tools import FunctionTool, ToolOutput
 from llama_index.core.tools.function_tool import async_to_sync, sync_to_async
 from llama_index.core.tools.types import AsyncBaseTool, BaseTool, ToolMetadata
 
+from vouch._person import offer_identity_soon
 from vouch._wrapped import is_signed
 from vouch.autosign import AmountField, IntentField, OnSigned, to_wrap
 from vouch.integrations._toolsign import (
@@ -100,6 +105,8 @@ class SignedTool(AsyncBaseTool):
         return self._tool(*args, **kwargs)
 
     async def acall(self, *args: Any, **kwargs: Any) -> ToolOutput:
+        signing = self._signing
+        await offer_identity_soon(self.metadata.get_name(), signing.signer, signing.parent)
         refused = self._sign(args, kwargs)
         if refused is not None:
             return refused
@@ -193,6 +200,12 @@ def _sign_function_tool(tool: FunctionTool, signing: CallSigner) -> FunctionTool
     signed = copy.copy(tool)
     signed._fn = wrap_callable(sync, name, signing, is_context=_is_context)
     signed._async_fn = wrap_callable(asynchronous, name, signing, is_context=_is_context)
+    # The function the tool was made from, which CodeActAgent calls itself.
+    real = getattr(tool, "_real_fn", None)
+    if real is not None and real is tool._fn:
+        signed._real_fn = signed._fn
+    elif real is not None and real is tool._async_fn:
+        signed._real_fn = signed._async_fn
     return signed
 
 

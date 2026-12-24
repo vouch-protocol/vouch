@@ -98,8 +98,11 @@ async def get_weather(city: str) -&gt; str: ...
 
 <p><code>sign_tools([...])</code> also signs a <code>FunctionTool</code> that was already made: it
 signs the model's JSON arguments before the SDK runs the tool. When a call
-cannot be signed under the grant, the tool does not run and the model gets
-the refusal as the tool's answer.</p>
+cannot be signed (no identity, a signer that fails, or a call outside the
+grant), the tool does not run and the model gets the refusal as the tool's
+answer. Given no settings of its own, a tool made from a function you signed
+with <code>@signed</code> is left as it is: that function signs, or refuses, each call
+itself, and the SDK reports its refusal the way it reports any tool error.</p>
 
 <p>Neither imports the OpenAI SDK, so the core package carries no extra dependency;
 the standalone <code>vouch-openai</code> package declares <code>openai</code> for you.</p>
@@ -154,10 +157,10 @@ running, under the function name unless <code>action</code> is given, and binds 
 call arguments by parameter name (<code>get_weather("Paris")</code> binds
 <code>{"city": "Paris"}</code>). An Agents SDK context argument
 (<code>RunContextWrapper</code> / <code>ToolContext</code>) is not part of the arguments. An
-<code>async def</code> tool stays async. The tool runs whether or not an identity is
-resolved; when none is, signing is skipped and the call proceeds unsigned.
-With <code>parent</code> (a delegation grant), a call that cannot be signed under
-the grant is not run: <code><a href="#SigningRefusedError">SigningRefusedError</a></code> is raised.</p>
+<code>async def</code> tool stays async. A call that cannot be signed is not run:
+<code><a href="#SigningRefusedError">SigningRefusedError</a></code> is raised, for example "run <code>vouch init</code>" when no
+identity is saved. With <code>parent</code> (a delegation grant), so is a call
+outside the grant.</p>
 
 <p><code>target</code> and <code>resource</code> take a fixed string, a template such as
 <code>"calendar:{user}/{day}"</code> filled from the call's arguments, or a
@@ -217,6 +220,18 @@ default the target of the grant <code>VOUCH_GRANT</code> names, else
 receiver must compute the same string).</li>
 </ul>
 
+<p>Returns None only when the call cannot be signed and the computer's
+admin account let such calls run unsigned (see <code>vouch unsigned</code>); then
+run it unsigned.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>SigningRefusedError:</strong>  there is no identity to sign the call, so do not
+run it. The message says what to do, for example run <code>vouch init</code>.</li>
+<li><strong>ValueError:</strong>  the call reaches outside the grant <code>VOUCH_GRANT</code> names.</li>
+</ul>
+
 <p>Example::</p>
 
 <pre><code>for call in message.tool_calls:
@@ -237,11 +252,13 @@ receiver must compute the same string).</li>
     </div>
     <a class="headerlink" href="#SigningRefusedError"></a>
     
-            <div class="docstring"><p>A call made under a delegation grant could not be signed under it.</p>
+            <div class="docstring"><p>A call that was to be signed could not be signed, so it is not run.</p>
 
-<p>The call is not run. This happens when the call reaches outside the grant
-(another action, target or resource than the grant allows), or when no
-identity is available to sign it.</p>
+<p>This happens when no identity can sign it (none is saved, it is locked or
+damaged, <code>VOUCH_KEY</code> is broken, or the signer fails), and under a
+delegation grant when the call reaches outside the grant (another action,
+target or resource than the grant allows). The message says what to do,
+for example run <code>vouch init</code>.</p>
 </div>
 
 

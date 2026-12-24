@@ -723,7 +723,8 @@ export async function generateDidKeyIdentity(): Promise<{
 /**
  * Sign an intent as a Vouch Credential in one line, no Signer to construct.
  * Without a `parentCredential` it is signed under the grant the environment
- * variable `VOUCH_GRANT` names, when there is one.
+ * variable `VOUCH_GRANT` names, when there is one. What comes back is checked
+ * as `agent.sign` checks it.
  *
  * The sending-side counterpart to {@link verify}:
  * ```typescript

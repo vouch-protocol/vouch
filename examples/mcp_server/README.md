@@ -5,7 +5,8 @@ An ordinary filesystem MCP server exposing `read_file`, `write_file`,
 one import:
 
 ```python
-from vouch.guard.mcp import FastMCP          # was: from mcp.server.fastmcp import FastMCP
+from vouch.guard.mcp import FastMCP          # was: from mcp.server import MCPServer (mcp 2.x)
+                                             # or: from mcp.server.fastmcp import FastMCP (mcp 1.x)
 ```
 
 Every tool registered on that server is protected by default. Before a tool body

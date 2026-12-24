@@ -32,7 +32,7 @@ import {
   StoredIdentity,
 } from './keystore';
 import { ed25519KeyFromDidKey } from './did-resolve';
-import { grantFor } from './operator-grant';
+import { grantFor, signChecked } from './operator-grant';
 import { Signer, generateIdentity } from './signer';
 import type { CredentialVerificationResult, SignOptions } from './types';
 import type { VouchCredential } from './vc';
@@ -280,7 +280,9 @@ export class Agent {
   /**
    * Sign an intent as a Vouch Credential. Without a `parentCredential` it is
    * signed under the grant the environment variable `VOUCH_GRANT` names, when
-   * there is one.
+   * there is one. What comes back is checked as the tool helpers check it:
+   * a credential for this very intent, signed by this agent's key, valid now
+   * and never given before.
    */
   async sign(opts: SignOptions): Promise<VouchCredential> {
     return (await grantFor(this.signerInstance, opts?.parentCredential)).sign(this.signerInstance, opts);
@@ -329,12 +331,16 @@ export class Agent {
     if (under.path !== undefined && !opts.to) throw new Error('a grant needs to, the DID of the agent it is for');
     try {
       return under.handOn(
-        await this.signerInstance.sign({
-          intent: intent as never,
-          validSeconds: opts.validSeconds,
-          reputationScore: opts.reputationScore,
-          parentCredential: under.parent,
-        }),
+        await signChecked(
+          this.signerInstance,
+          {
+            intent: intent as never,
+            validSeconds: opts.validSeconds,
+            reputationScore: opts.reputationScore,
+            parentCredential: under.parent,
+          },
+          under.parent,
+        ),
       );
     } catch (error) {
       throw under.refusal(error);

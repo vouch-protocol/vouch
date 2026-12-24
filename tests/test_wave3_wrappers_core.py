@@ -288,9 +288,10 @@ class TestStaleCredential:
 
         [s] = sign_tools([step], signer=agent, resource=resource)
         s(1)
-        s(2)  # signing fails (no parent): runs unsigned
-        assert seen_in_body[0] is not None
-        assert seen_in_body[1] is None
+        assert current_credential() is not None
+        with pytest.raises(autosign.SigningRefusedError, match="cannot name the resource"):
+            s(2)  # signing fails (no parent): the call does not run
+        assert seen_in_body[0] is not None and len(seen_in_body) == 1
         assert current_credential() is None
 
     def test_sign_intent_without_identity_clears(self, agent, no_identity):
@@ -430,9 +431,10 @@ def test_a_template_no_call_could_fill_is_refused_when_the_function_is_made():
     signed(resource="reports/{nam}")(lambda **kw: kw)
 
 
-def test_a_value_that_does_not_fit_never_leaves_a_call_unsigned(caplog):
-    """With no grant the function runs either way, so it runs signed: for what
-    it would be signed for without the template."""
+def test_a_value_that_does_not_fit_refuses_the_call():
+    """With no grant too, a value the template cannot take refuses the call,
+    as ``sign_tools`` does: it is never signed for something else. Before: it
+    ran, signed for what it would be signed for without the template."""
     seen = []
 
     @signed(signer=_signer(), resource="reports/{path}", target="files")
@@ -440,7 +442,6 @@ def test_a_value_that_does_not_fit_never_leaves_a_call_unsigned(caplog):
         seen.append(current_credential())
         return path
 
-    with caplog.at_level("WARNING"):
-        assert read("../payroll") == "../payroll"
-    assert seen[0]["credentialSubject"]["intent"]["resource"] == "../payroll"
-    assert "read is signed without its template" in caplog.text
+    with pytest.raises(autosign.SigningRefusedError, match=r"read was not run: .*\{path\} has a"):
+        read("../payroll")
+    assert seen == [] and current_credential() is None

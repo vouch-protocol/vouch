@@ -105,7 +105,7 @@ Each framework has an extra of the same name on the one package. Each one issues
 - **`vouch-protocol[crewai]`** a CrewAI tool, with supervisor-to-worker delegation that can only narrow authority, never widen it.
 - **`vouch-protocol[a2a]`** binds an A2A (Agent2Agent) Agent Card to an identity, so two agents can verify each other before they collaborate.
 - **`vouch-protocol[openai]`** signs OpenAI function calls and checks them on the other side.
-- **`vouch-protocol[agent-framework]`**, **`[pydantic-ai]`**, **`[strands]`**, **`[llama-index]`** and **`[claude-agent-sdk]`** sign every tool call in Microsoft Agent Framework, Pydantic AI, AWS Strands Agents, LlamaIndex and the Claude Agent SDK. They never run a tool unsigned: a call that cannot be signed answers the model with the reason. See [docs/integrations/agent-frameworks.md](docs/integrations/agent-frameworks.md).
+- **`vouch-protocol[agent-framework]`**, **`[pydantic-ai]`**, **`[strands]`**, **`[llama-index]`** and **`[claude-agent-sdk]`** sign every tool call in Microsoft Agent Framework, Pydantic AI, AWS Strands Agents, LlamaIndex and the Claude Agent SDK. They don't run a tool unsigned on their own: a call that cannot be signed answers the model with the reason. See [docs/integrations/agent-frameworks.md](docs/integrations/agent-frameworks.md).
 - **Vercel AI SDK** and **Mastra** (TypeScript): `signAiSdkTools` and `signMastraTools` sign each tool before it runs.
 - Every wrapper takes `amount=` (TypeScript `amount`), so a grant can cap what an agent spends.
 - **`vouch-protocol[goose]`** registers the MCP signer as an extension for Block's Goose agent, so a Goose session can sign and verify out of the box.
@@ -346,6 +346,8 @@ tools = sign_tools([search])     # each call is signed before the tool runs
 tools[0]("vouch protocol")
 print(current_credential()["issuer"])
 ```
+
+A call that cannot be signed does not run. It stops with `SigningRefusedError`, and the message says what to fix, such as "run `vouch init`" when no identity is saved.
 
 ### 3. Check it (service side)
 
@@ -760,7 +762,7 @@ Works with all major AI frameworks out-of-the-box:
 
 - **Model Context Protocol (MCP)**: a signer for Claude Desktop and Cursor, and a guard for MCP servers
 - **LangChain**: sign tool calls automatically
-- **Microsoft Agent Framework, Pydantic AI, AWS Strands, LlamaIndex, Claude Agent SDK**: every tool call signed, never run unsigned
+- **Microsoft Agent Framework, Pydantic AI, AWS Strands, LlamaIndex, Claude Agent SDK**: every tool call signed, and a call that cannot be signed does not run
 - **Mastra and the Vercel AI SDK** (TypeScript): signed tools
 - **CrewAI**: multi-agent identity management
 - **AutoGPT**: autonomous agent signing

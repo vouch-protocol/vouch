@@ -84,8 +84,15 @@ from vouch.keys import (
     KeyManager,
     KeyPair,
     WrongPasswordError,
+    ask_new_passphrase,
     generate_identity,
+    NewIdentity,
+    key_file_path as _key_file_path,
+    make_identity,
+    new_keys,
     passphrase_from_env,
+    quiet_plaintext_log as _quiet_plaintext_log,
+    write_key_file,
 )
 import getpass
 
@@ -142,26 +149,25 @@ def setup_logging(verbose: bool = False, connect: bool = False) -> None:
         logging.basicConfig(level=level, format="%(levelname)s: %(message)s")
 
 
-def _print_agent_quickstart(keys, file=None, several: bool = False) -> None:
+def _print_agent_quickstart(keys, file=None, several: bool = False, locked: bool = False) -> None:
     """Print the lines that make an agent sign every tool call as this identity.
 
     Once an identity is saved (here) or exported, ``vouch.sign_tools`` resolves it
     automatically. The snippet runs as printed. With ``several`` identities
-    saved, it says to name this one with VOUCH_DID first.
+    saved, it says to name this one with VOUCH_DID first; when it is
+    ``locked``, to set VOUCH_KEY_PASSPHRASE first.
     """
     file = file or sys.stdout  # resolve at call time, not import time
     print("\n🚀 You're set up. Sign every tool call your agent makes:\n", file=file)
     for line in (
         "from vouch import sign_tools, current_credential",
-        "from vouch.autosign import identity_problem",
         "",
         "def search(query: str) -> str:      # one of your agent's tools",
         '    return "results for " + query',
         "",
         "tools = sign_tools([search])         # the list of tools your agent calls",
-        'tools[0]("vouch protocol")          # signed before it runs',
-        "credential = current_credential()",
-        'print(credential["issuer"] if credential else identity_problem())',
+        'tools[0]("vouch protocol")          # signed before it runs, or refused',
+        'print(current_credential()["issuer"])  # the identity that signed it',
     ):
         print(f"    {line}" if line else "", file=file)
     if several:
@@ -170,7 +176,13 @@ def _print_agent_quickstart(keys, file=None, several: bool = False) -> None:
             "sign_tools() signs as the identity it names.",
             file=file,
         )
-    else:
+    if locked:
+        print(
+            "\n   This identity is locked with a passphrase, so set VOUCH_KEY_PASSPHRASE "
+            "first: sign_tools() unlocks it with that.",
+            file=file,
+        )
+    if not (several or locked):
         print(
             "\n   (sign_tools() finds this identity in your keystore: no wiring needed)",
             file=file,
@@ -200,31 +212,13 @@ _PQ_PACKAGE_MISSING = (
 )
 
 
-def _key_file_path(km: KeyManager, did: str) -> str:
-    """Where `vouch init` writes an identity's key file: $VOUCH_DIR/keyfiles,
-    beside the keystore folder, named like the identity's keystore entry."""
-    folder = os.path.join(os.path.dirname(os.path.abspath(km.key_dir)), "keyfiles")
-    return os.path.join(folder, os.path.basename(km._get_filename(did)))
-
-
 def _write_key_file(km: KeyManager, keys: KeyPair) -> Optional[str]:
-    """Write the identity as a key file (the Multikey format VOUCH_KEY and the
-    sidecar's --key read), readable only by its owner. An existing file is
-    kept. Returns the path, or None when it could not be written (the reason
-    is printed; the identity itself is saved either way)."""
-    from vouch.keys import keyfile
-
-    path = _key_file_path(km, keys.did)
-    try:
-        if os.path.exists(path):
-            return path
-        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-        keyfile.save(path, keyfile.from_key_pair(keys))
-    except FileExistsError:
-        return path
-    except Exception as e:  # noqa: BLE001 - the identity is saved; say why the copy is not
-        print(f"Warning: the key file was not written ({e})", file=sys.stderr)
-        return None
+    """Write the identity as a key file (see ``vouch.keys.write_key_file``).
+    Returns the path, or None when it could not be written (the reason is
+    printed; the identity itself is saved either way)."""
+    path, problem = write_key_file(km, keys)
+    if problem is not None:
+        print(f"Warning: the key file was not written ({problem})", file=sys.stderr)
     return path
 
 
@@ -532,35 +526,6 @@ def _did_for_domain(domain: str) -> Tuple[Optional[str], Optional[str]]:
     return did, None
 
 
-def _make_keys(did: Optional[str], post_quantum: bool) -> Tuple[KeyPair, bool]:
-    """New keys: the did:web identity ``did`` (as ``_did_for_domain`` wrote
-    it), else a did:key. The second value is True when the post-quantum key
-    was asked for but could not be made (the package for it is missing)."""
-    domain = did[len("did:web:") :] if did and did.startswith("did:web:") else None
-    try:
-        return generate_identity(domain, post_quantum=post_quantum), False
-    except ImportError:
-        return generate_identity(domain), True
-
-
-class _DropPlaintextNotice(logging.Filter):
-    def filter(self, record: logging.LogRecord) -> bool:
-        return "WITHOUT a password" not in str(record.msg)
-
-
-@contextlib.contextmanager
-def _quiet_plaintext_log() -> Iterator[None]:
-    """Hold back the keystore's log line about a key saved without a
-    passphrase, for a command that prints its own warning."""
-    target = logging.getLogger("vouch.keys")
-    notice = _DropPlaintextNotice()
-    target.addFilter(notice)
-    try:
-        yield
-    finally:
-        target.removeFilter(notice)
-
-
 def _unattended_passphrase(args: argparse.Namespace) -> Optional[str]:
     """The passphrase for a new identity saved without questions (--yes, or no
     terminal): VOUCH_KEY_PASSPHRASE when it is set, so an unattended run can
@@ -582,11 +547,11 @@ def _asks_for_passphrase(args: argparse.Namespace) -> bool:
 
 
 def _save_new_identity(
-    km: KeyManager, keys: KeyPair, args: argparse.Namespace, out
-) -> Tuple[bool, bool]:
-    """Save a new identity, asking for a passphrase at a terminal (unless
-    --yes). Returns (saved, locked with a passphrase); when it is not saved
-    the reason is printed.
+    km: KeyManager, keys: KeyPair, args: argparse.Namespace, out, key_file: bool = True
+) -> Optional[NewIdentity]:
+    """Save a new identity with ``vouch.keys.make_identity``, asking for a
+    passphrase at a terminal (unless --yes). Returns what was saved, or None
+    when nothing was (the reason is printed).
 
     Raises:
       IdentityExistsError: another program saved this identity a moment ago.
@@ -595,29 +560,19 @@ def _save_new_identity(
     # `vouch init` never hangs; VOUCH_KEY_PASSPHRASE still encrypts the key.
     passphrase = _unattended_passphrase(args)
     if _asks_for_passphrase(args):
-        print("\n🔐 Secure Storage", file=out)
-        try:
-            passphrase = getpass.getpass(
-                f"Enter passphrase for {keys.did} (leave empty for no encryption): "
-            )
-            confirm = getpass.getpass("Confirm passphrase: ") if passphrase else ""
-        except (EOFError, KeyboardInterrupt):
-            print("\nCancelled: no identity was saved.", file=sys.stderr)
-            return False, False
-        if passphrase != confirm:
-            print("❌ Error: Passphrases do not match", file=sys.stderr)
-            return False, False
+        answered, passphrase = ask_new_passphrase(keys.did, out)
+        if not answered:
+            return None
     try:
-        # The CLI says itself that the key is saved without a passphrase, so
-        # the keystore's own log line about it is held back (said once).
-        with _quiet_plaintext_log():
-            km.create_identity(keys, passphrase or None)
+        made = make_identity(passphrase, km, keys, key_file=key_file)
     except IdentityExistsError:
         raise
     except Exception as e:
         print(f"❌ Error saving identity: {e}", file=sys.stderr)
-        return False, False
-    return True, bool(passphrase)
+        return None
+    if made.key_file_problem is not None:
+        print(f"Warning: the key file was not written ({made.key_file_problem})", file=sys.stderr)
+    return made
 
 
 def _print_env_exports(keys: KeyPair, note: str) -> None:
@@ -709,12 +664,14 @@ def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
         return 1
 
     # Nothing saved yet: create the identity and save it, then print it.
-    keys, pq_missing = _make_keys(did, post_quantum=True)
+    keys = new_keys(did)
+    pq_missing = keys.mldsa44_keypair() is None
     locked = False
     try:
-        saved_it, locked = _save_new_identity(km, keys, args, out=sys.stderr)
-        if not saved_it:
+        made = _save_new_identity(km, keys, args, out=sys.stderr, key_file=False)
+        if made is None:
             return 1
+        locked = made.locked
     except IdentityExistsError:
         # Another program created it a moment ago. Print that one instead.
         existing = _open_saved_identity(km, keys.did)
@@ -873,7 +830,10 @@ def _init_webvh(args: argparse.Namespace) -> int:
     if not passphrase:
         print("⚠️  Warning: Key saved in PLAIN TEXT. Use a passphrase for security.")
     _print_webvh_next_steps(did)
-    _print_agent_quickstart(keys)
+    several = len(_saved_dids(km)) > 1
+    if several:
+        _print_commands_for(did)
+    _print_agent_quickstart(keys, several=several, locked=bool(passphrase))
     return 0
 
 
@@ -1057,18 +1017,18 @@ def cmd_init(args: argparse.Namespace) -> int:
                 return 1
 
         # Generate keys: the Ed25519 key and, saved beside it, the ML-DSA-44 key.
-        keys, pq_missing = _make_keys(did, post_quantum=True)
+        keys = new_keys(did)
+        pq_missing = keys.mldsa44_keypair() is None
         did = keys.did
         path = km._get_filename(did)
         try:
-            saved_it, locked = _save_new_identity(km, keys, args, out=sys.stdout)
+            made = _save_new_identity(km, keys, args, out=sys.stdout)
         except IdentityExistsError:
             # Another program created it a moment ago. Keep that one.
             return _keep_existing_identity(did, args)
-        if not saved_it:
+        if made is None:
             return 1
-
-        key_file = None if locked else _write_key_file(km, keys)
+        locked, key_file = made.locked, made.key_file
         print("🔑 NEW AGENT IDENTITY GENERATED\n")
         print(f"DID: {keys.did}")
         print(f"✅ Identity saved to: {path}")
@@ -1086,7 +1046,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             _print_did_key_note()
         if several:
             _print_commands_for(did)
-        _print_agent_quickstart(keys, several=several)
+        _print_agent_quickstart(keys, several=several, locked=locked)
         return 0
 
     except IdentityError as e:  # a saved identity under that name cannot be used
@@ -1293,6 +1253,7 @@ def _signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
     keystore folder. None when
     there is none (the error is already printed)."""
     from vouch.keys.source import KeySourceError, did_key_for, key_spec, load_private_key
+    from vouch.keys.source import check_private_half
 
     key_option = getattr(args, "key", None)
     key_source = "--key" if key_option else "VOUCH_KEY"
@@ -1316,7 +1277,8 @@ def _signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
                 if key_option:
                     raise KeySourceError(str(e).replace("VOUCH_KEY", "--key", 1)) from None
                 raise
-            key_did = key_did or did_key_for(private_key)
+            check_private_half(private_key, spec, key_source)
+            key_did = key_did or did_key_for(private_key, spec, key_source)
     except KeySourceError as e:
         print(f"Error: {e}", file=sys.stderr)
         return None
@@ -3764,7 +3726,7 @@ def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
     elif spec is not None and spec.kind != "ephemeral":
         key, file_did = load_private_key(spec, passphrase_from_env())
         if is_did_key:
-            ours = did_key_for(key) == did
+            ours = did_key_for(key, spec) == did
         elif file_did != did:
             unreadable = keystore_problem(did, links=False)
             renamed = shell_did == did and did not in held and unreadable is None
@@ -4197,6 +4159,109 @@ def cmd_whoami(args: argparse.Namespace) -> int:
     return 0
 
 
+_UNSIGNED_SAYS = {
+    "refuse": "a signed call that cannot be signed is refused and does not run (the default).",
+    "run": (
+        "a signed call that cannot be signed runs unsigned, with a warning. A call under a grant, "
+        "or one refused for its own arguments, is still refused."
+    ),
+}
+#: What to do when this program cannot use the admin account's file where it runs.
+_UNSIGNED_ELSEWHERE = (
+    "Nothing about the file needs fixing: run the program as your own user, outside a "
+    "container, or ask the admin account."
+)
+
+
+def cmd_unsigned(args: argparse.Namespace) -> int:
+    """Show what a signed call does when it cannot be signed, or print the
+    one line that changes it.
+
+    Refusing is the default. Only your computer's admin account can let such
+    calls run unsigned: a file only it can write,
+    ``/etc/vouch/unsigned-calls/<your user name>``, that holds the word
+    ``run``. No code argument and no environment variable turns it on, and
+    this command changes nothing itself: ``vouch unsigned run`` prints the
+    line to run with ``sudo``, and ``vouch unsigned refuse`` the line that
+    takes it back.
+    """
+    import shlex
+
+    from vouch import _person
+
+    choice = getattr(args, "choice", None)
+    now = _person.unsigned_calls()
+    path = _person.unsigned_calls_path()
+    if path is None:
+        if choice is None:
+            print(now)
+        if _person.USER_PROBLEM is not None:
+            print(
+                f"This program cannot use the admin account's file here ({_person.USER_PROBLEM})"
+                f", so a signed call that cannot be signed is refused. {_UNSIGNED_ELSEWHERE}",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                "On this computer, a signed call that cannot be signed is always refused: it "
+                "has no place that only the admin account can change.",
+                file=sys.stderr,
+            )
+        return 1 if choice == "run" else 0
+    program = _person.program_problem()
+    if program is not None:  # nothing about the file is wrong: the program cannot use it
+        if choice is None:
+            print(now)
+        print(
+            f"{program[0].upper()}{program[1:]}, so calls that cannot be signed are refused. "
+            f"{_UNSIGNED_ELSEWHERE}",
+            file=sys.stderr,
+        )
+        return 1 if choice == "run" else 0
+    if choice is None:
+        print(now)
+        print(
+            f"On this computer, {_UNSIGNED_SAYS[now]} The choice is the file {path}, which only "
+            "the admin account can change.",
+            file=sys.stderr,
+        )
+        return 0
+    if choice == "run" and now == _person.RUN:
+        print(f"It is on already: {_UNSIGNED_SAYS[now]}", file=sys.stderr)
+        return 0
+    if choice == "refuse" and not os.path.lexists(path):
+        print(f"It is off already: {_UNSIGNED_SAYS[now]}", file=sys.stderr)
+        return 0
+    problem = _person.places_problem(check_user=False)  # the program was checked above
+    if problem is not None:  # a line run as the admin account could go through a link
+        print(
+            f"{problem}, so calls that cannot be signed are refused. The admin account needs "
+            "to fix or remove it first: until then, this prints no line to run with sudo.",
+            file=sys.stderr,
+        )
+        return 1 if choice == "run" else 0
+    if choice == "run":
+        folder = shlex.quote(os.path.dirname(path))
+        line = "sudo sh -c " + shlex.quote(
+            f"umask 022 && mkdir -p {folder} && echo run > {shlex.quote(path)}"
+        )
+        print(
+            "Only your computer's admin account can let signed calls that cannot be signed run "
+            "unsigned, with a warning. Nothing will prove what they did. Calls under a grant, and "
+            "calls refused for their own arguments, are still refused. To turn it on, run this "
+            "line (it asks for the admin password):",
+            file=sys.stderr,
+        )
+    else:
+        line = f"sudo rm -f {shlex.quote(path)}"
+        print(
+            "To refuse such calls again, run this line (it asks for the admin password):",
+            file=sys.stderr,
+        )
+    print(line)
+    return 0
+
+
 _NEVER_SAVED = (
     "VOUCH_KEY=ephemeral signs each run with a new identity that is never saved, so there is no "
     "DID to name. Run `vouch init` for an identity that lasts"
@@ -4211,7 +4276,7 @@ def _own_did(given: Optional[str]) -> Optional[str]:
         spec = key_spec()
         if spec is not None and spec.kind in ("inline", "file", "keyring"):
             key, file_did = load_private_key(spec, passphrase_from_env())
-            return given or os.environ.get("VOUCH_DID") or file_did or did_key_for(key)
+            return given or os.environ.get("VOUCH_DID") or file_did or did_key_for(key, spec)
         named = given or os.environ.get("VOUCH_DID")
         if spec is not None and spec.kind == "ephemeral":
             raise KeySourceError(_NEVER_SAVED)
@@ -6284,6 +6349,25 @@ def main(argv: "list[str] | None" = None) -> int:
         "(default: VOUCH_DID, or the only saved identity)",
     )
 
+    # unsigned: what a signed call does when it cannot be signed
+    p_unsigned = subparsers.add_parser(
+        "unsigned",
+        help=(
+            "Show what a signed call does when it cannot be signed on this computer: refuse it "
+            "(the default) or run it unsigned. Only the admin account can change it"
+        ),
+    )
+    p_unsigned.add_argument(
+        "choice",
+        nargs="?",
+        choices=["run", "refuse"],
+        help=(
+            "run: print the one line that lets such calls run unsigned, with a warning, to run "
+            "with sudo; refuse: print the line that refuses them again. Without it, print the "
+            "current choice and where it is kept"
+        ),
+    )
+
     # did-document: the DID document a did:web identity hosts
     p_did_doc = subparsers.add_parser(
         "did-document",
@@ -7372,6 +7456,8 @@ def main(argv: "list[str] | None" = None) -> int:
         return cmd_did_log(args)
     elif args.command == "whoami":
         return cmd_whoami(args)
+    elif args.command == "unsigned":
+        return cmd_unsigned(args)
     elif args.command == "did-document":
         return cmd_did_document(args)
     elif args.command == "sign":

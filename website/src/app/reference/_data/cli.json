@@ -1,7 +1,7 @@
 {
   "program": "vouch",
   "description": "Vouch Protocol CLI - Identity & Reputation for AI Agents",
-  "usage": "vouch [-h] [-v] [--version] {init,whoami,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,connect,run,mcp-signer,sidecar,keys,validator,onboard} ...",
+  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,connect,run,mcp-signer,sidecar,keys,validator,onboard} ...",
   "globalOptions": [
     {
       "name": "-v, --verbose",
@@ -180,6 +180,46 @@
           "command": "vouch whoami",
           "says": "Print the DID of the saved identity.",
           "runs": true
+        }
+      ]
+    },
+    {
+      "path": "unsigned",
+      "summary": "Show what a signed call does when it cannot be signed on this computer: refuse it (the default) or run it unsigned. Only the admin account can change it",
+      "description": "",
+      "usage": "vouch unsigned [-h] [{run,refuse}]",
+      "group": false,
+      "source": "python",
+      "options": [
+        {
+          "name": "{run,refuse}",
+          "flags": [],
+          "positional": true,
+          "help": "run: print the one line that lets such calls run unsigned, with a warning, to run with sudo; refuse: print the line that refuses them again. Without it, print the current choice and where it is kept",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "choices": [
+            "run",
+            "refuse"
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "command": "vouch unsigned",
+          "says": "Print what a signed call does when it cannot be signed: refuse or run.",
+          "runs": false
+        },
+        {
+          "command": "vouch unsigned run",
+          "says": "Print the one line that lets such calls run unsigned, to run with sudo.",
+          "runs": false
+        },
+        {
+          "command": "vouch unsigned refuse",
+          "says": "Print the line that refuses such calls again.",
+          "runs": false
         }
       ]
     },

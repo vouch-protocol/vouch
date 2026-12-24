@@ -188,9 +188,7 @@ async def test_an_expired_grant_is_refused():
 
 
 async def test_no_identity_means_the_tool_does_not_run(monkeypatch):
-    import vouch.integrations._toolsign as toolsign
-
-    monkeypatch.setattr(toolsign, "resolve_signer", lambda signer=None: None)
+    monkeypatch.setattr("vouch.autosign.resolve_signer", lambda signer=None: None)
     ran = []
     answers = await run(sign_tools([calendar(ran)]), "read_day", {"user": "a", "day": "b"})
     assert ran == [] and "no identity" in answers

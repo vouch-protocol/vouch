@@ -35,6 +35,17 @@ EXAMPLES: Dict[str, List[Example]] = {
     "whoami": [
         Example("vouch whoami", "Print the DID of the saved identity.", True),
     ],
+    "unsigned": [
+        Example(
+            "vouch unsigned",
+            "Print what a signed call does when it cannot be signed: refuse or run.",
+        ),
+        Example(
+            "vouch unsigned run",
+            "Print the one line that lets such calls run unsigned, to run with sudo.",
+        ),
+        Example("vouch unsigned refuse", "Print the line that refuses such calls again."),
+    ],
     "did-document": [
         Example(
             "vouch did-document --out did.json",

@@ -174,8 +174,15 @@ names, and sent with the credential in <code>_meta</code>. A call that cannot be
 signed is not sent, and the model gets the reason as the tool's error.</li>
 <li>the answer to <code>tools/list</code>: without the <code>credential</code> argument and without
 the sentences about signing, because there is nothing left for the model to do.</li>
-<li>the answer to <code>initialize</code>: the same for the server's instructions.</li>
+<li>the answer to <code>initialize</code>, and to <code>server/discover</code> (which takes its
+place in the 2026-07-28 revision of MCP): the same for the server's
+instructions.</li>
 </ul>
+
+<p>In that revision a tool that needs an answer from the user returns, and the
+client sends the same <code>tools/call</code> again with the answers. Each of those is
+a call of its own, so each is signed afresh; the answers go through as they
+are. The relay's own requests carry the protocol version the client's do.</p>
 
 <p>What is signed is the owner's choice, never the server's: the target, and for
 each tool the <code>resource</code> template that was accepted when the connection was

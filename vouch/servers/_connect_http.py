@@ -32,12 +32,26 @@ from typing import (
 from urllib.parse import urlsplit
 
 import anyio
-import httpx
 
 from vouch._readfile import read_regular_file
-from vouch.servers._connection import ConnectError, shown_address
+from vouch.servers._connection import ConnectError
 
 logger = logging.getLogger("vouch.connect")
+
+
+def _http_library() -> Any:
+    """The HTTP client library the installed MCP library's transport takes a
+    client of: httpx2 on mcp 2.x, httpx on mcp 1.x. The two have one API."""
+    import importlib
+
+    try:
+        from mcp.client import streamable_http
+    except Exception:  # noqa: BLE001 - no MCP library: library() says what to install
+        return importlib.import_module("httpx")
+    return getattr(streamable_http, "httpx2", None) or importlib.import_module("httpx")
+
+
+httpx = _http_library()
 
 SESSION = "mcp-session-id"
 
@@ -91,6 +105,11 @@ _BROKEN = "the connection broke before the answer came"
 _CANNOT_BE_READ = "the server's answer cannot be read"
 _TOO_LARGE = f"the server's answer is larger than {MOST_MB} MB"
 _CANCELLED_CALL = "cancelled"
+_NEW_REVISION_ONLY = "the server speaks only the 2026-07-28 revision of MCP"
+
+#: What a server answers ``initialize`` with when it speaks only the
+#: 2026-07-28 revision: "unsupported protocol version", or "no such method".
+NEW_REVISION_ONLY_CODES = (-32022, -32601)
 
 _INITIALIZED = b'{"jsonrpc":"2.0","method":"notifications/initialized"}'
 _OTHER_TOOLS = b'{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}'
@@ -100,7 +119,27 @@ _TAKEN_BACK = {"jsonrpc": "2.0", "method": "notifications/cancelled"}
 # -- messages ----------------------------------------------------------------------
 
 
+class _Messages:
+    """How mcp 2.x reads a JSON-RPC message, under the two names the 1.x
+    ``JSONRPCMessage`` model has for it."""
+
+    def __init__(self, adapter: Any) -> None:
+        self._adapter = adapter
+
+    def model_validate(self, value: Any) -> Any:
+        return self._adapter.validate_python(value, by_name=False)
+
+    def model_validate_json(self, text: Any) -> Any:
+        return self._adapter.validate_json(text, by_name=False)
+
+
 def library() -> Any:
+    """``(SessionMessage, a reader of JSON-RPC messages)`` of the installed
+    MCP library, 1.x or 2.x.
+
+    Raises:
+      ConnectError: there is none.
+    """
     try:
         from mcp.shared.message import SessionMessage
         from mcp.types import JSONRPCMessage
@@ -108,7 +147,11 @@ def library() -> Any:
         raise ConnectError(
             'vouch connect needs the MCP library, 1.10 or newer: pip install -U "vouch-protocol[mcp]"'
         ) from None
-    return SessionMessage, JSONRPCMessage
+    if callable(getattr(JSONRPCMessage, "model_validate", None)):
+        return SessionMessage, JSONRPCMessage  # mcp 1.x: a model
+    from mcp.types import jsonrpc_message_adapter  # mcp 2.x: a union of models
+
+    return SessionMessage, _Messages(jsonrpc_message_adapter)
 
 
 def to_dict(item: Any) -> Dict[str, Any]:
@@ -168,7 +211,8 @@ def _readable(text: bytes) -> Tuple[bytes, Any]:
       ValueError: it cannot be read.
     """
     try:
-        message = library()[1].model_validate_json(text).root
+        message = library()[1].model_validate_json(text)
+        message = getattr(message, "root", message)  # mcp 1.x wraps it once more
         return text, None if hasattr(message, "method") else message.id
     except ValueError:
         held = mended(text.decode("utf-8", "replace"))
@@ -589,6 +633,11 @@ class Client(httpx.AsyncClient):
                 if request.method == "DELETE":  # the library knows no other word for it
                     answer.status_code = 204
                 return answer if asked is None else await self._whole(request, answer)
+            if method == "initialize":
+                code = await _new_revision_only(answer)
+                if code is not None:  # the client asks with server/discover then
+                    await answer.aclose()
+                    return self._no_answer(request, _NEW_REVISION_ONLY, code)
             problem = _status_problem(answer, SESSION in request.headers)
             if answer.status_code >= 500:
                 problem += _may_have_run(request)
@@ -617,10 +666,12 @@ class Client(httpx.AsyncClient):
             return httpx.Response(202, request=request)
         return self._no_answer(request, problem)
 
-    def _no_answer(self, request: Any, problem: str) -> Any:
+    def _no_answer(self, request: Any, problem: str, code: int = -32000) -> Any:
         """The answer to a request that gets none from the server."""
         asked = _asked(request)
-        text = _as_events(self.last_words(asked) + [json.dumps(lost(asked, problem)).encode()])
+        said = lost(asked, problem)
+        said["error"]["code"] = code
+        text = _as_events(self.last_words(asked) + [json.dumps(said).encode()])
         headers = {"content-type": "text/event-stream"}
         return httpx.Response(200, headers=headers, content=text, request=request)
 
@@ -1018,6 +1069,21 @@ async def _all_of(answer: Any) -> bytes:
     return bytes(held)
 
 
+async def _new_revision_only(answer: Any) -> Optional[int]:
+    """The code of a server's refusal of ``initialize`` that says it speaks
+    only the 2026-07-28 revision ("unsupported protocol version", or "no such
+    method"), or None. Such a server may send it with an HTTP error status."""
+    kind = answer.headers.get("content-type", "").lower()
+    if not 400 <= answer.status_code < 500 or not kind.startswith("application/json"):
+        return None
+    try:
+        said = json.loads(await _all_of(answer))
+        code = said["error"]["code"]
+    except Exception:  # noqa: BLE001 - any other answer is an HTTP error as before
+        return None
+    return code if type(code) is int and code in NEW_REVISION_ONLY_CODES else None
+
+
 async def _agreed(answer: Any) -> bool:
     """Whether the answer to ``initialize`` is a yes."""
     if not _is_event_stream(answer):
@@ -1039,10 +1105,14 @@ def _status_problem(answer: Any, in_session: bool) -> str:
     if 300 <= code < 400:
         if "location" not in answer.headers:
             return f"the server sends us to another address, and does not say which (HTTP {code})"
-        address = shown_address(answer.headers["location"])
+        url = _web_address(answer, answer.headers["location"])
+        if url is None:
+            return "the server sends us to another address, which is not a web address"
+        host = f"[{url.host}]" if ":" in url.host else url.host
+        port = "" if url.port is None else f":{url.port}"
         return (
-            f"the server sends us to another address ({address!r}). Connect to the right one by "
-            "its own address"
+            f"the server sends us to another address, on {url.scheme}://{host}{port}. Connect "
+            "to the right one by its own address"
         )
     if code in (401, 403):
         return f"the server refused the connection (HTTP {code})"
@@ -1054,6 +1124,20 @@ def _status_problem(answer: Any, in_session: bool) -> str:
             "end in /mcp"
         )
     return f"the server answered HTTP {code}"
+
+
+def _web_address(answer: Any, location: str) -> Optional[httpx.URL]:
+    """The address a server sends us to, if it is a web address at all. Only
+    its scheme, host and port are ever shown: a key can stand anywhere else
+    in it."""
+    try:
+        try:
+            url = answer.request.url.join(location)
+        except RuntimeError:  # an answer with no request: the address alone
+            url = httpx.URL(location)
+    except (httpx.InvalidURL, ValueError, TypeError):
+        return None
+    return url if url.scheme in ("http", "https") and url.host else None
 
 
 def _words(e: BaseException) -> str:

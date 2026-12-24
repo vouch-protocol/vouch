@@ -92,7 +92,7 @@ def autosign(*, signer: Optional[Signer] = None) -> bool:
     except ImportError as e:  # pragma: no cover - optional dep
         raise RuntimeError("autogen is not installed; cannot autosign") from e
     return install_callable_arg_autosign(
-        autogen, "register_function", signer=signer, action_kwarg="name"
+        autogen, "register_function", signer=signer, action_kwarg="name", arg_name="f"
     )
 
 

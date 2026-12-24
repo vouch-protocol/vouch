@@ -262,10 +262,17 @@ writes that file for you to host.
 - `vouch init --env` prints the two `export` lines for a saved identity.
 
 **When the identity can't be used** (several saved and none named, locked with no
-passphrase set, or damaged), `sign_tools` signs nothing and logs why.
+passphrase set, or damaged), a call through `sign_tools` doesn't run. It raises
+`SigningRefusedError`, and the message says why (an OpenAI Agents SDK
+`FunctionTool` answers the model with that message). With no identity saved at all,
+a program you run yourself at a terminal first asks once whether to make one
+now. Only the computer's admin account can let such calls run unsigned (see `vouch unsigned`).
 
 - `vouch.autosign.identity_problem()` returns that text ("no identity is saved:
   run `vouch init`" when there is none), or `None` when an identity was found.
+  When looking for the identity fails, a signed call is refused with that
+  error in its message, and `identity_problem()` returns "looking for the
+  identity failed (...)". The next look comes two seconds later.
 - `current_credential()` is `None` after a call that couldn't be signed.
 
 ```python
@@ -3898,14 +3905,18 @@ vc.autosign()
 How `sign_tools` behaves:
 
 - It signs sync and async tools alike, and an `async def` tool stays async.
-- Each call is signed under the tool's own name, for its own arguments, whether they arrive by position or by keyword.
-- Pass `on_signed=` (a function of one argument) to receive each credential as it's signed.
+- Each call is signed under the tool's own name. Arguments that come by keyword sign what the caller passes. The function gets the same values unless a decorator between them changes or converts them, as a validation decorator such as pydantic's `validate_call` does. To sign what the function gets, put the signing directly on the function. Arguments that come by position sign what the function gets only when the signing sits directly on the function, or the decorator around it keeps the function's signature, as `functools.lru_cache` does. Through a decorator that takes `*args`, such as a retry or tracing one, pass each argument by name: a call by position is refused, with a grant or without, and the error says what to do. A method signed outside such a decorator gets `self` by position, so when what it signs comes from its arguments, its calls are refused too: put the signing directly on the method.
+- Pass `on_signed=` (a plain function of one argument) to receive each credential as it's signed. Nothing awaits it, so an async one is refused when the tool is made. It can sign things of its own, such as an audit note; the tool still runs with the credential made for its call.
 - LangChain and LangGraph run each tool in a copy of the caller's context, so `current_credential()` works inside the tool body.
 - For a tool signed by `sign_tools` (or `autosign()`), `current_credential()` also holds the credential right after `tool.invoke(...)` or `await tool.ainvoke(...)`.
 - Inside an agent or a graph, the framework calls the tools itself. So use `on_signed` to collect credentials there.
 - `SigningRefusedError` can be imported from `vouch.autosign` and from every framework module.
 
-Signing needs an identity. With no identity, the call runs unsigned with a warning, so a missing identity never stops the agent. Run `vouch init` to create one.
+Signing needs an identity. A call that can't be signed doesn't run: it raises `SigningRefusedError`, and the message says what to fix. With no identity saved, that's "run `vouch init`". The same goes for a locked identity, a damaged one, a broken `VOUCH_KEY` and a signer that fails. After `vouch init`, an agent that's already running starts signing within about two seconds, with no restart. Fixed another problem with the identity (it was locked or damaged, several were saved and none was named, `VOUCH_DID` named one that isn't saved, or `VOUCH_KEY` was broken)? Restart the agent and it signs. Put `@signed` directly on the function, under your other decorators, so it signs the arguments the function gets and nothing runs before the call is signed.
+
+When no identity is saved at all and you're at a terminal, the first signed call asks you once: "No Vouch Protocol identity is saved on this computer, so pay can't be signed. Create one now and carry on? [y/N]". A typed y makes the identity right there, the way `vouch init` makes it: saved in files only you can read, and locked with `VOUCH_KEY_PASSPHRASE` when that is set. The call then signs and runs. Enter alone, any other answer, no answer within 60 seconds or the end of the input refuses the call as before (or runs it unsigned, if the computer's admin account turned that on), and nothing asks again until the program restarts. Ctrl-C stops the program as usual, and the call does not run. It never asks without a terminal, in a container, inside a full-screen program, in CI (`CI` set), under a grant, or when an identity is saved but can't be used. Anything typed before the question shows up is thrown away, and the question never goes into the answer a framework hands back to a model. To type a passphrase, run `vouch init` first, and the question never comes.
+
+Refusing is the default. Calls that can't be signed can run unsigned on a computer whose admin account turned that on. Only your computer's admin account can turn it on: `vouch unsigned run` prints the one line to run with `sudo`. Such a call then runs with no credential and one warning in the log for each kind of reason, such as no identity saved or a signer that fails. A call under a grant, or one refused for its own arguments (such as a path with a `..` part or an amount below zero), is still refused. `vouch unsigned refuse` prints the line that turns it back, and `vouch unsigned` prints which one is on. No code argument and no environment variable turns it on. The choice is a file only the admin account can write, named after your user in `/etc/vouch/unsigned-calls`. The question and `vouch unsigned` apply to the Python helpers; the TypeScript helpers always refuse.
 
 With `parent=grant` (a delegation grant from someone above you):
 
@@ -4139,9 +4150,11 @@ What every one of them does on a call:
    - The target is the one you give, else the granted target, else `<framework>:tool` (for example `strands:tool`, `mastra:tool`).
    - The resource is the one you give, else the JCS form of the call's arguments, which is what a guard compares by default.
 2. Under a grant (`parent=`), signs the call as a link of the grant's chain. So the grant can only narrow what the agent may do.
-3. If the call can't be signed, the tool doesn't run. The model gets the refusal as the tool's answer, starting with `Refused by Vouch Protocol, so the tool did not run:`. Pass `on_refused="raise"` (TypeScript: `onRefused: 'throw'`) to raise `SigningRefusedError` instead.
+3. If the call can't be signed, the tool doesn't run. The model gets the refusal as the tool's answer, starting with `Refused by Vouch Protocol, so the tool did not run:`. Pass `on_refused="raise"` to raise `SigningRefusedError` instead. In TypeScript, the AI SDK wrapper's `onRefused: 'throw'` throws `AiSdkSigningRefused`.
 
-These wrappers never run a tool unsigned. A call is refused when:
+A function you signed yourself with `@signed`, passed in with no settings of its own, is left as it is. It signs, or refuses, each call itself. Its refusal is an error from inside the tool, so the framework reports it like any tool error, and Pydantic AI stops the run. `on_refused` doesn't apply to it.
+
+These wrappers don't run a tool unsigned on their own. A call is refused when:
 
 - there's no identity (no `vouch init`, no `VOUCH_KEY`, no `signer=`),
 - it reaches outside the grant,
@@ -4158,7 +4171,7 @@ Every wrapper takes the same options:
 - `amount` (the argument that holds what a call spends),
 - `valid_seconds`,
 - `on_signed` (if it raises, the call is refused),
-- `on_refused`.
+- `on_refused` (a function you signed with `@signed` refuses for itself, so it doesn't use this).
 
 The tool body reads its credential with `vouch.current_credential()`.
 
@@ -4182,7 +4195,7 @@ Framework notes:
   - `signing_hook(...)` is a `PreToolUse` hook that signs every call, built-in tools and external MCP servers included. A call that can't be signed is denied, with the refusal as the reason. The hook never raises.
   - Keep `on_failure="block"` on its `HookMatcher`, and put it last, after any hook that rewrites the input.
   - Claude Code names an MCP tool `mcp__<server>__<tool>`. `action=mcp_server_action("calendar")` signs the tools of that server under their own names.
-- **Mastra**: `signMastraTools(tools, options)` takes the record of tools made with `createTool` and returns a new record. Each tool keeps its class, and its context carries `vouchCredential`. The options are those of `signAiSdkTools`. `@mastra/core` is an optional peer dependency.
+- **Mastra**: `signMastraTools(tools, options)` takes the record of tools made with `createTool` and returns a new record. Each tool keeps its class. The tool runs only with the credential the signer made for that very call, and its context carries it as `vouchCredential`. The options are those of `signAiSdkTools`. `@mastra/core` is an optional peer dependency.
 
 Where a framework has two entry points (a tool wrapper and a middleware or hook), use one of them per tool, so each call is signed once.
 
@@ -4430,7 +4443,7 @@ The Python, TypeScript and Go rule matchers are checked against the same shared 
 
 ### A Vouch-protected MCP server
 
-`vouch.guard.mcp.FastMCP` is a drop-in replacement for the MCP SDK's `FastMCP`. Use it to make sure no tool on your MCP server runs without a valid credential.
+`vouch.guard.mcp.FastMCP` is a drop-in replacement for the MCP SDK's own server: `MCPServer` on mcp 2.x, `FastMCP` on mcp 1.x. Use it to make sure no tool on your MCP server runs without a valid credential.
 
 Every tool registered on it is protected by default, whether it's added with `@mcp.tool()`, `mcp.add_tool(fn)` or `FastMCP(tools=[...])`. Before the tool body runs, a call has to arrive with a Vouch Credential that:
 
@@ -4441,8 +4454,13 @@ Every tool registered on it is protected by default, whether it's added with `@m
 
 Install it with `pip install "vouch-protocol[mcp]"`.
 
+It works with both lines of the MCP Python SDK. mcp 2.x speaks the newest revision of MCP (2026-07-28) and needs Python 3.11 or newer. mcp 1.x, from 1.24 on, speaks the revisions before it. pip picks the line that fits your other packages, and your code is the same on both. Settings such as `host=`, `port=` and `stateless_http=True` still go to `FastMCP(...)`. To serve the app under a path on mcp 2.x, mount it there, such as `Mount("/tools", app=mcp.sse_app())`: it finds its own path.
+
+In the newest revision a call can come with no session, and a tool can ask the caller a question. The caller then sends the same call again with the answer. Each of those calls needs a credential of its own, used once, so one credential never covers two rounds. `vouch connect` signs each round. From your own code on mcp 2.x, call with `allow_input_required=True`, then send the answer with `input_responses=` and `request_state=` and a new credential. A later round that reuses a credential is refused, and the refusal says that each round of a call needs a new credential. A credential covers the call: the tool, the target and the arguments. So let the tool itself act on the answer. On mcp 2.x a parameter can be worked out for the tool, such as a question for the user (`Annotated[..., Resolve(...)]`). The SDK does that after the call is checked. Everything else of yours runs after the check too: the tool's own checks on its arguments, the server's middleware and its extensions. A credential covers what the client sent, so a worked-out value isn't part of it. Each server checks every call itself, so a gateway and the server it passes calls on to, in the same program, each check them with their own rules.
+
 ```python
-from vouch.guard.mcp import FastMCP     # replaces: from mcp.server.fastmcp import FastMCP
+from vouch.guard.mcp import FastMCP     # replaces: from mcp.server import MCPServer
+                                        # (or from mcp.server.fastmcp import FastMCP on mcp 1.x)
 
 mcp = FastMCP("files")                   # reads vouch-policy.json
 
@@ -4490,7 +4508,7 @@ By default, a credential authorises one call with one set of arguments. It may b
 - What you wrote stays in charge. After `reports/`, a value can't be a place of its own such as `/etc/passwd` or `https://...`. A value can't have a `.` or `..` part, and can't hold the character that ends its field. So put the argument that may hold a `/` last: `files/{limit}/{path}`.
 - Put a character such as `/` between two fields, so that one text stands for one call.
 - The signature covers what the template names and nothing else. With `pay/{to}` the amount isn't signed for, so add `amount="amount"` (below), or write `pay/{amount}/{to}`. At start the server names each argument a template leaves out.
-- A list, an object, or an argument a call may leave out and that has no default has no place in a template. At start the server names one that does. For a tool that takes one, `resource=` can be a function of the arguments, for example `resource=lambda args: args["path"].lower()`. If your callers don't need a grant, leave `resource=` out: the signature then covers every argument.
+- A list, an object, or an argument a call may leave out and that has no default has no place in a template. At start the server names one that does. For a tool that takes one, `resource=` can be a function of the arguments, for example `resource=lambda args: args["path"].lower()`. A function gets the arguments as JSON values, the way a client sends them, also when your code calls the tool function itself. So for a tool `ship(order: Order)` it reads `args["order"]["id"]`. If your callers don't need a grant, leave `resource=` out: the signature then covers every argument.
 - The server shows the template to every client, in the tool's description and in the tool's `_meta` under `com.vouch-protocol/intent`. A function can't be shown, so tell your clients what it returns.
 - When your policy has `trust.roots`, the server names at start each protected tool with no `resource=`, because a grant for a path can't cover it.
 
@@ -4591,6 +4609,8 @@ server.registerTool(
   async ({ path }: { path: string }) => ({ content: [{ type: 'text', text: read(path) }] }),
 );
 ```
+
+It works with both lines of the MCP TypeScript SDK. On `@modelcontextprotocol/sdk` 1.24 and newer, import `McpServer` from `@vouch-protocol-official/mcp-guard`. On `@modelcontextprotocol/server` 2.x, which speaks the 2026-07-28 revision, import it from `@vouch-protocol-official/mcp-guard/server`. Everything else stays the same, and each call, each round included, needs a credential of its own. A tool's defaults are read when you register it, and the tool gets the value that was counted. A default made anew for each call, such as `() => newId()`, is filled in after the check, so `resource` and `amount` can't read it. When you register the tool, the guard reads its schema. That can run any function zod calls to describe the schema (a default, catch or prefault function, a lazy schema, or a getter in an object shape). The SDK may run those functions too whenever it reads the schema, such as when it lists the tool or, on the 2.x SDK over HTTP, before a call. So keep them free of side effects. On the 2.x SDK over HTTP, a tool's `scopeChallenge` runs before the check too, even for an unsigned call or a tool renamed after the server started. What it returns can only end the request, so keep it free of side effects as well. Each round of a tool that asks for more input needs its own credential. On `@modelcontextprotocol/server`, serve it with `serveStdio(() => server)` from `@modelcontextprotocol/server/stdio` to speak the newest revision over stdio. A tool that an extension registers as the server starts is guarded too.
 
 For a server built another way, `guardServer(server)` from the same package guards it, and a refusal shows up as `VouchRefusedError`. Say what its tools act on with `guardServer(server, { resource: { read_report: 'reports/{path}' } })`. `amount: 'amount'` works there too, in the tool's config or by tool name. The rules are in both SDKs too, and both are checked against the same shared decision vectors.
 
@@ -4791,9 +4811,9 @@ Each of these checks something specific. For each one, here's whom you trust and
 
 - `amount=` signs what each call spends (`intent.amount`). It's on `vouch.signed`, `vouch.sign_tools`, the LangChain, LangGraph, CrewAI and AutoGen wrappers, the OpenAI wrappers, the Google ADK `VouchIntegrator` and `SignEachCall`. Under a grant with `policy.maxSpend`, a call must state its amount, and a call over the cap doesn't run.
 - OpenAI: `signed_tool` and `sign_tools` take `target` and `resource` as a string, a template filled from the call's arguments (such as `calendar:{user}/{day}`) or a function. Under a grant, the target defaults to the granted target. A `FunctionTool` call that can't be signed answers the model with the refusal.
-- Google ADK: `VouchIntegrator` takes `parent`, `resource`, `target`, `amount` and `valid_seconds`. It never runs a tool unsigned: a call that can't be signed raises `SigningRefusedError`. Cloud Logging is off unless you pass `enable_cloud_logging=True`.
+- Google ADK: `VouchIntegrator` takes `parent`, `resource`, `target`, `amount` and `valid_seconds`. It doesn't run a tool unsigned on its own: a call that can't be signed raises `SigningRefusedError`. Cloud Logging is off unless you pass `enable_cloud_logging=True`.
 - TypeScript: `signAiSdkTools` for the Vercel AI SDK and `signMastraTools` for Mastra (see the TypeScript SDK reference).
-- Agent Framework, Pydantic AI, Strands, LlamaIndex and the Claude Agent SDK take `amount=`, `parent=`, `target=` and `resource=` the same way, and never run a tool unsigned.
+- Agent Framework, Pydantic AI, Strands, LlamaIndex and the Claude Agent SDK take `amount=`, `parent=`, `target=` and `resource=` the same way, and don't run a tool unsigned on their own.
 
 ### Goose
 
@@ -8099,6 +8119,16 @@ the grant naming it has verified. So:
 - a DID no trusted party named is never fetched
 
 This holds in Python, TypeScript and Go.
+
+#### "No module named 'mcp.server.fastmcp'"
+
+You have mcp 2.x, the newest line of the MCP Python SDK. It renamed `FastMCP` to `MCPServer`. Import the server from Vouch Protocol instead, which works on both lines:
+
+```python
+from vouch.guard.mcp import FastMCP
+```
+
+If a framework you use still needs mcp 1.x, pip installs that line for you. `vouch-protocol[mcp]` accepts either, from mcp 1.24 on.
 
 #### A guard will not start
 
@@ -12825,7 +12855,7 @@ stops only itself, and the log names it. For an agent at a domain (a did:web),
 the binding is checked with the key its call was checked with. A bundle can be the path of a PEM
 file: `{ 'example.org': 'workspaces-ca.pem' }`.
 
-**How `peerCertificate` reads the peer.** It's off unless given. The guard needs
+**How `peerCertificate` reads the peer.** It's off unless given. On an MCP server it's for `@vouch-protocol-official/mcp-guard` on `@modelcontextprotocol/sdk` 1.x, where each request comes with its TLS connection. The `/server` entry refuses it. The guard needs
 `spiffe` as well: with a reader and no bindings there is nothing to check, so
 that is an error that shows what to add.
 
@@ -12920,7 +12950,15 @@ const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-a
 
 - A call that can't be signed answers the model with the reason, or throws with
   `onRefused: 'throw'`.
+- The tool runs only with the credential the signer made for that very call. A
+  signer that gives back nothing, a credential for other arguments, or one it
+  gave before (even to a call running at the same time) is refused the same way.
 - The tool gets its credential as `vouchCredential` in its call options.
+- The tool gets one copy of its input that cannot be changed: the one the call
+  was signed from. The input must be plain JSON values: one that holds a class
+  instance, a URL, a `Date`, a `Map` or `Set`, or a typed array is refused, and
+  the tool does not run. A tool that changes its input should change a copy of
+  it.
 - `amount` signs what a call spends.
 
 ### Mastra
@@ -12929,6 +12967,8 @@ const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-a
 `createTool`) you give an Agent.
 
 - Each tool keeps its class, so Mastra still treats it as a Mastra tool.
+- The tool runs only with the credential the signer made for that very call,
+  checked the way `signAiSdkTools` checks it.
 - Its context carries `vouchCredential`.
 - The options are those of `signAiSdkTools`, and the default target is
   `mastra:tool`.
@@ -13463,25 +13503,32 @@ A setting or name that a release removed is gone. Don't suggest it.
 
 ### Version numbers
 
-Every Vouch Protocol package has three numbers, like 4.4.0. Read them from the
+Every Vouch Protocol package has three numbers, like 4.4.1. Read them from the
 right:
 
-- Last number (4.4.0 to 4.4.1): bug fixes only. Same features, same output.
-  Safe to take at once.
-- Middle number (4.3 to 4.4): something new, such as a flag, a check, or a
-  change in what signatures look like. It can also tighten a security check on
-  purpose, so a record made the weaker way is refused. The release notes list
-  these under "Security-relevant behaviour", and calls that need a new setting
-  under "Changed".
-- First number (4 to 5): the everyday parts changed shape (how you sign, verify
-  or name keys). Plan the upgrade.
+- Last number (4.4.0 to 4.4.1): fixes. Bug fixes, security fixes, clearer
+  messages, and support for newer versions of tools Vouch Protocol already works
+  with. Nothing you wrote should need to change. A security fix can make a check
+  stricter, and the release notes list every such change.
+- Middle number (4.3 to 4.4): new things to use, such as a new command, function
+  or option. New things wait and ship together, about once a month at most.
+- First number (4 to 5): a change you must act on. Your own code or files need a
+  change to keep working. This is rare. Plan the upgrade.
 
-Each package keeps its own number. A release moves them together on the middle
-number: 4.4 shipped as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
+Each package keeps its own number, and only a package that changed gets a new
+one. 4.4.1 shipped as Python 4.4.1, TypeScript SDK 5.4.1 and mcp-guard 4.4.1.
+4.4 shipped as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
 
-Why 4.4? It adds new commands and makes some checks stricter, so it isn't 4.3.1.
-Signing and verifying work the same way, so it isn't 5.0. The CHANGELOG starts
-with what to look through before you upgrade a server that checks calls.
+What 4.4.1 changed: it works with the newest MCP (the 2.x MCP SDKs for Python
+and TypeScript), and a signed function no longer runs unsigned. When a call
+cannot be signed, it stops with `SigningRefusedError` and says why. At a
+terminal the first such call offers to create an identity. Code that counted on
+running unsigned, such as a test with no identity, needs `vouch init` or
+`VOUCH_KEY`.
+
+Why 4.4? It added new commands, so it isn't 4.3.1. Signing and verifying work
+the same way, so it isn't 5.0. The CHANGELOG starts with what to look through
+before you upgrade a server that checks calls.
 
 4.3 changed signed output: a did:key signer names its key the way the did:key
 method does, and every proof carries a copy of the document's `@context`. It also

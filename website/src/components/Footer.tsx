@@ -9,6 +9,7 @@ const FOOTER_GROUPS = [
       { label: 'Demos', href: '/demos/' },
       { label: 'Docs', href: '/docs/' },
       { label: 'Tools', href: '/tools/' },
+      { label: 'Capabilities', href: '/capabilities/' },
       { label: 'Robotics', href: '/robotics/' },
       { label: 'FAQ', href: '/faq/' },
       { label: 'Help & Guides', href: '/help/' },

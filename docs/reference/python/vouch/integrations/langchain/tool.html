@@ -74,7 +74,7 @@ langchain-mcp-adapters send their credential in the MCP request's <code>_meta</c
 here hands its credential back to the code that called <code>tool.invoke(...)</code>,
 <code>tool.ainvoke(...)</code>, <code>tool.run(...)</code> or <code>tool.arun(...)</code>, so
 <code>current_credential()</code> read right after that call is the credential
-signed for it (None when the call was not signed). When an agent or a
+signed for it (None when the call was refused). When an agent or a
 LangGraph graph runs the tools, it calls them in contexts of its own, so pass
 <code>on_signed=</code> to receive each credential there::</p>
 

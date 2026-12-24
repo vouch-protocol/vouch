@@ -28,8 +28,11 @@ a tool of it::
 
 ``sign_tools([...])`` also signs a ``FunctionTool`` that was already made: it
 signs the model's JSON arguments before the SDK runs the tool. When a call
-cannot be signed under the grant, the tool does not run and the model gets
-the refusal as the tool's answer.
+cannot be signed (no identity, a signer that fails, or a call outside the
+grant), the tool does not run and the model gets the refusal as the tool's
+answer. Given no settings of its own, a tool made from a function you signed
+with ``@signed`` is left as it is: that function signs, or refuses, each call
+itself, and the SDK reports its refusal the way it reports any tool error.
 
 Neither imports the OpenAI SDK, so the core package carries no extra dependency;
 the standalone ``vouch-openai`` package declares ``openai`` for you.
@@ -39,13 +42,20 @@ from __future__ import annotations
 
 import functools
 import json
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from vouch import Signer
-from vouch._operator_grant import OperatorGrantError, signer_grant
-from vouch._wrapped import function_is_signed, handing_over, settings_of, signed_outside
+from vouch._operator_grant import NoCredentialError, signer_grant
+from vouch._person import offer_identity_soon
+from vouch._template import TemplateError
+from vouch._wrapped import (
+    function_is_signed,
+    handed_over,
+    handing_over,
+    settings_of,
+    signed_outside,
+)
 from vouch.autosign import (
-    NO_IDENTITY_PROBLEM,
     AmountField,
     IntentField,
     OnSigned,
@@ -56,12 +66,24 @@ from vouch.autosign import (
     _resource_hint,
     call_amount,
     with_own_defaults,
+    by_keyword,
+    check_amount,
     call_arguments,
+    cannot_sign,
+    check_fits,
+    check_layout,
+    check_signable,
+    find_signer,
     has_options,
-    identity_problem,
+    intent_of,
     is_async_callable,
     mark_signed,
+    plain_on_signed,
+    refuse_call,
     sign_intent,
+    signing_grant,
+    tell_signed,
+    through_args,
     to_wrap,
     settings_action,
     with_earlier,
@@ -98,10 +120,10 @@ def signed_tool(
     call arguments by parameter name (``get_weather("Paris")`` binds
     ``{"city": "Paris"}``). An Agents SDK context argument
     (``RunContextWrapper`` / ``ToolContext``) is not part of the arguments. An
-    ``async def`` tool stays async. The tool runs whether or not an identity is
-    resolved; when none is, signing is skipped and the call proceeds unsigned.
-    With ``parent`` (a delegation grant), a call that cannot be signed under
-    the grant is not run: ``SigningRefusedError`` is raised.
+    ``async def`` tool stays async. A call that cannot be signed is not run:
+    ``SigningRefusedError`` is raised, for example "run `vouch init`" when no
+    identity is saved. With ``parent`` (a delegation grant), so is a call
+    outside the grant.
 
     ``target`` and ``resource`` take a fixed string, a template such as
     ``"calendar:{user}/{day}"`` filled from the call's arguments, or a
@@ -145,19 +167,36 @@ def signed_tool(
         if func is None:
             return kept  # signed already, and nothing new to sign it with
         settings = _settings(given, kept, getattr(func, "__name__", "tool"))
+        check_layout(  # the arguments themselves are signed
+            func,
+            settings["action"],
+            always=True,
+            advice="give signed_tool a function whose arguments Python can read",
+        )
+
+        def check_call(args: tuple, kwargs: Dict[str, Any]) -> None:
+            """A call that does not fit fails here, before anyone is asked or
+            anything is signed, and leaves no credential current."""
+            if not handed_over(wrapper):
+                _current_credential.set(None)
+                check_fits(func, args, kwargs, False)
 
         def sign_call(args: tuple, kwargs: Dict[str, Any]) -> None:
-            if signed_outside(wrapper):  # by the tool made from this function
+            handed = signed_outside(wrapper)
+            if handed is not None:  # signed by the tool made from this function
+                _current_credential.set(handed.credential)
                 return
             arguments = {
                 k: v for k, v in call_arguments(func, args, kwargs).items() if not _is_context(v)
             }
-            _sign(settings, arguments, with_own_defaults(func, {}))
+            _sign(settings, arguments, with_own_defaults(func, {}), through_args(func, args))
 
         if is_async_callable(func):
 
             @functools.wraps(func)
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+                check_call(args, kwargs)
+                await _ask_first(settings, wrapper)
                 sign_call(args, kwargs)
                 return await func(*args, **kwargs)
 
@@ -166,6 +205,7 @@ def signed_tool(
 
             @functools.wraps(func)
             def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
+                check_call(args, kwargs)
                 sign_call(args, kwargs)
                 return func(*args, **kwargs)
 
@@ -183,34 +223,52 @@ def _settings(given: Mapping[str, Any], signed_by: Any, name: str) -> Dict[str, 
     """What to sign a tool called ``name`` with: the settings ``given`` now,
     and for the others what ``signed_by`` (a signing wrapper) signs with."""
     settings = with_earlier(given, settings_of(signed_by))
+    plain_on_signed(settings.get("on_signed"))
     action = settings["action"] = settings_action(settings, name)
     settings.setdefault("default_target", lambda _: _TARGET)
     settings.setdefault("default_resource", lambda _: f"{_TARGET}:{action}")
     return settings
 
 
+async def _ask_first(settings: Mapping[str, Any], wrapper: Any = None) -> None:
+    """:func:`vouch._person.offer_identity_soon` for a call signed with ``settings``."""
+    await offer_identity_soon(
+        settings["action"], settings.get("signer"), settings.get("parent"), wrapper
+    )
+
+
 def _sign(
-    settings: Mapping[str, Any], arguments: Any, defaults: Optional[Mapping[str, Any]] = None
-) -> None:
-    """Sign one tool call; under a grant, refuse a call that cannot be signed.
+    settings: Mapping[str, Any],
+    arguments: Any,
+    defaults: Optional[Mapping[str, Any]] = None,
+    through: Union[bool, str] = False,
+) -> Optional[Dict[str, Any]]:
+    """Sign one tool call, or refuse it: a call that cannot be signed does not run.
 
     The target and the resource are filled from the call's arguments (a
     template or a function), else the granted target (else ``openai:tool``)
-    and ``openai:tool:<action>``."""
+    and ``openai:tool:<action>``. Returns the credential; None when no
+    identity can sign the call and a person let such calls run unsigned. A
+    call refused for its own arguments never runs. ``through``: the call
+    passed its arguments by position into a decorator's ``*args``, which is
+    refused (what :func:`vouch.autosign.through_args` said)."""
     action = settings["action"]
     resource, on_signed = settings.get("resource"), settings.get("on_signed")
     # Nothing signed yet for this call: no earlier credential may stand in for it.
     _current_credential.set(None)
-    try:
-        parent, under, _ = signer_grant(settings.get("signer"), settings.get("parent"))
-    except OperatorGrantError as e:
-        raise SigningRefusedError(f"{action} was not run: {e}") from e
-    required = parent is not None or bool(settings.get("required"))
+    given_under = signing_grant(action, settings.get("signer"), settings.get("parent"))
+    parent, under = given_under.parent, given_under.words
+    # What the call is signed for comes from its own arguments first: a call
+    # refused for them never runs, whatever the admin account set.
+    if through:  # the arguments themselves are signed
+        moved = through if isinstance(through, str) else "arguments"
+        refuse_call(action, f"it cannot be signed{under}: {by_keyword(action, moved)}")
     if isinstance(arguments, dict):
         skipped = settings.get("skip_arguments") or ()
         arguments = {k: v for k, v in arguments.items() if k not in skipped}
     named = arguments if isinstance(arguments, dict) else {}
     filled = {**(defaults or {}), **named}
+    amount_of, stated = settings.get("amount"), None
     try:
         eff_target = (
             _intent_field(settings.get("target"), filled)
@@ -219,33 +277,49 @@ def _sign(
         )
         eff_resource = _intent_field(resource, filled) or settings["default_resource"](named)
         extra: Dict[str, Any] = {"arguments": _json_safe(named) if named else arguments}
-        spend = call_amount(settings.get("amount"), filled, parent)
-        if spend is not None:
-            extra["amount"] = spend
+        if callable(amount_of):
+            stated = amount_of(dict(filled))
+    except Exception as e:
+        # A template the call does not fill refuses the call, as with
+        # @signed; under a grant, so does a call that does not fit it. Any
+        # other error of your own target=, resource= or amount= comes out.
+        if not (isinstance(e, TemplateError) or (parent is not None and isinstance(e, ValueError))):
+            raise
+        hint = "" if resource is not None else _resource_hint(parent, named)
+        refuse_call(action, f"it cannot be signed{under} ({e}){hint}", e)
+    try:  # an amount that is missing, or is no amount, refuses the call
+        spend = (
+            check_amount(stated) if callable(amount_of) else call_amount(amount_of, filled, parent)
+        )
+    except ValueError as e:
+        refuse_call(action, f"it cannot be signed{under} ({e})", e)
+    if spend is not None:
+        extra["amount"] = spend
+    try:  # whatever the signer would refuse in them refuses the call here
+        check_signable(intent_of(action, eff_target, eff_resource, extra=extra))
+    except ValueError as e:
+        refuse_call(action, f"it cannot be signed{under} ({e})", e)
+    found, _ = find_signer(action, settings.get("signer"), under=given_under)
+    if found is None:  # a person let calls that cannot be signed run unsigned
+        return None
+    try:
         credential = sign_intent(
             action,
             target=eff_target,
             resource=eff_resource,
-            signer=settings.get("signer"),
+            signer=found,  # the one this call found: signing does not look again
             parent=parent,
             valid_seconds=settings.get("valid_seconds"),
             extra=extra,
             post_quantum=bool(settings.get("post_quantum")),
         )
-    except ValueError as e:
-        if not required:
-            raise
+    except Exception as e:  # noqa: BLE001 - a signer that fails refuses the call
         hint = "" if resource is not None else _resource_hint(parent, named)
-        raise SigningRefusedError(
-            f"{action} was not run: it cannot be signed{under} ({e}){hint}"
-        ) from e
-    if credential is None and required:
-        raise SigningRefusedError(
-            f"{action} was not run: there is no identity to sign it{under} "
-            f"({identity_problem() or NO_IDENTITY_PROBLEM})"
-        )
-    if credential is not None and on_signed is not None:
-        on_signed(credential)
+        cannot_sign(action, f"it cannot be signed{under} ({e}){hint}", parent, e)
+        return None
+    if on_signed is not None:
+        tell_signed(on_signed, credential, action)
+    return credential
 
 
 def sign_tools(
@@ -325,13 +399,14 @@ def _sign_function_tool(
     settings = {**_settings(given, signed_by, tool.name), "function": function}
 
     async def on_invoke_tool(ctx: Any, input_json: str) -> Any:
+        await _ask_first(settings)
         try:
-            _sign(settings, _parse_args(input_json))
+            credential = _sign(settings, _parse_args(input_json))
         except (SigningRefusedError, ValueError) as e:
             # The tool does not run. The refusal goes back to the model as the
             # tool's answer, so the run carries on and the model can adjust.
             return refusal_text(e)
-        with handing_over(function):
+        with handing_over(function, credential):
             return await invoke(ctx, input_json)
 
     mark_signed(on_invoke_tool, invoke, settings=settings)
@@ -368,6 +443,15 @@ def sign_tool_call(
       resource: a resource string to sign instead of the arguments' JCS (the
         receiver must compute the same string).
 
+    Returns None only when the call cannot be signed and the computer's
+    admin account let such calls run unsigned (see ``vouch unsigned``); then
+    run it unsigned.
+
+    Raises:
+      SigningRefusedError: there is no identity to sign the call, so do not
+        run it. The message says what to do, for example run ``vouch init``.
+      ValueError: the call reaches outside the grant ``VOUCH_GRANT`` names.
+
     Example::
 
         for call in message.tool_calls:
@@ -376,20 +460,36 @@ def sign_tool_call(
     """
     from vouch.guard import call_resource
 
+    if publish:  # no earlier credential may stand in for this call's
+        _current_credential.set(None)
     name, arguments = _extract(tool_call)
     if resource is None:
         if not isinstance(arguments, dict):
             raise ValueError("the tool call's arguments are not a JSON object")
         resource = call_resource(arguments)
-    parent = signer_grant(signer).parent
-    return sign_intent(
-        name,
-        target=target or _parent_intent(parent).get("target") or _TARGET,
-        resource=resource,
-        signer=signer,
-        parent=parent,
-        publish=publish,
+    # A VOUCH_GRANT that names no usable grant raises its own ValueError here.
+    found, (parent, under, _) = find_signer(
+        name, signer, not_run="must not run", under=signer_grant(signer)
     )
+    if found is None:  # the admin account let calls that cannot be signed run unsigned
+        return None
+    try:
+        return sign_intent(
+            name,
+            target=target or _parent_intent(parent).get("target") or _TARGET,
+            resource=resource,
+            signer=found,  # the one this call found: signing does not look again
+            parent=parent,
+            publish=publish,
+        )
+    except ValueError as e:
+        if not isinstance(e, NoCredentialError) and not isinstance(e.__cause__, NoCredentialError):
+            raise  # outside the grant: its own ValueError, as before
+        failed: Exception = e
+    except Exception as e:  # noqa: BLE001 - a signer that fails refuses the call
+        failed = e
+    cannot_sign(name, f"it cannot be signed{under} ({failed})", parent, failed, "must not run")
+    return None
 
 
 # ---------------------------------------------------------------------------

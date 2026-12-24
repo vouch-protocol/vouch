@@ -17,7 +17,7 @@ import functools
 import inspect
 import weakref
 from contextvars import ContextVar
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional
+from typing import Any, AsyncIterator, Callable, Dict, Iterable, Iterator, List, Optional
 
 #: Signs each call before the tool runs.
 SIGNED = "signed"
@@ -86,8 +86,7 @@ def settings_of(obj: Any) -> Dict[str, Any]:
     """What our signing wrapper ``obj`` signs with, by the names of
     ``signed``'s parameters; empty for anything else. ``default_target`` and
     ``default_resource`` are the functions of the call's arguments it uses
-    when no target or resource was given, and ``required`` says that it runs
-    no call it could not sign."""
+    when no target or resource was given."""
     found = own_mark(obj, SIGNED)
     return dict(found.facts.get("settings") or {}) if found is not None else {}
 
@@ -182,44 +181,84 @@ def to_sign(fn: Any, options: bool) -> Optional[Callable[..., Any]]:
 
 class _HandOver:
     """One call whose credential is signed, on its way to the signing wrapper
-    inside the tool. Shared by every copy of the context, so it is good for
-    one call and never outlives the one that made it."""
+    inside the tool, with that credential. Shared by every copy of the
+    context, so it is good for one call and never outlives the one that made
+    it. The wrapper takes the credential from here, never from whatever is
+    current by then, so nothing signed in between (an ``on_signed`` that
+    signs an audit note) can stand in for it."""
 
-    __slots__ = ("wrapper", "waiting")
+    __slots__ = ("wrapper", "waiting", "credential")
 
-    def __init__(self, wrapper: Any) -> None:
+    def __init__(self, wrapper: Any, credential: Optional[Dict[str, Any]]) -> None:
         self.wrapper = wrapper
         self.waiting = True
+        self.credential = credential
 
 
 _hand_over: "ContextVar[Optional[_HandOver]]" = ContextVar("vouch_hand_over", default=None)
 
 
 @contextlib.contextmanager
-def handing_over(fn: Any) -> Iterator[None]:
-    """While a framework's tool runs: the call is signed already, so the
-    signing wrapper ``fn`` the tool was made from passes that credential on in
-    place of signing with its own settings. Does nothing for any other ``fn``."""
+def handing_over(fn: Any, credential: Optional[Dict[str, Any]]) -> Iterator[None]:
+    """While a framework's tool runs: the call is signed already, with
+    ``credential`` (None: it runs unsigned), so the signing wrapper ``fn`` the
+    tool was made from passes that credential on in place of signing with its
+    own settings. Does nothing for any other ``fn``. Never hold it across a
+    ``yield``: see :func:`each_step_handed_over`."""
     own = own_mark(fn, SIGNED)
     if own is None:
         yield
         return
-    handed = _HandOver(own.wrapper())
-    _hand_over.set(handed)
+    handed = _HandOver(own.wrapper(), credential)
+    token = _hand_over.set(handed)
     try:
         yield
     finally:
         handed.waiting = False
+        _hand_over.reset(token)
 
 
-def signed_outside(wrapper: Any) -> bool:
-    """Called by a signing wrapper: True when the tool around it signed this
-    call, and the current credential is the one to use."""
+async def each_step_handed_over(
+    fn: Any, steps: AsyncIterator[Any], credential: Optional[Dict[str, Any]]
+) -> AsyncIterator[Any]:
+    """What ``steps`` yields. The call is handed over to ``fn`` with
+    ``credential`` (as with :func:`handing_over`) only while a step runs,
+    never while one waits at a ``yield``, so code that runs then in the same
+    task signs for itself."""
+    own = own_mark(fn, SIGNED)
+    handed = None if own is None else _HandOver(own.wrapper(), credential)
+    try:
+        while True:
+            token = None if handed is None else _hand_over.set(handed)
+            try:
+                step = await steps.__anext__()
+            except StopAsyncIteration:
+                return
+            finally:
+                if token is not None:
+                    _hand_over.reset(token)
+            yield step
+    finally:
+        if handed is not None:
+            handed.waiting = False
+
+
+def handed_over(wrapper: Any) -> bool:
+    """True when the tool around the signing wrapper ``wrapper`` signed the
+    call now on its way to it. Unlike :func:`signed_outside`, this leaves the
+    hand-over for the wrapper to take."""
     handed = _hand_over.get()
-    if handed is None or not handed.waiting or handed.wrapper is not wrapper:
-        return False
-    handed.waiting = False
-    return True
+    return handed is not None and handed.waiting and handed.wrapper is wrapper
+
+
+def signed_outside(wrapper: Any) -> Optional[_HandOver]:
+    """Called by a signing wrapper: the hand-over when the tool around it
+    signed this call (its ``credential`` is the one to use), else None."""
+    if not handed_over(wrapper):
+        return None
+    handed = _hand_over.get()
+    handed.waiting = False  # type: ignore[union-attr]
+    return handed
 
 
 def function_is_signed(fn: Any, options: bool) -> bool:

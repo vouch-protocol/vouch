@@ -120,7 +120,8 @@ nothing is signed and nothing fails loudly.</p>
 signed in Python, deterministically, <em>before</em> the tool body runs. The signed
 credential is published on a context variable so the outbound request (or the
 receiving verifier) can pick it up. No prompt, no LLM compliance, no per-call
-effort.</p>
+effort. A call that cannot be signed does not run: it raises
+<code><a href="#SigningRefusedError">SigningRefusedError</a></code>, which says why and what to run.</p>
 
 <p>Three tiers of effort, smallest first::</p>
 
@@ -186,15 +187,18 @@ function of the arguments that returns it). It is signed as
 <code>maxSpend</code> it is required, and a call over the cap is not run.</p>
 
 <p>The credential is published via <code><a href="#current_credential">current_credential()</a></code>, passed to
-<code>on_signed</code> (a function of one argument, the credential), and given to
+<code>on_signed</code> (a plain function of one argument, the credential), and given to
 the body as <code>vouch_credential</code> when the function declares that
 parameter. Then the function runs unchanged. An <code>async def</code> stays a
 coroutine function: it is signed when awaited.</p>
 
-<p>Without a grant, a signing failure is logged and the call runs unsigned.
-With one (<code>parent</code>, or the file the environment variable <code>VOUCH_GRANT</code>
-names), a call that cannot be signed under it is not run:
-<code><a href="#SigningRefusedError">SigningRefusedError</a></code> is raised.</p>
+<p>A call that cannot be signed is not run: <code><a href="#SigningRefusedError">SigningRefusedError</a></code>
+is raised, saying why and what to do (for example "run <code>vouch init</code>"
+when no identity is saved). That is so with no identity, a locked or
+damaged one, a broken <code>VOUCH_KEY</code> or a signer that fails, and under a
+grant (<code>parent</code>, or the file the environment variable <code>VOUCH_GRANT</code>
+names) for a call outside it. A generator function is refused when it
+is called, so none of its body runs.</p>
 
 <p>Each call is signed once. Signing a signed function again changes the
 settings you give and keeps every other one, the grant and the signer
@@ -252,7 +256,7 @@ delegation, narrowing-enforced; a call outside the grant raises
                       resource="invoices/{invoice_id}")
 </code></pre>
 
-<p>Pass <code>on_signed=</code> (a function of one argument) to receive each
+<p>Pass <code>on_signed=</code> (a plain function of one argument) to receive each
 credential, for example <code>on_signed=seen.append</code>. It reaches you even
 where <code><a href="#current_credential">current_credential()</a></code> cannot, such as after a LangChain or
 LangGraph tool call, which runs in a copied context.</p>
@@ -288,11 +292,13 @@ LangGraph tool call, which runs in a copied context.</p>
     </div>
     <a class="headerlink" href="#SigningRefusedError"></a>
     
-            <div class="docstring"><p>A call made under a delegation grant could not be signed under it.</p>
+            <div class="docstring"><p>A call that was to be signed could not be signed, so it is not run.</p>
 
-<p>The call is not run. This happens when the call reaches outside the grant
-(another action, target or resource than the grant allows), or when no
-identity is available to sign it.</p>
+<p>This happens when no identity can sign it (none is saved, it is locked or
+damaged, <code>VOUCH_KEY</code> is broken, or the signer fails), and under a
+delegation grant when the call reaches outside the grant (another action,
+target or resource than the grant allows). The message says what to do,
+for example run <code>vouch init</code>.</p>
 </div>
 
 
@@ -313,8 +319,10 @@ identity is available to sign it.</p>
 a positional call binds the same intent as a keyword call. Defaults the
 call did not pass are left out, <code>**kwargs</code> are spread into the result,
 <code>*args</code> stay a list under their parameter name, and the names in
-<code>skip</code> (plus <code>vouch_credential</code>) are dropped. When the call does not
-fit the signature, the keyword arguments are kept as given and the
+<code>skip</code> (plus <code>vouch_credential</code>) are dropped. Through a decorator,
+the names are the ones the function inside takes, unless the decorator
+takes other arguments by position (see <code>_naming_signature()</code>). When
+the call does not fit, the keyword arguments are kept as given and the
 positional ones go under <code>"args"</code>; the call itself then fails as usual.</p>
 
 <h6 id="raises">Raises:</h6>
@@ -555,7 +563,7 @@ instead. Frameworks whose tools are plain functions with no global hook
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">install_callable_arg_autosign</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">module</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">attr</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">arg_index</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">action_kwarg</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">install_callable_arg_autosign</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">module</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">attr</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">arg_index</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">action_kwarg</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">arg_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
@@ -566,10 +574,11 @@ argument</em> so the tool is sign-wrapped before it is used.</p>
 
 <p>This is the engine behind frameworks that register tools through a call
 rather than a decorator - e.g. ``autogen.register_function(fn, caller=...,
-executor=...)<code>. The function at</code>arg_index`` (positional) is wrapped with
-<code><a href="#signed">signed()</a></code>; everything else is passed through untouched. When
-<code>action_kwarg</code> names a keyword (<code>name</code> for AutoGen) and the call passes
-it, that is the action signed, as it is the name the tool is called by.</p>
+executor=...)<code>. The function at</code>arg_index`` (positional), or passed by
+the keyword <code>arg_name</code>, is wrapped with <code><a href="#signed">signed()</a></code>; everything else
+is passed through untouched. When <code>action_kwarg</code> names a keyword
+(<code>name</code> for AutoGen) and the call passes it, that is the action signed,
+as it is the name the tool is called by.</p>
 
 <p>Idempotent; returns <code>True</code> if it patched, <code>False</code> if already patched.</p>
 </div>
@@ -611,7 +620,8 @@ signing fails (no identity, or a call outside the grant) no earlier
 credential is left looking like this call's.</p>
 
 <p>Returns the signed Verifiable Credential dict, or <code>None</code> if no identity
-could be resolved (the call still proceeds - unsigned, loudly logged).</p>
+could be resolved (<code><a href="#identity_problem">identity_problem()</a></code> says why). A signed function
+or tool does not run then, unless a person let such calls run unsigned.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -664,8 +674,16 @@ no <code>VOUCH_DID</code>, none is picked (see <code><a href="#identity_problem"
 locked identity opens with <code>VOUCH_KEY_PASSPHRASE</code>.</li>
 </ol>
 
-<p>Returns <code>None</code> if no identity can be resolved and auto-provisioning is
-off, so callers can degrade gracefully rather than crash a whole agent run.</p>
+<p>Returns <code>None</code> if no identity can be resolved; <code><a href="#identity_problem">identity_problem()</a></code>
+says why. A signed call then does not run, unless a person let such
+calls run unsigned (see <code>cannot_sign()</code>). The answer is kept. Only when
+it is "no identity is saved", or after a look that failed with an error
+(a keyring that cannot be read, for example), does this look again, at
+most every two seconds, so an identity <code>vouch init</code> saves later, or a
+keyring that opens later, is used without a restart. Any other problem (a
+locked or damaged identity, a broken <code>VOUCH_KEY</code>) is kept: once it is
+fixed, restart the program and it signs. Two threads may look at once;
+neither waits for the other.</p>
 </div>
 
 
@@ -680,7 +698,10 @@ off, so callers can degrade gracefully rather than crash a whole agent run.</p>
     </div>
     <a class="headerlink" href="#reset_default_signer"></a>
     
-            <div class="docstring"><p>Forget the cached auto-resolved signer (mainly for tests).</p>
+            <div class="docstring"><p>Forget the cached auto-resolved signer (mainly for tests). The next
+call looks again. What a look already running finds is never kept, so it
+never undoes the reset. It is one step and takes no lock, so it never
+waits, from any thread or a signal handler.</p>
 </div>
 
 
@@ -704,6 +725,10 @@ them, VOUCH_DID names one that is not saved, the identity is locked and no
 passphrase is set, it is damaged, VOUCH_KEY names no usable key, or the
 key VOUCH_KEY names and VOUCH_DID cannot sign together (a did:key of a
 different key).</p>
+
+<p>When looking for the identity fails with an error (a keyring that cannot
+be read, for example), it is "looking for the identity failed (<that
+error>)", and the next look comes two seconds later.</p>
 </div>
 
 

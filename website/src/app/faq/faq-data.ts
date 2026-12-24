@@ -246,7 +246,7 @@ from vouch import sign_tools
 agent.tools = sign_tools([charge_invoice, send_email])
 \`\`\`
 
-Now every tool call is signed before it runs. The identity comes from the keystore \`vouch init\` wrote, or from \`VOUCH_KEY\`, so your agent code holds no keys. With no identity saved, calls still run, unsigned, with a warning.
+Now every tool call is signed before it runs. The identity comes from the keystore \`vouch init\` wrote, or from \`VOUCH_KEY\`, so your agent code holds no keys. With no identity saved, a call does not run. It stops with a message that says to run \`vouch init\`. An agent that is already running picks up the new identity within about two seconds, with no restart. Fixed another problem with the identity (it was locked or damaged, several were saved and none was named, \`VOUCH_DID\` named one that isn't saved, or \`VOUCH_KEY\` was broken)? Restart the agent and it signs. For a locked one, set \`VOUCH_KEY_PASSPHRASE\` first.
 
 \`sign_tools\` works with plain functions and with CrewAI, LangChain, LangGraph, AutoGen, AutoGPT, Vertex AI, Google ADK and OpenAI tools.
 
@@ -575,7 +575,7 @@ So neither the agent nor anyone on the path can invent a newer or older epoch.`,
 
 To sign, Python has integrations for LangChain, LangGraph, CrewAI, AutoGen, AutoGPT, OpenAI (function calling and the Agents SDK), Microsoft Agent Framework, Pydantic AI, AWS Strands Agents, LlamaIndex, the Claude Agent SDK, Google Vertex AI and ADK, A2A agent cards, n8n, Goose, Streamlit, MLflow and safetensors. Each one has a pip extra of the same name. In TypeScript, \`signAiSdkTools\` covers the Vercel AI SDK and \`signMastraTools\` covers Mastra.
 
-The newer wrappers (Agent Framework, Pydantic AI, Strands, LlamaIndex, the Claude Agent SDK and Mastra) never run a tool unsigned. If a call can't be signed, because there's no identity or it reaches outside the agent's grant, the tool doesn't run. The model gets the reason as the tool's answer.
+No wrapper runs a tool unsigned on its own. If a call can't be signed, because there's no identity or it reaches outside the agent's grant, the tool doesn't run. In Python, the computer's admin account can let such calls run (see the next question). The TypeScript wrappers always refuse. The newer wrappers (Agent Framework, Pydantic AI, Strands, LlamaIndex, the Claude Agent SDK and Mastra) and OpenAI Agents SDK tools give the model the reason as the tool's answer. A function you signed yourself with \`@signed\` refuses for itself, inside any of them, and the framework reports that the way it reports any tool error. The others stop with an error that says what to fix, such as "run \`vouch init\`".
 
 To receive, the guard adapters cover MCP servers, FastAPI, Hasura, OpenAI tool calls and A2A. They all run the same guard engine, so one policy file applies everywhere.
 
@@ -586,11 +586,35 @@ Examples for each are in [examples/05_integrations/](https://github.com/vouch-pr
         ],
       },
       {
+        q: "What happens when a signed function can't be signed?",
+        a: `It doesn't run. It's refused, and the message says what to fix, such as "run \`vouch init\`".
+
+Two things change that in Python. (The TypeScript helpers always refuse.)
+
+**It can ask you, once.** If no identity is saved at all and you're running the program yourself at a terminal, the first signed call asks:
+
+\`\`\`text
+No Vouch Protocol identity is saved on this computer, so pay can't be signed. Create one now and carry on? [y/N]
+\`\`\`
+
+Type y and the identity is made right there, the way \`vouch init\` makes it, saved in files only you can read and locked with \`VOUCH_KEY_PASSPHRASE\` when that is set. A short note says which files to back up. The call then signs and runs. Press Enter, say no, or don't answer within 60 seconds, and the call is refused (or runs unsigned, if the computer's admin account turned that on). Press Ctrl-C, and the program stops as usual, so the call never runs. It won't ask again until the program restarts. If you want to type a passphrase, run \`vouch init\` first, and the question never comes.
+
+It never asks in CI, without a terminal, in a container, inside a full-screen program, or under a grant. Anything typed before the question shows up is thrown away. It doesn't ask when an identity is saved but can't be used, because a new one would hide the real problem. And the question goes to your terminal, never to the model, so a model can't answer it.
+
+**The admin account can let such calls run unsigned.** Only your computer's admin account can turn it on: \`vouch unsigned run\` prints the one line to run with \`sudo\`. From then on, for your user on that computer, a call that can't be signed runs without a credential, and the log warns once for each kind of reason. A call under a grant, or one refused for its own arguments (such as a path with a \`..\` part), is still refused. \`vouch unsigned refuse\` prints the line that turns it back.
+
+No code argument and no environment variable turns it on. The choice is a file only the admin account can write, named after your user in \`/etc/vouch/unsigned-calls\`.`,
+        helpLinks: [
+          { label: "When a call can't be signed", href: '/help/#when-a-call-cant-be-signed' },
+        ],
+      },
+      {
         q: 'How do I protect an MCP server?',
         a: `Change one import. Every tool on the server then refuses to run without a credential that covers the call.
 
 \`\`\`python
-from vouch.guard.mcp import FastMCP          # replaces: from mcp.server.fastmcp import FastMCP
+from vouch.guard.mcp import FastMCP          # replaces: from mcp.server import MCPServer
+                                             # (or from mcp.server.fastmcp import FastMCP on mcp 1.x)
 \`\`\`
 
 \`\`\`ts
@@ -617,6 +641,22 @@ def read_file(path: str) -> str:
 \`\`\`
 
 The server shows that template to the agents that connect, so they know what to sign. The signature covers what the template names, so name every argument that matters. For a tool that spends, \`amount="amount"\` names the argument that holds the amount.`,
+        helpLinks: [{ label: 'A protected MCP server', href: '/help/#protected-mcp-server' }],
+      },
+      {
+        q: 'Does it work with the newest version of MCP?',
+        a: `Yes. In Python, \`vouch-protocol[mcp]\` works with both lines of the MCP Python SDK:
+
+- **mcp 2.x** speaks the newest revision of MCP, from 2026-07-28. It needs Python 3.11 or newer.
+- **mcp 1.x**, from 1.24 on, speaks the revisions before it. Many agent frameworks still pin it, so it keeps working too.
+
+pip picks the line that fits the rest of your project. You change nothing in your code.
+
+The newest revision changes how a call travels. There is no handshake any more, so a call can come with no session at all. A tool can also ask the caller a question, and the caller then sends the same call again with the answer.
+
+None of that lets a call through unchecked. Each call needs a credential of its own, and each one is used once. So when a call is sent again with an answer, it needs a new credential. \`vouch connect\` signs each one for you. The check comes first, before the tool's own checks on its arguments and before any middleware on the server.
+
+In TypeScript, \`@vouch-protocol-official/mcp-guard\` works with both lines too. On \`@modelcontextprotocol/sdk\` 1.24 and newer, import \`McpServer\` from \`@vouch-protocol-official/mcp-guard\`. On \`@modelcontextprotocol/server\` 2.x, import it from \`@vouch-protocol-official/mcp-guard/server\`.`,
         helpLinks: [{ label: 'A protected MCP server', href: '/help/#protected-mcp-server' }],
       },
       {
@@ -1133,7 +1173,7 @@ The MCP guard and the HTTP guards can also read the caller's SPIFFE ID from the 
         a: `It can read it straight from the TLS connection, so you don't pass the caller's SPIFFE ID by hand. Turn it on, and give it the trust bundle of each trust domain you accept.
 
 - In Python, that's a \`PeerCertificate\`, given as \`peer_certificate=\` to your MCP server or your route guard. An MCP server also needs the name your callers use, \`hostname="tools.example.org"\`. On uvicorn, add \`--http vouch.integrations.uvicorn_tls:HTTPProtocol\` to the command that starts it.
-- In TypeScript, it's the \`peerCertificate\` option on \`McpServer\`, \`guardServer\` and \`checkRequest\`.
+- In TypeScript, it's the \`peerCertificate\` option on \`checkRequest\`, and on \`McpServer\` and \`guardServer\` from \`@vouch-protocol-official/mcp-guard\`, for servers on \`@modelcontextprotocol/sdk\` 1.x. There each request comes with its TLS connection.
 - In Go, it's \`spiffe.NewPeerReader\`.
 
 Each one feeds the SPIFFE bridge.

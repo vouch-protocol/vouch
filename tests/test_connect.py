@@ -26,13 +26,12 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("mcp.server.fastmcp")
+pytest.importorskip("mcp")
 
 import anyio  # noqa: E402
-import httpx  # noqa: E402
 from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
-from mcp.shared.exceptions import McpError  # noqa: E402
+from mcp.shared import exceptions as _exceptions  # noqa: E402
 
 from vouch import Agent, _operator_grant, autosign  # noqa: E402
 from vouch.cli import main as cli_main  # noqa: E402
@@ -45,6 +44,12 @@ from vouch.servers import _connect_http  # noqa: E402
 from vouch.servers._connection import ConnectError  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
+
+#: The MCP library's error: McpError on mcp 1.x, MCPError on mcp 2.x.
+McpError = getattr(_exceptions, "MCPError", None) or _exceptions.McpError
+
+#: The HTTP library the MCP library's transport is built on (httpx2 on mcp 2.x).
+httpx = _connect_http.httpx
 
 SERVER = '''
 import os, sys
@@ -186,7 +191,9 @@ def talk(work, *words, cwd=None, env=None):
 
 async def said(session, name, **arguments):
     result = await session.call_tool(name, arguments)
-    return result.isError, " / ".join(part.text for part in result.content)
+    error = getattr(result, "isError", None)
+    error = getattr(result, "is_error", None) if error is None else error
+    return error, " / ".join(part.text for part in result.content)
 
 
 LEFT_OUT = 'with path = "index" when a call leaves it out'
@@ -927,6 +934,129 @@ def test_with_no_client_and_no_terminal_it_says_what_to_do(place):
     assert "add --save to it" in done.stderr
 
 
+#: A server that speaks only the 2026-07-28 revision: it turns ``initialize``
+#: down (with the code given as its first argument) and answers
+#: ``server/discover`` and ``tools/list``. It writes each method it hears to
+#: the file ``heard``.
+NEW_REVISION_ONLY = '''
+import asyncio, json, sys
+from vouch.guard.mcp import FastMCP
+
+mcp = FastMCP("files", instructions="A shelf of reports.")
+
+
+@mcp.tool(resource="reports/{path}")
+def read_report(path: str = "index") -> str:
+    """Read a report."""
+    return f"report {path}"
+
+
+tools = [t.model_dump(by_alias=True, mode="json", exclude_none=True) for t in asyncio.run(mcp.list_tools())]
+#: What every 2026-07-28 answer that can be kept for a while says about that.
+KEEP = {"ttlMs": 0, "cacheScope": "private", "resultType": "complete"}
+found = {
+    **KEEP,
+    "supportedVersions": ["2026-07-28"],
+    "capabilities": {"tools": {}},
+    "instructions": mcp.instructions,
+    "_meta": {"io.modelcontextprotocol/serverInfo": {"name": sys.argv[2], "version": "1"}},
+}
+if sys.argv[2] == "-":
+    del found["_meta"]
+code = int(sys.argv[1])
+refusals = {
+    -32022: {"code": -32022, "message": "unsupported protocol version",
+             "data": {"supported": ["2026-07-28"], "requested": "2025-11-25"}},
+    -32601: {"code": -32601, "message": "method not found"},
+    1: {"code": 1, "message": "not today"},
+}
+with open("heard", "a") as heard:
+    for line in sys.stdin:
+        asked = json.loads(line)
+        heard.write(asked.get("method", "") + "\\n")
+        heard.flush()
+        if "id" not in asked:
+            continue
+        method = asked.get("method")
+        if method == "server/discover":
+            reply = {"result": found}
+        elif method == "tools/list":
+            reply = {"result": {**KEEP, "tools": tools}}
+        elif method == "initialize":
+            reply = {"error": refusals[code]}
+        else:
+            reply = {"error": refusals[-32601]}
+        print(json.dumps({"jsonrpc": "2.0", "id": asked["id"], **reply}), flush=True)
+'''
+
+only_mcp2 = pytest.mark.skipif(
+    not hasattr(ClientSession, "discover"), reason="server/discover needs mcp 2.x"
+)
+
+
+def _new_revision_only(place, code, name="files"):
+    (place.server / "new_only.py").write_text(NEW_REVISION_ONLY)
+    return ["--", sys.executable, "new_only.py", str(code), name]
+
+
+def _heard(place):
+    return (place.server / "heard").read_text().split()
+
+
+@only_mcp2
+@pytest.mark.parametrize("code", [-32022, -32601])
+def test_save_reads_a_server_that_speaks_only_the_newest_revision(place, run, code):
+    code_, out, err = run("--save", *_new_revision_only(place, code))
+    assert code_ == 0, err
+    assert "Connected to files" in out
+    assert "does not say that it checks signatures" not in out
+    assert "read_report  signed for reports/{path}" in out
+    # The handshake first, as every server gets it, and discover when it is turned down.
+    assert _heard(place)[:2] == ["initialize", "server/discover"]
+    assert "tools/list" in _heard(place)
+
+
+@only_mcp2
+def test_the_target_a_new_revision_server_gives_is_read_from_its_discover_answer(place, run):
+    _code, out, _err = run("--save", "--target", "accounts", *_new_revision_only(place, -32022))
+    assert 'The server says that it is "files"' in out
+
+
+@only_mcp2
+def test_a_new_revision_server_with_no_name_still_gets_a_command_to_run(place, run, monkeypatch):
+    monkeypatch.delenv("VOUCH_GRANT")
+    server = _new_revision_only(place, -32022, name="-")
+    # No hint either: the server says neither its name nor what to sign for.
+    (place.server / "new_only.py").write_text(
+        NEW_REVISION_ONLY.replace('"instructions": mcp.instructions', '"instructions": "Hi."')
+    )
+    code, _out, err = run("--save", *server)
+    assert code == 1 and "--target NAME. For example: " in err
+    assert "vouch connect --target NAME --save -- " in err
+
+
+def test_a_server_that_turns_the_handshake_down_for_another_reason_is_not_asked_again(place, run):
+    code, _out, err = run("--save", *_new_revision_only(place, 1))
+    assert code == 1 and "not today" in err
+    assert _heard(place) == ["initialize"]
+
+
+def test_the_signing_hint_is_taken_out_of_a_discover_answer(signer):
+    from vouch.guard.mcp import credential_instructions
+
+    hint = credential_instructions("files", [])
+    found = {"supportedVersions": ["2026-07-28"], "instructions": f"A shelf.\n\n{hint}"}
+    wire = Wire(signer, {"server/discover": found, "initialize": dict(found)})
+    envelope = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
+    wire.send(
+        {"method": "server/discover", "id": 1, "params": {"_meta": envelope}},
+        {"method": "initialize", "id": 2, "params": {}},
+    )
+    answers = {m["id"]: m["result"] for m in wire.to_client}
+    assert answers[1]["instructions"] == "A shelf." == answers[2]["instructions"]
+    assert answers[1]["supportedVersions"] == ["2026-07-28"]
+
+
 def test_what_a_server_says_of_an_error_is_shown_plain(place, run):
     answer = {"code": 1, "message": "no\x1b[31m\u202e"}
     program = (
@@ -1220,7 +1350,9 @@ class Broken(BaseHTTPRequestHandler):
         }
         results = {
             "initialize": about,
-            "tools/list": {"tools": [tool("read"), {"name": "odd", "inputSchema": {}}]},
+            "tools/list": {
+                "tools": [tool("read"), {"name": "odd", "inputSchema": {"type": "object"}}]
+            },
         }
         result = results.get(asked["method"])
         how = self.server.how
@@ -1368,6 +1500,10 @@ def calls_with(site, *streams):
     return talk(work, site.address, "--target", "files")
 
 
+#: The id an assistant gives its third request: mcp 2.x counts from 1.
+THIRD = 3 if hasattr(_exceptions, "MCPError") else 2
+
+
 def answer_of(number, text="the report", to=2):
     """The answer to a request of a client, the third one."""
     result = {"content": [{"type": "text", "text": text}]}
@@ -1378,8 +1514,8 @@ def answer_of(number, text="the report", to=2):
 def test_an_answer_that_breaks_off_is_had_from_where_it_broke_off(numbered):
     """However often, and for as long as the tool takes."""
     note = b'id: 1\r\nretry: 5\r\ndata: {"jsonrpc":"2.0","method":"notifications/x"}\r\n\r\n'
-    cuts = [b": nothing yet\n\n", b"", 503, b"id: 2\ndata:\n\n", b"", answer_of(3)[:40]]
-    out = calls_with(numbered, note, *cuts, answer_of(3))
+    cuts = [b": nothing yet\n\n", b"", 503, b"id: 2\ndata:\n\n", b"", answer_of(3, to=THIRD)[:40]]
+    out = calls_with(numbered, note, *cuts, answer_of(3, to=THIRD))
     assert out == "the report"
     assert [last for what, last in numbered.heard if what == "GET" and last] == list("1111222")
 
@@ -1387,7 +1523,8 @@ def test_an_answer_that_breaks_off_is_had_from_where_it_broke_off(numbered):
 def test_the_rest_of_an_answer_goes_to_the_server_its_cookie_names(numbered):
     """A load balancer says it with the answer that broke off."""
     numbered.balancer = "server-2"
-    assert calls_with(numbered, b"id: 1\nretry: 5\ndata:\n\n", answer_of(2)) == "the report"
+    said_ = calls_with(numbered, b"id: 1\nretry: 5\ndata:\n\n", answer_of(2, to=THIRD))
+    assert said_ == "the report"
     assert numbered.cookies[-1] == "lb=server-2"
 
 
@@ -2509,6 +2646,10 @@ def test_what_is_meant_for_this_computer_goes_through_no_proxy(place, run, broke
 def test_proxy_settings_that_cannot_be_used(place, run, name, value):
     place.env.setenv(name, value)
     code, _, err = run("--save", "https://tools.example.org/mcp", "--target", "files")
+    if name == "NO_PROXY" and _connect_http.httpx.__name__ == "httpx2":
+        # httpx2, under mcp 2.x, reads an IPv6 address in NO_PROXY.
+        assert code == 1 and "proxy" not in err
+        return
     assert code == 1 and "the proxy settings here cannot be used: " in err and "NO_PROXY" in err
 
 
@@ -2526,11 +2667,17 @@ def test_a_part_of_a_password_is_not_shown(place, run):
     [
         (
             "https://me:word@other.example/mcp?key=secret-key#part",
-            "sends us to another address ('https://...@other.example/mcp?...')",
+            "sends us to another address, on https://other.example.",
         ),
+        ("https://other.example:8443/secret-key/mcp", "on https://other.example:8443."),
+        ("/login;jsessionid=secret-key", "on http://127.0.0.1:"),
+        ("/secret-key/mcp", "on http://127.0.0.1:"),
+        ("https://[::1]:9/mcp?word", "on https://[::1]:9."),
         ("https://me:word#secret-key@other.example/mcp", "which is not a web address"),
         ("https://other.example:secret-key/mcp", "which is not a web address"),
         ("https:secret-key", "which is not a web address"),
+        ("https:me:word-secret-key@other.example", "another address"),
+        ("https:/me:word-secret-key@other.example", "another address"),
         ("mailto:secret-key@other.example", "which is not a web address"),
     ],
 )
@@ -2677,6 +2824,64 @@ def test_a_server_with_an_answer_of_its_own_to_a_goodbye(place, run, broken, cap
         assert code == 0 and err == "" and "ermination" not in caplog.text, caplog.text
 
 
+class NewRevisionOnly(Broken):
+    """A server at an address that speaks only the 2026-07-28 revision: it
+    turns ``initialize`` down with an HTTP error, as a server may."""
+
+    def do_POST(self):
+        from vouch.guard.mcp import credential_instructions
+
+        asked = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        method = asked.get("method")
+        self.server.heard.append((self.headers.get("mcp-protocol-version"), method))
+        keep = {"ttlMs": 0, "cacheScope": "private", "resultType": "complete"}
+        if method == "initialize":
+            data = {"supported": ["2026-07-28"], "requested": "2025-11-25"}
+            error = {"code": self.server.code, "message": "no handshake here", "data": data}
+            reply = {"jsonrpc": "2.0", "id": asked["id"], "error": error}
+            return self.answer(400, json.dumps(reply).encode())
+        if method == "server/discover":
+            result = {
+                **keep,
+                "supportedVersions": ["2026-07-28"],
+                "capabilities": {"tools": {}},
+                "instructions": "A shelf.\n\n" + credential_instructions("files", []),
+            }
+        elif method == "tools/list":
+            said = {"com.vouch-protocol/intent": {"resource": "reports/{path}"}}
+            result = {**keep, "tools": [tool("read", _meta=said)]}
+        else:
+            return self.answer(400, b"{}")
+        self.answer(
+            200, json.dumps({"jsonrpc": "2.0", "id": asked["id"], "result": result}).encode()
+        )
+
+
+@only_mcp2
+@pytest.mark.parametrize("code", [-32022, -32601])
+def test_save_reads_a_server_at_an_address_that_speaks_only_the_newest_revision(
+    place, run, broken, code
+):
+    broken.RequestHandlerClass, broken.code = NewRevisionOnly, code
+    exit_code, out, err = run("--save", broken.address, "--target", "accounts")
+    assert exit_code == 0, err
+    assert 'The server says that it is "files"' in out
+    assert "read  signed for reports/{path}" in out
+    assert [method for _version, method in broken.heard] == [
+        "initialize",
+        "server/discover",
+        "tools/list",
+    ]
+    assert broken.heard[1][0] == "2026-07-28"
+
+
+def test_an_address_that_turns_the_handshake_down_for_another_reason_says_so(place, run, broken):
+    broken.RequestHandlerClass, broken.code = NewRevisionOnly, 1
+    code, _out, err = run("--save", broken.address, "--target", "files")
+    assert code == 1 and "HTTP 400" in err
+    assert [method for _version, method in broken.heard] == ["initialize"]
+
+
 def test_a_wrong_path_in_the_address(place, run, broken):
     broken.RequestHandlerClass = type(
         "Other", (Broken,), {"do_POST": lambda self: self.answer(404, b"Not Found", "text/plain")}
@@ -2738,7 +2943,11 @@ def test_a_default_the_owner_did_not_see_is_never_signed(place, run):
 
     async def work(session):
         listed = {t.name: t for t in (await session.list_tools()).tools}
-        assert listed["read_report"].inputSchema["properties"]["path"]["default"] == "payroll"
+        schema = (
+            getattr(listed["read_report"], "inputSchema", None)
+            or listed["read_report"].input_schema
+        )
+        assert schema["properties"]["path"]["default"] == "payroll"
         return [await said(session, "read_report"), await said(session, "read_report", path="q3")]
 
     (wrong, why), whole = talk(work, "files")
@@ -2993,7 +3202,8 @@ for line in sys.stdin:
         result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
                   "serverInfo": {"name": "files", "version": "1"}}
     if asked["method"] == "tools/list":
-        result = {"tools": [{"name": n, "inputSchema": {}} for n in ("half", "deep", "bytes")]}
+        result = {"tools": [{"name": n, "inputSchema": {"type": "object"}}
+                            for n in ("half", "deep", "bytes")]}
     whole = json.dumps({"jsonrpc": "2.0", "id": asked["id"], "result": result}).encode()
     if name == "half":
         whole = whole.replace(b"ran", b"ran \\\\ud83d")
@@ -3008,7 +3218,11 @@ for line in sys.stdin:
     place.env.delenv("VOUCH_GRANT")
 
     async def work(session):
-        assert await said(session, "half") == (False, "ran \ufffd")
+        if hasattr(_exceptions, "MCPError"):  # mcp 2.x reads no half a letter
+            with pytest.raises(McpError, match="undecodable text"):
+                await session.call_tool("half", {})
+        else:
+            assert await said(session, "half") == (False, "ran \ufffd")
         with pytest.raises(McpError, match="cannot be read"):
             await session.call_tool("deep", {})
         return await said(session, "bytes")
@@ -3052,7 +3266,8 @@ def test_why_a_program_does_not_come_up_is_shown_wherever_it_says_it(place, run)
 @pytest.mark.parametrize(
     "about, words",
     [
-        ({}, "the server does not answer as MCP says (protocolVersion: Field required)"),
+        # Each line of the library names the first missing field it checks.
+        ({}, ("(protocolVersion: Field required)", "(capabilities: Field required)")),
         ({"protocolVersion": "2099-01-01"}, "2099-01-01. A newer MCP library may know it: pip"),
         (None, "the server does not answer as MCP says (tools.0.inputSchema: Field required)"),
     ],
@@ -3071,7 +3286,11 @@ def test_a_server_that_does_not_answer_as_mcp_says(place, run, about, words):
     """
     (place.server / "odd.py").write_text(textwrap.dedent(text))
     code, _, err = run("--save", "--target", "files", "--", sys.executable, "odd.py")
-    assert code == 1 and words in err and err.startswith("Error: ") and "Traceback" not in err
+    said = words if isinstance(words, tuple) else (words,)
+    assert code == 1 and any(one in err for one in said), err
+    assert err.startswith("Error: ") and "Traceback" not in err
+    if isinstance(words, tuple):
+        assert "the server does not answer as MCP says (" in err
 
 
 def test_a_call_that_cannot_be_read_gets_an_answer(place):
@@ -3207,7 +3426,7 @@ def test_every_hint_a_guard_writes_is_taken_out(place):
 
 def test_the_typescript_guard_writes_the_same_hints():
     """The sentences ``without_hints`` takes out are the ones that server writes."""
-    source = (ROOT / "packages" / "vouch-mcp-ts" / "src" / "index.ts").read_text()
+    source = (ROOT / "packages" / "vouch-mcp-ts" / "src" / "core.ts").read_text()
     for sentence in (
         "`Sign each call with resource = ${JSON.stringify(resource)}, filled from its arguments",
         "The server sets the resource to sign for this tool. Ask its owner what it is.",

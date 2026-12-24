@@ -160,7 +160,8 @@ determined model might route around the notary. This scene closes that.
 Show the import line on screen for two seconds:
 
 ```python
-from vouch.guard.mcp import FastMCP    # was: from mcp.server.fastmcp import FastMCP
+from vouch.guard.mcp import FastMCP    # was: from mcp.server import MCPServer (mcp 2.x)
+                                       # or: from mcp.server.fastmcp import FastMCP (mcp 1.x)
 ```
 
 **Say:** *"This is a standard MCP server with one import changed. Every tool
