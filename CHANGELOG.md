@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The Go guard can read an agent's DID document.** Give it one function that gets JSON from a URL: `signer.WithGuardDIDDocumentFetcher(getJSON)`. The guard works out the address from the agent's `did:web` name and takes the agent's keys from the document. If the agent lists a post-quantum key there, the guard asks for that signature too, on the call and on every grant above it. It asks your function only for the agents your policy accepts, and only for addresses on the hosts in `network.fetchHosts`. Your function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and return an error for a document that names a member twice: read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`. Keep a fetched document for at most 300 seconds, as the other guards do. `signer.WithGuardDIDLogFetcher` does the same for `did:webvh`, and `VerifyWith` takes `WithDIDDocumentFetcher`. A guard with `WithGuardKeyResolver` keeps working as it is: it is given one key, so it checks one signature. A guard with both takes a `did:web` agent's keys from its document alone.
+
 ### Changed
 
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
@@ -16,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **OpenAI: a tool call names each argument once.** A call such as `{"amount": 1, "amount": 1000}` is refused by `check_tool_call`, and `sign_tool_call` does not sign it. A signed `FunctionTool` does not run it, and tells the model why. Arguments that are not JSON, and arguments that nest lists and objects more than 64 levels deep, are refused the same way. The MCP signer's `robot_check_action` reads its action the same way.
 - **A request carries one credential.** A request that sends two credentials is refused by `RouteGuard`, by the Hasura webhook and by `checkRequest` in TypeScript. The checks `vouch onboard` writes for FastAPI, Express and Go refuse a request that sends the `Vouch-Credential` header twice.
 - **A `did-revocations.json` list names each member once.** A list that names one twice counts as a list that cannot be read, so the check refuses. The same holds for a list that holds `NaN` or `Infinity`, which are not JSON.
+- Python: `verify_status_list_signature` and `evaluate_snapshot_freshness` ask for a proof for each post-quantum key in the issuer's DID document, as `check_credential_status` does. This is for a list whose issuer is a `did:web` or `did:webvh` and for calls with no `key_resolver`. If your document lists such a key, sign your status list with `post_quantum=True`.
+- Python and TypeScript: when an issuer's DID document lists both an ML-DSA-44 key and an SLH-DSA key, its status list carries a proof for each of them. In Python, `check_credential_status`, the MCP server's status tools and the two checks above ask for both. In TypeScript, `verifyCredentialStatus` does. Sign such a list with `sign_status_list(..., post_quantum=True, suites=["mldsa44-jcs-2024", "slhdsa128-jcs-2024"])`.
+- Go: the guard counts a session voucher only when somebody other than the agent signed it.
+- Go: the guard keeps to `network.fetchBudget` (20 seconds when the policy sets none). Once that time is spent in a check, the guard asks for no more DID documents or status lists in that check. Give your fetch function its own time limit too. `policy.Network` and `signer.GuardPolicy` carry it as `FetchBudget`.
+- The policy reference says what a pinned key in `trust.keys` does: the Ed25519 signature is checked with it, and the DID document is still read when lookups are on, so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher.
 
 ## [4.4.1] - 2026-12-24
 

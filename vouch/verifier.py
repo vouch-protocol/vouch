@@ -1932,10 +1932,10 @@ def _status_list_passes(
         def b64(raw: Optional[bytes]) -> Optional[str]:
             return None if raw is None else base64.b64encode(raw).decode("ascii")
 
+        # Each post-quantum key the issuer publishes asks for its own proof,
+        # by name: a proof of the other suite does not stand in for it.
         suites = list(require_suites or [])
-        pq = require_post_quantum or found.publishes_mldsa44
-        if found.publishes_slhdsa128 and data_integrity_hybrid.CRYPTOSUITE_SLHDSA128 not in suites:
-            suites.append(data_integrity_hybrid.CRYPTOSUITE_SLHDSA128)
+        publishes_ml, publishes_slh = found.publishes_mldsa44, found.publishes_slhdsa128
         if source.reads(issuer):
             # Read even when the Ed25519 key was pinned: the post-quantum keys
             # the document publishes are required on the issuer's lists.
@@ -1943,12 +1943,14 @@ def _status_list_passes(
             if isinstance(doc, dict):
                 doc = did_web.DIDDocument.from_json(doc)
             if isinstance(doc, did_web.DIDDocument) and doc.id == issuer:
-                pq = pq or doc.publishes_mldsa44_assertion_key(issuer)
-                if (
-                    doc.publishes_slhdsa128_assertion_key(issuer)
-                    and data_integrity_hybrid.CRYPTOSUITE_SLHDSA128 not in suites
-                ):
-                    suites.append(data_integrity_hybrid.CRYPTOSUITE_SLHDSA128)
+                publishes_ml = publishes_ml or doc.publishes_mldsa44_assertion_key(issuer)
+                publishes_slh = publishes_slh or doc.publishes_slhdsa128_assertion_key(issuer)
+        for published, suite in (
+            (publishes_ml, data_integrity_hybrid.CRYPTOSUITE_MLDSA44),
+            (publishes_slh, data_integrity_hybrid.CRYPTOSUITE_SLHDSA128),
+        ):
+            if published and suite not in suites:
+                suites.append(suite)
         request: Dict[str, Any] = {
             "op": "signature" if any_window else "validate",
             "list": lst,
@@ -1959,7 +1961,7 @@ def _status_list_passes(
             "mldsa44Key": b64(found.mldsa44),
             "slhdsa128Key": b64(found.slhdsa128),
         }
-        if pq:
+        if require_post_quantum:
             request["requirePostQuantum"] = True
         if suites:
             request["requireSuites"] = suites

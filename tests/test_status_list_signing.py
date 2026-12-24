@@ -165,3 +165,147 @@ def test_a_proof_for_a_key_the_signer_does_not_hold_is_refused():
         plain.signer.sign_status_list(plain.list, post_quantum=True, suites=[SLH])
     with pytest.raises(ValueError, match="pass post_quantum=True"):
         plain.signer.sign_status_list(plain.list, suites=[ML])
+
+
+# -- the checks of vouch.status that find the issuer's keys themselves --------
+
+
+def _published(monkeypatch, issuer, *keys, fail_first=0):
+    """The issuer's website, with a document that lists these keys. The first
+    ``fail_first`` reads of it fail. Returns the reads made."""
+    from vouch.did import web as did_web
+
+    document = issuer.document(*keys)
+    reads = []
+
+    def read(did, *args, **kwargs):
+        reads.append(did)
+        if len(reads) <= fail_first:
+            raise OSError("not now")
+        return did_web.DIDDocument.from_json(document)
+
+    monkeypatch.setattr(did_web, "resolve_did_web_sync", read)
+    return reads
+
+
+def _with_status(issuer):
+    return issuer.signer.sign(
+        dict(INTENT, resource="r"),
+        credential_status=build_status_list_entry(
+            status_list_credential=URL, status_list_index=issuer.index
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "keys, shorts, full",
+    [(("ml",), [], [ML]), (("ml", "slh"), [[ML], [SLH]], [ML, SLH])],
+)
+def test_every_check_asks_for_the_proofs_the_document_lists_keys_for(
+    monkeypatch, keys, shorts, full
+):
+    from vouch.status.list import (
+        check_credential_status,
+        evaluate_snapshot_freshness,
+        verify_status_list_signature,
+    )
+
+    issuer = Issuer("issuer.example", post_quantum=True, slh=True)
+    _published(monkeypatch, issuer, *keys)
+    credential = _with_status(issuer)
+
+    def answers(suites):
+        listed = issuer.signer.sign_status_list(
+            issuer.list, post_quantum=bool(suites), **({"suites": suites} if suites else {})
+        )
+        fresh = evaluate_snapshot_freshness(
+            tier="critical",
+            credential_status=credential["credentialStatus"],
+            snapshot=listed,
+            credential_issuer=issuer.signer.did,
+        )
+        return (
+            check_credential_status(credential, fetch=lambda url: listed).ok,
+            verify_status_list_signature(listed),
+            fresh.allow,
+        )
+
+    assert answers(None) == (False, False, False)
+    # A proof for one of the keys does not stand in for the other's.
+    for short in shorts:
+        assert answers(short) == (False, False, False)
+    assert answers(full) == (True, True, True)
+
+
+@pytest.mark.parametrize(
+    "keys, shorts, full",
+    [(("ml",), [], [ML]), (("ml", "slh"), [[ML], [SLH]], [ML, SLH])],
+)
+def test_the_verifiers_own_list_check_asks_for_each_listed_key(monkeypatch, keys, shorts, full):
+    from datetime import datetime, timezone
+
+    from vouch.did import web as did_web
+    from vouch.verifier import _KeySource, _status_list_passes
+
+    issuer = Issuer("issuer.example", post_quantum=True, slh=True)
+    document = did_web.DIDDocument.from_json(issuer.document(*keys))
+    now = datetime.now(timezone.utc)
+
+    def passes(suites, any_window=False):
+        listed = issuer.signer.sign_status_list(
+            issuer.list, post_quantum=bool(suites), **({"suites": suites} if suites else {})
+        )
+        source = _KeySource(allow_did_resolution=True, document_loader=lambda did, t: document)
+        return _status_list_passes(
+            listed, source, [issuer.signer.did], now, 30, any_window=any_window
+        )
+
+    for any_window in (False, True):
+        assert passes(None, any_window) is False
+        for short in shorts:
+            assert passes(short, any_window) is False
+        assert passes(full, any_window) is True
+
+
+def test_a_document_with_one_key_asks_for_one_proof(monkeypatch):
+    from vouch.status.list import check_credential_status, verify_status_list_signature
+
+    issuer = Issuer("issuer.example", post_quantum=True)
+    _published(monkeypatch, issuer)
+    one = issuer.signer.sign_status_list(issuer.list, post_quantum=False)
+    assert check_credential_status(_with_status(issuer), fetch=lambda url: one).ok
+    assert verify_status_list_signature(one)
+
+
+def test_one_check_goes_by_one_reading_of_the_document(monkeypatch):
+    from vouch.status.list import check_credential_status, verify_status_list_signature
+
+    issuer = Issuer("issuer.example", post_quantum=True)
+    credential = _with_status(issuer)
+    one = issuer.signer.sign_status_list(issuer.list, post_quantum=False)
+    full = issuer.signer.sign_status_list(issuer.list, post_quantum=True, suites=[ML])
+    for listed in (one, full):
+        # A document that could not be read is not read again halfway.
+        reads = _published(monkeypatch, issuer, "ml", fail_first=1)
+        assert not check_credential_status(credential, fetch=lambda url, it=listed: it).ok
+        assert len(reads) == 1
+        reads = _published(monkeypatch, issuer, "ml", fail_first=1)
+        assert not verify_status_list_signature(listed)
+        assert len(reads) == 1
+    reads = _published(monkeypatch, issuer, "ml")
+    assert check_credential_status(credential, fetch=lambda url: full).ok
+    assert len(reads) == 1
+
+
+def test_a_key_resolver_of_your_own_decides_the_keys_alone(monkeypatch):
+    from vouch.status.list import check_credential_status, verify_status_list_signature
+
+    issuer = Issuer("issuer.example", post_quantum=True)
+    reads = _published(monkeypatch, issuer, "ml")
+    one = issuer.signer.sign_status_list(issuer.list, post_quantum=False)
+    key = issuer.signer.get_public_key_multikey()
+    assert verify_status_list_signature(one, key_resolver=lambda did, method: key)
+    assert check_credential_status(
+        _with_status(issuer), fetch=lambda url: one, key_resolver=lambda did, method: key
+    ).ok
+    assert reads == []
