@@ -1107,7 +1107,8 @@ for line in sys.stdin:
             }
             2 => {
                 let name = d.pick(&["apiCalls", "tokensConsumed", "intentDriftScore", "x"]);
-                let j = d.pick(&[junk(d), json!(-0.5), json!(2), json!(1)]);
+                let options = [junk(d), json!(-0.5), json!(2), json!(1)];
+                let j = d.pick(&options);
                 if let Some(Value::Object(digest)) = m.get_mut("behavioralDigest") {
                     digest.insert(name.into(), j);
                 }
@@ -1139,12 +1140,13 @@ for line in sys.stdin:
                 m.insert(name.into(), c);
             }
             6 => {
-                let earlier = d.pick(&[
+                let options = [
                     json!([]),
                     json!(vec!["uAAAA"; 2]),
                     json!(vec![canary_value(d); 17]),
                     junk(d),
-                ]);
+                ];
+                let earlier = d.pick(&options);
                 m.insert("canaryEarlierReveals".into(), earlier);
             }
             7 => {
@@ -1233,7 +1235,8 @@ for line in sys.stdin:
             damage_proof(d, &mut m);
         }
         if d.chance(4) {
-            let state = d.pick(&[json!({"a": 1}), json!("x"), json!({"a": "x".repeat(20_000)}), nested(d, 9)]);
+            let options = [json!({"a": 1}), json!("x"), json!({"a": "x".repeat(20_000)}), nested(d, 9)];
+            let state = d.pick(&options);
             m.insert("authorityState".into(), state);
         }
         if d.chance(4) {
@@ -1482,7 +1485,10 @@ for line in sys.stdin:
                 }
                 1 => json!(["tokens", d.below(1000)]),
                 2 => json!(["resource", d.pick(&resources)]),
-                _ => json!(["drift", d.pick(&[json!(0.1), json!(0.0), json!(1.0), json!(d.below(1001) as f64 / 1000.0), json!(1.5)])]),
+                _ => {
+                    let any = json!(d.below(1001) as f64 / 1000.0);
+                    json!(["drift", d.pick(&[json!(0.1), json!(0.0), json!(1.0), any, json!(1.5)])])
+                }
             })
             .collect();
         json!({
@@ -1561,17 +1567,20 @@ for line in sys.stdin:
         });
         let m = digest.as_object_mut().unwrap();
         if d.chance(2) {
-            m.insert("resourcesTotal".into(), json!(d.pick(&[json!(0), json!(2), json!(3), json!(99), junk(d)])));
+            let options = [json!(0), json!(2), json!(3), json!(99), junk(d)];
+            m.insert("resourcesTotal".into(), d.pick(&options));
         }
         if d.chance(2) {
-            m.insert("resourcesTruncated".into(), json!(d.pick(&[json!(true), json!(false), junk(d)])));
+            let options = [json!(true), json!(false), junk(d)];
+            m.insert("resourcesTruncated".into(), d.pick(&options));
         }
         for _ in 0..d.below(3) {
             let name = d.pick(&["apiCalls", "tokensConsumed", "resourcesAccessed", "intentDriftScore", "resourcesTotal"]);
             if d.chance(3) {
                 m.remove(name);
             } else {
-                let j = d.pick(&[junk(d), json!(["a", 1]), json!(-0.5), json!(vec!["r"; 70])]);
+                let options = [junk(d), json!(["a", 1]), json!(-0.5), json!(vec!["r"; 70])];
+                let j = d.pick(&options);
                 m.insert(name.into(), j);
             }
         }
@@ -1738,8 +1747,10 @@ for line in sys.stdin:
             let got = ours_observe(&case);
             note(tallies.entry("observe").or_default(), "observe", &case, &want, &got, false, want == got);
 
-            let reveal = d.pick(&[json!(secrets[0]), json!(secrets[1]), json!("uAAA"), json!(""), json!("x"), bad_canary(&mut d)]);
-            let commitment = d.pick(&[canary::commitment(&secrets[0]).unwrap(), String::new(), canary_value(&mut d)]);
+            let options = [json!(secrets[0]), json!(secrets[1]), json!("uAAA"), json!(""), json!("x"), bad_canary(&mut d)];
+            let reveal = d.pick(&options);
+            let options = [canary::commitment(&secrets[0]).unwrap(), String::new(), canary_value(&mut d)];
+            let commitment = d.pick(&options);
             if let Some(reveal) = reveal.as_str() {
                 let case = json!({"op": "verifyReveal", "reveal": reveal, "commitment": commitment});
                 let want = ask(&case);
