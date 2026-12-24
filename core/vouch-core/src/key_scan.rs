@@ -1972,9 +1972,10 @@ mod pyre {
                     ok && k(caps, pos)
                 }
                 Node::End => {
+                    // The end, or a line break: any one with "m", else the
+                    // last letter only.
                     let ok = pos == text.len()
-                        || (self.multiline && text[pos] == '\n')
-                        || (!self.multiline && pos + 1 == text.len() && text[pos] == '\n');
+                        || (text[pos] == '\n' && (self.multiline || pos + 1 == text.len()));
                     ok && k(caps, pos)
                 }
                 Node::WordEdge => {
