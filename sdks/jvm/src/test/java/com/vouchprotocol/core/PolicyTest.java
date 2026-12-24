@@ -303,6 +303,30 @@ class PolicyTest {
     }
 
     @Test
+    void anAgentRevokedBesideTheRealFileIsRefusedThroughAnyPath(@TempDir Path dir) throws Exception {
+        assumeTrue(!Platform.isWindows());
+        AgentIdentity agent = AgentIdentity.create(null);
+        String policy = new Rules().target("files").issuers(agent.did()).allow("read", "reports/**").toJson();
+        // By its text, current/../shared is dir/shared: the same policy, and nobody is revoked there.
+        Files.createSymbolicLink(dir.resolve("current"), Files.createDirectories(dir.resolve("releases/one")));
+        for (String folder : Arrays.asList("releases/shared", "shared")) {
+            file(Files.createDirectory(dir.resolve(folder)), "vouch-policy.json", policy, "rw-------");
+        }
+        file(dir.resolve("releases/shared"), "vouch-revoked.json",
+                "{\"version\":1,\"revoked\":[{\"did\":\"" + agent.did() + "\"}]}", "rw-------");
+        Guard.Options quiet = new Guard.Options().replayStore(new MemoryReplayStore()).log((line, d) -> { });
+        String path = dir + "/current/../shared/vouch-policy.json";
+        for (Policy loaded : Arrays.asList(Policy.load(path), Policy.load(Path.of(path)),
+                Policy.load(dir.resolve("releases/shared/vouch-policy.json")))) {
+            Decision d = new Guard(loaded, quiet).check(agent.sign("read", "files", "reports/q3"), GuardTest.READ);
+            assertFalse(d.allowed());
+            assertEquals(GuardReason.REVOKED, d.reason());
+        }
+        Policy other = Policy.load(dir.resolve("shared/vouch-policy.json"));
+        assertTrue(new Guard(other, quiet).check(agent.sign("read", "files", "reports/q3"), GuardTest.READ).allowed());
+    }
+
+    @Test
     void aFileThatIsMountedByItselfIsFound(@TempDir Path dir) throws Exception {
         assumeTrue(!Platform.isWindows());
         Path folder = Files.createDirectory(dir.resolve("my policy")).toRealPath();
