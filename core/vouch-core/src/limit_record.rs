@@ -15,8 +15,8 @@
 //! A = {"allowed": bool, "reasons": [...], "numbers": {...} | null}
 //! ```
 //!
-//! A rule may add members of its own to A, such as `pace`, `changed` and
-//! `candidates` in `pacing.pace.accept`. `allowed` is still set in one place,
+//! A rule may add members of its own to A, such as `pace`, `storedPace`,
+//! `changed` and `candidates` in `pacing.pace.accept`. `allowed` is still set in one place,
 //! [`answer`]: true only when there is no reason.
 //!
 //! - `done`: give back `answer`. The store is not asked.
@@ -161,6 +161,12 @@ pub(crate) fn write(key: &str, n: u64, mut fields: Map<String, Value>) -> Option
     let fits = text.len() <= MAX_RECORD_BYTES
         && !crate::nesting::text_too_deep(text.as_bytes(), MAX_DEPTH);
     fits.then_some(text)
+}
+
+/// True when `fields` would fit in a record under `key` for any `n` a
+/// record may hold: within the size and the depth a record may have.
+pub(crate) fn fits(key: &str, fields: Map<String, Value>) -> bool {
+    write(key, MAX_COUNT + 1, fields).is_some()
 }
 
 /// The text Python's `json.dumps(value, sort_keys=True, separators=(",",

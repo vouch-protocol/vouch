@@ -4,9 +4,6 @@
 // ("ok", "readFails", "swapFails" or "busy"), and what Python answered. The
 // runner plays the store for the core and compares the answer, and the text
 // the core asked to write, with Python's.
-//
-// This file is shared by the core's own tests and `tests/interop_budget.rs`,
-// so it holds no attributes of its own.
 
 use serde_json::{json, Value};
 

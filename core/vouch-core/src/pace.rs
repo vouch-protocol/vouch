@@ -25,6 +25,7 @@ use base64::Engine;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
 use crate::error::{CoreError, Result};
 use crate::limit_record::{self, Stored, Swap};
 use crate::robotics::mb64;
@@ -35,8 +36,6 @@ const ENDORSEMENT_TYPE: &str = "VouchPaceEpochEndorsement";
 const AUTHORIZATION_ENDORSEMENT_TYPE: &str = "VouchLoadAuthorizationEndorsement";
 const RUNTIME_ATTESTATION_TYPE: &str = "VouchRuntimeAttestation";
 
-const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
-const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
 const PACING_CONTEXT_V1: &str = "https://vouch-protocol.com/pacing/v1";
 
 /// The consequence classes, from least to most. Permission shrinks from the
@@ -68,7 +67,8 @@ const MALFORMED_RECORD: &str = "malformed_authorization_record";
 const BAD_PACE_RATE: &str = "invalid_pace_rate";
 const NOT_YET_ANCHORED: &str = "not_yet_anchored";
 
-/// `accept` found no pace a quorum signed, and none is stored.
+/// `accept` found no pace in force: none a quorum signed at or above the
+/// floor, and none stored at or above it.
 const NO_PACE_IN_FORCE: &str = "no_pace_in_force";
 /// An `accept` candidate governs other activity than the keeper's scope, or
 /// writes its scope in a shape that is not a list of names.
@@ -453,23 +453,22 @@ fn digest_of(value: &Value) -> String {
 }
 
 /// An unsigned pacing credential, as Python's `base_credential` makes it
-/// before the proof. `issuer`, `validFrom` and the optional `id` come from
-/// the request.
-fn unsigned_credential(
+/// before the proof. `validFrom` (cut to whole seconds) and the optional
+/// `id` come from the request. Shared by every pacing rule that makes one.
+pub(crate) fn unsigned_credential(
     req: &Map<String, Value>,
-    issuer_member: &str,
+    issuer: &str,
     kind: &str,
     subject: Value,
 ) -> Result<Value> {
-    let issuer = text_member(req, issuer_member)?;
     let valid_from = iso(time_member(req, "validFrom")?);
     pacing_credential(issuer, &valid_from, given(req, "id"), kind, subject)
 }
 
 /// A pacing credential with no proof, as Python's `base_credential` makes
 /// it: `valid_from` in whole seconds, and a fresh `urn:uuid:` when `id` is
-/// not given or empty. Shared by every pacing rule that makes one.
-pub(crate) fn pacing_credential(
+/// not given or empty.
+fn pacing_credential(
     issuer: &str,
     valid_from: &str,
     id: Option<&Value>,
@@ -704,7 +703,8 @@ fn endorse_epoch_json(request: &Value) -> Result<Value> {
         "holder": holder,
         "epoch": whole_json(epoch).unwrap_or(Value::Null),
     });
-    let credential = unsigned_credential(req, "holder", ENDORSEMENT_TYPE, subject)?;
+    let credential =
+        unsigned_credential(req, text_member(req, "holder")?, ENDORSEMENT_TYPE, subject)?;
     Ok(json!({ "credential": credential }))
 }
 
@@ -1278,11 +1278,17 @@ fn covers(record: &Map<String, Value>, keeper: &BTreeSet<String>) -> bool {
 /// 128 levels deep, whole numbers in 64 bits, no lone surrogate), and at
 /// most 4 MiB long. A candidate that cannot be read gets
 /// `malformed_candidate`, and the others are still looked at.
+///
+/// The holders sign the record without its `proof` (see `content_digest`),
+/// so a `proof` is taken off before anything else: only what the holders
+/// signed is judged, stored and given back. A record that could not be
+/// stored under `key` gets `limit_record_full` in its own entry.
 fn judge_candidate(
     candidate: &Value,
     policy: &Quorum,
     keys: &Map<String, Value>,
     keeper: &BTreeSet<String>,
+    key: &str,
 ) -> (Vec<&'static str>, Option<Value>) {
     let malformed = || (vec![MALFORMED_CANDIDATE], None);
     let Some(text) = candidate
@@ -1297,27 +1303,36 @@ fn judge_candidate(
     let Ok(members) = object(&candidate, &["record", "endorsements"]) else {
         return malformed();
     };
-    let record = members.get("record").unwrap_or(&Value::Null);
-    let (Some(fields), Some(endorsements)) = (
-        record.as_object(),
+    let (Some(Value::Object(mut fields)), Some(endorsements)) = (
+        members.get("record").cloned(),
         members.get("endorsements").and_then(Value::as_array),
     ) else {
         return malformed();
     };
+    fields.shift_remove("proof");
     // A record with no epoch number or start time that can be read is never
     // in force.
-    if !matches!(epoch_number(fields), Ok(Some(_)))
+    if !matches!(epoch_number(&fields), Ok(Some(_)))
         || record_time(fields.get("effectiveFrom")).is_none()
     {
         return malformed();
     }
-    let Ok(mut reasons) = verify_epoch(record, endorsements, policy, keys, true) else {
+    let covered = covers(&fields, keeper);
+    let record = Value::Object(fields);
+    let Ok(mut reasons) = verify_epoch(&record, endorsements, policy, keys, true) else {
         return malformed();
     };
-    if !covers(fields, keeper) {
+    if !covered {
         reasons.push(SCOPE_MISMATCH);
     }
-    let taken = reasons.is_empty().then(|| record.clone());
+    if reasons.is_empty() {
+        let mut stored = Map::new();
+        stored.insert("pace".into(), record.clone());
+        if !limit_record::fits(key, stored) {
+            reasons.push(limit_record::FULL);
+        }
+    }
+    let taken = reasons.is_empty().then_some(record);
     (reasons, taken)
 }
 
@@ -1340,7 +1355,9 @@ fn rates_readable(record: &Map<String, Value>) -> bool {
 /// host received it. The core reads each text on its own, so one that
 /// cannot be read gets `malformed_candidate` and never stops another. An
 /// entry that is not text is never read and gets `malformed_candidate` too.
-/// Only a candidate that a quorum signed, and whose scope covers the
+/// A record's `proof` is taken off first, since the holders sign the record
+/// without it. A record too large to store gets `limit_record_full` in its
+/// own entry. Only a candidate that a quorum signed, and whose scope covers the
 /// keeper's scope, is looked at. The stored pace stays in force until a
 /// higher epoch replaces it, so an older or slower pace never comes back,
 /// and a clock set back drops nothing. A pace is stored only when its rates
@@ -1352,7 +1369,8 @@ fn rates_readable(record: &Map<String, Value>) -> bool {
 /// when nothing is stored, `floorEpoch` is required, and the answer
 /// refuses with `floor_needed` without it. Pass the epoch the old keeper
 /// last accepted, or 0 for a keeper that never had a pace. No epoch below
-/// the floor is taken.
+/// the floor is taken. A wrapper never fills in `floorEpoch` on its own:
+/// it sends one only when its caller gave one.
 ///
 /// `storedPace` is the pace the store holds as far as this answer knows:
 /// the one read, or the new one once the swap is done. It is null when
@@ -1390,7 +1408,7 @@ fn accept_json(request: &Value) -> Result<Value> {
     let mut verified = Vec::new();
     let mut candidates = Vec::new();
     for candidate in array_member(req, "candidates")? {
-        let (reasons, record) = judge_candidate(candidate, &policy, keys, &scope);
+        let (reasons, record) = judge_candidate(candidate, &policy, keys, &scope, &key);
         verified.extend(record);
         candidates.push(reasons);
     }
@@ -1622,7 +1640,12 @@ fn endorse_authorization_json(request: &Value) -> Result<Value> {
         "holder": holder,
         "weightIdentifier": record.get("weightIdentifier").cloned().unwrap_or(Value::Null),
     });
-    let credential = unsigned_credential(req, "holder", AUTHORIZATION_ENDORSEMENT_TYPE, subject)?;
+    let credential = unsigned_credential(
+        req,
+        text_member(req, "holder")?,
+        AUTHORIZATION_ENDORSEMENT_TYPE,
+        subject,
+    )?;
     Ok(json!({ "credential": credential }))
 }
 
@@ -1651,7 +1674,12 @@ fn runtime_attestation_json(request: &Value) -> Result<Value> {
         "runtimeClass": class,
         "configurationDigest": digest_of(configuration),
     });
-    let credential = unsigned_credential(req, "runtime", RUNTIME_ATTESTATION_TYPE, subject)?;
+    let credential = unsigned_credential(
+        req,
+        text_member(req, "runtime")?,
+        RUNTIME_ATTESTATION_TYPE,
+        subject,
+    )?;
     Ok(json!({ "credential": credential }))
 }
 

@@ -34,6 +34,7 @@ use alloc::collections::BTreeMap;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::credentials::VC_CONTEXT_V2;
 use crate::error::{CoreError, Result};
 use crate::exact::Exact;
 use crate::limit_record::{self, Stored, Swap};
@@ -48,7 +49,6 @@ const DEFAULT_SCOPE: &str = "payments";
 const DEFAULT_VALID_SECONDS: u64 = 86_400;
 
 const CONTEXT: &str = "https://vouch-protocol.com/budget/v1";
-const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
 const CREDENTIAL_TYPE: &str = "VouchBudgetCredential";
 
 const NS: i128 = 1_000_000_000;
@@ -2168,43 +2168,6 @@ mod tests {
                 "{name}: {err}"
             );
             assert!(!err.contains("secret-payee"), "{name}: {err}");
-        }
-    }
-
-    mod runner {
-        include!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/budget/runner.rs"
-        ));
-    }
-
-    fn rules(request: &Value) -> core::result::Result<Value, String> {
-        crate::limits::rules_json(request).map_err(|e| e.to_string())
-    }
-
-    /// Every case the Python reference made. Set `VOUCH_BUDGET_CASES` to a
-    /// path to run another case file as well.
-    #[test]
-    fn every_case_answers_as_python_does() {
-        let mut files =
-            vec![concat!(env!("CARGO_MANIFEST_DIR"), "/tests/budget/cases.json").to_owned()];
-        files.extend(std::env::var("VOUCH_BUDGET_CASES"));
-        for path in files {
-            let text = std::fs::read_to_string(&path).unwrap();
-            let run = runner::run_cases(&text, &rules);
-            assert!(
-                run.failures.is_empty(),
-                "{path}: {} of {} cases differ from Python:\n{}",
-                run.failures.len(),
-                run.ran,
-                run.failures
-                    .iter()
-                    .take(20)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            );
-            assert!(run.ran > 0, "{path}: no case ran");
         }
     }
 

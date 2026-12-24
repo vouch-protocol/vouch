@@ -292,7 +292,7 @@ fn the_key_is_the_digest_python_writes() {
 #[test]
 fn lookalikes_in_other_scripts_stay_apart() {
     // A Latin "a" and a Cyrillic "а" are different letters, so they are
-    // different payees. Caps that must hold across scripts are keyed by DID.
+    // different payees.
     let latin = payee_of("acme.com");
     let cyrillic = payee_of("\u{430}cme.com");
     assert!(latin.is_some() && cyrillic.is_some());

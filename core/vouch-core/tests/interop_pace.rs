@@ -633,7 +633,8 @@ fn candidate(record: &Value, endorsements: &[Value]) -> Value {
     json!(json!({"record": record, "endorsements": endorsements}).to_string())
 }
 
-/// A request for a keeper that starts at epoch 0 when nothing is stored.
+/// A request to a keeper, as a wrapper sends it when its caller gave no
+/// floor: no `floorEpoch`. A wrapper never fills one in on its own.
 fn accept_request(holders: &[&Holder], candidates: Vec<(Value, Vec<Value>)>, at: &str) -> Value {
     json!({
         "fn": "pacing.pace.accept",
@@ -645,8 +646,15 @@ fn accept_request(holders: &[&Holder], candidates: Vec<(Value, Vec<Value>)>, at:
             .collect::<Vec<_>>(),
         "at": at,
         "scope": ["frontier"],
-        "floorEpoch": 0,
     })
+}
+
+/// The first request to a keeper that never had a pace: its caller says it
+/// starts at epoch 0.
+fn first_request(holders: &[&Holder], candidates: Vec<(Value, Vec<Value>)>, at: &str) -> Value {
+    let mut request = accept_request(holders, candidates, at);
+    request["floorEpoch"] = json!(0);
+    request
 }
 
 #[test]
@@ -659,7 +667,7 @@ fn the_accepted_pace_survives_a_restart_and_never_goes_back() {
 
     let answer = accept(
         &mut store,
-        &accept_request(&holders, vec![(five.clone(), signed_five)], NOW),
+        &first_request(&holders, vec![(five.clone(), signed_five)], NOW),
     );
     assert_eq!(answer["allowed"], json!(true));
     assert_eq!(answer["changed"], json!(true));
@@ -726,7 +734,7 @@ fn an_unsigned_or_forged_epoch_is_not_accepted() {
     let fast = epoch(9, 0.0, "2026-12-01T00:00:00Z");
     let answer = accept(
         &mut store,
-        &accept_request(
+        &first_request(
             &holders,
             vec![
                 (fast.clone(), vec![]),
@@ -764,7 +772,7 @@ fn a_pace_for_other_activity_is_not_taken() {
     let (four, signed_four) = with_scope(4, 0.5, json!(["frontier"]));
     let answer = accept(
         &mut store,
-        &accept_request(&holders, vec![(four.clone(), signed_four)], NOW),
+        &first_request(&holders, vec![(four.clone(), signed_four)], NOW),
     );
     assert_eq!(answer["pace"], four);
     // A higher epoch for other activity, even well signed, does not replace
@@ -792,7 +800,7 @@ fn a_pace_for_other_activity_is_not_taken() {
     assert_eq!(answer["pace"], all);
     // A keeper of all activity takes only a pace for all activity.
     let mut everything = Store::default();
-    let mut request = accept_request(&holders, vec![], NOW);
+    let mut request = first_request(&holders, vec![], NOW);
     let (narrow, signed_narrow) = with_scope(7, 0.0, json!(["frontier"]));
     request["candidates"] = json!([candidate(&narrow, &signed_narrow)]);
     request["scope"] = json!([]);
@@ -940,7 +948,7 @@ fn one_candidate_that_cannot_be_read_never_stops_another() {
         let mut store = Store::default();
         let first = accept(
             &mut store,
-            &accept_request(
+            &first_request(
                 &holders,
                 vec![(five.clone(), vec![endorse(&a, &five), endorse(&c, &five)])],
                 NOW,
@@ -961,7 +969,7 @@ fn one_candidate_that_cannot_be_read_never_stops_another() {
     // verifyEpoch, a record is taken only with no reason at all, so the same
     // record offered on its own is taken.
     let mut store = Store::default();
-    let mut request = accept_request(&holders, vec![], NOW);
+    let mut request = first_request(&holders, vec![], NOW);
     let mixed = json!({"record": nine, "endorsements": [
         {"credentialSubject": 5}, endorse(&a, &nine), 7, endorse(&b, &nine)
     ]});
@@ -984,6 +992,52 @@ fn one_candidate_that_cannot_be_read_never_stops_another() {
         let mut request = accept_request(&holders, vec![], NOW);
         request[name] = value;
         refused(request);
+    }
+}
+
+#[test]
+fn a_proof_no_holder_signed_is_taken_off() {
+    let (a, b, c) = (holder(1), holder(2), holder(3));
+    let holders = [&a, &b, &c];
+    let five = epoch(5, 0.01, "2026-12-01T00:00:00Z");
+    let eight = epoch(8, 0.9, "2026-12-10T00:00:00Z");
+    let signed_eight = vec![endorse(&a, &eight), endorse(&b, &eight)];
+    let mut nested = json!(1);
+    for _ in 0..20 {
+        nested = json!({ "x": nested });
+    }
+    for proof in [nested, json!({"note": "added later"})] {
+        let mut store = Store::default();
+        accept(
+            &mut store,
+            &first_request(
+                &holders,
+                vec![(five.clone(), vec![endorse(&a, &five), endorse(&c, &five)])],
+                NOW,
+            ),
+        );
+        // The same record with a proof added: the holders' endorsements
+        // still name it, since they sign it without its proof.
+        let mut copy = eight.clone();
+        copy["proof"] = proof.clone();
+        for offered in [
+            vec![
+                (eight.clone(), signed_eight.clone()),
+                (copy.clone(), signed_eight.clone()),
+            ],
+            vec![(copy.clone(), signed_eight.clone())],
+        ] {
+            let mut store = Store {
+                records: store.records.clone(),
+                ..Store::default()
+            };
+            let answer = accept(&mut store, &accept_request(&holders, offered, NOW));
+            assert_eq!(answer["allowed"], json!(true), "{proof}: {answer}");
+            assert_eq!(answer["pace"], eight, "{proof}");
+            assert_eq!(answer["storedPace"], eight, "{proof}");
+            let text = store.records.values().next().unwrap();
+            assert!(!text.contains("proof"), "{proof}: {text}");
+        }
     }
 }
 
@@ -1025,7 +1079,7 @@ fn a_pace_whose_rate_cannot_be_read_is_never_stored() {
         let mut store = Store::default();
         accept(
             &mut store,
-            &accept_request(&holders, vec![signed_pair(&four)], NOW),
+            &first_request(&holders, vec![signed_pair(&four)], NOW),
         );
         let before = store.records.clone();
         let answer = accept(&mut store, &accept_request(&holders, offered, NOW));
@@ -1041,7 +1095,7 @@ fn a_pace_whose_rate_cannot_be_read_is_never_stored() {
     let mut store = Store::default();
     let answer = accept(
         &mut store,
-        &accept_request(&holders, vec![signed_pair(&plain)], NOW),
+        &first_request(&holders, vec![signed_pair(&plain)], NOW),
     );
     assert_eq!(answer["pace"], plain);
 }
@@ -1057,7 +1111,7 @@ fn a_new_quorum_starts_where_the_old_one_stopped() {
     let old = [&h0, &h1, &h2];
     accept(
         &mut store,
-        &accept_request(&old, vec![(three.clone(), signed_three.clone())], NOW),
+        &first_request(&old, vec![(three.clone(), signed_three.clone())], NOW),
     );
     let answer = accept(
         &mut store,
@@ -1090,7 +1144,7 @@ fn a_keeper_that_finds_nothing_stored_needs_a_floor() {
     let mut store = Store::default();
     let answer = accept(
         &mut store,
-        &accept_request(&all, vec![(five.clone(), signed_five)], NOW),
+        &first_request(&all, vec![(five.clone(), signed_five)], NOW),
     );
     assert_eq!(answer["pace"], five);
 
@@ -1107,7 +1161,6 @@ fn a_keeper_that_finds_nothing_stored_needs_a_floor() {
         let mut request = accept_request(holders, vec![(three.clone(), signed_three.clone())], NOW);
         request["policy"] = policy(holders, minimum);
         request["scope"] = scope;
-        request.as_object_mut().unwrap().remove("floorEpoch");
         request
     };
     for (name, request) in [
@@ -1170,7 +1223,7 @@ fn a_refusal_gives_back_the_stored_pace() {
     let mut store = Store::default();
     let answer = accept(
         &mut store,
-        &accept_request(
+        &first_request(
             &holders,
             vec![(five.clone(), vec![endorse(&a, &five), endorse(&b, &five)])],
             NOW,
@@ -1225,7 +1278,7 @@ fn a_store_that_fails_or_holds_a_strange_record_refuses() {
     let (a, b) = (holder(1), holder(2));
     let holders = [&a, &b];
     let five = epoch(5, 0.01, "2026-12-01T00:00:00Z");
-    let request = accept_request(
+    let request = first_request(
         &holders,
         vec![(five.clone(), vec![endorse(&a, &five), endorse(&b, &five)])],
         NOW,
@@ -1322,7 +1375,7 @@ fn a_record_too_large_to_store_is_refused() {
     let holders = [&a, &b];
     let mut big = epoch(5, 0.01, "2026-12-01T00:00:00Z");
     big["statement"] = json!("x".repeat(1_100_000));
-    let request = accept_request(
+    let request = first_request(
         &holders,
         vec![(big.clone(), vec![endorse(&a, &big), endorse(&b, &big)])],
         NOW,
@@ -1330,8 +1383,37 @@ fn a_record_too_large_to_store_is_refused() {
     let mut store = Store::default();
     let answer = accept(&mut store, &request);
     assert_eq!(answer["allowed"], json!(false));
-    assert_eq!(answer["reasons"], json!(["limit_record_full"]));
+    assert_eq!(answer["reasons"], json!(["no_pace_in_force"]));
+    assert_eq!(answer["candidates"], json!([["limit_record_full"]]));
     assert!(store.records.is_empty());
+
+    // A record too large, or nested too deep, to store is judged in its own
+    // entry, and never stops a record that can be stored.
+    let mut deep = epoch(6, 0.01, "2026-12-01T00:00:00Z");
+    let mut nested = json!(1);
+    for _ in 0..20 {
+        nested = json!({ "x": nested });
+    }
+    deep["statement"] = nested;
+    let four = epoch(4, 0.5, "2026-12-01T00:00:00Z");
+    let answer = accept(
+        &mut store,
+        &first_request(
+            &holders,
+            vec![
+                (big.clone(), vec![endorse(&a, &big), endorse(&b, &big)]),
+                (deep.clone(), vec![endorse(&a, &deep), endorse(&b, &deep)]),
+                (four.clone(), vec![endorse(&a, &four), endorse(&b, &four)]),
+            ],
+            NOW,
+        ),
+    );
+    assert_eq!(answer["allowed"], json!(true), "{answer}");
+    assert_eq!(answer["pace"], four);
+    assert_eq!(
+        answer["candidates"],
+        json!([["limit_record_full"], ["limit_record_full"], []])
+    );
 
     // A stored text over the limit is not read at all.
     let key = ok(request.clone())["key"].as_str().unwrap().to_string();

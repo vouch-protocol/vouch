@@ -422,7 +422,7 @@ fn enroll_device_json(request: &Value) -> Result<Value> {
         "operator": operator,
         "hardwareAttestation": attestation,
     });
-    let credential = unsigned_credential(members, operator, ENROLLMENT_TYPE, subject)?;
+    let credential = crate::pace::unsigned_credential(members, operator, ENROLLMENT_TYPE, subject)?;
     Ok(json!({ "credential": credential }))
 }
 
@@ -461,7 +461,8 @@ fn decommission_device_json(request: &Value) -> Result<Value> {
             ))
         }
     }
-    let credential = unsigned_credential(members, operator, DECOMMISSION_TYPE, subject.into())?;
+    let credential =
+        crate::pace::unsigned_credential(members, operator, DECOMMISSION_TYPE, subject.into())?;
     Ok(json!({ "credential": credential }))
 }
 
@@ -552,25 +553,6 @@ fn required_text<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a 
         .and_then(Value::as_str)
         .filter(|text| !text.is_empty())
         .ok_or_else(|| CoreError::Json(format!("\"{name}\" is required and must be a string")))
-}
-
-/// A pacing credential with no proof, as Python's `base_credential` makes
-/// it before signing: issued by the operator at `validFrom` (whole seconds).
-fn unsigned_credential(
-    members: &Map<String, Value>,
-    operator: &str,
-    kind: &str,
-    subject: Value,
-) -> Result<Value> {
-    let valid_from = members
-        .get("validFrom")
-        .and_then(Value::as_str)
-        .and_then(|text| crate::time::parse_protocol_time_ns(text).ok())
-        .ok_or_else(|| CoreError::Json("\"validFrom\" must be a protocol time".into()))?;
-    let seconds = i64::try_from(valid_from.div_euclid(1_000_000_000))
-        .map_err(|_| CoreError::Json("\"validFrom\" must be a protocol time".into()))?;
-    let valid_from = crate::time::epoch_seconds_to_iso(seconds);
-    crate::pace::pacing_credential(operator, &valid_from, members.get("id"), kind, subject)
 }
 
 /// The census of an operator over devices and their enrollments.

@@ -48,13 +48,50 @@ pub(crate) fn unknown_rule<T>(known: &[&str]) -> Result<T> {
     )))
 }
 
-/// Run a rule on a request text that may hold a secret, such as a seed. The
-/// text, and every string of the parsed request, are wiped once the rule has
-/// run. The text is read strictly: a name twice in one object is refused.
+/// Run a rule on a request text that may hold a secret, such as a seed or a
+/// sealed amount. The text, and every string and number of the parsed
+/// request, are wiped once the rule has run. The text is read strictly: a
+/// name twice in one object is refused.
 pub(crate) fn with_secrets(request: String, rule: fn(&Value) -> Result<Value>) -> Result<Value> {
     let request = Zeroizing::new(request);
     let mut value = crate::authority_state::parse_json_no_duplicates(&request)?;
     let out = rule(&value);
+    wipe_numbers(&mut value);
     crate::jcs::wipe_strings(&mut value);
     out
+}
+
+/// Write 0 over every number of a parsed request before it is dropped. A
+/// number holds no memory of its own, so writing over it in place is enough.
+fn wipe_numbers(value: &mut Value) {
+    let mut pending = alloc::vec![value];
+    while let Some(v) = pending.pop() {
+        match v {
+            Value::Number(_) => {
+                *v = Value::from(0u8);
+                // Keep the write: the value is dropped right after.
+                core::hint::black_box(&*v);
+            }
+            Value::Array(items) => pending.extend(items.iter_mut()),
+            Value::Object(map) => pending.extend(map.values_mut()),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_number_of_a_request_is_written_over() {
+        let mut v = serde_json::json!({
+            "magnitude": 123456, "n": -7, "f": 2.5, "list": [1, {"deep": 9}], "s": "x"
+        });
+        wipe_numbers(&mut v);
+        assert_eq!(
+            v,
+            serde_json::json!({"magnitude": 0, "n": 0, "f": 0, "list": [0, {"deep": 0}], "s": "x"})
+        );
+    }
 }
