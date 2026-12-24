@@ -87,3 +87,25 @@ def test_allow_and_deny_are_both_well_represented():
     denied = len(CASES) - allowed
     assert allowed >= 15, "too few allow cases to catch an over-strict port"
     assert denied >= 30, "too few deny cases to catch an over-permissive port"
+
+
+_ONE_FORM = json.loads((VECTORS / "one-form.json").read_text(encoding="utf-8"))["cases"]
+
+
+@pytest.mark.parametrize("case", _ONE_FORM, ids=[c["value"] for c in _ONE_FORM])
+def test_one_form_vector(case):
+    """A web address is read in one form, in a call and in a rule alike, so
+    every spelling of one address names the same thing."""
+    from vouch.policy.rules import RuleError, normalize_pattern, normalize_resource
+
+    assert normalize_resource(case["value"]) == case["resource"]
+    try:
+        pattern = normalize_pattern(case["value"])
+    except RuleError:
+        pattern = None
+    assert pattern == case["pattern"]
+    for written in (case["resource"], case["pattern"]):
+        if written is not None:
+            assert normalize_resource(written) in (written, None)
+            if case["pattern"] is not None:
+                assert normalize_pattern(written) == written

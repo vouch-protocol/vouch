@@ -82,6 +82,35 @@ describe('Policy rules decision vectors', () => {
   }
 });
 
+const oneForm = JSON.parse(readFileSync(join(VECTORS, 'one-form.json'), 'utf8')) as {
+  cases: { value: string; resource: string | null; pattern: string | null }[];
+};
+
+describe('the one form of a web address (shared with Python and Go)', () => {
+  const asPattern = (value: string): string | null => {
+    try {
+      return normalizePattern(value);
+    } catch {
+      return null;
+    }
+  };
+  it.each(oneForm.cases.map((c) => [c.value, c] as const))('%s', (_value, c) => {
+    expect(normalizeResource(c.value)).toBe(c.resource);
+    expect(asPattern(c.value)).toBe(c.pattern);
+    for (const written of [c.resource, c.pattern]) {
+      if (written === null) continue;
+      expect([written, null]).toContain(normalizeResource(written));
+      if (c.pattern !== null) expect(asPattern(written)).toBe(written);
+    }
+  });
+
+  it('refuses a web address that holds a lone surrogate, which is not text', () => {
+    expect(normalizeResource('https://h/a\ud800b')).toBeNull();
+    expect(asPattern('https://h/a\ud800b')).toBeNull();
+    expect(normalizeResource('https://h/a\ud83d\ude00b')).toBe('https://h/a%F0%9F%98%80b');
+  });
+});
+
 describe('Shield vector coverage', () => {
   it('is substantial enough to prove something', () => {
     expect(doc.cases.length).toBeGreaterThanOrEqual(60);

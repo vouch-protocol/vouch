@@ -3654,10 +3654,25 @@ def _rule_resource(value: str) -> str:
     """A resource as a rule writes it. Plain text covers itself and anything
     under it at a /, as it does in a grant. A pattern stays as it is, and so
     does a web address with a query or fragment (from a ? or #), which a rule
-    reads as one piece with nothing under it."""
+    reads as one piece with nothing under it. A web address is written in
+    its one form, the form the rule is read in."""
     from vouch.policy.rules import _url_tail
 
-    return value if "*" in value or _url_tail(value) else value.rstrip("/") + "/**"
+    written = value if "*" in value or _url_tail(value) else value.rstrip("/") + "/**"
+    return _shown_resource(written)
+
+
+def _shown_resource(value: str) -> str:
+    """A web address in a rule in its one form, the form the rule is read
+    in; anything else, or a rule that does not load, as it is."""
+    from vouch.policy.rules import RuleError, _url_start, normalize_pattern
+
+    if not _url_start(value):
+        return value
+    try:
+        return normalize_pattern(value)
+    except RuleError:
+        return value
 
 
 def _under_pattern(resource: str) -> str:
@@ -3956,7 +3971,7 @@ def _policy_init(args: argparse.Namespace) -> int:
         acts = ", ".join(dict.fromkeys(rule["action"] for rule in starter["rules"][0]["allow"]))
         print(f"   {own} may sign: {acts}")
         targets = f"target {_plain(args.target.strip())}" if args.target else "any target"
-        kept = [_plain(r.strip()) for r in args.resource or []]
+        kept = [_plain(_shown_resource(r.strip())) for r in args.resource or []]
         under = "" if all("*" in r for r in kept) else " and anything under it"
         resources = f"resource {' or '.join(kept)}{under}" if kept else "any resource"
         print(f"   On: {targets}, {resources}")

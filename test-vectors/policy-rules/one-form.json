@@ -1,0 +1,320 @@
+{
+  "description": "The one form of a web address, in a rule and in a call. For http, https, ws, wss, ftp and file: the scheme and the host's ASCII letters in lower case, the port without leading zeros and without the scheme's own port, and the path, query and fragment as the web guards write them. Another scheme gets its scheme in lower case and its port without leading zeros, and keeps the rest as written. 'resource' is normalize_resource's answer and 'pattern' normalize_pattern's; null means the call is invalid or the rule does not load.",
+  "cases": [
+    {
+      "value": "https://API.example/**",
+      "resource": "https://api.example/**",
+      "pattern": "https://api.example/**"
+    },
+    {
+      "value": "https://api.example:443/x",
+      "resource": "https://api.example/x",
+      "pattern": "https://api.example/x"
+    },
+    {
+      "value": "https://api.example:0443/x",
+      "resource": "https://api.example/x",
+      "pattern": "https://api.example/x"
+    },
+    {
+      "value": "https://h/files/my report",
+      "resource": "https://h/files/my%20report",
+      "pattern": "https://h/files/my%20report"
+    },
+    {
+      "value": "https://h/files/caf%c3%a9",
+      "resource": "https://h/files/caf%C3%A9",
+      "pattern": "https://h/files/caf%C3%A9"
+    },
+    {
+      "value": "https://h/files/café",
+      "resource": "https://h/files/caf%C3%A9",
+      "pattern": "https://h/files/caf%C3%A9"
+    },
+    {
+      "value": "https://h/%61/x",
+      "resource": "https://h/a/x",
+      "pattern": "https://h/a/x"
+    },
+    {
+      "value": "HTTPS://API.Example.COM/x",
+      "resource": "https://api.example.com/x",
+      "pattern": "https://api.example.com/x"
+    },
+    {
+      "value": "GET HTTPS://API.example:0443/x?q=é#f",
+      "resource": "GET https://api.example/x?q=%C3%A9#f",
+      "pattern": "GET https://api.example/x?q=%C3%A9#f"
+    },
+    {
+      "value": "M-SEARCH HTTP://H:0080/x",
+      "resource": "M-SEARCH http://h/x",
+      "pattern": "M-SEARCH http://h/x"
+    },
+    {
+      "value": "http://h:80/x",
+      "resource": "http://h/x",
+      "pattern": "http://h/x"
+    },
+    {
+      "value": "http://h:0080/x",
+      "resource": "http://h/x",
+      "pattern": "http://h/x"
+    },
+    {
+      "value": "http://h:443/x",
+      "resource": "http://h:443/x",
+      "pattern": "http://h:443/x"
+    },
+    {
+      "value": "https://h:08443/x",
+      "resource": "https://h:8443/x",
+      "pattern": "https://h:8443/x"
+    },
+    {
+      "value": "ws://h:80/x",
+      "resource": "ws://h/x",
+      "pattern": "ws://h/x"
+    },
+    {
+      "value": "wss://h:443/x",
+      "resource": "wss://h/x",
+      "pattern": "wss://h/x"
+    },
+    {
+      "value": "ftp://h:21/x",
+      "resource": "ftp://h/x",
+      "pattern": "ftp://h/x"
+    },
+    {
+      "value": "https://h:000000000000000000443/x",
+      "resource": "https://h/x",
+      "pattern": "https://h/x"
+    },
+    {
+      "value": "https://h:65535/x",
+      "resource": "https://h:65535/x",
+      "pattern": "https://h:65535/x"
+    },
+    {
+      "value": "https://h:0/x",
+      "resource": null,
+      "pattern": null
+    },
+    {
+      "value": "https://h:00/x",
+      "resource": null,
+      "pattern": null
+    },
+    {
+      "value": "https://h:65536/x",
+      "resource": null,
+      "pattern": null
+    },
+    {
+      "value": "https://h:99999999999999999999/x",
+      "resource": null,
+      "pattern": null
+    },
+    {
+      "value": "ssh://h:0/x",
+      "resource": null,
+      "pattern": null
+    },
+    {
+      "value": "https://[::A]:443/x",
+      "resource": "https://[::a]/x",
+      "pattern": "https://[::a]/x"
+    },
+    {
+      "value": "https://[::1]:0443/x",
+      "resource": "https://[::1]/x",
+      "pattern": "https://[::1]/x"
+    },
+    {
+      "value": "https://ÄPI.example/x",
+      "resource": null,
+      "pattern": null
+    },
+    {
+      "value": "https://ǅ.example/x",
+      "resource": null,
+      "pattern": null
+    },
+    {
+      "value": "https://äpi.example/x",
+      "resource": "https://äpi.example/x",
+      "pattern": "https://äpi.example/x"
+    },
+    {
+      "value": "ssh://Git@GitHub.com:022/x",
+      "resource": "ssh://Git@GitHub.com:22/x",
+      "pattern": "ssh://Git@GitHub.com:22/x"
+    },
+    {
+      "value": "xy://H:080/P%61th",
+      "resource": "xy://H:80/P%61th",
+      "pattern": "xy://H:80/P%61th"
+    },
+    {
+      "value": "s3://MyBucket/my file",
+      "resource": "s3://MyBucket/my file",
+      "pattern": "s3://MyBucket/my file"
+    },
+    {
+      "value": "sqlite:///data/my%20db.sqlite",
+      "resource": "sqlite:///data/my%20db.sqlite",
+      "pattern": "sqlite:///data/my%20db.sqlite"
+    },
+    {
+      "value": "S3://bucket/key",
+      "resource": "s3://bucket/key",
+      "pattern": "s3://bucket/key"
+    },
+    {
+      "value": "https://h/a/it's",
+      "resource": "https://h/a/it%27s",
+      "pattern": "https://h/a/it%27s"
+    },
+    {
+      "value": "https://h/files/100%",
+      "resource": "https://h/files/100%25",
+      "pattern": "https://h/files/100%25"
+    },
+    {
+      "value": "https://h/files/%252e%252e",
+      "resource": "https://h/files/%252e%252e",
+      "pattern": "https://h/files/%252e%252e"
+    },
+    {
+      "value": "https://h/a%3bb",
+      "resource": "https://h/a%3Bb",
+      "pattern": "https://h/a%3Bb"
+    },
+    {
+      "value": "https://h/%7e/x",
+      "resource": "https://h/~/x",
+      "pattern": "https://h/~/x"
+    },
+    {
+      "value": "https://h/a%2a",
+      "resource": "https://h/a%2A",
+      "pattern": "https://h/a%2A"
+    },
+    {
+      "value": "https://h/x?a=%2f&b=%61",
+      "resource": "https://h/x?a=%2F&b=a",
+      "pattern": "https://h/x?a=%2F&b=a"
+    },
+    {
+      "value": "https://h/x?q=a b",
+      "resource": "https://h/x?q=a%20b",
+      "pattern": "https://h/x?q=a%20b"
+    },
+    {
+      "value": "https://h/x#a#b",
+      "resource": "https://h/x#a%23b",
+      "pattern": "https://h/x#a%23b"
+    },
+    {
+      "value": "https://h/x?a=[1]&b={2}|^`\"<>",
+      "resource": "https://h/x?a=%5B1%5D&b=%7B2%7D%7C%5E%60%22%3C%3E",
+      "pattern": "https://h/x?a=%5B1%5D&b=%7B2%7D%7C%5E%60%22%3C%3E"
+    },
+    {
+      "value": "POST https://h/x#sha256:abababababababababababababababababababababababababababababababab",
+      "resource": "POST https://h/x#sha256:abababababababababababababababababababababababababababababababab",
+      "pattern": "POST https://h/x#sha256:abababababababababababababababababababababababababababababababab"
+    },
+    {
+      "value": "https://h/x/",
+      "resource": "https://h/x/",
+      "pattern": "https://h/x/"
+    },
+    {
+      "value": "https://h/",
+      "resource": "https://h",
+      "pattern": "https://h"
+    },
+    {
+      "value": "https://h/?q=1",
+      "resource": "https://h/?q=1",
+      "pattern": "https://h/?q=1"
+    },
+    {
+      "value": "GET https://h/files/{id}",
+      "resource": "GET https://h/files/%7Bid%7D",
+      "pattern": "GET https://h/files/%7Bid%7D"
+    },
+    {
+      "value": "file:///C:/My Files/a.txt",
+      "resource": "file:///C:/My%20Files/a.txt",
+      "pattern": "file:///C:/My%20Files/a.txt"
+    },
+    {
+      "value": "GET https://API.example/v1/items?page=2",
+      "resource": "GET https://api.example/v1/items?page=2",
+      "pattern": "GET https://api.example/v1/items?page=2"
+    },
+    {
+      "value": "https://*.Example.COM:0443/**",
+      "resource": null,
+      "pattern": "https://*.example.com/**"
+    },
+    {
+      "value": "https://h:*/**",
+      "resource": null,
+      "pattern": "https://h:*/**"
+    },
+    {
+      "value": "* HTTPS://H/**",
+      "resource": null,
+      "pattern": "* https://h/**"
+    },
+    {
+      "value": "https://h/caf*",
+      "resource": "https://h/caf*",
+      "pattern": "https://h/caf*"
+    },
+    {
+      "value": "https://h/a b/*?q=é*",
+      "resource": "https://h/a%20b/*?q=%C3%A9*",
+      "pattern": "https://h/a%20b/*?q=%C3%A9*"
+    },
+    {
+      "value": "https://h/%2e%2e/x",
+      "resource": null,
+      "pattern": null
+    },
+    {
+      "value": "https://h/%2Fx",
+      "resource": null,
+      "pattern": null
+    },
+    {
+      "value": "https://h/a?f=..%2Fb",
+      "resource": null,
+      "pattern": null
+    },
+    {
+      "value": "HTTPS:/h/x",
+      "resource": null,
+      "pattern": null
+    },
+    {
+      "value": "files/café",
+      "resource": "files/café",
+      "pattern": "files/café"
+    },
+    {
+      "value": "/files/my report",
+      "resource": "files/my report",
+      "pattern": "files/my report"
+    },
+    {
+      "value": "files/caf%c3%a9",
+      "resource": "files/caf%c3%a9",
+      "pattern": "files/caf%c3%a9"
+    }
+  ]
+}

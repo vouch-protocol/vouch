@@ -12,13 +12,13 @@ import inspect
 import ipaddress
 import math
 import re
-import string
 import unicodedata
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 from urllib.parse import unquote_to_bytes
 
 from vouch._template import Resource, TemplateError, fill_template, plain_number
 from vouch.crypto import jcs
+from vouch.policy.rules import url_text
 
 __all__ = [
     "CREDENTIAL_ARG",
@@ -139,51 +139,8 @@ def call_spend(args: Dict[str, Any], amount: Optional[Amount]) -> Optional[Union
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else math.nan
 
 
-#: What a URL's path keeps as it is: letters, digits, "-", ".", "_", "~"
-#: and ``!$&()*+,;=:@/``. Its query keeps ``?`` too.
-_KEPT_IN_PATH = frozenset((string.ascii_letters + string.digits + "-._~!$&()*+,;=:@/").encode())
-_KEPT_IN_QUERY = _KEPT_IN_PATH | {ord("?")}
-#: What an escape stands for that is written plain: letters, digits, "-",
-#: ".", "_" and "~".
-_UNESCAPED = frozenset((string.ascii_letters + string.digits + "-._~").encode())
-_HEX_DIGITS = frozenset(b"0123456789abcdefABCDEF")
 #: The start of a web address and its path, query and fragment.
 _URL_PIECES = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://[^/?#]*)([^?#]*)(?:\?([^#]*))?")
-
-
-def url_text(text: Union[str, bytes], query: bool = False) -> str:
-    """A URL's path, or its query with ``query``, in the one form both HTTP
-    guards sign, the Python and the TypeScript one.
-
-    Each percent escape is written in upper case, and one that stands for a
-    letter, digit, ``-``, ``.``, ``_`` or ``~`` is written plain. A ``%``
-    that starts no escape becomes ``%25``. Any other character than a
-    letter, digit, ``-``, ``.``, ``_``, ``~`` or one of ``!$&()*+,;=:@/``
-    (and ``?`` in a query) is written as the escapes of its UTF-8 bytes. So
-    ``/files/café``, ``/files/caf%c3%a9`` and ``/%66iles/caf%C3%A9`` are all
-    ``/files/caf%C3%A9``, and ``q='x y'`` is ``q=%27x%20y%27``. An escaped
-    ``/``, ``?``, ``#`` or ``;`` stays escaped, so it never reads as a
-    break.
-    """
-    raw = text.encode("utf-8") if isinstance(text, str) else bytes(text)
-    kept = _KEPT_IN_QUERY if query else _KEPT_IN_PATH
-    out: List[str] = []
-    at = 0
-    while at < len(raw):
-        byte = raw[at]
-        if (
-            byte == 0x25
-            and at + 2 < len(raw)
-            and raw[at + 1] in _HEX_DIGITS
-            and raw[at + 2] in _HEX_DIGITS
-        ):
-            value = int(raw[at + 1 : at + 3], 16)
-            out.append(chr(value) if value in _UNESCAPED else "%%%02X" % value)
-            at += 3
-            continue
-        out.append(chr(byte) if byte in kept else "%%%02X" % byte)
-        at += 1
-    return "".join(out)
 
 
 def http_resource(method: str, url: str, body: Optional[bytes] = None) -> str:
@@ -250,8 +207,8 @@ def plain_host(text: Any) -> bool:
     """Whether ``text`` is a host and an optional port, and nothing more.
 
     The host is a host name, an IPv4 address, or an IPv6 address in square
-    brackets. The port, when there is one, is a ``:`` and 1 to 5 digits, at
-    most 65535. So ``api.example.com``, ``127.0.0.1:8080`` and ``[::1]:8080``
+    brackets. The port, when there is one, is a ``:`` and 1 to 5 digits, a
+    number from 1 to 65535. So ``api.example.com``, ``127.0.0.1:8080`` and ``[::1]:8080``
     pass, and a value that holds a ``/``, ``?``, ``#``, ``@``, ``\\``, ``%``,
     a space, or a port that is not a number does not. An empty value does
     not either.
@@ -292,7 +249,7 @@ def plain_host(text: Any) -> bool:
     if not rest:
         return True
     port = rest[1:]
-    return rest[0] == ":" and _PORT.fullmatch(port) is not None and int(port) <= 65535
+    return rest[0] == ":" and _PORT.fullmatch(port) is not None and 1 <= int(port) <= 65535
 
 
 def _encoded_label(label: str) -> bool:

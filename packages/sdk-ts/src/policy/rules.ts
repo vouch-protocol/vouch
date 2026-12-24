@@ -94,7 +94,7 @@
  * match a table name like `public.customers`.
  */
 
-import { HOST_LETTER_BOUNDS } from './host-letters';
+import { HOST_LETTER_BOUNDS, HOST_UPPER_BOUNDS } from './host-letters';
 
 /** Stable, greppable reason strings. Callers branch on these, so they are API. */
 export const ALLOWED = 'allowed';
@@ -278,8 +278,11 @@ const PART_END = /[;?#]/;
  */
 const TAIL_BREAK = /([/&=;#?])/;
 
-/** The port each scheme uses when an address names none. A web guard leaves it out, so a rule must too. */
+/** The port each scheme uses when an address names none. Its one form leaves it out, as a web guard does. */
 const OWN_PORTS: Record<string, number> = { http: 80, ws: 80, https: 443, wss: 443, ftp: 21 };
+
+/** Half of a UTF-16 pair on its own, which is not text. */
+const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
 
 const NOT_UTF8 = 'its percent escapes do not spell UTF-8 text, so no call can match it';
 
@@ -302,6 +305,47 @@ function urlStart(value: string): number {
 function splitTail(value: string): [string, string] {
   const at = value.search(/[?#]/);
   return at < 0 ? [value, ''] : [value.slice(0, at), value.slice(at)];
+}
+
+/** What a URL's path keeps as it is: letters, digits, `-`, `.`, `_`, `~` and `!$&()*+,;=:@/`. */
+const KEPT_IN_PATH = new Set(
+  [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~!$&()*+,;=:@/'].map((c) => c.charCodeAt(0)),
+);
+/** What a URL's query and fragment keep as they are: the same and `?`. */
+const KEPT_IN_QUERY = new Set([...KEPT_IN_PATH, 0x3f]);
+/** What an escape stands for that is written plain: letters, digits, `-`, `.`, `_` and `~`. */
+const UNESCAPED = new Set([...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~'].map((c) => c.charCodeAt(0)));
+/** Whether a byte is a hex digit. */
+const isHex = (byte: number | undefined): boolean =>
+  byte !== undefined && ((byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x46) || (byte >= 0x61 && byte <= 0x66));
+const UTF8 = new TextEncoder();
+
+/**
+ * A URL's path, or its query or fragment with `query`, in the one form both HTTP guards sign and the rules read a
+ * web address in. Each percent escape is written in upper case, and one that stands for a letter, digit, `-`, `.`,
+ * `_` or `~` is written plain. A `%` that starts no escape becomes `%25`. Any other character than a letter, digit,
+ * `-`, `.`, `_`, `~` or one of `!$&()*+,;=:@/` (and `?` in a query) is written as the escapes of its UTF-8 bytes. So
+ * `/files/café`, `/files/caf%c3%a9` and `/%66iles/caf%C3%A9` are all `/files/caf%C3%A9`, and `q='x y'` is
+ * `q=%27x%20y%27`. An escaped `/`, `?`, `#` or `;` stays escaped, so it never reads as a break. Same as Python's
+ * `vouch.policy.rules.url_text`.
+ */
+export function urlText(text: string, query = false): string {
+  const raw = UTF8.encode(text);
+  const kept = query ? KEPT_IN_QUERY : KEPT_IN_PATH;
+  const escaped = (byte: number): string => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+  const out: string[] = [];
+  for (let at = 0; at < raw.length; ) {
+    const byte = raw[at];
+    if (byte === 0x25 && isHex(raw[at + 1]) && isHex(raw[at + 2])) {
+      const value = parseInt(String.fromCharCode(raw[at + 1], raw[at + 2]), 16);
+      out.push(UNESCAPED.has(value) ? String.fromCharCode(value) : escaped(value));
+      at += 3;
+      continue;
+    }
+    out.push(kept.has(byte) ? String.fromCharCode(byte) : escaped(byte));
+    at += 1;
+  }
+  return out.join('');
 }
 
 /**
@@ -441,6 +485,18 @@ function inHostLetters(code: number): boolean {
   return low % 2 === 1;
 }
 
+/** Whether a code point is an upper-case letter outside ASCII that a host may otherwise hold. */
+function isUpperLetter(code: number): boolean {
+  let low = 0;
+  let high = HOST_UPPER_BOUNDS.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (HOST_UPPER_BOUNDS[middle] <= code) low = middle + 1;
+    else high = middle;
+  }
+  return code > 0x7f && low % 2 === 1;
+}
+
 /**
  * Whether a host name may hold `character`: an ASCII letter or digit, `.`, `-`,
  * `_` or `~`, a letter or mark of another script from the shared list (see
@@ -525,12 +581,13 @@ function hostProblem(authority: string, scheme: string, pattern: boolean): strin
   if (port !== '' && (digits === '' || [...digits].some((c) => !('0123456789'.includes(c) || (pattern && c === '*'))))) {
     return 'its port is not a number; write it as digits, as in :8443';
   }
-  if (!(pattern && fetched)) return null;
-  if (/[A-Z]/.test(host.slice(0, host.length - port.length))) {
-    return 'its host holds an upper-case letter; write the host in lower case';
+  const number = digits.replace(/^0+/, '');
+  if (port !== '' && !digits.includes('*') && (number === '' || number.length > 5 || Number(number) > 65535)) {
+    return 'its port is not between 1 and 65535; write a port in that range, as in :8443';
   }
-  if (port !== '' && !digits.includes('*') && Number(digits) === OWN_PORTS[scheme]) {
-    return `it names the port "${scheme}:" uses anyway; leave out ${port}`;
+  if (fetched) {
+    const bad = [...host.slice(0, host.length - port.length)].find((c) => isUpperLetter(c.codePointAt(0) as number));
+    if (bad !== undefined) return `its host holds the upper-case letter "${bad}"; write the host in lower case`;
   }
   return null;
 }
@@ -551,6 +608,7 @@ function urlProblem(value: string, pattern = false): string | null {
   const [start, host, path, , tail] = urlParts(value);
   const [method, scheme] = methodAndScheme(start);
   if (!pattern && method.startsWith('*')) return 'a call names its method';
+  if (LONE_SURROGATE.test(value)) return 'it holds half of a UTF-16 pair on its own, which is not text';
   if (value.includes('\\')) return 'it holds a backslash; write "/" instead';
   let cut = value.length;
   while (tail === '' && cut > 0 && value[cut - 1] === '/') cut -= 1;
@@ -590,6 +648,47 @@ function startProblem(value: string): string {
 function joinUrl(start: string, host: string, path: string, parts: string[], tail: string): string {
   const slash = tail !== '' && path === '/' ? '/' : '';
   return start + host + parts.map((part) => '/' + part).join('') + slash + tail;
+}
+
+/**
+ * A web address in its one form, as a rule and a call are read: the scheme in
+ * lower case and the port without leading zeros. For http, https, ws, wss, ftp
+ * and file also the host's ASCII letters in lower case, no port when it is the
+ * scheme's own, and the path, query and fragment as urlText writes them.
+ * Another scheme keeps its host, path and tail as written, as its reader may
+ * not decode them. Same as Python's `_one_form`.
+ */
+function oneForm(start: string, host: string, path: string, parts: string[], tail: string): string {
+  const [method, scheme] = methodAndScheme(start);
+  const at = host.lastIndexOf('@');
+  const user = host.slice(0, at + 1);
+  let name = host.slice(at + 1);
+  let port: string;
+  if (name.startsWith('[')) {
+    const end = name.indexOf(']') + 1;
+    port = name.slice(end);
+    name = name.slice(0, end);
+  } else {
+    const colon = name.indexOf(':');
+    port = colon < 0 ? '' : name.slice(colon);
+    name = colon < 0 ? name : name.slice(0, colon);
+  }
+  if (port.length > 1 && !port.includes('*')) port = ':' + port.slice(1).replace(/^0+/, '');
+  if (FETCHED.has(scheme)) {
+    name = name.replace(/[A-Z]/g, (c) => c.toLowerCase());
+    if (port.length > 1 && !port.includes('*') && Number(port.slice(1)) === OWN_PORTS[scheme]) port = '';
+    parts = parts.map((part) => urlText(part));
+    if (tail[0] === '?') {
+      const mark = tail.indexOf('#');
+      tail =
+        mark < 0
+          ? '?' + urlText(tail.slice(1), true)
+          : '?' + urlText(tail.slice(1, mark), true) + '#' + urlText(tail.slice(mark + 1), true);
+    } else if (tail !== '') {
+      tail = '#' + urlText(tail.slice(1), true);
+    }
+  }
+  return joinUrl((method !== '' ? method + ' ' : '') + scheme + '://', user + name + port, path, parts, tail);
 }
 
 /**
@@ -664,7 +763,7 @@ export function normalizeResource(value: unknown): string | null {
     if (urlProblem(value) !== null) return null;
     const [start, host, path, parts, tail] = urlParts(value);
     if ([...authorityNames(host), ...parts].some(hasADotPart) || tailHasADotPart(tail)) return null;
-    return joinUrl(start, host, path, parts, tail);
+    return oneForm(start, host, path, parts, tail);
   }
   if (nameOutOfForm(value)) return null;
 
@@ -725,9 +824,11 @@ export function normalizePattern(value: unknown): string {
   if (decoded(value) === null) throw refused(value, NOT_UTF8);
 
   let parts: string[];
+  let segments: string[];
   let names: string[] = [];
   let tail = '';
   let normalised: string;
+  let shown: string;
   let dropped = false;
   if (urlStart(value) > 0) {
     const problem = urlProblem(value, true);
@@ -742,7 +843,8 @@ export function normalizePattern(value: unknown): string {
       if (A_SPACE.test(tail.slice(-1))) throw refused(value, `${URL_FORM_SAID}, but it ends with a space; take it out`);
     }
     normalised = joinUrl(start, host, path, parts, tail);
-    parts = [host, ...parts];
+    shown = oneForm(start, host, path, parts, tail);
+    segments = [host, ...parts];
     names = authorityNames(host);
   } else if (URL_LIKE.test(value)) {
     throw refused(value, `${URL_FORM_SAID}, but ${startProblem(value)}`);
@@ -751,8 +853,9 @@ export function normalizePattern(value: unknown): string {
     if (odd !== null) {
       throw refused(value, `the host after "${odd[0]}" holds "${odd[1]}" before the next "/", so no call can match it`);
     }
-    parts = value.split('/').filter((s) => s !== '');
-    normalised = parts.join('/');
+    segments = value.split('/').filter((s) => s !== '');
+    parts = [];
+    normalised = shown = segments.join('/');
   }
   if (normalised === '') throw refused(value, 'it has nothing but slashes');
   // Counted at every `/`, a query's too, as it always was.
@@ -761,11 +864,14 @@ export function normalizePattern(value: unknown): string {
   }
 
   if (names.some(isDot)) throw refused(value, A_DOT_NAME);
-  for (const segment of parts) {
+  for (const segment of segments) {
     if (segment === '.' || segment === '..') throw refused(value, A_DOT_PART);
     if (isDot(segment)) throw refused(value, READS_AS_A_DOT);
     if (segment.includes('**') && segment !== '**') throw refused(value, NOT_A_WHOLE_PART);
   }
+  // A web address's path, read once its escapes are decoded, as a call's is:
+  // no call with such a part is allowed.
+  if (parts.some(hasADotPart)) throw refused(value, READS_AS_A_DOT);
   if (tailHasADotPart(tail)) throw refused(value, A_DOT_PART);
   const before = normalised.slice(0, normalised.length - tail.length).split('/').pop() as string;
   if (tail !== '' && before === '**' && (tail.slice(1) === '*' || tail.slice(1) === '**')) {
@@ -779,11 +885,11 @@ export function normalizePattern(value: unknown): string {
     warned.add(value);
     console.warn(
       `Vouch Protocol rules: ${JSON.stringify(value)} ends in /** after a ? or #. A query has nothing ` +
-        `under it, so this rule now allows only ${JSON.stringify(normalised)}. Write it that way to ` +
+        `under it, so this rule now allows only ${JSON.stringify(shown)}. Write it that way to ` +
         'stop this warning.',
     );
   }
-  return normalised;
+  return shown;
 }
 
 // ---------------------------------------------------------------------------

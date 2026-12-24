@@ -564,3 +564,22 @@ func TestTheAdviceForAGrantOnAURLWithAQueryNamesItWithoutTheQuery(t *testing.T) 
 		}
 	}
 }
+
+// The advice shows a web address the way the rules read it, so what the owner
+// writes is what matches.
+func TestTheAdviceNamesAWebAddressInItsOneForm(t *testing.T) {
+	p := &policy.Policy{Source: "/srv/p.json"}
+	got := allowIt(p, "did:web:a.example", "read", "files", "GET HTTPS://API.example:0443/v1/my items?page=2", true)
+	if !strings.HasPrefix(got, "Ask for the grant on GET https://api.example/v1/my%20items, without its query") ||
+		!strings.Contains(got, `"resource":"GET https://api.example/v1/my%20items/**"`) {
+		t.Error(got)
+	}
+	got = allowIt(p, "did:web:a.example", "read", "files", "https://API.example/caf%c3%a9", false)
+	if !strings.HasSuffix(got, "--resource https://api.example/caf%C3%A9") {
+		t.Error(got)
+	}
+	got = allowIt(p, "did:web:a.example", "read", "files", "https://API.example/x?q=a b", false)
+	if !strings.HasSuffix(got, "write https://api.example/x?** instead") || !strings.Contains(got, "https://api.example/x?q=a%20b") {
+		t.Error(got)
+	}
+}

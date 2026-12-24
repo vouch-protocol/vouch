@@ -723,3 +723,65 @@ func TestALongNameIsReadAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// The one form of a web address, in a rule and in a call alike, shared with
+// Python and TypeScript in test-vectors/policy-rules/one-form.json.
+func TestTheOneFormOfAWebAddress(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "policy-rules", "one-form.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shared struct {
+		Cases []struct {
+			Value             string
+			Resource, Pattern *string
+		}
+	}
+	if err := json.Unmarshal(raw, &shared); err != nil {
+		t.Fatal(err)
+	}
+	show := func(s *string) string {
+		if s == nil {
+			return "<none>"
+		}
+		return *s
+	}
+	for _, c := range shared.Cases {
+		var resource, pattern *string
+		if got, ok := NormalizeResource(c.Value); ok {
+			resource = &got
+		}
+		if got, err := NormalizePattern(c.Value); err == nil {
+			pattern = &got
+		}
+		if show(resource) != show(c.Resource) || show(pattern) != show(c.Pattern) {
+			t.Errorf("%q reads as %q and %q, want %q and %q", c.Value, show(resource), show(pattern), show(c.Resource), show(c.Pattern))
+		}
+		for _, written := range []*string{c.Resource, c.Pattern} {
+			if written == nil {
+				continue
+			}
+			if got, ok := NormalizeResource(*written); ok && got != *written {
+				t.Errorf("%q reads again as %q", *written, got)
+			}
+			if c.Pattern != nil {
+				if got, err := NormalizePattern(*written); err != nil || got != *written {
+					t.Errorf("%q loads again as %q, %v", *written, got, err)
+				}
+			}
+		}
+	}
+	if len(shared.Cases) < 50 {
+		t.Fatalf("only %d cases", len(shared.Cases))
+	}
+}
+
+// Text that is not UTF-8 is not a web address.
+func TestAWebAddressThatIsNotUTF8IsRefused(t *testing.T) {
+	if got, ok := NormalizeResource("https://h/a\xffb"); ok {
+		t.Errorf("reads as %q", got)
+	}
+	if _, err := NormalizePattern("https://h/a\xffb"); err == nil {
+		t.Error("loads")
+	}
+}

@@ -279,7 +279,7 @@ def test_glob_depth_semantics(pattern, resource, expected):
         # The host name and user name are checked alone.
         ("ssh://git@../x", None),
         ("https://..:443/x", None),
-        ("https://a..:443/x", "https://a..:443/x"),
+        ("https://a..:443/x", "https://a../x"),
     ],
 )
 def test_normalisation(raw, expected):
@@ -511,6 +511,14 @@ def _now_refused_name_pattern(value):
 
 def _older_patterns(raw, pattern):
     """The rules the older reading had for what ``pattern`` allows now: as
+    written and in its one form (``pattern`` itself), each read as
+    :func:`_older_readings` says."""
+    older = _older_readings(raw, pattern)
+    return older + (_older_readings(pattern, pattern) if pattern != raw else [])
+
+
+def _older_readings(raw, pattern):
+    """The rules the older reading had for what ``pattern`` allows now: as
     written; with '*' for a '**' method word; and for a query or fragment
     that ends in '**', the same with a '*' for each part of the rest. A rule
     that ends in '?**' also allows no query, or a fragment alone, and a host
@@ -524,7 +532,7 @@ def _older_patterns(raw, pattern):
     no_port = []
     if found and found.group(2):
         bare = found.group(1) + found.group(3)
-        no_port = _older_patterns(bare, bare)
+        no_port = _older_readings(bare, bare)
     tail = re.search(r"[?#].*", written)
     if tail is None or not written.endswith("**"):
         return [re.sub(r"^\*\* ", "* ", raw)] + no_port
@@ -537,9 +545,18 @@ def _older_patterns(raw, pattern):
 
 def _spellings(value, pattern=None):
     """The ways the older reading could be handed one web address: as
-    written, and with or without a '/' before a query right after the host.
-    When ``pattern`` has no query or fragment and its last part is '*' or
-    '**', also without its query or fragment: such a rule allows any."""
+    written and in its one form, each with or without a '/' before a query
+    right after the host. When ``pattern`` has no query or fragment and its
+    last part is '*' or '**', also without its query or fragment: such a rule
+    allows any."""
+    from vouch.policy.rules import normalize_resource
+
+    one = normalize_resource(value)
+    spelled = _spelled(value, pattern)
+    return spelled + (_spelled(one, pattern) if one and one != value else [])
+
+
+def _spelled(value, pattern):
     found = re.match(rf"((?:{_TOKEN} )?[A-Za-z][A-Za-z0-9+.-]+://)([^/?#]*)([^?#]*)(.*)", value)
     if found is None:
         return [value]
@@ -601,7 +618,7 @@ def test_nothing_is_allowed_that_the_older_reading_refused():
     older reading allowed too, and a name that is not a web address reads
     exactly as it did, unless _now_refused_name says it is refused now. Two
     spellings of one address count as one: with and without a '/' before a
-    query right after the host. A '**' method word reads as '*', and a query
+    query right after the host, and as written and in its one form. A '**' method word reads as '*', and a query
     that ends in '**' as one with a '*' for each part of the rest. A rule
     with no query or fragment whose last part is '*' or '**' allows any."""
     import random
@@ -1155,3 +1172,82 @@ def test_the_advice_for_a_url_with_a_dot_part_says_why():
         advice = allow_it("/srv/p.json", DID, "read_file", "filesystem", resource)
         assert advice == URL_FORM, advice
     assert "plain path" in allow_it("/srv/p.json", DID, "read_file", "filesystem", "x/./y")
+
+
+def test_a_rule_for_a_web_address_is_written_in_its_one_form():
+    """`vouch policy init --resource` writes a web address in the one form
+    the rules read it in, so the file shows what matches."""
+    from vouch.cli import _rule_resource
+
+    for resource, written in (
+        ("https://API.example/x", "https://api.example/x/**"),
+        ("GET HTTPS://API.example:0443/my file?q=a b", "GET https://api.example/my%20file?q=a%20b"),
+        ("https://h/caf%c3%a9/", "https://h/caf%C3%A9/**"),
+        ("ssh://git@GitHub.com/org", "ssh://git@GitHub.com/org/**"),
+    ):
+        assert _rule_resource(resource) == written
+        assert resource_matches(normalize_pattern(written), normalize_resource(resource)), resource
+
+
+def test_the_advice_names_a_web_address_in_its_one_form():
+    """The advice shows a web address the way the rules read it, so what the
+    owner writes is what matches."""
+    from vouch.servers._signing_rules import allow_it
+
+    advice = allow_it(
+        "/srv/p.json",
+        DID,
+        "read_file",
+        "filesystem",
+        "GET HTTPS://API.example:0443/v1/my items?page=2",
+        subtree=True,
+    )
+    assert advice.startswith(
+        "Ask for the grant on GET https://api.example/v1/my%20items, without its query"
+    ), advice
+    assert '"resource":"GET https://api.example/v1/my%20items/**"' in advice, advice
+    advice = allow_it(
+        "/srv/p.json", DID, "read_file", "filesystem", "https://API.example/caf%c3%a9"
+    )
+    assert advice.endswith("--resource https://api.example/caf%C3%A9"), advice
+    advice = allow_it("/srv/p.json", DID, "read_file", "filesystem", "https://API.example/x?q=a b")
+    assert advice.endswith("write https://api.example/x?** instead"), advice
+    assert "https://api.example/x?q=a%20b" in advice, advice
+
+
+def test_the_warning_for_a_dropped_ending_shows_the_one_form(caplog):
+    with caplog.at_level("WARNING", logger="vouch.policy.rules"):
+        assert normalize_pattern("https://H.example/a?q=é/**") == "https://h.example/a?q=%C3%A9"
+    said = [r.getMessage() for r in caplog.records if "ends in /**" in r.getMessage()]
+    assert len(said) == 1 and "allows only 'https://h.example/a?q=%C3%A9'" in said[0], said
+
+
+def test_a_web_address_with_a_lone_surrogate_is_refused():
+    """A lone surrogate is not text, so no web address holds one."""
+    assert normalize_resource("https://h/a\ud800b") is None
+    with pytest.raises(RuleError):
+        normalize_pattern("https://h/a\ud800b")
+    assert normalize_resource("https://h/a\U0001f600b") == "https://h/a%F0%9F%98%80b"
+
+
+def test_the_upper_case_host_letters_are_the_letters_unicode_calls_upper_case():
+    """The shared table lists the host letters whose Unicode category is Lu
+    or Lt, the same in Unicode 15.0, 15.1 and 16.0, as the host letters
+    are."""
+    import unicodedata
+    from pathlib import Path
+
+    table = json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "test-vectors"
+            / "policy-rules"
+            / "host-letters.json"
+        ).read_text(encoding="utf-8")
+    )
+    upper = {c for a, b in table["upper"] for c in range(a, b + 1)}
+    letters = {c for a, b in table["ranges"] for c in range(a, b + 1)}
+    assert upper <= letters and 0xC4 in upper and 0x1C5 in upper and 0xE4 not in upper
+    if unicodedata.unidata_version not in ("15.0.0", "15.1.0", "16.0.0"):
+        pytest.skip(f"this Python has Unicode {unicodedata.unidata_version}")
+    assert upper == {c for c in letters if unicodedata.category(chr(c)) in ("Lu", "Lt")}

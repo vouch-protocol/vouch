@@ -8,7 +8,9 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 512 calls with their expected decisions. |
+| `cases.json` | 547 calls with their expected decisions. |
+| `one-form.json` | Web addresses and the one form each is read in, as a call (`resource`) and as a rule (`pattern`); `null` means it is invalid or does not load. |
+| `host-letters.json` | The letters and marks a host may hold, and the upper-case ones among them. |
 
 ## Running them
 
@@ -62,9 +64,15 @@ case.
   The host is a name of letters and marks that Unicode 15.0 has, digits, `.`,
   `-`, `_` and `~`, or an IPv6 address in brackets, then an optional `:` and
   port number; a rule may write `*` in both. For http, https, ws, wss, ftp and
-  file that is all, and only `file:` may leave the host empty. A rule for one
-  of those writes its host in lower case and leaves out the scheme's own port
-  (`:80`, `:443`, `:21`), as a web guard writes them, or it fails to load. Any other
+  file that is all, and only `file:` may leave the host empty. A port is a
+  number from 1 to 65535. A web address, in a call and in a rule, is read in
+  one form: the scheme in lower case and the port without leading zeros, and
+  for http, https, ws, wss, ftp and file also the host's ASCII letters in lower
+  case, no `:80`, `:443` or `:21` where that is the scheme's own port, and the
+  path, query and fragment written as a web guard signs them. So
+  `https://API.example:0443/my report` and `https://api.example/my%20report`
+  are one address. For those schemes a host with an upper-case letter outside
+  ASCII, such as `Äpi.example`, is refused. Any other
   scheme may leave it empty, as in `sqlite:///data/app.db`, or put one plain
   user name before it, as in `ssh://git@github.com/org/repo`. The host is a
   segment of its own, also when it is empty. A `*` there never stands for an

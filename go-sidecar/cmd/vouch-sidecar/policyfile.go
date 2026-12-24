@@ -189,6 +189,11 @@ func allowIt(p *policy.Policy, did, action, target, resource string, subtree boo
 		}
 		return "No rule can name that resource, so ask for it by its plain path"
 	}
+	if one, ok := policy.NormalizeResource(resource); ok && !arguments && policy.IsURL(resource) {
+		// Shown in its one form, the form a rule reads it in.
+		resource = one
+		words[2] = one
+	}
 	source := p.Source
 	if full, err := filepath.Abs(source); err == nil {
 		source = full

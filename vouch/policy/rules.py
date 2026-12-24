@@ -47,6 +47,14 @@ one:
   stands for the rest. A rule without one allows any query and fragment when
   its last part is ``*`` or ``**``, and none otherwise; ``?**`` at its end
   allows any query;
+- it is read in one form, a rule and a call alike: the scheme in lower case
+  and the port without leading zeros, and for http, https, ws, wss, ftp and
+  file also the host's ASCII letters in lower case, no port when it is the
+  scheme's own (80, 443 or 21), and the path, query and fragment as the web
+  guards write them (see :func:`url_text`). So ``https://API.example:443/my
+  file`` and ``https://api.example/my%20file`` are one address. A port of 0 or
+  above 65535, and a host for those schemes with an upper-case letter outside
+  ASCII, make it unusable;
 - a ``.`` or ``..`` part in its host name, user name or path, or between
   slashes in its query or fragment, also when written ``%2e``, ``%2f`` or
   ``%5c``, makes it unusable. So does a backslash anywhere, or ``%2f``, ``%5c``, ``%3f`` or
@@ -108,6 +116,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "RuleDecision",
+    "url_text",
     "Rule",
     "RuleSet",
     "RuleError",
@@ -274,9 +283,15 @@ _FETCHED = frozenset({"http", "https", "ws", "wss", "ftp", "file"})
 #: What a web address's host name holds besides letters of other scripts.
 _HOST_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_~")
 
-#: The port each scheme uses when an address names none. A web guard leaves
-#: it out, so a rule must too.
+#: The port each scheme uses when an address names none. Its one form leaves
+#: it out, as a web guard does.
 _OWN_PORTS = {"http": 80, "ws": 80, "https": 443, "wss": 443, "ftp": 21}
+
+#: ASCII upper-case letters as lower-case ones, and nothing else.
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+#: Half of a UTF-16 pair on its own, which is not text.
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 #: What the user name before a host may hold, with at most one ":".
 _USER_CHARACTERS = _HOST_CHARACTERS | {":"}
@@ -333,6 +348,51 @@ def _decoded(text: str) -> Optional[str]:
             return None
         at = run.end()
     return "".join(pieces) + text[at:]
+
+
+#: What a URL's path keeps as it is: letters, digits, "-", ".", "_", "~"
+#: and ``!$&()*+,;=:@/``. Its query and fragment keep ``?`` too.
+_KEPT_IN_PATH = frozenset((string.ascii_letters + string.digits + "-._~!$&()*+,;=:@/").encode())
+_KEPT_IN_QUERY = _KEPT_IN_PATH | {ord("?")}
+#: What an escape stands for that is written plain: letters, digits, "-",
+#: ".", "_" and "~".
+_UNESCAPED = frozenset((string.ascii_letters + string.digits + "-._~").encode())
+_HEX_DIGITS = frozenset(b"0123456789abcdefABCDEF")
+
+
+def url_text(text: Union[str, bytes], query: bool = False) -> str:
+    """A URL's path, or its query or fragment with ``query``, in the one form
+    both HTTP guards sign and the rules read a web address in.
+
+    Each percent escape is written in upper case, and one that stands for a
+    letter, digit, ``-``, ``.``, ``_`` or ``~`` is written plain. A ``%``
+    that starts no escape becomes ``%25``. Any other character than a
+    letter, digit, ``-``, ``.``, ``_``, ``~`` or one of ``!$&()*+,;=:@/``
+    (and ``?`` in a query) is written as the escapes of its UTF-8 bytes. So
+    ``/files/café``, ``/files/caf%c3%a9`` and ``/%66iles/caf%C3%A9`` are all
+    ``/files/caf%C3%A9``, and ``q='x y'`` is ``q=%27x%20y%27``. An escaped
+    ``/``, ``?``, ``#`` or ``;`` stays escaped, so it never reads as a
+    break.
+    """
+    raw = text.encode("utf-8") if isinstance(text, str) else bytes(text)
+    kept = _KEPT_IN_QUERY if query else _KEPT_IN_PATH
+    out: List[str] = []
+    at = 0
+    while at < len(raw):
+        byte = raw[at]
+        if (
+            byte == 0x25
+            and at + 2 < len(raw)
+            and raw[at + 1] in _HEX_DIGITS
+            and raw[at + 2] in _HEX_DIGITS
+        ):
+            value = int(raw[at + 1 : at + 3], 16)
+            out.append(chr(value) if value in _UNESCAPED else "%%%02X" % value)
+            at += 3
+            continue
+        out.append(chr(byte) if byte in kept else "%%%02X" % byte)
+        at += 1
+    return "".join(out)
 
 
 def _shown(text: str) -> Optional[str]:
@@ -539,13 +599,21 @@ def _host_problem(authority: str, scheme: str, pattern: bool) -> Optional[str]:
         port[1:] and all(c in "0123456789" or (pattern and c == "*") for c in port[1:])
     ):
         return "its port is not a number; write it as digits, as in :8443"
-    if not (pattern and fetched):
-        return None
-    if any("A" <= c <= "Z" for c in host[: len(host) - len(port)]):
-        return "its host holds an upper-case letter; write the host in lower case"
-    if port and "*" not in port and int(port[1:]) == _OWN_PORTS.get(scheme):
-        return f'it names the port "{scheme}:" uses anyway; leave out {port}'
+    number = port[1:].lstrip("0")
+    if port and "*" not in port and (not number or len(number) > 5 or int(number) > 65535):
+        return "its port is not between 1 and 65535; write a port in that range, as in :8443"
+    if fetched:
+        bad = next((c for c in host[: len(host) - len(port)] if _is_upper_letter(c)), None)
+        if bad is not None:
+            return f'its host holds the upper-case letter "{bad}"; write the host in lower case'
     return None
+
+
+def _is_upper_letter(character: str) -> bool:
+    """Whether ``character`` is an upper-case letter outside ASCII that a
+    host may otherwise hold (see ``scripts/gen_host_letters.py``)."""
+    code = ord(character)
+    return code > 0x7F and bisect.bisect_right(_host_letters.UPPER_BOUNDS, code) % 2 == 1
 
 
 def _method_and_scheme(start: str) -> Tuple[str, str]:
@@ -564,6 +632,8 @@ def _url_problem(value: str, pattern: bool = False) -> Optional[str]:
     method, scheme = _method_and_scheme(start)
     if not pattern and method.startswith("*"):
         return "a call names its method"
+    if _LONE_SURROGATE.search(value):
+        return "it holds half of a UTF-16 pair on its own, which is not text"
     if "\\" in value:
         return 'it holds a backslash; write "/" instead'
     end = value if tail else value.rstrip("/")
@@ -603,6 +673,37 @@ def _join_url(start: str, host: str, path: str, parts: List[str], tail: str) -> 
     if tail and path == "/":
         joined += "/"
     return joined + tail
+
+
+def _one_form(start: str, host: str, path: str, parts: List[str], tail: str) -> str:
+    """A web address in its one form, as a rule and a call are read: the
+    scheme in lower case and the port without leading zeros. For http,
+    https, ws, wss, ftp and file also the host's ASCII letters in lower case,
+    no port when it is the scheme's own, and the path, query and fragment as
+    :func:`url_text` writes them. Another scheme keeps its host, path and
+    tail as written, as its reader may not decode them."""
+    method, scheme = _method_and_scheme(start)
+    user, at, name = host.rpartition("@")
+    if name.startswith("["):
+        end = name.find("]") + 1
+        name, port = name[:end], name[end:]
+    else:
+        name, colon, number = name.partition(":")
+        port = colon + number
+    if port[1:] and "*" not in port:
+        port = ":" + port[1:].lstrip("0")
+    if scheme in _FETCHED:
+        name = name.translate(_ASCII_LOWER)
+        if port[1:] and "*" not in port and int(port[1:]) == _OWN_PORTS.get(scheme):
+            port = ""
+        parts = [url_text(part) for part in parts]
+        if tail[:1] == "?":
+            query, mark, fragment = tail[1:].partition("#")
+            tail = "?" + url_text(query, True) + (mark + url_text(fragment, True) if mark else "")
+        elif tail:
+            tail = "#" + url_text(tail[1:], True)
+    start = (method + " " if method else "") + scheme + "://"
+    return _join_url(start, user + at + name + port, path, parts, tail)
 
 
 def _view(value: str, url: bool) -> Tuple[List[str], str]:
@@ -681,7 +782,7 @@ def normalize_resource(value: Any) -> Optional[str]:
             return None
         if _tail_has_a_dot_part(tail):
             return None
-        return _join_url(start, host, path, parts, tail)
+        return _one_form(start, host, path, parts, tail)
     if _name_out_of_form(value):
         return None
 
@@ -756,6 +857,7 @@ def normalize_pattern(value: Any) -> str:
             if _A_SPACE.match(tail[-1]):
                 raise _refused(value, f"{_URL_FORM_SAID}, but it ends with a space; take it out")
         normalised = _join_url(start, host, path, parts, tail)
+        one_form = _one_form(start, host, path, parts, tail)
         segments, names = [host, *parts], _authority_names(host)
     elif _URL_LIKE.match(value):
         raise _refused(value, f"{_URL_FORM_SAID}, but {_start_problem(value)}")
@@ -767,8 +869,8 @@ def normalize_pattern(value: Any) -> str:
                 f'the host after "{odd[0]}" holds "{odd[1]}" before the next "/", '
                 "so no call can match it",
             )
-        segments, tail, names = [s for s in value.split("/") if s != ""], "", []
-        normalised = "/".join(segments)
+        segments, tail, names, parts = [s for s in value.split("/") if s != ""], "", [], []
+        normalised = one_form = "/".join(segments)
     if not normalised:
         raise _refused(value, "it has nothing but slashes")
     # Counted at every '/', a query's too, as it always was.
@@ -784,6 +886,10 @@ def normalize_pattern(value: Any) -> str:
             raise _refused(value, _READS_AS_A_DOT)
         if "**" in segment and segment != "**":
             raise _refused(value, _NOT_A_WHOLE_PART)
+    if any(_has_a_dot_part(part) for part in parts):
+        # A web address's path, read once its escapes are decoded, as a call's
+        # is: no call with such a part is allowed.
+        raise _refused(value, _READS_AS_A_DOT)
     if _tail_has_a_dot_part(tail):
         raise _refused(value, _A_DOT_PART)
     before = normalised[: len(normalised) - len(tail)].rsplit("/", 1)[-1]
@@ -801,9 +907,9 @@ def normalize_pattern(value: Any) -> str:
             "Vouch Protocol rules: %r ends in /** after a ? or #. A query has nothing under "
             "it, so this rule now allows only %r. Write it that way to stop this warning.",
             value,
-            normalised,
+            one_form,
         )
-    return normalised
+    return one_form
 
 
 # ---------------------------------------------------------------------------

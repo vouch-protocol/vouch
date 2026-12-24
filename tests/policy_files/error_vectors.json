@@ -1081,7 +1081,7 @@
    ]
   },
   {
-   "name": "rule web address with an upper-case host",
+   "name": "rule web address with an upper-case host loads in one form",
    "document": {
     "version": 1,
     "target": "t",
@@ -1102,12 +1102,10 @@
      }
     ]
    },
-   "errors": [
-    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds an upper-case letter; write the host in lower case"
-   ]
+   "errors": []
   },
   {
-   "name": "rule web address with an upper-case IPv6 address",
+   "name": "rule web address with an upper-case IPv6 address loads in one form",
    "document": {
     "version": 1,
     "target": "t",
@@ -1128,12 +1126,10 @@
      }
     ]
    },
-   "errors": [
-    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds an upper-case letter; write the host in lower case"
-   ]
+   "errors": []
   },
   {
-   "name": "rule web address that writes the https port",
+   "name": "rule web address that writes the https port loads in one form",
    "document": {
     "version": 1,
     "target": "t",
@@ -1154,12 +1150,10 @@
      }
     ]
    },
-   "errors": [
-    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names the port \"https:\" uses anyway; leave out :443"
-   ]
+   "errors": []
   },
   {
-   "name": "rule web address that writes the http port",
+   "name": "rule web address that writes the http port loads in one form",
    "document": {
     "version": 1,
     "target": "t",
@@ -1180,12 +1174,10 @@
      }
     ]
    },
-   "errors": [
-    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names the port \"http:\" uses anyway; leave out :80"
-   ]
+   "errors": []
   },
   {
-   "name": "rule web address that writes the ftp port",
+   "name": "rule web address that writes the ftp port loads in one form",
    "document": {
     "version": 1,
     "target": "t",
@@ -1206,8 +1198,110 @@
      }
     ]
    },
+   "errors": []
+  },
+  {
+   "name": "rule web address with an upper-case letter outside ASCII in its host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://\u00c4pi.example.com/**"
+       }
+      ]
+     }
+    ]
+   },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names the port \"ftp:\" uses anyway; leave out :21"
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds the upper-case letter \"\u00c4\"; write the host in lower case"
+   ]
+  },
+  {
+   "name": "rule web address with a title-case letter in its host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://\u01c5.example.com/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds the upper-case letter \"\u01c5\"; write the host in lower case"
+   ]
+  },
+  {
+   "name": "rule web address with port 0",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://api.example.com:0/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not between 1 and 65535; write a port in that range, as in :8443"
+   ]
+  },
+  {
+   "name": "rule web address with a port above 65535",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example.com:70000/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not between 1 and 65535; write a port in that range, as in :8443"
    ]
   },
   {

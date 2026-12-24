@@ -64,7 +64,7 @@ def allow_it(
     so a request that holds one gets no command. ``restart``: the policy is read
     once, at the start. ``subtree``: the request is for a grant, which covers
     everything under the resource too."""
-    from vouch.policy.rules import _looks_like_url, _url_tail
+    from vouch.policy.rules import _looks_like_url, _url_start, _url_tail, normalize_resource
 
     arguments = _is_object(resource)
     words = (did, action, target) if arguments else (did, action, target, resource)
@@ -84,6 +84,10 @@ def allow_it(
         if _looks_like_url(resource):
             return URL_FORM
         return "No rule can name that resource, so ask for it by its plain path"
+    if not arguments and _url_start(resource):
+        # Shown in its one form, the form a rule reads it in.
+        resource = normalize_resource(resource) or resource
+        words = (did, action, target, resource)
     plain = all(  # no &, which ends a command in the Windows prompt, quoted or not
         len(w) <= 200 and re.fullmatch(r"[\w.:/@%+=,~#?][\w.:/@%+=,~#?-]*", w, re.ASCII)
         for w in words

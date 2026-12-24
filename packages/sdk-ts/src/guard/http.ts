@@ -248,7 +248,7 @@ const PORT = /^[0-9]{1,5}$/;
 
 /**
  * Whether `text` is a host and an optional port, and nothing more: a host name, an IPv4 address, or an IPv6
- * address in square brackets, then optionally `:` and 1 to 5 digits, at most 65535. A value that holds a `/`,
+ * address in square brackets, then optionally `:` and 1 to 5 digits, a number from 1 to 65535. A value that holds a `/`,
  * `?`, `#`, `@`, `\`, `%`, a space, or a port that is not a number is not one, and neither is an empty value.
  * The host must already be written the one way a URL parser writes it, because a router that picks an app by its
  * Host header compares the text as sent: lower case, and an IPv6 address in its short form (`[::1]`, not
@@ -281,7 +281,7 @@ function plainHost(text: string): boolean {
   }
   if (!rest) return true;
   const port = rest.slice(1);
-  return rest[0] === ':' && PORT.test(port) && Number(port) <= 65535;
+  return rest[0] === ':' && PORT.test(port) && Number(port) >= 1 && Number(port) <= 65535;
 }
 
 /** `text` with its escapes decoded once, as UTF-8, as the app reads it, or undefined when they are not UTF-8 text. */

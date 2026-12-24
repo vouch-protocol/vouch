@@ -72,9 +72,53 @@ var disguised = strings.NewReplacer("\\", "/", "\uff0e", ".", "\u2024", ".", "\u
 // escapes finds a run of percent escapes, decoded together as UTF-8.
 var escapes = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2})+`)
 
-// ownPorts is the port each scheme uses when an address names none. A web
-// guard leaves it out, so a rule must too.
+// ownPorts is the port each scheme uses when an address names none. Its one
+// form leaves it out, as a web guard does.
 var ownPorts = map[string]int{"http": 80, "ws": 80, "https": 443, "wss": 443, "ftp": 21}
+
+// keptInPath is what a URL's path keeps as it is: letters, digits, "-", ".",
+// "_", "~" and "!$&()*+,;=:@/". A query and fragment keep "?" too.
+const keptInPath = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~!$&()*+,;=:@/"
+
+// unescaped is what an escape stands for that is written plain.
+const unescaped = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"
+
+func isHex(c byte) bool {
+	return ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')
+}
+
+// urlText returns a URL's path, or its query or fragment with query, in the
+// one form both HTTP guards sign and the rules read a web address in. Each
+// percent escape is written in upper case, and one that stands for a letter,
+// digit, "-", ".", "_" or "~" is written plain. A "%" that starts no escape
+// becomes "%25". Any other byte than a letter, digit, "-", ".", "_", "~" or
+// one of "!$&()*+,;=:@/" (and "?" in a query) is written as its escape. So
+// "/files/café", "/files/caf%c3%a9" and "/%66iles/caf%C3%A9" are all
+// "/files/caf%C3%A9". An escaped "/", "?", "#" or ";" stays escaped. Same as
+// Python's vouch.policy.rules.url_text.
+func urlText(text string, query bool) string {
+	const upper = "0123456789ABCDEF"
+	var out strings.Builder
+	for at := 0; at < len(text); at++ {
+		c := text[at]
+		if c == '%' && at+2 < len(text) && isHex(text[at+1]) && isHex(text[at+2]) {
+			value, _ := strconv.ParseUint(text[at+1:at+3], 16, 8)
+			if strings.IndexByte(unescaped, byte(value)) >= 0 {
+				out.WriteByte(byte(value))
+			} else {
+				out.WriteString("%" + string(upper[value>>4]) + string(upper[value&15]))
+			}
+			at += 2
+			continue
+		}
+		if strings.IndexByte(keptInPath, c) >= 0 || (query && c == '?') {
+			out.WriteByte(c)
+		} else {
+			out.WriteString("%" + string(upper[c>>4]) + string(upper[c&15]))
+		}
+	}
+	return out.String()
+}
 
 // lookAlikeDots turns the look-alike dots into plain ones.
 var lookAlikeDots = strings.NewReplacer("\uff0e", ".", "\u2024", ".", "\ufe52", ".", "\u2025", "..", "\ufe30", "..")
@@ -221,6 +265,13 @@ func inHostName(c rune, pattern bool) bool {
 	return at%2 == 1
 }
 
+// isUpperLetter reports whether c is an upper-case letter outside ASCII that a
+// host may otherwise hold (see scripts/gen_host_letters.py).
+func isUpperLetter(c rune) bool {
+	at := sort.Search(len(hostUpperBounds), func(i int) bool { return hostUpperBounds[i] > c })
+	return c > 0x7f && at%2 == 1
+}
+
 // hostProblem says what is wrong with the text between a web address's "//"
 // and its path, in a few words, or "". It is a host: a name or an IPv6 address
 // in brackets, then an optional ":" and port number. A rule may write "*" in
@@ -328,16 +379,17 @@ func hostProblem(authority, scheme string, pattern bool) string {
 		if !ok {
 			return "its port is not a number; write it as digits, as in :8443"
 		}
+		if number := strings.TrimLeft(port[1:], "0"); !strings.Contains(port, "*") {
+			if value, err := strconv.Atoi(number); number == "" || len(number) > 5 || err != nil || value > 65535 {
+				return "its port is not between 1 and 65535; write a port in that range, as in :8443"
+			}
+		}
 	}
-	if !pattern || !isFetched {
-		return ""
-	}
-	if strings.ContainsAny(host[:len(host)-len(port)], "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
-		return "its host holds an upper-case letter; write the host in lower case"
-	}
-	if own, known := ownPorts[scheme]; known && port != "" && !strings.Contains(port, "*") {
-		if number, err := strconv.Atoi(port[1:]); err == nil && number == own {
-			return `it names the port "` + scheme + `:" uses anyway; leave out ` + port
+	if isFetched {
+		for _, c := range host[:len(host)-len(port)] {
+			if isUpperLetter(c) {
+				return `its host holds the upper-case letter "` + string(c) + `"; write the host in lower case`
+			}
 		}
 	}
 	return ""
@@ -363,6 +415,9 @@ func urlProblem(value string, pattern bool) string {
 	method, scheme := methodAndScheme(start)
 	if !pattern && strings.HasPrefix(method, "*") {
 		return "a call names its method"
+	}
+	if !utf8.ValidString(value) {
+		return "it holds bytes that are not UTF-8 text"
 	}
 	if strings.Contains(value, "\\") {
 		return `it holds a backslash; write "/" instead`
@@ -485,6 +540,61 @@ func tailHasADotPart(tail string) bool {
 		seen, before = seen[end+1:], after
 	}
 	return false
+}
+
+// oneForm returns a web address in its one form, as a rule and a call are
+// read: the scheme in lower case and the port without leading zeros. For
+// http, https, ws, wss, ftp and file also the host's ASCII letters in lower
+// case, no port when it is the scheme's own, and the path, query and fragment
+// as urlText writes them. Another scheme keeps its host, path and tail as
+// written, as its reader may not decode them. Same as Python's _one_form.
+func oneForm(start, host, path string, parts []string, tail string) string {
+	method, scheme := methodAndScheme(start)
+	user, name := "", host
+	if at := strings.LastIndexByte(host, '@'); at >= 0 {
+		user, name = host[:at+1], host[at+1:]
+	}
+	port := ""
+	if strings.HasPrefix(name, "[") {
+		end := strings.IndexByte(name, ']') + 1
+		name, port = name[:end], name[end:]
+	} else if colon := strings.IndexByte(name, ':'); colon >= 0 {
+		name, port = name[:colon], name[colon:]
+	}
+	if len(port) > 1 && !strings.Contains(port, "*") {
+		port = ":" + strings.TrimLeft(port[1:], "0")
+	}
+	if fetched[scheme] {
+		name = strings.Map(func(c rune) rune {
+			if 'A' <= c && c <= 'Z' {
+				return c + 'a' - 'A'
+			}
+			return c
+		}, name)
+		if own, known := ownPorts[scheme]; known && len(port) > 1 && !strings.Contains(port, "*") {
+			if number, err := strconv.Atoi(port[1:]); err == nil && number == own {
+				port = ""
+			}
+		}
+		written := make([]string, len(parts))
+		for i, part := range parts {
+			written[i] = urlText(part, false)
+		}
+		parts = written
+		if strings.HasPrefix(tail, "?") {
+			query, fragment, mark := strings.Cut(tail[1:], "#")
+			tail = "?" + urlText(query, true)
+			if mark {
+				tail += "#" + urlText(fragment, true)
+			}
+		} else if tail != "" {
+			tail = "#" + urlText(tail[1:], true)
+		}
+	}
+	if method != "" {
+		method += " "
+	}
+	return joinURL(method+scheme+"://", user+name+port, path, parts, tail)
 }
 
 // joinURL returns the normalised form of a web address: its start, its host,
@@ -647,7 +757,7 @@ func NormalizeResource(value string) (string, bool) {
 		if tailHasADotPart(tail) {
 			return "", false
 		}
-		return joinURL(start, host, path, parts, tail), true
+		return oneForm(start, host, path, parts, tail), true
 	}
 	if nameOutOfForm(value) {
 		return "", false
@@ -710,8 +820,8 @@ func NormalizePattern(value string) (string, error) {
 	if _, ok := decoded(value); !ok {
 		return "", patternError(notUTF8)
 	}
-	var parts, names []string
-	var normalised, tail string
+	var parts, segments, names []string
+	var normalised, shown, tail string
 	dropped := false
 	if IsURL(value) {
 		if problem := urlProblem(value, true); problem != "" {
@@ -726,7 +836,8 @@ func NormalizePattern(value string) (string, error) {
 			}
 		}
 		normalised = joinURL(start, host, path, parts, tail)
-		parts = append([]string{host}, parts...)
+		shown = oneForm(start, host, path, parts, tail)
+		segments = append([]string{host}, parts...)
 		names = authorityNames(host)
 	} else if urlLike.MatchString(value) {
 		return "", patternError(urlFormSaid + ", but " + startProblem(value))
@@ -736,10 +847,11 @@ func NormalizePattern(value string) (string, error) {
 		}
 		for _, s := range strings.Split(value, "/") {
 			if s != "" {
-				parts = append(parts, s)
+				segments = append(segments, s)
 			}
 		}
-		normalised = strings.Join(parts, "/")
+		normalised = strings.Join(segments, "/")
+		shown = normalised
 	}
 	if normalised == "" {
 		return "", patternError("it has nothing but slashes")
@@ -753,7 +865,7 @@ func NormalizePattern(value string) (string, error) {
 			return "", patternError(aDotName)
 		}
 	}
-	for _, s := range parts {
+	for _, s := range segments {
 		if s == "." || s == ".." {
 			return "", patternError(aDotPart)
 		}
@@ -762,6 +874,13 @@ func NormalizePattern(value string) (string, error) {
 		}
 		if strings.Contains(s, "**") && s != "**" {
 			return "", patternError(notAWholePart)
+		}
+	}
+	// A web address's path, read once its escapes are decoded, as a call's
+	// is: no call with such a part is allowed.
+	for _, part := range parts {
+		if hasADotPart(part) {
+			return "", patternError(readsAsADot)
 		}
 	}
 	if tailHasADotPart(tail) {
@@ -786,10 +905,10 @@ func NormalizePattern(value string) (string, error) {
 	if dropped {
 		if _, seen := warned.LoadOrStore(value, true); !seen {
 			log.Printf("Vouch Protocol rules: %q ends in /** after a ? or #. A query has nothing under it, "+
-				"so this rule now allows only %q. Write it that way to stop this warning.", value, normalised)
+				"so this rule now allows only %q. Write it that way to stop this warning.", value, shown)
 		}
 	}
-	return normalised, nil
+	return shown, nil
 }
 
 // queryPieces splits a web address's query or fragment, from its "?" or "#",
