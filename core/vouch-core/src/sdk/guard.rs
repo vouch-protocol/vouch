@@ -92,7 +92,11 @@ pub struct ToolOptions<'a> {
     pub resource: Option<&'a str>,
     /// The argument that holds what the call spends, such as `"cost"`.
     pub amount: Option<&'a str>,
-    /// The value of each argument that a caller may leave out.
+    /// The tool's `inputSchema`, as your server publishes it. The guard reads
+    /// the defaults in it, and which arguments the tool takes.
+    pub input_schema: Option<Value>,
+    /// The value of each argument that a caller may leave out, when you have no
+    /// `input_schema`. Give one of the two.
     pub schema_defaults: Map<String, Value>,
 }
 
@@ -497,6 +501,7 @@ impl Guard {
                 "params": params.map_err(|_| UNREADABLE)?,
                 "resource": tool.resource,
                 "amount": tool.amount,
+                "inputSchema": tool.input_schema,
                 "schemaDefaults": tool.schema_defaults,
             }))
             .map_err(|e| format!("{UNREADABLE}: {e}"))?;
@@ -1126,7 +1131,9 @@ mod tests {
     #[test]
     fn a_tool_runs_with_what_was_checked() {
         // The call goes back to the core as it came, whatever it holds.
-        let call = json!({"action": "read", "resource": null, "resourceError": "KeyError"});
+        let call = json!({
+            "action": "read", "resource": null, "resourceError": "KeyError", "laterRound": true,
+        });
         let asked_tool = json!({"credential": "c", "call": call, "arguments": {"id": 7}});
         let replies = vec![
             asked_tool.clone(),
@@ -1151,7 +1158,8 @@ mod tests {
             asked[0],
             json!({
                 "fn": "toolCall", "params": serde_json::from_str::<Value>(params).unwrap(),
-                "resource": "customers/{id}", "amount": null, "schemaDefaults": {},
+                "resource": "customers/{id}", "amount": null, "inputSchema": null,
+                "schemaDefaults": {},
             })
         );
         assert_eq!(asked[1]["call"], call);

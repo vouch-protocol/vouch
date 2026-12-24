@@ -316,6 +316,70 @@ fn an_mcp_call_is_checked_with_its_own_arguments() {
 }
 
 #[test]
+fn the_schema_of_a_tool_says_what_it_takes() {
+    let boss = agent();
+    let gate = gate(rules(&boss));
+    let field = json!({"type": "integer", "default": 7});
+    let check = |fields: serde_json::Value, params: serde_json::Value| {
+        let tool = ToolOptions {
+            resource: Some("customers/{id}"),
+            input_schema: Some(json!({"type": "object", "properties": fields})),
+            ..Default::default()
+        };
+        gate.check_tool_call_with(&params.to_string(), tool)
+    };
+    let params = |id: u32, arguments: serde_json::Value| {
+        json!({
+            "name": "read_customer",
+            "arguments": arguments,
+            "_meta": {"com.vouch-protocol/credential": sign(&boss, id)},
+        })
+    };
+    // What the caller left out is filled in, for the check and for the tool.
+    let decision = check(json!({"id": field}), params(7, json!({})));
+    assert!(decision.allowed, "{decision:?}");
+    assert_eq!(decision.arguments, Some(json!({"id": 7})));
+    let mismatch = "credential does not match request";
+    assert_refused(check(json!({"id": field}), params(8, json!({}))), mismatch);
+    // The same name in other letters, and a name the tool does not take.
+    let twice = params(7, json!({"id": 7, "ID": 8}));
+    assert_refused(check(json!({"id": field}), twice), mismatch);
+    let other = params(7, json!({"id": 7}));
+    assert_refused(check(json!({"number": field}), other), mismatch);
+    // A tool with a `credential` argument of its own cannot be guarded.
+    let own = params(7, json!({"id": 7, "credential": "mine"}));
+    let fields = json!({"id": field, "credential": {"type": "string"}});
+    assert_refused(check(fields, own), "tool is not protected");
+}
+
+#[test]
+fn an_answer_to_a_question_needs_a_new_credential() {
+    let boss = agent();
+    let gate = gate(rules(&boss));
+    let credential = sign(&boss, 7);
+    let mut params = json!({
+        "name": "read_customer",
+        "arguments": {"id": 7},
+        "_meta": {"com.vouch-protocol/credential": credential},
+    });
+    let check = |params: &serde_json::Value| {
+        let tool = ToolOptions {
+            resource: Some("customers/{id}"),
+            ..Default::default()
+        };
+        gate.check_tool_call_with(&params.to_string(), tool)
+    };
+    assert!(check(&params).allowed);
+    let again = check(&params);
+    assert!(again.detail.is_none());
+    params["requestState"] = json!("the tool asked something");
+    let later = check(&params);
+    assert!(later.detail.is_some(), "{later:?}");
+    assert_ne!(later.help, again.help);
+    assert_refused(later, "credential already used");
+}
+
+#[test]
 fn a_credential_that_has_ended_is_refused() {
     let boss = agent();
     let credential = sign(&boss, 7);
@@ -504,6 +568,39 @@ fn a_policy_file_works_as_the_rules_do() {
     }
 }
 
+/// A folder where `current/../shared` is not `shared`: `current` is a link to
+/// `releases/v1`, so it is `releases/shared`. Both hold the policy, and only
+/// the real one has a revoked list.
+#[cfg(unix)]
+fn linked_folder(name: &str, policy: &str, revoked: &str) -> Folder {
+    let folder = Folder::new(name);
+    for inside in ["releases/v1", "releases/shared", "shared"] {
+        std::fs::create_dir_all(folder.0.join(inside)).unwrap();
+    }
+    std::os::unix::fs::symlink("releases/v1", folder.0.join("current")).unwrap();
+    folder.write("releases/shared/vouch-policy.json", policy, 0o600);
+    folder.write("releases/shared/vouch-revoked.json", revoked, 0o600);
+    folder.write("shared/vouch-policy.json", policy, 0o600);
+    folder
+}
+
+#[cfg(unix)]
+const LINKED: &str = "current/../shared/vouch-policy.json";
+
+#[cfg(unix)]
+#[test]
+fn a_revoked_agent_stays_out_when_the_policy_path_goes_through_a_link() {
+    let (boss, other) = (agent(), agent());
+    let rules = Rules::new("crm").trusted_root([boss.did(), other.did()]);
+    let rules = rules.allow("read_customer", "customers/**").unwrap();
+    let list = json!({"version": 1, "revoked": [{"did": boss.did()}]});
+    let folder = linked_folder("linked", &rules.to_json(), &list.to_string());
+    let policy = Policy::load_file(folder.0.join(LINKED)).unwrap();
+    let guard = Guard::with_options(policy, options()).unwrap();
+    assert_refused(guard.check(&sign(&boss, 7), &read(7)), "credential revoked");
+    assert!(guard.check(&sign(&other, 7), &read(7)).allowed);
+}
+
 #[test]
 fn a_policy_with_a_mistake_is_an_error() {
     for text in [
@@ -586,4 +683,15 @@ fn the_environment_names_the_policy_and_the_store() {
     );
     let shared = ("VOUCH_REPLAY_STORE", "redis://cache.example.com");
     run("replay_store(store)", &empty, &[shared]);
+    #[cfg(unix)]
+    {
+        // The list beside the real file is found, so its mistake is too.
+        let linked = linked_folder("env-linked", &text, "not a list");
+        run("revoked list", &linked.0, &[("VOUCH_POLICY", LINKED)]);
+        run(
+            "a guard",
+            &linked.0,
+            &[("VOUCH_POLICY", "shared/vouch-policy.json")],
+        );
+    }
 }
