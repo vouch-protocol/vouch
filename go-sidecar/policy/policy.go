@@ -364,7 +364,7 @@ func Parse(raw []byte, source string, getenv func(string) string) (*Policy, erro
 	if !utf8Valid(raw) {
 		return nil, newError(source + ": not valid JSON (not UTF-8 text)")
 	}
-	doc, problems, err := parseStrictJSON(text)
+	doc, problems, whole, err := parseStrictJSON(text)
 	if errors.Is(err, errTooDeep) {
 		return nil, newError(fmt.Sprintf("%s: nested more than %d levels", source, MaxDepth))
 	}
@@ -376,7 +376,7 @@ func Parse(raw []byte, source string, getenv func(string) string) (*Policy, erro
 		}
 		return nil, newError(source + ": not valid JSON" + near)
 	}
-	r := &reader{source: source}
+	r := &reader{source: source, whole: whole}
 	for _, pr := range problems {
 		r.err(pr.pointer, pr.message)
 	}
@@ -487,6 +487,22 @@ type obj = map[string]interface{}
 type reader struct {
 	source string
 	errors []string
+	// whole holds the text of each whole number too big for a float64 to
+	// hold exactly, by pointer, as the file wrote it.
+	whole map[string]string
+}
+
+// shown is a value as Python's repr shows it. A whole number too big for a
+// float64 to hold exactly is shown as the file wrote it, as Python does.
+func (r *reader) shown(pointer string, v interface{}) string {
+	if f, isNum := v.(float64); isNum {
+		if text, ok := r.whole[pointer]; ok {
+			if g, err := strconv.ParseFloat(text, 64); err == nil && g == f {
+				return text
+			}
+		}
+	}
+	return pyRepr(v)
 }
 
 func (r *reader) err(pointer, message string) {
@@ -554,16 +570,17 @@ func (r *reader) integer(s obj, key, p string, fallback, lo, hi int64) int64 {
 		return fallback
 	}
 	f, isNum := v.(float64) // a decimal ("8.0") is not an integer, as in Python
-	if !isNum || f != float64(int64(f)) {
+	if !isNum || f != math.Trunc(f) || math.IsInf(f, 0) {
 		r.err(p+"/"+key, "must be an integer")
 		return fallback
 	}
-	n := int64(f)
-	if n < lo || n > hi {
+	// Compared as written, so a whole number past 64 bits is out of range,
+	// as in Python, and never wraps around.
+	if f < float64(lo) || f > float64(hi) {
 		r.err(p+"/"+key, fmt.Sprintf("must be between %d and %d", lo, hi))
 		return fallback
 	}
-	return n
+	return int64(f)
 }
 
 // ceiling reads an integer from lo up to a hard ceiling, refused above it
@@ -574,20 +591,19 @@ func (r *reader) ceiling(s obj, key, p string, fallback, lo, ceiling int64, unit
 		return fallback
 	}
 	f, isNum := v.(float64)
-	if !isNum || f != float64(int64(f)) {
+	if !isNum || f != math.Trunc(f) || math.IsInf(f, 0) {
 		r.err(p+"/"+key, "must be an integer")
 		return fallback
 	}
-	n := int64(f)
-	if n < lo {
+	if f < float64(lo) {
 		r.err(p+"/"+key, fmt.Sprintf("must be at least %d", lo))
 		return fallback
 	}
-	if n > ceiling {
+	if f > float64(ceiling) {
 		r.err(p+"/"+key, fmt.Sprintf("is above the hard ceiling of %d %s; check a longer log in segments", ceiling, unit))
 		return fallback
 	}
-	return n
+	return int64(f)
 }
 
 // asNumber reads any number, whether written as an integer or a decimal.
@@ -891,7 +907,7 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	} else if v == "1" {
 		r.err("/version", `must be the number 1, not the text "1": take the quotes away`)
 	} else if f, isNum := v.(float64); !isNum || f != 1 {
-		r.err("/version", fmt.Sprintf("unsupported version %s; this loader reads version 1", cut(pyRepr(v))))
+		r.err("/version", fmt.Sprintf("unsupported version %s; this loader reads version 1", cut(r.shown("/version", v))))
 	}
 	r.str(d, "$schema", "", 2048)
 	r.str(d, "description", "", 4096)
