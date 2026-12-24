@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -40,6 +41,9 @@ public final class Guard {
 
     /** The most rounds of questions one call may take. One more is a refusal. */
     static final int MAX_ROUNDS = 64;
+
+    /** How the core asks once more for a status list that was kept and is no longer good. */
+    private static final String FRESH_LISTS = "freshStatusLists";
 
     private static final Logger LOGGER = Logger.getLogger("vouch.guard");
 
@@ -401,7 +405,9 @@ public final class Guard {
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("fn", fn);
         request.put("policy", policy);
-        request.put("can", new ArrayList<>(sources.keySet()));
+        List<String> can = new ArrayList<>(sources.keySet());
+        can.remove(FRESH_LISTS); // the core takes it as said
+        request.put("can", can);
         return request;
     }
 
@@ -566,6 +572,7 @@ public final class Guard {
          * @return this
          */
         public Options fetchStatusList(Source<String> source) {
+            source(FRESH_LISTS, source, text -> text);
             return source("statusLists", source, text -> text);
         }
 

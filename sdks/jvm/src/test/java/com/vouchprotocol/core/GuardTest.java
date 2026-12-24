@@ -26,6 +26,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -387,6 +388,45 @@ class GuardTest {
         assertEquals(Collections.singletonList(NOW), marked);
     }
 
+    @Test
+    void aClockThatGoesBackBetweenCallsGivesNoSecondYes() {
+        Instant[] now = {NOW};
+        FakeCore core = FakeCore.with(FakeCore.mark("k", LATER), FakeCore.mark("other", LATER + 900), FakeCore.mark("k", LATER));
+        Guard gate = guard(core, quiet().clock(new Clock() {
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { return this; }
+            @Override public Instant instant() { return now[0]; }
+        }));
+        assertTrue(gate.check("{}", READ).allowed());
+        now[0] = NOW.plusSeconds(600);
+        assertTrue(gate.check("{}", READ).allowed(), "this drops the first one, which has ended");
+        now[0] = NOW;
+        refused(gate.check("{}", READ), GuardReason.DID_NOT_VERIFY, "replay store unavailable");
+    }
+
+    @Test
+    void theLanguageOfTheComputerChangesNothing() {
+        Locale before = Locale.getDefault();
+        try {
+            for (String tag : Arrays.asList("ar-EG-u-nu-arab", "hi-IN-u-nu-deva", "th-TH-u-ca-buddhist-nu-thai", "tr-TR", "de-DE")) {
+                Locale.setDefault(Locale.forLanguageTag(tag));
+                FakeCore core = FakeCore.with(askFor("lastPulse", "did:key:zA"), FakeCore.mark("k", LATER));
+                assertTrue(guard(core, quiet().lastPulse(did -> NOW.plusNanos(123_000_000))).check("a\u0001",
+                        new Call("I", "i").amount(1234567.5)).allowed(), tag);
+                Map<String, Object> last = core.asked("step").get(1);
+                assertEquals("2026-12-01T10:01:00Z", last.get("now"));
+                assertEquals("{\"action\":\"I\",\"resource\":\"i\",\"amount\":1234567.5,\"consume\":true}",
+                        GuardNative.write(last.get("call")));
+                assertEquals("{\"lastPulse\":{\"did:key:zA\":{\"at\":\"2026-12-01T10:01:00.123Z\"}}}",
+                        GuardNative.write(last.get("answers")));
+                assertEquals("\"\\u0001\"", GuardNative.write("\u0001"));
+                assertThrows(PolicyException.class, () -> Policy.load("POLICY.YML"));
+            }
+        } finally {
+            Locale.setDefault(before);
+        }
+    }
+
     // -- the versions of a DID's log ------------------------------------------------
 
     static final String WEBVH = "did:webvh:Qm:a.example";
@@ -668,8 +708,10 @@ class GuardTest {
                 });
         if (c.get("escrowKey") != null) options.escrowKey((String) c.get("escrowKey"));
         options.versions = new DidVersions(100);
-        for (String kind : GuardNative.texts(c.get("can"))) {
-            boolean fetched = kind.equals("documents") || kind.equals("logs") || kind.equals("statusLists");
+        List<String> kinds = new ArrayList<>(GuardNative.texts(c.get("can")));
+        if (kinds.contains("statusLists")) kinds.add("freshStatusLists");
+        for (String kind : kinds) {
+            boolean fetched = kind.equals("documents") || kind.endsWith("tatusLists");
             options.sources.put(kind, (what, voucher) -> {
                 asked.computeIfAbsent(kind, k -> new ArrayList<>()).add(what);
                 Object found = answers.get(kind) == null ? null : GuardNative.object(answers.get(kind)).get(what);
@@ -678,7 +720,9 @@ class GuardTest {
                     if (log.get("seen") != null) options.versions.put(what, (String) log.get("seen"));
                     found = log.get("text");
                 }
-                return !fetched || found == null || found instanceof String ? found : GuardNative.write(found);
+                // A list the host had kept is said to be one. Everything else that is fetched is text.
+                boolean asIs = !fetched || found == null || JsonReader.member(found, "kept") != null;
+                return asIs ? found : GuardNative.write(found);
             });
         }
         return options;
@@ -714,44 +758,39 @@ class GuardTest {
             List<Map<String, Object>> rounds = list(one.get("rounds"));
             FakeCore core = new FakeCore();
             for (Map<String, Object> round : rounds) {
-                core.answers.add(GuardNative.write(withSeen(round.get("reply"))));
+                core.answers.add(GuardNative.write(round.get("reply")));
             }
-            Guard gate = guard(core, host(c, new LinkedHashMap<>(), new ArrayList<>()));
+            Guard.Options options = host(c, new LinkedHashMap<>(), new ArrayList<>());
+            Guard gate = guard(core, options);
             Decision d = gate.checkJson((String) c.get("credential"), GuardNative.object(c.get("call")));
             same(GuardNative.object(c.get("expect")), d, Boolean.TRUE.equals(c.get("freeNote")), name);
+            keptVersions(c, options);
             List<Map<String, Object>> asked = core.asked("step");
             assertEquals(rounds.size(), asked.size(), name);
             for (int i = 0; i < rounds.size(); i++) {
-                assertEquals(plain(opened(rounds.get(i).get("answers"))), plain(opened(asked.get(i).get("answers"))), name);
+                assertEquals(plain(rounds.get(i).get("answers")), plain(opened(asked.get(i).get("answers"))), name);
             }
             ran++;
         }
         assertTrue(ran > 20, "only " + ran + " cases ran");
     }
 
-    /** Answers with each fetched text read again, as the core reads it, and a log as its text. */
+    /** Answers with each fetched text read again, as the core reads it. */
     private static Object opened(Object answers) {
         Map<String, Object> out = new LinkedHashMap<>();
         GuardNative.object(answers).forEach((kind, found) -> {
             Map<String, Object> read = new LinkedHashMap<>();
-            GuardNative.object(found).forEach((what, value) -> {
-                if (kind.equals("logs")) {
-                    read.put(what, value instanceof Map ? JsonReader.member(value, "text") : value);
-                } else {
-                    read.put(what, value instanceof String ? JsonReader.parseStrict((String) value) : value);
-                }
-            });
+            GuardNative.object(found).forEach((what, value) -> read.put(what,
+                    value instanceof String ? JsonReader.parseStrict((String) value) : value));
             out.put(kind, read);
         });
         return out;
     }
 
-    /** A reply with an empty "seen" when the vector does not write one. */
-    private static Object withSeen(Object reply) {
-        if (!(reply instanceof Map) || "fetch".equals(JsonReader.member(reply, "next"))) return reply;
-        Map<String, Object> out = new LinkedHashMap<>(GuardNative.object(reply));
-        out.putIfAbsent("seen", Collections.emptyMap());
-        return out;
+    /** The guard kept what the case says it must keep. */
+    static void keptVersions(Map<String, Object> c, Guard.Options options) {
+        GuardNative.object(c.get("seen")).forEach((did, version) ->
+                assertEquals(version, options.versions.get(did), (String) c.get("name")));
     }
 
     @Test
@@ -762,7 +801,6 @@ class GuardTest {
         assertTrue(replies.size() > 15);
         for (Map<String, Object> bad : replies) {
             String reply = (String) bad.get("reply");
-            if (reply.startsWith("{\"next\":")) reply = GuardNative.write(withSeen(JsonReader.parseStrict(reply)));
             Guard gate = guard(FakeCore.with(reply), quiet().fetchDocument(did -> "{}")
                     .fetchDidLog(did -> "").fetchStatusList(url -> "{}"));
             Decision d = gate.check("{}", READ);
@@ -785,17 +823,19 @@ class GuardTest {
             Files.write(file, ((String) c.get("policy")).getBytes(StandardCharsets.UTF_8));
             Map<String, List<String>> asked = new LinkedHashMap<>();
             List<Object> replay = new ArrayList<>();
-            Guard gate = new Guard(Policy.load(file), host(c, asked, replay));
+            Guard.Options options = host(c, asked, replay);
+            Guard gate = new Guard(Policy.load(file), options);
             if (c.get("revokedList") != null) {
                 Files.write(folder.resolve("vouch-revoked.json"), ((String) c.get("revokedList")).getBytes(StandardCharsets.UTF_8));
             }
             Decision d = gate.checkJson((String) c.get("credential"), GuardNative.object(c.get("call")));
             same(GuardNative.object(c.get("expect")), d, Boolean.TRUE.equals(c.get("freeNote")), name);
+            keptVersions(c, options);
             assertEquals(plain(c.get("replay")), replay.isEmpty() ? null : plain(replay.get(0)), name);
             assertEquals(plain(c.get("asked")), plain(asked), name);
             ran++;
         }
-        assertTrue(ran > 280, "only " + ran + " cases ran");
+        assertTrue(ran > 300, "only " + ran + " cases ran");
         for (Map<String, Object> c : list(vectors.get("start"))) {
             if (c.containsKey("languages") && !GuardNative.texts(c.get("languages")).contains("java")) continue;
             Map<String, Object> asCase = new LinkedHashMap<>(c);

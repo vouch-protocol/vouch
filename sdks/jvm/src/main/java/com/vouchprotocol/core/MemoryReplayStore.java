@@ -7,9 +7,10 @@ import java.util.Set;
 
 /**
  * A {@link ReplayStore} in this process's memory. It can be used from many
- * threads at once. It forgets a key only when the key has expired. When it is
- * full of keys that are still good, it says that it cannot take another one,
- * and the guard refuses the call.
+ * threads at once. It forgets a key only when the key has expired. When it
+ * cannot say, it throws, and the guard refuses the call: when it is full of
+ * keys that are still good, and when the clock goes back to a time whose keys
+ * it has dropped.
  */
 public final class MemoryReplayStore implements ReplayStore {
 
@@ -38,8 +39,8 @@ public final class MemoryReplayStore implements ReplayStore {
     private final Set<String> keys = new HashSet<>();
     // The same keys, the first one to expire on top.
     private final PriorityQueue<Entry> byExpiry = new PriorityQueue<>();
-    // The latest expiry of a key that was dropped.
-    private Instant droppedUpTo = Instant.MIN;
+    // The latest time at which a key was dropped.
+    private Instant droppedAt = Instant.MIN;
 
     /** A store for {@link #DEFAULT_CAPACITY} keys. */
     public MemoryReplayStore() {
@@ -67,7 +68,7 @@ public final class MemoryReplayStore implements ReplayStore {
         while (!byExpiry.isEmpty() && byExpiry.peek().expiresAt.isBefore(now)) {
             Entry old = byExpiry.poll();
             keys.remove(old.key);
-            droppedUpTo = old.expiresAt;
+            if (now.isAfter(droppedAt)) droppedAt = now;
         }
         if (keys.contains(key)) {
             return false;
@@ -76,10 +77,10 @@ public final class MemoryReplayStore implements ReplayStore {
             // It ended before now, so there is nothing to remember.
             return true;
         }
-        if (!expiresAt.isAfter(droppedUpTo)) {
-            // Another thread was a moment ahead and dropped keys as old as this
-            // one, so nobody can say whether this one was among them.
-            throw new IllegalStateException("the replay store no longer knows about keys this old");
+        if (now.isBefore(droppedAt) && !expiresAt.isAfter(droppedAt)) {
+            // The clock went back, or another thread was a moment ahead. Keys as
+            // old as this one were dropped, and nobody can say if it was one.
+            throw new IllegalStateException("the clock went back, and the replay store dropped keys this old");
         }
         if (keys.size() >= capacity) {
             throw new IllegalStateException("the replay store is full of keys that are still good");

@@ -292,6 +292,28 @@ class PolicyTest {
     }
 
     @Test
+    void aPathIsReadAsTheSystemReadsIt(@TempDir Path dir) throws Exception {
+        assumeTrue(!Platform.isWindows());
+        // By its text, current/../shared is dir/shared. By the link, it is releases/shared.
+        Path release = Files.createDirectories(dir.resolve("releases/one"));
+        Files.createSymbolicLink(dir.resolve("current"), release);
+        for (String folder : Arrays.asList("releases/shared", "shared")) {
+            Path shared = Files.createDirectory(dir.resolve(folder));
+            file(shared, "vouch-policy.json", folder, "rw-------");
+            file(shared, "vouch-revoked.json", "list of " + folder, "rw-------");
+        }
+        String path = dir + "/current/../shared/vouch-policy.json";
+        FakeCore core = FakeCore.with(FakeCore.done(FakeCore.NO));
+        Guard gate = new Guard(Policy.load(path, core), GuardTest.quiet());
+        assertEquals("releases/shared", new String(Base64.getDecoder().decode((String) core.asked("load").get(0).get("textB64")),
+                StandardCharsets.UTF_8));
+        assertEquals(path, core.asked("load").get(0).get("source"));
+        assertEquals("list of releases/shared", core.asked("start").get(0).get("revokedList"));
+        assertEquals("list of releases/shared", listed(gate, core));
+        assertEquals(dir.toRealPath().resolve("releases/shared/vouch-revoked.json"), new RevokedList(Path.of(path), null).path());
+    }
+
+    @Test
     void aFileThatIsMountedByItselfIsFound(@TempDir Path dir) throws Exception {
         assumeTrue(!Platform.isWindows());
         Path folder = Files.createDirectory(dir.resolve("my policy")).toRealPath();
@@ -331,12 +353,13 @@ class PolicyTest {
     }
 
     @Test
-    void aThreadThatIsBehindCannotUseADroppedKeyAgain() {
+    void aClockThatGoesBackGivesNoSecondYes() {
         MemoryReplayStore store = new MemoryReplayStore();
         assertTrue(store.checkAndMark("a", T.plusSeconds(10), T));
         assertTrue(store.checkAndMark("b", T.plusSeconds(60), T.plusSeconds(11)), "this drops a");
         assertThrows(IllegalStateException.class, () -> store.checkAndMark("a", T.plusSeconds(10), T.plusSeconds(9)));
-        assertTrue(store.checkAndMark("c", T.plusSeconds(11), T.plusSeconds(9)));
+        assertThrows(IllegalStateException.class, () -> store.checkAndMark("a", T.plusSeconds(10), T.minusSeconds(3600)));
+        assertTrue(store.checkAndMark("c", T.plusSeconds(12), T.plusSeconds(9)), "this one cannot have been dropped");
     }
 
     @Test
