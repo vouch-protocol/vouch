@@ -16,6 +16,9 @@ test_help: test_help.cpp ../include/vouch.hpp
 # faults and for races.
 GUARD_DEPS = test_guard.cpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
 GUARD = $(CXX) $(CXXFLAGS) -Werror test_guard.cpp
+# The check for races wants fixed addresses, which newer Linux kernels do not
+# give by themselves.
+FIXED ?= $(if $(shell command -v setarch),setarch -R)
 
 test_guard: $(GUARD_DEPS)
 	$(GUARD) -o $@ $(LDFLAGS) -ldl -pthread
@@ -29,7 +32,7 @@ test_guard_threads: $(GUARD_DEPS)
 guard: test_guard test_guard_memory test_guard_threads
 	LD_LIBRARY_PATH=../lib ./test_guard
 	LD_LIBRARY_PATH=../lib ./test_guard_memory
-	LD_LIBRARY_PATH=../lib ./test_guard_threads
+	LD_LIBRARY_PATH=../lib $(FIXED) ./test_guard_threads
 
 run: test_agent test_robotics test_help test_guard
 	LD_LIBRARY_PATH=../lib ./test_agent
