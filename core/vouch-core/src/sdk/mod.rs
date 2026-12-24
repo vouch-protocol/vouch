@@ -1,10 +1,86 @@
 //! The Rust SDK: an identity that signs, a guard that decides, a policy read
-//! from a file, and a replay store.
+//! from a file or written in code, and a memory of used credentials.
 //!
 //! It is behind the `sdk` feature, which is off by default. It reads files and
-//! the clock, and the language bindings never turn it on.
+//! the clock, and the language bindings never turn it on:
+//!
+//! ```toml
+//! vouch-core = { version = "4", features = ["sdk"] }
+//! ```
+//!
+//! An agent signs what it is about to do, and a server asks its guard before
+//! it does it:
+//!
+//! ```
+//! use vouch_core::sdk::{AgentIdentity, Call, Guard, Rules};
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let agent = AgentIdentity::create()?;
+//! let gate = Guard::new(
+//!     Rules::new("crm").trusted_root(agent.did()).allow("read_customer", "customers/**")?,
+//! )?;
+//!
+//! let credential = agent.sign("read_customer", "crm", "customers/7")?;
+//! let call = Call::new("read_customer", "customers/7");
+//! assert!(gate.check(&credential, &call).allowed);
+//!
+//! // A credential is good for one call.
+//! assert!(!gate.check(&credential, &call).allowed);
+//! # Ok(())
+//! # }
+//! ```
 
-pub mod guard;
-pub mod identity;
-pub mod policy;
-pub mod replay;
+mod guard;
+mod identity;
+mod policy;
+mod replay;
+
+pub use crate::rules::RuleDecision;
+pub use guard::{Call, Decision, Guard, GuardOptions, Refused, ToolOptions};
+pub use identity::{grant_chain, AgentIdentity, DelegateOptions, SignOptions, VerifyOutcome};
+pub use policy::{DidList, Policy, PolicyError, RuleOptions, Rules};
+pub use replay::{
+    default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,
+    DEFAULT_REPLAY_CAPACITY,
+};
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::Value;
+
+/// Any error, from a replay store or a fetch function of yours. `?` turns
+/// yours into one.
+pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+/// The largest whole number every language reads exactly (2^53 - 1).
+const MAX_AMOUNT: f64 = 9_007_199_254_740_991.0;
+
+/// Seconds since 1970.
+fn seconds(time: SystemTime) -> f64 {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(after) => after.as_secs_f64(),
+        Err(before) => -before.duration().as_secs_f64(),
+    }
+}
+
+/// The time as a credential writes it, in whole seconds.
+fn protocol_time(time: SystemTime) -> String {
+    crate::time::epoch_seconds_to_iso(seconds(time).floor() as i64)
+}
+
+/// Run code that is not ours. `None` when it panics.
+fn guarded<T>(run: impl FnOnce() -> T) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(run)).ok()
+}
+
+/// An amount as JSON, a whole number without a fraction. `None` when it is
+/// not a number that every language compares the same way.
+fn amount_json(amount: f64) -> Option<Value> {
+    // NaN and infinity are never within the limit.
+    let comparable = amount.abs() <= MAX_AMOUNT;
+    comparable.then(|| match amount.fract() == 0.0 {
+        true => Value::from(amount as i64),
+        false => Value::from(amount),
+    })
+}
