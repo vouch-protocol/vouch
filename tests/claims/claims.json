@@ -2,6 +2,19 @@
   "description": "Every security claim in CHANGELOG.md (Unreleased and every release from 4.0.0 on) and every normative refusal in the specification, with the tests that check it. tests/claims/check_claims.py keeps this list complete; languages names where the claim is checked; knownFailure names a recorded finding while a test is marked xfail.",
   "claims": [
     {
+      "id": "cl-174-the-first-lesson-shows-unsigned-and-wrong-calls-refused",
+      "source": "CHANGELOG.md",
+      "line": 20,
+      "text": "**A first lesson you can run.** `examples/notebooks/01-first-guarded-server.ipynb` walks you through it step by step: start a guarded MCP server with a policy, sign a call and see it allowed, see an unsigned or wrong call refused, then give a helper agent a smaller permission and see it stay inside it.",
+      "tests": [
+        "tests/test_notebook_lessons.py::test_the_first_lesson_allows_and_refuses_what_it_says",
+        "tests/test_notebook_lessons.py::test_the_first_lesson_teaches_the_new_name_and_runs_in_a_throwaway_folder"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-46-a-later-round-with-no-new-credential-says-each-r",
       "source": "CHANGELOG.md",
       "line": 23,
