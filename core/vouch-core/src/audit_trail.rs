@@ -560,7 +560,12 @@ pub fn check_text(
             reasons.extend(head_reasons);
             reasons.extend(chain_reason);
             reasons.extend(holds(&declared).map(String::from));
-            proven = declared.count;
+            // With `after`, the head proves something only when the entry it
+            // names was read here: a head at or before `after` would match
+            // the caller's own word, and no line of it was checked.
+            if after.is_none() || declared.count > start.count {
+                proven = declared.count;
+            }
         }
         Some(HeadCheck {
             declared: None,

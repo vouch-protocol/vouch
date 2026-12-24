@@ -462,6 +462,28 @@ fn a_signed_head_shows_a_cut_and_an_edit() {
         (a["ok"].clone(), a["provenCount"].clone()),
         (json!(true), json!(2))
     );
+    // With `after`, a head proves only what was read in this call. A head at
+    // the count given in `after` matches the caller's own word, so it proves
+    // nothing; a made-up state with a head signed for it proves nothing either.
+    let read_after = |tail: &str, after: &Value, head: &str| {
+        answer(json!({"fn": "trailRead", "text": tail, "after": after,
+                      "signedHead": head, "publicKey": key()}))
+    };
+    let a = read_after(&text(&lines[2..]), &states[2], &head);
+    assert_eq!(
+        (a["ok"].clone(), a["provenCount"].clone()),
+        (json!(true), json!(4)),
+        "{a}"
+    );
+    let a = read_after("", &states[4], &head);
+    assert_eq!(
+        (a["ok"].clone(), a["provenCount"].clone()),
+        (json!(true), json!(0)),
+        "{a}"
+    );
+    let made_up = json!({"count": 3, "head": "ab".repeat(32)});
+    let a = read_after("", &made_up, &keeper.head(&made_up));
+    assert_eq!(a["provenCount"], json!(0), "{a}");
     // A head of an empty trail.
     let empty = keeper.head(&states[0]);
     let a = with_head("", &empty, key());
