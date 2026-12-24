@@ -800,7 +800,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             binary = find_binary(download=True)
         except BinaryNotFound as e:
             print(f"vouch sidecar: {e}", file=sys.stderr)
-            if e.help:
+            if e.help and sys.stderr is not None:
                 print(f"What to do: {e.help}", file=sys.stderr)
             return NOT_FOUND_STATUS
     if os.name == "posix":

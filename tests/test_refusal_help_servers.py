@@ -384,3 +384,14 @@ def test_help_handed_over_is_repeated_only_when_it_is_the_tables_text():
     fixed.help = help_for("no credential")  # type: ignore[attr-defined]
     assert is_table_text(fixed.help) and refusal_help(fixed) == fixed.help  # type: ignore[attr-defined]
     assert not is_table_text(None) and not is_table_text(3)
+
+
+def test_an_answer_whose_help_was_chosen_is_left_alone():
+    chosen = notary._answer("DENY: Tool 'q was not run: crypto error: z' is not in the leaf")
+    assert notary.with_help(chosen) == str(chosen)
+    assert notary.HELP_PREFIX not in notary.with_help(chosen)
+    assert type(notary.with_help(chosen)) is str
+    helped = notary._answer("REJECTED (tier=x): no credential", "no credential")
+    assert notary.with_help(helped) == (
+        f"REJECTED (tier=x): no credential\n{notary.HELP_PREFIX}{help_for('no credential')}"
+    )

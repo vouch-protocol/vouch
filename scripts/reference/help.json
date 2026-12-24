@@ -1929,6 +1929,17 @@
         "is the did:key of a different key"
       ]
     },
+    "revoked-list": {
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "contains": [
+        "the revoked list cannot be used",
+        "the revoked list is not there",
+        "the revoked list is not UTF-8 text",
+        "cannot read the revoked list",
+        "revoked list is larger than 1 MiB",
+        "cannot read the revocation file"
+      ]
+    },
     "identity-damaged": {
       "help": "A saved identity or key file is damaged, so it cannot be used. Restore it from a backup.",
       "contains": [
@@ -1965,15 +1976,6 @@
         "belongs to root and its permissions are too open"
       ]
     },
-    "revoked-list": {
-      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
-      "contains": [
-        "the revoked list cannot be used",
-        "the revoked list is not there",
-        "the revoked list is not UTF-8 text",
-        "cannot read the revoked list"
-      ]
-    },
     "input-file": {
       "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
       "prefixes": [
@@ -1998,8 +2000,7 @@
       "help": "The policy file cannot be read, or it is too large to be a policy. Check that it is a readable file of normal size, then try again.",
       "contains": [
         "cannot read the policy file",
-        "(not a regular file)",
-        "is larger than 1 MiB"
+        "policy file is larger than 1 MiB"
       ]
     },
     "policy-syntax": {

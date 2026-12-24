@@ -599,6 +599,13 @@ def make_cases(table: Dict[str, Any], lookup) -> Dict[str, Any]:
             "policy-unreadable",
         ),
         ("/srv/revoked.json: cannot read the revoked list (not a regular file)", "revoked-list"),
+        ("/srv/revoked.json: revoked list is larger than 1 MiB", "revoked-list"),
+        ("/srv/vouch-policy.json: policy file is larger than 1 MiB", "policy-unreadable"),
+        (
+            "cannot read the revocation file /srv/r.json: not valid JSON. Restore it from a backup",
+            "revoked-list",
+        ),
+        ("/home/a/connections/a.json: cannot read the saved connection (not a regular file)", None),
         ("/srv/vouch-policy.json: not valid JSON at line 3", "policy-syntax"),
         ("Error: credential is not valid JSON: Expecting value", "input-file"),
         ("Error: file not found: cred.json", "input-file"),
@@ -610,6 +617,12 @@ def make_cases(table: Dict[str, Any], lookup) -> Dict[str, Any]:
         ),
     ]:
         found = help_for_message(text)
+        if name is None:
+            # Not a policy problem: a broad policy pattern must not catch it.
+            if found in (group_help["policy-unreadable"], group_help["policy-syntax"]):
+                raise SystemExit(f"pinned message goes to a policy group: {text}")
+            addm(text, why="real message, no policy group")
+            continue
         if found != group_help[name]:
             raise SystemExit(f"pinned message goes to the wrong group (want {name}): {text}")
         addm(text, why=f"real message, group {name}")

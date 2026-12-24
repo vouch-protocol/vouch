@@ -3459,6 +3459,36 @@
       "why": "group identity-choice contains"
     },
     {
+      "message": "before the revoked list cannot be used after",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "group revoked-list contains"
+    },
+    {
+      "message": "before the revoked list is not there after",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "group revoked-list contains"
+    },
+    {
+      "message": "before the revoked list is not UTF-8 text after",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "group revoked-list contains"
+    },
+    {
+      "message": "before cannot read the revoked list after",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "group revoked-list contains"
+    },
+    {
+      "message": "before revoked list is larger than 1 MiB after",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "group revoked-list contains"
+    },
+    {
+      "message": "before cannot read the revocation file after",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "group revoked-list contains"
+    },
+    {
       "message": "before is damaged after",
       "help": "A saved identity or key file is damaged, so it cannot be used. Restore it from a backup.",
       "why": "group identity-damaged contains"
@@ -3554,26 +3584,6 @@
       "why": "group file-permissions contains"
     },
     {
-      "message": "before the revoked list cannot be used after",
-      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
-      "why": "group revoked-list contains"
-    },
-    {
-      "message": "before the revoked list is not there after",
-      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
-      "why": "group revoked-list contains"
-    },
-    {
-      "message": "before the revoked list is not UTF-8 text after",
-      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
-      "why": "group revoked-list contains"
-    },
-    {
-      "message": "before cannot read the revoked list after",
-      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
-      "why": "group revoked-list contains"
-    },
-    {
       "message": "Error: cannot read something",
       "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
       "why": "group input-file prefix"
@@ -3619,12 +3629,7 @@
       "why": "group policy-unreadable contains"
     },
     {
-      "message": "before (not a regular file) after",
-      "help": "The policy file cannot be read, or it is too large to be a policy. Check that it is a readable file of normal size, then try again.",
-      "why": "group policy-unreadable contains"
-    },
-    {
-      "message": "before is larger than 1 MiB after",
+      "message": "before policy file is larger than 1 MiB after",
       "help": "The policy file cannot be read, or it is too large to be a policy. Check that it is a readable file of normal size, then try again.",
       "why": "group policy-unreadable contains"
     },
@@ -3840,6 +3845,26 @@
       "message": "/srv/revoked.json: cannot read the revoked list (not a regular file)",
       "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
       "why": "real message, group revoked-list"
+    },
+    {
+      "message": "/srv/revoked.json: revoked list is larger than 1 MiB",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "real message, group revoked-list"
+    },
+    {
+      "message": "/srv/vouch-policy.json: policy file is larger than 1 MiB",
+      "help": "The policy file cannot be read, or it is too large to be a policy. Check that it is a readable file of normal size, then try again.",
+      "why": "real message, group policy-unreadable"
+    },
+    {
+      "message": "cannot read the revocation file /srv/r.json: not valid JSON. Restore it from a backup",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "real message, group revoked-list"
+    },
+    {
+      "message": "/home/a/connections/a.json: cannot read the saved connection (not a regular file)",
+      "help": "Something unexpected went wrong. Run the command again, and if it fails the same way, report it with the message and the steps that led to it.",
+      "why": "real message, no policy group"
     },
     {
       "message": "/srv/vouch-policy.json: not valid JSON at line 3",

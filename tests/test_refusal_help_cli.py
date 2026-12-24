@@ -333,3 +333,13 @@ def test_a_command_with_no_error_stream_keeps_its_exit_code(monkeypatch):
     monkeypatch.setattr(sys, "stderr", None)
     assert _help_line.run(lambda argv: 3, []) == 3
     assert _help_line.run(lambda argv: 0, []) == 0
+
+
+def test_the_help_line_never_goes_to_stdout(monkeypatch, capsys):
+    import sys
+
+    from vouch.cli import _help_line
+
+    monkeypatch.setattr(sys, "stderr", None)
+    _help_line.say("something to do")
+    assert capsys.readouterr().out == ""

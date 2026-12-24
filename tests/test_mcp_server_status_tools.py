@@ -706,6 +706,30 @@ def test_intent_freshness_checks_signature_and_escrow(own):
     assert out == notary.with_help("REJECTED (tier=high): invalid_proof")
 
 
+def test_intent_freshness_help_comes_from_the_reason_never_the_tier(own):
+    from vouch._help import help_for
+
+    _, _, agent = own
+    escrow_kp, _, escrow_signer = _did_key_identity()
+    notary._amend_policy(
+        trust={"keys": {escrow_signer.did: escrow_signer.get_public_key_multikey()}}
+    )
+    cred = _reasoned(agent, escrow_signer, T(10, 0, 10), T(10, 0, 20))
+    tampered = copy.deepcopy(cred)
+    tampered["credentialSubject"]["intent"]["action"] = "drain"
+    for tier in ("x): trust_below_threshold:1", "x): crypto error: y"):
+        out = notary.check_intent_freshness(
+            json.dumps(tampered),
+            last_pulse="2026-08-02T10:00:00Z",
+            now_iso="2026-08-02T10:00:20Z",
+            tier=tier,
+            escrow_public_key=escrow_kp.public_key_jwk,
+        )
+        head = f"REJECTED (tier={tier}): invalid_proof"
+        found = help_for("invalid_proof")
+        assert out == (head if found is None else f"{head}\n{notary.HELP_PREFIX}{found}")
+
+
 def test_intent_freshness_of_an_agent_that_was_revoked(own, tmp_path):
     """By its DID, and by the grant it acts under."""
     _, _, agent = own

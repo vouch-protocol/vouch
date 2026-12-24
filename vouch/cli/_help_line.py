@@ -57,8 +57,10 @@ _KNOWN: Optional[FrozenSet[str]] = None
 def say(help_text: Optional[str], file: Any = None) -> None:
     """Print ``What to do: <help_text>`` on stderr (or ``file``); nothing
     when there is no help."""
-    if help_text:
-        print(f"{PREFIX}{help_text}", file=sys.stderr if file is None else file)
+    stream = sys.stderr if file is None else file
+    if help_text and stream is not None:
+        # No error stream at all: the line is dropped, never sent to stdout.
+        print(f"{PREFIX}{help_text}", file=stream)
 
 
 def _variants(line: str) -> List[str]:

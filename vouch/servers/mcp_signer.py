@@ -643,6 +643,19 @@ _REFUSAL_STARTS = (
 )
 
 
+class _Decided(str):
+    """An answer whose help, if any, its tool already chose from the fixed
+    reason, before any text from the caller was put around it."""
+
+
+def _answer(text: str, reason: Optional[str] = None) -> str:
+    """``text`` with the help for ``reason`` as its last line, when the table
+    has help for it. :func:`with_help` then leaves it alone, so text the
+    caller sent (a tier name, a tool name) never picks the help."""
+    found = help_for(reason) if reason else None
+    return _Decided(text if found is None else f"{text}\n{HELP_PREFIX}{found}")
+
+
 def with_help(answer: Any) -> Any:
     """A tool's answer, with what to do next added when it is a refusal.
 
@@ -654,6 +667,8 @@ def with_help(answer: Any) -> Any:
     table has no help for, one that already ends with what to do, or one that
     is no refusal, is given back as it was.
     """
+    if isinstance(answer, _Decided):
+        return str(answer)
     if not isinstance(answer, str) or not answer:
         return answer
     if answer.startswith("{"):
@@ -1875,10 +1890,10 @@ def check_intent_freshness(
 
     pq_refusal = _post_quantum_refusal(credential, _policy().trust.keys.get(issuer))
     if pq_refusal is not None:
-        return f"REJECTED (tier={tier}): {pq_refusal}{note}"
+        return _answer(f"REJECTED (tier={tier}): {pq_refusal}{note}", pq_refusal)
     escrow_refusal = _escrow_refusal(escrow_public_key, issuer, credential)
     if escrow_refusal is not None:
-        return f"REJECTED (tier={tier}): {escrow_refusal}{note}"
+        return _answer(f"REJECTED (tier={tier}): {escrow_refusal}{note}", escrow_refusal)
     # The reasoned-action checks read the Ed25519 proof; a proof set's
     # post-quantum members were checked above.
     credential = dict(credential, proof=ed_member)
@@ -1892,7 +1907,7 @@ def check_intent_freshness(
             now=now,
         )
         if reason is not None:
-            return f"REJECTED (tier={tier}): {reason}{note}"
+            return _answer(f"REJECTED (tier={tier}): {reason}{note}", reason)
         reason = verify_intent_freshness(
             credential, tier_value, last_pulse, escrow_public_key=escrow_public_key, now=now
         )
@@ -1900,7 +1915,7 @@ def check_intent_freshness(
         return "Error: last_pulse must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
     if reason is None:
         return f"FRESH (tier={tier}): intent seal is current for this action{note}"
-    return f"STALE (tier={tier}): {reason}{note}"
+    return _answer(f"STALE (tier={tier}): {reason}{note}", reason)
 
 
 def _post_quantum_refusal(credential: dict, pinned: Any) -> Optional[str]:
@@ -2434,7 +2449,9 @@ def check_action_aat(tool: str, args_json: JsonText = "{}") -> str:
             f"ALLOW: '{tool}' is permitted by AAT leaf {decision.leaf_jti} "
             f"(chain root {decision.root_jti})."
         )
-    return f"DENY: {decision.reason}"
+    # The reason names the tool the caller asked for, and the table has no
+    # help for these denials, so the answer is never searched for help.
+    return _answer(f"DENY: {decision.reason}")
 
 
 # Trust-over-time and transparency tools.
@@ -3579,7 +3596,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         if "--traceback" in args:
             raise
         print(f"Vouch Protocol: the MCP server cannot start: {exc}", file=sys.stderr)
-        if exc.help:
+        if exc.help and sys.stderr is not None:
             print(f"{HELP_PREFIX}{exc.help}", file=sys.stderr)
         raise SystemExit(2) from None
 
