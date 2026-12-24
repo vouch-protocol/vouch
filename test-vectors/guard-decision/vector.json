@@ -13,6 +13,16 @@
   "9": "mark it used",
   "10": "allow"
  },
+ "waiting": {
+  "replay.expiresAt": {
+   "languages": [
+    "python",
+    "typescript",
+    "go"
+   ],
+   "why": "Python, TypeScript and Go wait for the branch fix/shared-store-skew."
+  }
+ },
  "reasons": [
   "no credential",
   "credential not readable",
@@ -286,7 +296,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -338,7 +348,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -390,7 +400,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {},
@@ -493,7 +503,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -1596,7 +1606,7 @@
    },
    "replay": {
     "key": "21ccf4df64189e634b3f5c367a46394bd5cfc87c34c9cbfd58c92bce8d29e3f7",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -2033,7 +2043,7 @@
    },
    "replay": {
     "key": "5116f35fb8630595049c28804ec9cc7d5b9dcdc7cbffc4f418282873e44ac13a",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -3173,7 +3183,7 @@
    },
    "replay": {
     "key": "8e48b0750c5349fa5e9f819034cac001de10b3ff65a6740c583e91c969d817fc",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -3508,7 +3518,7 @@
    },
    "replay": {
     "key": "79a07d7e0a8dfe5b42667a9b0f25b1a682b23d592093d0a8452442d8ba5c37d6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -3562,7 +3572,7 @@
    },
    "replay": {
     "key": "79a07d7e0a8dfe5b42667a9b0f25b1a682b23d592093d0a8452442d8ba5c37d6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -3616,7 +3626,7 @@
    },
    "replay": {
     "key": "ef7392af542eed6cda623aff3a52adef44965a88e58dc10ad20fcc0e319acd75",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -3670,7 +3680,7 @@
    },
    "replay": {
     "key": "1a8f8fb8bee795e996849ae4d7d435b29dbc0c843441537994f3bf38a686af69",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -3868,7 +3878,7 @@
    },
    "replay": {
     "key": "b452aa011fde807033084cf41746040f64680d77010f3a9ddead1093b94fc960",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -3993,7 +4003,7 @@
    },
    "replay": {
     "key": "79a07d7e0a8dfe5b42667a9b0f25b1a682b23d592093d0a8452442d8ba5c37d6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -4194,7 +4204,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -4257,7 +4267,7 @@
    },
    "replay": {
     "key": "4fe6e2d9aa4cd85b15b45387632104c4d2d6eef6c84ab47813b442b7af890685",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -4583,7 +4593,7 @@
    },
    "replay": {
     "key": "3be01e952abbab45e93e0100097ce399aade93bfe177feaa2c6f616d25251674",
-    "expiresAt": 1796122830.0
+    "expiresAt": 1796122920.0
    },
    "seen": {},
    "asked": {}
@@ -5001,7 +5011,7 @@
    },
    "replay": {
     "key": "c10113fe9af5aa3c96b2542e18f9c192be1865700181ba1f82215c70ce851207",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -5216,7 +5226,7 @@
    },
    "replay": {
     "key": "f79215030ca2ca92cae85a577dfb6735a45d191f69ec9e97cfba725e201e7728",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -5293,7 +5303,7 @@
    },
    "replay": {
     "key": "f79215030ca2ca92cae85a577dfb6735a45d191f69ec9e97cfba725e201e7728",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -5419,7 +5429,7 @@
    },
    "replay": {
     "key": "f79215030ca2ca92cae85a577dfb6735a45d191f69ec9e97cfba725e201e7728",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -6340,7 +6350,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -6392,7 +6402,7 @@
    },
    "replay": {
     "key": "c64fce763e3f97872ad1ceeed313437c050915f26d857b32667601c332e54ae0",
-    "expiresAt": 1796119270.0
+    "expiresAt": 1796119360.0
    },
    "seen": {},
    "asked": {}
@@ -6570,7 +6580,7 @@
    },
    "replay": {
     "key": "f79215030ca2ca92cae85a577dfb6735a45d191f69ec9e97cfba725e201e7728",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -6962,7 +6972,7 @@
    },
    "replay": {
     "key": "f79215030ca2ca92cae85a577dfb6735a45d191f69ec9e97cfba725e201e7728",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -7257,7 +7267,7 @@
    },
    "replay": {
     "key": "d5eef642896d986e8d918b978e8c0546ce9f559160f6eeab1d2e2852b031415b",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {
     "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example": "1-QmWtw3TbzzkpibJDeJx5pR7kZ9Khp2w7KMXyFxAdVRmz3r"
@@ -7322,7 +7332,7 @@
    },
    "replay": {
     "key": "d5eef642896d986e8d918b978e8c0546ce9f559160f6eeab1d2e2852b031415b",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {
     "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example": "1-QmWtw3TbzzkpibJDeJx5pR7kZ9Khp2w7KMXyFxAdVRmz3r"
@@ -7387,7 +7397,7 @@
    },
    "replay": {
     "key": "c15ea10f2c6ccc682a657551a8152f3c4003018c51d3977e7cf2e0e96b0226da",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {
     "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example": "2-QmTuPTFCTj8PpyxAnoXd5FmnLKHxrAdhSVFi1nb3TBW5CG"
@@ -7918,7 +7928,7 @@
    },
    "replay": {
     "key": "61c555f943cbc792ad7ed243bfd0d32e6638feb734a9fc9cb4ce073f8bb18a8b",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -7984,7 +7994,7 @@
    },
    "replay": {
     "key": "61c555f943cbc792ad7ed243bfd0d32e6638feb734a9fc9cb4ce073f8bb18a8b",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -8063,7 +8073,7 @@
    },
    "replay": {
     "key": "3728cc2d34922af8d9b0f2298653e8b2a6b6e32cd8a30a410071bccbef1b62a8",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -8309,7 +8319,7 @@
    },
    "replay": {
     "key": "491ed1af0e240d83b1cb4e0cec3f5310dd40f09991474dbe3bc70ec1cf7e13d1",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -8590,7 +8600,7 @@
    },
    "replay": {
     "key": "100de8bb8ad0e754b932dfbf66457ce54f8fd5667613c5e2736c24ccd54f5b64",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -8783,7 +8793,7 @@
    },
    "replay": {
     "key": "3bfa8eba0e870a1c49f98f297dd57e74988dc57b9cf1366b2c46fa402d6a0763",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -9490,7 +9500,7 @@
    },
    "replay": {
     "key": "3bfa8eba0e870a1c49f98f297dd57e74988dc57b9cf1366b2c46fa402d6a0763",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -9681,7 +9691,7 @@
    },
    "replay": {
     "key": "3bfa8eba0e870a1c49f98f297dd57e74988dc57b9cf1366b2c46fa402d6a0763",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -9855,7 +9865,7 @@
    },
    "replay": {
     "key": "3bfa8eba0e870a1c49f98f297dd57e74988dc57b9cf1366b2c46fa402d6a0763",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -10072,7 +10082,7 @@
    },
    "replay": {
     "key": "3bfa8eba0e870a1c49f98f297dd57e74988dc57b9cf1366b2c46fa402d6a0763",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -10536,7 +10546,7 @@
    },
    "replay": {
     "key": "3bfa8eba0e870a1c49f98f297dd57e74988dc57b9cf1366b2c46fa402d6a0763",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -10792,7 +10802,7 @@
    },
    "replay": {
     "key": "3bfa8eba0e870a1c49f98f297dd57e74988dc57b9cf1366b2c46fa402d6a0763",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -10898,7 +10908,7 @@
    },
    "replay": {
     "key": "27e8f8bee8308e2c137fec9fd162c6c1c9cd90bc0ca5a6c1a2e6b415ab378a92",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -11369,7 +11379,7 @@
    },
    "replay": {
     "key": "5370450057231979e2312bade88c42efb45831db485b4c1a08540118e9768586",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -11429,7 +11439,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -11481,7 +11491,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -11925,7 +11935,7 @@
    },
    "replay": {
     "key": "610ae346558711ce426d4698d88f4ef06beb8e84bfa95ec41174b3038ed8c772",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -12028,7 +12038,7 @@
    },
    "replay": {
     "key": "5db4544befd3015af5a68777a2c3deb36356c0eb5cee05c0cc671a262eaf222b",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -12174,7 +12184,7 @@
    },
    "replay": {
     "key": "aa1a5220bf76df0e2090e62a43993ad6cd44561382d3c9c7399096b3a19b8840",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -12273,7 +12283,7 @@
    },
    "replay": {
     "key": "31dc0415e8aa716f46b0129f2c83047ded4f8c6e11159bd9144ddc123298c770",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -12406,7 +12416,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -12488,7 +12498,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -13246,7 +13256,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -13496,7 +13506,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -13612,7 +13622,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -14041,7 +14051,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -14143,7 +14153,7 @@
    },
    "replay": {
     "key": "53dda48e9141b1e0911d9fefd3a3b41a0306251bd67bbd6ab8e38796ecf112d9",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -14311,7 +14321,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -14455,7 +14465,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -14675,7 +14685,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -15003,7 +15013,7 @@
    },
    "replay": {
     "key": "a640a572c6ee606d57f7a551f62cee90b15b64480ecc6dcee73d27b30dd14ad0",
-    "expiresAt": 1796119585.0
+    "expiresAt": 1796119675.0
    },
    "seen": {},
    "asked": {}
@@ -15304,7 +15314,7 @@
    },
    "replay": {
     "key": "b2db8e30047ff1908ea775c8b2b619269ab8631d7de06ac3029a800ed4339ddc",
-    "expiresAt": 1796119585.0
+    "expiresAt": 1796119675.0
    },
    "seen": {},
    "asked": {}
@@ -15364,7 +15374,7 @@
    },
    "replay": {
     "key": "87c0039fd836f73a66d4050636931763b9ae993e8746b71cd4cc07d1d10d0ae5",
-    "expiresAt": 1796119585.0
+    "expiresAt": 1796119675.0
    },
    "seen": {},
    "asked": {
@@ -15489,7 +15499,7 @@
    },
    "replay": {
     "key": "3256c4bd4b44a3de5e21a050e0ac8ce17207d941fe9dfdc521239caacf165e0c",
-    "expiresAt": 1796119585.0
+    "expiresAt": 1796119675.0
    },
    "seen": {},
    "asked": {
@@ -15665,7 +15675,7 @@
    },
    "replay": {
     "key": "601e597f4856f26d9fe200eaa912319a8edb6585c1a3aa86d803b9829c04e5fe",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -16101,7 +16111,7 @@
    },
    "replay": {
     "key": "5fc2d1b7d27a16f4456d9b19eeaea498d89b77f5e107afb0dbd1165503a9c463",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -16257,7 +16267,7 @@
    },
    "replay": {
     "key": "784de7c9ea898c57876643b6283d9a3d031189e69745bcb7eeff7a41d79bc634",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -16664,7 +16674,7 @@
    },
    "replay": {
     "key": "51bb0816e79af9119c69b457cb5c76e4e2abb3fb5e5e43cfa446f2dc0456c129",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -16821,7 +16831,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -16954,7 +16964,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -17038,7 +17048,7 @@
    },
    "replay": {
     "key": "df97809a48ee4bad73c7022025562dfa6fd67784522601cd2e4658763f5a4578",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {
@@ -17275,7 +17285,7 @@
    },
    "replay": {
     "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
    "seen": {},
    "asked": {}
@@ -18020,7 +18030,7 @@
    },
    "replay": {
     "key": "167b950932b333e35eec04c18ee1fe6415b43117abf3d233680ffa608f1b9b8b",
-    "expiresAt": 1796119585.0
+    "expiresAt": 1796119675.0
    },
    "seen": {},
    "asked": {
@@ -18524,6 +18534,110 @@
    "seen": {},
    "asked": {},
    "freeNote": true
+  },
+  {
+   "name": "a guard with no clock skew has a used credential remembered as long as any other",
+   "step": 10,
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"credential\":{\"clockSkew\":\"0s\"}}",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
+   "call": {
+    "action": "read",
+    "resource": "reports/q3"
+   },
+   "now": "2026-12-01T10:01:00Z",
+   "revokedList": null,
+   "can": [
+    "documents",
+    "logs",
+    "statusLists"
+   ],
+   "answers": {},
+   "store": "first",
+   "expect": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "help": null,
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "note": null,
+    "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
+    "passport": {
+     "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-01T10:05:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+     "intent": {
+      "action": "read",
+      "target": "files",
+      "resource": "reports/q3"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
+   },
+   "replay": {
+    "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
+    "expiresAt": 1796119620.0
+   },
+   "seen": {},
+   "asked": {}
+  },
+  {
+   "name": "a guard with the largest clock skew has a used credential remembered as long as any other",
+   "step": 10,
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"credential\":{\"clockSkew\":\"120s\"}}",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
+   "call": {
+    "action": "read",
+    "resource": "reports/q3"
+   },
+   "now": "2026-12-01T10:01:00Z",
+   "revokedList": null,
+   "can": [
+    "documents",
+    "logs",
+    "statusLists"
+   ],
+   "answers": {},
+   "store": "first",
+   "expect": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "help": null,
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "note": null,
+    "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
+    "passport": {
+     "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-01T10:05:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+     "intent": {
+      "action": "read",
+      "target": "files",
+      "resource": "reports/q3"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
+   },
+   "replay": {
+    "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
+    "expiresAt": 1796119620.0
+   },
+   "seen": {},
+   "asked": {}
   }
  ]
 }

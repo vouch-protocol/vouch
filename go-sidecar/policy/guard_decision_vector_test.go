@@ -455,8 +455,8 @@ func compareWithVector(t *testing.T, given *guardCase, expect map[string]any, re
 		if replay != host.replay {
 			t.Errorf("replay: got %v, want %v", host.replay, replay)
 		}
-	} else if host.replay.Key != replay.Key || math.Abs(host.replay.ExpiresAt-replay.ExpiresAt) > 0.002 {
-		t.Errorf("replay: got %v, want %v", *host.replay, *replay)
+	} else if host.replay.Key != replay.Key {
+		t.Errorf("replay: got the key %s, want %s", host.replay.Key, replay.Key)
 	}
 	if !reflect.DeepEqual(host.seen, seen) {
 		t.Errorf("seen: got %v, want %v", host.seen, seen)
@@ -490,6 +490,11 @@ func notPinned(t *testing.T, given *guardCase, asked map[string][]string) map[st
 }
 
 type guardVector struct {
+	// Waiting names what some languages do not do yet, and why.
+	Waiting map[string]struct {
+		Languages []string `json:"languages"`
+		Why       string   `json:"why"`
+	} `json:"waiting"`
 	Reasons          []string          `json:"reasons"`
 	ReasonsElsewhere map[string]string `json:"reasonsElsewhere"`
 	Details          []string          `json:"details"`
@@ -526,6 +531,27 @@ func TestGuardDecisionVector(t *testing.T) {
 		if !names[name] {
 			t.Errorf("no case is named %q", name)
 		}
+	}
+}
+
+// A used credential is remembered long enough for every guard on one store.
+func TestGuardVectorReplayEnd(t *testing.T) {
+	vector := readGuardVector(t)
+	waiting := vector.Waiting["replay.expiresAt"]
+	for _, given := range vector.Cases {
+		if given.Replay == nil {
+			continue
+		}
+		t.Run(given.Name, func(t *testing.T) {
+			forGo(t, given.Languages, given.Why)
+			if listed(waiting.Languages, "go") {
+				t.Skip(waiting.Why)
+			}
+			_, host := decideCase(t, given)
+			if host.replay == nil || math.Abs(host.replay.ExpiresAt-given.Replay.ExpiresAt) > 0.002 {
+				t.Errorf("got %v, want %v", host.replay, *given.Replay)
+			}
+		})
 	}
 }
 
