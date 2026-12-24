@@ -45,8 +45,6 @@ pub mod collections {
     pub use alloc::collections::{BTreeMap as HashMap, BTreeSet as HashSet};
 }
 
-#[cfg(feature = "std")]
-pub mod agent_card;
 pub mod attenuation;
 pub mod authority_state;
 #[cfg(feature = "std")]
@@ -76,8 +74,6 @@ pub mod lineage;
 pub mod mldsa_check;
 pub mod multikey;
 pub mod nesting;
-#[cfg(feature = "std")]
-pub mod other_calls;
 #[cfg(feature = "std")]
 pub mod policy;
 #[cfg(feature = "std")]
@@ -117,8 +113,6 @@ pub mod threshold;
 pub mod threshold_json;
 pub mod time;
 pub mod time_json;
-#[cfg(feature = "std")]
-pub mod tool_listing;
 pub mod verification_method;
 #[cfg(feature = "std")]
 mod web_address;
