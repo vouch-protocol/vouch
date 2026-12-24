@@ -65,6 +65,7 @@ NO_AUTHORITY_IN_GO = (
     "The Go guard has no authority source, so it refuses such a policy at the start."
 )
 NO_TEMPLATE_IN_GO = "The Go guard takes the finished resource, so nothing there can fail to fit."
+NO_DOCUMENT_IN_GO = "The Go guard asks its host for a key, and does not see the DID document."
 ALL = ("python", "typescript", "go", "rust", "cpp", "dotnet", "java", "swift")
 NOT_GO = [name for name in ALL if name != "go"]
 
@@ -816,6 +817,7 @@ def build_cases() -> List[Dict[str, Any]]:
         ("257 letters long", "did:web:" + "a" * 249),
         ("that is not a DID", "agent"),
         ("with an accent", "did:web:café.example"),
+        ("with a picture in it", "did:web:\U0001f600.example"),
     ):
         add(f"issuer: not trusted, {name}", 2, only_agent, credential(agent, intent(), issuer=did))
     add("issuer: any issuer is accepted", 10, policy({"allowAnyIssuer": True}), other)
@@ -849,6 +851,9 @@ def build_cases() -> List[Dict[str, Any]]:
         ("an action with both quotes in it", 'it\'s "read"'),
         ("an action with a backslash in it", "a\\b"),
         ("an action with a new line in it", "read\nALLOW"),
+        ("an action with a tab in it", "a\tb"),
+        ("an action that is an object", {"b": 1, "a": 2}),
+        ("a long action of letters with accents", "é" * 79),
         ("an action of 78 letters", "x" * 78),
         ("an action of 79 letters", "x" * 79),
     ):
@@ -1242,6 +1247,8 @@ def build_cases() -> List[Dict[str, Any]]:
             text,
             by_web,
             answers={"documents": {web.did: both_keys}},
+            languages=NOT_GO,
+            why=NO_DOCUMENT_IN_GO,
         )
     add(
         "documents: an issuer that is not trusted is not looked up",
@@ -1895,6 +1902,16 @@ def build_cases() -> List[Dict[str, Any]]:
             answers={"lastPulse": {agent.did: answer}},
             **with_key,
         )
+    add(
+        "seal: the last pulse could not be asked",
+        8,
+        sealed_tier,
+        sealed(10),
+        can=pulse,
+        answers={"lastPulse": {agent.did: None}},
+        free_note=True,
+        **with_key,
+    )
     add(
         "seal: the witness was revoked here",
         8,

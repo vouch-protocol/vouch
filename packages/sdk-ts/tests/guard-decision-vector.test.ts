@@ -1,0 +1,276 @@
+/**
+ * The guard against the shared vectors at test-vectors/guard-decision, which
+ * the Python guard made: the same decision for every case, word for word.
+ */
+import * as fs from 'fs';
+import * as path from 'path';
+
+import { describe, expect, test, vi } from 'vitest';
+
+import { DEFAULT_WEBVH_RECORD, WEBVH_STATES } from '../src/did-webvh';
+import { Guard, type Call, type Decision, type GuardOptions } from '../src/guard';
+import * as engine from '../src/guard/engine';
+import { PolicyError, parsePolicyText, policyFromObject } from '../src/policy';
+import * as spiffeModule from '../src/spiffe';
+
+type Obj = Record<string, any>;
+
+const VECTORS = path.join(__dirname, '..', '..', '..', 'test-vectors');
+const read = (...file: string[]): Obj => JSON.parse(fs.readFileSync(path.join(VECTORS, ...file), 'utf8'));
+
+const vector = read('guard-decision', 'vector.json');
+const steps = read('guard-decision', 'steps.json');
+const cases: Obj[] = vector.cases;
+
+/** What the host is asked for in one check, and what it says. */
+class Host {
+  readonly asked: Record<string, string[]> = {};
+  replay: Obj | null = null;
+
+  constructor(private readonly given: Obj) {}
+
+  can(kind: string): boolean {
+    return this.given.can.includes(kind);
+  }
+
+  get(kind: string, name: string): any {
+    if (!this.can(kind)) throw new Error(`${kind} cannot be asked for here`);
+    this.asked[kind] ??= [];
+    if (!this.asked[kind].includes(name)) this.asked[kind].push(name);
+    const answers = this.given.answers[kind] ?? {};
+    if (!(name in answers)) throw new Error(`the case has no answer for ${name}`);
+    if (answers[name] === null) throw new Error(`${name} could not be fetched`);
+    return structuredClone(answers[name]);
+  }
+
+  /** The DID whose document or log is at a URL. */
+  didAt(url: string): string {
+    return `did:web:${new URL(url).host}`;
+  }
+
+  checkAndMark(key: string, expiresAtMs: number): boolean {
+    this.replay = { key, expiresAtMs };
+    if (this.given.store === 'error') throw new Error('the replay store did not answer');
+    return this.given.store === 'first';
+  }
+}
+
+// A did:webvh log is fetched by the SDK itself: hand the case's log over.
+const logs: { host?: Host; dids: string[] } = { dids: [] };
+vi.mock('../src/safe-fetch', async (original) => ({
+  ...((await original()) as object),
+  safeFetchBytes: async (url: string) => {
+    const did = logs.dids.find((each) => each.endsWith(`:${new URL(url).host}`));
+    if (!did || !logs.host) throw new Error(`the case has no log for ${url}`);
+    return new TextEncoder().encode(logs.host.get('logs', did));
+  },
+}));
+
+function guardFor(given: Obj, host: Host, sink: (line: string, decision: Decision) => void = () => {}): Guard {
+  const { document, problems } = parsePolicyText(Buffer.from(given.policy, 'utf8'), '<vector>');
+  const options: GuardOptions = {
+    now: () => new Date(given.now ?? vector.now),
+    log: sink,
+    replayStore: host,
+    didFetch: async (url: string) => host.get('documents', host.didAt(url)),
+    statusFetch: async (url: string) => host.get('statusLists', url),
+  };
+  if (host.can('authority')) options.authoritySource = (did) => host.get('authority', did);
+  if (host.can('epochs')) options.epochs = { epoch: (did) => host.get('epochs', did).epoch };
+  if (host.can('lastPulse')) options.lastPulse = (did) => host.get('lastPulse', did).at ?? undefined;
+  if (given.escrowKey) options.escrowKey = given.escrowKey;
+  if (given.spiffe) {
+    options.spiffe = new spiffeModule.SpiffeBindings(given.spiffe.bindings, { trustDomains: given.spiffe.trustDomains });
+  }
+  const guard = new Guard(policyFromObject(document, { source: '<vector>', env: {}, problems }), options);
+  if (typeof given.revokedList === 'string') {
+    (guard as unknown as { revoked: object }).revoked = { text: () => given.revokedList };
+  }
+  return guard;
+}
+
+/** A verified credential, in the shape of the core's passport. */
+function passportOf(p: Obj | undefined): Obj | null {
+  if (!p) return null;
+  return {
+    sub: p.sub,
+    iss: p.iss,
+    validFrom: p.validFrom,
+    validUntil: p.validUntil,
+    credentialId: p.credentialId,
+    intent: p.intent,
+    reputationScore: p.reputationScore ?? null,
+    delegationChain: p.delegationChain,
+    parentGrantDigest: p.parentGrantDigest ?? null,
+  };
+}
+
+async function decide(given: Obj): Promise<Obj> {
+  // Nothing is kept from one check to the next.
+  DEFAULT_WEBVH_RECORD.clear();
+  WEBVH_STATES.clear();
+  const host = new Host(given);
+  logs.host = host;
+  logs.dids = Object.keys(given.answers.logs ?? {});
+  const lines: string[] = [];
+  const guard = guardFor(given, host, (line) => lines.push(line));
+  const decision = await guard.check(given.credential ?? undefined, given.call as Call);
+  return {
+    decision: {
+      allowed: decision.allowed,
+      reason: decision.reason ?? null,
+      detail: decision.detail ?? null,
+      help: decision.help ?? null,
+      issuer: decision.issuer ?? null,
+      ruleId: decision.ruleId ?? null,
+      note: decision.note ?? null,
+      log: lines.join('\n'),
+      code: (decision as { code?: string }).code ?? null,
+      passport: passportOf(decision.passport),
+    },
+    replay: host.replay && {
+      key: host.replay.key,
+      // The store keeps milliseconds, rounded up.
+      expiresAt: Math.floor(host.replay.expiresAtMs - 1) / 1000,
+    },
+    asked: host.asked,
+  };
+}
+
+/** The decision a case wants, without what this SDK's decisions do not have. */
+function wanted(given: Obj): Obj {
+  const { tier: _tier, ...decision } = given.expect;
+  return { decision, replay: given.replay, asked: given.asked };
+}
+
+const inAnyOrder = (asked: Record<string, string[]>): Obj =>
+  Object.fromEntries(Object.entries(asked).sort().map(([kind, names]) => [kind, [...names].sort()]));
+
+const forTypeScript = (given: Obj): boolean => !given.languages || given.languages.includes('typescript');
+
+/** In OWN_WORDS: there, and not compared. */
+const SOMETHING = '(something)';
+
+/**
+ * Where this SDK says something in words of its own, by case: exactly these
+ * members, with exactly these texts. The answer to the call is the vector's.
+ */
+const OWN_WORDS: Record<string, Obj> = {
+  'issuer: not trusted, with an accent': {
+    log: 'DENY   <unprintable>  read  reports/q3  untrusted issuer (<unprintable>)',
+  },
+  'issuer: not trusted, with a picture in it': {
+    detail: null,
+    issuer: null,
+    log: 'DENY   -  read  reports/q3  untrusted issuer',
+  },
+  'call: an action with a tab in it': {
+    detail: "intent.action is 'a\tb', called 'read'",
+    log: SOMETHING,
+  },
+  'call: a long action of letters with accents': { log: SOMETHING },
+  'seal: the last pulse could not be asked': {
+    reason: 'intent not fresh',
+    detail: null,
+    help: SOMETHING,
+    issuer: SOMETHING,
+    passport: SOMETHING,
+  },
+};
+
+function sayInOwnWords(name: string, got: Obj, want: Obj): void {
+  for (const [member, text] of Object.entries(OWN_WORDS[name] ?? {})) {
+    want.decision[member] = text;
+    if (text !== SOMETHING) continue;
+    expect(got.decision[member], member).toBeTruthy();
+    got.decision[member] = SOMETHING;
+  }
+}
+
+describe('the guard decides as the vector says', () => {
+  for (const given of cases) {
+    if (!forTypeScript(given)) {
+      test.skip(`${given.name} (${given.why})`, () => {});
+      continue;
+    }
+    test(given.name, async () => {
+      const got = await decide(given);
+      const want = wanted(given);
+      if (given.freeNote) {
+        for (const each of [got, want]) {
+          delete each.decision.note;
+          delete each.decision.log;
+        }
+      }
+      sayInOwnWords(given.name, got, want);
+      expect({ ...got, asked: inAnyOrder(got.asked) }).toEqual({ ...want, asked: inAnyOrder(want.asked) });
+    });
+  }
+
+  test('every case with words of its own is there', () => {
+    const names = new Set(cases.map((given) => given.name));
+    expect(Object.keys(OWN_WORDS).filter((name) => !names.has(name))).toEqual([]);
+  });
+
+  test('the fixed reasons and details are the same', () => {
+    expect([...engine.REASONS]).toEqual(vector.reasons);
+    const own = Object.entries(engine).filter(([name]) => name.startsWith('DETAIL_')).map(([, text]) => text);
+    const spiffe = Object.entries(spiffeModule).filter(([name]) => name.startsWith('DETAIL_')).map(([, text]) => text);
+    const elsewhere = Object.keys(vector.detailsElsewhere);
+    expect([...own, ...spiffe].sort()).toEqual(vector.details.filter((text: string) => !elsewhere.includes(text)).sort());
+  });
+});
+
+describe('a guard is made, or not, as the vector says', () => {
+  for (const given of vector.start as Obj[]) {
+    if (!forTypeScript(given)) {
+      test.skip(`${given.name} (${given.why})`, () => {});
+      continue;
+    }
+    test(given.name, () => {
+      const make = () => guardFor({ ...given, answers: {}, revokedList: null }, new Host({ ...given, answers: {} }));
+      if (given.error === null) {
+        expect(make()).toBeInstanceOf(Guard);
+        return;
+      }
+      let said = '';
+      try {
+        make();
+      } catch (error) {
+        expect(error).toBeInstanceOf(PolicyError);
+        said = (error as Error).message;
+      }
+      expect(said).toBe(given.error);
+    });
+  }
+});
+
+describe('the rounds of steps.json', () => {
+  const named = new Map(cases.map((given) => [given.name, given]));
+  for (const { case: name, rounds } of steps.cases as Obj[]) {
+    const given = named.get(name)!;
+    test(name, async () => {
+      const last = rounds[rounds.length - 1];
+      const asked: Record<string, string[]> = {};
+      for (const { reply } of rounds) {
+        for (const [kind, names] of Object.entries(reply.fetch ?? {})) {
+          asked[kind] = [...(asked[kind] ?? []), ...(names as string[])];
+        }
+      }
+      const ends =
+        last.reply.next === 'done'
+          ? { first: last.reply.decision }
+          : { first: last.reply.ifFirst, used: last.reply.ifUsed, error: last.reply.ifFailed };
+      for (const [store, decision] of Object.entries(ends) as Array<[string, Obj]>) {
+        const got = await decide({ ...given, answers: last.answers, store });
+        const want: Obj = wanted({ ...given, expect: decision, replay: last.reply.replay ?? null, asked });
+        // The host knows the store's own error, so the note is in its words.
+        for (const each of given.freeNote || store === 'error' ? [got, want] : []) {
+          delete each.decision.note;
+          delete each.decision.log;
+        }
+        expect({ ...got, asked: inAnyOrder(got.asked) }).toEqual({ ...want, asked: inAnyOrder(want.asked) });
+      }
+    });
+  }
+});
