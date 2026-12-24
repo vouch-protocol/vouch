@@ -886,7 +886,8 @@ impl Host<'_> {
 ///
 /// The last round decides alone, on what it is given. So the host takes one
 /// copy of everything before the first round, hands that copy over in every
-/// round, and then runs that call and no other.
+/// round, and then runs that call and no other. Only the time may move on, and
+/// never back.
 ///
 /// The call may run only when a decision says `"allowed": true`. With `mark`,
 /// the host asks its replay store about `replay` once and takes the one answer

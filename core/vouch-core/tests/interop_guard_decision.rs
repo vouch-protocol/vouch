@@ -227,6 +227,37 @@ fn a_guard_is_made_for_the_policies_of_the_vector() {
 }
 
 #[test]
+fn a_policy_no_guard_is_made_for_never_allows() {
+    // A host that did not ask at the start hears it with every call.
+    let all = vector("vector.json");
+    let good = case(&all, "a good credential");
+    let mut refused = 0;
+    for start in all["start"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| is_ours(s))
+    {
+        for tier in ["routine", "sensitive", "critical"] {
+            let mut request = request(&good, &json!({}));
+            request["policy"] = start["policy"].clone();
+            request["can"] = start["can"].clone();
+            request["call"]["tier"] = json!(tier);
+            let reply = rules_json(&request);
+            if start["error"].is_null() {
+                continue;
+            }
+            // An error, or a refusal that says so in the log.
+            if let Ok(reply) = reply {
+                refused_with(&reply, start["error"].as_str().unwrap());
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused >= 12, "{refused}");
+}
+
+#[test]
 fn a_guard_is_not_made_with_a_revoked_list_that_cannot_be_used() {
     let good = case(&vector("vector.json"), "a good credential");
     let start = |list: Value| {
