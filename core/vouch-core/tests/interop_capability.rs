@@ -226,22 +226,37 @@ fn a_chain_of_three_holds_and_every_caveat_binds_below() {
     assert_eq!(check(&chain, good_facts()), None);
     let mut facts = good_facts();
     facts["amount"] = json!(201);
-    assert_eq!(check(&chain, facts).as_deref(), Some("caveat_denied:cap200"));
+    assert_eq!(
+        check(&chain, facts).as_deref(),
+        Some("caveat_denied:cap200")
+    );
     let mut facts = good_facts();
     facts["recentCount"] = json!(3);
     assert_eq!(check(&chain, facts).as_deref(), Some("caveat_denied:rate"));
     let mut facts = good_facts();
     facts["action"] = json!("write");
-    assert_eq!(check(&chain, facts).as_deref(), Some("outside_capability:action"));
+    assert_eq!(
+        check(&chain, facts).as_deref(),
+        Some("outside_capability:action")
+    );
     let mut facts = good_facts();
     facts["resource"] = json!("customers/8");
-    assert_eq!(check(&chain, facts).as_deref(), Some("outside_capability:resource"));
+    assert_eq!(
+        check(&chain, facts).as_deref(),
+        Some("outside_capability:resource")
+    );
     let mut facts = good_facts();
     facts.as_object_mut().unwrap().remove("resource");
-    assert_eq!(check(&chain, facts).as_deref(), Some("context_missing:resource"));
+    assert_eq!(
+        check(&chain, facts).as_deref(),
+        Some("context_missing:resource")
+    );
     let mut facts = good_facts();
     facts["resource"] = json!("customers/7/../8");
-    assert_eq!(check(&chain, facts).as_deref(), Some("outside_capability:resource"));
+    assert_eq!(
+        check(&chain, facts).as_deref(),
+        Some("outside_capability:resource")
+    );
 }
 
 #[test]
@@ -275,7 +290,10 @@ fn nothing_is_asked_for_a_chain_that_does_not_start_at_a_trusted_root() {
     let chain = three_links();
     for (root, want) in [
         (json!(did(9)), "unrooted_capability"),
-        (json!([]), "the chain's starting point is not trusted: pass trusted roots"),
+        (
+            json!([]),
+            "the chain's starting point is not trusted: pass trusted roots",
+        ),
         (json!("a.example"), "unrooted_capability"),
     ] {
         let mut request = verify_request(&chain, good_facts(), "x");
@@ -302,7 +320,8 @@ fn a_forged_first_link_stops_before_anyone_else_is_looked_up() {
     let mut forged = parse(&chain[0]);
     forged["credentialSubject"]["to"] = json!("did:web:inside.example");
     let mut forged = parse(&resign(&forged, 9));
-    forged["proof"]["verificationMethod"] = json!(vouch_core::verification_method::ed25519_method(&did(1)));
+    forged["proof"]["verificationMethod"] =
+        json!(vouch_core::verification_method::ed25519_method(&did(1)));
     let mut next = parse(&chain[1]);
     next["issuer"] = json!("did:web:inside.example");
     let forged_chain = vec![forged.to_string(), next.to_string()];
@@ -371,7 +390,9 @@ fn any_one_changed_byte_in_a_link_is_never_a_yes() {
 fn a_child_cannot_widen_or_drop_what_it_was_given() {
     let root_text = Link::new(1, &did(2))
         .grants(json!({"action": "read", "resource": "customers"}))
-        .caveat(json!({"id": "cap", "type": "value_ceiling", "params": {"field": "amount", "max": 10}}))
+        .caveat(
+            json!({"id": "cap", "type": "value_ceiling", "params": {"field": "amount", "max": 10}}),
+        )
         .build();
     let root = parse(&root_text);
     // Wider action, signed by the right key.
@@ -380,7 +401,11 @@ fn a_child_cannot_widen_or_drop_what_it_was_given() {
         .under(&root_text)
         .build();
     assert_eq!(
-        check(&[root_text.clone(), wider], json!({"action": "read", "resource": "customers", "amount": 1})).as_deref(),
+        check(
+            &[root_text.clone(), wider],
+            json!({"action": "read", "resource": "customers", "amount": 1})
+        )
+        .as_deref(),
         Some("scope_exceeds_parent:action")
     );
     let outside = Link::new(2, &did(3))
@@ -388,13 +413,21 @@ fn a_child_cannot_widen_or_drop_what_it_was_given() {
         .under(&root_text)
         .build();
     assert_eq!(
-        check(&[root_text.clone(), outside], json!({"action": "read", "resource": "orders", "amount": 1})).as_deref(),
+        check(
+            &[root_text.clone(), outside],
+            json!({"action": "read", "resource": "orders", "amount": 1})
+        )
+        .as_deref(),
         Some("scope_exceeds_parent:resource")
     );
     // The child alone, without the link that carries the caveat.
     let child = Link::new(2, &did(3)).under(&root_text).build();
     let alone = Host::default()
-        .verify(verify_request(&[child.clone()], json!({"amount": 50}), &did(1)))
+        .verify(verify_request(
+            &[child.clone()],
+            json!({"amount": 50}),
+            &did(1),
+        ))
         .unwrap();
     assert_eq!(reason(&alone).as_deref(), Some("unrooted_capability"));
     // Under another parent of the same issuer: the digest does not match.
@@ -402,7 +435,11 @@ fn a_child_cannot_widen_or_drop_what_it_was_given() {
     other_root["credentialSubject"]["caveats"] = json!([]);
     let other_root = resign(&other_root, 1);
     assert_eq!(
-        check(&[other_root, child.clone()], json!({"action": "read", "resource": "customers", "amount": 50})).as_deref(),
+        check(
+            &[other_root, child.clone()],
+            json!({"action": "read", "resource": "customers", "amount": 50})
+        )
+        .as_deref(),
         Some("broken_chain")
     );
     // A null bound is never "no bound".
@@ -410,13 +447,27 @@ fn a_child_cannot_widen_or_drop_what_it_was_given() {
     nulled["credentialSubject"]["attenuation"] = json!({"action": null});
     let nulled = resign(&nulled, 2);
     assert_eq!(
-        check(&[root_text.clone(), nulled], json!({"action": "read", "resource": "customers", "amount": 5})).as_deref(),
+        check(
+            &[root_text.clone(), nulled],
+            json!({"action": "read", "resource": "customers", "amount": 5})
+        )
+        .as_deref(),
         Some("scope_exceeds_parent:action")
     );
     // And the good pair holds, with the root's caveat in force.
-    assert_eq!(check(&[root_text.clone(), child.clone()], json!({"action": "read", "resource": "customers", "amount": 5})), None);
     assert_eq!(
-        check(&[root_text, child], json!({"action": "read", "resource": "customers", "amount": 11})).as_deref(),
+        check(
+            &[root_text.clone(), child.clone()],
+            json!({"action": "read", "resource": "customers", "amount": 5})
+        ),
+        None
+    );
+    assert_eq!(
+        check(
+            &[root_text, child],
+            json!({"action": "read", "resource": "customers", "amount": 11})
+        )
+        .as_deref(),
         Some("caveat_denied:cap")
     );
 }
@@ -434,11 +485,17 @@ fn the_wrong_key_or_a_failed_lookup_refuses() {
         (json!(false), Some("invalid_link_proof")),
         (json!(5), Some("invalid_link_proof")),
         (json!("not a key"), Some("invalid_link_proof")),
-        (json!({"kty": "OKP", "crv": "Ed25519", "x": URL_SAFE_NO_PAD.encode(pair(9).public_key())}), Some("invalid_link_proof")),
+        (
+            json!({"kty": "OKP", "crv": "Ed25519", "x": URL_SAFE_NO_PAD.encode(pair(9).public_key())}),
+            Some("invalid_link_proof"),
+        ),
         (json!(null), None),
         (json!(pair(2).public_multikey()), None),
         (json!({"kty": "OKP", "crv": "Ed25519", "x": x}), None),
-        (json!(json!({"kty": "OKP", "crv": "Ed25519", "x": x}).to_string()), None),
+        (
+            json!(json!({"kty": "OKP", "crv": "Ed25519", "x": x}).to_string()),
+            None,
+        ),
     ] {
         let mut host = Host::default();
         host.keys.insert(did(2), answer.clone());
@@ -452,11 +509,7 @@ fn the_wrong_key_or_a_failed_lookup_refuses() {
 #[test]
 fn a_did_web_issuer_needs_its_key_from_the_host() {
     let web = "did:web:a.example";
-    let root = parse(
-        &Link::new(1, web)
-            .grants(json!({"action": "read"}))
-            .build(),
-    );
+    let root = parse(&Link::new(1, web).grants(json!({"action": "read"})).build());
     let mut request = json!({
         "fn": "buildCapability",
         "signer": {"did": web, "seed": seed(5)},
@@ -467,8 +520,14 @@ fn a_did_web_issuer_needs_its_key_from_the_host() {
         "now": NOW,
         "validFrom": START,
     });
-    let child = call(&request).unwrap()["credential"].as_str().unwrap().to_string();
-    assert_eq!(parse(&child)["proof"]["verificationMethod"], json!("did:web:a.example#key-1"));
+    let child = call(&request).unwrap()["credential"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        parse(&child)["proof"]["verificationMethod"],
+        json!("did:web:a.example#key-1")
+    );
     let chain = vec![root.to_string(), child];
     let facts = json!({"action": "read"});
     let none = Host::default()
@@ -476,14 +535,21 @@ fn a_did_web_issuer_needs_its_key_from_the_host() {
         .unwrap();
     assert_eq!(reason(&none).as_deref(), Some("invalid_link_proof"));
     let mut host = Host::default();
-    host.keys.insert(web.into(), json!(pair(5).public_multikey()));
-    let out = host.verify(verify_request(&chain, facts.clone(), &did(1))).unwrap();
+    host.keys
+        .insert(web.into(), json!(pair(5).public_multikey()));
+    let out = host
+        .verify(verify_request(&chain, facts.clone(), &did(1)))
+        .unwrap();
     assert_eq!(reason(&out), None);
     // A domain root stands for its did:web.
     let mut host = Host::default();
-    host.keys.insert(web.into(), json!(pair(5).public_multikey()));
+    host.keys
+        .insert(web.into(), json!(pair(5).public_multikey()));
     request["parent"] = Value::Null;
-    let alone = call(&request).unwrap()["credential"].as_str().unwrap().to_string();
+    let alone = call(&request).unwrap()["credential"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let out = host
         .verify(verify_request(&[alone], facts, "a.example"))
         .unwrap();
@@ -536,7 +602,11 @@ fn a_link_outside_its_window_is_refused_with_the_skew_at_each_edge() {
     let chain = three_links();
     for (now, skew, want) in [
         ("2026-07-01T13:00:30Z", 30, None),
-        ("2026-07-01T13:00:30.000000001Z", 30, Some("capability_expired")),
+        (
+            "2026-07-01T13:00:30.000000001Z",
+            30,
+            Some("capability_expired"),
+        ),
         ("2026-07-01T13:00:01Z", 0, Some("capability_expired")),
         ("2026-07-01T11:59:30Z", 30, None),
         ("2026-07-01T11:59:29Z", 30, Some("capability_not_yet_valid")),
@@ -553,7 +623,12 @@ fn a_link_outside_its_window_is_refused_with_the_skew_at_each_edge() {
         request["clockSkewSeconds"] = skew.clone();
         assert!(call(&request).is_err(), "{skew}");
     }
-    for now in [json!("yesterday"), json!(null), json!(5), json!("2026-07-01T12:00:05")] {
+    for now in [
+        json!("yesterday"),
+        json!(null),
+        json!(5),
+        json!("2026-07-01T12:00:05"),
+    ] {
         let mut request = verify_request(&chain, good_facts(), &did(1));
         request["now"] = now.clone();
         assert!(call(&request).is_err(), "{now}");
@@ -565,31 +640,52 @@ fn a_proof_that_expired_or_names_another_key_is_refused() {
     let chain = three_links();
     for (member, value, want) in [
         ("expires", json!("2026-07-01T12:00:00Z"), None),
-        ("expires", json!("2026-07-01T11:59:34Z"), Some("invalid_link_proof")),
+        (
+            "expires",
+            json!("2026-07-01T11:59:34Z"),
+            Some("invalid_link_proof"),
+        ),
         ("expires", json!(null), None),
         ("expires", json!(5), Some("invalid_link_proof")),
         ("created", json!("bad"), Some("invalid_link_proof")),
-        ("proofPurpose", json!("authentication"), Some("invalid_link_proof")),
-        ("verificationMethod", json!(format!("{}#other", did(2))), Some("invalid_link_proof")),
-        ("verificationMethod", json!(format!("{}#key-1", did(2))), None),
+        (
+            "proofPurpose",
+            json!("authentication"),
+            Some("invalid_link_proof"),
+        ),
+        (
+            "verificationMethod",
+            json!(format!("{}#other", did(3))),
+            Some("invalid_link_proof"),
+        ),
+        (
+            "verificationMethod",
+            json!(format!("{}#key-1", did(3))),
+            None,
+        ),
     ] {
-        // Signed with the change, so only the proof rules can refuse.
-        let link = parse(&chain[1]);
+        // The last link, signed with the change, so only the proof rules can
+        // refuse. A change to a middle link would break the next link's parent.
+        let link = parse(&chain[2]);
         let mut unsigned = link.clone();
         unsigned.as_object_mut().unwrap().remove("proof");
         let mut proof = link["proof"].as_object().unwrap().clone();
         proof.remove("proofValue");
         proof.insert(member.into(), value.clone());
         let data = vouch_core::data_integrity::hash_data(&unsigned, &proof).unwrap();
-        let signature = pair(2).sign(&data);
+        let signature = pair(3).sign(&data);
         proof.insert(
             "proofValue".into(),
             json!(format!("z{}", bs58::encode(signature).into_string())),
         );
         unsigned["proof"] = Value::Object(proof);
         let mut changed = chain.clone();
-        changed[1] = unsigned.to_string();
-        assert_eq!(check(&changed, good_facts()).as_deref(), want, "{member} {value}");
+        changed[2] = unsigned.to_string();
+        assert_eq!(
+            check(&changed, good_facts()).as_deref(),
+            want,
+            "{member} {value}"
+        );
     }
 }
 
@@ -604,8 +700,17 @@ fn numbers_and_names_no_reader_can_hold_exactly_are_refused() {
     let twice = chain[2].replacen("{", "{\"issuer\":\"x\",", 1);
     let huge = chain[2].replacen("{", "{\"n\":100000000000000000001,", 1);
     for bad in [twice, huge, "{".into(), "NaN".into()] {
-        let out = call(&verify_request(&[chain[0].clone(), chain[1].clone(), bad.clone()], good_facts(), &did(1))).unwrap();
-        assert_eq!(out, json!({"allowed": false, "reason": "capability_malformed"}), "{bad:.60}");
+        let out = call(&verify_request(
+            &[chain[0].clone(), chain[1].clone(), bad.clone()],
+            good_facts(),
+            &did(1),
+        ))
+        .unwrap();
+        assert_eq!(
+            out,
+            json!({"allowed": false, "reason": "capability_malformed"}),
+            "{bad:.60}"
+        );
     }
     // In the facts, a caveat or a new link: an error.
     let mut request = verify_request(&chain, good_facts(), &did(1));
@@ -615,7 +720,8 @@ fn numbers_and_names_no_reader_can_hold_exactly_are_refused() {
     assert!(call(&request).is_err());
     request["context"] = json!({"amount": 1});
     assert!(call(&request).is_err(), "facts must be text");
-    let caveat = r#"{"type":"value_ceiling","params":{"field":"amount","max":100000000000000000001}}"#;
+    let caveat =
+        r#"{"type":"value_ceiling","params":{"field":"amount","max":100000000000000000001}}"#;
     assert!(call(&json!({"fn": "evaluateCaveat", "caveat": caveat, "context": "{}"})).is_err());
     let mut build = Link::new(1, &did(2)).request();
     build["caveats"] = json!([caveat]);
@@ -638,12 +744,22 @@ fn a_request_the_rule_does_not_know_is_refused() {
     let mut request = verify_request(&chain, good_facts(), &did(1));
     request["trustedroot"] = json!(did(1));
     assert!(call(&request).is_err(), "an unknown member");
-    for bad in [json!("not a domain name"), json!(5), json!([5]), json!({did(1): null})] {
+    for bad in [
+        json!("not a domain name"),
+        json!(5),
+        json!([5]),
+        json!({did(1): null}),
+    ] {
         let mut request = verify_request(&chain, good_facts(), &did(1));
         request["trustedRoot"] = bad.clone();
         assert!(call(&request).is_err(), "{bad}");
     }
-    for bad in [json!([]), json!(chain[0]), json!([parse(&chain[0])]), json!(null)] {
+    for bad in [
+        json!([]),
+        json!(chain[0]),
+        json!([parse(&chain[0])]),
+        json!(null),
+    ] {
         let mut request = verify_request(&chain, good_facts(), &did(1));
         request["chain"] = bad.clone();
         assert!(call(&request).is_err(), "{bad:.60}");
@@ -653,7 +769,11 @@ fn a_request_the_rule_does_not_know_is_refused() {
         request["maxCaveats"] = bad.clone();
         assert!(call(&request).is_err(), "{bad}");
     }
-    for bad in [json!([]), json!({"keys": []}), json!({"keys": {}, "other": {}})] {
+    for bad in [
+        json!([]),
+        json!({"keys": []}),
+        json!({"keys": {}, "other": {}}),
+    ] {
         let mut request = verify_request(&chain, good_facts(), &did(1));
         request["answers"] = bad.clone();
         assert!(call(&request).is_err(), "{bad}");
@@ -665,7 +785,10 @@ fn a_request_the_rule_does_not_know_is_refused() {
     let mut request = verify_request(&chain, good_facts(), &did(1));
     request.as_object_mut().unwrap().remove("trustedRoot");
     request["trustedRoots"] = json!([did(9), did(1)]);
-    assert_eq!(reason(&Host::default().verify(request.clone()).unwrap()), None);
+    assert_eq!(
+        reason(&Host::default().verify(request.clone()).unwrap()),
+        None
+    );
     request.as_object_mut().unwrap().remove("trustedRoots");
     request["rootIssuer"] = json!(did(1));
     assert_eq!(reason(&Host::default().verify(request).unwrap()), None);
@@ -701,7 +824,16 @@ fn a_new_link_is_shaped_as_python_shapes_it() {
     let names: Vec<&String> = link.as_object().unwrap().keys().collect();
     assert_eq!(
         names,
-        ["@context", "type", "id", "issuer", "validFrom", "validUntil", "credentialSubject", "proof"]
+        [
+            "@context",
+            "type",
+            "id",
+            "issuer",
+            "validFrom",
+            "validUntil",
+            "credentialSubject",
+            "proof"
+        ]
     );
     assert_eq!(link["validFrom"], json!(START));
     assert_eq!(link["validUntil"], json!("2026-07-01T13:00:00Z"));
@@ -710,7 +842,11 @@ fn a_new_link_is_shaped_as_python_shapes_it() {
         link["proof"]["verificationMethod"],
         json!(vouch_core::verification_method::ed25519_method(&did(1)))
     );
-    let subject: Vec<&String> = link["credentialSubject"].as_object().unwrap().keys().collect();
+    let subject: Vec<&String> = link["credentialSubject"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
     assert_eq!(subject, ["to", "attenuation", "caveats"]);
     assert!(vouch_core::proof_json::verify_eddsa(&link, &pair(1).public_key()).unwrap());
 
@@ -721,7 +857,10 @@ fn a_new_link_is_shaped_as_python_shapes_it() {
     let child = parse(&child.build());
     assert_eq!(child["validFrom"], json!(START));
     assert_eq!(child["validUntil"], json!("2026-07-01T13:00:00Z"));
-    assert_eq!(child["credentialSubject"]["parent"]["id"], json!("urn:cap:1"));
+    assert_eq!(
+        child["credentialSubject"]["parent"]["id"],
+        json!("urn:cap:1")
+    );
 
     // No id given: a fresh one each time.
     let mut request = Link::new(1, &did(2)).request();
@@ -765,14 +904,23 @@ fn a_link_that_cannot_be_made_is_an_error() {
         ("to", json!(5)),
         ("attenuation", json!("[]")),
         ("attenuation", json!({})),
-        ("caveats", json!(["{\"type\":\"value_ceiling\",\"params\":{\"field\":\"amount\"}}"])),
+        (
+            "caveats",
+            json!(["{\"type\":\"value_ceiling\",\"params\":{\"field\":\"amount\"}}"]),
+        ),
         ("caveats", json!(["{\"type\":[1]}"])),
-        ("caveats", json!([{"type": "flag_true", "params": {"field": "x"}}])),
+        (
+            "caveats",
+            json!([{"type": "flag_true", "params": {"field": "x"}}]),
+        ),
         ("parent", json!(expired_parent.to_string())),
         ("parent", json!(no_window.to_string())),
         ("parent", json!("[]")),
         ("signer", json!({"did": did(1), "seed": "not base64!"})),
-        ("signer", json!({"did": did(1), "seed": STANDARD.encode([1u8; 31])})),
+        (
+            "signer",
+            json!({"did": did(1), "seed": STANDARD.encode([1u8; 31])}),
+        ),
         ("signer", json!({"did": did(1), "other": 1})),
         ("credentialId", json!(5)),
         ("extra", json!(1)),
@@ -799,7 +947,8 @@ fn holds(caveat: &Value, context: Value) -> bool {
 
 #[test]
 fn each_caveat_at_its_edge() {
-    let ceiling = json!({"id": "c", "type": "value_ceiling", "params": {"field": "amount", "max": 200}});
+    let ceiling =
+        json!({"id": "c", "type": "value_ceiling", "params": {"field": "amount", "max": 200}});
     assert!(holds(&ceiling, json!({"amount": 200})));
     assert!(holds(&ceiling, json!({"amount": 200.0})));
     assert!(!holds(&ceiling, json!({"amount": 200.00000000000003})));
@@ -813,13 +962,19 @@ fn each_caveat_at_its_edge() {
 
     let total = json!({"id": "t", "type": "running_total_ceiling", "params": {"field": "amount", "total_field": "runningTotal", "max": 10000000000000003_u64}});
     // Whole numbers add exactly.
-    assert!(holds(&total, json!({"amount": 3, "runningTotal": 10000000000000000_u64})));
+    assert!(holds(
+        &total,
+        json!({"amount": 3, "runningTotal": 10000000000000000_u64})
+    ));
     // A float sum rounds to 1e16 + 4, above the limit.
     assert!(!holds(&total, json!({"amount": 3, "runningTotal": 1e16})));
     let huge = json!({"type": "running_total_ceiling", "params": {"field": "a", "total_field": "b", "max": 1e308}});
     assert!(!holds(&huge, json!({"a": 1e308, "b": 1e308})));
     assert!(holds(&huge, json!({"a": -1e308, "b": -1e308})));
-    assert!(holds(&huge, json!({"a": 18446744073709551615_u64, "b": 18446744073709551615_u64})));
+    assert!(holds(
+        &huge,
+        json!({"a": 18446744073709551615_u64, "b": 18446744073709551615_u64})
+    ));
 
     let window = json!({"type": "time_window", "params": {"field": "hour", "start": 9, "end": 17}});
     assert!(holds(&window, json!({"hour": 9})));
@@ -834,7 +989,8 @@ fn each_caveat_at_its_edge() {
     assert!(!holds(&allow, json!({"region": true})));
     assert!(!holds(&allow, json!({"region": "EU"})));
     assert!(!holds(&allow, json!({})));
-    let null_allowed = json!({"type": "allowlist", "params": {"field": "region", "values": [null]}});
+    let null_allowed =
+        json!({"type": "allowlist", "params": {"field": "region", "values": [null]}});
     assert!(holds(&null_allowed, json!({"region": null})));
     assert!(!holds(&null_allowed, json!({})));
 
@@ -845,28 +1001,62 @@ fn each_caveat_at_its_edge() {
             assert!(!holds(&flag, json!({"f": no})));
         }
     }
-    let rate = json!({"id": "r", "type": "rate_limit", "params": {"count_field": "n", "max_count": 3}});
+    let rate =
+        json!({"id": "r", "type": "rate_limit", "params": {"count_field": "n", "max_count": 3}});
     assert!(holds(&rate, json!({"n": 2})));
-    assert_eq!(evaluate(rate, json!({"n": 3})), json!({"allowed": false, "reason": "caveat_denied:r"}));
+    assert_eq!(
+        evaluate(rate, json!({"n": 3})),
+        json!({"allowed": false, "reason": "caveat_denied:r"})
+    );
 }
 
 #[test]
 fn a_caveat_that_cannot_be_checked_says_no() {
     for (caveat, want) in [
         (json!({"type": "does_not_exist"}), "caveat_unknown_type"),
-        (json!({"type": "custom", "moduleHash": "sha256:ab"}), "caveat_module_unavailable"),
-        (json!({"type": "custom", "moduleHash": ""}), "caveat_unknown_type"),
-        (json!({"type": "custom", "moduleHash": 0}), "caveat_unknown_type"),
-        (json!({"type": "custom", "moduleHash": -0.0}), "caveat_unknown_type"),
-        (json!({"type": "custom", "moduleHash": [0]}), "caveat_module_unavailable"),
+        (
+            json!({"type": "custom", "moduleHash": "sha256:ab"}),
+            "caveat_module_unavailable",
+        ),
+        (
+            json!({"type": "custom", "moduleHash": ""}),
+            "caveat_unknown_type",
+        ),
+        (
+            json!({"type": "custom", "moduleHash": 0}),
+            "caveat_unknown_type",
+        ),
+        (
+            json!({"type": "custom", "moduleHash": -0.0}),
+            "caveat_unknown_type",
+        ),
+        (
+            json!({"type": "custom", "moduleHash": [0]}),
+            "caveat_module_unavailable",
+        ),
         (json!({"moduleHash": "x"}), "caveat_module_unavailable"),
         (json!({"type": [1]}), "caveat_malformed"),
         (json!({"type": {"a": 1}}), "caveat_malformed"),
-        (json!({"type": "value_ceiling", "params": {"field": "amount"}}), "caveat_malformed"),
-        (json!({"type": "value_ceiling", "params": {"field": "amount", "max": "5"}}), "caveat_malformed"),
-        (json!({"type": "allowlist", "params": {"field": "r", "values": "eu"}}), "caveat_malformed"),
-        (json!({"id": 5, "type": "flag_true", "params": {"field": "f"}}), "caveat_malformed"),
-        (json!({"type": "flag_true", "params": null}), "caveat_malformed"),
+        (
+            json!({"type": "value_ceiling", "params": {"field": "amount"}}),
+            "caveat_malformed",
+        ),
+        (
+            json!({"type": "value_ceiling", "params": {"field": "amount", "max": "5"}}),
+            "caveat_malformed",
+        ),
+        (
+            json!({"type": "allowlist", "params": {"field": "r", "values": "eu"}}),
+            "caveat_malformed",
+        ),
+        (
+            json!({"id": 5, "type": "flag_true", "params": {"field": "f"}}),
+            "caveat_malformed",
+        ),
+        (
+            json!({"type": "flag_true", "params": null}),
+            "caveat_malformed",
+        ),
         (json!([]), "caveat_malformed"),
     ] {
         let out = evaluate(caveat.clone(), json!({"f": true, "amount": 1, "r": "eu"}));
@@ -878,7 +1068,10 @@ fn a_caveat_that_cannot_be_checked_says_no() {
         assert_eq!(reason(&out).as_deref(), Some("caveat_malformed"));
     }
     assert_eq!(
-        evaluate(json!({"type": "flag_true", "params": {"field": "f"}}), json!({})),
+        evaluate(
+            json!({"type": "flag_true", "params": {"field": "f"}}),
+            json!({})
+        ),
         json!({"allowed": false, "reason": "caveat_denied"})
     );
     for bad in [
@@ -897,7 +1090,8 @@ fn every_caveat_of_a_chain_once_with_whole_numbers_and_floats_kept_apart() {
     let a = json!({"id": "a", "type": "value_ceiling", "params": {"field": "x", "max": 1}});
     let a_float = json!({"id": "a", "type": "value_ceiling", "params": {"field": "x", "max": 1.0}});
     let zero = json!({"type": "rate_limit", "params": {"count_field": "n", "max_count": 0.0}});
-    let minus_zero = json!({"type": "rate_limit", "params": {"count_field": "n", "max_count": -0.0}});
+    let minus_zero =
+        json!({"type": "rate_limit", "params": {"count_field": "n", "max_count": -0.0}});
     let reordered = json!({"params": {"max": 1, "field": "x"}, "type": "value_ceiling", "id": "a"});
     let chain = vec![
         link(json!([a, a_float, zero])),
@@ -913,7 +1107,12 @@ fn every_caveat_of_a_chain_once_with_whole_numbers_and_floats_kept_apart() {
         .collect();
     assert_eq!(
         got,
-        vec![a.to_string(), a_float.to_string(), zero.to_string(), minus_zero.to_string()]
+        vec![
+            a.to_string(),
+            a_float.to_string(),
+            zero.to_string(),
+            minus_zero.to_string()
+        ]
     );
     for bad in [
         vec![link(json!(null))],
@@ -929,13 +1128,28 @@ fn every_caveat_of_a_chain_once_with_whole_numbers_and_floats_kept_apart() {
 
 #[test]
 fn a_minus_zero_reads_as_python_reads_it() {
-    // Python reads -0 as the whole number 0; it must not count as a float here.
+    // Python reads -0 as the whole number 0 and -0.0 as a float. Text
+    // inside a string stays as it is.
     let chain = vec![
         json!({"credentialSubject": {"caveats": [{"type": "x", "params": {"v": 0}}]}}).to_string(),
-        r#"{"credentialSubject":{"caveats":[{"type":"x","params":{"v":-0}}]}}"#.to_string(),
+        concat!(
+            r#"{"credentialSubject":{"caveats":[{"type":"x","params":{"v":-0}},"#,
+            r#"{"type":"x","params":{"v":-0.0}},{"type":"x","params":{"v":-0e0}},"#,
+            r#"{"type":"x-0","params":{"v":"a\"-0"}}]}}"#
+        )
+        .to_string(),
     ];
     let out = call(&json!({"fn": "chainCaveats", "chain": chain})).unwrap();
-    assert_eq!(out["caveats"].as_array().unwrap().len(), 1, "{out}");
+    let got: Vec<Value> = out["caveats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|text| parse(text.as_str().unwrap()))
+        .collect();
+    assert_eq!(got.len(), 3, "{out}");
+    assert!(got[0]["params"]["v"].is_u64());
+    assert!(got[1]["params"]["v"].is_f64());
+    assert_eq!(got[2], json!({"type": "x-0", "params": {"v": "a\"-0"}}));
 }
 
 // ---------------------------------------------------------------------------
@@ -945,7 +1159,10 @@ fn a_minus_zero_reads_as_python_reads_it() {
 /// Re-written by serde, so two texts of one value compare equal and a whole
 /// number never equals a float.
 fn same_text(a: &str, b: &str) -> bool {
-    match (serde_json::from_str::<Value>(a), serde_json::from_str::<Value>(b)) {
+    match (
+        serde_json::from_str::<Value>(a),
+        serde_json::from_str::<Value>(b),
+    ) {
         (Ok(x), Ok(y)) => x.to_string() == y.to_string(),
         _ => false,
     }
@@ -970,21 +1187,32 @@ fn python_cases_match() {
         let python_error = python.get("error").and_then(Value::as_str);
         match kind {
             "evaluate" => {
-                let got = call(&json!({"fn": "evaluateCaveat", "caveat": case["caveat"], "context": case["context"]}));
+                let got = call(
+                    &json!({"fn": "evaluateCaveat", "caveat": case["caveat"], "context": case["context"]}),
+                );
                 match (python_error, got) {
                     (None, Ok(out)) => {
                         let want = &python["value"];
                         if out["allowed"] == want[0] && out["reason"] == want[1] {
                             note(kind, "same");
                         } else {
-                            problems.push(format!("#{n} evaluate: python {want} core {out} for {} {}", case["caveat"], case["context"]));
+                            problems.push(format!(
+                                "#{n} evaluate: python {want} core {out} for {} {}",
+                                case["caveat"], case["context"]
+                            ));
                         }
                     }
-                    (Some(e), Ok(out)) if e.starts_with("TypeError: unhashable") && out["allowed"] == json!(false) => {
+                    (Some(e), Ok(out))
+                        if e.starts_with("TypeError: unhashable")
+                            && out["allowed"] == json!(false) =>
+                    {
                         note(kind, "python raised, core refused");
                     }
                     (Some(_), Err(_)) => note(kind, "both errors"),
-                    (e, got) => problems.push(format!("#{n} evaluate: python {e:?} {python} core {got:?} for {} {}", case["caveat"], case["context"])),
+                    (e, got) => problems.push(format!(
+                        "#{n} evaluate: python {e:?} {python} core {got:?} for {} {}",
+                        case["caveat"], case["context"]
+                    )),
                 }
             }
             "chain" => {
@@ -994,7 +1222,10 @@ fn python_cases_match() {
                         let want = python["value"].as_array().unwrap();
                         let have = out["caveats"].as_array().unwrap();
                         let same = want.len() == have.len()
-                            && want.iter().zip(have).all(|(w, h)| same_text(w.as_str().unwrap(), h.as_str().unwrap()));
+                            && want
+                                .iter()
+                                .zip(have)
+                                .all(|(w, h)| same_text(w.as_str().unwrap(), h.as_str().unwrap()));
                         if same {
                             note(kind, "same");
                         } else {
@@ -1002,21 +1233,33 @@ fn python_cases_match() {
                         }
                     }
                     (Some(_), Err(_)) => note(kind, "both errors"),
-                    (e, got) => problems.push(format!("#{n} chain: python {e:?} core {got:?} for {}", case["chain"])),
+                    (e, got) => problems.push(format!(
+                        "#{n} chain: python {e:?} core {got:?} for {}",
+                        case["chain"]
+                    )),
                 }
             }
             "build" => {
                 let got = call(&case["request"]);
                 match (python_error, got) {
                     (None, Ok(out)) => {
-                        if same_text(python["value"].as_str().unwrap(), out["credential"].as_str().unwrap()) {
+                        if same_text(
+                            python["value"].as_str().unwrap(),
+                            out["credential"].as_str().unwrap(),
+                        ) {
                             note(kind, "same");
                         } else {
-                            problems.push(format!("#{n} build: python {} core {}", python["value"], out["credential"]));
+                            problems.push(format!(
+                                "#{n} build: python {} core {}",
+                                python["value"], out["credential"]
+                            ));
                         }
                     }
                     (Some(_), Err(_)) => note(kind, "both errors"),
-                    (e, got) => problems.push(format!("#{n} build: python {e:?} core {got:?} for {}", case["request"])),
+                    (e, got) => problems.push(format!(
+                        "#{n} build: python {e:?} core {got:?} for {}",
+                        case["request"]
+                    )),
                 }
             }
             "verify" => {
@@ -1033,7 +1276,14 @@ fn python_cases_match() {
                     (None, Ok(out)) => {
                         let want = &python["value"];
                         if out["reason"] == *want && out["allowed"] == json!(want.is_null()) {
-                            note(kind, if want.is_null() { "same yes" } else { "same no" });
+                            note(
+                                kind,
+                                if want.is_null() {
+                                    "same yes"
+                                } else {
+                                    "same no"
+                                },
+                            );
                         } else {
                             let worse = out["allowed"] == json!(true);
                             problems.push(format!(
@@ -1042,11 +1292,16 @@ fn python_cases_match() {
                             ));
                         }
                     }
-                    (Some(e), Ok(out)) if e.starts_with("TypeError: unhashable") && out["allowed"] == json!(false) => {
+                    (Some(e), Ok(out))
+                        if e.starts_with("TypeError: unhashable")
+                            && out["allowed"] == json!(false) =>
+                    {
                         note(kind, "python raised, core refused");
                     }
                     (Some(_), Err(_)) => note(kind, "both errors"),
-                    (e, got) => problems.push(format!("#{n} verify: python {e:?} {python} core {got:?}")),
+                    (e, got) => {
+                        problems.push(format!("#{n} verify: python {e:?} {python} core {got:?}"))
+                    }
                 }
             }
             other => panic!("unknown case kind {other}"),
@@ -1058,5 +1313,10 @@ fn python_cases_match() {
     for p in problems.iter().take(40) {
         eprintln!("{p}");
     }
-    assert!(problems.is_empty(), "{} of {} cases differ", problems.len(), cases.len());
+    assert!(
+        problems.is_empty(),
+        "{} of {} cases differ",
+        problems.len(),
+        cases.len()
+    );
 }

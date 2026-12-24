@@ -175,7 +175,10 @@ fn cmp_int_float(i: i128, f: f64) -> Ordering {
 
 /// `a <= b`, exactly.
 fn at_most(a: &Number, b: &Number) -> bool {
-    matches!(compare_numbers(a, b), Some(Ordering::Less | Ordering::Equal))
+    matches!(
+        compare_numbers(a, b),
+        Some(Ordering::Less | Ordering::Equal)
+    )
 }
 
 /// `a < b`, exactly.
@@ -880,7 +883,10 @@ pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
 
     let mut subject = Map::new();
     subject.insert("to".into(), Value::String(link.to.clone()));
-    subject.insert("attenuation".into(), Value::Object(link.attenuation.clone()));
+    subject.insert(
+        "attenuation".into(),
+        Value::Object(link.attenuation.clone()),
+    );
     if !link.caveats.is_empty() {
         subject.insert("caveats".into(), Value::Array(link.caveats.clone()));
     }
@@ -913,7 +919,10 @@ pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
     };
     let mut credential = Map::new();
     credential.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
-    credential.insert("type".into(), json!(["VerifiableCredential", CAPABILITY_TYPE]));
+    credential.insert(
+        "type".into(),
+        json!(["VerifiableCredential", CAPABILITY_TYPE]),
+    );
     credential.insert("id".into(), Value::String(id));
     credential.insert("issuer".into(), Value::String(signer.did.to_string()));
     credential.insert("validFrom".into(), Value::String(whole_second_text(start)));
@@ -938,11 +947,49 @@ pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
 // The JSON entries (through `vouch_reasoning_rules`)
 // ---------------------------------------------------------------------------
 
+/// Reads JSON text strictly, the way Python reads it.
+///
+/// Python reads the number `-0` as the whole number 0, while the parser
+/// here would read it as the float -0.0. The two print and dedupe apart,
+/// so a `-0` written with no fraction and no exponent is read as `0`.
+fn read_text(text: &str) -> Result<Value> {
+    let bytes = text.as_bytes();
+    let mut fixed: Option<Vec<u8>> = None;
+    let (mut in_string, mut escaped) = (false, false);
+    for (at, &byte) in bytes.iter().enumerate() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        if byte == b'"' {
+            in_string = true;
+        } else if byte == b'-'
+            && bytes.get(at + 1) == Some(&b'0')
+            && !matches!(bytes.get(at + 2), Some(b'.' | b'e' | b'E' | b'0'..=b'9'))
+        {
+            // A space is allowed before any value, so the length stays.
+            fixed.get_or_insert_with(|| bytes.to_vec())[at] = b' ';
+        }
+    }
+    match fixed {
+        Some(fixed) => {
+            let fixed = String::from_utf8(fixed).map_err(|_| bad("not UTF-8 text"))?;
+            crate::authority_state::parse_json_no_duplicates(&fixed)
+        }
+        None => crate::authority_state::parse_json_no_duplicates(text),
+    }
+}
+
 /// A member that holds JSON text, read strictly.
 fn text_member(request: &Map<String, Value>, name: &str) -> Result<Value> {
     match request.get(name) {
-        Some(Value::String(text)) => crate::authority_state::parse_json_no_duplicates(text)
-            .map_err(|e| bad(format!("{name}: {e}"))),
+        Some(Value::String(text)) => read_text(text).map_err(|e| bad(format!("{name}: {e}"))),
         _ => Err(bad(format!("{name} must be JSON text"))),
     }
 }
@@ -957,7 +1004,7 @@ fn text_list(request: &Map<String, Value>, name: &str) -> Result<Vec<Result<Valu
     items
         .iter()
         .map(|item| match item {
-            Value::String(text) => Ok(crate::authority_state::parse_json_no_duplicates(text)),
+            Value::String(text) => Ok(read_text(text)),
             _ => Err(not_texts()),
         })
         .collect()
