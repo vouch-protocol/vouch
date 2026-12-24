@@ -3695,10 +3695,12 @@ def _starter_policy(
     """
     actions = [a.strip() for given in args.action or [] for a in given.split(",")]
     resources = [r.strip() for r in args.resource or []]
+    excepts = [e.strip() for e in getattr(args, "excepts", None) or []]
     target = args.target.strip() if args.target is not None else None
     for option, empty, without in (
         ("--action", "" in actions, "to allow whatever a grant allows"),
         ("--resource", "" in resources, "to allow whatever a grant allows"),
+        ("--except", "" in excepts, "to leave nothing out"),
         ("--target", target == "", "for an MCP server, which uses its own name"),
     ):
         if empty:
@@ -3723,6 +3725,7 @@ def _starter_policy(
         for action in actions or ["*"]
         for resource in map(_rule_resource, resources or ["**"])
     ]
+    _add_excepts(allow, excepts)
     if not target:
         # An MCP server fills in its own name as the target.
         allow = [{**entry, "target": "*"} for entry in allow]
@@ -3730,7 +3733,12 @@ def _starter_policy(
         # A signer signs for many services, so each entry names its own.
         policy.pop("target", None)
         allow = [
-            {"action": e["action"], "target": target or "*", "resource": e["resource"]}
+            {
+                "action": e["action"],
+                "target": target or "*",
+                "resource": e["resource"],
+                **({"except": e["except"]} if "except" in e else {}),
+            }
             for e in allow
         ]
         policy["description"] = (
@@ -3743,6 +3751,53 @@ def _starter_policy(
     policy["credential"] = {"maxLifetime": "1h"}
     policy["rules"] = [{"did": "*", "allow": allow}]
     return policy
+
+
+def _add_excepts(allow: List[Dict[str, Any]], excepts: List[str]) -> None:
+    """Put each ``--except`` on every entry whose resource holds it, written
+    as ``--resource`` is: plain text covers itself and anything under it.
+
+    Raises:
+      PolicyError: an ``--except`` is inside no entry's resource.
+    """
+    from vouch.policy.rules import RuleError, normalize_pattern, resource_matches
+
+    def inside(pattern: str, resource: str) -> bool:
+        try:
+            outer, inner = normalize_pattern(resource), normalize_pattern(pattern)
+        except RuleError:
+            return False  # the policy check names what is wrong with it
+        return inner != outer and resource_matches(outer, inner)
+
+    for given in excepts:
+        pattern = _rule_resource(given)
+        holders = [entry for entry in allow if inside(pattern, entry["resource"])]
+        if not holders:
+            raise PolicyError(
+                f"--except {given} is not inside any --resource, so it would leave nothing "
+                "out. Name a part of what --resource allows"
+            )
+        for entry in holders:
+            entry.setdefault("except", []).append(pattern)
+
+
+def _fences_kept(path: str, own: str, starter: Dict[str, Any], target: Optional[str]) -> List[str]:
+    """For ``vouch policy init --signer`` adding to a file: the ``except``
+    lists already in it that still hold for what was added, one line each."""
+    from vouch.policy import load_policy
+
+    rules = load_policy(path, env={}).rules
+    added = starter["rules"][0]["allow"]
+    lines = []
+    for did in dict.fromkeys((own, "*")):
+        for rule in rules.fences.get(did, ()):
+            if any(
+                rule.action in ("*", entry["action"])
+                and (rule.target == "*" or target is None or rule.target == target)
+                for entry in added
+            ):
+                lines.append(f"rule {rule.id}: {', '.join(rule.excepts)}")
+    return lines
 
 
 class _SignerHere(NamedTuple):
@@ -3976,6 +4031,8 @@ def _policy_init(args: argparse.Namespace) -> int:
         resources = f"resource {' or '.join(kept)}{under}" if kept else "any resource"
         print(f"   On: {targets}, {resources}")
         if added is not None:
+            for fence in _fences_kept(path, own, starter, args.target and args.target.strip()):
+                print(f"   An except still leaves out part of it ({fence})")
             print("   A server that is running reads it when it starts again.")
         found = is_personal(path) and not os.environ.get("VOUCH_POLICY")
         mcp = "" if found else f" --policy {shlex.quote(os.path.abspath(path))}"
@@ -6645,6 +6702,15 @@ def main(argv: "list[str] | None" = None) -> int:
         action="append",
         help="Allow only this resource and anything under it at a / (reports covers "
         "reports/q3), or a pattern with * and **; repeatable",
+    )
+    p_policy_init.add_argument(
+        "--except",
+        dest="excepts",
+        action="append",
+        metavar="PATTERN",
+        help="Leave this part out of the --resource that holds it, whatever any other rule "
+        "allows, written as --resource is (reports/private covers reports/private/q3); "
+        "repeatable",
     )
     p_policy_init.add_argument(
         "--signer",

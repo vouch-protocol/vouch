@@ -140,6 +140,8 @@ __all__ = [
     "ANY",
     "normalize_resource",
     "normalize_pattern",
+    "normalize_except",
+    "is_plain",
     "resource_matches",
     "segment_matches",
     "load_rules",
@@ -176,7 +178,12 @@ _MAX_PATTERN_SEGMENTS = 64
 #: A longer one is unusable, so no input takes long to read.
 _MAX_LENGTH = 16384
 
-_RULE_KEYS = {"id", "action", "target", "resource", "tier"}
+_RULE_KEYS = {"id", "action", "target", "resource", "tier", "except"}
+
+#: An allow entry's ``except`` list: at most this many patterns, each at most
+#: ``_MAX_EXCEPT_LENGTH`` characters (code points).
+_MAX_EXCEPTS = 64
+_MAX_EXCEPT_LENGTH = 4096
 
 
 class RuleError(ValueError):
@@ -196,6 +203,9 @@ class RuleDecision:
     reason: str
     rule_id: Optional[str] = None
     tier: Optional[str] = None
+    #: The id of the entry whose ``except`` refused the call, for the
+    #: server's own log only. A refusal never shows it to the caller.
+    fence: Optional[str] = None
 
     def __bool__(self) -> bool:
         return self.allow
@@ -204,13 +214,16 @@ class RuleDecision:
 @dataclass(frozen=True)
 class Rule:
     """One allow entry. ``action`` and ``target`` match exactly (or ``*``);
-    ``resource`` globs."""
+    ``resource`` globs. ``excepts`` are the entry's ``except`` patterns,
+    normalised: what they cover is refused whatever any rule allows (see
+    :meth:`RuleSet.check`)."""
 
     action: str
     target: str
     resource: str
     id: str = ""
     tier: Optional[str] = None
+    excepts: Tuple[str, ...] = ()
 
     def matches_act(self, action: str, target: str) -> bool:
         return (self.action == ANY or self.action == action) and (
@@ -1259,6 +1272,106 @@ def resource_matches(pattern: str, resource: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Except lists
+# ---------------------------------------------------------------------------
+
+#: What a resource may not hold where an ``except`` holds (see
+#: :func:`is_plain`): a character outside printable ASCII, a ``%``, a
+#: backslash or a ``;``, ``::`` or ``:$``, a ``~`` right before a digit, or a
+#: part (between ``/``, ``?`` and ``#``) that ends in a dot or a space.
+_NOT_PLAIN = re.compile(r"[^\x20-\x7e]|[%\\;]|::|:\$|~[0-9]|[. ](?=[/?#]|$)")
+
+
+def is_plain(resource: str) -> bool:
+    """Whether a resource is written plain, as an ``except`` needs a call to
+    be: printable ASCII with no ``%``, backslash or ``;``, no ``::`` or
+    ``:$``, no ``~`` right before a digit, and no part (between ``/``, ``?``
+    and ``#``) that ends in a dot or a space. A server may read one name in
+    several ways (an escape, a stream name, a short name, a trailing dot);
+    a plain name it reads in one."""
+    return _NOT_PLAIN.search(resource) is None
+
+
+def _fence_form(normalised: str) -> str:
+    """A normalised resource or ``except`` as a fence compares them: ASCII
+    letters in lower case, and a web address without its query or fragment
+    and without a ``/`` at the end of its path."""
+    folded = normalised.translate(_ASCII_LOWER)
+    if not _url_start(folded):
+        return folded
+    start, host, path, parts, _tail = _url_parts(folded)
+    if parts and not parts[-1]:
+        parts = parts[:-1]
+    return _join_url(start, host, path, parts, "")
+
+
+def _reaches_under(fence: str, resource: str) -> bool:
+    """Whether a fence (in :func:`_fence_form`) covers ``resource`` or
+    anything under it, at any depth: some first parts of the fence match
+    the resource whole, and what is left can match what lies below."""
+    url = bool(_url_start(resource))
+    if not url and _url_start(fence):
+        return False
+    mine, _ = _view(fence, url)
+    theirs, _ = _view(resource, url)
+    return any(_match_segments(mine[:end], theirs, url) for end in range(1, len(mine) + 1))
+
+
+def pattern_problem(exc: RuleError) -> str:
+    """The words for a resource pattern that does not load, as the policy
+    loader names them."""
+    if exc.reason:
+        return f"pattern is not a valid resource pattern, because {exc.reason}"
+    if str(exc).startswith("resource pattern has too many segments"):
+        return "pattern has more than 64 segments"
+    return "pattern is not a valid resource pattern"
+
+
+def except_list_problem(value: Any) -> Optional[str]:
+    """What is wrong with an entry's ``except`` value as a whole, or None."""
+    if not isinstance(value, list) or not 1 <= len(value) <= _MAX_EXCEPTS:
+        return f"must be a list of 1 to {_MAX_EXCEPTS} resource patterns"
+    return None
+
+
+def normalize_except(value: Any, resource: Optional[str]) -> str:
+    """One ``except`` pattern, normalised.
+
+    ``resource`` is the entry's own pattern, normalised, or None when it
+    does not load (the except is then checked on its own).
+
+    Raises:
+      RuleError: in a few plain words, what is wrong with it.
+    """
+    if not isinstance(value, str) or not value:
+        raise RuleError("must be a non-empty string")
+    if len(value) > _MAX_EXCEPT_LENGTH:
+        raise RuleError(f"must be at most {_MAX_EXCEPT_LENGTH} characters")
+    try:
+        normalised = normalize_pattern(value)
+    except RuleError as exc:
+        raise RuleError(pattern_problem(exc)) from exc
+    if _url_start(normalised) and _url_parts(normalised)[4]:
+        raise RuleError(
+            "must have no query or fragment, as an except covers a path whatever query a call adds"
+        )
+    if not is_plain(value):
+        raise RuleError(
+            "must be written plain, as a call it covers must be: printable ASCII with no %, "
+            "backslash or ;, no :: or :$, no ~ before a digit, and no part that ends in a dot "
+            "or a space"
+        )
+    if resource is not None:
+        if normalised == resource:
+            raise RuleError(
+                "is the whole of the entry's resource, so the entry would allow nothing"
+            )
+        if not resource_matches(resource, normalised):
+            raise RuleError("must lie inside the entry's resource")
+    return normalised
+
+
+# ---------------------------------------------------------------------------
 # Rule sets
 # ---------------------------------------------------------------------------
 
@@ -1269,14 +1382,37 @@ class RuleSet:
 
     by_did: Dict[str, List[Rule]] = field(default_factory=dict)
     malformed_reason: Optional[str] = None
+    #: Every block's entries that have an ``except`` list, by DID. A RuleSet
+    #: made from part of another (``Policy.rules_naming``) keeps them all, so
+    #: a fence holds wherever a check names its block.
+    fences: Dict[str, List[Rule]] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
         return self.malformed_reason is None
 
-    def check(self, did: str, action: str, target: str, resource: str) -> RuleDecision:
+    @property
+    def has_excepts(self) -> bool:
+        """Whether any entry has an ``except`` list."""
+        return bool(self.fences)
+
+    def check(
+        self, did: str, action: str, target: str, resource: str, chain: Sequence[str] = ()
+    ) -> RuleDecision:
         """Decide one call. The caller's own block and the ``"*"`` block are
-        both consulted; any allow wins."""
+        both consulted; any allow wins, unless an ``except`` covers the call.
+
+        An entry's ``except`` patterns refuse what they cover, whatever any
+        entry allows. They hold in the caller's block, the ``"*"`` block and
+        the block of every DID in ``chain`` (the DIDs of the caller's
+        delegation chain, root first), for a call the entry's own action and
+        target cover. Only the caller's own block and the ``"*"`` block
+        allow: a DID in the chain adds fences and nothing else. Where an
+        except holds, the resource as sent must be plain (see
+        :func:`is_plain`). A fenced call gets ``resource outside scope``, as
+        any call outside what is allowed does; only ``fence`` on the
+        decision names the entry.
+        """
         if self.malformed_reason is not None:
             return RuleDecision(False, REASON_MALFORMED_RULES)
 
@@ -1298,11 +1434,56 @@ class RuleSet:
                 continue
             act_matched = True
             if resource_matches(rule.resource, normalised):
+                fence = self._fence(did, action, target, resource, normalised, chain, False)
+                if fence is not None:
+                    return RuleDecision(False, REASON_RESOURCE_OUTSIDE_SCOPE, fence=fence)
                 return RuleDecision(True, ALLOWED, rule.id, rule.tier)
 
         if act_matched:
             return RuleDecision(False, REASON_RESOURCE_OUTSIDE_SCOPE)
         return RuleDecision(False, REASON_NO_MATCHING_RULE)
+
+    def fence_under(
+        self, did: str, action: str, target: str, resource: str, chain: Sequence[str] = ()
+    ) -> Optional[str]:
+        """The id of an entry whose ``except`` covers ``resource`` or anything
+        under it, for a grant that would cover all of it, else None. The same
+        blocks hold as in :meth:`check`, and a resource that is not plain
+        (see :func:`is_plain`) or not usable counts as fenced where an
+        except holds."""
+        normalised = normalize_resource(resource)
+        return self._fence(did, action, target, resource, normalised, chain, True)
+
+    def _fence(
+        self,
+        did: str,
+        action: str,
+        target: str,
+        resource: str,
+        normalised: Optional[str],
+        chain: Sequence[str],
+        under: bool,
+    ) -> Optional[str]:
+        """The id of the entry whose ``except`` covers the call (or, with
+        ``under``, anything under its resource), else None."""
+        if not self.fences:
+            return None
+        entries = [
+            rule
+            for name in dict.fromkeys((did, ANY, *chain))
+            for rule in self.fences.get(name, ())
+            if rule.matches_act(action, target)
+        ]
+        if not entries:
+            return None
+        if normalised is None or not is_plain(resource):
+            return entries[0].id
+        form = _fence_form(normalised)
+        covers = _reaches_under if under else resource_matches
+        for rule in entries:
+            if any(covers(_fence_form(pattern), form) for pattern in rule.excepts):
+                return rule.id
+        return None
 
 
 def _deny_all(reason: str) -> RuleSet:
@@ -1400,17 +1581,32 @@ def _parse_blocks(
             tier = values.get("tier")
             if tier is not None and tier not in TIERS:
                 raise RuleError(f"{where}.tier must be one of {', '.join(TIERS)}")
+            resource = normalize_pattern(values["resource"])
+            excepts: Tuple[str, ...] = ()
+            if "except" in values:
+                problem = except_list_problem(values["except"])
+                if problem is not None:
+                    raise RuleError(f"{where}.except {problem}")
+                patterns = []
+                for except_index, pattern in enumerate(values["except"]):
+                    try:
+                        patterns.append(normalize_except(pattern, resource))
+                    except RuleError as exc:
+                        raise RuleError(f"{where}.except[{except_index}] {exc}") from exc
+                excepts = tuple(patterns)
             parsed.append(
                 Rule(
                     action=values["action"],
                     target=values["target"],
-                    resource=normalize_pattern(values["resource"]),
+                    resource=resource,
                     id=rule_id or f"{did}#{entry_index}",
                     tier=tier,
+                    excepts=excepts,
                 )
             )
         by_did.setdefault(did, []).extend(parsed)
-    return RuleSet(by_did=by_did)
+    fences = {did: [r for r in rules if r.excepts] for did, rules in by_did.items()}
+    return RuleSet(by_did=by_did, fences={did: rules for did, rules in fences.items() if rules})
 
 
 def load_rules_file(path: Union[str, Path]) -> RuleSet:

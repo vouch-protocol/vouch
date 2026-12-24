@@ -43,7 +43,17 @@ from vouch.policy._file import (
     schema_path,
     vouch_dir,
 )
-from vouch.policy.rules import ANY, TIERS, RuleError, RuleSet, load_policy_rules, normalize_pattern
+from vouch.policy.rules import (
+    ANY,
+    TIERS,
+    RuleError,
+    RuleSet,
+    except_list_problem,
+    load_policy_rules,
+    normalize_except,
+    normalize_pattern,
+    pattern_problem,
+)
 
 __all__ = [
     "Policy",
@@ -437,6 +447,7 @@ class Policy:
                             "target": r.target,
                             "resource": r.resource,
                             **({"tier": r.tier} if r.tier else {}),
+                            **({"except": list(r.excepts)} if r.excepts else {}),
                         }
                         for r in entries
                     ],
@@ -1089,27 +1100,25 @@ class _Reader:
                 if not isinstance(entry, dict):
                     self.err(ep, "must be an object")
                     continue
-                self.obj(entry, ep, ("id", "action", "target", "resource", "tier"))
+                self.obj(entry, ep, ("id", "action", "target", "resource", "tier", "except"))
                 for key in ("action", "target"):
                     if key in entry or key == "action":
                         self.name(entry.get(key), f"{ep}/{key}")
                 if "target" not in entry and target is None and not target_written:
                     self.err(ep, "has no target and the policy has no top-level target")
                 resource = entry.get("resource")
+                normalised: Optional[str] = None
                 if not isinstance(resource, str) or not resource:
                     self.err(f"{ep}/resource", "must be a non-empty string")
                 elif len(resource) > 4096:
                     self.err(f"{ep}/resource", "must be at most 4096 characters")
                 else:
                     try:
-                        normalize_pattern(resource)
+                        normalised = normalize_pattern(resource)
                     except RuleError as exc:
-                        message = "pattern is not a valid resource pattern"
-                        if exc.reason:
-                            message += f", because {exc.reason}"
-                        elif str(exc).startswith("resource pattern has too many segments"):
-                            message = "pattern has more than 64 segments"
-                        self.err(f"{ep}/resource", message)
+                        self.err(f"{ep}/resource", pattern_problem(exc))
+                if "except" in entry:
+                    self.excepts(entry["except"], f"{ep}/except", normalised)
                 if "id" in entry and (not isinstance(entry["id"], str) or len(entry["id"]) > 256):
                     self.err(f"{ep}/id", "must be a string of at most 256 characters")
                 if "tier" in entry and entry["tier"] not in TIERS:
@@ -1121,6 +1130,19 @@ class _Reader:
         except RuleError as exc:  # pragma: no cover - every case is checked above
             self.err("/rules", str(exc))
             return RuleSet()
+
+    def excepts(self, value: Any, p: str, resource: Optional[str]) -> None:
+        """Check an allow entry's ``except`` list. ``resource`` is the entry's
+        own pattern, normalised, or None when it does not load."""
+        problem = except_list_problem(value)
+        if problem is not None:
+            self.err(p, problem)
+            return
+        for k, pattern in enumerate(value):
+            try:
+                normalize_except(pattern, resource)
+            except RuleError as exc:
+                self.err(f"{p}/{k}", str(exc))
 
     def freshness(self, value: Any) -> FreshnessPolicy:
         p = "/freshness"

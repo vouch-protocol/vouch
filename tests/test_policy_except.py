@@ -183,7 +183,9 @@ def test_the_decision_names_the_fence_for_the_log_and_nothing_else():
 def test_a_star_or_the_caller_in_the_chain_counts_once():
     rules = rules_of(fenced("did:web:a.example"), read_all("*", "everyone", "**"))
     for chain in (("*",), ("did:web:a.example",), ("did:web:a.example", "*", "did:web:a.example")):
-        assert not rules.check("did:web:a.example", "read", TARGET, "reports/private/x", chain=chain)
+        assert not rules.check(
+            "did:web:a.example", "read", TARGET, "reports/private/x", chain=chain
+        )
     # A "*" in a chain names no block of its own; a DID in it does.
     b = ("did:web:b.example", "read", TARGET, "reports/private/x")
     assert rules.check(*b, chain=("*",))
@@ -235,9 +237,7 @@ def test_the_signer_refuses_a_grant_that_reaches_into_a_fence():
     assert refused is not None and refused.reason == REASON_RESOURCE_OUTSIDE_SCOPE
     assert signing_refusal(policy, me, "read", TARGET, "reports/public", subtree=True) is None
     # A fence with a * in it reaches into every folder it can name.
-    starred = signer_policy(
-        {"did": me, "allow": [{**FENCED, "except": ["reports/*/private/**"]}]}
-    )
+    starred = signer_policy({"did": me, "allow": [{**FENCED, "except": ["reports/*/private/**"]}]})
     assert signing_refusal(starred, me, "read", TARGET, "reports/eu", subtree=True) is not None
     assert signing_refusal(starred, me, "read", TARGET, "reports/eu/public", subtree=True) is None
     assert rules_problem(policy.rules, me, "read", TARGET, "reports", subtree=True) is not None
@@ -288,9 +288,10 @@ def test_to_dict_keeps_every_except_and_reads_back_the_same():
     for resource in ("reports/private/x", "reports/public/x"):
         asked = ("did:web:me.example", "read", TARGET, resource)
         assert again.rules.check(*asked) == policy.rules.check(*asked)
-    assert "except" not in signer_policy(read_all("did:web:me.example")).to_dict()["rules"][0][
-        "allow"
-    ][0]
+    assert (
+        "except"
+        not in signer_policy(read_all("did:web:me.example")).to_dict()["rules"][0]["allow"][0]
+    )
 
 
 # -- the command line ---------------------------------------------------------

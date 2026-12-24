@@ -134,7 +134,13 @@ from vouch.delegation.grants import is_grant_intent
 from vouch.did import webvh as did_webvh
 from vouch.net.hosts import did_host
 from vouch.policy._revoked import RevokedList, refused_by, words
-from vouch.servers._signing_rules import allow_it, revoked_words, rules_problem, signing_refusal
+from vouch.servers._signing_rules import (
+    allow_it,
+    grant_chain_dids,
+    revoked_words,
+    rules_problem,
+    signing_refusal,
+)
 from vouch.verifier import REASON_NO_KEY
 
 
@@ -348,8 +354,12 @@ class _Rules:
     def __init__(self, rules: Any) -> None:
         self.rules = rules
 
-    def check(self, did: str, action: str, target: str, resource: str):
-        return self.rules.check(did, action, target, resource)
+    def check(self, did: str, action: str, target: str, resource: str, chain: Any = ()):
+        return self.rules.check(did, action, target, resource, chain)
+
+    @property
+    def has_excepts(self) -> bool:
+        return bool(self.rules.has_excepts)
 
 
 def _shield() -> _Rules:
@@ -2238,7 +2248,14 @@ def check_action(
     if is_own and _policy().signing.allow_any_action:
         return f"ALLOW: {action} on {resource} (signing.allowAnyAction)."
     rules = _policy().signer_rules(did) if is_own else _shield().rules
-    decision = rules.check(did, action, target, resource)
+    chain: Tuple[str, ...] = ()
+    if grant is not None and rules.has_excepts:
+        # The except lists of the grant's DIDs hold for what is signed under it.
+        try:
+            chain = grant_chain_dids(grant)
+        except (TypeError, ValueError) as exc:
+            return f"DENY: {exc}"
+    decision = rules.check(did, action, target, resource, chain)
     if decision.allow:
         return f"ALLOW: {action} on {resource} (rule {decision.rule_id})."
     fix = _rules_fix(decision.reason, did, action, target, resource, own_did=is_own)

@@ -686,13 +686,18 @@ class Guard:
         # decided on one reading of it.
         listed = self._revoked.text() if self._revoked is not None else None
 
-        # 5. The rules, on the claimed values (D4).
-        rules = p.rules.check(claimed, call.action, target or "", call.resource)
+        # 5. The rules, on the claimed values (D4). The DIDs a credential
+        # claims for its chain only add the fences of their blocks, so a
+        # claimed chain never allows more.
+        claimed_chain = [d for d in _credential_dids(credential)[1:] if isinstance(d, str)]
+        rules = p.rules.check(claimed, call.action, target or "", call.resource, claimed_chain)
         tier = call.tier or rules.tier or p.freshness.default_tier
         if not rules.allow:
             refusal, passport, _key = self._verified(credential, claimed, tier, text, listed)
             if refusal is None:
-                return _deny(rules.reason, passport=passport, issuer=printable)
+                return _deny(
+                    rules.reason, passport=passport, issuer=printable, note=_fence_note(rules)
+                )
             return _with(
                 refusal, issuer=printable, note=f"rules before verification: {rules.reason}"
             )
@@ -720,9 +725,11 @@ class Guard:
                 refusal = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=replica)
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
-        rules = p.rules.check(passport.iss, call.action, target or "", call.resource)
+        links = passport.delegation_chain or []
+        chain = [d for link in links for d in (link.issuer, link.subject)]
+        rules = p.rules.check(passport.iss, call.action, target or "", call.resource, chain)
         if not rules.allow:
-            return _deny(rules.reason, passport=passport, issuer=printable)
+            return _deny(rules.reason, passport=passport, issuer=printable, note=_fence_note(rules))
         tier = call.tier or rules.tier or p.freshness.default_tier
 
         # 8. Freshness for the tier.
@@ -1092,6 +1099,12 @@ class Guard:
             _loggable(_cut(shown, 300), 300),
             detail,
         )
+
+
+def _fence_note(rules: Any) -> Optional[str]:
+    """For the server's log: the entry whose ``except`` refused the call.
+    The caller's refusal never names it."""
+    return f"an except in rule {rules.fence}" if rules.fence else None
 
 
 def _cut(value: str, limit: int = 160) -> str:

@@ -3127,15 +3127,21 @@ def test_a_note_says_when_an_except_leaves_some_calls_out(place):
         file,
         {
             "version": 1,
-            "rules": [{"did": place.me.did, "allow": [{**allow, "except": ["reports/private/**"]}]}],
+            "rules": [
+                {"did": place.me.did, "allow": [{**allow, "except": ["reports/private/**"]}]}
+            ],
         },
     )
-    by = connect.CallSigner("files", {"read": {"resource": "reports/{path}"}}, policy=load_policy(str(file)))
+    by = connect.CallSigner(
+        "files", {"read": {"resource": "reports/{path}"}}, policy=load_policy(str(file))
+    )
     assert by.outside("read") == "all but what an except in your policy leaves out"
     # Another tool's except changes nothing here.
     other = {**allow, "action": "write", "except": ["reports/private/**"]}
     place.write(file, {"version": 1, "rules": [{"did": place.me.did, "allow": [allow, other]}]})
-    by = connect.CallSigner("files", {"read": {"resource": "reports/{path}"}}, policy=load_policy(str(file)))
+    by = connect.CallSigner(
+        "files", {"read": {"resource": "reports/{path}"}}, policy=load_policy(str(file))
+    )
     assert by.outside("read") == ""
 
 

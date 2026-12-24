@@ -498,7 +498,7 @@ class CallSigner:
         """For the owner, when the connection is set up: whether calls to a tool
         can be signed at all. ``""``, or what is in the way."""
         if self._signs_all(name):
-            return ""
+            return "all but what an except in your policy leaves out" if self._fenced(name) else ""
         spec = self.tools.get(name, {})
         if (spec.get("resource") or "").count("/") > _PARTS:
             return "too long to tell which calls can be signed"
@@ -532,6 +532,30 @@ class CallSigner:
             if without_policy._signs_some(name, granted):
                 return "not allowed by your policy"
         return "not in your grant"
+
+    def _fenced(self, name: str) -> bool:
+        """Whether an ``except`` in the policy holds for some calls to a tool:
+        one in the block of the signer's DID, the ``"*"`` block or the block
+        of a DID in its grant, on an entry for this action and target."""
+        if self.policy is None or not self.policy.rules.has_excepts:
+            return False
+        from vouch.policy.rules import ANY
+        from vouch.servers._signing_rules import grant_chain_dids
+
+        fences = self.policy.rules.fences
+        signer = resolve_signer()
+        names = [ANY] if signer is None else [ANY, signer.get_did()]
+        try:
+            parent = signer_grant(None).parent
+            names += grant_chain_dids(parent) if parent is not None else ()
+        except (TypeError, ValueError):
+            # A grant that cannot be read: every block's excepts may hold.
+            names = list(fences)
+        return any(
+            rule.matches_act(name, self.target)
+            for did in dict.fromkeys(names)
+            for rule in fences.get(did, ())
+        )
 
     def _inside_the_rules(self, signer: Any, intent: Dict[str, Any], parent: Any) -> None:
         if self.policy is None:

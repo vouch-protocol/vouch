@@ -9,7 +9,7 @@ import json
 import os
 import re
 import shlex
-from typing import Any, Dict, NamedTuple, Optional, Tuple
+from typing import Any, Dict, NamedTuple, Optional, Sequence, Tuple
 
 from vouch.policy._revoked import RevokedList, refused_by, words
 
@@ -223,24 +223,57 @@ def _rules_cover_subtree(rules: Any, did: str, action: str, target: str, resourc
 
 
 def rules_problem(
-    rules: Any, did: str, action: str, target: str, resource: str, *, subtree: bool = False
+    rules: Any,
+    did: str,
+    action: str,
+    target: str,
+    resource: str,
+    *,
+    subtree: bool = False,
+    chain: Sequence[str] = (),
 ) -> Optional[Tuple[str, str]]:
     """``(reason, checked resource)`` when the rules do not allow ``did`` the
     action, else None.
 
     With ``subtree`` the rules must also allow everything under the resource
-    (see :func:`_rules_cover_subtree`).
+    (see :func:`_rules_cover_subtree`), and no ``except`` may reach into it.
+    ``chain``: the DIDs of the grant ``did`` signs under, whose blocks'
+    ``except`` lists hold too (see RuleSet.check).
     """
     from vouch.policy.rules import REASON_RESOURCE_OUTSIDE_SCOPE
 
     checked_resources = (resource, _subtree_of(resource)) if subtree else (resource,)
     for checked in checked_resources:
-        decision = rules.check(did, action, target, checked)
+        decision = rules.check(did, action, target, checked, chain)
         if not decision.allow:
             return decision.reason, checked
     if subtree and not _rules_cover_subtree(rules, did, action, target, resource):
         return REASON_RESOURCE_OUTSIDE_SCOPE, _subtree_of(resource)
+    if subtree and rules.fence_under(did, action, target, resource, chain) is not None:
+        # A grant for the resource covers everything under it, and an except
+        # fences part of that.
+        return REASON_RESOURCE_OUTSIDE_SCOPE, _subtree_of(resource)
     return None
+
+
+def grant_chain_dids(parent: Any) -> Tuple[str, ...]:
+    """The DIDs a grant or grant chain names: each grant's issuer and the
+    delegatee it names, root first.
+
+    Raises:
+      TypeError, ValueError: ``parent`` is not a grant or grant chain.
+    """
+    from vouch.delegation.grants import parent_grants
+
+    dids = []
+    for grant in parent_grants(parent):
+        issuer = grant.get("issuer")
+        issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
+        subject = grant.get("credentialSubject")
+        intent = subject.get("intent") if isinstance(subject, dict) else None
+        delegatee = intent.get("delegatee") if isinstance(intent, dict) else None
+        dids += [d for d in (issuer, delegatee) if isinstance(d, str) and d]
+    return tuple(dids)
 
 
 def _grant_start(policy: Any, parent: Any) -> Tuple[Optional[str], Optional[str]]:
@@ -307,9 +340,19 @@ def signing_refusal(
     """
     if policy.signing.allow_any_action:
         return None
+    chain: Tuple[str, ...] = ()
+    if parent is not None and policy.rules.has_excepts:
+        # The except lists of every DID in the grant hold for what is signed
+        # under it, as they do at the guard that checks it.
+        try:
+            chain = grant_chain_dids(parent)
+        except (TypeError, ValueError) as exc:
+            from vouch.policy.rules import REASON_RESOURCE_OUTSIDE_SCOPE
+
+            return Refused(REASON_RESOURCE_OUTSIDE_SCOPE, resource, str(exc))
 
     def problem_with(rules: Any) -> Optional[Tuple[str, str]]:
-        return rules_problem(rules, did, action, target, resource, subtree=subtree)
+        return rules_problem(rules, did, action, target, resource, subtree=subtree, chain=chain)
 
     problem = problem_with(policy.signer_rules(did))
     why = None
@@ -346,6 +389,7 @@ def signing_problem(policy: Any, did: str, intent: Dict[str, Any], parent: Any) 
 __all__ = [
     "Refused",
     "allow_it",
+    "grant_chain_dids",
     "revoked_words",
     "rules_example",
     "rules_problem",

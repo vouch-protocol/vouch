@@ -987,13 +987,21 @@ ISSUER_DID = @@DID_LITERAL@@
 # The issuer's public key. Only credentials signed with its private half pass.
 ISSUER_PUBLIC_KEY = @@PUBLIC_KEY_JWK_LITERAL@@
 @@PQ_KEY_LINES@@POLICY = json.loads(Path(@@POLICY_LITERAL@@).read_text())
-# The actions the policy's rules allow this issuer (or every issuer, "*").
-ALLOWED_ACTIONS = {
-    entry["action"]
+# The policy's rules for this issuer (or every issuer, "*").
+ENTRIES = [
+    entry
     for block in POLICY["rules"]
     if block["did"] in (ISSUER_DID, "*")
     for entry in block["allow"]
-}
+]
+# This gate checks the action alone. A rule that names a resource, or leaves
+# part of one out with "except", needs vouch.Guard, which checks all of it.
+if any(entry.get("resource", "**") != "**" or "except" in entry for entry in ENTRIES):
+    raise SystemExit(
+        "This starter gate checks the action alone, and the policy limits resources. "
+        "Check calls with vouch.Guard, which reads all of the policy"
+    )
+ALLOWED_ACTIONS = {entry["action"] for entry in ENTRIES}
 MAX_TOKEN_BYTES = 256 * 1024
 
 
@@ -1037,12 +1045,20 @@ const ISSUER_DID = @@DID_LITERAL@@;
 // The issuer's public key. Only credentials signed with its private half pass.
 const ISSUER_PUBLIC_KEY = @@PUBLIC_KEY_JWK_OBJECT@@;
 @@PQ_KEY_LINES@@const POLICY = JSON.parse(readFileSync(@@POLICY_LITERAL@@, "utf-8"));
-// The actions the policy's rules allow this issuer (or every issuer, "*").
-const ALLOWED = new Set<string>(
-  POLICY.rules
-    .filter((block: { did: string }) => block.did === ISSUER_DID || block.did === "*")
-    .flatMap((block: { allow: { action: string }[] }) => block.allow.map((entry) => entry.action)),
-);
+// The policy's rules for this issuer (or every issuer, "*").
+type Entry = { action: string; resource?: string; except?: unknown };
+const ENTRIES: Entry[] = POLICY.rules
+  .filter((block: { did: string }) => block.did === ISSUER_DID || block.did === "*")
+  .flatMap((block: { allow: Entry[] }) => block.allow);
+// This gate checks the action alone. A rule that names a resource, or leaves
+// part of one out with "except", needs the SDK's Guard, which checks all of it.
+if (ENTRIES.some((entry) => (entry.resource ?? "**") !== "**" || "except" in entry)) {
+  throw new Error(
+    "This starter gate checks the action alone, and the policy limits resources. " +
+      "Check calls with Guard from @vouch-protocol-official/sdk, which reads all of the policy",
+  );
+}
+const ALLOWED = new Set<string>(ENTRIES.map((entry) => entry.action));
 
 export async function vouchMiddleware(req: Request, res: Response, next: NextFunction) {
   const token = req.header("Vouch-Credential");
@@ -1156,7 +1172,9 @@ func loadAllowed(path string) (map[string]bool, error) {
 		Rules []struct {
 			DID   string `json:"did"`
 			Allow []struct {
-				Action string `json:"action"`
+				Action   string          `json:"action"`
+				Resource *string         `json:"resource"`
+				Except   json.RawMessage `json:"except"`
 			} `json:"allow"`
 		} `json:"rules"`
 	}
@@ -1169,6 +1187,13 @@ func loadAllowed(path string) (map[string]bool, error) {
 			continue
 		}
 		for _, entry := range block.Allow {
+			// This gate checks the action alone. A rule that names a resource,
+			// or leaves part of one out with "except", needs the policy
+			// package's Guard, which checks all of it.
+			if (entry.Resource != nil && *entry.Resource != "**") || entry.Except != nil {
+				return nil, errors.New("this starter gate checks the action alone, and the policy limits " +
+					"resources. Check calls with the Guard of the go-sidecar policy package, which reads all of the policy")
+			}
 			if entry.Action != "" {
 				allowed[entry.Action] = true
 			}
