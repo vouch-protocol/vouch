@@ -24,10 +24,13 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
+use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
 use crate::error::{CoreError, Result};
 use crate::grant_chain::truthy;
-use crate::merkle::encode_multibase as mb64;
-use crate::rule_request::{object, present as member, refuse};
+use crate::merkle::encode_multibase;
+use crate::rule_request::{
+    credential_id, object, optional_text, present, protocol_time_ns, refuse,
+};
 use crate::signed_record::{Created, Signer};
 
 /// The type of a signed commitment.
@@ -42,9 +45,6 @@ pub const COMMITMENT_ALGORITHM: &str = "sha-256-jcs";
 pub const PRE_OUTCOME: &str = "pre-outcome-ordering";
 /// An anchor that shows only that the commitment existed by its time.
 pub const EXISTENCE_ONLY: &str = "existence-only";
-
-const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
-const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
 
 /// The deepest a signed record may nest. The strict reader stops one level
 /// before the reference does, so this is the most it reads.
@@ -70,7 +70,7 @@ fn unmb64(text: &str) -> Option<Vec<u8>> {
     }
     // The bytes may be a salt: both copies made here are wiped.
     let mut raw = Zeroizing::new(URL_SAFE_NO_PAD.decode(payload).ok()?);
-    let again = Zeroizing::new(mb64(&raw));
+    let again = Zeroizing::new(encode_multibase(&raw));
     (again.as_str() == text).then(|| core::mem::take(&mut *raw))
 }
 
@@ -92,7 +92,9 @@ pub fn commitment_digest(claim: &Value, salt: &[u8]) -> Result<[u8; 32]> {
 /// The digest of a claim read from a record, as text. None when the claim is
 /// no JSON object.
 fn digest_text(claim: &Value, salt: &[u8]) -> Option<String> {
-    commitment_digest(claim, salt).ok().map(|d| mb64(&d))
+    commitment_digest(claim, salt)
+        .ok()
+        .map(|d| encode_multibase(&d))
 }
 
 /// Whether a commitment carries an anchor that says its stamp came before the
@@ -114,16 +116,8 @@ pub fn claims_precedence(commitment: &Value) -> bool {
 // Reading a request
 // ---------------------------------------------------------------------------
 
-fn opt_text<'a>(request: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>> {
-    match member(request, name) {
-        None => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s)),
-        Some(_) => refuse(format!("{name} must be text")),
-    }
-}
-
 fn opt_bool(request: &Map<String, Value>, name: &str) -> Result<Option<bool>> {
-    match member(request, name) {
+    match present(request, name) {
         None => Ok(None),
         Some(Value::Bool(b)) => Ok(Some(*b)),
         Some(_) => refuse(format!("{name} must be true or false")),
@@ -134,7 +128,7 @@ fn opt_object<'a>(
     request: &'a Map<String, Value>,
     name: &str,
 ) -> Result<Option<&'a Map<String, Value>>> {
-    match member(request, name) {
+    match present(request, name) {
         None => Ok(None),
         Some(Value::Object(o)) => Ok(Some(o)),
         Some(_) => refuse(format!("{name} must be a JSON object")),
@@ -144,21 +138,15 @@ fn opt_object<'a>(
 /// A protocol time, written the way the reference writes it: whole seconds,
 /// UTC, `YYYY-MM-DDTHH:MM:SSZ`.
 fn whole_seconds(value: &str, name: &str) -> Result<String> {
-    let seconds = crate::time::iso_to_epoch_seconds(value)
-        .map_err(|_| CoreError::Json(format!("{name} must be a protocol time")))?;
-    Ok(crate::time::epoch_seconds_to_iso(seconds))
+    let seconds = protocol_time_ns(value, name)?.div_euclid(1_000_000_000);
+    // The time grammar keeps every instant inside years 1 to 9999.
+    Ok(crate::time::epoch_seconds_to_iso(seconds as i64))
 }
 
-/// A public key in any form [`crate::signed_record`] takes. The outer None
-/// is a key that is not there. The inner None is a key that is there and
-/// cannot be used.
-fn key_member(request: &Map<String, Value>, name: &str) -> Result<Option<Option<[u8; 32]>>> {
-    Ok(crate::signed_record::key_member(request, name)?.map(|key| key.raw().copied()))
-}
-
-/// A signed record given as text. Its JSON is read here, strictly.
-fn record_text<'a>(request: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>> {
-    match member(request, name) {
+/// A signed record given as text, handed back as the text itself. Its JSON is
+/// read here, strictly, with the nesting rule of this file.
+fn raw_record_text<'a>(request: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>> {
+    match present(request, name) {
         None => Ok(None),
         Some(Value::String(s)) => Ok(Some(s)),
         Some(_) => refuse(format!(
@@ -193,14 +181,6 @@ fn signed_answer(credential: Value, signer: &Signer) -> Result<Map<String, Value
     }
 }
 
-/// A credential id: the one given, else a new `urn:uuid` (version 4).
-fn credential_id(given: Option<&str>) -> Result<String> {
-    match given.filter(|id| !id.is_empty()) {
-        Some(id) => Ok(id.to_string()),
-        None => crate::issuance::new_credential_id(),
-    }
-}
-
 fn credential_shell(
     kind: &str,
     id: String,
@@ -219,7 +199,7 @@ fn credential_shell(
 /// The salt member of a request, read strictly. An empty salt is refused: it
 /// would make a record that no check accepts.
 fn salt_member(request: &Map<String, Value>) -> Result<Option<Zeroizing<Vec<u8>>>> {
-    match opt_text(request, "salt")? {
+    match optional_text(request, "salt")? {
         None => Ok(None),
         Some(text) => {
             let raw = Zeroizing::new(
@@ -298,7 +278,7 @@ pub(crate) fn commit_outcome_json(request: &Value) -> Result<Value> {
         ],
     )?;
     let signer = signer_member(request)?;
-    let claim = match member(request, "claim") {
+    let claim = match present(request, "claim") {
         Some(c @ Value::Object(_)) => c,
         _ => return refuse("claim must be a JSON object"),
     };
@@ -324,17 +304,17 @@ pub(crate) fn commit_outcome_json(request: &Value) -> Result<Value> {
     }
     let salt_bytes: &[u8] = salt.as_deref().map_or(&[], |s| s.as_slice());
     let digest = commitment_digest(claim, salt_bytes)?;
-    let anchor = anchors(member(request, "anchor"))?;
-    let subject = opt_text(request, "subject")?.filter(|s| !s.is_empty());
-    let claim_type = opt_text(request, "claimType")?.unwrap_or("prediction");
-    let valid_from = match opt_text(request, "validFrom")? {
+    let anchor = anchors(present(request, "anchor"))?;
+    let subject = optional_text(request, "subject")?.filter(|s| !s.is_empty());
+    let claim_type = optional_text(request, "claimType")?.unwrap_or("prediction");
+    let valid_from = match optional_text(request, "validFrom")? {
         Some(t) => whole_seconds(t, "validFrom")?,
         None => signer.created.clone().unwrap_or_default(),
     };
 
     let mut block = Map::new();
     block.insert("algorithm".into(), json!(COMMITMENT_ALGORITHM));
-    block.insert("digest".into(), Value::String(mb64(&digest)));
+    block.insert("digest".into(), Value::String(encode_multibase(&digest)));
     block.insert("salted".into(), Value::Bool(salt.is_some()));
     if let Some(list) = anchor {
         block.insert("anchor".into(), Value::Array(list));
@@ -352,7 +332,7 @@ pub(crate) fn commit_outcome_json(request: &Value) -> Result<Value> {
     }
     let mut credential = credential_shell(
         COMMITMENT_TYPE,
-        credential_id(opt_text(request, "credentialId")?)?,
+        credential_id(request)?,
         &signer.did,
         valid_from,
     );
@@ -364,7 +344,7 @@ pub(crate) fn commit_outcome_json(request: &Value) -> Result<Value> {
     let mut answer = signed_answer(Value::Object(credential), &signer)?;
     let mut secret = json!({
         "claim": claim,
-        "salt": salt.as_deref().map(|s| mb64(s)),
+        "salt": salt.as_deref().map(|s| encode_multibase(s)),
     });
     let secret_text = json_text(&secret);
     crate::jcs::wipe_strings(&mut secret);
@@ -495,7 +475,7 @@ fn commitment_check(
     let (Some(block), Some(digest)) = (block, digest) else {
         return no("commitment_digest_missing");
     };
-    if let Some(claim) = member(subject, "claim") {
+    if let Some(claim) = present(subject, "claim") {
         // A salted digest cannot be checked against a public claim.
         if truthy(block.get("salted")) {
             return no("public_claim_with_salted_commitment");
@@ -525,7 +505,7 @@ fn subject_text(subject: &Map<String, Value>) -> Result<Value> {
 pub(crate) fn verify_commitment_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let request = object(request, &["fn", "commitment", "publicKey"])?;
-    let text = record_text(request, "commitment")?
+    let text = raw_record_text(request, "commitment")?
         .ok_or_else(|| CoreError::Json("commitment is required".into()))?;
     let key = crate::signed_record::required_raw_key(request, "publicKey")?;
     let record = read_record(text);
@@ -582,19 +562,19 @@ pub(crate) fn attest_outcome_json(request: &Value) -> Result<Value> {
     let signer = signer_member(request)?;
     let outcome = opt_object(request, "outcome")?
         .ok_or_else(|| CoreError::Json("outcome must be a JSON object".into()))?;
-    let commitment_text = record_text(request, "commitment")?
+    let commitment_text = raw_record_text(request, "commitment")?
         .ok_or_else(|| CoreError::Json("commitment is required".into()))?;
     let commitment = strict_input(commitment_text, "commitment")?;
     let commitment = commitment
         .as_object()
         .ok_or_else(|| CoreError::Json("commitment must be a JSON object".into()))?;
     let no_digest = || CoreError::Json("commitment carries no digest".into());
-    let csubject = match member(commitment, "credentialSubject") {
+    let csubject = match present(commitment, "credentialSubject") {
         None => None,
         Some(Value::Object(s)) => Some(s),
         Some(_) => return Err(no_digest()),
     };
-    let ccommit = match csubject.and_then(|s| member(s, "commitment")) {
+    let ccommit = match csubject.and_then(|s| present(s, "commitment")) {
         None => None,
         Some(Value::Object(c)) => Some(c),
         Some(_) => return Err(no_digest()),
@@ -605,7 +585,7 @@ pub(crate) fn attest_outcome_json(request: &Value) -> Result<Value> {
         .filter(|d| !d.is_empty())
         .ok_or_else(no_digest)?;
 
-    let mut secret = match record_text(request, "secret")? {
+    let mut secret = match raw_record_text(request, "secret")? {
         None => None,
         Some(text) => match strict_input(text, "secret")? {
             Value::Object(s) => Some(s),
@@ -637,9 +617,9 @@ fn settle(
     outcome: &Map<String, Value>,
     secret: &Option<Map<String, Value>>,
 ) -> Result<Map<String, Value>> {
-    let claim = member(request, "claim")
-        .or_else(|| secret.as_ref().and_then(|s| member(s, "claim")))
-        .or_else(|| csubject.and_then(|s| member(s, "claim")))
+    let claim = present(request, "claim")
+        .or_else(|| secret.as_ref().and_then(|s| present(s, "claim")))
+        .or_else(|| csubject.and_then(|s| present(s, "claim")))
         .ok_or_else(|| {
             CoreError::Json("the revealed claim is required to settle a commitment".into())
         })?;
@@ -662,18 +642,18 @@ fn settle(
         return refuse("the salt is required to settle a salted commitment");
     }
     let salt_bytes: &[u8] = salt.as_deref().map_or(&[], |s| s.as_slice());
-    if mb64(&commitment_digest(claim, salt_bytes)?) != committed {
+    if encode_multibase(&commitment_digest(claim, salt_bytes)?) != committed {
         return refuse("revealed claim does not match the commitment digest");
     }
 
-    let valid_from = match opt_text(request, "validFrom")? {
+    let valid_from = match optional_text(request, "validFrom")? {
         Some(t) => whole_seconds(t, "validFrom")?,
         None => signer.created.clone().unwrap_or_default(),
     };
     let mut reveal = Map::new();
     reveal.insert("claim".into(), claim.clone());
     if let Some(s) = salt.as_deref() {
-        reveal.insert("salt".into(), Value::String(mb64(s)));
+        reveal.insert("salt".into(), Value::String(encode_multibase(s)));
     }
     let mut outcome_block = outcome.clone();
     if let Some(matches) = opt_bool(request, "matches")? {
@@ -694,8 +674,8 @@ fn settle(
     credential_subject.insert("commitment".into(), Value::Object(cited));
     credential_subject.insert("reveal".into(), Value::Object(reveal));
     credential_subject.insert("outcome".into(), Value::Object(outcome_block));
-    let venue = opt_text(request, "settlementVenue")?;
-    let reference = opt_text(request, "settlementRef")?;
+    let venue = optional_text(request, "settlementVenue")?;
+    let reference = optional_text(request, "settlementRef")?;
     if venue.is_some() || reference.is_some() {
         let mut settlement = Map::new();
         if let Some(v) = venue {
@@ -708,7 +688,7 @@ fn settle(
     }
     let mut credential = credential_shell(
         ATTESTATION_TYPE,
-        credential_id(opt_text(request, "credentialId")?)?,
+        credential_id(request)?,
         &signer.did,
         valid_from,
     );
@@ -758,7 +738,7 @@ fn attestation_check<'a>(
     let (Some(reveal), Some(cited)) = (reveal, cited) else {
         return no("reveal_or_commitment_missing");
     };
-    let claim = member(reveal, "claim");
+    let claim = present(reveal, "claim");
     let cited_digest = cited
         .get("digest")
         .and_then(Value::as_str)
@@ -766,7 +746,7 @@ fn attestation_check<'a>(
     let (Some(claim), Some(cited_digest)) = (claim, cited_digest) else {
         return no("reveal_or_commitment_missing");
     };
-    let salt = match member(reveal, "salt") {
+    let salt = match present(reveal, "salt") {
         None => Vec::new(),
         Some(given) => match given.as_str().and_then(unmb64) {
             None => return no("reveal_malformed"),
@@ -818,7 +798,7 @@ fn attestation_check<'a>(
         reasons.push("committed_at_mismatch");
     }
     // The claim the commitment shows in public must be the claim revealed.
-    if let Some(public) = member(csubject, "claim") {
+    if let Some(public) = present(csubject, "claim") {
         if !same(Some(public), Some(claim)) {
             reasons.push("revealed_claim_differs_from_public_claim");
         }
@@ -863,11 +843,15 @@ pub(crate) fn verify_attestation_json(request: &Value) -> Result<Value> {
             "committerPublicKey",
         ],
     )?;
-    let text = record_text(request, "attestation")?
+    let text = raw_record_text(request, "attestation")?
         .ok_or_else(|| CoreError::Json("attestation is required".into()))?;
     let key = crate::signed_record::required_raw_key(request, "publicKey")?;
-    let commitment_text = record_text(request, "commitment")?;
-    let committer_key = match (commitment_text, key_member(request, "committerPublicKey")?) {
+    let commitment_text = raw_record_text(request, "commitment")?;
+    let committer_key = match (
+        commitment_text,
+        crate::signed_record::key_member(request, "committerPublicKey")?
+            .map(|key| key.raw().copied()),
+    ) {
         (Some(_), None) => {
             return refuse(
                 "committerPublicKey is required with a commitment: a check is never made \
@@ -916,12 +900,12 @@ pub(crate) fn timestamp_anchor_json(request: &Value) -> Result<Value> {
         request,
         &["fn", "method", "reference", "recomputeCmd", "establishes"],
     )?;
-    let method = opt_text(request, "method")?.unwrap_or("");
-    let reference = opt_text(request, "reference")?.unwrap_or("");
+    let method = optional_text(request, "method")?.unwrap_or("");
+    let reference = optional_text(request, "reference")?.unwrap_or("");
     if method.is_empty() || reference.is_empty() {
         return refuse("an anchor needs a method and a reference");
     }
-    let establishes = opt_text(request, "establishes")?.unwrap_or(EXISTENCE_ONLY);
+    let establishes = optional_text(request, "establishes")?.unwrap_or(EXISTENCE_ONLY);
     if establishes != PRE_OUTCOME && establishes != EXISTENCE_ONLY {
         return refuse("establishes must be 'pre-outcome-ordering' or 'existence-only'");
     }
@@ -929,7 +913,7 @@ pub(crate) fn timestamp_anchor_json(request: &Value) -> Result<Value> {
     anchor.insert("method".into(), json!(method));
     anchor.insert("reference".into(), json!(reference));
     anchor.insert("establishes".into(), json!(establishes));
-    if let Some(cmd) = opt_text(request, "recomputeCmd")? {
+    if let Some(cmd) = optional_text(request, "recomputeCmd")? {
         anchor.insert("recomputeCmd".into(), json!(cmd));
     }
     Ok(json!({ "anchor": anchor }))
@@ -964,11 +948,11 @@ pub(crate) fn accountability_pointer_json(request: &Value) -> Result<Value> {
             "publishesLosses",
         ],
     )?;
-    let ledger = opt_text(request, "ledger")?.unwrap_or("");
+    let ledger = optional_text(request, "ledger")?.unwrap_or("");
     if ledger.is_empty() {
         return refuse("ledger is required");
     }
-    let model = opt_text(request, "reputationModel")?;
+    let model = optional_text(request, "reputationModel")?;
     if model.is_some_and(|m| m != "recomputable" && m != "asserted-score") {
         return refuse("reputationModel must be 'recomputable' or 'asserted-score'");
     }
@@ -976,7 +960,7 @@ pub(crate) fn accountability_pointer_json(request: &Value) -> Result<Value> {
     pointer.insert("type".into(), json!(RECORD_TYPE));
     pointer.insert("ledger".into(), json!(ledger));
     for name in OPTIONAL {
-        if let Some(value) = opt_text(request, name)? {
+        if let Some(value) = optional_text(request, name)? {
             pointer.insert(name.into(), json!(value));
         }
     }

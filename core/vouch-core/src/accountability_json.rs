@@ -7,73 +7,50 @@
 use serde_json::Value;
 
 use crate::error::{CoreError, Result};
-use crate::rule_request::{rule_name, unknown_rule, with_secrets};
+use crate::rule_request::{rule_from, with_secrets, Rule};
 use crate::{
     audit_trail, capability, deliberation, flight_recorder, history, justification, merkle,
     outcomes, transparency,
 };
 
-const RULES: &[&str] = &[
-    "trailAppend",
-    "trailRead",
-    "signedHead",
-    "signedExport",
-    "verifyExport",
-    "buildOversight",
-    "verifyOversight",
-    "entryDigest",
-    "logRoot",
-    "inclusionProof",
-    "consistencyProof",
-    "signTreeHead",
-    "verifyTreeHead",
-    "checkInclusion",
-    "checkConsistency",
-    "merkleTree",
-    "verifyMerkleProof",
-    "commitOutcome",
-    "verifyCommitment",
-    "attestOutcome",
-    "verifyAttestation",
-    "timestampAnchor",
-    "accountabilityPointer",
-    "recorderLine",
-    "history",
-    "historyTable",
+/// Every rule of this entry, by its name in `fn`. This is the one list of
+/// them.
+const RULES: &[(&str, Rule)] = &[
+    ("trailAppend", audit_trail::trail_append_json),
+    ("trailRead", audit_trail::trail_read_json),
+    ("signedHead", audit_trail::signed_head_json),
+    ("signedExport", audit_trail::signed_export_json),
+    ("verifyExport", audit_trail::verify_export_json),
+    ("buildOversight", audit_trail::build_oversight_json),
+    ("verifyOversight", audit_trail::verify_oversight_json),
+    ("entryDigest", transparency::entry_digest_json),
+    ("logRoot", transparency::log_root_json),
+    ("inclusionProof", transparency::inclusion_proof_json),
+    ("consistencyProof", transparency::consistency_proof_json),
+    ("signTreeHead", transparency::sign_tree_head_json),
+    ("verifyTreeHead", transparency::verify_tree_head_json),
+    ("checkInclusion", transparency::check_inclusion_json),
+    ("checkConsistency", transparency::check_consistency_json),
+    ("merkleTree", merkle::merkle_tree_json),
+    ("verifyMerkleProof", merkle::verify_merkle_proof_json),
+    ("commitOutcome", outcomes::commit_outcome_json),
+    ("verifyCommitment", outcomes::verify_commitment_json),
+    ("attestOutcome", outcomes::attest_outcome_json),
+    ("verifyAttestation", outcomes::verify_attestation_json),
+    ("timestampAnchor", outcomes::timestamp_anchor_json),
+    (
+        "accountabilityPointer",
+        outcomes::accountability_pointer_json,
+    ),
+    ("recorderLine", flight_recorder::recorder_line_json),
+    ("history", history::history_json),
+    ("historyTable", history::history_table_json),
 ];
 
 /// Every accountability rule as one JSON request, with the rule's name in
 /// `fn`.
 pub fn rules_json(request: &Value) -> Result<Value> {
-    match rule_name(request)? {
-        "trailAppend" => audit_trail::trail_append_json(request),
-        "trailRead" => audit_trail::trail_read_json(request),
-        "signedHead" => audit_trail::signed_head_json(request),
-        "signedExport" => audit_trail::signed_export_json(request),
-        "verifyExport" => audit_trail::verify_export_json(request),
-        "buildOversight" => audit_trail::build_oversight_json(request),
-        "verifyOversight" => audit_trail::verify_oversight_json(request),
-        "entryDigest" => transparency::entry_digest_json(request),
-        "logRoot" => transparency::log_root_json(request),
-        "inclusionProof" => transparency::inclusion_proof_json(request),
-        "consistencyProof" => transparency::consistency_proof_json(request),
-        "signTreeHead" => transparency::sign_tree_head_json(request),
-        "verifyTreeHead" => transparency::verify_tree_head_json(request),
-        "checkInclusion" => transparency::check_inclusion_json(request),
-        "checkConsistency" => transparency::check_consistency_json(request),
-        "merkleTree" => merkle::merkle_tree_json(request),
-        "verifyMerkleProof" => merkle::verify_merkle_proof_json(request),
-        "commitOutcome" => outcomes::commit_outcome_json(request),
-        "verifyCommitment" => outcomes::verify_commitment_json(request),
-        "attestOutcome" => outcomes::attest_outcome_json(request),
-        "verifyAttestation" => outcomes::verify_attestation_json(request),
-        "timestampAnchor" => outcomes::timestamp_anchor_json(request),
-        "accountabilityPointer" => outcomes::accountability_pointer_json(request),
-        "recorderLine" => flight_recorder::recorder_line_json(request),
-        "history" => history::history_json(request),
-        "historyTable" => history::history_table_json(request),
-        _ => unknown_rule(RULES),
-    }
+    rule_from(RULES, request)?(request)
 }
 
 /// [`rules_json`] on a request text that may hold a seed. The text and the
@@ -81,8 +58,6 @@ pub fn rules_json(request: &Value) -> Result<Value> {
 pub fn rules_json_text(request: String) -> Result<Value> {
     with_secrets(request, rules_json)
 }
-
-type Rule = fn(&Value) -> Result<Value>;
 
 /// The rules of `vouch_reasoning_rules` that are written in their own files.
 /// Their request text is read strictly. This is the one list of them.
@@ -103,11 +78,7 @@ const REASONING_RULES: &[(&str, Rule)] = &[
 ];
 
 fn reasoning_entry(request: &Value) -> Option<Rule> {
-    let name = rule_name(request).ok()?;
-    REASONING_RULES
-        .iter()
-        .find(|(known, _)| *known == name)
-        .map(|(_, rule)| *rule)
+    rule_from(REASONING_RULES, request).ok()
 }
 
 /// True when the request names one of [`REASONING_RULES`]: its text is then

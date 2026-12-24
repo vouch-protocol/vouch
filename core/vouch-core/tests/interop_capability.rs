@@ -1007,6 +1007,33 @@ fn each_caveat_at_its_edge() {
 }
 
 #[test]
+fn a_caveat_id_goes_into_the_reason_only_when_short_and_plain() {
+    let ceiling = |id: Value| json!({"type": "value_ceiling", "id": id, "params": {"field": "amount", "max": 200}});
+    let over = json!({"amount": 300});
+    let long = "X".repeat(5000) + "\n\u{1b}[31mINJECT";
+    for (id, want) in [
+        (json!("cap-1.a_b:c"), "caveat_denied:cap-1.a_b:c"),
+        (
+            json!("x".repeat(128)),
+            &*format!("caveat_denied:{}", "x".repeat(128)),
+        ),
+        (json!("x".repeat(129)), "caveat_denied"),
+        (json!(long), "caveat_denied"),
+        (json!("a b"), "caveat_denied"),
+        (json!("caf\u{e9}"), "caveat_denied"),
+        (json!("a\u{1b}"), "caveat_denied"),
+        (json!(""), "caveat_denied"),
+        (json!(5), "caveat_malformed"),
+    ] {
+        assert_eq!(
+            evaluate(ceiling(id.clone()), over.clone()),
+            json!({"ok": false, "reason": want}),
+            "{id}"
+        );
+    }
+}
+
+#[test]
 fn a_caveat_that_cannot_be_checked_says_no() {
     for (caveat, want) in [
         (json!({"type": "does_not_exist"}), "caveat_unknown_type"),

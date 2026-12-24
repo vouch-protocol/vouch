@@ -57,6 +57,16 @@ def test_generator_writes_the_same_files(folder, tmp_path):
         assert (tmp_path / name).read_bytes() == (VECTORS / folder / name).read_bytes(), name
 
 
+def test_deliberation_generator_writes_the_same_vector():
+    """The deliberation vector is the text its generator builds, byte for byte."""
+    from vouch.profiles.reasoning import deliberation
+
+    if not hasattr(deliberation, "REQUIRE_WITNESS_BY_DEFAULT"):
+        pytest.skip("the deliberation vector is built by the checker that needs a witness")
+    built = json.dumps(_generator("deliberation").build(), indent=2) + "\n"
+    assert built.encode("utf-8") == (VECTORS / "deliberation" / "vector.json").read_bytes()
+
+
 # ---------------------------------------------------------------------------
 # Lines
 # ---------------------------------------------------------------------------

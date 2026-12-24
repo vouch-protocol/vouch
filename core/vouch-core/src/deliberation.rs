@@ -31,9 +31,10 @@
 //! that cannot be used checks nothing.
 //!
 //! What stays with the caller: the keys (take them from a source you trust),
-//! the class (it is the agent's own word; give your own rule for that kind of
-//! action as `minClass`), collecting vetoes before the check, and keeping the
-//! ids of the executions you accepted, so that each counts once.
+//! the class and the wait (they are the agent's own word; give your own rule
+//! for that kind of action as `minClass` and `minWaitSeconds`), collecting
+//! vetoes before the check, and keeping the ids of the executions you
+//! accepted, so that each counts once.
 //!
 //! Nothing here reads a file, the clock or the network. The host gives every
 //! time.
@@ -43,9 +44,10 @@ use sha2::{Digest, Sha256};
 
 use crate::error::Result;
 use crate::grant_chain::truthy;
-use crate::merkle::encode_multibase as mb64;
+use crate::merkle::encode_multibase;
 use crate::rule_request::{
-    get, has_type, obj, object, present, record_text, record_texts, refused, required, too_deep,
+    credential_id, get, has_type, obj, object, present, protocol_time, protocol_time_ns,
+    record_text, record_texts, refused, required, required_record, too_deep,
 };
 use crate::signed_record::{
     document_answer, key_member, required_key, signer_member, Created, Key,
@@ -88,6 +90,8 @@ pub const REQUIRE_WITNESS_BY_DEFAULT: bool = true;
 pub use crate::reasoning::REASON_INVALID_PROOF;
 /// The record is not a `VouchExecuteCredential`.
 pub const REASON_NOT_EXECUTE: &str = "not_execute_credential";
+/// The record is not a `VouchIntentCredential`.
+pub const REASON_NOT_INTENT: &str = "not_intent_credential";
 /// The execution is for another announcement or another action.
 pub const REASON_INTENT_MISMATCH: &str = "intent_mismatch";
 /// The execution is signed by someone other than the agent that announced it.
@@ -112,6 +116,9 @@ pub const REASON_VETO_NOT_CHECKED: &str = "veto_not_checked";
 /// The announcement gives the action a safer class than the caller's own
 /// rule (`minClass`).
 pub const REASON_CLASS_BELOW_MINIMUM: &str = "class_below_minimum";
+/// The announcement sets a shorter wait than the caller's own rule
+/// (`minWaitSeconds`).
+pub const REASON_WAIT_BELOW_MINIMUM: &str = "wait_below_minimum";
 /// The same action was also announced with more care.
 pub const REASON_INTENT_WEAKENED: &str = "intent_weakened";
 /// An announcement of the same action with more care is not verified by the
@@ -136,17 +143,6 @@ const MAX_DID_IN_REASON: usize = 256;
 // ---------------------------------------------------------------------------
 // Reading requests and records
 // ---------------------------------------------------------------------------
-
-fn text<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
-    required(request, name)?
-        .as_str()
-        .ok_or_else(|| refused(format!("{name} must be text")))
-}
-
-/// A protocol time from the host, as exact nanoseconds.
-fn time(request: &Map<String, Value>, name: &str) -> Result<i128> {
-    crate::time::parse_protocol_time_ns(text(request, name)?)
-}
 
 fn issuer(credential: &Value) -> Option<&str> {
     crate::credentials::issuer_did(credential)
@@ -273,7 +269,9 @@ pub fn action_digest(intent: &Value) -> Result<String> {
     if !intent.is_object() {
         return Err(refused("intent must be a JSON object"));
     }
-    Ok(mb64(&Sha256::digest(crate::jcs::canonicalize(intent))))
+    Ok(encode_multibase(&Sha256::digest(crate::jcs::canonicalize(
+        intent,
+    ))))
 }
 
 /// The digest that names one announcement: multibase SHA-256 of its
@@ -286,7 +284,7 @@ pub fn announcement_digest(credential: &Value) -> Result<String> {
     };
     let mut unsigned = members.clone();
     unsigned.remove("proof");
-    Ok(mb64(&Sha256::digest(crate::jcs::canonicalize(
+    Ok(encode_multibase(&Sha256::digest(crate::jcs::canonicalize(
         &Value::Object(unsigned),
     ))))
 }
@@ -334,16 +332,6 @@ fn is_plain_did(did: &str) -> bool {
 // Making the three records
 // ---------------------------------------------------------------------------
 
-/// The credential's id: the one given, else a fresh `urn:uuid:` id.
-fn credential_id(request: &Map<String, Value>) -> Result<String> {
-    match present(request, "credentialId") {
-        None => crate::issuance::new_credential_id(),
-        Some(Value::String(id)) if id.is_empty() => crate::issuance::new_credential_id(),
-        Some(Value::String(id)) => Ok(id.clone()),
-        Some(_) => Err(refused("credentialId must be text")),
-    }
-}
-
 /// The start of every record: contexts, types, id, issuer and `validFrom`.
 fn record(
     request: &Map<String, Value>,
@@ -355,8 +343,8 @@ fn record(
     credential.insert(
         "@context".into(),
         json!([
-            crate::reasoning::VC_CONTEXT_V2,
-            crate::reasoning::VOUCH_CONTEXT_V1
+            crate::credentials::VC_CONTEXT_V2,
+            crate::credentials::VOUCH_CONTEXT_V1
         ]),
     );
     credential.insert("type".into(), json!(["VerifiableCredential", kind]));
@@ -450,7 +438,7 @@ pub(crate) fn commit_intent_json(request: &Value) -> Result<Value> {
             "class {class:?} is irreversible and requires minSeconds > 0"
         )));
     }
-    let opened = crate::issuance::format_protocol_time(time(r, "opensAt")?)?;
+    let opened = crate::issuance::format_protocol_time(protocol_time(r, "opensAt")?.1)?;
 
     let mut window = Map::new();
     window.insert("minSeconds".into(), json!(wait));
@@ -478,29 +466,42 @@ pub(crate) fn commit_intent_json(request: &Value) -> Result<Value> {
     finish(&signer, credential, &opened)
 }
 
-/// `{"credential": text, "publicKey"}` to `{"ok", "subject"}`: the
+/// `{"credential": text, "publicKey"}` to `{"ok", "reason", "subject"}`: the
 /// announcement is signed under the key by the agent it names, and the action
-/// shown is the one its digest fixes.
+/// shown is the one its digest fixes. `subject` is the credential subject's
+/// JSON text when it holds, so no number in it changes on the way, else null.
+/// The reason is `not_intent_credential`, `invalid_proof` or
+/// `intent_mismatch` (the action shown is not the one its digest fixes), or
+/// null when it holds.
 pub(crate) fn verify_intent_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let r = object(request, &["fn", "credential", "publicKey"])?;
-    let credential =
-        record_text(r, "credential")?.ok_or_else(|| refused("credential is required"))?;
+    let credential = required_record(r, "credential")?;
     let key = required_key(r, "publicKey")?;
     let subject = obj(&credential, &["credentialSubject"]);
-    let ok = has_type(&credential, INTENT_TYPE)
-        && signed_as_issuer(&credential, Some(&key))
-        && announced_digest(subject).is_some();
+    let reason = if !has_type(&credential, INTENT_TYPE) {
+        Some(REASON_NOT_INTENT)
+    } else if !signed_as_issuer(&credential, Some(&key)) {
+        Some(REASON_INVALID_PROOF)
+    } else if announced_digest(subject).is_none() {
+        Some(REASON_INTENT_MISMATCH)
+    } else {
+        None
+    };
+    let ok = reason.is_none();
     let subject = match subject {
-        Some(subject) if ok => Value::Object(subject.clone()),
+        Some(subject) if ok => Value::String(
+            serde_json::to_string(subject)
+                .map_err(|e| crate::error::CoreError::Json(e.to_string()))?,
+        ),
         _ => Value::Null,
     };
-    Ok(json!({"ok": ok, "subject": subject}))
+    Ok(json!({"ok": ok, "reason": reason, "subject": subject}))
 }
 
 /// The announcement a builder acts on, given as JSON text.
 fn intent_member(r: &Map<String, Value>) -> Result<Value> {
-    record_text(r, "intentCredential")?.ok_or_else(|| refused("intentCredential is required"))
+    required_record(r, "intentCredential")
 }
 
 /// The action digest an announcement fixes. A builder refuses a record that
@@ -546,7 +547,7 @@ pub(crate) fn veto_intent_json(request: &Value) -> Result<Value> {
         Some(Value::String(reason)) => reason.clone(),
         Some(_) => return Err(refused("reason must be text")),
     };
-    let valid_from = crate::issuance::format_protocol_time(time(r, "validFrom")?)?;
+    let valid_from = crate::issuance::format_protocol_time(protocol_time(r, "validFrom")?.1)?;
     let mut credential = record(r, &signer.did, VETO_TYPE, &valid_from)?;
     credential.insert(
         "credentialSubject".into(),
@@ -570,7 +571,7 @@ pub(crate) fn execute_json(request: &Value) -> Result<Value> {
     )?;
     let intent = intent_member(r)?;
     let digest = digest_to_act_on(r, &intent, "")?;
-    let closed = crate::issuance::format_protocol_time(time(r, "closedAt")?)?;
+    let closed = crate::issuance::format_protocol_time(protocol_time(r, "closedAt")?.1)?;
     let action = obj(&intent, &["credentialSubject", "intent"])
         .cloned()
         .unwrap_or_default();
@@ -684,7 +685,7 @@ fn log_time(receipt: &Value, key: Option<&Key>, intent: &Value) -> Witness {
     let Ok(head_text) = serde_json::to_string(head) else {
         return no(REASON_INVALID_STH);
     };
-    let digest = mb64(&Sha256::digest(crate::jcs::canonicalize(intent)));
+    let digest = encode_multibase(&Sha256::digest(crate::jcs::canonicalize(intent)));
     // The head's own signature comes first. Ask about place 0 with no steps:
     // the answer speaks for the head whatever the receipt holds.
     match log_inclusion(&head_text, &digest, &json!(0), &json!([]), raw) {
@@ -729,7 +730,7 @@ fn witnessed(
         let seen = seen
             .as_str()
             .ok_or_else(|| refused("seenAt must be a protocol time"))?;
-        times.push(crate::time::parse_protocol_time_ns(seen)?);
+        times.push(protocol_time_ns(seen, "seenAt")?);
     }
     let agent = issuer(intent);
     let readers: [(Receipt, Reader, bool); 2] =
@@ -908,7 +909,7 @@ fn weakened(intent: &Value, intent_digest: &str, others: &[Value], key: &Key) ->
     None
 }
 
-const CHECK_MEMBERS: [&str; 17] = [
+const CHECK_MEMBERS: [&str; 18] = [
     "fn",
     "executeCredential",
     "intentCredential",
@@ -926,6 +927,7 @@ const CHECK_MEMBERS: [&str; 17] = [
     "otherIntents",
     "requireWitness",
     "minClass",
+    "minWaitSeconds",
 ];
 
 /// The records a list member holds: each a JSON object.
@@ -953,7 +955,9 @@ fn object_records(request: &Map<String, Value>, name: &str, what: &str) -> Resul
 /// 5. With `minClass`, the announced class takes at least that much care
 ///    (`class_below_minimum`).
 /// 6. A wait that can be read, above zero for a risky class
-///    (`window_missing`), and times that can be read (`malformed_time`).
+///    (`window_missing`). With `minWaitSeconds`, the wait is at least that
+///    long (`wait_below_minimum`). Times that can be read
+///    (`malformed_time`).
 /// 7. The closing time is no later than `now` plus the skew
 ///    (`closed_in_future`).
 /// 8. Each witness given holds up (the escrow and log reasons), and the
@@ -973,7 +977,7 @@ fn object_records(request: &Map<String, Value>, name: &str, what: &str) -> Resul
 ///     not verify (`other_intent_not_checked`).
 fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     // Caller errors first, before any check, as the reference raises them.
-    let now = time(r, "now")?;
+    let now = protocol_time(r, "now")?.1;
     let skew = match present(r, "clockSkewSeconds") {
         None => 30,
         Some(v) => crate::time::clock_skew_from_json(v)?,
@@ -1000,6 +1004,16 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
                 })?,
         ),
     };
+    let min_wait =
+        match present(r, "minWaitSeconds") {
+            None => None,
+            Some(v) => match Wait::read(v) {
+                Some(floor @ Wait::Exact(_)) => Some(floor),
+                _ => return Err(refused(
+                    "minWaitSeconds must be a whole number of seconds, zero or more, below 2^64",
+                )),
+            },
+        };
     let executor_key = required_key(r, "executorPublicKey")?;
     let intent_key = key_member(r, "intentPublicKey")?;
     let escrow_key = key_member(r, "escrowPublicKey")?;
@@ -1010,10 +1024,8 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
         Some(Value::Object(keys)) => keys,
         Some(_) => return Err(refused("vetoPublicKeys must map each DID to its key")),
     };
-    let execution = record_text(r, "executeCredential")?
-        .ok_or_else(|| refused("executeCredential is required"))?;
-    let intent = record_text(r, "intentCredential")?
-        .ok_or_else(|| refused("intentCredential is required"))?;
+    let execution = required_record(r, "executeCredential")?;
+    let intent = required_record(r, "intentCredential")?;
     let escrow_receipt = record_text(r, "escrowReceipt")?;
     let log_receipt = record_text(r, "logReceipt")?;
 
@@ -1080,6 +1092,9 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     if risky && wait.is_zero() {
         return Ok(Some(REASON_WINDOW_MISSING.into()));
     }
+    if min_wait.is_some_and(|floor| !wait.surely_at_least(floor)) {
+        return Ok(Some(REASON_WAIT_BELOW_MINIMUM.into()));
+    }
     let read_time = |v: Option<&Value>| {
         v.and_then(Value::as_str)
             .and_then(|t| crate::time::parse_protocol_time_ns(t).ok())
@@ -1140,8 +1155,8 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
 /// "vetoPublicKeys"? {did: key}, "now", "clockSkewSeconds"? (30), "seenAt"?,
 /// "escrowReceipt"? text, "escrowPublicKey"?, "logReceipt"? text of {index,
 /// proof, sth}, "logPublicKey"?, "otherIntents"? [text], "requireWitness"?
-/// (true), "minClass"?}` to `{"ok", "reason"}`. `ok` is true only when there
-/// is no reason. A request that cannot be used is an error.
+/// (true), "minClass"?, "minWaitSeconds"?}` to `{"ok", "reason"}`. `ok` is
+/// true only when there is no reason. A request that cannot be used is an error.
 pub(crate) fn check_execution_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let reason = check_execution(object(request, &CHECK_MEMBERS)?)?;
@@ -1566,7 +1581,7 @@ mod tests {
     #[test]
     fn the_two_digests_match_their_definitions() {
         let intent = json!({"target": "b", "action": "a"});
-        let expected = mb64(&Sha256::digest(br#"{"action":"a","target":"b"}"#));
+        let expected = encode_multibase(&Sha256::digest(br#"{"action":"a","target":"b"}"#));
         assert_eq!(action_digest(&intent).unwrap(), expected);
         assert!(action_digest(&json!(["a"])).is_err());
         let announcement = announce(NOW, 60);

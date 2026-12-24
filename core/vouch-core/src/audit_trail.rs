@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
 use crate::py_json_line::dumps;
-use crate::rule_request::{optional_text, refused as refuse, text_member};
+use crate::rule_request::{optional_text, protocol_time_ns, refused, text_member};
 use crate::signed_record::{Created, Signer};
 
 /// The `prev_hash` of the first entry.
@@ -129,12 +129,12 @@ fn content_hash(content: &Value) -> String {
 /// the hash is 64 zeros.
 fn check_state(state: &ChainState) -> Result<()> {
     if !is_hash(&state.head) {
-        return Err(refuse(
+        return Err(refused(
             "a chain state's head must be 64 lowercase hex characters",
         ));
     }
     if state.count == 0 && state.head != GENESIS_HASH {
-        return Err(refuse(
+        return Err(refused(
             "a chain state with no entries has the head of 64 zeros",
         ));
     }
@@ -249,7 +249,7 @@ pub fn append(state: &ChainState, entry: NewEntry) -> Result<(String, ChainState
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); entry.metadata);
     check_state(state)?;
     if entry.timestamp.is_empty() {
-        return Err(refuse(
+        return Err(refused(
             "timestamp must be given: the host passes the time of the entry",
         ));
     }
@@ -272,13 +272,15 @@ pub fn append(state: &ChainState, entry: NewEntry) -> Result<(String, ChainState
     content.insert("prev_hash".into(), Value::String(state.head.clone()));
     let content = Value::Object(content);
     if crate::attenuation::json_nesting_exceeds(&content, MAX_ENTRY_NESTING) {
-        return Err(refuse("entry_malformed: the metadata is nested too deeply"));
+        return Err(refused(
+            "entry_malformed: the metadata is nested too deeply",
+        ));
     }
     let entry_hash = content_hash(&content);
     let line = line_text(&content, &entry_hash);
     match read_line(state, &line) {
         Ok(after) if after.head == entry_hash => Ok((line, after)),
-        _ => Err(refuse(
+        _ => Err(refused(
             "entry_malformed: the entry has no line a reader would accept",
         )),
     }
@@ -373,7 +375,7 @@ fn signer_from(request: &Map<String, Value>) -> Result<(Signer, String)> {
 fn sign(record: Map<String, Value>, signer: &Signer, created: &str) -> Result<Value> {
     let record = Value::Object(record);
     if crate::attenuation::json_nesting_exceeds(&record, MAX_DOCUMENT_NESTING) {
-        return Err(refuse(
+        return Err(refused(
             "the record nests too deeply for a reader to take it back",
         ));
     }
@@ -477,7 +479,7 @@ pub fn check_text(
             .filter_map(|h| h.declared.as_ref().map(|d| d.count)),
     );
     if wanted.iter().any(|&c| c != 0 && c < start.count) {
-        return Err(refuse(
+        return Err(refused(
             "a count to check lies before `after`: read the trail from its start",
         ));
     }
@@ -498,7 +500,7 @@ pub fn check_text(
         };
         let next = total
             .checked_add(1)
-            .ok_or_else(|| refuse("the trail is too long to count"))?;
+            .ok_or_else(|| refused("the trail is too long to count"))?;
         if broken_at.is_none() {
             if follows(&line, &chain) {
                 // The good part never runs past the lines read.
@@ -598,7 +600,7 @@ fn whole_trail(text: &str) -> Result<(Vec<Value>, ChainState)> {
             continue;
         }
         let (after, entry) = read_entry(&state, raw).map_err(|problem| {
-            refuse(match problem {
+            refused(match problem {
                 LineProblem::Malformed => {
                     format!("the trail does not verify: line_malformed:{}", number + 1)
                 }
@@ -653,20 +655,20 @@ fn export_entry(given: &Value) -> Option<Line> {
 /// declares (`head_mismatch`) and its count (`count_mismatch`). The state
 /// is given only when every check passed.
 pub fn verify_export(document: &str, key: Option<&[u8; 32]>) -> (Vec<String>, Option<ChainState>) {
-    let refused = |word: &str| (vec![word.to_string()], None);
+    let no = |word: &str| (vec![word.to_string()], None);
     let export = match crate::authority_state::parse_json_no_duplicates(document) {
         Ok(export @ Value::Object(_)) => export,
-        _ => return refused("manifest_malformed"),
+        _ => return no("manifest_malformed"),
     };
     if export.get("entries").is_some_and(|e| !e.is_array()) {
-        return refused("manifest_malformed");
+        return no("manifest_malformed");
     }
     if export.get("type").and_then(Value::as_str) != Some(TRAIL_EXPORT_TYPE) {
-        return refused("not_a_trail_export");
+        return no("not_a_trail_export");
     }
     // An export always lists its entries, even when there are none.
     let Some(entries) = export.get("entries").and_then(Value::as_array) else {
-        return refused("manifest_malformed");
+        return no("manifest_malformed");
     };
     let mut reasons = proof_reasons(&export, export.get("exportedBy"), key, "");
     let mut chain = ChainState::genesis();
@@ -754,10 +756,10 @@ fn members<'a>(
 ) -> Result<&'a Map<String, Value>> {
     let object = given
         .and_then(Value::as_object)
-        .ok_or_else(|| refuse(format!("{what} must be an object")))?;
+        .ok_or_else(|| refused(format!("{what} must be an object")))?;
     if let Some(name) = object.keys().find(|n| !allowed.contains(&n.as_str())) {
         let shown: String = name.chars().take(40).collect();
-        return Err(refuse(format!(
+        return Err(refused(format!(
             "{what} holds {shown:?}, a member it does not take. It takes: {}",
             allowed.join(", ")
         )));
@@ -771,8 +773,8 @@ fn state_from(given: &Value, what: &str) -> Result<ChainState> {
     let count = object
         .get("count")
         .and_then(Value::as_u64)
-        .ok_or_else(|| refuse(format!("{what}.count must be a whole number from 0")))?;
-    let head = text_member(object, "head")?.to_string();
+        .ok_or_else(|| refused(format!("{what}.count must be a whole number from 0")))?;
+    let head = text_at(object, what, "head")?.to_string();
     let state = ChainState { count, head };
     check_state(&state)?;
     Ok(state)
@@ -805,16 +807,29 @@ pub(crate) fn new_entry(given: Option<&Value>) -> Result<NewEntry> {
     let metadata = match entry.get("metadata") {
         None | Some(Value::Null) => None,
         Some(Value::Object(m)) => Some(m.clone()),
-        Some(_) => return Err(refuse("entry.metadata must be an object or null")),
+        Some(_) => return Err(refused("entry.metadata must be an object or null")),
     };
     Ok(NewEntry {
-        timestamp: text_member(entry, "timestamp")?.to_string(),
-        action: text_member(entry, "action")?.to_string(),
-        actor: optional_text(entry, "actor")?.map(String::from),
-        resource: optional_text(entry, "resource")?.map(String::from),
-        decision: optional_text(entry, "decision")?.map(String::from),
+        timestamp: text_at(entry, "entry", "timestamp")?.to_string(),
+        action: text_at(entry, "entry", "action")?.to_string(),
+        actor: optional_text_at(entry, "entry", "actor")?,
+        resource: optional_text_at(entry, "entry", "resource")?,
+        decision: optional_text_at(entry, "entry", "decision")?,
         metadata,
     })
+}
+
+/// [`text_member`], with where the member sits in the message, such as
+/// `entry.timestamp` or `after.head`.
+fn text_at<'a>(object: &'a Map<String, Value>, what: &str, name: &str) -> Result<&'a str> {
+    text_member(object, name).map_err(|_| refused(format!("{what}.{name} must be text")))
+}
+
+/// [`optional_text`], with where the member sits in the message.
+fn optional_text_at(object: &Map<String, Value>, what: &str, name: &str) -> Result<Option<String>> {
+    optional_text(object, name)
+        .map(|text| text.map(String::from))
+        .map_err(|_| refused(format!("{what}.{name} must be text or null")))
 }
 
 fn request_members<'a>(request: &'a Value, allowed: &[&str]) -> Result<&'a Map<String, Value>> {
@@ -842,15 +857,16 @@ pub(crate) fn trail_read_json(request: &Value) -> Result<Value> {
     let text = request
         .get("text")
         .and_then(Value::as_str)
-        .ok_or_else(|| refuse("text must be the trail's text"))?;
+        .ok_or_else(|| refused("text must be the trail's text"))?;
     let after = optional_state(request.get("after"), "after")?;
     let must_hold = match request.get("mustHold") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(states)) => states
             .iter()
-            .map(|s| state_from(s, "mustHold[]"))
+            .enumerate()
+            .map(|(i, s)| state_from(s, &format!("mustHold[{i}]")))
             .collect::<Result<Vec<_>>>()?,
-        Some(_) => return Err(refuse("mustHold must be a list of chain states")),
+        Some(_) => return Err(refused("mustHold must be a list of chain states")),
     };
     let head = head_member(request)?;
     let check = check_text(text, after.as_ref(), &must_hold, head.as_ref())?;
@@ -863,7 +879,7 @@ pub(crate) fn head_member(request: &Map<String, Value>) -> Result<Option<HeadToC
     match request.get("signedHead") {
         None | Some(Value::Null) => {
             if !matches!(request.get("publicKey"), None | Some(Value::Null)) {
-                return Err(refuse(
+                return Err(refused(
                     "publicKey checks signedHead, and no signedHead is given",
                 ));
             }
@@ -873,7 +889,7 @@ pub(crate) fn head_member(request: &Map<String, Value>) -> Result<Option<HeadToC
             document,
             key: crate::signed_record::required_raw_key(request, "publicKey")?,
         })),
-        Some(_) => Err(refuse("signedHead must be the head's text")),
+        Some(_) => Err(refused("signedHead must be the head's text")),
     }
 }
 
@@ -897,7 +913,7 @@ pub(crate) fn signed_head_json(request: &Value) -> Result<Value> {
     let state = state_from(
         request
             .get("state")
-            .ok_or_else(|| refuse("state is required"))?,
+            .ok_or_else(|| refused("state is required"))?,
         "state",
     )?;
     let (signer, created) = signer_from(request)?;
@@ -920,7 +936,7 @@ pub(crate) fn signed_export_json(request: &Value) -> Result<Value> {
     let text = request
         .get("text")
         .and_then(Value::as_str)
-        .ok_or_else(|| refuse("text must be the trail's text"))?;
+        .ok_or_else(|| refused("text must be the trail's text"))?;
     let (signer, created) = signer_from(request)?;
     let (entries, state) = whole_trail(text)?;
     let mut export = Map::new();
@@ -944,7 +960,7 @@ pub(crate) fn verify_export_json(request: &Value) -> Result<Value> {
     let document = request
         .get("document")
         .and_then(Value::as_str)
-        .ok_or_else(|| refuse("document must be the export's text"))?;
+        .ok_or_else(|| refused("document must be the export's text"))?;
     let key = crate::signed_record::required_raw_key(request, "publicKey")?;
     let (reasons, state) = verify_export(document, key.as_ref());
     let ok = reasons.is_empty() && state.is_some();
@@ -978,7 +994,7 @@ pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
     for name in ["reviewer", "actionRef", "decision"] {
         let text = text_member(request, name)?;
         if text.is_empty() {
-            return Err(refuse(format!("{name} must not be empty")));
+            return Err(refused(format!("{name} must not be empty")));
         }
         subject.insert(name.into(), text.into());
     }
@@ -987,9 +1003,7 @@ pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
     }
     let reviewed_at = match optional_text(request, "reviewedAt")?.filter(|t| !t.is_empty()) {
         Some(time) => {
-            crate::time::parse_protocol_time_ns(time).map_err(|_| {
-                refuse("reviewedAt must be a protocol time such as 2026-01-01T00:00:00Z")
-            })?;
+            protocol_time_ns(time, "reviewedAt")?;
             time.to_string()
         }
         None => created.clone(),
@@ -1014,7 +1028,7 @@ pub(crate) fn verify_oversight_json(request: &Value) -> Result<Value> {
     let document = request
         .get("document")
         .and_then(Value::as_str)
-        .ok_or_else(|| refuse("document must be the attestation's text"))?;
+        .ok_or_else(|| refused("document must be the attestation's text"))?;
     let key = crate::signed_record::required_raw_key(request, "publicKey")?;
     let (reasons, issuer_is_reviewer) = verify_oversight(document, key.as_ref());
     Ok(json!({

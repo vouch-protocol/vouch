@@ -47,6 +47,19 @@ pub(crate) fn unknown_rule<T>(known: &[&str]) -> Result<T> {
     )))
 }
 
+/// A rule that answers one JSON request.
+pub(crate) type Rule = fn(&Value) -> Result<Value>;
+
+/// The rule a table gives for the request's `fn`. A name not in the table is
+/// refused with the names that are, so the table is the one list of them.
+pub(crate) fn rule_from(table: &[(&str, Rule)], request: &Value) -> Result<Rule> {
+    let name = rule_name(request)?;
+    match table.iter().find(|(known, _)| *known == name) {
+        Some((_, rule)) => Ok(*rule),
+        None => unknown_rule(&table.iter().map(|(known, _)| *known).collect::<Vec<_>>()),
+    }
+}
+
 /// Run a rule on a request text that may hold a secret, such as a seed. The
 /// text, and every string of the parsed request, are wiped once the rule has
 /// run. The text is read strictly, by [`read_json_text`].
@@ -143,6 +156,42 @@ pub(crate) fn optional_text<'a>(
     }
 }
 
+/// A credential id: the one given, else a fresh `urn:uuid:` id. Empty text
+/// counts as not given, as in the reference.
+pub(crate) fn id_or_new(given: Option<&str>) -> Result<String> {
+    match given.filter(|id| !id.is_empty()) {
+        Some(id) => Ok(id.to_string()),
+        None => crate::issuance::new_credential_id(),
+    }
+}
+
+/// The `credentialId` member of a builder, read with [`id_or_new`]: left out,
+/// null or empty makes a fresh one, and anything but text is an error.
+pub(crate) fn credential_id(request: &Map<String, Value>) -> Result<String> {
+    match present(request, "credentialId") {
+        None => id_or_new(None),
+        Some(Value::String(id)) => id_or_new(Some(id)),
+        Some(_) => refuse("credentialId must be text"),
+    }
+}
+
+/// Text that must be a protocol time, as exact nanoseconds. `name` says
+/// which member it is, for the message.
+pub(crate) fn protocol_time_ns(text: &str, name: &str) -> Result<i128> {
+    crate::time::parse_protocol_time_ns(text)
+        .map_err(|_| refused(format!("{name} must be a protocol time")))
+}
+
+/// A member that must be a protocol time: its text and its exact
+/// nanoseconds.
+pub(crate) fn protocol_time<'a>(
+    request: &'a Map<String, Value>,
+    name: &str,
+) -> Result<(&'a str, i128)> {
+    let text = text_member(request, name)?;
+    Ok((text, protocol_time_ns(text, name)?))
+}
+
 /// A member that must be there and not null.
 pub(crate) fn required<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a Value> {
     request
@@ -228,9 +277,18 @@ pub(crate) fn record_text(request: &Map<String, Value>, name: &str) -> Result<Op
     }
 }
 
-/// A list of signed records, each given as JSON text. Absent or null is an
-/// empty list.
-pub(crate) fn record_texts(request: &Map<String, Value>, name: &str) -> Result<Vec<Value>> {
+/// [`record_text`] for a record that must be given.
+pub(crate) fn required_record(request: &Map<String, Value>, name: &str) -> Result<Value> {
+    record_text(request, name)?.ok_or_else(|| refused(format!("{name} is required")))
+}
+
+/// A list of signed records, each given as JSON text and read strictly.
+/// Absent or null is an empty list. A text that cannot be read is an `Err`
+/// in its place, for a rule that answers such a record with a reason.
+pub(crate) fn record_text_list(
+    request: &Map<String, Value>,
+    name: &str,
+) -> Result<Vec<Result<Value>>> {
     let not_texts = || {
         refused(format!(
             "{name} must be a list of JSON texts, one per record"
@@ -241,14 +299,19 @@ pub(crate) fn record_texts(request: &Map<String, Value>, name: &str) -> Result<V
         Some(Value::Array(items)) => items
             .iter()
             .map(|item| match item {
-                Value::String(text) => read_json_text(text).map_err(|_| {
+                Value::String(text) => Ok(read_json_text(text).map_err(|_| {
                     refused(format!(
                         "an item of {name} is not JSON text that can be read strictly"
                     ))
-                }),
+                })),
                 _ => Err(not_texts()),
             })
             .collect(),
         Some(_) => Err(not_texts()),
     }
+}
+
+/// [`record_text_list`] where a text that cannot be read is an error.
+pub(crate) fn record_texts(request: &Map<String, Value>, name: &str) -> Result<Vec<Value>> {
+    record_text_list(request, name)?.into_iter().collect()
 }

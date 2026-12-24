@@ -77,8 +77,7 @@ pub fn line(event: &Event) -> Result<String> {
 /// `Z`: whole seconds, then `.ffffff` only when the microseconds are not 0.
 /// Digits past the microsecond are dropped, as a Python `datetime` drops them.
 fn iso_timestamp(value: &str) -> Result<String> {
-    let ns = crate::time::parse_protocol_time_ns(value)
-        .map_err(|_| CoreError::Json("timestamp must be a protocol time".into()))?;
+    let ns = crate::rule_request::protocol_time_ns(value, "timestamp")?;
     let seconds = ns.div_euclid(1_000_000_000);
     let micros = ns.rem_euclid(1_000_000_000) / 1_000;
     // The time grammar keeps every instant inside years 1 to 9999.

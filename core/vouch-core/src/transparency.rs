@@ -23,14 +23,13 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::merkle::{self, Hash};
+use crate::rule_request::{credential_id, protocol_time};
 use crate::rule_request::{object, refused};
-use crate::signed_record::Created;
-
-pub const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
-pub const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
+use crate::signed_record::{required_key, Created};
 
 /// The credential type of a signed tree head.
 pub const SIGNED_TREE_HEAD_TYPE: &str = "SignedTreeHead";
@@ -205,9 +204,7 @@ pub fn verify_tree_head(
     }
     // A did:key issuer is its own key: a head signed by any other key is not
     // that issuer's head.
-    if crate::authority_state::did_key_ed25519(issuer)
-        .is_some_and(|named| named.as_slice() != log_public_key)
-    {
+    if !crate::signed_record::did_key_allows(issuer, log_public_key) {
         return invalid;
     }
     let Some(subject) = members.get("credentialSubject").and_then(Value::as_object) else {
@@ -257,7 +254,7 @@ fn proof_hashes(proof: &Value) -> Option<Vec<Hash>> {
 pub fn inclusion_holds(head: &TreeHead, digest: &Hash, index: u64, proof: &Value) -> bool {
     crate::nesting::deep_guard!(false; proof);
     proof_hashes(proof).is_some_and(|path| {
-        merkle::verify_inclusion(digest, index, head.tree_size, &path, &head.root)
+        merkle::verify_audit_path(digest, index, head.tree_size, &path, &head.root)
     })
 }
 
@@ -328,9 +325,7 @@ pub fn check_consistency(
 fn filled_text<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
     match members.get(name) {
         Some(Value::String(text)) if !text.is_empty() => Ok(text),
-        _ => Err(refused(format!(
-            "\"{name}\" must be a text that is not empty"
-        ))),
+        _ => Err(refused(format!("{name} must be a text that is not empty"))),
     }
 }
 
@@ -340,7 +335,7 @@ fn head_text_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&
     members
         .get(name)
         .and_then(Value::as_str)
-        .ok_or_else(|| refused(format!("\"{name}\" must be the signed tree head as text")))
+        .ok_or_else(|| refused(format!("{name} must be the signed tree head as text")))
 }
 
 /// A member that may be left out or null, and is otherwise a text that is
@@ -355,27 +350,11 @@ fn optional_filled_text<'a>(
     }
 }
 
-/// A member that must be a text holding a protocol time.
-fn time_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
-    let text = filled_text(members, name)?;
-    crate::time::parse_protocol_time_ns(text)
-        .map_err(|_| refused(format!("\"{name}\" must be a protocol time")))?;
-    Ok(text)
-}
-
-/// The log's public key, in any form [`crate::signed_record`] takes. It is
-/// required. A key that cannot be used is empty, and no head verifies under
-/// it.
-fn public_key_member(members: &Map<String, Value>, name: &str) -> Result<Vec<u8>> {
-    let key = crate::signed_record::required_key(members, name)?;
-    Ok(key.raw().map(|raw| raw.to_vec()).unwrap_or_default())
-}
-
 /// A member that must be a JSON list (a proof).
 fn list_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a Value> {
     match members.get(name) {
         Some(list @ Value::Array(_)) => Ok(list),
-        _ => Err(refused(format!("\"{name}\" must be a list"))),
+        _ => Err(refused(format!("{name} must be a list"))),
     }
 }
 
@@ -389,13 +368,13 @@ fn requested_digest(members: &Map<String, Value>, digest_allowed: bool) -> Resul
         .filter(|name| members.contains_key(*name));
     let (Some(name), None) = (names.next(), names.next()) else {
         return Err(refused(if digest_allowed {
-            "give exactly one of \"entry\", \"entryText\", \"entryBytes\" and \"digest\""
+            "give exactly one of entry, entryText, entryBytes and digest"
         } else {
-            "give exactly one of \"entry\", \"entryText\" and \"entryBytes\""
+            "give exactly one of entry, entryText and entryBytes"
         }));
     };
     let Some(text) = members.get(name).and_then(Value::as_str) else {
-        return Err(refused(format!("\"{name}\" must be a text")));
+        return Err(refused(format!("{name} must be a text")));
     };
     match name {
         "entry" => record_digest(&crate::rule_request::strict_json(text)?),
@@ -403,7 +382,7 @@ fn requested_digest(members: &Map<String, Value>, digest_allowed: bool) -> Resul
         "entryBytes" => STANDARD
             .decode(text)
             .map(|bytes| entry_digest(&bytes))
-            .map_err(|_| refused("\"entryBytes\" must be standard base64")),
+            .map_err(|_| refused("entryBytes must be standard base64")),
         _ => merkle::hash_member(members, "digest"),
     }
 }
@@ -415,7 +394,7 @@ fn requested_index(members: &Map<String, Value>) -> Result<Option<u64>> {
         Some(index @ Value::Number(n)) if n.is_i64() || n.is_u64() => {
             Ok(merkle::whole_number(index))
         }
-        _ => Err(refused("\"index\" must be a whole number")),
+        _ => Err(refused("index must be a whole number")),
     }
 }
 
@@ -427,9 +406,7 @@ fn requested_prefix<'a>(members: &Map<String, Value>, digests: &'a [Hash]) -> Re
         Some(_) => merkle::whole_member(members, "treeSize")?,
     };
     if size == 0 || size > digests.len() as u64 {
-        return Err(refused(
-            "\"treeSize\" must be from 1 to the number of digests",
-        ));
+        return Err(refused("treeSize must be from 1 to the number of digests"));
     }
     Ok(&digests[..size as usize])
 }
@@ -474,7 +451,7 @@ pub(crate) fn inclusion_proof_json(request: &Value) -> Result<Value> {
     let path = usize::try_from(index)
         .ok()
         .and_then(|index| merkle::inclusion_proof_of_leaf_hashes(index, &leaves))
-        .ok_or_else(|| refused("\"index\" is past the last entry of the tree"))?;
+        .ok_or_else(|| refused("index is past the last entry of the tree"))?;
     Ok(json!({"proof": multibase_list(&path), "treeSize": tree.len()}))
 }
 
@@ -489,7 +466,7 @@ pub(crate) fn consistency_proof_json(request: &Value) -> Result<Value> {
     let proof = usize::try_from(old_size)
         .ok()
         .and_then(|old_size| merkle::consistency_proof(old_size, &digests))
-        .ok_or_else(|| refused("\"oldSize\" must be from 1 to the number of digests"))?;
+        .ok_or_else(|| refused("oldSize must be from 1 to the number of digests"))?;
     Ok(json!({"proof": multibase_list(&proof)}))
 }
 
@@ -520,12 +497,9 @@ pub(crate) fn sign_tree_head_json(request: &Value) -> Result<Value> {
     let created = signer.created.as_deref().unwrap_or_default();
     let valid_from = match members.get("validFrom") {
         None | Some(Value::Null) => created,
-        Some(_) => time_member(members, "validFrom")?,
+        Some(_) => protocol_time(members, "validFrom")?.0,
     };
-    let credential_id = match optional_filled_text(members, "credentialId")? {
-        Some(id) => id.to_string(),
-        None => crate::issuance::new_credential_id()?,
-    };
+    let credential_id = credential_id(members)?;
     let head = unsigned_tree_head(
         &signer.did,
         log_id,
@@ -545,9 +519,9 @@ pub(crate) fn verify_tree_head_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let members = object(request, &["fn", "treeHead", "logPublicKey", "logId"])?;
     let text = head_text_member(members, "treeHead")?;
-    let key = public_key_member(members, "logPublicKey")?;
+    let key = required_key(members, "logPublicKey")?;
     let log_id = optional_filled_text(members, "logId")?;
-    Ok(match verify_tree_head_text(text, &key, log_id) {
+    Ok(match verify_tree_head_text(text, key.bytes(), log_id) {
         Ok(head) => json!({
             "ok": true,
             "reason": null,
@@ -586,9 +560,9 @@ pub(crate) fn check_inclusion_json(request: &Value) -> Result<Value> {
     let index = requested_index(members)?;
     let text = head_text_member(members, "treeHead")?;
     let proof = list_member(members, "proof")?;
-    let key = public_key_member(members, "logPublicKey")?;
+    let key = required_key(members, "logPublicKey")?;
     let log_id = optional_filled_text(members, "logId")?;
-    let reason = match verify_tree_head_text(text, &key, log_id) {
+    let reason = match verify_tree_head_text(text, key.bytes(), log_id) {
         Err(reason) => Some(reason),
         Ok(head) => match index {
             Some(index) if inclusion_holds(&head, &digest, index, proof) => None,
@@ -611,11 +585,11 @@ pub(crate) fn check_consistency_json(request: &Value) -> Result<Value> {
     let old_text = head_text_member(members, "oldHead")?;
     let new_text = head_text_member(members, "newHead")?;
     let proof = list_member(members, "proof")?;
-    let key = public_key_member(members, "logPublicKey")?;
+    let key = required_key(members, "logPublicKey")?;
     let log_id = optional_filled_text(members, "logId")?;
     let reason = match (
-        verify_tree_head_text(old_text, &key, log_id),
-        verify_tree_head_text(new_text, &key, log_id),
+        verify_tree_head_text(old_text, key.bytes(), log_id),
+        verify_tree_head_text(new_text, key.bytes(), log_id),
     ) {
         (Err(reason), _) | (_, Err(reason)) => Some(reason),
         (Ok(old), Ok(new)) => consistency_between(&old, &new, proof),

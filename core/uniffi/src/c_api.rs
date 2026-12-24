@@ -6117,8 +6117,9 @@ pub extern "C" fn vouch_guard_rules(
     json_entry(request_json, err_out, vouch_core::guard::rules_json)
 }
 
-/// The accountability rules (vouch_core::accountability_json::rules_json), one
-/// JSON request with the rule's name in "fn":
+/// The accountability rules
+/// (vouch_core::accountability_json::rules_json_text), one JSON request with
+/// the rule's name in "fn":
 ///
 /// - the audit trail: "trailAppend", "trailRead", "signedHead",
 ///   "signedExport", "verifyExport", "buildOversight", "verifyOversight";

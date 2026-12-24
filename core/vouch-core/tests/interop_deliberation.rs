@@ -195,7 +195,12 @@ fn an_announced_waited_and_witnessed_action_is_accepted() {
         call(&json!({"fn": "verifyIntent", "credential": intent, "publicKey": AGENT.key()}))
             .unwrap();
     assert_eq!(subject["ok"], json!(true));
-    assert_eq!(subject["subject"], intent["credentialSubject"]);
+    assert_eq!(subject["reason"], Value::Null);
+    let text = subject["subject"].as_str().expect("the subject as text");
+    assert_eq!(
+        serde_json::from_str::<Value>(text).unwrap(),
+        intent["credentialSubject"]
+    );
 }
 
 #[test]
@@ -492,7 +497,10 @@ fn a_record_must_name_a_key_of_its_own_issuer() {
         "fn": "verifyIntent", "credential": intent_named_other, "publicKey": AGENT.key()
     }))
     .unwrap();
-    assert_eq!(verified, json!({"ok": false, "subject": null}));
+    assert_eq!(
+        verified,
+        json!({"ok": false, "reason": "invalid_proof", "subject": null})
+    );
 }
 
 #[test]
@@ -940,6 +948,86 @@ fn an_announcement_made_twice_with_less_care_is_refused() {
 }
 
 #[test]
+fn the_caller_sets_the_shortest_wait() {
+    // A one-second pause for money that cannot be brought back passes the
+    // agent's own rule, and not the caller's.
+    let short = announce_with("irreversible-financial", 1, json!([]));
+    let execution = execute(&short, NOW);
+    assert_eq!(check_with(&execution, &short, json!({})), Value::Null);
+    for floor in [json!(0), json!(1), json!(null)] {
+        let answer = check_with(&execution, &short, json!({ "minWaitSeconds": floor }));
+        assert_eq!(answer, Value::Null, "{floor}");
+    }
+    for floor in [2, 3600, DAY, u64::MAX] {
+        assert_eq!(
+            check_with(&execution, &short, json!({ "minWaitSeconds": floor })),
+            json!("wait_below_minimum"),
+            "{floor}"
+        );
+    }
+    // The usual day-long wait meets a floor of a day.
+    assert_eq!(check(json!({ "minWaitSeconds": DAY })), Value::Null);
+    assert_eq!(
+        check(json!({ "minWaitSeconds": DAY + 1 })),
+        json!("wait_below_minimum")
+    );
+}
+
+#[test]
+fn verify_intent_names_why_and_keeps_every_number() {
+    let big = call(&json!({
+        "fn": "commitIntent", "signer": AGENT.signer(),
+        "intent": {"action": "wire", "target": "acct:1", "amount": 9_007_199_254_740_993u64},
+        "reversibilityClass": "irreversible-financial", "minSeconds": DAY,
+        "opensAt": OPENED, "credentialId": "urn:uuid:big-1",
+    }))
+    .unwrap();
+    let answer =
+        call(&json!({"fn": "verifyIntent", "credential": big, "publicKey": AGENT.key()})).unwrap();
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    let text = answer["subject"].as_str().unwrap();
+    assert!(text.contains("\"amount\":9007199254740993"), "{text}");
+
+    let intent = announce();
+    let execution = execute(&intent, NOW);
+    let not_intent =
+        call(&json!({"fn": "verifyIntent", "credential": execution, "publicKey": AGENT.key()}))
+            .unwrap();
+    assert_eq!(
+        not_intent,
+        json!({"ok": false, "reason": "not_intent_credential", "subject": null})
+    );
+    let wrong_key =
+        call(&json!({"fn": "verifyIntent", "credential": intent, "publicKey": BOSS.key()}))
+            .unwrap();
+    assert_eq!(wrong_key["reason"], json!("invalid_proof"));
+    let mut changed = intent.clone();
+    changed["credentialSubject"]["intent"]["target"] = json!("acct:other");
+    let changed = AGENT.sign_as(&changed, &AGENT.vm());
+    let shown_other =
+        call(&json!({"fn": "verifyIntent", "credential": changed, "publicKey": AGENT.key()}))
+            .unwrap();
+    assert_eq!(
+        shown_other,
+        json!({"ok": false, "reason": "intent_mismatch", "subject": null})
+    );
+}
+
+#[test]
+fn an_unknown_rule_name_is_cut_in_the_message() {
+    let name = "x\n".repeat(3000);
+    let error = vouch_core::reasoning_json::rules_json_text(json!({ "fn": name }).to_string())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("unknown reasoning function"), "{error}");
+    assert!(error.chars().count() < 200, "{error}");
+    let short = vouch_core::reasoning_json::rules_json_text(json!({"fn": "nope"}).to_string())
+        .unwrap_err()
+        .to_string();
+    assert!(short.ends_with("\"nope\""), "{short}");
+}
+
+#[test]
 fn a_request_that_cannot_be_used_is_an_error() {
     let intent = announce();
     let execution = execute(&intent, NOW);
@@ -951,6 +1039,10 @@ fn a_request_that_cannot_be_used_is_an_error() {
         json!({"vetoPublicKeys": [BOSS.key()]}),
         json!({"minClass": "risky"}),
         json!({"minClass": 2}),
+        json!({"minWaitSeconds": -1}),
+        json!({"minWaitSeconds": 1.5}),
+        json!({"minWaitSeconds": "60"}),
+        json!({"minWaitSeconds": true}),
     ] {
         assert!(
             is_error(&check_with(&execution, &intent, extra.clone())),

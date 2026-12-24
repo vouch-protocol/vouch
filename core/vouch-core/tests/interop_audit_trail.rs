@@ -371,6 +371,36 @@ fn the_writer_refuses_what_a_reader_would_refuse() {
 }
 
 #[test]
+fn a_bad_member_is_named_with_where_it_sits() {
+    let bad_head = |after: Value, must: Value| {
+        refused(json!({"fn": "trailRead", "text": "", "after": after, "mustHold": must}))
+    };
+    let good = json!({"count": 0, "head": GENESIS_HASH});
+    let message = bad_head(json!({"count": 1, "head": 5}), json!([good]));
+    assert!(message.contains("after.head must be text"), "{message}");
+    let message = bad_head(good.clone(), json!([good, {"count": 0, "head": 7}]));
+    assert!(
+        message.contains("mustHold[1].head must be text"),
+        "{message}"
+    );
+    for (name, value) in [("timestamp", json!(5)), ("action", json!(null))] {
+        let mut entry = json!({"timestamp": "2026-06-14T00:00:00Z", "action": "a"});
+        entry[name] = value;
+        let message = refused(json!({"fn": "trailAppend", "state": null, "entry": entry}));
+        assert!(
+            message.contains(&format!("entry.{name} must be text")),
+            "{message}"
+        );
+    }
+    let message = refused(json!({"fn": "trailAppend", "state": null,
+        "entry": {"timestamp": "2026-06-14T00:00:00Z", "action": "a", "actor": 5}}));
+    assert!(
+        message.contains("entry.actor must be text or null"),
+        "{message}"
+    );
+}
+
+#[test]
 fn the_state_carries_on_after_a_text() {
     let (lines, states) = write(&sample(4));
     let tail = text(&lines[2..]);

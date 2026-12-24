@@ -335,9 +335,48 @@ fn a_head_of_another_key_or_issuer_is_refused() {
     );
     let web_other = forged_head(&a.seed, web, "did:web:other.example#key-1", 6, &root);
     assert_eq!(
-        inclusion(&all[2], json!(2), &web_other, proof, &a),
+        inclusion(&all[2], json!(2), &web_other, proof.clone(), &a),
         json!(REASON_INVALID_STH)
     );
+    // A did:key that holds another kind of key, or none that can be read, is
+    // nobody whose name an Ed25519 key may carry.
+    for issuer in [
+        "did:key:zDnaerDaTF5BXEavCrfRZEk316dpbLsfPDZ3WJ5hRTPFU2169",
+        "did:key:z6Mk",
+        "did:key:",
+        "did:key:not-base58-0OIl",
+    ] {
+        let named = forged_head(&a.seed, issuer, &format!("{issuer}#key-1"), 6, &root);
+        assert_eq!(
+            inclusion(&all[2], json!(2), &named, proof.clone(), &a),
+            json!(REASON_INVALID_STH),
+            "{issuer}"
+        );
+        let verified =
+            call(json!({"fn": "verifyTreeHead", "treeHead": named, "logPublicKey": a.public}));
+        assert_eq!(verified["ok"], false, "{issuer}");
+    }
+}
+
+#[test]
+fn an_empty_credential_id_makes_a_new_one_as_python_does() {
+    let k = key(0);
+    let all = digests(2, "id");
+    let signed = |id: Value| {
+        let request = json!({"fn": "signTreeHead", "digests": all, "logId": "log-a",
+                             "signer": signer(&k), "credentialId": id});
+        rules_json(&request).map(|answer| {
+            let head: Value = serde_json::from_str(answer["document"].as_str().unwrap()).unwrap();
+            head["id"].as_str().unwrap().to_owned()
+        })
+    };
+    for id in [json!(""), json!(null)] {
+        assert!(signed(id).unwrap().starts_with("urn:uuid:"));
+    }
+    assert_eq!(signed(json!("urn:x:1")).unwrap(), "urn:x:1");
+    for bad in [json!(5), json!(true), json!(["urn:x"])] {
+        assert!(signed(bad.clone()).is_err(), "{bad}");
+    }
 }
 
 #[test]
@@ -388,7 +427,7 @@ fn a_head_that_cannot_be_read_is_refused() {
     let empty_root = merkle::encode_multibase(&merkle::empty_tree_hash());
     let with_subject = |subject: Value| {
         let unsigned = json!({
-            "@context": [transparency::VC_CONTEXT_V2, transparency::VOUCH_CONTEXT_V1],
+            "@context": [vouch_core::credentials::VC_CONTEXT_V2, vouch_core::credentials::VOUCH_CONTEXT_V1],
             "type": ["VerifiableCredential", "SignedTreeHead"],
             "id": "urn:uuid:1", "issuer": k.did, "validFrom": CREATED,
             "credentialSubject": subject,

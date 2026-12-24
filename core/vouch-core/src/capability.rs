@@ -28,16 +28,16 @@ use sha2::{Digest, Sha256};
 use crate::attenuation::{self, compare_numbers, json_equal, MAX_JSON_NESTING};
 use crate::error::Result;
 use crate::grant_chain::truthy;
-use crate::rule_request::{object, optional_text, refused as bad, text_member as text_field};
+use crate::rule_request::{
+    credential_id, id_or_new, object, protocol_time, record_text_list, record_texts, refused,
+    required, required_record, text_member,
+};
 use crate::time::{self, WindowState};
 
 /// The type every capability link carries.
 pub const CAPABILITY_TYPE: &str = "CapabilityDelegation";
 /// How long a link lasts when its issuer does not say.
 pub const DEFAULT_VALID_SECONDS: i64 = 3600;
-
-const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
-const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
 
 /// A link's signature does not check out, or it is not a capability link.
 pub const REASON_INVALID_LINK_PROOF: &str = "invalid_link_proof";
@@ -57,6 +57,11 @@ pub const REASON_NOT_DELEGATEE: &str = "not_delegatee";
 pub const REASON_EXPIRED: &str = "capability_expired";
 /// A link's validity window has not started.
 pub const REASON_NOT_YET_VALID: &str = "capability_not_yet_valid";
+/// A caveat does not hold for the call. When its id is short and plain the
+/// reason names it: `caveat_denied:<id>`.
+pub const REASON_DENIED: &str = "caveat_denied";
+/// The longest caveat id copied into a reason.
+const MAX_ID_IN_REASON: usize = 128;
 /// A link is not shaped like a capability link.
 pub const REASON_MALFORMED_LINK: &str = "capability_malformed";
 /// A link, its issuer or the one it names is revoked.
@@ -209,8 +214,21 @@ fn sum_at_most(total: &Number, amount: &Number, max: &Number) -> bool {
     }
 }
 
+/// Whether a caveat id is short and plain enough to copy into a reason: at
+/// most [`MAX_ID_IN_REASON`] letters, digits and `.`, `_`, `:` or `-`. The id
+/// comes from a link someone else wrote, so anything else stays out of the
+/// reason, where a log might print it.
+fn plain_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_ID_IN_REASON
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-'))
+}
+
 /// Check one caveat against the facts of a call. `None` when it holds, else
-/// the reason: `caveat_denied:<id>` (or `caveat_denied` with no id),
+/// the reason: `caveat_denied:<id>` (or `caveat_denied` when there is no id,
+/// or the id is not short and plain),
 /// `caveat_malformed`, `caveat_unknown_type`, or `caveat_module_unavailable`
 /// for a custom caveat (one with a `moduleHash`). A number the caveat needs
 /// that the facts lack is a no. Nothing here reads a clock or anything else:
@@ -269,10 +287,16 @@ pub fn evaluate_caveat(caveat: &Value, context: &Value) -> Option<String> {
     if holds {
         return None;
     }
-    Some(match caveat.get("id").and_then(Value::as_str) {
-        Some(id) => format!("caveat_denied:{id}"),
-        None => "caveat_denied".into(),
-    })
+    Some(
+        match caveat
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| plain_id(id))
+        {
+            Some(id) => format!("{REASON_DENIED}:{id}"),
+            None => REASON_DENIED.into(),
+        },
+    )
 }
 
 /// A link's caveats, or None when they are not well formed. A link with no
@@ -341,13 +365,13 @@ pub fn chain_caveats(chain: &[Value]) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     for link in chain {
         if !link.is_object() {
-            return Err(bad("a capability link is an object"));
+            return Err(refused("a capability link is an object"));
         }
-        let caveats =
-            link_caveats(link).ok_or_else(|| bad("a capability link's caveats are malformed"))?;
+        let caveats = link_caveats(link)
+            .ok_or_else(|| refused("a capability link's caveats are malformed"))?;
         for caveat in caveats {
             if attenuation::json_nesting_exceeds(caveat, MAX_JSON_NESTING) {
-                return Err(bad("a caveat nests too deeply"));
+                return Err(refused("a caveat nests too deeply"));
             }
             let mut key = String::new();
             same_caveat_key(caveat, &mut key);
@@ -634,36 +658,36 @@ pub fn verify_capability(check: &CapabilityCheck, answers: Answers) -> Result<Ve
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); check.chain);
     let chain = check.chain;
     if chain.is_empty() {
-        return Err(bad("chain must have at least one link"));
+        return Err(refused("chain must have at least one link"));
     }
     let skew_ns = time::check_clock_skew(check.clock_skew_seconds)?;
     let now_ns = time::parse_protocol_time_ns(check.now)?;
-    let refused = |reason: &str| Ok(Verdict::Refused(reason.into()));
+    let no = |reason: &str| Ok(Verdict::Refused(reason.into()));
 
     match attenuation::chain_budget_exceeded(&Value::Array(chain.to_vec()), None) {
         Ok(None) => {}
-        Ok(Some(_)) => return refused(REASON_BUDGET_EXCEEDED),
-        Err(_) => return refused(REASON_MALFORMED_LINK),
+        Ok(Some(_)) => return no(REASON_BUDGET_EXCEEDED),
+        Err(_) => return no(REASON_MALFORMED_LINK),
     }
 
     // From the link fields alone, before any key is asked for.
     if check.trusted_roots.is_empty() {
-        return refused(REASON_UNTRUSTED_START);
+        return no(REASON_UNTRUSTED_START);
     }
     for (i, link) in chain.iter().enumerate() {
         let Some(issuer) = link.get("issuer").and_then(Value::as_str) else {
-            return refused(REASON_INVALID_LINK_PROOF);
+            return no(REASON_INVALID_LINK_PROOF);
         };
         if named_by(link).is_none() {
-            return refused(REASON_MALFORMED_LINK);
+            return no(REASON_MALFORMED_LINK);
         }
         if i > 0 && named_by(&chain[i - 1]) != Some(issuer) {
-            return refused(REASON_NOT_DELEGATEE);
+            return no(REASON_NOT_DELEGATEE);
         }
     }
     let root = chain[0]["issuer"].as_str().unwrap_or_default();
     if !check.trusted_roots.iter().any(|r| r == root) {
-        return refused(REASON_UNROOTED);
+        return no(REASON_UNROOTED);
     }
 
     // Revocation ids the host has not answered yet.
@@ -729,7 +753,7 @@ pub fn verify_capability(check: &CapabilityCheck, answers: Answers) -> Result<Ve
                 Some(Value::Bool(true)) => return refuse_or_ask(open, REASON_REVOKED),
                 Some(_) if !open.is_empty() => return refuse_or_ask(open, REASON_REVOKED),
                 Some(_) => {
-                    return Err(bad(
+                    return Err(refused(
                         "the answer for whether an id is revoked must be true or false",
                     ))
                 }
@@ -765,19 +789,19 @@ pub fn verify_capability(check: &CapabilityCheck, answers: Answers) -> Result<Ve
     }
 
     if let Some(reason) = context_scope_reason(&effective, check.context) {
-        return refused(&reason);
+        return no(&reason);
     }
     let caveats = chain_caveats(chain)?;
     if check
         .max_caveats
         .is_some_and(|max| (caveats.len() as i128) > max)
     {
-        return refused(REASON_BUDGET_EXCEEDED);
+        return no(REASON_BUDGET_EXCEEDED);
     }
     let facts = Value::Object(check.context.clone());
     for caveat in &caveats {
         if let Some(reason) = evaluate_caveat(caveat, &facts) {
-            return refused(&reason);
+            return no(&reason);
         }
     }
     Ok(Verdict::Allowed)
@@ -846,7 +870,7 @@ fn whole_second_text(ns: i128) -> String {
 pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); link.caveats, link.parent);
     if link.valid_seconds <= 0 {
-        return Err(bad("validSeconds must be a whole number above zero"));
+        return Err(refused("validSeconds must be a whole number above zero"));
     }
     let now_ns = time::parse_protocol_time_ns(&link.now)?;
     let start_ns = match &link.valid_from {
@@ -857,11 +881,11 @@ pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
     let mut start = start_ns.div_euclid(NS) * NS;
     let end_second = start / NS + i128::from(link.valid_seconds);
     if end_second > LAST_SECOND {
-        return Err(bad("the capability would end after the year 9999"));
+        return Err(refused("the capability would end after the year 9999"));
     }
     let mut until = end_second * NS;
     if !link.caveats.iter().all(caveat_well_formed) {
-        return Err(bad("every caveat needs a type and well-formed params"));
+        return Err(refused("every caveat needs a type and well-formed params"));
     }
 
     let mut subject = Map::new();
@@ -875,12 +899,12 @@ pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
     }
     if let Some(parent) = &link.parent {
         let Some(fields) = parent.as_object() else {
-            return Err(bad("the parent capability is not an object"));
+            return Err(refused("the parent capability is not an object"));
         };
         let bound = |name: &str| fields.get(name).and_then(Value::as_str).and_then(micros_ns);
         let (Some(parent_from), Some(parent_until)) = (bound("validFrom"), bound("validUntil"))
         else {
-            return Err(bad("the parent capability has no validity window"));
+            return Err(refused("the parent capability has no validity window"));
         };
         subject.insert(
             "parent".into(),
@@ -892,16 +916,19 @@ pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
         start = start.max(parent_from);
         until = until.min(parent_until);
         if until <= start {
-            return Err(bad("the parent capability has expired"));
+            return Err(refused("the parent capability has expired"));
         }
     }
 
-    let id = match &link.credential_id {
-        Some(id) if !id.is_empty() => id.clone(),
-        _ => crate::issuance::new_credential_id()?,
-    };
+    let id = id_or_new(link.credential_id.as_deref())?;
     let mut credential = Map::new();
-    credential.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
+    credential.insert(
+        "@context".into(),
+        json!([
+            crate::credentials::VC_CONTEXT_V2,
+            crate::credentials::VOUCH_CONTEXT_V1
+        ]),
+    );
     credential.insert(
         "type".into(),
         json!(["VerifiableCredential", CAPABILITY_TYPE]),
@@ -930,58 +957,20 @@ pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
 // The JSON entries (through `vouch_reasoning_rules`)
 // ---------------------------------------------------------------------------
 
-/// Reads JSON text strictly, the way Python reads it
-/// ([`crate::rule_request::read_json_text`]).
-fn read_text(text: &str) -> Result<Value> {
-    crate::rule_request::read_json_text(text)
-}
-
-/// A member that holds JSON text, read strictly.
-fn json_member(request: &Map<String, Value>, name: &str) -> Result<Value> {
-    match request.get(name) {
-        Some(Value::String(text)) => read_text(text)
-            .map_err(|e| bad(format!("{name}: {}", crate::rule_request::short_error(&e)))),
-        _ => Err(bad(format!("{name} must be JSON text"))),
-    }
-}
-
-/// A list of JSON texts, each read strictly. A text that cannot be read is
-/// an `Err` in its place.
-fn text_list(request: &Map<String, Value>, name: &str) -> Result<Vec<Result<Value>>> {
-    let not_texts = || bad(format!("{name} must be a list of JSON texts"));
-    let Some(Value::Array(items)) = request.get(name) else {
-        return Err(not_texts());
-    };
-    items
-        .iter()
-        .map(|item| match item {
-            Value::String(text) => Ok(read_text(text)),
-            _ => Err(not_texts()),
-        })
-        .collect()
-}
-
-/// A member that must be a protocol time.
-fn protocol_time(request: &Map<String, Value>, name: &str) -> Result<String> {
-    let text = text_field(request, name)?;
-    time::parse_protocol_time_ns(text)?;
-    Ok(text.to_string())
-}
-
 /// The trusted starting points: `rootIssuer`, and `trustedRoot` (one DID or
 /// domain, or a list). `trustedRoots` is the same as `trustedRoot`; giving
 /// both is refused. Each is made a DID ([`crate::did_web::normalize_root`]).
 fn trusted_starts(request: &Map<String, Value>) -> Result<Vec<String>> {
     if request.contains_key("trustedRoot") && request.contains_key("trustedRoots") {
-        return Err(bad("give trustedRoot or trustedRoots, not both"));
+        return Err(refused("give trustedRoot or trustedRoots, not both"));
     }
     let mut names: Vec<&str> = Vec::new();
     match request.get("rootIssuer") {
         None | Some(Value::Null) => {}
         Some(Value::String(s)) => names.push(s),
-        Some(_) => return Err(bad("rootIssuer must be a DID")),
+        Some(_) => return Err(refused("rootIssuer must be a DID")),
     }
-    let not_roots = || bad("trustedRoot must be a DID or domain name, or a list of them");
+    let not_roots = || refused("trustedRoot must be a DID or domain name, or a list of them");
     match request
         .get("trustedRoot")
         .or_else(|| request.get("trustedRoots"))
@@ -1035,40 +1024,31 @@ pub(crate) fn build_capability_json(request: &Value) -> Result<Value> {
         ],
     )?;
     let signer = crate::signed_record::signer_member(r, crate::signed_record::Created::Optional)?;
-    let attenuation = match json_member(r, "attenuation")? {
+    let attenuation = match required_record(r, "attenuation")? {
         Value::Object(a) => a,
-        _ => return Err(bad("attenuation must be an object")),
+        _ => return Err(refused("attenuation must be an object")),
     };
-    let caveats = match r.get("caveats") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(_) => text_list(r, "caveats")?
-            .into_iter()
-            .collect::<Result<Vec<_>>>()
-            .map_err(|e| bad(format!("caveats: {}", crate::rule_request::short_error(&e))))?,
-    };
-    let parent = match r.get("parent") {
-        None | Some(Value::Null) => None,
-        Some(_) => Some(json_member(r, "parent")?),
-    };
+    let caveats = record_texts(r, "caveats")?;
+    let parent = crate::rule_request::record_text(r, "parent")?;
     let valid_seconds = match r.get("validSeconds") {
         None | Some(Value::Null) => DEFAULT_VALID_SECONDS,
         Some(v) => v
             .as_i64()
-            .ok_or_else(|| bad("validSeconds must be a whole number above zero"))?,
+            .ok_or_else(|| refused("validSeconds must be a whole number above zero"))?,
     };
     let valid_from = match r.get("validFrom") {
         None | Some(Value::Null) => None,
-        Some(_) => Some(protocol_time(r, "validFrom")?),
+        Some(_) => Some(protocol_time(r, "validFrom")?.0.to_string()),
     };
     let link = NewLink {
-        to: text_field(r, "to")?.to_string(),
+        to: text_member(r, "to")?.to_string(),
         attenuation,
         caveats,
         parent,
-        credential_id: optional_text(r, "credentialId")?.map(String::from),
+        credential_id: Some(credential_id(r)?),
         valid_seconds,
         valid_from,
-        now: protocol_time(r, "now")?,
+        now: protocol_time(r, "now")?.0.to_string(),
     };
     let unsigned = LinkSigner {
         did: &signer.did,
@@ -1110,15 +1090,15 @@ pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
             "answers",
         ],
     )?;
-    let links = text_list(r, "chain")?;
+    let links = record_text_list(r, "chain")?;
     if links.is_empty() {
-        return Err(bad("chain must have at least one link"));
+        return Err(refused("chain must have at least one link"));
     }
-    let context = match json_member(r, "context")? {
+    let context = match required_record(r, "context")? {
         Value::Object(c) => c,
-        _ => return Err(bad("context must be an object")),
+        _ => return Err(refused("context must be an object")),
     };
-    let now = protocol_time(r, "now")?;
+    let now = protocol_time(r, "now")?.0.to_string();
     let clock_skew_seconds = match r.get("clockSkewSeconds") {
         None | Some(Value::Null) => 30,
         Some(v) => time::clock_skew_from_json(v)?,
@@ -1127,9 +1107,9 @@ pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
     let max_caveats = match r.get("maxCaveats") {
         None | Some(Value::Null) => None,
         Some(Value::Number(n)) => {
-            Some(exact_int(n).ok_or_else(|| bad("maxCaveats must be a whole number"))?)
+            Some(exact_int(n).ok_or_else(|| refused("maxCaveats must be a whole number"))?)
         }
-        Some(_) => return Err(bad("maxCaveats must be a whole number")),
+        Some(_) => return Err(refused("maxCaveats must be a whole number")),
     };
     let empty = Map::new();
     let (keys, revoked) = match r.get("answers") {
@@ -1139,11 +1119,11 @@ pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
             let member = |name: &str| match a.get(name) {
                 None | Some(Value::Null) => Ok(&empty),
                 Some(Value::Object(m)) => Ok(m),
-                Some(_) => Err(bad(format!("answers.{name} must be an object"))),
+                Some(_) => Err(refused(format!("answers.{name} must be an object"))),
             };
             (member("keys")?, member("revoked")?)
         }
-        Some(_) => return Err(bad("answers must be an object")),
+        Some(_) => return Err(refused("answers must be an object")),
     };
     // A link whose text cannot be read is a malformed link, as Python
     // answers a link with no JSON form.
@@ -1164,8 +1144,8 @@ pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
 /// `{"caveat": text, "context": text}` to `{"ok", "reason"}`.
 pub(crate) fn evaluate_caveat_json(request: &Value) -> Result<Value> {
     let r = object(request, &["fn", "caveat", "context"])?;
-    let caveat = json_member(r, "caveat")?;
-    let context = json_member(r, "context")?;
+    let caveat = required_record(r, "caveat")?;
+    let context = required_record(r, "context")?;
     Ok(match evaluate_caveat(&caveat, &context) {
         None => json!({"ok": true, "reason": null}),
         Some(reason) => json!({"ok": false, "reason": reason}),
@@ -1176,9 +1156,8 @@ pub(crate) fn evaluate_caveat_json(request: &Value) -> Result<Value> {
 /// the first link's first.
 pub(crate) fn chain_caveats_json(request: &Value) -> Result<Value> {
     let r = object(request, &["fn", "chain"])?;
-    let chain = text_list(r, "chain")?
-        .into_iter()
-        .collect::<Result<Vec<Value>>>()?;
+    required(r, "chain")?;
+    let chain = record_texts(r, "chain")?;
     let caveats = chain_caveats(&chain)?;
     Ok(json!({
         "caveats": caveats.iter().map(Value::to_string).collect::<Vec<_>>()

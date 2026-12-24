@@ -3469,8 +3469,8 @@ fn secret_rule(
 }
 
 /// The accountability rules as one entry (see
-/// `vouch_core::accountability_json::rules_json`): the audit trail, the public
-/// log, outcomes and history. An error means no.
+/// `vouch_core::accountability_json::rules_json_text`): the audit trail, the
+/// public log, outcomes and history. An error means no.
 #[wasm_bindgen(js_name = accountabilityRules)]
 pub fn accountability_rules(request_json: &str) -> Result<String, JsError> {
     secret_rule(

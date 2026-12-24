@@ -68,6 +68,12 @@ impl Key {
             Key::Unusable => None,
         }
     }
+
+    /// The raw bytes, or none at all for a key that cannot be used, for a
+    /// check that takes a slice: nothing verifies under an empty key.
+    pub(crate) fn bytes(&self) -> &[u8] {
+        self.raw().map_or(&[], |raw| raw.as_slice())
+    }
 }
 
 /// A key member that may be left out (absent or null is None).
@@ -205,8 +211,6 @@ impl Signer {
     }
 }
 
-/// The answer of every builder: the record's JSON text, and whether it is
-/// signed.
 /// [`required_key`] as raw bytes. None is a key that is there and cannot be
 /// used: nothing verifies under it.
 pub(crate) fn required_raw_key(
@@ -216,6 +220,8 @@ pub(crate) fn required_raw_key(
     Ok(required_key(request, name)?.raw().copied())
 }
 
+/// The answer of every builder: the record's JSON text, and whether it is
+/// signed.
 pub(crate) fn document_answer(record: &Value, signed: bool) -> Value {
     json!({"document": record.to_string(), "signed": signed})
 }
