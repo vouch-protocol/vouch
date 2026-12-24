@@ -9,9 +9,10 @@ credentials and policies.
 import importlib.util
 import json
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, Iterator
 from unittest import mock
 
 VECTORS = Path(__file__).resolve().parents[1]
@@ -27,22 +28,32 @@ def _load(path: Path) -> Any:
 guard = _load(VECTORS / "guard-decision" / "generate.py")
 
 
-def decide(
-    case: Dict[str, Any],
-    ask: Callable[[Any, Any], Any],
-    make: Callable[[Dict[str, Any], Any], Any] = guard.guard_for,
-) -> Dict[str, Any]:
-    """What ``../guard-decision`` writes for a case (``expect``, ``replay`` and
-    ``asked``), when ``ask(guard, host)`` puts the question to the guard that
-    ``make(case, host)`` made, and gives its decision."""
+@contextmanager
+def put(ask: Callable[[Any, Any], Any], make: Any = guard.guard_for) -> Iterator[None]:
+    """Inside of this, ``guard`` lets ``ask(guard, host)`` put the question to
+    the guard that ``make(case, host)`` made, and takes the decision it gives."""
 
     def asked(given: Dict[str, Any], host: Any) -> Any:
         made = make(given, host)
         return SimpleNamespace(check=lambda credential, call: ask(made, host))
 
-    bare = {"credential": None, "call": {"action": "-", "resource": "-"}}
     with mock.patch.object(guard, "guard_for", asked):
-        return guard.decide({"can": [], "answers": {}, "store": "first", **case, **bare})
+        yield
+
+
+def bare(case: Dict[str, Any]) -> Dict[str, Any]:
+    """``case`` as ``guard`` takes it, when :func:`put` does the asking."""
+    call = {"action": "-", "resource": "-"}
+    return {"credential": None, "can": [], "answers": {}, "store": "first", **case, "call": call}
+
+
+def decide(
+    case: Dict[str, Any], ask: Callable[[Any, Any], Any], make: Any = guard.guard_for
+) -> Dict[str, Any]:
+    """What ``../guard-decision`` writes for a case (``expect``, ``replay`` and
+    ``asked``), when ``ask`` puts the question: see :func:`put`."""
+    with put(ask, make):
+        return guard.decide(bare(case))
 
 
 def soon(case: Dict[str, Any], **wanted: Any) -> Dict[str, Any]:
