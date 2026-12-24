@@ -14,6 +14,7 @@ import {
   buildStatusListEntry,
   verifyCredentialStatus as checkCredentialStatus,
   encodeEd25519Public,
+  generateMLDSA44KeyPair,
   generateSLHDSA128KeyPair,
 } from '../src';
 
@@ -72,5 +73,61 @@ describe('the standalone status check', () => {
       });
     expect((await run(good)).ok).toBe(true);
     expect((await run(edOnly)).ok).toBe(false);
+  });
+});
+
+describe('a status list of an issuer whose DID document lists two post-quantum keys', () => {
+  const DID = 'did:web:issuer.example';
+  const ML = 'mldsa44-jcs-2024';
+  const SLH = 'slhdsa128-jcs-2024';
+
+  async function published() {
+    const { privateKey } = crypto.generateKeyPairSync('ed25519');
+    const slh = generateSLHDSA128KeyPair();
+    const signer = new Signer({
+      privateKey: privateKey.export({ format: 'jwk' }) as never,
+      did: DID,
+      mldsa44Key: generateMLDSA44KeyPair(),
+      slhdsa128SecretKey: slh.secretKey,
+    });
+    const method = (n: number, key: string) => ({ id: `${DID}#key-${n}`, type: 'Multikey', controller: DID, publicKeyMultibase: key });
+    const document = (...keys: Array<'ml' | 'slh'>) => {
+      const methods = [method(1, edKey)];
+      if (keys.includes('ml')) methods.push(method(2, signer.publicKeyMLDSA44Multikey()));
+      if (keys.includes('slh')) methods.push(method(3, signer.publicKeySLHDSA128Multikey()));
+      return { id: DID, verificationMethod: methods, assertionMethod: methods.map((m) => m.id) };
+    };
+    const edKey = await signer.getPublicKeyMultikey();
+    const list = new StatusList({ statusListId: URL });
+    const entry = buildStatusListEntry({ statusListCredential: URL, statusListIndex: list.allocateIndex() });
+    const unsigned = buildStatusListCredential({ issuerDid: DID, statusList: list }) as unknown as Obj;
+    const signed = (suites: string[]) =>
+      suites.length ? signer.attachProofHybrid(unsigned, { suites: suites as never }) : signer.attachProof(unsigned);
+    const check = async (suites: string[], ...keys: Array<'ml' | 'slh'>) => {
+      const listed = await signed(suites);
+      const result = await checkCredentialStatus(
+        { issuer: DID, credentialStatus: entry },
+        { fetchStatusList: async () => listed, fetchDidDocument: async () => document(...keys) }
+      );
+      return result.ok;
+    };
+    return check;
+  }
+
+  it('needs a proof for each of them: one does not stand in for the other', async () => {
+    const check = await published();
+    expect(await check([], 'ml', 'slh')).toBe(false);
+    expect(await check([ML], 'ml', 'slh')).toBe(false);
+    expect(await check([SLH], 'ml', 'slh')).toBe(false);
+    expect(await check([ML, SLH], 'ml', 'slh')).toBe(true);
+  });
+
+  it('asks for the proofs of the listed keys only', async () => {
+    const check = await published();
+    expect(await check([], 'ml')).toBe(false);
+    expect(await check([ML], 'ml')).toBe(true);
+    expect(await check([], 'slh')).toBe(false);
+    expect(await check([SLH], 'slh')).toBe(true);
+    expect(await check([])).toBe(true);
   });
 });

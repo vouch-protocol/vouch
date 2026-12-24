@@ -77,9 +77,13 @@ type Robotics struct {
 
 // Network holds the settings the sidecar serves under.
 type Network struct {
-	ReplayStore    string
-	DIDResolution  bool
-	FetchHosts     []string
+	ReplayStore   string
+	DIDResolution bool
+	FetchHosts    []string
+	// FetchBudget is network.fetchBudget in seconds (default 20): no fetch
+	// is started once this much time has passed in a check. A fetch already
+	// started is bounded by the fetch function's own time limit.
+	FetchBudget    int64
 	AllowedHosts   []string
 	AllowedOrigins []string
 }
@@ -1058,7 +1062,7 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	}
 	p.Network.DIDResolution = r.boolean(n, "didResolution", "/network", true)
 	p.Network.FetchHosts = r.hosts(n, "fetchHosts", "/network")
-	r.seconds(n, "fetchBudget", "/network", 20, "fetchBudget")
+	p.Network.FetchBudget = r.seconds(n, "fetchBudget", "/network", 20, "fetchBudget")
 	p.Network.AllowedHosts = r.hosts(n, "allowedHosts", "/network")
 	p.Network.AllowedOrigins = r.origins(n, "allowedOrigins", "/network")
 	r.integer(n, "workers", "/network", 8, 1, 256)

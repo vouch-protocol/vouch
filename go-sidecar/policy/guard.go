@@ -53,6 +53,8 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		RequirePostQuantum:      p.RequirePostQuantum,
 		RequireSuites:           append([]string(nil), p.RequireSuites...),
 		FetchHosts:              append([]string(nil), p.Network.FetchHosts...),
+		NoDIDResolution:         !p.Network.DIDResolution,
+		FetchBudget:             p.Network.FetchBudget,
 		MaxBytes:                p.MaxBytes,
 		DefaultTier:             p.DefaultTier,
 		Tiers:                   tiers,

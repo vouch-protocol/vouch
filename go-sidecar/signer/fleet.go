@@ -65,8 +65,11 @@ type FleetResult struct {
 
 // VerifyDelegatedChainOptions configures VerifyDelegatedChain.
 type VerifyDelegatedChainOptions struct {
-	// TrustedRoots maps an accepted root issuer DID to its public key. The
-	// first credential's issuer MUST appear here.
+	// TrustedRoots maps an accepted root issuer DID to its Ed25519 public
+	// key. The first credential's issuer MUST appear here, and its credential
+	// is checked with this key. To check a root with every key its DID
+	// document lists, verify an action that carries its chain with VerifyWith
+	// and WithDIDDocumentFetcher.
 	TrustedRoots map[string][]byte
 
 	// ClockSkewSeconds tolerates clock drift when checking validity windows
