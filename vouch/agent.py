@@ -25,18 +25,30 @@ format changes.
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import json
 import logging
 import os
 import threading
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
 
-from vouch._operator_grant import signer_grant
+from vouch._operator_grant import (
+    NOT_SIGNED,
+    NoCredentialError,
+    check_credential,
+    checks_so_far,
+    intent_copy,
+    signer_grant,
+)
 from vouch.keys import (
+    MLDSA44,
+    SLHDSA128,
     IdentityError,
     KeyPair,
     generate_identity,
     new_post_quantum_key,
+    new_slhdsa128_key,
     passphrase_from_env,
 )
 from vouch.keys.store import KeyStore, MemoryKeyStore, open_keystore
@@ -51,8 +63,20 @@ from vouch.verifier import (
 
 logger = logging.getLogger(__name__)
 
-#: Held while a new identity in memory gets its post-quantum key.
+#: Held while a new identity in memory gets its post-quantum key, and while
+#: add_post_quantum_key gives an identity one.
 _making_key = threading.Lock()
+
+#: The post-quantum proofs an identity can sign with, and the key each needs.
+_ML_DSA = "mldsa44-jcs-2024"
+_SLH_DSA = "slhdsa128-jcs-2024"
+_KEY_OF_SUITE = {_ML_DSA: MLDSA44, _SLH_DSA: SLHDSA128}
+
+#: Said when an identity whose key is held elsewhere is asked for more.
+_HELD_ELSEWHERE = (
+    "the key of {did} is held elsewhere, so this identity signs with the Ed25519 key "
+    "alone: a post-quantum proof set needs every key in this process"
+)
 
 
 class Agent:
@@ -81,6 +105,14 @@ class Agent:
     ``vouch init --did <did> --add-post-quantum-key``. A new identity that is
     only in memory gets its key when it first needs one, and keeps it.
 
+    :meth:`sign_post_quantum` signs with the Ed25519 key and every
+    post-quantum key the identity holds, and never with a key made up on the
+    spot. :meth:`add_post_quantum_key` gives the identity such a key, and
+    saves it where the identity is saved.
+
+    :meth:`from_backend` makes an identity whose Ed25519 key is held
+    elsewhere, such as a cloud key service: you give a function that signs.
+
     ``AgentIdentity`` is another name for this class: ``AgentIdentity is Agent``.
     Use either one.
 
@@ -97,6 +129,8 @@ class Agent:
 
     #: This identity was made here, so it is in memory only until it is saved.
     _made_here = False
+    #: The Ed25519 key is held elsewhere (see from_backend), never here.
+    _key_elsewhere = False
 
     def __init__(
         self,
@@ -288,6 +322,59 @@ class Agent:
         agent._store = store
         return agent
 
+    @classmethod
+    def from_backend(
+        cls,
+        did: str,
+        public_key: Union[str, bytes],
+        sign: Callable[[bytes], bytes],
+        *,
+        default_expiry_seconds: int = 300,
+    ) -> "Agent":
+        """An identity whose Ed25519 key is held elsewhere and never comes here:
+        a cloud key service, a hardware key, another process.
+
+        ``sign`` gets the 64 bytes to sign and gives back the 64-byte Ed25519
+        signature. Every credential is checked against ``public_key`` before
+        it is handed out, so a service that signs with another key, or with
+        another algorithm, is refused at once.
+
+        For example, with a key service that signs Ed25519::
+
+            agent = AgentIdentity.from_backend("did:web:agent.example", public_key, service.sign)
+            credential = agent.sign(action="read", target="crm", resource="customers/1")
+
+        Such an identity signs, delegates and verifies like any other. It
+        cannot sign post-quantum, save itself or hand out its key, because the
+        key is not here.
+
+        Args:
+          did: the identity's DID. A did:key must be the key's own.
+          public_key: the Ed25519 public key: a JWK (JSON text), a Multikey
+            (``z...``), or the 32 raw bytes.
+          sign: the function that signs.
+          default_expiry_seconds: how long a credential lasts by default.
+
+        Raises:
+          ValueError: the DID is missing or is another key's did:key, the
+            public key is not an Ed25519 key, or ``sign`` is not a function.
+        """
+        signer = Signer.from_backend(
+            did,
+            _ed25519_multikey(public_key),
+            sign,
+            default_expiry_seconds=default_expiry_seconds,
+        )
+        agent = cls.__new__(cls)
+        agent._keypair = KeyPair(
+            private_key_jwk="", public_key_jwk=signer.get_public_key_jwk(), did=did
+        )
+        agent._allow_key_export = False
+        agent._store = None
+        agent._key_elsewhere = True
+        agent._signer = signer
+        return agent
+
     # -- identity -------------------------------------------------------------
 
     @property
@@ -319,6 +406,11 @@ class Agent:
         return self._keypair
 
     def _require_export(self, what: str) -> None:
+        if self._key_elsewhere:
+            raise PermissionError(
+                f"The private key of {self.did} is held elsewhere and never comes here, "
+                f"so there is no {what} to hand out."
+            )
         if not self._allow_key_export:
             raise PermissionError(
                 f"Access to {what} is disabled for this Agent. The private key is "
@@ -401,6 +493,255 @@ class Agent:
             self._signer, intent, valid_seconds=valid_seconds, reputation_score=reputation_score
         )
 
+    # -- post-quantum ---------------------------------------------------------
+
+    def sign_post_quantum(
+        self,
+        intent: Optional[Dict[str, Any]] = None,
+        *,
+        action: Optional[str] = None,
+        target: Optional[str] = None,
+        resource: Optional[str] = None,
+        amount: Optional[Union[int, float]] = None,
+        valid_seconds: Optional[int] = None,
+        reputation_score: Optional[int] = None,
+        parent_credential: Optional[ParentCredential] = None,
+        suites: Optional[Iterable[str]] = None,
+    ) -> Dict[str, Any]:
+        """Sign an intent as :meth:`sign` does, with a post-quantum proof set:
+        the Ed25519 proof, and one more proof for each post-quantum key this
+        identity holds (ML-DSA-44, SLH-DSA-SHA2-128s). A verifier checks every
+        proof, so the credential stays safe if one of the algorithms is broken.
+
+        It signs only with keys the identity holds, never with one made up
+        for the call: nobody could check that one. An identity with none
+        refuses and says to add one with :meth:`add_post_quantum_key`.
+
+        Args:
+          suites: the post-quantum proofs to make, by name:
+            ``["mldsa44-jcs-2024"]``, ``["slhdsa128-jcs-2024"]`` or both.
+            Default: one for each post-quantum key held.
+
+        The other arguments are those of :meth:`sign`, and what comes back is
+        checked the same way, every proof included.
+
+        Raises:
+          ValueError: the identity holds no post-quantum key, or not the one
+            ``suites`` names; ``suites`` names something else; the key is held
+            elsewhere; or what :meth:`sign` refuses.
+        """
+        chosen = self._held_suites(suites)
+        under = signer_grant(self._signer, parent_credential)
+        merged = _merge_intent(
+            intent, action=action, target=target, resource=resource, amount=amount
+        )
+        under.check(merged)
+        try:
+            signer = self._signer_with_held_keys()
+            meant = intent_copy(merged)
+            since = checks_so_far()
+            made = signer.sign_hybrid(
+                copy.deepcopy(merged if meant is None else meant),
+                parent_credential=under.parent,
+                valid_seconds=valid_seconds,
+                reputation_score=reputation_score,
+                suites=list(chosen),
+            )
+            ours = check_credential(made, meant, signer, under.parent, since=since, hand_on=True)
+            # Every proof asked for, once each: a set without one is a plain
+            # credential, or a weaker one, and is not handed out as this.
+            proofs = ours["proof"] if isinstance(ours["proof"], list) else [ours["proof"]]
+            got = [p.get("cryptosuite") for p in proofs]
+            if not all(isinstance(s, str) for s in got) or sorted(got) != sorted(
+                ("eddsa-jcs-2022", *chosen)
+            ):
+                raise NoCredentialError(NOT_SIGNED)
+            return ours
+        except ValueError as e:
+            under.refuse(e)
+
+    def add_post_quantum_key(self, suite: str = _ML_DSA) -> str:
+        """Give this identity a post-quantum key, and return its public key
+        as a Multikey.
+
+        ``suite`` is ``"mldsa44-jcs-2024"`` (ML-DSA-44, the default) or
+        ``"slhdsa128-jcs-2024"`` (SLH-DSA-SHA2-128s, a second one, added
+        after the first). A key is never replaced: an identity that holds
+        one for ``suite`` refuses.
+
+        The key is saved where this identity is saved (its store), before it
+        is used, so the next run signs with the same key. When the saved
+        identity is no longer the one held here (another key, or other keys
+        added or removed since), nothing is changed.
+
+        Then make it known. For a did:web, publish it in the DID document,
+        and from then on sign everything with :meth:`sign_post_quantum`:
+        verifiers that read the document refuse a credential without its
+        proof. For a did:key, hand it to whoever verifies
+        (``mldsa44_public_key=`` or ``slhdsa128_public_key=``).
+
+        Raises:
+          ValueError: ``suite`` is not one of the two; the identity already
+            holds that key, or holds no ML-DSA-44 key yet for an SLH-DSA one;
+            the key is held elsewhere.
+          IdentityError: the saved identity is not the one held here, or
+            cannot be read (locked, damaged).
+          OSError: the store cannot be written.
+        """
+        alg = _KEY_OF_SUITE.get(suite) if isinstance(suite, str) else None
+        if alg is None:
+            raise ValueError(f"suite is {_ML_DSA} or {_SLH_DSA}")
+        if self._key_elsewhere:
+            raise ValueError(_HELD_ELSEWHERE.format(did=self.did))
+        with _making_key:
+            if self._keypair.key_for(alg) is not None:
+                raise ValueError(
+                    f"{self.did} already holds an {alg} key. A key is never replaced, "
+                    "because what was signed with it must still verify"
+                )
+            if alg == SLHDSA128 and self._keypair.key_for(MLDSA44) is None:
+                raise ValueError(
+                    f"{self.did} holds no ML-DSA-44 key yet. Add that one first: "
+                    "agent.add_post_quantum_key()"
+                )
+            key = self._saved_with_new_key(alg)
+            self._keypair.additional_keys.append(key)
+            pair = (
+                self._keypair.mldsa44_keypair()
+                if alg == MLDSA44
+                else self._keypair.slhdsa128_keypair()
+            )
+            if alg == MLDSA44:
+                self._signer._set_mldsa44_keypair(pair)
+            else:
+                self._signer._set_slhdsa128_keypair(pair)
+        if self.did.startswith("did:key:"):
+            then = (
+                "A did:key cannot publish it: hand this public key to whoever checks what it signs"
+            )
+        else:
+            then = (
+                "Publish it in the DID document. From then on, sign with "
+                "sign_post_quantum: verifiers that read the document refuse a "
+                "credential without its proof"
+            )
+        logger.warning("Added an %s key (%s) to %s. %s.", alg, key.id, self.did, then)
+        return key.public_key
+
+    def _held_suites(self, suites: Optional[Iterable[str]]) -> Tuple[str, ...]:
+        """The post-quantum proofs to sign with: those named, else one for
+        each post-quantum key held. Each one needs its key held here.
+
+        Raises:
+          ValueError: a name is not a post-quantum suite, none is named, a
+            name is given twice, its key is not held, or the key is held
+            elsewhere.
+        """
+        if self._key_elsewhere:
+            raise ValueError(_HELD_ELSEWHERE.format(did=self.did))
+        held = [s for s in (_ML_DSA, _SLH_DSA) if self._keypair.key_for(_KEY_OF_SUITE[s])]
+        if suites is None:
+            named = held
+        else:
+            if isinstance(suites, (str, bytes, dict)):
+                raise ValueError("suites is a list of cryptosuite names")
+            try:
+                named = list(suites)
+            except TypeError:
+                raise ValueError("suites is a list of cryptosuite names") from None
+            if (
+                not named
+                or any(not isinstance(s, str) or s not in _KEY_OF_SUITE for s in named)
+                or len(set(named)) != len(named)
+            ):
+                raise ValueError(
+                    f"suites names the post-quantum proofs: {_ML_DSA}, {_SLH_DSA} or both"
+                )
+        missing = [_KEY_OF_SUITE[s] for s in named if s not in held]
+        if not named or missing:
+            what = " or ".join(missing) or "post-quantum"
+            raise ValueError(
+                f"{self.did} holds no {what} key, so it cannot sign with one. Add it with "
+                "agent.add_post_quantum_key(), then make it known to whoever verifies"
+            )
+        return tuple(s for s in (_ML_DSA, _SLH_DSA) if s in named)
+
+    def _signer_with_held_keys(self) -> Signer:
+        """The signer, holding exactly the post-quantum keys this identity
+        holds, so that it never signs with a key of its own."""
+        signer = self._signer
+        with _making_key:
+            ml, slh = self._keypair.mldsa44_keypair(), self._keypair.slhdsa128_keypair()
+            if ml is not None and getattr(signer, "_mldsa44_public", None) != ml[0]:
+                signer._set_mldsa44_keypair(ml)
+            if slh is not None and signer._slhdsa128_public != slh[0]:
+                signer._set_slhdsa128_keypair(slh)
+        return signer
+
+    def _saved_with_new_key(self, alg: str) -> Any:
+        """A new key for ``alg``, saved first where this identity is saved.
+
+        The saved identity must be the one held here: the same DID, the same
+        Ed25519 key and the same further keys. Otherwise nothing is written.
+
+        Raises:
+          IdentityError: the saved identity is another one, or changed.
+        """
+        from vouch.keys.store import EncryptedFileKeyStore
+
+        store = self._store
+        if store is None:
+            return new_post_quantum_key() if alg == MLDSA44 else new_slhdsa128_key()
+        saved = store.load(self.did)
+        self._check_saved_is_mine(saved)
+        if isinstance(store, EncryptedFileKeyStore):
+            # Under the identity file's lock, with the same rules as
+            # `vouch init --add-post-quantum-key`. Two programs that add the
+            # same key at once end up with the same one.
+            manager, password = store._manager, store._password
+            if alg == MLDSA44:
+                saved = manager.ensure_post_quantum_key(self.did, password)
+            else:
+                saved = manager.ensure_slhdsa128_key(self.did, password)
+            self._check_saved_is_mine(saved, also=alg)
+            key = saved.key_for(alg)
+            if key is None:  # pragma: no cover - ensure_* saves one or raises
+                raise IdentityError(f"the saved identity for {self.did} holds no {alg} key")
+            return key
+        key = new_post_quantum_key() if alg == MLDSA44 else new_slhdsa128_key()
+        if saved is not self._keypair:
+            saved = dataclasses.replace(
+                saved,
+                additional_keys=[*saved.additional_keys, key],
+                other_keys=list(saved.other_keys),
+            )
+            store.save(saved)
+        return key
+
+    def _check_saved_is_mine(self, saved: Any, also: Optional[str] = None) -> None:
+        """Refuse a saved identity that is not the one held here: another
+        DID, another Ed25519 key, or other further keys (``also``: one more
+        key, for that algorithm, may be there).
+
+        Raises:
+          IdentityError: it is another one, or it changed.
+        """
+
+        def rows(pair: Any) -> Set[Tuple[str, str, str]]:
+            return {(k.id, k.alg, k.public_key) for k in pair.additional_keys if k.alg != also}
+
+        if (
+            not isinstance(saved, KeyPair)
+            or saved.did != self.did
+            or _jwk_x(saved.public_key_jwk) != _jwk_x(self._keypair.public_key_jwk)
+            or rows(saved) != rows(self._keypair)
+        ):
+            raise IdentityError(
+                f"the identity saved for {self.did} is not the one held here: it has "
+                "another key, or keys were added or removed since it was opened. Nothing "
+                "was changed. Open it again with AgentIdentity.from_store"
+            )
+
     # -- verification ---------------------------------------------------------
 
     def verify(
@@ -410,6 +751,10 @@ class Agent:
         public_key: Optional[Any] = None,
         allow_did_resolution: bool = True,
         trusted_roots: Optional[Any] = None,
+        mldsa44_public_key: Optional[Union[bytes, str]] = None,
+        slhdsa128_public_key: Optional[Union[bytes, str]] = None,
+        require_post_quantum: bool = False,
+        require_suites: Optional[Iterable[str]] = None,
     ) -> Tuple[bool, Optional[CredentialPassport]]:
         """Verify a credential.
 
@@ -424,26 +769,53 @@ class Agent:
         ``did:key`` / trusted roots), exactly like :func:`vouch.verify`. An
         explicit ``public_key`` always overrides and forces offline
         verification.
+
+        A post-quantum proof the credential carries is checked when its key
+        is known. To refuse a credential whose post-quantum proofs were cut
+        off, ask for them: ``require_post_quantum=True``, or name them in
+        ``require_suites``. A key given here makes its proof required too.
+
+        Args:
+          mldsa44_public_key: the issuer's ML-DSA-44 public key (raw bytes or
+            a Multikey). For this agent's own credentials, the one it holds
+            is used when none is given.
+          slhdsa128_public_key: the same, for SLH-DSA-SHA2-128s.
+          require_post_quantum: refuse a credential, or a grant above it,
+            without a post-quantum proof.
+          require_suites: the proofs the credential must carry, by name
+            (``eddsa-jcs-2022``, ``mldsa44-jcs-2024``, ``slhdsa128-jcs-2024``).
         """
-        if public_key is None and _issuer_of(credential) == self.did:
-            try:
+        given: Dict[str, Any] = {
+            name: key
+            for name, key in (
+                ("mldsa44_public_key", mldsa44_public_key),
+                ("slhdsa128_public_key", slhdsa128_public_key),
+            )
+            if key is not None
+        }
+        required = {"require_post_quantum": require_post_quantum, "require_suites": require_suites}
+        try:
+            if public_key is None and _issuer_of(credential) == self.did:
                 return Verifier.verify(
                     credential,
                     public_key=self.public_key_jwk,
                     allow_did_resolution=allow_did_resolution,
                     trusted_roots=trusted_roots,
-                    **self._own_keys_for(credential),
+                    **{**self._own_keys_for(credential), **given},
+                    **required,
                 )
-            except MissingMLDSA44KeyError:
-                return VerifyOutcome(
-                    False, None, "no ML-DSA-44 key to check the post-quantum proof with"
-                )
-        return verify(
-            credential,
-            public_key=public_key,
-            allow_did_resolution=allow_did_resolution,
-            trusted_roots=trusted_roots,
-        )
+            return verify(
+                credential,
+                public_key=public_key,
+                allow_did_resolution=allow_did_resolution,
+                trusted_roots=trusted_roots,
+                **given,
+                **required,
+            )
+        except MissingMLDSA44KeyError:
+            return VerifyOutcome(
+                False, None, "no ML-DSA-44 key to check the post-quantum proof with"
+            )
 
     def _own_keys_for(self, credential: Any) -> Dict[str, bytes]:
         """This agent's own post-quantum public keys, for the proofs
@@ -520,7 +892,15 @@ class Agent:
         Pass a :class:`KeyStore` to choose the backend. With no store, this saves
         to the on-disk encrypted keystore (``~/.vouch/keys``); pass a
         ``password`` to encrypt the private key at rest (strongly recommended).
+
+        Raises:
+          ValueError: the key is held elsewhere (:meth:`from_backend`), so
+            there is nothing here to save.
         """
+        if self._key_elsewhere:
+            raise ValueError(
+                f"the key of {self.did} is held elsewhere, so there is nothing here to save"
+            )
         if store is None:
             from vouch.keys.store import EncryptedFileKeyStore
 
@@ -602,6 +982,53 @@ def _jwk_x(jwk_json: str) -> str:
     if not isinstance(data, dict) or not isinstance(data.get("x"), str):
         raise ValueError("not an Ed25519 public JWK")
     return data["x"].rstrip("=")
+
+
+def _ed25519_multikey(public_key: Any) -> str:
+    """The Multikey of an Ed25519 public key given as a JWK (JSON text), a
+    Multikey or the 32 raw bytes, after the strict checks every verifier
+    makes. The key itself is never put in an error.
+
+    Raises:
+      ValueError: it is none of those, it is another kind of key, a JWK that
+        holds a private key, or a point signatures cannot be checked with.
+    """
+    from vouch.crypto import multikey
+    from vouch.crypto.ed25519_check import check_public_key
+    from vouch.keys import _strict_b64url
+
+    what = "public_key is an Ed25519 public key: a JWK, a Multikey or the 32 raw bytes"
+    if isinstance(public_key, (bytes, bytearray)):
+        raw = bytes(public_key)
+    elif isinstance(public_key, str) and public_key.startswith("z"):
+        try:
+            kind, raw = multikey.decode(public_key)
+        except ValueError:
+            raise ValueError(what) from None
+        if kind != "Ed25519":
+            raise ValueError(what)
+    elif isinstance(public_key, str):
+        try:
+            data = json.loads(public_key)
+        except (ValueError, RecursionError):
+            raise ValueError(what) from None
+        if not (
+            isinstance(data, dict)
+            and data.get("kty") == "OKP"
+            and data.get("crv") == "Ed25519"
+            and isinstance(data.get("x"), str)
+        ):
+            raise ValueError(what)
+        if "d" in data:
+            raise ValueError("public_key holds a private key: give the public key alone")
+        try:
+            raw = _strict_b64url(data["x"])
+        except ValueError:
+            raise ValueError(what) from None
+    else:
+        raise ValueError(what)
+    check_public_key(raw)
+    return multikey.encode_ed25519_public(raw)
 
 
 def _public_jwk_from_private(private_key_jwk: str) -> str:
