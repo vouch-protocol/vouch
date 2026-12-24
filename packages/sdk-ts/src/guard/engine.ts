@@ -442,11 +442,14 @@ export function argsDigest(args: Record<string, unknown>): string {
 }
 
 /**
- * For the server's log: the entry whose `except` refused the call. The
- * caller's refusal never names it.
+ * For the server's log: the entry whose `except` refused the call, and whether
+ * it covers the call or the resource is not written plain, which that `except`
+ * needs. The caller's refusal never names it.
  */
 function fenceNote(rules: RuleDecision): Partial<Decision> {
-  return rules.fence ? { note: `an except in rule ${rules.fence}` } : {};
+  if (!rules.fence) return {};
+  if (rules.notPlain) return { note: `the resource is not written plain, which the except in rule ${rules.fence} needs` };
+  return { note: `an except in rule ${rules.fence}` };
 }
 
 function deny(reason: string, detail?: string, extra: Partial<Decision> = {}): Decision {

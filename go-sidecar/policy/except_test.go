@@ -94,7 +94,7 @@ func TestIsPlain(t *testing.T) {
 			t.Errorf("%q: %v", written, got)
 		}
 	}
-	if !isPlain("* https://*.example:*/x/**", true) || !isPlain("reports/*/pay*", true) || isPlain("reports/*.", true) {
+	if plainProblem("* https://*.example:*/x/**", true) != "" || plainProblem("reports/*/pay*", true) != "" || plainProblem("reports/*.", true) == "" {
 		t.Error("a * is plain in an except alone")
 	}
 }
@@ -181,5 +181,39 @@ func TestAnExceptOf4096CharactersIsCountedInCharacters(t *testing.T) {
 	}
 	if got := problem(long + "x"); !strings.Contains(got, "must be at most 4096 characters") {
 		t.Errorf("4097 characters: %s", got)
+	}
+}
+
+// The log says whether the except covers the call or the resource is only not
+// written plain.
+func TestTheDecisionSaysWhenAResourceIsNotPlain(t *testing.T) {
+	rs := exceptPolicy(t, fenceRules).Rules
+	if d := rs.Check("did:web:a", "read", "files", "reports/$x/q3"); !d.NotPlain || d.FenceNote() != "the resource is not written plain, which the except in rule keep-out needs" {
+		t.Errorf("%+v %q", d, d.FenceNote())
+	}
+	if d := rs.Check("did:web:a", "read", "files", "reports/private/q3"); d.NotPlain || d.FenceNote() != "an except in rule keep-out" {
+		t.Errorf("%+v %q", d, d.FenceNote())
+	}
+}
+
+// With no chain known, the caller's block and "*" come first, then the rest by
+// DID, as in Python and TypeScript; a nil chain is a caller with none.
+func TestTheBlocksAreNamedInOneOrder(t *testing.T) {
+	block := func(did, id string, except bool) string {
+		out := `{"did": "` + did + `", "allow": [{"id": "` + id + `", "action": "read", "target": "t", "resource": "**"`
+		if except {
+			out += `, "except": ["r/p"]`
+		}
+		return out + `}]}`
+	}
+	rs := exceptPolicy(t, block("did:web:z", "z-fence", true)+", "+block("did:web:a", "a-fence", true)+", "+block("did:web:b", "b-open", false)).Rules
+	if got := rs.Check("did:web:a", "read", "t", "r/p").Fence; got != "a-fence" {
+		t.Errorf("the caller's own: %q", got)
+	}
+	if got := rs.FencedAnyChain("did:web:b", "read", "t", "r/p/x", false); got != "a-fence" {
+		t.Errorf("any chain: %q", got)
+	}
+	if got := rs.Fenced("did:web:b", nil, "read", "t", "r/p/x", false); got != "" {
+		t.Errorf("no chain: %q", got)
 	}
 }

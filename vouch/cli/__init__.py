@@ -3754,25 +3754,38 @@ def _starter_policy(
 
 
 def _add_excepts(allow: List[Dict[str, Any]], excepts: List[str]) -> None:
-    """Put each ``--except`` on every entry whose resource holds it, written
-    as ``--resource`` is: plain text covers itself and anything under it.
+    """Put each ``--except`` on every entry whose resource holds it, as it is
+    given (a web address in its one form): an except covers what it names
+    and everything under it.
 
     Raises:
-      PolicyError: an ``--except`` is inside no entry's resource.
+      PolicyError: an ``--except`` is inside no entry's resource, or is all
+        of each one it is inside.
     """
-    from vouch.policy.rules import RuleError, normalize_pattern, resource_matches
+    from vouch.policy.rules import RuleError, _covers_entry, normalize_pattern, resource_matches
 
-    def inside(pattern: str, resource: str) -> bool:
+    def fit(pattern: str, resource: str) -> Optional[bool]:
+        """None when the except is not inside the entry's resource, True when
+        it is all of it, else False."""
         try:
             outer, inner = normalize_pattern(resource), normalize_pattern(pattern)
         except RuleError:
-            return False  # the policy check names what is wrong with it
-        return inner != outer and resource_matches(outer, inner)
+            return None  # the policy check names what is wrong with it
+        if _covers_entry(inner, outer):
+            return True
+        return False if resource_matches(outer, inner) else None
 
     for given in excepts:
-        pattern = _rule_resource(given)
-        holders = [entry for entry in allow if inside(pattern, entry["resource"])]
+        pattern = _shown_resource(given)
+        fits = [(entry, fit(pattern, entry["resource"])) for entry in allow]
+        holders = [entry for entry, whole in fits if whole is False]
         if not holders:
+            all_of = next((entry["resource"] for entry, whole in fits if whole), None)
+            if all_of is not None:
+                raise PolicyError(
+                    f"--except {given} is all of what --resource allows ({all_of}), so nothing "
+                    "would be allowed. Name a part of it"
+                )
             raise PolicyError(
                 f"--except {given} is not inside any --resource, so it would leave nothing "
                 "out. Name a part of what --resource allows"
@@ -3790,7 +3803,7 @@ def _fences_kept(path: str, own: str, starter: Dict[str, Any], target: Optional[
     added = starter["rules"][0]["allow"]
     lines = []
     for did in dict.fromkeys((own, "*")):
-        for rule in rules.fences.get(did, ()):
+        for rule in rules.fence_map().get(did, ()):
             if any(
                 rule.action in ("*", entry["action"])
                 and (rule.target == "*" or target is None or rule.target == target)
@@ -4016,6 +4029,11 @@ def _policy_init(args: argparse.Namespace) -> int:
             print(f"   Kept from before: checks.revokedList, the list of who is stopped ({kept})")
     else:
         print(f"Added to {path}" if added else f"{path} says so already")
+    if getattr(args, "excepts", None):
+        print(
+            "   Where an except holds, each call must name a resource of its own, written plain, "
+            "such as reports/q3.txt. A tool that passes only its arguments is refused there"
+        )
     if there and there != path:
         order = [DEFAULT_POLICY_FILES.index(os.path.basename(n)) for n in (path, there)]
         if order[0] < order[1]:
@@ -6709,8 +6727,8 @@ def main(argv: "list[str] | None" = None) -> int:
         action="append",
         metavar="PATTERN",
         help="Leave this part out of the --resource that holds it, whatever any other rule "
-        "allows, written as --resource is (reports/private covers reports/private/q3); "
-        "repeatable",
+        "allows. It covers what it names and everything under it (reports/private covers "
+        "reports/private/q3); repeatable",
     )
     p_policy_init.add_argument(
         "--signer",

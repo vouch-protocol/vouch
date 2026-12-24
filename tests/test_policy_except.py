@@ -90,7 +90,7 @@ def world():
 
 
 def test_the_roots_fence_holds_for_a_helper_whose_own_rules_are_broader(world, caplog):
-    """T2: fenced Alice grants a helper; the helper reads the fenced path."""
+    """Fenced Alice grants a helper; the helper reads the fenced path."""
     credential = call(world["helper"], "reports/private/q3", parent_credential=world["grant"])
     with caplog.at_level(logging.WARNING, logger="vouch.guard"):
         decision = world["guard"].check(credential, Call("read", "reports/private/q3"))
@@ -124,7 +124,7 @@ def test_a_fence_in_the_middle_of_a_two_grant_chain_holds():
 
 
 def test_a_trusted_root_does_not_walk_past_a_fence_for_everyone():
-    """T3: the * block's fence holds for a root calling on its own."""
+    """The * block's fence holds for a root calling on its own."""
     root_did, root = identity()
     everyone = {
         "did": "*",
@@ -139,7 +139,7 @@ def test_a_trusted_root_does_not_walk_past_a_fence_for_everyone():
 
 
 def test_a_fenced_refusal_reads_exactly_like_any_outside_scope_refusal(world):
-    """T11: the caller cannot tell a fence from a path no rule allows."""
+    """The caller cannot tell a fence from a path no rule allows."""
     helper, parent = world["helper"], world["grant"]
     # The helper's own rules allow reports/public alone; the root fences
     # reports/private.
@@ -206,7 +206,7 @@ def test_the_rules_ask_for_a_chain_once_it_is_verified(world, monkeypatch):
 
 
 def test_a_resource_hidden_by_an_encoding_is_refused_at_the_guard(world):
-    """T5 through the guard: an encoded letter never reaches the server."""
+    """Through the guard: an encoded letter never reaches the server."""
     credential = call(world["helper"], "reports/%70rivate/q3", parent_credential=world["grant"])
     decision = world["guard"].check(credential, Call("read", "reports/%70rivate/q3"))
     assert (decision.allowed, decision.reason) == (False, REASON_RESOURCE_OUTSIDE_SCOPE)
@@ -302,7 +302,7 @@ def test_a_star_is_plain_in_an_except_alone():
 
 
 def test_64_long_excepts_against_a_long_name_answer_at_once():
-    """T12: the same linear matcher, with the limits on except lists."""
+    """The same linear matcher, with the limits on except lists."""
     many = ["/".join(["a", "**"] * 31 + ["b%d" % i]) for i in range(64)]
     rules = rules_of({"did": "*", "allow": [{"action": "read", "resource": "**", "except": many}]})
     name = "/".join(["a"] * 4000)
@@ -351,7 +351,7 @@ def signer_policy(*blocks, **trust):
 
 
 def test_the_signer_refuses_to_sign_into_its_own_fence():
-    """T10: signing asks the same rules."""
+    """Signing asks the same rules."""
     policy = signer_policy(fenced("did:web:me.example"))
     refused = signing_refusal(policy, "did:web:me.example", "read", TARGET, "reports/private/x")
     assert refused is not None and refused.reason == REASON_RESOURCE_OUTSIDE_SCOPE
@@ -359,7 +359,7 @@ def test_the_signer_refuses_to_sign_into_its_own_fence():
 
 
 def test_the_signer_refuses_a_grant_that_reaches_into_a_fence():
-    """T2 at the signer: a grant for reports covers reports/private too."""
+    """At the signer: a grant for reports covers reports/private too."""
     policy = signer_policy(fenced("did:web:me.example"))
     me = "did:web:me.example"
     refused = signing_refusal(policy, me, "read", TARGET, "reports", subtree=True)
@@ -445,10 +445,13 @@ def test_check_action_holds_the_excepts_its_signing_tools_do(monkeypatch):
             return mcp_signer.check_action("read", TARGET, resource, did)
 
         assert ask(me_did, "reports/public/x").startswith("ALLOW")
-        assert ask(me_did, "reports/private/x").startswith("DENY: resource outside scope")
-        # The grant another DID calls under is not known here.
+        denied = ask(me_did, "reports/private/x")
+        assert denied == "DENY: resource outside scope"  # no command can open a fence
+        # Another DID gets the guard's answer for a caller with no grant, and
+        # is told that a grant brings the excepts of its DIDs.
         assert ask(other, "reports/public/x").startswith("ALLOW")
-        assert ask(other, "reports/private/x").startswith("DENY: resource outside scope")
+        allowed = ask(other, "reports/private/x")
+        assert allowed.startswith("ALLOW") and "excepts of the DIDs in that grant" in allowed
 
 
 class NoGrant:
@@ -487,7 +490,7 @@ def test_a_grant_the_signer_cannot_read_is_refused_when_the_policy_has_an_except
 
 
 def test_to_dict_keeps_every_except_and_reads_back_the_same():
-    """T9: vouch policy check --show and the signer's policy amend."""
+    """Vouch policy check --show and the signer's policy amend."""
     policy = signer_policy(fenced("did:web:me.example"))
     written = policy.to_dict()
     entry = written["rules"][0]["allow"][0]
@@ -581,10 +584,31 @@ def test_policy_init_writes_except_like_resource(here, capsys):
     assert code == 0, err
     entry = read()["rules"][0]["allow"][0]
     assert entry["resource"] == "reports/**"
-    assert entry["except"] == ["reports/private/**", "reports/hr/*"]
+    assert entry["except"] == ["reports/private", "reports/hr/*"]
+    assert "a resource of its own" in out
     rules = load_policy("vouch-policy.json").rules
     assert not rules.check(root, "read", "anything", "reports/private/q3")
+    assert not rules.check(root, "read", "anything", "reports/hr/eu/q3")
     assert rules.check(root, "read", "anything", "reports/public/q3")
+
+
+def test_policy_init_keeps_an_except_inside_a_one_level_resource(here, capsys):
+    root, _ = identity()
+    argv = ["policy", "init", "--root", root, "--resource", "reports/*"]
+    code, _out, err = run(capsys, *argv, "--except", "reports/private")
+    assert code == 0, err
+    assert read()["rules"][0]["allow"][0]["except"] == ["reports/private"]
+
+
+@pytest.mark.parametrize(
+    "resource,given", [("reports", "reports"), ("reports/*", "reports/**"), ("reports", "*")]
+)
+def test_policy_init_refuses_an_except_that_is_all_of_its_resource(here, capsys, resource, given):
+    root, _ = identity()
+    argv = ["policy", "init", "--root", root, "--resource", resource, "--except", given]
+    code, _out, err = run(capsys, *argv)
+    assert code == 1 and "is all of what --resource allows" in err, err
+    assert not os.path.exists("vouch-policy.json")
 
 
 def test_policy_init_refuses_an_except_outside_every_resource(here, capsys):
@@ -597,7 +621,7 @@ def test_policy_init_refuses_an_except_outside_every_resource(here, capsys):
 
 
 def test_a_signer_rule_added_beside_a_fence_says_the_fence_still_holds(here, capsys, no_identity):
-    """T1: a rule added later by the command line does not quietly open a
+    """A rule added later by the command line does not quietly open a
     fence, and the command says so."""
     me, _ = identity()
     with open("vouch-policy.json", "w", encoding="utf-8") as handle:
@@ -628,6 +652,8 @@ LIMITS = [
     {"Except": ["reports/private/**"]},
     {"action": None},
     {"action": 7},
+    {"action": ""},
+    {"action": "*"},
 ]
 
 
@@ -661,7 +687,7 @@ def gate(lang, policy):
 
 @pytest.mark.parametrize("limit", [*LIMITS, {}], ids=str)
 def test_the_python_starter_gate_starts_only_on_rules_it_reads_in_full(tmp_path, limit):
-    """T8: the generated gate compares the action alone, so it must not start
+    """The generated gate compares the action alone, so it must not start
     on a policy whose other limits it would ignore."""
     pytest.importorskip("fastapi")
     policy = tmp_path / "vouch-policy.json"
@@ -741,3 +767,123 @@ def test_the_go_starter_gate_starts_only_on_rules_it_reads_in_full(tmp_path):
         done = starts(gate_policy(limit))
         assert done.returncode != 0 and "checks the action alone" in done.stderr, limit
     assert starts(gate_policy({}, without="resource")).returncode != 0
+
+
+# -- what the server's log and the owner's tools say --------------------------
+
+
+def test_the_log_says_when_a_resource_is_not_written_plain(world, caplog):
+    """The log tells a call the except covers from one it refuses only because
+    the resource is not written plain."""
+    guard = world["guard"]
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        credential = call(world["root"], "reports/$x/q3")
+        assert not guard.check(credential, Call("read", "reports/$x/q3")).allowed
+    assert "not written plain, which the except in rule root-fence needs" in caplog.text
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        credential = call(world["root"], "reports/private/q3")
+        assert not guard.check(credential, Call("read", "reports/private/q3")).allowed
+    assert "an except in rule root-fence" in caplog.text and "not written plain" not in caplog.text
+
+
+def test_the_rules_say_which_kind_of_fence_refused():
+    rules = Policy.from_dict({"version": 1, "rules": [fenced("did:web:me.example")]}).rules
+    asked = ("did:web:me.example", "read", TARGET)
+    covered = rules.check(*asked, "reports/private/x", ())
+    assert (covered.fence, covered.not_plain) == ("root-fence", False)
+    unplain = rules.check(*asked, "reports/$x/q3", ())
+    assert (unplain.fence, unplain.not_plain) == ("root-fence", True)
+
+
+@pytest.mark.parametrize("any_action", [False, True])
+def test_a_signer_refused_by_an_except_offers_no_command(any_action):
+    """No rule added opens a fence, so the owner is told what is true."""
+    from vouch.servers._signing_rules import signing_problem
+
+    me = "did:web:me.example"
+    entry = {"id": "keep-out", "action": "read", "target": TARGET, "resource": "**"}
+    document = {
+        "version": 1,
+        "signing": {"allowAnyAction": any_action},
+        "rules": [{"did": me, "allow": [{**entry, "except": ["reports/private"]}]}],
+    }
+    policy = Policy.from_dict(document, source="mine.json", env={})
+
+    def problem(resource):
+        return signing_problem(
+            policy, me, {"action": "read", "target": TARGET, "resource": resource}, None
+        )
+
+    covered = problem("reports/private/q3")
+    assert "vouch policy init" not in covered
+    assert "An except in rule keep-out leaves this resource out" in covered
+    unplain = problem('{"path": "notes.txt"}')
+    assert "vouch policy init" not in unplain
+    assert "needs a resource of its own" in unplain
+    assert problem("reports/q3") is None
+
+
+def test_the_mcp_signer_refusal_offers_no_command_for_an_except(monkeypatch):
+    from vouch.servers import mcp_signer
+
+    me = "did:web:me.example"
+    policy = Policy.from_dict({"version": 1, "rules": [fenced(me)]}, env={})
+    monkeypatch.setattr(mcp_signer, "_policy", lambda: policy)
+    refusal = json.loads(mcp_signer._signing_refusal(me, "read", TARGET, "reports/private/x"))
+    assert refusal["reason"] == REASON_RESOURCE_OUTSIDE_SCOPE and "fix" not in refusal
+
+
+# -- rules made by hand, and the blocks named in a refusal ---------------------
+
+
+def test_a_rule_set_made_by_hand_holds_its_excepts():
+    from vouch.policy.rules import Rule, RuleError
+
+    me = "did:web:me.example"
+    later = RuleSet()
+    later.by_did[me] = [Rule("read", TARGET, "reports/**", excepts=("reports/private",))]
+    assert not later.check(me, "read", TARGET, "reports/private/x")
+    assert later.check(me, "read", TARGET, "reports/public/x")
+    for written in ("/reports/private", "reports/private/"):
+        made = RuleSet(by_did={me: [Rule("read", TARGET, "reports/**", excepts=(written,))]})
+        assert not made.check(me, "read", TARGET, "reports/private/x")
+    for bad in ("reports/%70rivate", "reports/$x", "logs"):
+        with pytest.raises(RuleError):
+            Rule("read", TARGET, "reports/**", excepts=(bad,))
+
+
+def test_with_no_chain_the_callers_block_is_named_first():
+    """The same entry is named in every language: the caller's block, the "*"
+    block, then the rest by DID."""
+    z, a, b = "did:web:z.example", "did:web:a.example", "did:web:b.example"
+    rules = load_policy_rules(
+        [
+            {"did": z, "allow": [{"id": "z-fence", **FENCED, "resource": "**", "except": ["r/p"]}]},
+            {"did": a, "allow": [{"id": "a-fence", **FENCED, "resource": "**", "except": ["r/p"]}]},
+            {"did": b, "allow": [{"id": "b-open", **FENCED, "resource": "**"}]},
+        ]
+    )
+    assert rules.check(a, "read", TARGET, "r/p").fence == "a-fence"
+    assert rules.fenced(b, "read", TARGET, "r/p/x") == "a-fence"
+    assert rules.fenced(b, "read", TARGET, "r/p/x", ()) is None
+
+
+def test_an_except_in_a_block_whose_did_has_an_upper_case_domain_does_not_load():
+    from vouch.policy import PolicyError
+
+    block = {"did": "did:web:Corp.example", "allow": [{**FENCED, "except": ["reports/p"]}]}
+    with pytest.raises(PolicyError, match="write did:web:corp.example"):
+        Policy.from_dict({"version": 1, "rules": [block]}, env={})
+    # Without an except, such a block only refuses, as before.
+    del block["allow"][0]["except"]
+    Policy.from_dict({"version": 1, "rules": [block]}, env={})
+
+
+def test_a_grant_for_the_file_root_reaches_into_a_name_except():
+    me = "did:web:me.example"
+    policy = signer_policy(
+        {"did": me, "allow": [{**FENCED, "resource": "**", "except": ["reports/private"]}]}
+    )
+    for root in ("file://localhost", "file://localhost/", "file://srv.example", "file:///"):
+        assert signing_refusal(policy, me, "read", TARGET, root, subtree=True) is not None, root

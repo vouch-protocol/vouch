@@ -70,7 +70,7 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 				return false, ReasonUnknownDID, "", "", ""
 			}
 			d := rules.CheckChain(did, chain, action, target, resource)
-			return d.Allow, d.Reason, d.RuleID, d.Tier, d.Fence
+			return d.Allow, d.Reason, d.RuleID, d.Tier, d.FenceNote()
 		},
 		Source: p.Source,
 	}

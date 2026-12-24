@@ -98,9 +98,9 @@ type RuleCheck func(did, action, target, resource string) (allow bool, reason, r
 
 // ChainRuleCheck is RuleCheck that also takes the DIDs of the caller's
 // delegation chain, whose blocks' except lists hold for the call too
-// (policy.RuleSet.Check). fence is the id of the entry whose except refused
-// the call, or "", for the server's own log only.
-type ChainRuleCheck func(did string, chain []string, action, target, resource string) (allow bool, reason, ruleID, tier, fence string)
+// (policy.RuleSet.CheckChain). note says which except refused the call and
+// why (policy.Decision.FenceNote), or "", for the server's own log only.
+type ChainRuleCheck func(did string, chain []string, action, target, resource string) (allow bool, reason, ruleID, tier, note string)
 
 // GuardKey is a pinned key: Multikey text. A pinned post-quantum key makes
 // that suite's proof required of the issuer.
@@ -559,7 +559,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	// verified (without being used up), so a forged one gets its
 	// verification failure, never the rules' reason. The excepts of the DIDs
 	// in its chain wait for step 7, once the chain is verified.
-	allow, reason, ruleID, tier, fence := p.rules(claimed, nil, call.Action, target, call.Resource)
+	allow, reason, ruleID, tier, note := p.rules(claimed, nil, call.Action, target, call.Resource)
 	// The tier whose statusMaxAge applies to the status lists fetched while
 	// verifying, as step 8 will pick it.
 	statusTier := tier
@@ -572,7 +572,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	if !allow {
 		failed, passport, _ := g.verified(credential, text, claimed, statusTier, listed)
 		if failed == nil {
-			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: fenceNote(fence)}
+			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: note}
 		}
 		failed.Issuer = shown
 		failed.Note = "rules before verification: " + reason
@@ -595,9 +595,9 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	for _, link := range passport.DelegationChain {
 		chain = append(chain, link.Issuer, link.Subject)
 	}
-	allow, reason, ruleID, tier, fence = p.rules(passport.Issuer, chain, call.Action, target, call.Resource)
+	allow, reason, ruleID, tier, note = p.rules(passport.Issuer, chain, call.Action, target, call.Resource)
 	if !allow {
-		return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: fenceNote(fence)}
+		return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: note}
 	}
 	if call.Tier != "" {
 		tier = call.Tier
@@ -1057,15 +1057,6 @@ func (p GuardPolicy) rules(did string, chain []string, action, target, resource 
 	}
 	allow, reason, ruleID, tier := p.Rules(did, action, target, resource)
 	return allow, reason, ruleID, tier, ""
-}
-
-// fenceNote is, for the server's log, the entry whose except refused the
-// call. The caller's refusal never names it.
-func fenceNote(fence string) string {
-	if fence == "" {
-		return ""
-	}
-	return "an except in rule " + fence
 }
 
 // guardWebHosts is every did:web or did:webvh host a check of credential

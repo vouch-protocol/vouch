@@ -62,6 +62,19 @@ def test_shield_vector(case, default_rules):
     assert decision.reason == expected["reason"], (
         f"{case['name']}: expected reason {expected['reason']!r}, got {decision.reason!r}"
     )
+    if "under_fence" in expected:
+        # For a grant: the entry whose except reaches anywhere under the resource.
+        fence = rules.fenced(
+            case.get("did", DEFAULT_DID),
+            case["action"],
+            case["target"],
+            case["resource"],
+            case.get("chain", []),
+            under=True,
+        )
+        assert fence == expected["under_fence"], (
+            f"{case['name']}: expected under_fence {expected['under_fence']!r}, got {fence!r}"
+        )
     if "rule_id" in expected:
         assert decision.rule_id == expected["rule_id"], (
             f"{case['name']}: expected rule_id {expected['rule_id']!r}, got {decision.rule_id!r}"

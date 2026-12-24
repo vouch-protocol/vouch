@@ -918,6 +918,7 @@ export {
   RuleError,
   RuleSet,
   isPlain,
+  plainProblem,
   loadRules,
   normalizeExcept,
   normalizePattern,

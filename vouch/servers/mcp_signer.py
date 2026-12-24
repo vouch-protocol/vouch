@@ -461,16 +461,19 @@ def _signing_refusal(
         "target": target,
         "resource": problem.resource,
     }
-    fix = _rules_fix(
-        problem.reason,
-        signer_did,
-        action,
-        target,
-        resource,
-        own_did=True,
-        grant=problem.grant,
-        subtree=subtree,
-    )
+    # No rule added opens what an except leaves out, so no command then.
+    fix = None
+    if problem.fence is None:
+        fix = _rules_fix(
+            problem.reason,
+            signer_did,
+            action,
+            target,
+            resource,
+            own_did=True,
+            grant=problem.grant,
+            subtree=subtree,
+        )
     if fix:
         refusal["fix"] = fix
     return json.dumps(refusal, separators=(",", ":"))
@@ -502,12 +505,14 @@ def _delegatee_refusal(delegatee: str, action: str, target: str, resource: str) 
         "target": target,
         "resource": checked,
         "delegatee": delegatee,
-        "fix": (
+    }
+    if named.fence_hit(delegatee, action, target, resource, (), under=True) is None:
+        # No rule added opens what an except leaves out, so no command then.
+        refusal["fix"] = (
             f"the policy ({_policy().source}) does not allow {delegatee}, the delegatee, this "
             "action on this resource and everything under it. "
             + allow_it(_policy().source, delegatee, action, target, resource, subtree=True)
-        ),
-    }
+        )
     return json.dumps(refusal, separators=(",", ":"))
 
 
@@ -2242,23 +2247,32 @@ def check_action(
     revoked = revoked_words(_policy(), did, grant)
     if revoked is not None:
         return f"DENY: {revoked}"
-    # For this server's own DID: the answer its signing tools give. The grant
-    # another DID calls under is not known here, so every except holds for it.
+    # For this server's own DID: the answer its signing tools give. For
+    # another DID: the guard's answer for a caller with no grant.
     rules = _policy().signer_rules(did) if is_own else _shield().rules
-    chain: Optional[Tuple[str, ...]] = () if is_own else None
+    chain: Tuple[str, ...] = ()
     if grant is not None and rules.has_excepts:
         try:
             chain = grant_chain_dids(grant)
         except (TypeError, ValueError) as exc:
             return f"DENY: {exc}"
     if is_own and _policy().signing.allow_any_action:
-        if rules.fenced(did, action, target, resource, chain) is None:
+        hit = rules.fence_hit(did, action, target, resource, chain)
+        if hit is None:
             return f"ALLOW: {action} on {resource} (signing.allowAnyAction)."
-        decision = RuleDecision(False, REASON_RESOURCE_OUTSIDE_SCOPE)
+        decision = RuleDecision(False, REASON_RESOURCE_OUTSIDE_SCOPE, fence=hit[0])
     else:
         decision = rules.check(did, action, target, resource, chain)
+    under_grant = (
+        ""
+        if is_own or not rules.has_excepts
+        else " A caller under a grant is also held to the excepts of the DIDs in that grant."
+    )
     if decision.allow:
-        return f"ALLOW: {action} on {resource} (rule {decision.rule_id})."
+        return f"ALLOW: {action} on {resource} (rule {decision.rule_id}).{under_grant}"
+    if decision.fence is not None:
+        # No rule added opens what an except leaves out, so no command.
+        return f"DENY: {decision.reason}"
     fix = _rules_fix(decision.reason, did, action, target, resource, own_did=is_own)
     if fix:
         return f"DENY: {decision.reason}. {fix[0].upper()}{fix[1:]}"

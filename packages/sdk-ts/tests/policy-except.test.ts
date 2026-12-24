@@ -269,3 +269,54 @@ describe('the rules on their own', () => {
     expect(problem([astral + 'x'])).toContain('must be at most 4096 characters');
   });
 });
+
+describe('what the log says, and rules made by hand', () => {
+  test('the log tells a covered call from one that is not written plain', async () => {
+    const root = await Agent.create(undefined, { persist: false });
+    const lines: Array<[string, Decision]> = [];
+    const g = guardFor({ roots: [root.did] }, [fenced(root.did)], lines);
+    const odd = await root.sign(intent('reports/$x/q3') as never);
+    expect((await g.check(odd, { action: 'read', resource: 'reports/$x/q3' })).allowed).toBe(false);
+    expect(lines[0][0]).toContain('not written plain, which the except in rule root-fence needs');
+    const covered = await root.sign(intent('reports/private/q3') as never);
+    expect((await g.check(covered, { action: 'read', resource: 'reports/private/q3' })).allowed).toBe(false);
+    expect(lines[1][0]).toContain('an except in rule root-fence');
+    expect(lines[1][0]).not.toContain('not written plain');
+  });
+
+  test('a rule set made by hand holds its excepts', () => {
+    const me = 'did:web:me.example';
+    const later = new RuleSet();
+    later.byDid.set(me, [{ ...READ, id: 'mine', except: ['reports/private'] }]);
+    expect(later.check(me, 'read', TARGET, 'reports/private/x').allow).toBe(false);
+    expect(later.check(me, 'read', TARGET, 'reports/public/x').allow).toBe(true);
+    for (const written of ['/reports/private', 'reports/private/']) {
+      const made = new RuleSet(new Map([[me, [{ ...READ, id: 'mine', except: [written] }]]]));
+      expect(made.check(me, 'read', TARGET, 'reports/private/x').allow).toBe(false);
+    }
+    // One that does not load refuses every call it could reach.
+    const bad = new RuleSet(new Map([[me, [{ ...READ, id: 'bad', except: ['reports/%70rivate'] }]]]));
+    expect(bad.check(me, 'read', TARGET, 'reports/public/x').allow).toBe(false);
+  });
+
+  test("with no chain the caller's block is named first, then the rest by DID", () => {
+    const z = 'did:web:z.example';
+    const a = 'did:web:a.example';
+    const b = 'did:web:b.example';
+    const entry = (id: string, except?: string[]) => ({ id, action: 'read', target: TARGET, resource: '**', ...(except ? { except } : {}) });
+    const rules = loadPolicyRules([
+      { did: z, allow: [entry('z-fence', ['r/p'])] },
+      { did: a, allow: [entry('a-fence', ['r/p'])] },
+      { did: b, allow: [entry('b-open')] },
+    ]);
+    expect(rules.check(a, 'read', TARGET, 'r/p').fence).toBe('a-fence');
+    expect(rules.fenced(b, 'read', TARGET, 'r/p/x')).toBe('a-fence');
+    expect(rules.fenced(b, 'read', TARGET, 'r/p/x', [])).toBeNull();
+  });
+
+  test('an except in a block whose DID has an upper-case domain does not load', () => {
+    const block = { did: 'did:web:Corp.example', allow: [{ ...READ, except: ['reports/p'] }] };
+    expect(() => policyFromObject({ version: 1, rules: [block] }, { env: {} })).toThrow(/write did:web:corp\.example/);
+    expect(() => policyFromObject({ version: 1, rules: [{ ...block, allow: [READ] }] }, { env: {} })).not.toThrow();
+  });
+});

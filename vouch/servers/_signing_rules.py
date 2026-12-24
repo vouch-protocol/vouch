@@ -21,11 +21,14 @@ class Refused(NamedTuple):
       reason: the rules' own words.
       resource: the resource they were asked about.
       grant: what was wrong with the grant, when a ``"*"`` rule needed one.
+      fence: when an ``except`` holds for the call, ``(entry id, not
+        plain)`` (see RuleSet.fence_hit). No rule added can then allow it.
     """
 
     reason: str
     resource: str
     grant: Optional[str]
+    fence: Optional[Tuple[str, bool]] = None
 
 
 def rules_example(did: str, action: str, target: str, resource: str) -> str:
@@ -351,11 +354,12 @@ def signing_refusal(
             chain = grant_chain_dids(parent)
         except (TypeError, ValueError) as exc:
             return Refused(REASON_RESOURCE_OUTSIDE_SCOPE, resource, str(exc))
+    hit = None
+    if policy.rules.has_excepts:
+        hit = policy.rules.fence_hit(did, action, target, resource, chain, under=subtree)
     if any_action:
         # Any action, and still nothing an except leaves out.
-        if policy.rules.fenced(did, action, target, resource, chain, under=subtree) is None:
-            return None
-        return Refused(REASON_RESOURCE_OUTSIDE_SCOPE, resource, None)
+        return None if hit is None else Refused(REASON_RESOURCE_OUTSIDE_SCOPE, resource, None, hit)
 
     def problem_with(rules: Any) -> Optional[Tuple[str, str]]:
         return rules_problem(rules, did, action, target, resource, subtree=subtree, chain=chain)
@@ -368,7 +372,7 @@ def signing_refusal(
             why = "the grant does not start at one of the policy's trust.roots"
         if why is None:
             problem = problem_with(policy.signer_rules(did, root=start))
-    return None if problem is None else Refused(*problem, why)
+    return None if problem is None else Refused(*problem, why, hit)
 
 
 def signing_problem(policy: Any, did: str, intent: Dict[str, Any], parent: Any) -> Optional[str]:
@@ -387,9 +391,20 @@ def signing_problem(policy: Any, did: str, intent: Dict[str, Any], parent: Any) 
         return None
     if refused.grant is not None:
         return f"the policy ({policy.source}) needs a grant for this: {refused.grant}"
-    return f"the policy ({policy.source}) does not allow it: {refused.reason}. " + allow_it(
-        policy.source, did, *asked, restart=False
-    )
+    said = f"the policy ({policy.source}) does not allow it: {refused.reason}. "
+    if refused.fence is not None:
+        # No rule added opens what an except leaves out, so no command.
+        rule, not_plain = refused.fence
+        if not_plain:
+            return said + (
+                f"The except in rule {rule} needs a resource written plain, such as "
+                "reports/q3.txt, and this one is not. So this tool needs a resource of its own"
+            )
+        return said + (
+            f"An except in rule {rule} leaves this resource out. To allow it, the owner narrows "
+            "that except"
+        )
+    return said + allow_it(policy.source, did, *asked, restart=False)
 
 
 __all__ = [

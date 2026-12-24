@@ -542,7 +542,7 @@ class CallSigner:
         from vouch.policy.rules import ANY
         from vouch.servers._signing_rules import grant_chain_dids
 
-        fences = self.policy.rules.fences
+        fences = self.policy.rules.fence_map()
         signer = resolve_signer()
         names = [ANY] if signer is None else [ANY, signer.get_did()]
         try:

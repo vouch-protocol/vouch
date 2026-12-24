@@ -4506,7 +4506,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds"
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but it holds \"%\""
    ]
   },
   {
@@ -4535,7 +4535,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds"
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but it holds a character that is not printable ASCII"
    ]
   },
   {
@@ -4564,7 +4564,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds"
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but it has a part that ends in a dot or a space"
    ]
   },
   {
@@ -4593,7 +4593,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds"
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but it holds \"%\""
    ]
   },
   {
@@ -4651,7 +4651,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/except/0: is the whole of the entry's resource, so the entry would allow nothing"
+    "vouch-policy.json: /rules/0/allow/0/except/0: covers all of the entry's resource, so the entry would allow nothing"
    ]
   },
   {
@@ -4768,7 +4768,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/except/0: is the whole of the entry's resource, so the entry would allow nothing"
+    "vouch-policy.json: /rules/0/allow/0/except/0: covers all of the entry's resource, so the entry would allow nothing"
    ]
   },
   {
@@ -4797,7 +4797,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/except/0: is the whole of the entry's resource, so the entry would allow nothing"
+    "vouch-policy.json: /rules/0/allow/0/except/0: covers all of the entry's resource, so the entry would allow nothing"
    ]
   },
   {
@@ -4838,19 +4838,19 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/1: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/2: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/3: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/4: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/5: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/6: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/7: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/8: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/9: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/10: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/11: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/12: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds"
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but it holds \"?\"",
+    "vouch-policy.json: /rules/0/allow/0/except/1: must be written plain, as a call it covers must be, but it holds \"[\", as an IPv6 address does, and no call to one is allowed where an except holds",
+    "vouch-policy.json: /rules/0/allow/0/except/2: must be written plain, as a call it covers must be, but it holds \"{\"",
+    "vouch-policy.json: /rules/0/allow/0/except/3: must be written plain, as a call it covers must be, but it holds \"'\"",
+    "vouch-policy.json: /rules/0/allow/0/except/4: must be written plain, as a call it covers must be, but it holds \"|\"",
+    "vouch-policy.json: /rules/0/allow/0/except/5: must be written plain, as a call it covers must be, but it holds a \"#\" inside a part",
+    "vouch-policy.json: /rules/0/allow/0/except/6: must be written plain, as a call it covers must be, but it has a part that starts with a space or a \":\"",
+    "vouch-policy.json: /rules/0/allow/0/except/7: must be written plain, as a call it covers must be, but it has a part that ends in a dot or a space",
+    "vouch-policy.json: /rules/0/allow/0/except/8: must be written plain, as a call it covers must be, but it holds \"@(\"",
+    "vouch-policy.json: /rules/0/allow/0/except/9: must be written plain, as a call it covers must be, but it holds \"$(\"",
+    "vouch-policy.json: /rules/0/allow/0/except/10: must be written plain, as a call it covers must be, but it has a part that starts with a space or a \":\"",
+    "vouch-policy.json: /rules/0/allow/0/except/11: must be written plain, as a call it covers must be, but it holds \"`\"",
+    "vouch-policy.json: /rules/0/allow/0/except/12: must be written plain, as a call it covers must be, but it holds a web scheme without its \"//\"; write a web address in full, as in https://host/path"
    ]
   },
   {
@@ -4879,7 +4879,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds"
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but it holds \"[\", as an IPv6 address does, and no call to one is allowed where an except holds"
    ]
   },
   {
@@ -4908,7 +4908,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds"
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but it has a part that ends in a dot or a space"
    ]
   },
   {
@@ -4938,8 +4938,8 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds",
-    "vouch-policy.json: /rules/0/allow/0/except/1: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds"
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but its host has an empty part, as in a..example",
+    "vouch-policy.json: /rules/0/allow/0/except/1: must be written plain, as a call it covers must be, but its host has an empty part, as in a..example"
    ]
   },
   {
@@ -4969,7 +4969,7 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be: printable ASCII with none of % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # inside a part, and no part that starts with a space or : or ends in a dot or space. Write a web address in full, as in https://host/path, and leave out an IPv6 address, as no call to one is allowed where an except holds"
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but its host 127.1 is read as the IP address 127.0.0.1; write 127.0.0.1"
    ]
   },
   {
@@ -4992,6 +4992,211 @@
         "except": [
          "slack/#private",
          "slack/pri*"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule except wider than its entry",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/*",
+        "except": [
+         "reports/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: covers all of the entry's resource, so the entry would allow nothing"
+   ]
+  },
+  {
+   "name": "rule except of every name",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "*"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: covers all of the entry's resource, so the entry would allow nothing"
+   ]
+  },
+  {
+   "name": "rule except of every method on an entry for one",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example/**",
+        "except": [
+         "* https://api.example"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: covers all of the entry's resource, so the entry would allow nothing"
+   ]
+  },
+  {
+   "name": "rule except with shell signs",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "reports/$x",
+         "reports/a&b",
+         "reports/$1"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but it holds \"$x\", which is a variable to a shell",
+    "vouch-policy.json: /rules/0/allow/0/except/1: must be written plain, as a call it covers must be, but it holds \"&\", which ends a command in a shell",
+    "vouch-policy.json: /rules/0/allow/0/except/2: must be written plain, as a call it covers must be, but it holds \"$1\", which is a variable to a shell"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has an upper-case domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:Corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: has an upper-case letter in its domain, so no caller's DID matches it; write did:web:corp.example"
+   ]
+  },
+  {
+   "name": "rule except whose block did:webvh has an upper-case domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:webvh:zQmScid:Corp.example%3A8443:a",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: has an upper-case letter in its domain, so no caller's DID matches it; write did:webvh:zQmScid:corp.example%3A8443:a"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has an escape in its domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example%3A8443",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
         ]
        }
       ]

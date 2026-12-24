@@ -110,3 +110,24 @@ func TestASidecarOfAnyActionStillHoldsEveryExcept(t *testing.T) {
 		t.Errorf("a grant beside the fence: %s", got)
 	}
 }
+
+// When an except refuses, no rule added can open it, so the sidecar offers its
+// owner no command, and says which entry holds and what to do.
+func TestARefusalByAnExceptOffersNoCommand(t *testing.T) {
+	p := exceptPolicy(t)
+	for _, anyAction := range []bool{false, true} {
+		p.Signing.AllowAnyAction = anyAction
+		got := policyRefusal(p, rootDID, "read", "reports", grantRS+"/private/1", false)
+		if strings.Contains(got, "vouch policy init") || !strings.Contains(got, "An except in rule root-fence leaves this resource out") {
+			t.Errorf("any action %v, covered: %q", anyAction, got)
+		}
+		got = policyRefusal(p, rootDID, "read", "reports", grantRS+"/a&b", false)
+		if strings.Contains(got, "vouch policy init") || !strings.Contains(got, "needs a resource of its own") {
+			t.Errorf("any action %v, not plain: %q", anyAction, got)
+		}
+		got = handOnRefusal(p, testDID, "read", "reports", grantRS, true, rootDID, testDID)
+		if strings.Contains(got, "vouch policy init") || !strings.Contains(got, "root-fence") {
+			t.Errorf("any action %v, a grant: %q", anyAction, got)
+		}
+	}
+}

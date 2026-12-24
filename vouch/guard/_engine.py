@@ -1100,9 +1100,14 @@ class Guard:
 
 
 def _fence_note(rules: Any) -> Optional[str]:
-    """For the server's log: the entry whose ``except`` refused the call.
-    The caller's refusal never names it."""
-    return f"an except in rule {rules.fence}" if rules.fence else None
+    """For the server's log: the entry whose ``except`` refused the call, and
+    whether it covers the call or the resource is not written plain, which
+    that ``except`` needs. The caller's refusal never names it."""
+    if not rules.fence:
+        return None
+    if getattr(rules, "not_plain", False):
+        return f"the resource is not written plain, which the except in rule {rules.fence} needs"
+    return f"an except in rule {rules.fence}"
 
 
 def _cut(value: str, limit: int = 160) -> str:

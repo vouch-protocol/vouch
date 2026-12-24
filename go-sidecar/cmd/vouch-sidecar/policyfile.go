@@ -114,15 +114,21 @@ func policyRefusal(p *policy.Policy, did, action, target, resource string, under
 	if p.RequireResource && resource == "unspecified" {
 		return "the policy requires a resource (checks.requireResource)"
 	}
+	fence, notPlain := p.Rules.FenceHit(did, chain, action, target, resource, false)
 	if p.Signing.AllowAnyAction {
 		// Any action, and still nothing an except leaves out.
-		if p.Rules.Fenced(did, chain, action, target, resource, false) == "" {
+		if fence == "" {
 			return ""
 		}
-		return "the policy does not allow this sidecar to sign that (" + policy.ReasonResourceOutsideScope + ")"
+		return "the policy does not allow this sidecar to sign that (" + policy.ReasonResourceOutsideScope + "). " +
+			fenceWords(fence, notPlain)
 	}
 	if d := p.SignerRules(did, underGrant).CheckChain(did, chain, action, target, resource); !d.Allow {
 		why := "the policy does not allow this sidecar to sign that (" + d.Reason + ")"
+		if fence != "" {
+			// No rule added opens what an except leaves out, so no command.
+			return why + ". " + fenceWords(fence, notPlain)
+		}
 		if !underGrant && p.SignerRules(did, true).CheckChain(did, chain, action, target, resource).Allow {
 			why += `: its "*" rule is for callers with a grant from trust.roots. Send the grant as parentCredential`
 		} else if p.Rules.CheckChain(did, chain, action, target, resource).Allow {
@@ -135,6 +141,17 @@ func policyRefusal(p *policy.Policy, did, action, target, resource string, under
 		return why
 	}
 	return ""
+}
+
+// fenceWords says what is true when an except in the policy refuses the call:
+// no rule added can open it, so it names the entry and what the owner can do.
+// Same words as the Python signer's.
+func fenceWords(fence string, notPlain bool) string {
+	if notPlain {
+		return "The except in rule " + fence + " needs a resource written plain, such as reports/q3.txt, and this one " +
+			"is not. So this tool needs a resource of its own"
+	}
+	return "An except in rule " + fence + " leaves this resource out. To allow it, the owner narrows that except"
 }
 
 // plainWord is text that can stand in a command a person is asked to run. It
@@ -275,17 +292,21 @@ func handOnRefusal(p *policy.Policy, did, action, target, resource string, under
 	if p == nil {
 		return ""
 	}
+	fence, notPlain := p.Rules.FenceHit(did, chain, action, target, resource, true)
+	refused := "a grant for " + clip(resource) + " covers everything under it too, and the policy does not allow this sidecar that"
 	if p.Signing.AllowAnyAction {
-		if p.Rules.Fenced(did, chain, action, target, resource, true) == "" {
+		if fence == "" {
 			return ""
 		}
-		return "a grant for " + clip(resource) + " covers everything under it too, and the policy does not allow this sidecar that"
+		return refused + ". " + fenceWords(fence, notPlain)
 	}
 	if p.SignerRules(did, underGrant).CoversEverythingUnderChain(did, chain, action, target, resource) {
 		return ""
 	}
-	return "a grant for " + clip(resource) + " covers everything under it too, and the policy does not allow this sidecar " +
-		"that. " + allowIt(p, did, action, target, resource, true)
+	if fence != "" {
+		return refused + ". " + fenceWords(fence, notPlain)
+	}
+	return refused + ". " + allowIt(p, did, action, target, resource, true)
 }
 
 // grantRefusal is why the grant a request carries does not let this sidecar

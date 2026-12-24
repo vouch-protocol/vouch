@@ -999,12 +999,14 @@ ENTRIES = [
 for entry in ENTRIES:
     if (
         not isinstance(entry.get("action"), str)
+        or entry["action"] in ("", "*")
         or (entry.get("target"), entry.get("resource")) != ("*", "**")
         or set(entry) - {"id", "action", "target", "resource"}
     ):
         raise SystemExit(
             "This starter gate checks the action alone, and a rule in the policy says more: "
-            'a target other than "*", a resource other than "**", or another key. '
+            'an action that is empty or "*", a target other than "*", a resource other than '
+            '"**", or another key. '
             "Check calls with vouch.Guard, which reads all of the policy"
         )
 ALLOWED_ACTIONS = {entry["action"] for entry in ENTRIES}
@@ -1061,10 +1063,11 @@ const ENTRIES: Entry[] = POLICY.rules
 const READ = ["id", "action", "target", "resource"];
 for (const entry of ENTRIES) {
   const more = Object.keys(entry).some((key) => !READ.includes(key));
-  if (more || typeof entry.action !== "string" || entry.target !== "*" || entry.resource !== "**") {
+  const action = entry.action;
+  if (more || typeof action !== "string" || action === "" || action === "*" || entry.target !== "*" || entry.resource !== "**") {
     throw new Error(
       "This starter gate checks the action alone, and a rule in the policy says more: " +
-        'a target other than "*", a resource other than "**", or another key. ' +
+        'an action that is empty or "*", a target other than "*", a resource other than "**", or another key. ' +
         "Check calls with Guard from @vouch-protocol-official/sdk, which reads all of the policy",
     );
   }
@@ -1198,13 +1201,13 @@ func loadAllowed(path string) (map[string]bool, error) {
 			// action on any target and resource needs the policy package's
 			// Guard, which checks all of it.
 			action, _ := entry["action"].(string)
-			more := action == "" || entry["target"] != "*" || entry["resource"] != "**"
+			more := action == "" || action == "*" || entry["target"] != "*" || entry["resource"] != "**"
 			for key := range entry {
 				more = more || (key != "id" && key != "action" && key != "target" && key != "resource")
 			}
 			if more {
 				return nil, errors.New("this starter gate checks the action alone, and a rule in the policy says " +
-					`more: a target other than "*", a resource other than "**", or another key. ` +
+					`more: an action that is empty or "*", a target other than "*", a resource other than "**", or another key. ` +
 					"Check calls with the Guard of the go-sidecar policy package, which reads all of the policy")
 			}
 			allowed[action] = true

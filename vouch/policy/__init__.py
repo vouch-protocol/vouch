@@ -48,6 +48,7 @@ from vouch.policy.rules import (
     TIERS,
     RuleError,
     RuleSet,
+    did_case_problem,
     except_list_problem,
     load_policy_rules,
     normalize_except,
@@ -565,7 +566,8 @@ class Policy:
     def rules_naming(self, did: str) -> RuleSet:
         """The rules that name ``did``, without the ``"*"`` ones."""
         own = self.rules.by_did.get(did) if did != ANY else None
-        return replace(self.rules, by_did={did: own} if own else {})
+        # Every block's excepts still hold where a check names its block.
+        return replace(self.rules, by_did={did: own} if own else {}, fences=self.rules.fence_map())
 
     def _is_a_caller(self, did: str) -> bool:
         """True when ``trust`` accepts calls ``did`` signs on its own."""
@@ -1092,6 +1094,10 @@ class _Reader:
             if "allow" not in block or not isinstance(block["allow"], list):
                 self.err(f"{bp}/allow", "must be a list")
                 continue
+            fenced = any(isinstance(e, dict) and "except" in e for e in block["allow"])
+            problem = did_case_problem(did) if fenced else None
+            if problem is not None:
+                self.err(f"{bp}/did", problem)
             if len(block["allow"]) > _LIST_MAX:
                 self.err(f"{bp}/allow", f"must have at most {_LIST_MAX} items")
                 continue

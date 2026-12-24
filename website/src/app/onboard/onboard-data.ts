@@ -243,12 +243,14 @@ ENTRIES = [
 for entry in ENTRIES:
     if (
         not isinstance(entry.get("action"), str)
+        or entry["action"] in ("", "*")
         or (entry.get("target"), entry.get("resource")) != ("*", "**")
         or set(entry) - {"id", "action", "target", "resource"}
     ):
         raise SystemExit(
             "This starter gate checks the action alone, and a rule in the policy says more: "
-            'a target other than "*", a resource other than "**", or another key. '
+            'an action that is empty or "*", a target other than "*", a resource other than '
+            '"**", or another key. '
             "Check calls with vouch.Guard, which reads all of the policy"
         )
 ALLOWED_ACTIONS = {entry["action"] for entry in ENTRIES}

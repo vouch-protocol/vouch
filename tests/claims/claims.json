@@ -10057,7 +10057,7 @@
       "id": "cl-except-a-call-must-be-plain",
       "source": "CHANGELOG.md",
       "line": 13,
-      "text": "A call with an escape such as `%70`, a wildcard (`*`, `?`, `[ ]`, `{ }`), a quote, a dot at the end of a name or an IPv6 address is refused there.",
+      "text": "A call with an escape such as `%70`, a `*` or `?` in a name or in the path of a web address, `[ ]` or `{ }`, a quote, a shell sign such as `$name` or `&`, a dot at the end of a name or an IPv6 address is refused there.",
       "languages": [
         "python",
         "typescript",
@@ -10153,8 +10153,8 @@
     {
       "id": "spec-except-resource-must-be-plain",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 940,
-      "text": "A resource that is not plain is refused there, because a server, or a tool behind it, may read such a name as another one: an escape, a wildcard, a quoted name, a stream name such as `::$DATA`, a short name such as `PRIVAT~1`, a path parameter after `;`, or a dot or space at the end of a part that a file system drops.",
+      "line": 941,
+      "text": "A resource that is not plain is refused there, because a server, or a tool behind it, may read such a name as another one: an escape, a wildcard, a quoted name, a shell variable or command, a stream name such as `::$DATA`, a short name such as `PRIVAT~1`, a path parameter after `;`, or a dot or space at the end of a part that a file system drops.",
       "languages": [
         "python",
         "typescript",
@@ -10166,6 +10166,21 @@
         "packages/sdk-ts/tests/policy-except.test.ts::a fenced host is refused however it is written: %s",
         "go-sidecar/policy::TestIsPlain",
         "go-sidecar/signer::TestGuardRefusesAFencedHostHoweverItIsWritten",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "spec-except-port-out-of-range-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 952,
+      "text": "A port of 0 or above 65535 there is refused.",
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ],
+      "tests": [
         "tests/test_policy_rules_vectors.py::test_shield_vector",
         "go-sidecar/policy::TestTheSharedRuleCases"
       ]

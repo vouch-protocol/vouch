@@ -1191,6 +1191,16 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 			r.err(bp+"/allow", "must be a list")
 			continue
 		}
+		for _, e := range allow {
+			if entry, isEntry := e.(obj); isEntry {
+				if _, fenced := entry["except"]; fenced {
+					if problem := didCaseProblem(did); problem != "" {
+						r.err(bp+"/did", problem)
+					}
+					break
+				}
+			}
+		}
 		if len(allow) > listMax {
 			r.err(bp+"/allow", fmt.Sprintf("must have at most %d items", listMax))
 			continue

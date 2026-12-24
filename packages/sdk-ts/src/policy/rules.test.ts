@@ -30,6 +30,7 @@ interface Expectation {
   allow: boolean;
   reason: string;
   rule_id?: string;
+  under_fence?: string | null;
 }
 
 interface Case {
@@ -79,6 +80,11 @@ describe('Policy rules decision vectors', () => {
       expect(decision.reason).toBe(testCase.expect.reason);
       if (testCase.expect.rule_id !== undefined) {
         expect(decision.ruleId).toBe(testCase.expect.rule_id);
+      }
+      if (testCase.expect.under_fence !== undefined) {
+        // For a grant: the entry whose except reaches anywhere under the resource.
+        const asked = [testCase.did ?? doc.did, testCase.action, testCase.target, testCase.resource] as const;
+        expect(rules.fenced(...asked, testCase.chain ?? [], true)).toBe(testCase.expect.under_fence);
       }
     });
   }

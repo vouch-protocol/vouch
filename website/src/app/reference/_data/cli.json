@@ -1249,7 +1249,7 @@
             "--except"
           ],
           "positional": false,
-          "help": "Leave this part out of the --resource that holds it, whatever any other rule allows, written as --resource is (reports/private covers reports/private/q3); repeatable",
+          "help": "Leave this part out of the --resource that holds it, whatever any other rule allows. It covers what it names and everything under it (reports/private covers reports/private/q3); repeatable",
           "required": false,
           "repeatable": true,
           "takesValue": true,

@@ -142,6 +142,7 @@ __all__ = [
     "normalize_pattern",
     "normalize_except",
     "is_plain",
+    "plain_problem",
     "resource_matches",
     "segment_matches",
     "load_rules",
@@ -206,6 +207,10 @@ class RuleDecision:
     #: The id of the entry whose ``except`` refused the call, for the
     #: server's own log only. A refusal never shows it to the caller.
     fence: Optional[str] = None
+    #: With ``fence``: True when the call was refused because its resource is
+    #: not written plain (see :func:`is_plain`), which that ``except`` needs,
+    #: and False when the ``except`` covers it.
+    not_plain: bool = False
 
     def __bool__(self) -> bool:
         return self.allow
@@ -224,6 +229,22 @@ class Rule:
     id: str = ""
     tier: Optional[str] = None
     excepts: Tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        # A Rule made by hand gets the same checks as one read from a file:
+        # an except that never matched would leave its names open.
+        if self.excepts:
+            try:
+                resource: Optional[str] = normalize_pattern(self.resource)
+            except RuleError:
+                resource = None
+            normalised = []
+            for pattern in self.excepts:
+                try:
+                    normalised.append(normalize_except(pattern, resource))
+                except RuleError as exc:
+                    raise RuleError(f"except {pattern!r} {exc}") from exc
+            object.__setattr__(self, "excepts", tuple(normalised))
 
     def matches_act(self, action: str, target: str) -> bool:
         return (self.action == ANY or self.action == action) and (
@@ -1280,50 +1301,104 @@ def resource_matches(pattern: str, resource: str) -> bool:
 # Except lists
 # ---------------------------------------------------------------------------
 
-#: What a resource may not hold where an ``except`` holds (see
-#: :func:`is_plain`).
-_NOT_PLAIN = re.compile(
-    r"""[^\x20-\x7e]|[%\\;<>|^"'`\[\]{}]|:\$|~[0-9]|[$+@!:]\("""
-    r"""|(?:^|[/:])[ :]|[. ](?=[/:?#]|$)"""
-)
+#: What a plain resource holds nowhere (see :func:`plain_problem`): a
+#: character that is not printable ASCII.
+_NOT_ASCII = re.compile(r"[^\x20-\x7e]")
 
-#: The same for a name that is not a web address, where a ``?`` or ``#``
-#: starts no query of its own, and ``https:host`` is read as an address by some.
-_NAME_NOT_PLAIN = re.compile(r"[*?]|[^/]#|(?:^|[/: ])(?:https?|wss?|ftp|file):", re.IGNORECASE)
+#: The signs a plain resource holds nowhere, and the pairs some tools read in
+#: their own way.
+_ODD = re.compile(r"""[%\\;<>|^"'`\[\]{}]|:\$|~[0-9]|[$+@!:]\(""")
+
+#: What a shell reads in its own way: a variable, as in ``$HOME``, ``$1`` or
+#: ``$@``, and ``&``. A web address's query may hold them.
+_SHELL = re.compile(r"\$[A-Za-z0-9_@*#?!$-]|&")
+
+#: A part, between ``/`` and ``:``, that starts with a space or a ``:``.
+_PART_START = re.compile(r"(?:^|[/:])[ :]")
+
+#: A part that ends in a dot or a space.
+_ENDS_IN_DOT = re.compile(r"[. ](?:[/:?#]|$)")
+
+#: In a name that is not a web address: a wildcard, a ``#`` inside a part,
+#: and a web scheme, as some read ``https:host`` as an address.
+_NAME_WILDCARD = re.compile(r"[*?]")
+_NAME_HASH = re.compile(r"[^/]#")
+_NAME_SCHEME = re.compile(r"(?:^|[/: ])(?:https?|wss?|ftp|file):", re.IGNORECASE)
+
+
+def plain_problem(resource: str, pattern: bool = False) -> Optional[str]:
+    """Why a resource is not written plain, as an ``except`` needs a call to
+    be, in a few words that start with "it" or "its", or None when it is
+    plain. A server or the tool behind it may read one name in several ways
+    (an escape, a stream name, a short name, a trailing dot, a wildcard, a
+    quoted name, a shell variable); a plain name it reads in one. A plain
+    name is printable ASCII with:
+
+    - no ``%``, backslash, ``;``, quote, backtick, ``<``, ``>``, ``|``, ``^``,
+      ``[``, ``]``, ``{`` or ``}``, so no IPv6 address either;
+    - no ``:$``, no ``~`` right before a digit, and no ``(`` right after
+      ``$``, ``+``, ``@``, ``!`` or ``:``;
+    - outside the query of a web address, no ``&`` and no ``$`` right before a
+      letter, a digit or one of ``_ @ * # ? ! $ -``;
+    - no part, between ``/`` and ``:``, that starts with a space, starts with
+      a ``:`` or ends in a dot or a space;
+    - outside a web address, no ``*``, no ``?``, a ``#`` only at the start of
+      a part, as in ``slack/#general``, and no web scheme, as in
+      ``https:host/path``;
+    - in a web address, no ``*`` in its path, no host with an empty label, as
+      in ``a..example``, and none that is a number written another way than
+      an IPv4 address is, as in ``ssh://127.1``.
+
+    With ``pattern`` it is an ``except``, which may also hold ``*``. The
+    checks run in this order in every language, so each names the same
+    cause.
+    """
+    text = resource.replace("*", "x") if pattern else resource
+    url = bool(_url_start(resource))
+    head = _split_tail(text)[0] if url else text
+    if _NOT_ASCII.search(text):
+        return "it holds a character that is not printable ASCII"
+    odd = _ODD.search(text)
+    if odd:
+        if odd.group() in "[]":
+            return (
+                f'it holds "{odd.group()}", as an IPv6 address does, and no call to one is '
+                "allowed where an except holds"
+            )
+        return f'it holds "{odd.group()}"'
+    shell = _SHELL.search(head)
+    if shell:
+        does = "ends a command in" if shell.group() == "&" else "is a variable to"
+        return f'it holds "{shell.group()}", which {does} a shell'
+    if _PART_START.search(text):
+        return 'it has a part that starts with a space or a ":"'
+    if _ENDS_IN_DOT.search(text):
+        return "it has a part that ends in a dot or a space"
+    if not url:
+        wildcard = _NAME_WILDCARD.search(text)
+        if wildcard:
+            return f'it holds "{wildcard.group()}"'
+        if _NAME_HASH.search(text):
+            return 'it holds a "#" inside a part'
+        if _NAME_SCHEME.search(text):
+            return (
+                'it holds a web scheme without its "//"; write a web address in full, as in '
+                "https://host/path"
+            )
+        return None
+    if "*" in head:
+        return 'it holds a "*" in its path'
+    name, _port = _host_and_port(_url_parts(resource)[1].rpartition("@")[2])
+    if name.startswith(".") or ".." in name:
+        return "its host has an empty part, as in a..example"
+    return _number_host_problem(name, pattern)
 
 
 def is_plain(resource: str, pattern: bool = False) -> bool:
     """Whether a resource is written plain, as an ``except`` needs a call to
-    be. A server or the tool behind it may read one name in several ways (an
-    escape, a stream name, a short name, a trailing dot, a wildcard, a quoted
-    name); a plain name it reads in one. A plain name is printable ASCII with:
-
-    - no ``%``, backslash, ``;``, quote, backtick, ``<``, ``>``, ``|``, ``^``,
-      ``[``, ``]``, ``{`` or ``}``, so no IPv6 address either;
-    - no ``*`` (a web address may hold one in its query), no ``:$``, no ``~``
-      right before a digit, and no ``(`` right after ``$``, ``+``, ``@``,
-      ``!`` or ``:``;
-    - no part, between ``/`` and ``:``, that starts with a space, starts with
-      a ``:`` or ends in a dot or a space;
-    - outside a web address, no ``?``, a ``#`` only at the start of a part, as
-      in ``slack/#general``, and no web scheme, as in ``https:host/path``;
-    - in a web address, no host with an empty label, as in ``a..example``, and
-      none that is a number written another way than an IPv4 address is, as in
-      ``ssh://127.1``.
-
-    With ``pattern`` it is an ``except``, which may also hold ``*``.
-    """
-    text = resource.replace("*", "x") if pattern else resource
-    if _NOT_PLAIN.search(text):
-        return False
-    if not _url_start(resource):
-        return not _NAME_NOT_PLAIN.search(text)
-    if "*" in _split_tail(text)[0]:
-        return False
-    name, _port = _host_and_port(_url_parts(resource)[1].rpartition("@")[2])
-    if name.startswith(".") or ".." in name:
-        return False
-    return _number_host_problem(name, pattern) is None
+    be (see :func:`plain_problem`). With ``pattern`` it is an ``except``,
+    which may also hold ``*``."""
+    return plain_problem(resource, pattern) is None
 
 
 #: The schemes a fence reads as one: a server often answers the same path on
@@ -1352,29 +1427,88 @@ def _fence_parts(normalised: str, pattern: bool) -> List[str]:
     return [f"{method} {scheme}://", *(["*", "**"] if host == "**" else [host]), *parts]
 
 
+def _file_host(normalised: str) -> str:
+    """The host of a ``file:`` address, in lower case and without its port,
+    or "" for anything else."""
+    folded = normalised.translate(_ASCII_LOWER)
+    start = _url_start(folded)
+    if not start or _method_and_scheme(folded[:start])[1] != "file":
+        return ""
+    return _host_and_port(_url_parts(folded)[1].rpartition("@")[2])[0]
+
+
 #: The start of an address that names no scheme (see :func:`_readings`).
 _NO_SCHEME = " ://"
 
+#: A port written as digits.
+_DIGITS = re.compile(r"[0-9]+")
 
-def _readings(call: List[str]) -> List[List[str]]:
-    """A call (from :func:`_fence_parts`), and what else a tool may read it
-    as. A name may be a path on this computer, as ``/etc/x`` is
-    ``file:///etc/x``, or an address without its scheme, as curl reads
-    ``api.example/x`` and git reads ``git@h.example:x``. A ``file:`` address
-    may be the name of its path."""
-    if call[0].endswith("://"):
-        return [call, call[2:]] if call[0].endswith(" file://") and len(call) > 2 else [call]
-    host, _, after = call[0].rpartition(" ")[2].rpartition("@")[2].partition(":")
+#: A name that starts with a drive, as in ``c:reports`` or ``c:/reports``.
+_DRIVE = re.compile(r"[a-z]:")
+
+
+def _no_scheme(first: str) -> Optional[List[str]]:
+    """The first part of a name (or an ``except``) read as an address with no
+    scheme, as curl reads ``api.example:8443/x`` and git reads
+    ``git@h.example:org/x``: its host, an IPv4 address in its one form, with
+    its port as a URL reader takes it (``08443`` is 8443), or else what
+    follows the ``:``. None when its port is not one from 1 to 65535."""
+    host, _, after = first.rpartition(" ")[2].rpartition("@")[2].partition(":")
     host = _ipv4(host.split(".")) or host
-    address = [f"{host}:{after}"] if after.isdigit() else [host, after] if after else [host]
-    return [call, [" file://", "", *call], [_NO_SCHEME, *address, *call[1:]]]
+    if not _DIGITS.fullmatch(after):
+        return [host, after] if after else [host]
+    digits = after.lstrip("0")
+    if not digits or len(digits) > 5 or int(digits) > 65535:
+        return None
+    return [f"{host}:{digits}"]
+
+
+def _host_like(first: str) -> bool:
+    """Whether the first part of an ``except`` that is a name looks like a
+    host: two or more labels between dots, none empty, as in
+    ``admin.corp.example`` or ``169.254.169.254``."""
+    host = first.rpartition(" ")[2].rpartition("@")[2].partition(":")[0]
+    labels = host.split(".")
+    return len(labels) > 1 and all(labels)
+
+
+def _readings(call: List[str], file_host: str = "") -> Optional[List[List[str]]]:
+    """A call (from :func:`_fence_parts`), and what else a tool may read it
+    as, or None when a tool may read it as an address on a port no rule can
+    name. A name may be a path on this computer, as ``/etc/x`` is
+    ``file:///etc/x``, a name after a method word or a drive, as in
+    ``GET reports`` or ``c:reports``, or an address without its scheme (see
+    :func:`_no_scheme`). A ``file:`` address may be the name of its path,
+    with or without its host (``file_host``): ``file://reports/x`` is
+    ``reports/x`` to some. An empty reading is the root, which everything is
+    under."""
+    if call[0].endswith("://"):
+        if not call[0].endswith(" file://"):
+            return [call]
+        path = call[2:]
+        return [call, path, *([[file_host, *path]] if file_host else [])]
+    names = [call]
+    word = call[0].rpartition(" ")[2]
+    if word != call[0]:
+        names.append([word, *call[1:]])
+    for name in list(names):
+        if _DRIVE.match(name[0]):
+            rest = name[0][2:]
+            names.append([rest, *name[1:]] if rest else name[1:])
+    address = _no_scheme(call[0])
+    if address is None:
+        return None
+    return [*names, [" file://", "", *call], [_NO_SCHEME, *address, *call[1:]]]
 
 
 def _fence_fits(pattern: str, segment: str, url: bool, place: int) -> bool:
     """Whether one part of a fence covers one part of a call (both from
     :func:`_fence_parts`). Where the two leave something open, it does:
 
-    - a method word that only one of them has does not count;
+    - a method word that only one of them has does not count, and ``GET``
+      covers ``HEAD``, which many servers answer with their GET handler;
+    - a fence or a call with no scheme (see :func:`_readings`) fits every
+      scheme;
     - an ``except`` with no port covers every port, and one with a port also
       a call with none, when the scheme's own port is not known;
     - a ``*`` that is a host name's first label covers one label or more;
@@ -1383,8 +1517,10 @@ def _fence_fits(pattern: str, segment: str, url: bool, place: int) -> bool:
     if url and place == 0 and pattern.endswith("://"):
         method, scheme = pattern.split(" ")
         theirs, their_scheme = segment.split(" ")
-        same = scheme == their_scheme or segment == _NO_SCHEME
-        return same and (method in ("", "*", "**", theirs) or not theirs)
+        same = scheme == their_scheme or _NO_SCHEME in (pattern, segment)
+        return same and (
+            method in ("", "*", "**", theirs) or not theirs or (method, theirs) == ("get", "head")
+        )
     if url and place == 1:
         name, port = _host_and_port(pattern)
         host, their_port = _host_and_port(segment)
@@ -1406,7 +1542,10 @@ def _fence_covers(fence: Sequence[str], call: Sequence[str], under: bool) -> boo
     anything under one. With ``under``, also whether it covers something under
     the call's resource: some first parts of the ``except`` match the resource
     whole, and what is left can match what lies below. ``fence`` is from
-    :func:`_fence_parts` and ``call`` from :func:`_readings`."""
+    :func:`_fences` and ``call`` from :func:`_readings`; an empty call is the
+    root, and everything is under it."""
+    if not call:
+        return under
     url = call[0].endswith("://")
     if call[0] == _NO_SCHEME and _host_and_port(fence[1])[0] in ("", "*"):
         return False  # it names no host, so nothing says the name is one
@@ -1414,6 +1553,55 @@ def _fence_covers(fence: Sequence[str], call: Sequence[str], under: bool) -> boo
         return True
     return under and any(
         _match_segments(fence[:end], call, url, _fence_fits) for end in range(1, len(fence))
+    )
+
+
+def _fences(pattern: str) -> List[List[str]]:
+    """An ``except`` as a fence compares it (see :func:`_fence_parts`). One
+    written as a name whose first part looks like a host (see
+    :func:`_host_like`) is also read as an address with no scheme, so
+    ``169.254.169.254`` covers ``http://169.254.169.254/x`` on every scheme
+    and port, as a call written that way is read too."""
+    fence = _fence_parts(pattern, True)
+    if fence[0].endswith("://") or not _host_like(fence[0]):
+        return [fence]
+    address = _no_scheme(fence[0])
+    return [fence] if address is None else [fence, [_NO_SCHEME, *address, *fence[1:]]]
+
+
+def _entry_fits(pattern: str, segment: str, url: bool, place: int) -> bool:
+    """:func:`_fence_fits` for an entry's own pattern read as a name, where a
+    ``*`` stands for any text: a part of the ``except`` covers it only when
+    it covers every name it stands for. A ``**`` inside the entry is covered
+    only by a ``**``, and a method the entry leaves open only by one the
+    ``except`` leaves open."""
+    if segment == "**":
+        return False
+    if url and place == 0:
+        method, scheme = pattern.split(" ")
+        theirs, their_scheme = segment.split(" ")
+        return (scheme == their_scheme or pattern == _NO_SCHEME) and (
+            method in ("", "*", "**")
+            or (method == theirs and theirs not in ("", "*", "**"))
+            or (method, theirs) == ("get", "head")
+        )
+    return _fence_fits(pattern, segment, url, place)
+
+
+def _covers_entry(pattern: str, resource: str) -> bool:
+    """Whether an ``except`` (normalised) covers every name its entry's
+    resource pattern (normalised) allows, so the entry would allow nothing.
+    The entry's ``**`` at its end may stand for nothing, and a ``**`` alone
+    for any one name or more."""
+    entry = _fence_parts(resource, False)
+    url = entry[0].endswith("://")
+    while len(entry) > (2 if url else 1) and entry[-1] == "**":
+        entry.pop()
+    if entry == ["**"]:
+        entry = ["*"]
+    return any(
+        fence[0].endswith("://") == url and _match_segments([*fence, "**"], entry, url, _entry_fits)
+        for fence in _fences(pattern)
     )
 
 
@@ -1432,24 +1620,6 @@ def except_list_problem(value: Any) -> Optional[str]:
     if not isinstance(value, list) or not 1 <= len(value) <= _MAX_EXCEPTS:
         return f"must be a list of 1 to {_MAX_EXCEPTS} resource patterns"
     return None
-
-
-#: Why an ``except`` that is not plain does not load.
-NOT_WRITTEN_PLAIN = (
-    "must be written plain, as a call it covers must be: printable ASCII with none of "
-    "% \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # "
-    "inside a part, and no part that starts with a space or : or ends in a dot or space. Write a "
-    "web address in full, as in https://host/path, and leave out an IPv6 address, as no call to "
-    "one is allowed where an except holds"
-)
-
-
-def _without_rest(pattern: str) -> str:
-    """A normalised pattern without the ``**`` parts at its end: what is left
-    names all of what the pattern covers, as an ``except`` reads it."""
-    while pattern == "**" or pattern.endswith("/**"):
-        pattern = pattern[:-3]
-    return pattern
 
 
 def normalize_except(value: Any, resource: Optional[str]) -> str:
@@ -1474,18 +1644,37 @@ def normalize_except(value: Any, resource: Optional[str]) -> str:
         raise RuleError(
             "must have no query or fragment, as an except covers a path whatever query a call adds"
         )
-    if not is_plain(value, True) or not is_plain(normalised, True):
-        # Also in its one form: a policy written back out (Policy.to_dict)
-        # holds that form, and must load again.
-        raise RuleError(NOT_WRITTEN_PLAIN)
+    # Also in its one form: a policy written back out (Policy.to_dict) holds
+    # that form, and must load again.
+    problem = plain_problem(value, True) or plain_problem(normalised, True)
+    if problem is not None:
+        raise RuleError(f"must be written plain, as a call it covers must be, but {problem}")
     if resource is not None:
-        if _without_rest(normalised) == _without_rest(resource):
-            raise RuleError(
-                "is the whole of the entry's resource, so the entry would allow nothing"
-            )
+        if _covers_entry(normalised, resource):
+            raise RuleError("covers all of the entry's resource, so the entry would allow nothing")
         if not resource_matches(resource, normalised):
             raise RuleError("must lie inside the entry's resource")
     return normalised
+
+
+def did_case_problem(did: Any) -> Optional[str]:
+    """What is wrong with a ``did:web`` or ``did:webvh`` that has an
+    upper-case letter in its domain, or None. A caller's DID names its domain
+    in lower case, so a block written that way never holds for it, and its
+    excepts would hold for nobody. An escape such as ``%3A`` stays as it
+    is."""
+    if not isinstance(did, str):
+        return None
+    parts = did.split(":")
+    at = {"web": 2, "webvh": 3}.get(parts[1]) if len(parts) > 1 and parts[0] == "did" else None
+    if at is None or len(parts) <= at:
+        return None
+    pieces = re.split(r"(%[0-9A-Fa-f]{2})", parts[at])
+    lower = "".join(p if i % 2 else p.translate(_ASCII_LOWER) for i, p in enumerate(pieces))
+    if lower == parts[at]:
+        return None
+    shown = ":".join([*parts[:at], lower, *parts[at + 1 :]])
+    return f"has an upper-case letter in its domain, so no caller's DID matches it; write {shown}"
 
 
 # ---------------------------------------------------------------------------
@@ -1499,15 +1688,25 @@ class RuleSet:
 
     by_did: Dict[str, List[Rule]] = field(default_factory=dict)
     malformed_reason: Optional[str] = None
-    #: Every block's entries that have an ``except`` list, by DID. A RuleSet
-    #: made from part of another (``Policy.rules_naming``) keeps them all, so
-    #: a fence holds wherever a check names its block.
+    #: Entries with an ``except`` list kept from the set this one was made
+    #: from (``Policy.rules_naming``), by DID, so a fence holds wherever a
+    #: check names its block. The entries in ``by_did`` count as well, also
+    #: ones added after the set was made (see :meth:`fence_map`).
     fences: Dict[str, List[Rule]] = field(default_factory=dict)
 
-    def __post_init__(self) -> None:
-        if not self.fences:
-            fences = {did: [r for r in rules if r.excepts] for did, rules in self.by_did.items()}
-            self.fences = {did: rules for did, rules in fences.items() if rules}
+    def fence_map(self) -> Dict[str, List[Rule]]:
+        """Every entry with an ``except`` list, by DID: those kept in
+        ``fences`` and those in ``by_did``, each once."""
+        out: Dict[str, List[Rule]] = {}
+        seen: Set[Tuple[str, int]] = set()
+        for source in (self.fences, self.by_did):
+            for did, rules in source.items():
+                kept = out.setdefault(did, [])
+                for rule in rules:
+                    if rule.excepts and (did, id(rule)) not in seen:
+                        seen.add((did, id(rule)))
+                        kept.append(rule)
+        return {did: rules for did, rules in out.items() if rules}
 
     @property
     def ok(self) -> bool:
@@ -1516,7 +1715,7 @@ class RuleSet:
     @property
     def has_excepts(self) -> bool:
         """Whether any entry has an ``except`` list."""
-        return bool(self.fences)
+        return bool(self.fence_map())
 
     def check(
         self,
@@ -1558,9 +1757,11 @@ class RuleSet:
                 continue
             act_matched = True
             if resource_matches(rule.resource, normalised):
-                fence = self.fenced(did, action, target, resource, chain)
-                if fence is not None:
-                    return RuleDecision(False, REASON_RESOURCE_OUTSIDE_SCOPE, fence=fence)
+                hit = self.fence_hit(did, action, target, resource, chain)
+                if hit is not None:
+                    return RuleDecision(
+                        False, REASON_RESOURCE_OUTSIDE_SCOPE, fence=hit[0], not_plain=hit[1]
+                    )
                 return RuleDecision(True, ALLOWED, rule.id, rule.tier)
 
         if act_matched:
@@ -1583,30 +1784,57 @@ class RuleSet:
 
         An ``except`` holds in the caller's block, the ``"*"`` block and the
         block of every DID in ``chain`` (see :meth:`check`), for a call the
-        entry's own action and target cover. Where one holds, the resource as
-        sent and in its one form must be plain (see :func:`is_plain`); one
-        that is not, or is not usable, counts as fenced.
+        entry's own action and target cover. Left out, the chain is not known
+        and every block's hold, the caller's and ``"*"`` first and then the
+        rest by DID, so the same entry is named in every language. Where one
+        holds, the resource as sent and in its one form must be plain (see
+        :func:`is_plain`); one that is not, or is not usable, counts as
+        fenced.
         """
-        names = self.fences if chain is None else dict.fromkeys((did, ANY, *chain))
+        hit = self.fence_hit(did, action, target, resource, chain, under=under)
+        return None if hit is None else hit[0]
+
+    def fence_hit(
+        self,
+        did: str,
+        action: str,
+        target: str,
+        resource: str,
+        chain: Optional[Sequence[str]] = None,
+        *,
+        under: bool = False,
+    ) -> Optional[Tuple[str, bool]]:
+        """:meth:`fenced`, as ``(entry id, not plain)``: ``not plain`` is
+        True when the resource is refused because it is not written plain,
+        which that entry's ``except`` needs, and False when the ``except``
+        covers it."""
+        fences = self.fence_map()
+        names = dict.fromkeys((did, ANY, *(sorted(fences) if chain is None else chain)))
         entries = [
             rule
             for name in names
-            for rule in self.fences.get(name, ())
+            for rule in fences.get(name, ())
             if rule.matches_act(action, target)
         ]
         if not entries:
             return None
         normalised = normalize_resource(resource)
         if normalised is None or not is_plain(resource) or not is_plain(normalised):
-            return entries[0].id
-        call, *others = _readings(_fence_parts(normalised, False))
+            return entries[0].id, True
+        readings = _readings(_fence_parts(normalised, False), _file_host(normalised))
+        if readings is None:
+            return entries[0].id, True
+        call, *others = readings
         for rule in entries:
-            for fence in (_fence_parts(pattern, True) for pattern in rule.excepts):
-                # A name's other readings are addresses, and an address's a name.
-                address = fence[0].endswith("://")
-                readings = [r for r in others if r[0].endswith("://") == address]
-                if any(_fence_covers(fence, reading, under) for reading in [call, *readings]):
-                    return rule.id
+            for pattern in rule.excepts:
+                for fence in _fences(pattern):
+                    # A name's other readings are addresses, and an address's
+                    # a name. An empty reading is a name: the root.
+                    address = fence[0].endswith("://")
+                    read = [r for r in others if bool(r) and r[0].endswith("://") == address]
+                    read += [r for r in others if not r and not address]
+                    if any(_fence_covers(fence, reading, under) for reading in [call, *read]):
+                        return rule.id, False
         return None
 
 
@@ -1679,6 +1907,10 @@ def _parse_blocks(
         allow = block.get("allow")
         if not isinstance(allow, list):
             raise RuleError(f"{at}.allow must be a list")
+        if any(isinstance(entry, dict) and "except" in entry for entry in allow):
+            problem = did_case_problem(did)
+            if problem is not None:
+                raise RuleError(f"{at}.did {problem}")
 
         parsed: List[Rule] = []
         for entry_index, entry in enumerate(allow):
