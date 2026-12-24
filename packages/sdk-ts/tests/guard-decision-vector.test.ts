@@ -2,6 +2,7 @@
  * The guard against the shared vectors at test-vectors/guard-decision, which
  * the Python guard made: the same decision for every case, word for word.
  */
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -20,6 +21,7 @@ import {
   tierOf,
   type Policy,
 } from '../src/policy';
+import { DEFAULT_REPLAY_STORE_ENTRIES, MemoryReplayStore, ReplayStoreError } from '../src/replay';
 import * as spiffeModule from '../src/spiffe';
 
 type Obj = Record<string, any>;
@@ -389,4 +391,45 @@ describe('a policy with its defaults filled in', () => {
       expect(got).toEqual(want);
     });
   }
+});
+
+describe('the replay store in memory', () => {
+  const vector = read('replay-store', 'cases.json');
+
+  function ask(store: MemoryReplayStore, question: Obj): string {
+    try {
+      // The guard rounds the end up to the next millisecond.
+      const until = Math.floor(question.expiresAt * 1000) + 1;
+      return store.checkAndMark(question.key, until, question.now * 1000) ? 'first' : 'used';
+    } catch (error) {
+      expect(error).toBeInstanceOf(ReplayStoreError);
+      return 'error';
+    }
+  }
+
+  for (const given of vector.cases as Obj[]) {
+    test(given.name, () => {
+      const store = new MemoryReplayStore({ maxEntries: given.entries });
+      expect(given.steps.map((step: Obj) => ask(store, step))).toEqual(given.steps.map((step: Obj) => step.says));
+    });
+  }
+
+  for (const given of vector.together as Obj[]) {
+    test(given.name, async () => {
+      const store = new MemoryReplayStore({ maxEntries: given.entries });
+      const said = await Promise.all(
+        Array.from({ length: given.callers }, async (_, n) => {
+          await Promise.resolve();
+          const key = createHash('sha256').update(`together ${n % given.keys}`).digest('hex');
+          return ask(store, { key, expiresAt: given.expiresAt, now: given.now });
+        }),
+      );
+      const count = (answer: string) => said.filter((each) => each === answer).length;
+      expect({ first: count('first'), used: count('used'), error: count('error') }).toEqual(given.says);
+    });
+  }
+
+  test('it holds as many keys as the vector says when nobody says', () => {
+    expect(DEFAULT_REPLAY_STORE_ENTRIES).toBe(vector.defaultEntries);
+  });
 });

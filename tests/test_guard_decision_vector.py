@@ -123,3 +123,24 @@ def test_a_policy_has_the_defaults_the_vector_says(case):
 
 def test_the_filled_in_policies_come_out_the_same_again():
     assert json.loads(json.dumps(filled_in.build())) == EFFECTIVE
+
+
+# -- the replay store ----------------------------------------------------------------
+
+store = _load("replay-store")
+STORE = _read("replay-store", "cases.json")
+
+
+@pytest.mark.parametrize("case", STORE["cases"], ids=lambda case: case["name"])
+def test_the_replay_store_says_what_the_vector_says(case):
+    _for_python(case)
+    assert store.answers(case) == [step["says"] for step in case["steps"]]
+
+
+@pytest.mark.parametrize("case", STORE["together"], ids=lambda case: case["name"])
+def test_the_replay_store_from_many_threads(case):
+    assert store.answers_together(case) == case["says"]
+
+
+def test_the_store_cases_come_out_the_same_again():
+    assert json.loads(json.dumps(store.build())) == STORE

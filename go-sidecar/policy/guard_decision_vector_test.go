@@ -2,6 +2,7 @@ package policy
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -735,6 +736,82 @@ func TestEffectivePolicyVector(t *testing.T) {
 			}
 			if len(got) != len(want) {
 				t.Errorf("the policy has %d members, and the vector %d", len(got), len(want))
+			}
+		})
+	}
+}
+
+func TestReplayStoreVector(t *testing.T) {
+	type question struct {
+		Key       string  `json:"key"`
+		ExpiresAt float64 `json:"expiresAt"`
+		Now       float64 `json:"now"`
+		Says      string  `json:"says"`
+	}
+	var vector struct {
+		DefaultEntries int `json:"defaultEntries"`
+		Cases          []struct {
+			Name      string     `json:"name"`
+			Languages []string   `json:"languages"`
+			Why       string     `json:"why"`
+			Entries   int        `json:"entries"`
+			Steps     []question `json:"steps"`
+		} `json:"cases"`
+		Together []struct {
+			Name      string         `json:"name"`
+			Entries   int            `json:"entries"`
+			Callers   int            `json:"callers"`
+			Keys      int            `json:"keys"`
+			ExpiresAt float64        `json:"expiresAt"`
+			Now       float64        `json:"now"`
+			Says      map[string]int `json:"says"`
+		} `json:"together"`
+	}
+	readSharedVector(t, &vector, "replay-store", "cases.json")
+	if vector.DefaultEntries != signer.DefaultReplayCapacity {
+		t.Errorf("a store holds %d keys when nobody says, want %d", signer.DefaultReplayCapacity, vector.DefaultEntries)
+	}
+	at := func(seconds float64) time.Time { return time.UnixMilli(int64(math.Round(seconds * 1000))) }
+	ask := func(store *signer.MemoryReplayStore, q question) string {
+		first, err := store.CheckAndMarkAt(q.Key, at(q.ExpiresAt), at(q.Now))
+		switch {
+		case err != nil && !first:
+			return "error"
+		case first:
+			return "first"
+		}
+		return "used"
+	}
+	for _, given := range vector.Cases {
+		t.Run(given.Name, func(t *testing.T) {
+			forGo(t, given.Languages, given.Why)
+			store := signer.NewMemoryReplayStore(given.Entries)
+			for i, q := range given.Steps {
+				if got := ask(store, q); got != q.Says {
+					t.Errorf("question %d: got %s, want %s", i, got, q.Says)
+				}
+			}
+		})
+	}
+	for _, given := range vector.Together {
+		t.Run(given.Name, func(t *testing.T) {
+			store := signer.NewMemoryReplayStore(given.Entries)
+			said := make(chan string, given.Callers)
+			start := make(chan struct{})
+			for n := 0; n < given.Callers; n++ {
+				go func(n int) {
+					<-start
+					key := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("together %d", n%given.Keys))))
+					said <- ask(store, question{Key: key, ExpiresAt: given.ExpiresAt, Now: given.Now})
+				}(n)
+			}
+			close(start)
+			got := map[string]int{"first": 0, "used": 0, "error": 0}
+			for n := 0; n < given.Callers; n++ {
+				got[<-said]++
+			}
+			if !reflect.DeepEqual(got, given.Says) {
+				t.Errorf("got %v, want %v", got, given.Says)
 			}
 		})
 	}
