@@ -12,12 +12,35 @@ test_robotics: test_robotics.cpp ../include/vouch.hpp
 test_help: test_help.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_help.cpp -o test_help $(LDFLAGS)
 
-run: test_agent test_robotics test_help
+# The guard, with every warning an error, and then with the checks for memory
+# faults and for races.
+GUARD_DEPS = test_guard.cpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
+GUARD = $(CXX) $(CXXFLAGS) -Werror test_guard.cpp
+# The check for races wants fixed addresses, which newer Linux kernels do not
+# give by themselves.
+FIXED ?= $(if $(shell command -v setarch),setarch -R)
+
+test_guard: $(GUARD_DEPS)
+	$(GUARD) -o $@ $(LDFLAGS) -ldl -pthread
+
+test_guard_memory: $(GUARD_DEPS)
+	$(GUARD) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ $(LDFLAGS) -ldl -pthread
+
+test_guard_threads: $(GUARD_DEPS)
+	$(GUARD) -O1 -g -fsanitize=thread -o $@ $(LDFLAGS) -ldl -pthread
+
+guard: test_guard test_guard_memory test_guard_threads
+	LD_LIBRARY_PATH=../lib ./test_guard
+	LD_LIBRARY_PATH=../lib ./test_guard_memory
+	LD_LIBRARY_PATH=../lib $(FIXED) ./test_guard_threads
+
+run: test_agent test_robotics test_help test_guard
 	LD_LIBRARY_PATH=../lib ./test_agent
 	LD_LIBRARY_PATH=../lib ./test_help
 	LD_LIBRARY_PATH=../lib ./test_robotics
+	LD_LIBRARY_PATH=../lib ./test_guard
 
 clean:
-	rm -f test_agent test_robotics test_help
+	rm -f test_agent test_robotics test_help test_guard test_guard_memory test_guard_threads
 
-.PHONY: run clean
+.PHONY: run guard clean
