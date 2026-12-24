@@ -17,14 +17,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import http.client
 import ipaddress
 import json
 import re
 import socket
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
@@ -55,13 +54,35 @@ URL_OF = {
 # address inside it, as TypeScript does.
 
 V4_REFUSED = [
-    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
-    "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16",
-    "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+    "0.0.0.0/8",
+    "10.0.0.0/8",
+    "100.64.0.0/10",
+    "127.0.0.0/8",
+    "169.254.0.0/16",
+    "172.16.0.0/12",
+    "192.0.0.0/24",
+    "192.0.2.0/24",
+    "192.88.99.0/24",
+    "192.168.0.0/16",
+    "198.18.0.0/15",
+    "198.51.100.0/24",
+    "203.0.113.0/24",
+    "224.0.0.0/4",
+    "240.0.0.0/4",
 ]
 V6_REFUSED = [
-    "::/96", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32", "2002::/16",
-    "3fff::/20", "5f00::/16", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
+    "::/96",
+    "64:ff9b:1::/48",
+    "100::/64",
+    "2001::/23",
+    "2001:db8::/32",
+    "2002::/16",
+    "3fff::/20",
+    "5f00::/16",
+    "fc00::/7",
+    "fe80::/10",
+    "fec0::/10",
+    "ff00::/8",
 ]
 V6_BY_IPV4 = ["::ffff:0:0/96", "64:ff9b::/96"]
 V6_GLOBAL = "2000::/3"
@@ -70,8 +91,15 @@ V6_GLOBAL = "2000::/3"
 #: 3.9 to 3.13 (its table changed in 3.12.4 and 3.13). A case with an address
 #: in one of them is listed under pythonDiffers.
 PYTHON_VARIES = [
-    "192.0.0.0/24", "192.88.99.0/24", "::ffff:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48",
-    "2001::/23", "2002::/16", "3fff::/20", "5f00::/16",
+    "192.0.0.0/24",
+    "192.88.99.0/24",
+    "::ffff:0:0/96",
+    "64:ff9b::/96",
+    "64:ff9b:1::/48",
+    "2001::/23",
+    "2002::/16",
+    "3fff::/20",
+    "5f00::/16",
 ]
 
 
@@ -254,8 +282,12 @@ def build_addresses() -> Dict[str, Any]:
             differs.append(name)
     return {
         "description": "Which addresses a fetch may connect to. See README.md.",
-        "refused": {"ipv4": V4_REFUSED, "ipv6": V6_REFUSED, "ipv6ByIpv4": V6_BY_IPV4,
-                    "ipv6Global": V6_GLOBAL},
+        "refused": {
+            "ipv4": V4_REFUSED,
+            "ipv6": V6_REFUSED,
+            "ipv6ByIpv4": V6_BY_IPV4,
+            "ipv6Global": V6_GLOBAL,
+        },
         "pythonDiffers": differs,
         "cases": cases,
     }
@@ -354,7 +386,7 @@ def python_url(case: Dict[str, Any]) -> Dict[str, Any]:
     ``stage`` for a refusal."""
     from vouch.did import web as did_web, webvh as did_webvh
     from vouch.net import hosts as net_hosts
-    from vouch.net.fetch import StatusListFetchError, StatusListFetcher
+    from vouch.net.fetch import StatusListFetchError
 
     kind, hosts = case["kind"], net_hosts.as_hosts(case.get("hosts"))
     try:
@@ -434,15 +466,24 @@ def url_cases() -> List[Dict[str, Any]]:
     doc("a did:web with a space in its path", "did:web:example.com:a b")
     doc("not a did:web", "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK")
     doc("a did:web the hosts list", "did:web:example.com", hosts=["example.com"])
-    doc("a did:web on port 443 the hosts list without it", "did:web:example.com%3A443",
-        hosts=["example.com"])
+    doc(
+        "a did:web on port 443 the hosts list without it",
+        "did:web:example.com%3A443",
+        hosts=["example.com"],
+    )
     doc("a did:web the hosts list on port 443", "did:web:example.com", hosts=["example.com:443"])
     doc("a did:web the hosts list in capitals", "did:web:example.com", hosts=["EXAMPLE.com"])
-    doc("a did:web on another port than the hosts list", "did:web:example.com%3A8443",
-        hosts=["example.com"])
+    doc(
+        "a did:web on another port than the hosts list",
+        "did:web:example.com%3A8443",
+        hosts=["example.com"],
+    )
     doc("a did:web the hosts list does not name", "did:web:example.com", hosts=["other.example"])
-    doc("a did:web under a host the hosts list names", "did:web:a.example.com",
-        hosts=["example.com"])
+    doc(
+        "a did:web under a host the hosts list names",
+        "did:web:a.example.com",
+        hosts=["example.com"],
+    )
     doc("a broken did:web with a hosts list", "did:web:example..com", hosts=["example.com"])
 
     log("a did:webvh at the root", f"did:webvh:{SCID}:example.com")
@@ -452,8 +493,11 @@ def url_cases() -> List[Dict[str, Any]]:
     log("a did:webvh on an IPv4 address", f"did:webvh:{SCID}:93.184.215.14")
     log("a did:webvh URL", f"did:webvh:{SCID}:example.com/path")
     log("a did:webvh the hosts list", f"did:webvh:{SCID}:example.com", hosts=["example.com"])
-    log("a did:webvh the hosts list does not name", f"did:webvh:{SCID}:example.com",
-        hosts=["other.example"])
+    log(
+        "a did:webvh the hosts list does not name",
+        f"did:webvh:{SCID}:example.com",
+        hosts=["other.example"],
+    )
 
     lst("a status list", "https://example.com/status/1")
     lst("a status list with a port", "https://example.com:8443/status/1")
@@ -481,28 +525,48 @@ def url_cases() -> List[Dict[str, Any]]:
     lst("a status list with no host", "https:///status/1")
     lst("a status list with an escape in its host", "https://ex%61mple.com/status/1")
     lst("a status list on port 0", "https://example.com:0/status/1", mayRefuse=True)
-    lst("a status list on a port past 65535", "https://example.com:65536/status/1",
-        freeWords=True)
-    lst("a status list on a port that is not a number", "https://example.com:http/status/1",
-        freeWords=True)
+    lst("a status list on a port past 65535", "https://example.com:65536/status/1", freeWords=True)
+    lst(
+        "a status list on a port that is not a number",
+        "https://example.com:http/status/1",
+        freeWords=True,
+    )
     lst("a status list with a space in its path", "https://example.com/a b", freeWords=True)
-    lst("a status list with a letter outside ASCII in its path", "https://example.com/lïst",
-        freeWords=True)
-    lst("a status list with a control character in its path", "https://example.com/a\x01b",
-        freeWords=True)
+    lst(
+        "a status list with a letter outside ASCII in its path",
+        "https://example.com/lïst",
+        freeWords=True,
+    )
+    lst(
+        "a status list with a control character in its path",
+        "https://example.com/a\x01b",
+        freeWords=True,
+    )
     lst("a status list that is no URL", "status list")
     lst("a status list with an @ in its path", "https://example.com/a@b")
     lst("a status list with a query right after the host", "https://example.com?list=1")
     lst("a status list with a fragment right after the host", "https://example.com#x")
     lst("a status list the hosts list", "https://example.com/status/1", hosts=["example.com"])
-    lst("a status list the hosts list names on port 443", "https://example.com/status/1",
-        hosts=["example.com:443"])
-    lst("a status list on another port than the hosts list", "https://example.com:8443/s",
-        hosts=["example.com"])
-    lst("a status list the hosts list does not name", "https://example.com/status/1",
-        hosts=["other.example"])
-    lst("a status list over http with a hosts list", "http://example.com/status/1",
-        hosts=["example.com"])
+    lst(
+        "a status list the hosts list names on port 443",
+        "https://example.com/status/1",
+        hosts=["example.com:443"],
+    )
+    lst(
+        "a status list on another port than the hosts list",
+        "https://example.com:8443/s",
+        hosts=["example.com"],
+    )
+    lst(
+        "a status list the hosts list does not name",
+        "https://example.com/status/1",
+        hosts=["other.example"],
+    )
+    lst(
+        "a status list over http with a hosts list",
+        "http://example.com/status/1",
+        hosts=["example.com"],
+    )
     return out
 
 
@@ -619,30 +683,60 @@ def answer_cases() -> List[Dict[str, Any]]:
     add("header names in any case", ok, "cOnTeNt-LeNgTh: 2\r\n\r\n{}")
     add("a header with no space after the colon", ok, "Content-Length:2\r\n\r\n{}")
     add("a header value with spaces around it", ok, "Content-Length:   2  \r\n\r\n{}")
-    add("other headers are passed over", ok, "Server: x\r\nX-Y: \xff\r\nContent-Length: 2\r\n\r\n{}")
+    add(
+        "other headers are passed over", ok, "Server: x\r\nX-Y: \xff\r\nContent-Length: 2\r\n\r\n{}"
+    )
     add("a body up to the end of the connection", ok, "\r\n{}")
     add("an empty body by its length", ok, "Content-Length: 0\r\n\r\n")
     add("an empty body up to the end", ok, "\r\n")
     add("bytes after the body are passed over", ok, "Content-Length: 2\r\n\r\n{}extra")
     add("a body in chunks", ok, "Transfer-Encoding: chunked\r\n\r\n1\r\n{\r\n1\r\n}\r\n0\r\n\r\n")
-    add("a chunked encoding in capitals", ok,
-        "Transfer-Encoding: CHUNKED\r\n\r\n2\r\n{}\r\n0\r\n\r\n")
-    add("a chunk size in hex", ok, "Transfer-Encoding: chunked\r\n\r\nA\r\n[1,2,3,4]\n\r\n0\r\n\r\n")
-    add("a chunk with an extension", ok,
-        "Transfer-Encoding: chunked\r\n\r\n2;x=y\r\n{}\r\n0\r\n\r\n")
-    add("chunks with trailers", ok,
-        "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\nX-T: 1\r\n\r\n")
-    add("a chunk size of eight digits", ok,
-        "Transfer-Encoding: chunked\r\n\r\n00000002\r\n{}\r\n0\r\n\r\n")
+    add(
+        "a chunked encoding in capitals",
+        ok,
+        "Transfer-Encoding: CHUNKED\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+    )
+    add(
+        "a chunk size in hex", ok, "Transfer-Encoding: chunked\r\n\r\nA\r\n[1,2,3,4]\n\r\n0\r\n\r\n"
+    )
+    add(
+        "a chunk with an extension",
+        ok,
+        "Transfer-Encoding: chunked\r\n\r\n2;x=y\r\n{}\r\n0\r\n\r\n",
+    )
+    add(
+        "chunks with trailers",
+        ok,
+        "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\nX-T: 1\r\n\r\n",
+    )
+    add(
+        "a chunk size of eight digits",
+        ok,
+        "Transfer-Encoding: chunked\r\n\r\n00000002\r\n{}\r\n0\r\n\r\n",
+    )
     add("a body that is not JSON is still a body", ok, "Content-Length: 3\r\n\r\nabc")
     add("a body that is not UTF-8 is still a body", ok, "Content-Length: 2\r\n\r\n", b"\xff\xfe")
-    add("a body of exactly the limit by its length", ok, f"Content-Length: {MiB}\r\n\r\n",
-        (" ", MiB))
+    add(
+        "a body of exactly the limit by its length",
+        ok,
+        f"Content-Length: {MiB}\r\n\r\n",
+        (" ", MiB),
+    )
     add("a body of exactly the limit up to the end", ok, "\r\n", (" ", MiB))
-    add("a body of exactly the limit in chunks", ok,
-        f"Transfer-Encoding: chunked\r\n\r\n{MiB:x}\r\n", (" ", MiB), "\r\n0\r\n\r\n")
-    add("a status list of exactly its limit", ok, f"Content-Length: {5 * MiB}\r\n\r\n",
-        (" ", 5 * MiB), kind="statusList")
+    add(
+        "a body of exactly the limit in chunks",
+        ok,
+        f"Transfer-Encoding: chunked\r\n\r\n{MiB:x}\r\n",
+        (" ", MiB),
+        "\r\n0\r\n\r\n",
+    )
+    add(
+        "a status list of exactly its limit",
+        ok,
+        f"Content-Length: {5 * MiB}\r\n\r\n",
+        (" ", 5 * MiB),
+        kind="statusList",
+    )
     add("a log by its length", ok, "Content-Length: 3\r\n\r\n{}\n", kind="log")
 
     add("not found", "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
@@ -650,13 +744,21 @@ def answer_cases() -> List[Dict[str, Any]]:
     add("a server error", "HTTP/1.1 500 Oops\r\n\r\n")
     add("no content", "HTTP/1.1 204 No Content\r\n\r\n")
     add("a redirect is not followed", "HTTP/1.1 302 Found\r\nLocation: https://e.example/\r\n\r\n")
-    add("a permanent redirect is not followed",
-        "HTTP/1.1 308 Permanent Redirect\r\nLocation: /x\r\n\r\n", kind="statusList")
+    add(
+        "a permanent redirect is not followed",
+        "HTTP/1.1 308 Permanent Redirect\r\nLocation: /x\r\n\r\n",
+        kind="statusList",
+    )
     add("a redirect without a place to go", "HTTP/1.1 301 Moved\r\n\r\n")
-    add("an answer to a status list that is not found", "HTTP/1.1 404 Not Found\r\n\r\n",
-        kind="statusList")
-    add("a status that is not 200 with a broken body",
-        "HTTP/1.1 404 Not Found\r\nContent-Length: zz\r\n\r\n")
+    add(
+        "an answer to a status list that is not found",
+        "HTTP/1.1 404 Not Found\r\n\r\n",
+        kind="statusList",
+    )
+    add(
+        "a status that is not 200 with a broken body",
+        "HTTP/1.1 404 Not Found\r\nContent-Length: zz\r\n\r\n",
+    )
 
     add("not HTTP", "SSH-2.0-OpenSSH\r\n\r\n")
     add("HTTP/2 written as text", "HTTP/2 200 OK\r\nContent-Length: 2\r\n\r\n{}")
@@ -669,48 +771,103 @@ def answer_cases() -> List[Dict[str, Any]]:
     add("a header with no colon", ok, "Content-Length 2\r\n\r\n{}")
     add("a header name with a space", ok, "Content Length: 2\r\n\r\n{}")
     add("a header name with a space before the colon", ok, "Content-Length : 2\r\n\r\n{}")
-    add("a header that folds onto the next line", ok, "X-A: 1\r\n  more\r\nContent-Length: 2\r\n\r\n{}")
+    add(
+        "a header that folds onto the next line",
+        ok,
+        "X-A: 1\r\n  more\r\nContent-Length: 2\r\n\r\n{}",
+    )
     add("an empty header name", ok, ": x\r\nContent-Length: 2\r\n\r\n{}")
     add("the length given twice", ok, "Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}")
-    add("the transfer encoding given twice", ok,
-        "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n")
-    add("a length and chunks together", ok,
-        "Content-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n")
+    add(
+        "the transfer encoding given twice",
+        ok,
+        "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+    )
+    add(
+        "a length and chunks together",
+        ok,
+        "Content-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+    )
     add("a transfer encoding that is not chunked", ok, "Transfer-Encoding: gzip\r\n\r\n{}")
-    add("two transfer encodings in one header", ok,
-        "Transfer-Encoding: gzip, chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n")
+    add(
+        "two transfer encodings in one header",
+        ok,
+        "Transfer-Encoding: gzip, chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+    )
     add("a length that is not a number", ok, "Content-Length: two\r\n\r\n{}")
     add("a length with a sign", ok, "Content-Length: +2\r\n\r\n{}")
     add("a length of two numbers", ok, "Content-Length: 2, 2\r\n\r\n{}")
     add("a length of thirteen digits", ok, "Content-Length: 0000000000002\r\n\r\n{}")
     add("a length past the limit", ok, f"Content-Length: {MiB + 1}\r\n\r\n{{}}")
-    add("a status list length past its limit", ok, f"Content-Length: {5 * MiB + 1}\r\n\r\n",
-        kind="statusList")
+    add(
+        "a status list length past its limit",
+        ok,
+        f"Content-Length: {5 * MiB + 1}\r\n\r\n",
+        kind="statusList",
+    )
     add("a body shorter than its length", ok, "Content-Length: 5\r\n\r\n{}")
-    add("a chunk size that is not hex", ok, "Transfer-Encoding: chunked\r\n\r\nzz\r\n{}\r\n0\r\n\r\n")
-    add("a chunk size of nine digits", ok,
-        "Transfer-Encoding: chunked\r\n\r\n000000002\r\n{}\r\n0\r\n\r\n")
+    add(
+        "a chunk size that is not hex",
+        ok,
+        "Transfer-Encoding: chunked\r\n\r\nzz\r\n{}\r\n0\r\n\r\n",
+    )
+    add(
+        "a chunk size of nine digits",
+        ok,
+        "Transfer-Encoding: chunked\r\n\r\n000000002\r\n{}\r\n0\r\n\r\n",
+    )
     add("a chunk size with a sign", ok, "Transfer-Encoding: chunked\r\n\r\n+2\r\n{}\r\n0\r\n\r\n")
     add("a chunk without its line end", ok, "Transfer-Encoding: chunked\r\n\r\n2\r\n{}0\r\n\r\n")
     add("chunks that stop before the last one", ok, "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n")
-    add("chunks past the limit", ok, f"Transfer-Encoding: chunked\r\n\r\n{MiB:x}\r\n",
-        (" ", MiB), "\r\n1\r\nx\r\n0\r\n\r\n")
+    add(
+        "chunks past the limit",
+        ok,
+        f"Transfer-Encoding: chunked\r\n\r\n{MiB:x}\r\n",
+        (" ", MiB),
+        "\r\n1\r\nx\r\n0\r\n\r\n",
+    )
     add("a body up to the end past the limit", ok, "\r\n", (" ", MiB + 1))
-    add("a status list up to the end past its limit", ok, "\r\n", (" ", 5 * MiB + 1),
-        kind="statusList")
+    add(
+        "a status list up to the end past its limit",
+        ok,
+        "\r\n",
+        (" ", 5 * MiB + 1),
+        kind="statusList",
+    )
     add("a status line that is too long", "HTTP/1.1 200 ", ("a", 16 * 1024), "\r\n\r\n")
-    add("headers that are too long together", ok,
-        *_long_headers(), "Content-Length: 2\r\n\r\n{}")
+    add("headers that are too long together", ok, *_long_headers(), "Content-Length: 2\r\n\r\n{}")
     # 15 bytes of status line, the header and its line end, 19 for the length
     # and its line end, and 2 for the empty line: 16 KiB in all.
-    add("headers of exactly 16 KiB", ok, "X-A: ", ("a", 16 * 1024 - 43), "\r\n",
-        "Content-Length: 2\r\n\r\n{}")
-    add("headers one byte past 16 KiB", ok, "X-A: ", ("a", 16 * 1024 - 42), "\r\n",
-        "Content-Length: 2\r\n\r\n{}")
-    add("a chunk size line that is too long", ok, "Transfer-Encoding: chunked\r\n\r\n2;",
-        ("a", 1024), "\r\n{}\r\n0\r\n\r\n")
-    add("trailers that are too long", ok, "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n",
-        *_long_headers(), "\r\n")
+    add(
+        "headers of exactly 16 KiB",
+        ok,
+        "X-A: ",
+        ("a", 16 * 1024 - 43),
+        "\r\n",
+        "Content-Length: 2\r\n\r\n{}",
+    )
+    add(
+        "headers one byte past 16 KiB",
+        ok,
+        "X-A: ",
+        ("a", 16 * 1024 - 42),
+        "\r\n",
+        "Content-Length: 2\r\n\r\n{}",
+    )
+    add(
+        "a chunk size line that is too long",
+        ok,
+        "Transfer-Encoding: chunked\r\n\r\n2;",
+        ("a", 1024),
+        "\r\n{}\r\n0\r\n\r\n",
+    )
+    add(
+        "trailers that are too long",
+        ok,
+        "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n",
+        *_long_headers(),
+        "\r\n",
+    )
     add("an answer that ends in its headers", ok, "Content-Length: 2\r\n")
     add("an answer that ends in its status line", "HTTP/1.1 200")
     add("no answer at all")
@@ -730,16 +887,26 @@ def body_cases() -> List[Dict[str, Any]]:
         add(f"{kind}: nested 512 deep", ('{"a":', 511), "{}", ("}", 511), kind=kind)
         add(f"{kind}: nested 513 deep", ('{"a":', 512), "{}", ("}", 512), kind=kind)
         add(f"{kind}: brackets inside text do not count", '{"a": "', ("[", 600), '"}', kind=kind)
-        add(f"{kind}: an escaped quote inside text", '{"a": "\\"[[", "b": ', ("[", 511),
-            ("]", 511), "}", kind=kind)
+        add(
+            f"{kind}: an escaped quote inside text",
+            '{"a": "\\"[[", "b": ',
+            ("[", 511),
+            ("]", 511),
+            "}",
+            kind=kind,
+        )
         add(f"{kind}: not UTF-8", b'{"a": "\xff"}', kind=kind)
         add(f"{kind}: a byte-order mark", b'\xef\xbb\xbf{"a": 1}', kind=kind)
         add(f"{kind}: not JSON", "{a: 1}", kind=kind)
         add(f"{kind}: empty", "", kind=kind)
         add(f"{kind}: something after the JSON", '{"a": 1} x', kind=kind)
         add(f"{kind}: spaces around the JSON", ' \n{"a": 1}\t ', kind=kind)
-        add(f"{kind}: a member name given twice", '{"a": 1, "a": 2}', kind=kind,
-            **(loose if kind == "statusList" else {}))
+        add(
+            f"{kind}: a member name given twice",
+            '{"a": 1, "a": 2}',
+            kind=kind,
+            **(loose if kind == "statusList" else {}),
+        )
         add(f"{kind}: a list", "[1, 2]", kind=kind, **(loose if kind == "document" else {}))
         add(f"{kind}: NaN", '{"a": NaN}', kind=kind, **loose)
         add(f"{kind}: a lone surrogate", '{"a": "\\ud800"}', kind=kind, **loose)
@@ -798,6 +965,8 @@ def main() -> int:
     if stale:
         print(f"out of date: {', '.join(stale)}: run this script again", file=sys.stderr)
         return 1
+    if "--check" in sys.argv:
+        print(f"{', '.join(made)} are up to date")
     return 0
 
 

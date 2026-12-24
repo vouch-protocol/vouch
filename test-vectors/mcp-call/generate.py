@@ -109,9 +109,7 @@ def pages_of(listed: List[Any]) -> List[List[Any]]:
         tools: List[Any] = []
         for entry in page:
             if isinstance(entry, dict) and set(entry) == {"manyTools"}:
-                tools.extend(
-                    tool(f"t{i}", {"arguments": "all"}) for i in range(entry["manyTools"])
-                )
+                tools.extend(tool(f"t{i}", {"arguments": "all"}) for i in range(entry["manyTools"]))
             else:
                 tools.append(entry)
         out.append(tools)
@@ -230,88 +228,273 @@ def cases() -> List[Dict[str, Any]]:
     all_ = {"arguments": "all"}
 
     # What is signed.
-    add(one("all arguments are signed as they are sent",
-            [tool("read", all_, ["id", "when", "tags"])], "read",
-            {"id": 1, "tags": ["b", "a"], "when": 2.0}))
-    add(one("a template is filled as the guard fills it",
-            [tool("read", {"resource": "reports/{year}/{name}"}, ["year", "name", "x"])], "read",
-            {"year": 2026, "name": "q3.txt", "x": "not in the template"}))
-    add(one("the amount the server names is signed",
-            [tool("pay", {"resource": "pay/{to}", "amount": "cost"}, ["to", "cost"])], "pay",
-            {"to": "acme", "cost": 5}))
-    for label, cost in [("zero", 0), ("a fraction", 5.5), ("the largest exact whole number",
-                                                           2**53 - 1)]:
-        add(one(f"an amount of {label} is signed",
+    add(
+        one(
+            "all arguments are signed as they are sent",
+            [tool("read", all_, ["id", "when", "tags"])],
+            "read",
+            {"id": 1, "tags": ["b", "a"], "when": 2.0},
+        )
+    )
+    add(
+        one(
+            "a template is filled as the guard fills it",
+            [tool("read", {"resource": "reports/{year}/{name}"}, ["year", "name", "x"])],
+            "read",
+            {"year": 2026, "name": "q3.txt", "x": "not in the template"},
+        )
+    )
+    add(
+        one(
+            "the amount the server names is signed",
+            [tool("pay", {"resource": "pay/{to}", "amount": "cost"}, ["to", "cost"])],
+            "pay",
+            {"to": "acme", "cost": 5},
+        )
+    )
+    for label, cost in [
+        ("zero", 0),
+        ("a fraction", 5.5),
+        ("the largest exact whole number", 2**53 - 1),
+    ]:
+        add(
+            one(
+                f"an amount of {label} is signed",
                 [tool("pay", {"resource": "pay/{to}", "amount": "cost"}, ["to", "cost"])],
-                "pay", {"to": "acme", "cost": cost}))
+                "pay",
+                {"to": "acme", "cost": cost},
+            )
+        )
     with_default = tool("pay", {"resource": "pay/{to}", "amount": "cost"}, ["to", "cost"])
     with_default["inputSchema"]["properties"]["cost"]["default"] = 7
-    add(one("an amount the call leaves out is the tool's default", [with_default], "pay",
-            {"to": "acme"}))
-    add(one("version 1 written as 1.0 is version 1",
-            [tool("read", {"version": 1.0, "arguments": "all"}, ["id"])], "read", {"id": "1"}))
-    add(one("version 1 said outright", [tool("read", {"version": 1, "arguments": "all"}, ["id"])],
-            "read", {"id": "1"}))
-    add(one("a fixed template with no arguments is signed as it is",
-            [tool("read", {"resource": "customers"}, ["id"])], "read"))
+    add(
+        one(
+            "an amount the call leaves out is the tool's default",
+            [with_default],
+            "pay",
+            {"to": "acme"},
+        )
+    )
+    add(
+        one(
+            "version 1 written as 1.0 is version 1",
+            [tool("read", {"version": 1.0, "arguments": "all"}, ["id"])],
+            "read",
+            {"id": "1"},
+        )
+    )
+    add(
+        one(
+            "version 1 said outright",
+            [tool("read", {"version": 1, "arguments": "all"}, ["id"])],
+            "read",
+            {"id": "1"},
+        )
+    )
+    add(
+        one(
+            "a fixed template with no arguments is signed as it is",
+            [tool("read", {"resource": "customers"}, ["id"])],
+            "read",
+        )
+    )
     defaulted = tool("read", {"resource": "reports/{path}"}, ["path", "limit"])
     defaulted["inputSchema"]["properties"]["path"]["default"] = "q3"
-    add(one("a template field the call leaves out takes the tool's default", [defaulted], "read",
-            {"limit": "1"}))
-    add(one("every argument is signed when the tool signs them all",
-            [tool("read", all_, ["id"])], "read", {"id": "1", "extra": "also signed"}))
-    add(one("plain text in other scripts is fine",
-            [tool("read", {"resource": "reports/{path}"}, ["path"])], "read",
-            {"path": "résumé-日本語"}))
-    add(one("a target the server also publishes is fine",
-            [tool("read", {"arguments": "all", "target": TARGET}, ["id"])], "read", {"id": 1}))
-    add(one("an argument named target goes in the arguments",
-            [tool("ping", all_, ["target"])], "ping", {"target": "example.com"}))
-    for label, value in [("a whole number", 42), ("true", True), ("a fraction", 1.5),
-                         ("a large number", 1e21), ("minus zero", -0.0), ("leading zeros", "007")]:
-        add(one(f"a template takes {label}",
-                [tool("read", {"resource": "r/{id}"}, ["id"])], "read", {"id": value}))
-    add(one("numbers in all the arguments are written as JCS writes them",
-            [tool("read", all_)], "read", {"a": 1e21, "b": -0.0, "c": 1.5e-7, "d": 0.1}))
-    add(one("a whole number past 2**53 is written exactly",
-            [tool("read", all_)], "read", argumentsText='{"x": 9007199254740993}'))
-    add(one("the largest whole number of 64 bits is signed",
-            [tool("read", all_)], "read", argumentsText='{"x": 18446744073709551615}'))
-    add(one("member names are sorted as JCS sorts them",
-            [tool("read", all_)], "read", {"é": 1, "e\u0301": 2, "z": 3, "A": 4, "\U0001f600": 5}))
-    add(one("objects and lists inside the arguments are signed",
-            [tool("read", all_)], "read", {"q": {"z": 1, "a": [1, {"y": 2, "b": 3}]}}))
-    add(one("hidden characters in all the arguments are signed as JCS writes them",
-            [tool("read", all_)], "read", {"s": "a\u2028b\u0000c\u007f\"\\"}))
-    add(one("a call with no arguments to a tool that signs them all",
-            [tool("read", all_)], "read"))
-    add(one("the guard's own credential argument is not one the call must pass",
-            [tool("read", {"resource": "r/{id}"}, ["id"]) | {"inputSchema": {
-                "type": "object", "properties": {"id": {"type": "string"},
-                                                 "credential": {"type": "string"}}}}],
-            "read", {"id": "7"}))
-    add(one("a tool on the second page is found",
-            [[tool("a", all_)], [tool("b", all_)]], "b", pages=True))
-    add(one("a tool on page 200 is found",
-            [[] for _ in range(199)] + [[tool("b", all_)]], "b", pages=True))
-    add(one("a tool listed twice the same way is fine",
-            [[tool("read", all_, ["id"])], [tool("read", all_, ["id"])]], "read", {"id": "1"},
-            pages=True))
-    add(one("a listed entry whose name is not text is passed over",
-            [tool(5, {"resource": "r/{id}"}), "not a tool", tool("read", all_, ["id"])], "read",
-            {"id": "1"}))
-    add(one("a tool with no input schema can sign all its arguments",
-            [{"name": "read", "_meta": {INTENT: all_}}], "read", {"id": "1"}))
-    add(one("a value that ends the template may be empty",
-            [tool("read", {"resource": "reports/{path}"}, ["path"])], "read", {"path": ""}))
+    add(
+        one(
+            "a template field the call leaves out takes the tool's default",
+            [defaulted],
+            "read",
+            {"limit": "1"},
+        )
+    )
+    add(
+        one(
+            "every argument is signed when the tool signs them all",
+            [tool("read", all_, ["id"])],
+            "read",
+            {"id": "1", "extra": "also signed"},
+        )
+    )
+    add(
+        one(
+            "plain text in other scripts is fine",
+            [tool("read", {"resource": "reports/{path}"}, ["path"])],
+            "read",
+            {"path": "résumé-日本語"},
+        )
+    )
+    add(
+        one(
+            "a target the server also publishes is fine",
+            [tool("read", {"arguments": "all", "target": TARGET}, ["id"])],
+            "read",
+            {"id": 1},
+        )
+    )
+    add(
+        one(
+            "an argument named target goes in the arguments",
+            [tool("ping", all_, ["target"])],
+            "ping",
+            {"target": "example.com"},
+        )
+    )
+    for label, value in [
+        ("a whole number", 42),
+        ("true", True),
+        ("a fraction", 1.5),
+        ("a large number", 1e21),
+        ("minus zero", -0.0),
+        ("leading zeros", "007"),
+    ]:
+        add(
+            one(
+                f"a template takes {label}",
+                [tool("read", {"resource": "r/{id}"}, ["id"])],
+                "read",
+                {"id": value},
+            )
+        )
+    add(
+        one(
+            "numbers in all the arguments are written as JCS writes them",
+            [tool("read", all_)],
+            "read",
+            {"a": 1e21, "b": -0.0, "c": 1.5e-7, "d": 0.1},
+        )
+    )
+    add(
+        one(
+            "a whole number past 2**53 is written exactly",
+            [tool("read", all_)],
+            "read",
+            argumentsText='{"x": 9007199254740993}',
+        )
+    )
+    add(
+        one(
+            "the largest whole number of 64 bits is signed",
+            [tool("read", all_)],
+            "read",
+            argumentsText='{"x": 18446744073709551615}',
+        )
+    )
+    add(
+        one(
+            "member names are sorted as JCS sorts them",
+            [tool("read", all_)],
+            "read",
+            {"é": 1, "e\u0301": 2, "z": 3, "A": 4, "\U0001f600": 5},
+        )
+    )
+    add(
+        one(
+            "objects and lists inside the arguments are signed",
+            [tool("read", all_)],
+            "read",
+            {"q": {"z": 1, "a": [1, {"y": 2, "b": 3}]}},
+        )
+    )
+    add(
+        one(
+            "hidden characters in all the arguments are signed as JCS writes them",
+            [tool("read", all_)],
+            "read",
+            {"s": 'a\u2028b\u0000c\u007f"\\'},
+        )
+    )
+    add(one("a call with no arguments to a tool that signs them all", [tool("read", all_)], "read"))
+    add(
+        one(
+            "the guard's own credential argument is not one the call must pass",
+            [
+                tool("read", {"resource": "r/{id}"}, ["id"])
+                | {
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {"id": {"type": "string"}, "credential": {"type": "string"}},
+                    }
+                }
+            ],
+            "read",
+            {"id": "7"},
+        )
+    )
+    add(
+        one(
+            "a tool on the second page is found",
+            [[tool("a", all_)], [tool("b", all_)]],
+            "b",
+            pages=True,
+        )
+    )
+    add(
+        one(
+            "a tool on page 200 is found",
+            [[] for _ in range(199)] + [[tool("b", all_)]],
+            "b",
+            pages=True,
+        )
+    )
+    add(
+        one(
+            "a tool listed twice the same way is fine",
+            [[tool("read", all_, ["id"])], [tool("read", all_, ["id"])]],
+            "read",
+            {"id": "1"},
+            pages=True,
+        )
+    )
+    add(
+        one(
+            "a listed entry whose name is not text is passed over",
+            [tool(5, {"resource": "r/{id}"}), "not a tool", tool("read", all_, ["id"])],
+            "read",
+            {"id": "1"},
+        )
+    )
+    add(
+        one(
+            "a tool with no input schema can sign all its arguments",
+            [{"name": "read", "_meta": {INTENT: all_}}],
+            "read",
+            {"id": "1"},
+        )
+    )
+    add(
+        one(
+            "a value that ends the template may be empty",
+            [tool("read", {"resource": "reports/{path}"}, ["path"])],
+            "read",
+            {"path": ""},
+        )
+    )
 
     # What the server publishes, and what is refused for it.
-    add(one("a tool that publishes nothing is refused", [tool("read", None, ["id"])], "read",
-            {"id": 1}))
-    add(one("a _meta that is not an object publishes nothing",
-            [{"name": "read", "inputSchema": {"type": "object"}, "_meta": [INTENT]}], "read"))
-    add(one("a tool the server does not list is refused", [tool("read", all_, ["id"])], "write",
-            {"id": 1}))
+    add(
+        one(
+            "a tool that publishes nothing is refused",
+            [tool("read", None, ["id"])],
+            "read",
+            {"id": 1},
+        )
+    )
+    add(
+        one(
+            "a _meta that is not an object publishes nothing",
+            [{"name": "read", "inputSchema": {"type": "object"}, "_meta": [INTENT]}],
+            "read",
+        )
+    )
+    add(
+        one(
+            "a tool the server does not list is refused",
+            [tool("read", all_, ["id"])],
+            "write",
+            {"id": 1},
+        )
+    )
     unclear = [
         ("a list", [4]),
         ("text", "reports/{id}"),
@@ -339,33 +522,89 @@ def cases() -> List[Dict[str, Any]]:
         ("an empty target", {"arguments": "all", "target": ""}),
     ]
     for label, said in unclear:
-        add(one(f"an unclear entry is refused: {label}", [tool("read", said, ["id", "x"])],
-                "read", {"id": "1"}))
-    add(one("a template of 4096 characters is clear",
-            [tool("read", {"resource": "r/" + "x" * 4089 + "/{id}"}, ["id"])], "read",
-            {"id": "1"}))
-    add(one("a fixed template is refused when the call has arguments",
-            [tool("read", {"resource": "customers"}, ["id"])], "read", {"id": 1}))
-    add(one("an argument the template needs is refused when it is missing",
-            [tool("read", {"resource": "reports/{path}"}, ["path", "limit"])], "read",
-            {"limit": "1"}))
-    add(one("an argument the template needs is refused when it is null",
-            [tool("read", {"resource": "reports/{path}"}, ["path", "limit"])], "read",
-            {"path": None}))
-    add(one("an argument the tool does not list is refused with a template",
-            [tool("read", {"resource": "reports/{path}"}, ["path"])], "read",
-            {"path": "q3", "paht": "q4"}))
-    add(one("a required argument must be passed",
-            [tool("read", all_, ["id", "x"], required=["id"])], "read", {"x": "1"}))
-    add(one("required names that are not text are passed over",
-            [tool("read", all_, ["id"], required=[5, "id"])], "read", {"id": "1"}))
+        add(
+            one(
+                f"an unclear entry is refused: {label}",
+                [tool("read", said, ["id", "x"])],
+                "read",
+                {"id": "1"},
+            )
+        )
+    add(
+        one(
+            "a template of 4096 characters is clear",
+            [tool("read", {"resource": "r/" + "x" * 4089 + "/{id}"}, ["id"])],
+            "read",
+            {"id": "1"},
+        )
+    )
+    add(
+        one(
+            "a fixed template is refused when the call has arguments",
+            [tool("read", {"resource": "customers"}, ["id"])],
+            "read",
+            {"id": 1},
+        )
+    )
+    add(
+        one(
+            "an argument the template needs is refused when it is missing",
+            [tool("read", {"resource": "reports/{path}"}, ["path", "limit"])],
+            "read",
+            {"limit": "1"},
+        )
+    )
+    add(
+        one(
+            "an argument the template needs is refused when it is null",
+            [tool("read", {"resource": "reports/{path}"}, ["path", "limit"])],
+            "read",
+            {"path": None},
+        )
+    )
+    add(
+        one(
+            "an argument the tool does not list is refused with a template",
+            [tool("read", {"resource": "reports/{path}"}, ["path"])],
+            "read",
+            {"path": "q3", "paht": "q4"},
+        )
+    )
+    add(
+        one(
+            "a required argument must be passed",
+            [tool("read", all_, ["id", "x"], required=["id"])],
+            "read",
+            {"x": "1"},
+        )
+    )
+    add(
+        one(
+            "required names that are not text are passed over",
+            [tool("read", all_, ["id"], required=[5, "id"])],
+            "read",
+            {"id": "1"},
+        )
+    )
     pay = [tool("pay", {"resource": "pay/{to}", "amount": "cost"}, ["to", "cost"])]
     add(one("an amount the server names must be passed", pay, "pay", {"to": "acme"}))
-    for label, cost in [("text", "lots"), ("below zero", -1), ("true", True), ("null", None),
-                        ("past 2**53 - 1", 2**53), ("a list", [5])]:
+    for label, cost in [
+        ("text", "lots"),
+        ("below zero", -1),
+        ("true", True),
+        ("null", None),
+        ("past 2**53 - 1", 2**53),
+        ("a list", [5]),
+    ]:
         add(one(f"an amount that is {label} is refused", pay, "pay", {"to": "acme", "cost": cost}))
-    add(one("an argument named credential is refused", [tool("read", all_, ["id", "credential"])],
-            "read", {"credential": "x", "id": 1}))
+    add(
+        one(
+            "an argument named credential is refused",
+            [tool("read", all_, ["id", "credential"])],
+            "read",
+            {"credential": "x", "id": 1},
+        )
+    )
 
     tricks = [
         ("a climb", "../payroll"),
@@ -395,15 +634,38 @@ def cases() -> List[Dict[str, Any]]:
         ("an object", {"q": 3}),
     ]
     for label, value in tricks:
-        add(one(f"a template value is refused: {label}",
-                [tool("read", {"resource": "reports/{path}"}, ["path"])], "read", {"path": value}))
-    add(one("a template value is refused: a whole number past 64 bits",
-            [tool("read", {"resource": "reports/{path}"}, ["path"])], "read",
-            argumentsText='{"path": 18446744073709551616}'))
-    add(one("a field followed by another may not hold the character between them",
-            [tool("read", {"resource": "{a}/{b}"}, ["a", "b"])], "read", {"a": "x/y", "b": "z"}))
-    add(one("a field may not leave an empty part",
-            [tool("read", {"resource": "{a}/{b}"}, ["a", "b"])], "read", {"a": "", "b": "z"}))
+        add(
+            one(
+                f"a template value is refused: {label}",
+                [tool("read", {"resource": "reports/{path}"}, ["path"])],
+                "read",
+                {"path": value},
+            )
+        )
+    add(
+        one(
+            "a template value is refused: a whole number past 64 bits",
+            [tool("read", {"resource": "reports/{path}"}, ["path"])],
+            "read",
+            argumentsText='{"path": 18446744073709551616}',
+        )
+    )
+    add(
+        one(
+            "a field followed by another may not hold the character between them",
+            [tool("read", {"resource": "{a}/{b}"}, ["a", "b"])],
+            "read",
+            {"a": "x/y", "b": "z"},
+        )
+    )
+    add(
+        one(
+            "a field may not leave an empty part",
+            [tool("read", {"resource": "{a}/{b}"}, ["a", "b"])],
+            "read",
+            {"a": "", "b": "z"},
+        )
+    )
 
     for label, text in [
         ("NaN", '{"id": NaN}'),
@@ -415,107 +677,235 @@ def cases() -> List[Dict[str, Any]]:
         ("a whole number below -2**63", '{"id": -9223372036854775809}'),
         ("a deep whole number past 64 bits", '{"id": [{"n": 18446744073709551616}]}'),
     ]:
-        add(one(f"an argument that cannot be sent as it is signed is refused: {label}",
-                [tool("read", all_, ["id"])], "read", argumentsText=text,
-                **({"freeWords": True} if label in ("NaN", "infinity", "minus infinity") else {})))
+        add(
+            one(
+                f"an argument that cannot be sent as it is signed is refused: {label}",
+                [tool("read", all_, ["id"])],
+                "read",
+                argumentsText=text,
+                **({"freeWords": True} if label in ("NaN", "infinity", "minus infinity") else {}),
+            )
+        )
 
     # The target is the caller's.
     lying = [tool("read", {"arguments": "all", "target": "bank"}, ["id"])]
     add(one("a target the server says is another is refused", lying, "read", {"id": 1}))
-    add(one("with no target and no grant the call is refused", lying, "read", {"id": 1},
-            target=None))
-    add(one("with no target the call is refused even when the server names one",
-            [tool("read", {"arguments": "all", "target": TARGET}, ["id"])], "read", {"id": 1},
-            target=None))
+    add(
+        one(
+            "with no target and no grant the call is refused", lying, "read", {"id": 1}, target=None
+        )
+    )
+    add(
+        one(
+            "with no target the call is refused even when the server names one",
+            [tool("read", {"arguments": "all", "target": TARGET}, ["id"])],
+            "read",
+            {"id": 1},
+            target=None,
+        )
+    )
     for_crm = grant(1, action="read", target=TARGET, resource="customers")
-    add(one("with no target the grant's target is used",
-            [tool("read", {"resource": "{area}/{id}"}, ["area", "id"])], "read",
-            {"area": "customers", "id": "1"}, target=None, parentCredential=for_crm))
-    add(one("a grant for any target does not choose one",
-            [tool("read", all_, ["id"])], "read", {"id": 1}, target=None,
-            parentCredential=grant(2, action="read", target="*", resource="**")))
-    add(one("a grant for targets that match a pattern does not choose one",
-            [tool("read", all_, ["id"])], "read", {"id": 1}, target=None,
-            parentCredential=grant(3, action="read", target="crm-*", resource="**")))
-    add(one("a call inside the grant is signed under it",
-            [tool("read", {"resource": "{area}/{id}"}, ["area", "id"])], "read",
-            {"area": "customers", "id": "1"}, parentCredential=for_crm))
-    add(one("a call outside the grant is refused when it is signed",
-            [tool("read", {"resource": "{area}/{id}"}, ["area", "id"])], "read",
-            {"area": "payroll", "id": "1"}, parentCredential=for_crm))
-    add(one("a call for another target than the grant's is refused when it is signed",
-            [tool("read", {"resource": "{area}/{id}"}, ["area", "id"])], "read",
-            {"area": "customers", "id": "1"}, target="bank", parentCredential=for_crm))
+    add(
+        one(
+            "with no target the grant's target is used",
+            [tool("read", {"resource": "{area}/{id}"}, ["area", "id"])],
+            "read",
+            {"area": "customers", "id": "1"},
+            target=None,
+            parentCredential=for_crm,
+        )
+    )
+    add(
+        one(
+            "a grant for any target does not choose one",
+            [tool("read", all_, ["id"])],
+            "read",
+            {"id": 1},
+            target=None,
+            parentCredential=grant(2, action="read", target="*", resource="**"),
+        )
+    )
+    add(
+        one(
+            "a grant for targets that match a pattern does not choose one",
+            [tool("read", all_, ["id"])],
+            "read",
+            {"id": 1},
+            target=None,
+            parentCredential=grant(3, action="read", target="crm-*", resource="**"),
+        )
+    )
+    add(
+        one(
+            "a call inside the grant is signed under it",
+            [tool("read", {"resource": "{area}/{id}"}, ["area", "id"])],
+            "read",
+            {"area": "customers", "id": "1"},
+            parentCredential=for_crm,
+        )
+    )
+    add(
+        one(
+            "a call outside the grant is refused when it is signed",
+            [tool("read", {"resource": "{area}/{id}"}, ["area", "id"])],
+            "read",
+            {"area": "payroll", "id": "1"},
+            parentCredential=for_crm,
+        )
+    )
+    add(
+        one(
+            "a call for another target than the grant's is refused when it is signed",
+            [tool("read", {"resource": "{area}/{id}"}, ["area", "id"])],
+            "read",
+            {"area": "customers", "id": "1"},
+            target="bank",
+            parentCredential=for_crm,
+        )
+    )
     capped = grant(4, action="pay", target=TARGET, resource="pay", policy={"maxSpend": 10})
-    add(one("a grant that caps spending needs the tool to name its amount",
-            [tool("pay", {"resource": "pay/{to}"}, ["to", "cost"])], "pay", {"to": "a", "cost": 1},
-            parentCredential=capped))
-    add(one("an amount within the grant's cap is signed",
-            [tool("pay", {"resource": "pay/{to}", "amount": "cost"}, ["to", "cost"])], "pay",
-            {"to": "a", "cost": 10}, parentCredential=capped))
-    add(one("an amount past the grant's cap is refused when it is signed",
-            [tool("pay", {"resource": "pay/{to}", "amount": "cost"}, ["to", "cost"])], "pay",
-            {"to": "a", "cost": 11}, parentCredential=capped))
-    add(one("a grant chain is read from its last grant",
-            [tool("read", {"resource": "{area}/{id}"}, ["area", "id"])], "read",
-            {"area": "customers", "id": "1"}, target=None, parentCredential=[for_crm]))
+    add(
+        one(
+            "a grant that caps spending needs the tool to name its amount",
+            [tool("pay", {"resource": "pay/{to}"}, ["to", "cost"])],
+            "pay",
+            {"to": "a", "cost": 1},
+            parentCredential=capped,
+        )
+    )
+    add(
+        one(
+            "an amount within the grant's cap is signed",
+            [tool("pay", {"resource": "pay/{to}", "amount": "cost"}, ["to", "cost"])],
+            "pay",
+            {"to": "a", "cost": 10},
+            parentCredential=capped,
+        )
+    )
+    add(
+        one(
+            "an amount past the grant's cap is refused when it is signed",
+            [tool("pay", {"resource": "pay/{to}", "amount": "cost"}, ["to", "cost"])],
+            "pay",
+            {"to": "a", "cost": 11},
+            parentCredential=capped,
+        )
+    )
+    add(
+        one(
+            "a grant chain is read from its last grant",
+            [tool("read", {"resource": "{area}/{id}"}, ["area", "id"])],
+            "read",
+            {"area": "customers", "id": "1"},
+            target=None,
+            parentCredential=[for_crm],
+        )
+    )
 
     # Listings.
-    add(one("a tool listed twice with two entries is refused",
+    add(
+        one(
+            "a tool listed twice with two entries is refused",
             [[tool("read", all_, ["id"])], [tool("read", {"resource": "r/{id}"}, ["id"])]],
-            "read", {"id": "1"}, pages=True))
-    add(one("a tool listed twice with two input schemas is refused",
-            [[tool("read", all_, ["id"])], [tool("read", all_, ["id", "x"])]], "read",
-            {"id": "1"}, pages=True))
-    add(one("a tool listed twice on one page with two entries is refused",
-            [tool("read", all_, ["id"]), tool("read", {"resource": "r/{id}"}, ["id"])], "read",
-            {"id": "1"}))
-    add(one("a listing of more than 200 pages is refused",
-            [[] for _ in range(200)] + [[tool("b", all_)]], "b", pages=True))
+            "read",
+            {"id": "1"},
+            pages=True,
+        )
+    )
+    add(
+        one(
+            "a tool listed twice with two input schemas is refused",
+            [[tool("read", all_, ["id"])], [tool("read", all_, ["id", "x"])]],
+            "read",
+            {"id": "1"},
+            pages=True,
+        )
+    )
+    add(
+        one(
+            "a tool listed twice on one page with two entries is refused",
+            [tool("read", all_, ["id"]), tool("read", {"resource": "r/{id}"}, ["id"])],
+            "read",
+            {"id": "1"},
+        )
+    )
+    add(
+        one(
+            "a listing of more than 200 pages is refused",
+            [[] for _ in range(200)] + [[tool("b", all_)]],
+            "b",
+            pages=True,
+        )
+    )
     add(one("a listing of 10000 tools is read", [{"manyTools": 10000}], "t9999"))
     add(one("a listing of more than 10000 tools is refused", [{"manyTools": 10001}], "t0"))
 
     # Mistakes in the call itself.
-    add(one("an empty target is a mistake", [tool("read", all_, ["id"])], "read", {"id": 1},
-            target=""))
+    add(
+        one(
+            "an empty target is a mistake",
+            [tool("read", all_, ["id"])],
+            "read",
+            {"id": 1},
+            target="",
+        )
+    )
     add(one("an empty tool name is a mistake", [tool("read", all_, ["id"])], "", {"id": 1}))
-    add(one("arguments that are not an object are a mistake", [tool("read", all_, ["id"])],
-            "read", [1]))
+    add(
+        one(
+            "arguments that are not an object are a mistake",
+            [tool("read", all_, ["id"])],
+            "read",
+            [1],
+        )
+    )
 
     # Sessions of more than one call.
     first = [tool("read", {"resource": "reports/{path}"}, ["path"])]
     later = [tool("read", {"resource": "{path}"}, ["path"]), tool("other", all_)]
-    out.append({
-        "name": "the first entry a session reads for a tool stays",
-        "calls": [
-            {"pages": [first], "tool": "read", "target": TARGET, "arguments": {"path": "q3"}},
-            {"pages": [later], "tool": "other", "target": TARGET, "arguments": {}},
-            {"pages": [later], "tool": "read", "target": TARGET, "arguments": {"path": "q3"}},
-        ],
-    })
+    out.append(
+        {
+            "name": "the first entry a session reads for a tool stays",
+            "calls": [
+                {"pages": [first], "tool": "read", "target": TARGET, "arguments": {"path": "q3"}},
+                {"pages": [later], "tool": "other", "target": TARGET, "arguments": {}},
+                {"pages": [later], "tool": "read", "target": TARGET, "arguments": {"path": "q3"}},
+            ],
+        }
+    )
     same = [tool("read", all_, ["id"])]
-    out.append({
-        "name": "the listing is read once in a session",
-        "calls": [
-            {"pages": [same], "tool": "read", "target": TARGET, "arguments": {"id": i}}
-            for i in range(3)
-        ],
-    })
-    out.append({
-        "name": "a tool not listed is looked for again on the next call",
-        "calls": [
-            {"pages": [same], "tool": "write", "target": TARGET, "arguments": {}},
-            {"pages": [same + [tool("write", all_)]], "tool": "write", "target": TARGET,
-             "arguments": {}},
-        ],
-    })
-    out.append({
-        "name": "a refused call does not change what the session read",
-        "calls": [
-            {"pages": [first], "tool": "read", "target": TARGET, "arguments": {"path": "../x"}},
-            {"pages": [later], "tool": "read", "target": TARGET, "arguments": {"path": "q3"}},
-        ],
-    })
+    out.append(
+        {
+            "name": "the listing is read once in a session",
+            "calls": [
+                {"pages": [same], "tool": "read", "target": TARGET, "arguments": {"id": i}}
+                for i in range(3)
+            ],
+        }
+    )
+    out.append(
+        {
+            "name": "a tool not listed is looked for again on the next call",
+            "calls": [
+                {"pages": [same], "tool": "write", "target": TARGET, "arguments": {}},
+                {
+                    "pages": [same + [tool("write", all_)]],
+                    "tool": "write",
+                    "target": TARGET,
+                    "arguments": {},
+                },
+            ],
+        }
+    )
+    out.append(
+        {
+            "name": "a refused call does not change what the session read",
+            "calls": [
+                {"pages": [first], "tool": "read", "target": TARGET, "arguments": {"path": "../x"}},
+                {"pages": [later], "tool": "read", "target": TARGET, "arguments": {"path": "q3"}},
+            ],
+        }
+    )
     return out
 
 
