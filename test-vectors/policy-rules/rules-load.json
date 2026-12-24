@@ -930,6 +930,96 @@
    "ext": "yaml",
    "text": "version: 2\nrules: []\nx: .nan\n",
    "expect": "ok"
+  },
+  {
+   "name": "except_inside",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": [\"reports/private/**\"]}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "except_web_address_inside",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"GET https://api.example/**\", \"except\": [\"GET https://api.example/private/**\"]}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "except_not_a_list",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": \"reports/private/**\"}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "except_empty_list",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": []}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "except_empty_string",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": [\"\"]}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "except_not_text",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": [7]}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "except_65_patterns",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": [\"reports/p0/**\", \"reports/p1/**\", \"reports/p2/**\", \"reports/p3/**\", \"reports/p4/**\", \"reports/p5/**\", \"reports/p6/**\", \"reports/p7/**\", \"reports/p8/**\", \"reports/p9/**\", \"reports/p10/**\", \"reports/p11/**\", \"reports/p12/**\", \"reports/p13/**\", \"reports/p14/**\", \"reports/p15/**\", \"reports/p16/**\", \"reports/p17/**\", \"reports/p18/**\", \"reports/p19/**\", \"reports/p20/**\", \"reports/p21/**\", \"reports/p22/**\", \"reports/p23/**\", \"reports/p24/**\", \"reports/p25/**\", \"reports/p26/**\", \"reports/p27/**\", \"reports/p28/**\", \"reports/p29/**\", \"reports/p30/**\", \"reports/p31/**\", \"reports/p32/**\", \"reports/p33/**\", \"reports/p34/**\", \"reports/p35/**\", \"reports/p36/**\", \"reports/p37/**\", \"reports/p38/**\", \"reports/p39/**\", \"reports/p40/**\", \"reports/p41/**\", \"reports/p42/**\", \"reports/p43/**\", \"reports/p44/**\", \"reports/p45/**\", \"reports/p46/**\", \"reports/p47/**\", \"reports/p48/**\", \"reports/p49/**\", \"reports/p50/**\", \"reports/p51/**\", \"reports/p52/**\", \"reports/p53/**\", \"reports/p54/**\", \"reports/p55/**\", \"reports/p56/**\", \"reports/p57/**\", \"reports/p58/**\", \"reports/p59/**\", \"reports/p60/**\", \"reports/p61/**\", \"reports/p62/**\", \"reports/p63/**\", \"reports/p64/**\"]}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "except_64_patterns",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": [\"reports/p0/**\", \"reports/p1/**\", \"reports/p2/**\", \"reports/p3/**\", \"reports/p4/**\", \"reports/p5/**\", \"reports/p6/**\", \"reports/p7/**\", \"reports/p8/**\", \"reports/p9/**\", \"reports/p10/**\", \"reports/p11/**\", \"reports/p12/**\", \"reports/p13/**\", \"reports/p14/**\", \"reports/p15/**\", \"reports/p16/**\", \"reports/p17/**\", \"reports/p18/**\", \"reports/p19/**\", \"reports/p20/**\", \"reports/p21/**\", \"reports/p22/**\", \"reports/p23/**\", \"reports/p24/**\", \"reports/p25/**\", \"reports/p26/**\", \"reports/p27/**\", \"reports/p28/**\", \"reports/p29/**\", \"reports/p30/**\", \"reports/p31/**\", \"reports/p32/**\", \"reports/p33/**\", \"reports/p34/**\", \"reports/p35/**\", \"reports/p36/**\", \"reports/p37/**\", \"reports/p38/**\", \"reports/p39/**\", \"reports/p40/**\", \"reports/p41/**\", \"reports/p42/**\", \"reports/p43/**\", \"reports/p44/**\", \"reports/p45/**\", \"reports/p46/**\", \"reports/p47/**\", \"reports/p48/**\", \"reports/p49/**\", \"reports/p50/**\", \"reports/p51/**\", \"reports/p52/**\", \"reports/p53/**\", \"reports/p54/**\", \"reports/p55/**\", \"reports/p56/**\", \"reports/p57/**\", \"reports/p58/**\", \"reports/p59/**\", \"reports/p60/**\", \"reports/p61/**\", \"reports/p62/**\", \"reports/p63/**\"]}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "except_4097_characters",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": [\"reports/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"]}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "except_4096_characters",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": [\"reports/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"]}]}]}",
+   "expect": "ok"
+  },
+  {
+   "name": "except_dot_dot",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": [\"reports/private/../hr/**\"]}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "except_outside_entry",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": [\"logs/**\"]}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "except_equal_entry",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": [\"reports/**\"]}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "except_with_query",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"GET https://api.example/**\", \"except\": [\"GET https://api.example/private?x=1\"]}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "except_null",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": null}]}]}",
+   "expect": "deny_all"
   }
  ]
 }

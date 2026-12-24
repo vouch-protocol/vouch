@@ -416,6 +416,7 @@ func TestTheSharedRuleCases(t *testing.T) {
 		DID   string
 		Cases []struct {
 			Name, DID, Action, Target, Resource string
+			Chain                               []string
 			Rules                               *rulesFile
 			Expect                              struct {
 				Allow  bool
@@ -446,7 +447,7 @@ func TestTheSharedRuleCases(t *testing.T) {
 			did = shared.DID
 		}
 		checked++
-		got := p.Rules.Check(did, c.Action, c.Target, c.Resource)
+		got := p.Rules.Check(did, c.Action, c.Target, c.Resource, c.Chain...)
 		if (got.Reason == Allowed) != c.Expect.Allow || got.Reason != c.Expect.Reason {
 			t.Errorf("%s: %q, want %q", c.Name, got.Reason, c.Expect.Reason)
 		}

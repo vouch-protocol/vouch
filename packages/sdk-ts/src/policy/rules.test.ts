@@ -38,6 +38,7 @@ interface Case {
   action: string;
   target: string;
   resource: string;
+  chain?: string[];
   rules?: unknown;
   expect: Expectation;
 }
@@ -71,6 +72,7 @@ describe('Policy rules decision vectors', () => {
         testCase.action,
         testCase.target,
         testCase.resource,
+        testCase.chain,
       );
 
       expect(decision.allow).toBe(testCase.expect.allow);

@@ -221,7 +221,8 @@ def test_typescript_and_go_verifiers_call_the_real_sdk(workspace):
     ts = (workspace.out / "vouch-verifier.ts").read_text()
     assert 'import { verify } from "@vouch-protocol-official/sdk"' in ts
     assert "await verify(token, ISSUER_PUBLIC_KEY)" in ts
-    assert "throw new Error" not in ts
+    # Not the placeholder an early version shipped in place of the check.
+    assert "Wire to" not in ts
 
     assert run(workspace, lang="go") == 0
     go = (workspace.out / "vouch-verifier.go").read_text()

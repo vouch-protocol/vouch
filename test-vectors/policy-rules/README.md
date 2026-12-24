@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 547 calls with their expected decisions. |
+| `cases.json` | 636 calls with their expected decisions. |
 | `one-form.json` | Web addresses and the one form each is read in, as a call (`resource`) and as a rule (`pattern`); `null` means it is invalid or does not load. |
 | `host-letters.json` | The letters and marks a host may hold, and the upper-case ones among them. |
 
@@ -35,7 +35,9 @@ All run in CI wherever the other shared vectors run.
 ```
 
 `did` defaults to the top-level `did` in the file and is stated per case only
-when a case is about a different one. `rule_id` is checked only when the case
+when a case is about a different one. `chain`, when a case has it, lists the
+DIDs of the caller's delegation chain, root first: the `except` lists of their
+blocks hold for the call too. `rule_id` is checked only when the case
 states it, so a case can assert a verdict without pinning which rule produced
 it. A case carrying its own `rules` object uses that document instead of
 `rules.json`, which is how load-time behaviour is covered without a file per
@@ -138,6 +140,22 @@ case.
   written.
 - **Long names.** A pattern with many `**` or many `*` against a long name. The
   answer has to come at once.
+- **Except lists.** An allow entry may carry `except`: 1 to 64 patterns,
+  each written like `resource` and lying inside it. An except wins over every
+  allow. It holds for every call its own entry's action and target cover, in
+  the caller's block, the `*` block, and the block of every DID in the
+  caller's delegation chain (`chain`), roots included. A fenced call gets
+  `resource outside scope`, the same as any call outside what is allowed. Under
+  an except, the resource as sent must be plain: printable ASCII with no `%`,
+  backslash or `;`, no `::` or `:$`, no `~` right before a digit, and no part
+  (between `/`, `?` and `#`) that ends in a dot or a space. An except compares
+  ASCII letters in either case, and for a web address it compares the path
+  alone, without its query or fragment and without a `/` at its end, so an
+  except has no query or fragment of its own. An except that is not a list, an
+  empty list, more than 64, an empty or overlong pattern, a pattern that does
+  not load, one with a query, one outside its entry or one equal to it stops
+  the rules from loading. These cases are named `except:`, and the ones about
+  loading `load:`.
 - **Exact matching.** Action, target, and DID are compared exactly and are case
   sensitive. A DID is never matched by prefix.
 - **Load failures.** A missing or wrong `version`, `deny_default: false`, an
