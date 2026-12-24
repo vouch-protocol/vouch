@@ -639,16 +639,25 @@ pub(crate) fn merkle_tree_json(request: &Value) -> Result<Value> {
 }
 
 /// `{"leaf": base64, "proof": {"leaf_index", "steps"}, "root": "u...",
-/// "treeSize"}` to `{"ok", "leafIndex"}`.
+/// "treeSize", "leafIndex"?}` to `{"ok", "leafIndex"}`.
 ///
 /// The proof is the record a heartbeat carries, written as the reference
 /// writes it ([`StepProof::to_json`]), so its member names stay as they are.
 /// `ok` is true only when the leaf sits at the proof's place in a tree of
-/// that size with that root. A proof that cannot be read is `ok: false`.
-/// A request without its leaf, proof, root or size is an error, never a yes.
+/// that size with that root. With `leafIndex`, that place must also be the
+/// one given: a proof for the same leaf at another place is `ok: false`.
+/// A proof that cannot be read is `ok: false`. A request without its leaf,
+/// proof, root or size is an error, never a yes.
 pub(crate) fn verify_merkle_proof_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let members = object(request, &["fn", "leaf", "proof", "root", "treeSize"])?;
+    let members = object(
+        request,
+        &["fn", "leaf", "proof", "root", "treeSize", "leafIndex"],
+    )?;
+    let wanted = match members.get("leafIndex") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(whole_member(members, "leafIndex")?),
+    };
     let leaf = members
         .get("leaf")
         .and_then(Value::as_str)
@@ -662,7 +671,8 @@ pub(crate) fn verify_merkle_proof_json(request: &Value) -> Result<Value> {
     };
     let leaf_index = proof
         .filter(|proof| verify_merkle_proof(&leaf, proof, tree_size, &root))
-        .map(|proof| proof.leaf_index);
+        .map(|proof| proof.leaf_index)
+        .filter(|&at| wanted.is_none_or(|wanted| at == wanted));
     Ok(json!({"ok": leaf_index.is_some(), "leafIndex": leaf_index}))
 }
 
@@ -832,11 +842,11 @@ mod tests {
             let all = leaves(n as usize);
             let tree = MerkleTree::new(&all).unwrap();
             let root = tree.root();
-            for i in 0..n as usize {
+            for (i, leaf) in all.iter().enumerate() {
                 let proof = tree.proof(i).unwrap();
-                assert!(verify_merkle_proof(&all[i], &proof, n, &root), "{i} of {n}");
+                assert!(verify_merkle_proof(leaf, &proof, n, &root), "{i} of {n}");
                 assert!(verify_merkle_proof_of_hash(
-                    &hash_leaf(&all[i]),
+                    &hash_leaf(leaf),
                     &proof,
                     n,
                     &root
@@ -849,7 +859,7 @@ mod tests {
                             steps: proof.steps.clone(),
                         };
                         assert!(
-                            !verify_merkle_proof(&all[i], &moved, n, &root),
+                            !verify_merkle_proof(leaf, &moved, n, &root),
                             "{i} as {j} of {n}"
                         );
                     }
@@ -857,11 +867,11 @@ mod tests {
                 // Another leaf, a changed sibling, a flipped side, a step
                 // more or less: all refused.
                 assert!(!verify_merkle_proof(b"another", &proof, n, &root));
-                assert!(!verify_merkle_proof(&all[i], &proof, 0, &root));
+                assert!(!verify_merkle_proof(leaf, &proof, 0, &root));
                 for s in 0..proof.steps.len() {
                     let mut bent = proof.clone();
                     bent.steps[s].sibling[0] ^= 1;
-                    assert!(!verify_merkle_proof(&all[i], &bent, n, &root));
+                    assert!(!verify_merkle_proof(leaf, &bent, n, &root));
                     let mut flipped = proof.clone();
                     flipped.steps[s].is_right = !flipped.steps[s].is_right;
                     assert!(!verify_merkle_proof(&all[i], &flipped, n, &root));
@@ -1191,6 +1201,21 @@ mod tests {
         assert_eq!(check(&all[5], answer["proof"].clone(), 7), no);
         assert_eq!(check(&all[6], answer["proof"].clone(), 8), no);
         assert_eq!(check(&all[6], json!({"leaf_index": 6}), 7), no);
+        // The place the caller expects must be the proof's place.
+        let at = |place: Value| {
+            verify_merkle_proof_json(&json!({
+                "fn": "verifyMerkleProof", "leaf": b64(&all[6]), "proof": answer["proof"],
+                "root": tree.root_multibase(), "treeSize": 7, "leafIndex": place,
+            }))
+        };
+        assert_eq!(at(json!(6)).unwrap(), json!({"ok": true, "leafIndex": 6}));
+        assert_eq!(
+            at(json!(null)).unwrap(),
+            json!({"ok": true, "leafIndex": 6})
+        );
+        assert_eq!(at(json!(5)).unwrap(), no);
+        assert!(at(json!(-1)).is_err());
+        assert!(at(json!("6")).is_err());
         assert_eq!(check(&all[6], json!("x"), 7), no);
         let mut moved = answer["proof"].clone();
         moved["leaf_index"] = json!(5);

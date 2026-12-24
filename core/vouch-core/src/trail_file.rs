@@ -27,8 +27,6 @@ use crate::rule_request::{object, rule_name, unknown_rule};
 
 const RULES: &[&str] = &["open", "append", "read", "truncateTornTail"];
 
-/// The head of a trail that has no entries yet.
-
 /// The form of the `"file"` text. Any other number is refused.
 const FILE_TEXT_VERSION: u64 = 1;
 
