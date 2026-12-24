@@ -131,8 +131,8 @@ ok, passport = vouch.verify(
 
 An `Agent` signs with the post-quantum key its identity holds, so every run signs
 with the same key: `agent.signer.sign_hybrid(...)`. `agent.verify(...)` checks what
-the agent signed itself. When the identity has no post-quantum key, the error names
-the command that adds one: `vouch init --did <did> --add-post-quantum-key`.
+the agent signed itself. A new `Agent` holds its post-quantum key from the start, and
+saves it with the identity. An identity loaded without one says how to get one.
 
 ## Verification
 

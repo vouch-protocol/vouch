@@ -1,9 +1,10 @@
-"""An Agent and its post-quantum keys: it signs with the keys its identity
-holds, checks its own post-quantum credentials with them, and says how to add
-a key when it has none."""
+"""An Agent and its post-quantum keys: a new identity holds one from the start,
+it signs with the keys its identity holds, checks its own post-quantum
+credentials with them, and says how to get a key when it has none."""
 
 import copy
 import json
+import re
 import socket
 import threading
 
@@ -21,6 +22,8 @@ INTENT = {"action": "read", "target": "files", "resource": "r/1"}
 ML = "mldsa44-jcs-2024"
 SLH = "slhdsa128-jcs-2024"
 HOW = "vouch init --did .* --add-post-quantum-key"
+NONE = "holds no post-quantum key, so it cannot sign with one"
+NEW = r"A new identity made with Agent\(\) holds one from the start"
 
 
 @pytest.fixture(autouse=True)
@@ -179,21 +182,16 @@ def _from_store(tmp_path):
     return Agent.from_store(made.did, store)
 
 
-def _minted_and_saved(tmp_path):
-    return Agent("agent.example", store=EncryptedFileKeyStore(str(tmp_path / "keys")))
-
-
 IDENTITIES = {
     "load": lambda tmp_path: _loaded(),
     "load a did:key": lambda tmp_path: _did_key(),
     "from_keypair": lambda tmp_path: Agent.from_keypair(keys()),
     "from_store": _from_store,
-    "a new one that was saved": _minted_and_saved,
 }
 
 
 @pytest.mark.parametrize("which", sorted(IDENTITIES))
-def test_without_a_saved_key_it_says_how_to_add_one(tmp_path, which):
+def test_without_a_key_it_says_how_to_get_one(tmp_path, which):
     agent = IDENTITIES[which](tmp_path)
     signer = agent.signer
     for ask in (
@@ -206,9 +204,12 @@ def test_without_a_saved_key_it_says_how_to_add_one(tmp_path, which):
             "read", target="files", resource="r/1", signer=signer, post_quantum=True
         ),
     ):
-        with pytest.raises(ValueError, match=HOW) as refused:
+        with pytest.raises(vouch.keys.IdentityError, match=NONE) as refused:
             ask()
-        assert agent.did in str(refused.value)
+        said = str(refused.value)
+        assert agent.did in said and re.search(NEW, said)
+        # The command is named only where it works: the key files.
+        assert bool(re.search(HOW, said)) == (which == "from_store")
     assert not signer.has_saved_mldsa44_key()
     # Plain signing goes on as before.
     assert agent.verify(agent.sign(INTENT))[0]
@@ -222,7 +223,7 @@ def test_the_command_it_names_adds_the_key(tmp_path, monkeypatch, capsys):
     folder = str(tmp_path / "keys")
     real = KeyManager.__init__
     monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=folder: real(self, folder))
-    agent = _minted_and_saved(tmp_path)
+    agent = _from_store(tmp_path)
     with pytest.raises(ValueError, match=HOW) as refused:
         agent.signer.sign_hybrid(INTENT)
     command = str(refused.value).split("`")[1].split()
@@ -236,7 +237,7 @@ def test_an_identity_with_an_slh_dsa_key_alone_signs_with_it():
     agent = Agent.from_keypair(keys(SLH))
     signed = agent.signer.sign_hybrid(INTENT, suites=[SLH])
     assert agent.verify(signed)[0]
-    with pytest.raises(ValueError, match=HOW):
+    with pytest.raises(ValueError, match=NONE):
         agent.signer.sign_hybrid(INTENT)
 
 
@@ -257,7 +258,56 @@ def test_a_new_identity_in_memory_keeps_one_key_for_as_long_as_it_lives():
 
 
 @pytest.mark.parametrize("password", [None, "correct horse"])
-def test_saving_it_saves_the_key_it_signed_with(tmp_path, password):
+def test_a_new_identity_is_saved_with_its_key(tmp_path, password):
+    store = EncryptedFileKeyStore(str(tmp_path / "keys"), password)
+    agent = Agent("agent.example", store=store)
+    assert agent.signer.has_saved_mldsa44_key()
+    signed = agent.signer.sign_hybrid(INTENT)
+    again = Agent.from_store(agent.did, store)
+    assert again.verify(signed)[0]
+    assert again.signer.public_key_mldsa44() == agent.signer.public_key_mldsa44()
+    assert again.verify(again.signer.sign_hybrid(INTENT))[0]
+
+
+def test_a_new_identity_in_the_os_keyring_signs_post_quantum(monkeypatch):
+    """A keyring has no command that adds a key, so the key is there from the start."""
+    keyring = pytest.importorskip("keyring")
+    from keyring.backend import KeyringBackend
+
+    from vouch.keys.store import KeyringKeyStore
+
+    class InMemory(KeyringBackend):
+        priority = 1
+
+        def __init__(self):
+            super().__init__()
+            self.held = {}
+
+        def get_password(self, service, name):
+            return self.held.get((service, name))
+
+        def set_password(self, service, name, value):
+            self.held[(service, name)] = value
+
+        def delete_password(self, service, name):
+            self.held.pop((service, name), None)
+
+    before = keyring.get_keyring()
+    keyring.set_keyring(InMemory())
+    try:
+        store = KeyringKeyStore()
+        agent = Agent("agent.example", store=store)
+        signed = agent.signer.sign_hybrid(INTENT)
+        assert agent.verify(agent.signer.sign_hybrid(INTENT))[0]
+        again = Agent.from_store(agent.did, store)
+        assert again.verify(signed)[0]
+        assert again.verify(again.signer.sign_hybrid(INTENT))[0]
+    finally:
+        keyring.set_keyring(before)
+
+
+@pytest.mark.parametrize("password", [None, "correct horse"])
+def test_saving_it_later_saves_the_key_it_signed_with(tmp_path, password):
     store = EncryptedFileKeyStore(str(tmp_path / "keys"), password)
     agent = Agent("agent.example", persist=False)
     signed = agent.signer.sign_hybrid(INTENT)
@@ -265,20 +315,40 @@ def test_saving_it_saves_the_key_it_signed_with(tmp_path, password):
     again = Agent.from_store(agent.did, store)
     assert again.verify(signed)[0]
     assert again.signer.public_key_mldsa44() == agent.signer.public_key_mldsa44()
+    assert agent.verify(agent.signer.sign_hybrid(INTENT))[0]
 
 
-def test_once_saved_without_a_key_it_makes_none(tmp_path):
-    agent = Agent("agent.example", persist=False)
-    agent.save(EncryptedFileKeyStore(str(tmp_path / "keys")))
-    with pytest.raises(ValueError, match=HOW):
-        agent.signer.sign_hybrid(INTENT)
-
-
-def test_a_memory_store_counts_as_in_memory():
+def test_a_memory_store_keeps_the_key_too():
     store = MemoryKeyStore()
     agent = Agent("agent.example", store=store)
     signed = agent.signer.sign_hybrid(INTENT)
     assert Agent.from_store(agent.did, store).verify(signed)[0]
+
+
+def test_without_the_post_quantum_library_a_new_identity_is_ed25519_alone(monkeypatch):
+    import vouch.agent as agent_module
+
+    real = agent_module.generate_identity
+
+    def without(domain=None, post_quantum=False):
+        if post_quantum:
+            raise ImportError("no pqcrypto")
+        return real(domain)
+
+    monkeypatch.setattr(agent_module, "generate_identity", without)
+    agent = Agent("agent.example", persist=False)
+    assert agent.verify(agent.sign(INTENT))[0]
+    with pytest.raises(vouch.keys.IdentityError, match=NONE):
+        agent.signer.sign_hybrid(INTENT)
+
+
+def test_the_signer_asks_for_the_key_only_when_it_signs_post_quantum():
+    """It holds no post-quantum key until then, as before, so code that looks
+    for one on a plain signer sees what it saw before."""
+    agent = Agent(persist=False)
+    assert getattr(agent.signer, "_mldsa44_secret", None) is None
+    agent.signer.sign_hybrid(INTENT)
+    assert agent.signer._mldsa44_secret is not None
 
 
 def test_threads_that_sign_first_at_once_agree_on_the_key():
@@ -301,6 +371,30 @@ def test_threads_that_sign_first_at_once_agree_on_the_key():
     assert errors == [] and len(signed) == 8
     assert len(agent.keypair.additional_keys) == 1
     assert all(agent.verify(one)[0] for one in signed)
+
+
+# ---------------------------------------------------------------------------
+# verify: bytes, and a key given by the caller
+# ---------------------------------------------------------------------------
+
+
+def test_its_own_post_quantum_credential_as_bytes_is_checked_with_its_keys():
+    agent = Agent(persist=False)
+    signed = json.dumps(agent.signer.sign_hybrid(INTENT))
+    assert agent.verify(signed.encode())[0]
+    assert agent.verify(bytearray(json.dumps(agent.signer.sign_hybrid(INTENT)).encode()))[0]
+    assert tuple(agent.verify(b"\xff\xfe{")) == (False, None)
+
+
+@pytest.mark.parametrize("whose", ["its own", "another agent's"])
+def test_a_post_quantum_credential_with_a_key_given_is_not_valid_without_raising(whose):
+    """Anyone can send one: the answer is no, with the reason, and no error."""
+    one, two = Agent(persist=False), Agent(persist=False)
+    issuer = one if whose == "its own" else two
+    signed = issuer.signer.sign_hybrid(INTENT)
+    outcome = one.verify(signed, public_key=issuer.public_key_jwk)
+    assert tuple(outcome) == (False, None)
+    assert outcome.reason.endswith("key to check the post-quantum proof with")
 
 
 # ---------------------------------------------------------------------------

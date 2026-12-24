@@ -21,9 +21,8 @@
  *
  * Post-quantum proofs (`agent.signer.signHybrid`) are made with the ML-DSA-44
  * key the identity holds, so verifiers that know the identity can check them. A
- * saved or loaded identity without one says how to add it: `vouch init --did
- * <did> --add-post-quantum-key`. A new identity that is only in memory gets its
- * key when it first needs one, and keeps it.
+ * new identity holds one from the start, and it is saved with the identity. An
+ * identity loaded without one says how to get one.
  */
 
 import * as crypto from 'crypto';
@@ -34,7 +33,6 @@ import {
   IdentityExistsError,
   IdentityNotFoundError,
   KeyStore,
-  MemoryKeyStore,
   MLDSA44,
   MLDSA44_KEY_ID,
   openKeystore,
@@ -109,9 +107,7 @@ export class Agent {
   private constructor(
     identity: StoredIdentity,
     signer: Signer,
-    allowKeyExport: boolean,
-    /** This identity was made here, so it is in memory only until it is saved. */
-    private readonly madeHere = false
+    allowKeyExport: boolean
   ) {
     this.identity = identity;
     this.signerInstance = signer;
@@ -120,29 +116,14 @@ export class Agent {
   }
 
   /**
-   * The identity's ML-DSA-44 key, asked for by its signer. An identity made
-   * here that is saved nowhere yet gets one now, and keeps it.
+   * The identity's ML-DSA-44 key, asked for by its signer.
+   *
+   * @throws IdentityError the identity holds none.
    */
   private ownMldsa44Key(): NonNullable<SignerConfig['mldsa44Key']> {
     const held = postQuantumKeysOf(this.identity.additionalKeys).mldsa44Key;
     if (held) return held;
-    if (this.madeHere && (this.store === undefined || this.store instanceof MemoryKeyStore)) {
-      const made = generateMLDSA44KeyPair();
-      this.identity.additionalKeys = [
-        ...(this.identity.additionalKeys ?? []),
-        {
-          id: MLDSA44_KEY_ID,
-          alg: MLDSA44,
-          publicKey: encodeMLDSA44Public(made.publicKey),
-          privateKey: made.secretKey,
-        },
-      ];
-      return made;
-    }
-    throw new IdentityError(
-      `${this.did} holds no post-quantum key, so it cannot sign with one. Add it to the saved identity with ` +
-        `\`vouch init --did ${this.did} --add-post-quantum-key\`, then open the identity with Agent.fromStore`
-    );
+    throw new IdentityError(noPostQuantumKey(this.did, this.store));
   }
 
   /**
@@ -164,16 +145,21 @@ export class Agent {
 
     const gen = await generateIdentity(domain);
     const did = gen.did ?? `did:key:${gen.publicKeyMultikey}`;
+    // The identity holds its post-quantum key from the start, so it is saved with it.
+    const made = generateMLDSA44KeyPair();
     const identity: StoredIdentity = {
       privateKeyJwk: gen.privateKeyJwk,
       publicKeyJwk: gen.publicKeyJwk,
       did,
+      additionalKeys: [
+        { id: MLDSA44_KEY_ID, alg: MLDSA44, publicKey: encodeMLDSA44Public(made.publicKey), privateKey: made.secretKey },
+      ],
     };
     const signer = Signer.fromKeypair(
       { privateKeyJwk: identity.privateKeyJwk, did },
       { defaultExpirySeconds: opts?.defaultExpirySeconds }
     );
-    const agent = new Agent(identity, signer, opts?.allowKeyExport ?? false, true);
+    const agent = new Agent(identity, signer, opts?.allowKeyExport ?? false);
 
     if (persist && resolved) {
       try {
@@ -482,6 +468,20 @@ function suitesOf(credential: VouchCredential | Record<string, unknown> | string
   } catch {
     return [];
   }
+}
+
+/**
+ * Why an identity cannot sign post-quantum, and what to do. The command is
+ * named only for the key files, where it works.
+ */
+function noPostQuantumKey(did: string, store: KeyStore | undefined): string {
+  const add =
+    store instanceof EncryptedFileKeyStore
+      ? `Add one to the saved identity with \`vouch init --did ${did} --add-post-quantum-key\` ` +
+        '(set VOUCH_DIR when the keys are in another folder), then open it again with Agent.fromStore. '
+      : '';
+  return `${did} holds no post-quantum key, so it cannot sign with one. ${add}` +
+    'A new identity made with Agent.create() holds one from the start.';
 }
 
 function publicJwkFromPrivate(privateKeyJwk: string): string {

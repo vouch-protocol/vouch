@@ -167,6 +167,8 @@ class Signer:
         # Asked for the key when none was given and there is no provider. An
         # Agent sets it, so that its signer uses the keys of its identity.
         self._mldsa44_of_identity: Optional[Callable[[], Tuple[bytes, bytes]]] = None
+        # Says whether that identity holds the key, without fetching it.
+        self._identity_holds_mldsa44: Optional[Callable[[], bool]] = None
         self._mldsa44_saved = False
         if mldsa44_keypair is not None:
             self._set_mldsa44_keypair(mldsa44_keypair)
@@ -859,8 +861,11 @@ class Signer:
     def has_saved_mldsa44_key(self) -> bool:
         """True when this signer's ML-DSA-44 key was supplied, or can be
         fetched, from saved storage, so it is the same key on every run."""
-        return bool(getattr(self, "_mldsa44_saved", False)) or (
-            getattr(self, "_mldsa44_provider", None) is not None
+        holds = getattr(self, "_identity_holds_mldsa44", None)
+        return (
+            bool(getattr(self, "_mldsa44_saved", False))
+            or getattr(self, "_mldsa44_provider", None) is not None
+            or (holds is not None and holds())
         )
 
     def _ensure_mldsa44_keypair(self) -> None:

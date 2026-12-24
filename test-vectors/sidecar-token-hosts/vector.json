@@ -1,0 +1,33 @@
+{
+  "description": "Which sidecar addresses count as this machine. Over plain http a sidecar client sends a token only to this machine, and it sends the token from the saved file (~/.vouch/sidecar-token) only to this machine, over http or https. This machine is localhost, 127.x.x.x written as four plain numbers, or ::1. Any other spelling of these addresses counts as another host.",
+  "cases": [
+    { "url": "http://127.0.0.1:8877", "thisMachine": true },
+    { "url": "http://127.0.0.1", "thisMachine": true },
+    { "url": "http://127.255.255.254:1", "thisMachine": true },
+    { "url": "http://127.0.10.200:8877/sub", "thisMachine": true },
+    { "url": "http://localhost:8877", "thisMachine": true },
+    { "url": "http://LOCALHOST:8877", "thisMachine": true },
+    { "url": "http://[::1]:8877", "thisMachine": true },
+    { "url": "http://[0:0:0:0:0:0:0:1]:8877", "thisMachine": true },
+    { "url": "http://[::0.0.0.1]:8877", "thisMachine": true },
+    { "url": "http://127.1:8877", "thisMachine": false },
+    { "url": "http://127.0.1:8877", "thisMachine": false },
+    { "url": "http://0x7f000001:8877", "thisMachine": false },
+    { "url": "http://0x7f.0.0.1:8877", "thisMachine": false },
+    { "url": "http://2130706433:8877", "thisMachine": false },
+    { "url": "http://0177.0.0.1:8877", "thisMachine": false },
+    { "url": "http://127.0.0.01:8877", "thisMachine": false },
+    { "url": "http://127.0.0.1.:8877", "thisMachine": false },
+    { "url": "http://localhost.:8877", "thisMachine": false },
+    { "url": "http://[::ffff:127.0.0.1]:8877", "thisMachine": false },
+    { "url": "http://[::ffff:7f00:1]:8877", "thisMachine": false },
+    { "url": "http://[::127.0.0.1]:8877", "thisMachine": false },
+    { "url": "http://0.0.0.0:8877", "thisMachine": false },
+    { "url": "http://[::]:8877", "thisMachine": false },
+    { "url": "http://10.0.0.5:8877", "thisMachine": false },
+    { "url": "http://128.0.0.1:8877", "thisMachine": false },
+    { "url": "http://sidecar.example:8877", "thisMachine": false },
+    { "url": "http://127.0.0.1.example:8877", "thisMachine": false },
+    { "url": "http://localhost.example:8877", "thisMachine": false }
+  ]
+}

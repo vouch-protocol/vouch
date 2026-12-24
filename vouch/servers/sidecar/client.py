@@ -22,12 +22,14 @@ The client talks to the sidecar's own address and to nothing else: it uses no
 proxy, also when the environment names one, and it follows no redirect. Over
 plain http it sends the token only to this machine (127.0.0.1, ::1 or
 localhost). To send a token to a sidecar on another machine, give that sidecar
-an https address.
+an https address. The saved token file is for the sidecar on this machine, so
+it is sent to this machine only.
 """
 
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import json
 import logging
 import os
@@ -99,6 +101,25 @@ def _saved_token() -> Optional[str]:
         return None
 
 
+def _is_this_machine(host: str) -> bool:
+    """True for localhost, 127.x.x.x written as four plain numbers, and ::1.
+
+    Any other spelling of these addresses counts as another host. The
+    TypeScript client keeps the same rule.
+    """
+    if host == "localhost":  # urlsplit gives the host in lower case
+        return True
+    if "%" in host:  # an IPv6 zone names an interface
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if address.version == 4:
+        return address.is_loopback and str(address) == host
+    return address == ipaddress.IPv6Address("::1")
+
+
 class SidecarClient:
     """Talks to one sidecar.
 
@@ -109,8 +130,8 @@ class SidecarClient:
         token file, else none; "" for none). It is sent over https, or over
         plain http to this machine (127.0.0.1, ::1 or localhost). A call that
         would send it over plain http to another host is refused. The saved
-        token file is for the sidecar on this machine: over plain http to
-        another host, calls are made without it.
+        token file is for the sidecar on this machine: it is sent to this
+        machine only, and calls to another host are made without it.
       timeout: seconds to wait for an answer. A sidecar started with
         ``--consent`` waits for a person, so give it longer.
     """
@@ -122,12 +143,14 @@ class SidecarClient:
         timeout: float = 10.0,
     ) -> None:
         self.url = (url or os.environ.get(URL_ENV) or DEFAULT_URL).rstrip("/")
-        self._saved: Optional[str] = None
+        #: The token came from the saved file, so it is for this machine only.
+        self._from_file = False
         if token is None:
-            token = os.environ.get(TOKEN_ENV) or None
+            token = os.environ.get(TOKEN_ENV, "").strip() or None
         if token is None:
-            token = self._saved = _saved_token()
-        self.token = token
+            token = _saved_token()
+            self._from_file = token is not None
+        self.token = token.strip() if token is not None else None
         self.timeout = timeout
 
     def sign(
@@ -217,13 +240,12 @@ class SidecarClient:
           SidecarError: the token would leave this machine over plain http, or
             no header can hold it.
         """
-        from vouch.servers.common import is_loopback_host
-
         if not self.token:
             return None
-        if at.scheme != "https" and not is_loopback_host(at.hostname or ""):
-            if self.token == self._saved:
-                return None
+        here = _is_this_machine(at.hostname or "")
+        if self._from_file and not here:
+            return None
+        if at.scheme != "https" and not here:
             raise SidecarError(
                 0,
                 f"the token is not sent to {at.hostname} over plain http: that is for a sidecar "
@@ -255,15 +277,15 @@ class SidecarClient:
             return json.loads(answer.decode("utf-8"))
         if 300 <= status < 400:
             raise SidecarError(
-                status,
-                "it sent a redirect, and redirects are not followed: check the sidecar's address "
-                f"({self.url})",
+                0,
+                f"cannot reach the sidecar at {self.url}: it sent a redirect, and redirects are "
+                "not followed: check the sidecar's address",
             )
         reason = answer.decode("utf-8", "replace").strip() or said or "no reason given"
         if status == 401 and self.token and not token:
             reason += (
-                " (the token in ~/.vouch/sidecar-token is not sent to another host over plain "
-                "http: give the sidecar an https address)"
+                " (the token in ~/.vouch/sidecar-token is sent only to a sidecar on this machine: "
+                "pass the token as token or VOUCH_SIDECAR_TOKEN)"
             )
         raise SidecarError(status, reason)
 

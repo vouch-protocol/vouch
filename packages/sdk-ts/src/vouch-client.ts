@@ -20,7 +20,8 @@
  *
  * The client follows no redirect. Over plain http it sends the token only to
  * this machine (127.0.0.1, ::1 or localhost). To send a token to a sidecar on
- * another machine, give that sidecar an https address.
+ * another machine, give that sidecar an https address. The saved token file is
+ * for the sidecar on this machine, so it is sent to this machine only.
  */
 
 import { throughForeignLink } from './link-owner';
@@ -38,13 +39,13 @@ export interface SidecarClientConfig {
   /** The sidecar's address (default: VOUCH_SIDECAR_URL, else http://127.0.0.1:8877). */
   url?: string;
   /**
-   * The bearer token. Defaults to VOUCH_SIDECAR_TOKEN, then (in Node.js) the
-   * file ~/.vouch/sidecar-token the sidecar saves when it lets the browser
-   * extension in. In a browser you pass it in. It is sent over https, or over
-   * plain http to this machine (127.0.0.1, ::1 or localhost). A call that
-   * would send it over plain http to another host is refused. The saved file
-   * is for the sidecar on this machine: over plain http to another host, calls
-   * are made without it.
+   * The bearer token ('' for none). Defaults to VOUCH_SIDECAR_TOKEN, then (in
+   * Node.js) the file ~/.vouch/sidecar-token the sidecar saves when it lets the
+   * browser extension in. In a browser you pass it in. It is sent over https,
+   * or over plain http to this machine (127.0.0.1, ::1 or localhost). A call
+   * that would send it over plain http to another host is refused. The saved
+   * file is for the sidecar on this machine: it is sent to this machine only,
+   * and calls to another host are made without it.
    */
   token?: string;
   /**
@@ -104,11 +105,25 @@ function nodeModule(name: string): any {
  *   user's own (POSIX), so it is not used.
  */
 export function resolveSidecarToken(explicit?: string): string | undefined {
-  const given = explicit?.trim();
-  if (given) return given;
-  if (!isNode) return undefined;
+  return explicit?.trim() || findSidecarToken().token;
+}
+
+/**
+ * The token from VOUCH_SIDECAR_TOKEN, else (Node.js only) the saved file, and
+ * whether it came from the file.
+ *
+ * @throws SidecarError the saved token file is not used (see resolveSidecarToken).
+ */
+function findSidecarToken(): { token: string | undefined; fromFile: boolean } {
+  if (!isNode) return { token: undefined, fromFile: false };
   const env = globalThis.process.env?.VOUCH_SIDECAR_TOKEN?.trim();
-  if (env) return env;
+  if (env) return { token: env, fromFile: false };
+  const token = savedSidecarToken();
+  return { token, fromFile: token !== undefined };
+}
+
+/** The token in ~/.vouch/sidecar-token, or undefined when there is none. */
+function savedSidecarToken(): string | undefined {
   const fs = nodeModule('fs');
   const os = nodeModule('os');
   const path = nodeModule('path');
@@ -169,9 +184,32 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
 
 const TOKEN_FILE = '~/.vouch/sidecar-token';
 
-/** Whether a host, as a URL holds it, is this machine: localhost, 127.x.x.x or ::1. */
-function isThisMachine(hostname: string): boolean {
-  return hostname === 'localhost' || hostname === '[::1]' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname);
+/**
+ * Whether the host of `at` is this machine: localhost, 127.x.x.x written as
+ * four plain numbers, or ::1. Any other spelling of these addresses counts as
+ * another host, also when the URL parser turns it into one of them (127.1,
+ * 0x7f000001, 0177.0.0.1, ::ffff:127.0.0.1). The Python client keeps the same
+ * rule.
+ */
+function isThisMachine(at: URL, written: string): boolean {
+  if (at.hostname === 'localhost' || at.hostname === '[::1]') return true;
+  const parts = at.hostname.split('.');
+  return (
+    parts.length === 4 &&
+    parts[0] === '127' &&
+    parts.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255) &&
+    writtenHost(written) === at.hostname
+  );
+}
+
+/** The host as `url` spells it, in lower case, or undefined when it has no `scheme://host`. */
+function writtenHost(url: string): string | undefined {
+  // As the URL parser reads it: no space or control character at either end, no tab or line break.
+  const plain = url.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#\\]*)/i.exec(plain)?.[1];
+  if (authority === undefined) return undefined;
+  const host = authority.startsWith('[') ? authority.slice(0, authority.indexOf(']') + 1) : authority.split(':')[0];
+  return host.toLowerCase();
 }
 
 /** The body as text, or undefined when it is larger than `limit` bytes. */
@@ -221,16 +259,18 @@ function canBeSeen(fs: { lstatSync(file: string): unknown }, file: string): bool
 export class SidecarClient {
   readonly url: string;
   private readonly token: string | undefined;
-  /** The token came from the saved file, so it is for the sidecar on this machine. */
+  /** The token came from the saved file, so it is for the sidecar on this machine only. */
   private readonly tokenIsSaved: boolean;
   private readonly timeout: number;
 
   constructor(config: SidecarClientConfig = {}) {
     const envUrl = isNode ? globalThis.process.env?.VOUCH_SIDECAR_URL : undefined;
     this.url = (config.url ?? envUrl ?? DEFAULT_SIDECAR_URL).replace(/\/+$/, '');
-    this.token = resolveSidecarToken(config.token);
-    const named = config.token?.trim() || (isNode && globalThis.process.env?.VOUCH_SIDECAR_TOKEN?.trim());
-    this.tokenIsSaved = this.token !== undefined && !named;
+    // A token given here, also '', is the one used.
+    const found =
+      config.token !== undefined ? { token: config.token.trim() || undefined, fromFile: false } : findSidecarToken();
+    this.token = found.token;
+    this.tokenIsSaved = found.fromFile;
     this.timeout = config.timeout ?? 10000;
   }
 
@@ -313,8 +353,9 @@ export class SidecarClient {
   /** The token to send to `at`, or undefined when there is none for it. */
   private tokenFor(at: URL): string | undefined {
     if (!this.token) return undefined;
-    if (at.protocol !== 'https:' && !isThisMachine(at.hostname)) {
-      if (this.tokenIsSaved) return undefined;
+    const here = isThisMachine(at, this.url);
+    if (this.tokenIsSaved && !here) return undefined;
+    if (at.protocol !== 'https:' && !here) {
       throw new SidecarError(
         0,
         `the token is not sent to ${at.hostname} over plain http: that is for a sidecar on this ` +
@@ -347,7 +388,7 @@ export class SidecarClient {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
-        redirect: 'error',
+        redirect: 'manual',
         signal: controller.signal,
       });
       text = await readUpTo(response, MAX_ANSWER_BYTES);
@@ -355,6 +396,13 @@ export class SidecarClient {
       throw new SidecarError(0, `cannot reach the sidecar at ${this.url}: ${whyNot(error)}`);
     } finally {
       clearTimeout(timer);
+    }
+    if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+      throw new SidecarError(
+        0,
+        `cannot reach the sidecar at ${this.url}: it sent a redirect, and redirects are not followed: ` +
+          "check the sidecar's address"
+      );
     }
     if (text === undefined) {
       throw new SidecarError(
@@ -366,8 +414,8 @@ export class SidecarClient {
       let reason = text.trim() || response.statusText;
       if (response.status === 401 && this.token && !token) {
         reason +=
-          ` (the token in ${TOKEN_FILE} is not sent to another host over plain http: ` +
-          'give the sidecar an https address)';
+          ` (the token in ${TOKEN_FILE} is sent only to a sidecar on this machine: ` +
+          'pass the token as token or VOUCH_SIDECAR_TOKEN)';
       }
       throw new SidecarError(response.status, reason);
     }
@@ -380,8 +428,5 @@ function whyNot(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   const cause = (error as { cause?: unknown }).cause;
   const deeper = cause instanceof Error && cause.message ? ` (${cause.message})` : '';
-  if (/redirect/i.test(deeper)) {
-    return "it sent a redirect, and redirects are not followed: check the sidecar's address";
-  }
   return error.message + deeper;
 }

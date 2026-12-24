@@ -268,8 +268,8 @@ How both clients call the sidecar:
 - Over plain http they send the token only to this machine (`127.0.0.1`, `::1` or
   `localhost`). To send a token to a sidecar on another machine, give that
   sidecar an https address.
-- The saved token file is for the sidecar on this machine. Over plain http to
-  another machine, calls go out without it.
+- The saved token file is for the sidecar on this machine, so it goes to this
+  machine only. Calls to another machine go out without it.
 - An answer larger than 4 MiB is not used.
 
 The browser extension talks to the same sidecar. It sends its origin, which must
