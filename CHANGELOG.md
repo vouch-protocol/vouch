@@ -7,8 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Heartbeat sessions recover by themselves after a pause.** Say an agent's computer sleeps for five minutes, or its clock jumps and is put right. `HeartbeatScheduler` now opens a new session and gets a voucher again. It works the same with one validator and with several.
+- **An agent that does a lot between two heartbeats keeps its session.** One heartbeat reports up to 10,000 actions, and the rest go into the next one.
+
 ### Changed
 
+- **Heartbeat signatures must use the agent's published key name.** For a did:key agent that is `did:key:<key>#<key>` or `did:key:<key>#key-1`. The SDK's signers already do this, so there is nothing to change unless you make the proof yourself.
+- **The scheduler can ask the validator for its name.** Most validators take only heartbeats that name them. Pass `validator_url="https://validator.example.com"` to `HeartbeatScheduler` and it looks the name up. If a heartbeat names no validator, the refusal now says what to do.
+- **A heartbeat session belongs to one process.** If your program forks, make a new `HeartbeatSession` in the child. The parent's session stops there with a message that says so.
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
 
 ## [4.4.1] - 2026-12-24

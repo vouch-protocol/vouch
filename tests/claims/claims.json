@@ -2,6 +2,19 @@
   "description": "Every security claim in CHANGELOG.md (Unreleased and every release from 4.0.0 on) and every normative refusal in the specification, with the tests that check it. tests/claims/check_claims.py keeps this list complete; languages names where the claim is checked; knownFailure names a recorded finding while a test is marked xfail.",
   "claims": [
     {
+      "id": "cl-18-a-heartbeat-that-names-no-validator-is-told-what-to-do",
+      "source": "CHANGELOG.md",
+      "line": 18,
+      "text": "If a heartbeat names no validator, the refusal now says what to do.",
+      "tests": [
+        "tests/test_heartbeat_recovery.py::test_a_missing_audience_says_what_to_do",
+        "tests/test_heartbeat_recovery.py::test_the_service_says_which_name_to_use"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-46-a-later-round-with-no-new-credential-says-each-r",
       "source": "CHANGELOG.md",
       "line": 23,
