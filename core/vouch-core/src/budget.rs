@@ -39,6 +39,7 @@ use sha2::{Digest, Sha256};
 use crate::error::{CoreError, Result};
 use crate::exact::Exact;
 use crate::limit_record::{self, Stored, Swap};
+use crate::payee::COUNTERPARTY_INVALID;
 use crate::rule_request::object;
 use crate::time::{epoch_seconds_to_iso, parse_protocol_time_ns, window_state_ns, WindowState};
 
@@ -80,7 +81,6 @@ const CURRENCY_MISSING: &str = "currency_missing";
 const CURRENCY_MISMATCH: &str = "currency_mismatch";
 const SCOPE_INVALID: &str = "scope_invalid";
 const SCOPE_NOT_GRANTED: &str = "scope_not_granted";
-const COUNTERPARTY_INVALID: &str = "counterparty_invalid";
 const COUNTERPARTY_REQUIRED: &str = "counterparty_required";
 const COUNTERPARTY_AMBIGUOUS: &str = "counterparty_ambiguous";
 const OVER_PER_TRANSACTION: &str = "over_per_transaction";
@@ -225,7 +225,10 @@ pub(crate) fn build_json(request: &Value) -> Result<Value> {
         .get("now")
         .and_then(Value::as_str)
         .ok_or_else(|| error("now must be a protocol time"))?;
-    let from = parse_protocol_time_ns(now)?.div_euclid(NS) as i64;
+    // The error never quotes the caller's text, so it cannot reach a log.
+    let from = parse_protocol_time_ns(now)
+        .map_err(|_| error("now must be a protocol time"))?
+        .div_euclid(NS) as i64;
     let until = i64::try_from(valid_seconds)
         .ok()
         .and_then(|s| from.checked_add(s))
@@ -394,7 +397,9 @@ impl<'a> Call<'a> {
         let now = member(members, "now")?
             .as_str()
             .ok_or_else(|| error("now must be a protocol time"))?;
-        let now_ns = parse_protocol_time_ns(now)?;
+        // The error never quotes the caller's text, so it cannot reach a log.
+        let now_ns =
+            parse_protocol_time_ns(now).map_err(|_| error("now must be a protocol time"))?;
         Ok(Call {
             credential,
             public_key: member(members, "publicKey")?,
@@ -854,12 +859,6 @@ fn payee_name(name: &str) -> Option<String> {
     crate::payee::normalize(name).filter(|payee| !payee.is_empty())
 }
 
-/// The name a payee is kept under in the record: a digest, so the store
-/// shows no names.
-fn payee_key(name: &str) -> String {
-    crate::payee::record_key(name)
-}
-
 /// The payee a mandate names, or the reason it cannot be used.
 fn mandate_payee(
     mandate: &Map<String, Value>,
@@ -1145,7 +1144,7 @@ impl Totals {
     fn paid(&self, digest: &str, payee: &str) -> Exact {
         self.caps
             .get(digest)
-            .and_then(|held| held.spent.get(&payee_key(payee)))
+            .and_then(|held| held.spent.get(&crate::payee::record_key(payee)))
             .and_then(|total| Exact::total(total))
             .unwrap_or_else(Exact::zero)
     }
@@ -1167,7 +1166,8 @@ impl Totals {
                 spent: BTreeMap::new(),
                 until: ends.map(epoch_seconds_to_iso),
             });
-            held.spent.insert(payee_key(payee), paid.plain());
+            held.spent
+                .insert(crate::payee::record_key(payee), paid.plain());
         }
         self.day = day;
         self.month = month;
@@ -2138,7 +2138,12 @@ mod tests {
                 json!(400_000_000_000u64),
                 "after the year 9999",
             ),
-            ("now", json!("2026-03-05"), "invalid protocol time"),
+            ("now", json!("2026-03-05"), "now must be a protocol time"),
+            (
+                "now",
+                json!("secret-payee token=abc"),
+                "now must be a protocol time",
+            ),
             ("unknown", json!(1), "does not know"),
         ] {
             let mut request = base.clone();
@@ -2146,6 +2151,19 @@ mod tests {
             let err = build_json(&request).unwrap_err().to_string();
             assert!(err.contains(message), "{name}: {err}");
             // An error never repeats a payee's name.
+            assert!(!err.contains("secret-payee"), "{name}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_time_that_cannot_be_read_is_never_quoted() {
+        for name in ["budget.spend", "budget.check", "budget.record"] {
+            let request = json!({
+                "fn": name, "credential": {}, "publicKey": "x", "agentDid": AGENT,
+                "now": "secret-payee token=abc", "payment": {"amount": "1"},
+            });
+            let err = crate::limits::rules_json(&request).unwrap_err().to_string();
+            assert!(err.contains("now must be a protocol time"), "{name}: {err}");
             assert!(!err.contains("secret-payee"), "{name}: {err}");
         }
     }

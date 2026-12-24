@@ -10,9 +10,8 @@
 //! the period it names, and the last census is worked out again from its own
 //! enrollments, so an old record cannot change the count.
 //!
-//! This shows that a census agrees with the operator's own signed records. It
-//! does not check a device's key or its hardware attestation, which is
-//! carried as it is.
+//! This shows that a census agrees with the operator's own signed records. A
+//! device's key and hardware attestation are carried as they are given.
 //!
 //! This is the same as `vouch/profiles/pacing/census.py`. The core makes the
 //! credentials without a proof; the host signs them with the proof rules, so
@@ -24,7 +23,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
-use crate::pace::{truthy, verify_credential};
+use crate::pace::verify_credential;
 use crate::robotics::mb64;
 use crate::rule_request::{object, unknown_rule};
 
@@ -244,7 +243,7 @@ pub(crate) fn chain_census(
     public_keys: &Map<String, Value>,
 ) -> Result<(Option<Census>, Reasons)> {
     if period.is_empty() {
-        return Err(CoreError::Json("period is required".into()));
+        return Err(CoreError::Json("\"period\" is required".into()));
     }
     let operator = prior.operator.as_str();
     let key = public_keys.get(operator);
@@ -354,7 +353,7 @@ pub(crate) fn census_device_dids(enrollments: &[Value]) -> Result<Vec<String>> {
             .ok_or_else(|| CoreError::Json("each enrollment must be an object".into()))?;
         let subject = match members.get("credentialSubject") {
             Some(Value::Object(subject)) => Some(subject),
-            Some(other) if truthy(other) => {
+            Some(other) if crate::grant_chain::truthy(Some(other)) => {
                 return Err(CoreError::Json(
                     "an enrollment's credentialSubject must be an object".into(),
                 ))
@@ -503,7 +502,7 @@ fn chain_census_json(request: &Value) -> Result<Value> {
         .get("period")
         .and_then(Value::as_str)
         .filter(|period| !period.is_empty())
-        .ok_or_else(|| CoreError::Json("period is required".into()))?;
+        .ok_or_else(|| CoreError::Json("\"period\" is required".into()))?;
     let (census, reasons) = chain_census(
         &prior,
         period,
@@ -622,7 +621,7 @@ fn from_operator(credential: &Value, operator: &str) -> Result<bool> {
     }
     match credential.get("credentialSubject") {
         Some(Value::Object(subject)) => Ok(is_text(subject.get("operator"), operator)),
-        Some(other) if truthy(other) => Err(CoreError::Json(
+        Some(other) if crate::grant_chain::truthy(Some(other)) => Err(CoreError::Json(
             "a credentialSubject must be an object".into(),
         )),
         _ => Ok(false),

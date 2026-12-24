@@ -121,9 +121,22 @@ impl Blinding {
         Ok(Blinding(decode(text, "blinding")?))
     }
 
-    /// The multibase text of the blinding.
-    pub(crate) fn to_text(&self) -> String {
-        encode(&self.0)
+    /// The multibase text of the blinding. The text is secret too, so it is
+    /// written straight into a buffer that is wiped when dropped.
+    pub(crate) fn to_text(&self) -> Zeroizing<String> {
+        let bytes = to_be_bytes(&self.0);
+        let start = bytes.iter().position(|b| *b != 0).unwrap_or(BYTES - 1);
+        // "u" and at most 342 letters of base64 for 256 bytes.
+        let mut text = Zeroizing::new(vec![0u8; 1 + (BYTES * 4).div_ceil(3)]);
+        text[0] = b'u';
+        let written = URL_SAFE_NO_PAD
+            .encode_slice(&bytes[start..], &mut text[1..])
+            .expect("the buffer holds the text of 256 bytes");
+        text.truncate(1 + written);
+        // The letters are base64, so they are always text. The bytes move
+        // into the string without a copy.
+        let letters = core::mem::take(&mut *text);
+        Zeroizing::new(String::from_utf8(letters).expect("base64 is ASCII"))
     }
 
     /// True when the blinding can seal a number: above zero and below `q`.
@@ -257,7 +270,7 @@ fn commit_json(request: &Value) -> Result<Value> {
         }
     };
     let commitment = commit(magnitude, &blinding)?;
-    Ok(json!({ "commitment": commitment.to_text(), "blinding": blinding.to_text() }))
+    Ok(json!({ "commitment": commitment.to_text(), "blinding": blinding.to_text().as_str() }))
 }
 
 /// `{"commitments": ["u...", ...]}` to `{"commitment": "u..."}`.
@@ -277,7 +290,7 @@ fn aggregate_blindings_json(request: &Value) -> Result<Value> {
         .into_iter()
         .map(Blinding::from_text)
         .collect::<Result<Vec<_>>>()?;
-    Ok(json!({ "blinding": aggregate_blindings(&blindings).to_text() }))
+    Ok(json!({ "blinding": aggregate_blindings(&blindings).to_text().as_str() }))
 }
 
 /// `{"commitment": "u...", "magnitude": 5, "blinding": "u...",
@@ -817,6 +830,24 @@ mod tests {
         // From Python: encode(Q).
         let q = "uf__________kh-1RELRhGmJjMUXAbg5olIEnBEUz5joBBd9THYnNkSilBDzHGgJu98qM2eadIY2YFYU2-S-KG6fwmra2qOEi8kLauzEvP2N6JiF00xv2tYX_rlt6A1v29xw1_a1Ez9LXT5IIviWP8ySUMyj2ci2e4QA-XFCx34LMbSQbDirpzTSLH9R-kmevwbKuke5R1ssOMXmrEEKpXc9qlIO4S0s2s4YapyVeTAJ4ujYEZQwQvhlILyMXG2cd8c87lgwHQwHNk8HRdgPRR9rirvg3pilk7xXl-0qsC4wcyqS-dUq1corpEwxMfQKICrlHLUVWVTR__________w";
         assert_eq!(encode(&group().q), q);
+    }
+
+    #[test]
+    fn a_blinding_is_written_as_any_number_is() {
+        let values = [
+            number(0),
+            number(1),
+            number(256),
+            group().q,
+            [u64::MAX; LIMBS],
+        ];
+        for value in values {
+            let blinding = Blinding(Zeroizing::new(value));
+            assert_eq!(blinding.to_text().as_str(), encode(&value));
+        }
+        let fresh = random_blinding().unwrap();
+        let text = fresh.to_text();
+        assert_eq!(*Blinding::from_text(&text).unwrap().0, *fresh.0);
     }
 
     #[test]

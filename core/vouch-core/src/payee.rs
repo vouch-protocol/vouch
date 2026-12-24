@@ -22,8 +22,11 @@ use crate::error::{CoreError, Result};
 use crate::payee_letters as letters;
 use crate::rule_request::object;
 
+/// A payee name that cannot be read. Budgets give the same reason.
+pub(crate) const COUNTERPARTY_INVALID: &str = "counterparty_invalid";
+
 /// Every fixed reason this file gives. `limits.reasons` lists them.
-pub(crate) const REASONS: &[&str] = &["counterparty_invalid"];
+pub(crate) const REASONS: &[&str] = &[COUNTERPARTY_INVALID];
 
 /// The longest name taken, in characters, counted before anything else.
 const MAX_PAYEE_LENGTH: usize = 1024;
@@ -56,7 +59,7 @@ pub(crate) fn payee_key_json(request: &Value) -> Result<Value> {
             let key = record_key(&payee);
             json!({ "payee": payee, "key": key, "reasons": [] })
         }
-        None => json!({ "payee": null, "key": null, "reasons": ["counterparty_invalid"] }),
+        None => json!({ "payee": null, "key": null, "reasons": [COUNTERPARTY_INVALID] }),
     })
 }
 

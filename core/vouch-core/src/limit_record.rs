@@ -55,8 +55,8 @@ pub(crate) const UNAVAILABLE: &str = "limit_store_unavailable";
 pub(crate) const BUSY: &str = "limit_store_busy";
 /// The stored record is not one Vouch Protocol wrote.
 pub(crate) const UNREADABLE: &str = "limit_record_unreadable";
-/// The record holds as much as one record can (1 MiB), so nothing more was
-/// written to it.
+/// The record would be larger (1 MiB) or nest deeper than a record may, so
+/// nothing was written.
 pub(crate) const FULL: &str = "limit_record_full";
 
 /// Every fixed reason this file gives. `limits.reasons` lists them.

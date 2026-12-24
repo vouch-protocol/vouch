@@ -70,8 +70,11 @@ const NOT_YET_ANCHORED: &str = "not_yet_anchored";
 
 /// `accept` found no pace a quorum signed, and none is stored.
 const NO_PACE_IN_FORCE: &str = "no_pace_in_force";
-/// An `accept` candidate governs other activity than the keeper's scope.
+/// An `accept` candidate governs other activity than the keeper's scope, or
+/// writes its scope in a shape that is not a list of names.
 const SCOPE_MISMATCH: &str = "scope_mismatch";
+/// An `accept` candidate is not a record with endorsements that can be read.
+const MALFORMED_CANDIDATE: &str = "malformed_candidate";
 
 /// Every fixed reason this file gives. `limits.reasons` lists them.
 pub(crate) const REASONS: &[&str] = &[
@@ -92,6 +95,7 @@ pub(crate) const REASONS: &[&str] = &[
     NOT_YET_ANCHORED,
     NO_PACE_IN_FORCE,
     SCOPE_MISMATCH,
+    MALFORMED_CANDIDATE,
 ];
 
 const PACE_RULES: &[&str] = &[
@@ -238,7 +242,7 @@ fn whole(v: &Value, name: &str) -> Result<Option<i128>> {
     match num(v) {
         Some(Num::Int(i)) => Ok(Some(i)),
         Some(Num::Float(f)) if maybe_large_whole(f) => {
-            fail(format!("{name} is a whole number too large to read"))
+            fail(format!("\"{name}\" is a whole number too large to read"))
         }
         _ => Ok(None),
     }
@@ -248,7 +252,7 @@ fn whole(v: &Value, name: &str) -> Result<Option<i128>> {
 fn rate_member(req: &Map<String, Value>, name: &str) -> Result<Num> {
     match given(req, name).and_then(num) {
         Some(n) if n.float().is_finite() && n.float() >= 0.0 => Ok(n),
-        _ => fail(format!("{name} must be a non-negative number")),
+        _ => fail(format!("\"{name}\" must be a non-negative number")),
     }
 }
 
@@ -256,14 +260,14 @@ fn rate_member(req: &Map<String, Value>, name: &str) -> Result<Num> {
 fn number_member(req: &Map<String, Value>, name: &str) -> Result<Num> {
     match given(req, name).and_then(num) {
         Some(n) if n.float().is_finite() => Ok(n),
-        _ => fail(format!("{name} must be a number")),
+        _ => fail(format!("\"{name}\" must be a number")),
     }
 }
 
 fn text_member<'a>(req: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
     given(req, name)
         .and_then(Value::as_str)
-        .ok_or_else(|| CoreError::Json(format!("{name} must be a string")))
+        .ok_or_else(|| CoreError::Json(format!("\"{name}\" must be a string")))
 }
 
 /// A protocol time, in whole microseconds since 1970, as Python's
@@ -271,9 +275,9 @@ fn text_member<'a>(req: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
 fn time_member(req: &Map<String, Value>, name: &str) -> Result<i128> {
     let text = given(req, name)
         .and_then(Value::as_str)
-        .ok_or_else(|| CoreError::Json(format!("{name} must be a protocol time")))?;
+        .ok_or_else(|| CoreError::Json(format!("\"{name}\" must be a protocol time")))?;
     let ns = crate::time::parse_protocol_time_ns(text)
-        .map_err(|_| CoreError::Json(format!("{name} must be a protocol time")))?;
+        .map_err(|_| CoreError::Json(format!("\"{name}\" must be a protocol time")))?;
     Ok(ns.div_euclid(1000))
 }
 
@@ -300,23 +304,23 @@ fn strings_member(req: &Map<String, Value>, name: &str) -> Result<Vec<String>> {
             .map(|item| {
                 item.as_str()
                     .map(str::to_string)
-                    .ok_or_else(|| CoreError::Json(format!("{name} must be a list of strings")))
+                    .ok_or_else(|| CoreError::Json(format!("\"{name}\" must be a list of strings")))
             })
             .collect(),
-        Some(_) => fail(format!("{name} must be a list of strings")),
+        Some(_) => fail(format!("\"{name}\" must be a list of strings")),
     }
 }
 
 fn object_member<'a>(req: &'a Map<String, Value>, name: &str) -> Result<&'a Map<String, Value>> {
     given(req, name)
         .and_then(Value::as_object)
-        .ok_or_else(|| CoreError::Json(format!("{name} must be an object")))
+        .ok_or_else(|| CoreError::Json(format!("\"{name}\" must be an object")))
 }
 
 fn array_member<'a>(req: &'a Map<String, Value>, name: &str) -> Result<&'a Vec<Value>> {
     given(req, name)
         .and_then(Value::as_array)
-        .ok_or_else(|| CoreError::Json(format!("{name} must be a list")))
+        .ok_or_else(|| CoreError::Json(format!("\"{name}\" must be a list")))
 }
 
 // ---------------------------------------------------------------------------
@@ -324,7 +328,7 @@ fn array_member<'a>(req: &'a Map<String, Value>, name: &str) -> Result<&'a Vec<V
 // ---------------------------------------------------------------------------
 
 /// Python's truth of a value: empty, zero, false and null are false.
-pub(crate) fn truthy(v: &Value) -> bool {
+fn truthy(v: &Value) -> bool {
     crate::grant_chain::truthy(Some(v))
 }
 
@@ -414,14 +418,14 @@ fn py_str(v: &Value) -> Result<String> {
     }
 }
 
-/// The text Python's `json.dumps(value, sort_keys=True)` writes, with the
-/// given separators. The one writer is in `limit_record.rs`; this adds the
-/// depth check.
-fn py_dumps(v: &Value, item_sep: &str, key_sep: &str) -> Result<String> {
+/// The text Python's `json.dumps(value, sort_keys=True)` writes, with its
+/// own separators (", " and ": "). Records of one epoch are sorted by it.
+/// The one writer is in `limit_record.rs`; this adds the depth check.
+fn sort_text(v: &Value) -> Result<String> {
     if crate::attenuation::json_nesting_exceeds(v, MAX_NESTING) {
         return fail("a value nests too deep to read");
     }
-    Ok(limit_record::py_dumps_with(v, item_sep, key_sep))
+    Ok(limit_record::py_dumps_with(v, ", ", ": "))
 }
 
 // ---------------------------------------------------------------------------
@@ -474,7 +478,7 @@ pub(crate) fn pacing_credential(
         None | Some(Value::Null) => crate::issuance::new_credential_id()?,
         Some(Value::String(s)) if s.is_empty() => crate::issuance::new_credential_id()?,
         Some(Value::String(s)) => s.clone(),
-        Some(_) => return fail("id must be a string"),
+        Some(_) => return fail("\"id\" must be a string"),
     };
     Ok(json!({
         "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1, PACING_CONTEXT_V1],
@@ -557,26 +561,26 @@ struct Quorum {
 
 fn quorum(v: &Value) -> Result<Quorum> {
     if !v.is_object() {
-        return fail("policy must be an object with holders and minimum");
+        return fail("\"policy\" must be an object with holders and minimum");
     }
     let members = object(v, &["holders", "minimum"])?;
     if !matches!(members.get("holders"), Some(Value::Array(_))) {
-        return fail("policy.holders must be a list of strings");
+        return fail("\"policy.holders\" must be a list of strings");
     }
     let holders = strings_member(members, "holders")?;
     let minimum = match given(members, "minimum").map(|m| whole(m, "minimum")) {
         Some(Ok(Some(m))) => m,
         Some(Err(e)) => return Err(e),
-        _ => return fail("policy.minimum must be a whole number"),
+        _ => return fail("\"policy.minimum\" must be a whole number"),
     };
     if minimum < 1 {
-        return fail("quorum minimum must be at least 1");
+        return fail("\"policy.minimum\" must be at least 1");
     }
     if minimum > holders.len() as i128 {
-        return fail("quorum minimum exceeds the number of holders");
+        return fail("\"policy.minimum\" is more than the number of holders");
     }
     if holders.iter().collect::<BTreeSet<_>>().len() != holders.len() {
-        return fail("holders must be distinct");
+        return fail("\"policy.holders\" must be distinct");
     }
     Ok(Quorum {
         holders,
@@ -630,11 +634,11 @@ fn pace_epoch_json(request: &Value) -> Result<Value> {
     let epoch = match given(req, "epoch").map(|e| whole(e, "epoch")) {
         Some(Ok(Some(e))) if e >= 0 => e,
         Some(Err(e)) => return Err(e),
-        _ => return fail("epoch must be a non-negative int"),
+        _ => return fail("\"epoch\" must be a whole number, zero or more"),
     };
     let rate = match given(req, "paceLambda").and_then(num) {
         Some(n) if n.float().is_finite() && n.float() >= 0.0 => n.float(),
-        _ => return fail("pace_lambda must be a non-negative number"),
+        _ => return fail("\"paceLambda\" must be a non-negative number"),
     };
     let effective = time_member(req, "effectiveFrom")?;
     let scope = strings_member(req, "scope")?;
@@ -647,7 +651,7 @@ fn pace_epoch_json(request: &Value) -> Result<Value> {
     if let Some(overrides) = given(req, "classOverrides") {
         let overrides = overrides
             .as_object()
-            .ok_or_else(|| CoreError::Json("classOverrides must be an object".into()))?;
+            .ok_or_else(|| CoreError::Json("\"classOverrides\" must be an object".into()))?;
         if !overrides.is_empty() {
             let mut rates = Map::new();
             for (name, value) in overrides {
@@ -667,7 +671,7 @@ fn pace_epoch_json(request: &Value) -> Result<Value> {
         Some(Value::String(s)) => {
             record.insert("statement".into(), s.clone().into());
         }
-        Some(_) => return fail("statement must be a string"),
+        Some(_) => return fail("\"statement\" must be a string"),
     }
     Ok(json!({ "record": record }))
 }
@@ -713,42 +717,60 @@ fn quorum_policy_json(request: &Value) -> Result<Value> {
 }
 
 /// The reasons an epoch record is not in force: Python's `verify_epoch`.
+///
+/// With `each_alone`, an endorsement that cannot be read counts as
+/// `invalid_endorsement` and the others are still judged. Without it, it is
+/// an error, as in Python.
 fn verify_epoch(
     record: &Value,
     endorsements: &[Value],
     policy: &Quorum,
     keys: &Map<String, Value>,
+    each_alone: bool,
 ) -> Result<Vec<&'static str>> {
     let mut reasons = Vec::new();
     let digest = content_digest(record)?;
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for endorsement in endorsements {
-        let (subject, holder) = endorsement_subject(endorsement)?;
-        let Some(holder) = policy.holds(&holder) else {
-            reasons.push(NOT_A_HOLDER);
-            continue;
-        };
-        if !verify_credential(endorsement, keys.get(&holder), ENDORSEMENT_TYPE)? {
-            reasons.push(INVALID_ENDORSEMENT);
-            continue;
-        }
-        if endorsement.get("issuer").and_then(Value::as_str) != Some(holder.as_str()) {
-            reasons.push(INVALID_ENDORSEMENT);
-            continue;
-        }
-        if subject.get("id").and_then(Value::as_str) != Some(digest.as_str()) {
-            reasons.push(DIGEST_MISMATCH);
-            continue;
-        }
-        if !seen.insert(holder) {
-            reasons.push(DUPLICATE_HOLDER);
-            continue;
+        match endorsement_reason(endorsement, &digest, policy, keys, &mut seen) {
+            Ok(None) => {}
+            Ok(Some(reason)) => reasons.push(reason),
+            Err(_) if each_alone => reasons.push(INVALID_ENDORSEMENT),
+            Err(e) => return Err(e),
         }
     }
     if seen.len() < policy.minimum {
         reasons.push(QUORUM_NOT_MET);
     }
     Ok(reasons)
+}
+
+/// Why one endorsement does not count toward the quorum, or `None` when it
+/// does. A holder that counts is added to `seen`.
+fn endorsement_reason(
+    endorsement: &Value,
+    digest: &str,
+    policy: &Quorum,
+    keys: &Map<String, Value>,
+    seen: &mut BTreeSet<String>,
+) -> Result<Option<&'static str>> {
+    let (subject, holder) = endorsement_subject(endorsement)?;
+    let Some(holder) = policy.holds(&holder) else {
+        return Ok(Some(NOT_A_HOLDER));
+    };
+    if !verify_credential(endorsement, keys.get(&holder), ENDORSEMENT_TYPE)? {
+        return Ok(Some(INVALID_ENDORSEMENT));
+    }
+    if endorsement.get("issuer").and_then(Value::as_str) != Some(holder.as_str()) {
+        return Ok(Some(INVALID_ENDORSEMENT));
+    }
+    if subject.get("id").and_then(Value::as_str) != Some(digest) {
+        return Ok(Some(DIGEST_MISMATCH));
+    }
+    if !seen.insert(holder) {
+        return Ok(Some(DUPLICATE_HOLDER));
+    }
+    Ok(None)
 }
 
 /// `{"record", "endorsements", "policy", "holderPublicKeys"}` to
@@ -763,7 +785,7 @@ fn verify_epoch_json(request: &Value) -> Result<Value> {
     let keys = object_member(req, "holderPublicKeys")?;
     let endorsements = array_member(req, "endorsements")?;
     let record = req.get("record").unwrap_or(&Value::Null);
-    let reasons = verify_epoch(record, endorsements, &policy, keys)?;
+    let reasons = verify_epoch(record, endorsements, &policy, keys, false)?;
     Ok(json!({ "reasons": reasons }))
 }
 
@@ -828,7 +850,7 @@ fn joined(mut records: Vec<Map<String, Value>>) -> Result<Map<String, Value>> {
     }
     let mut ordered = Vec::with_capacity(records.len());
     for record in records {
-        let text = py_dumps(&Value::Object(record.clone()), ", ", ": ")?;
+        let text = sort_text(&Value::Object(record.clone()))?;
         ordered.push((text, record));
     }
     // A stable sort, as Python's `sorted`.
@@ -921,7 +943,7 @@ fn select_epoch(
             None => None,
         };
         let (Some(number), Some(record)) = (number, last.as_object()) else {
-            return fail("last_accepted is not a pace epoch record");
+            return fail("\"lastAccepted\" is not a pace epoch record");
         };
         if number >= floor {
             in_force.push(record.clone());
@@ -976,7 +998,7 @@ fn floor_member(req: &Map<String, Value>) -> Result<i128> {
         None => Ok(-1),
         Some(v) => match whole(v, "floorEpoch")? {
             Some(f) => Ok(f),
-            None => fail("floorEpoch must be a whole number"),
+            None => fail("\"floorEpoch\" must be a whole number"),
         },
     }
 }
@@ -1017,7 +1039,7 @@ fn effective_lambda_json(request: &Value) -> Result<Value> {
         Some(v) => match num(v) {
             Some(Num::Int(i)) => Some(i),
             Some(Num::Float(f)) if f == f.trunc() && f.abs() < 1e18 => Some(f as i128),
-            _ => return fail("maxAgeSeconds must be a whole number"),
+            _ => return fail("\"maxAgeSeconds\" must be a whole number"),
         },
     };
     let base = match given(req, "record") {
@@ -1032,7 +1054,7 @@ fn effective_lambda_json(request: &Value) -> Result<Value> {
         },
         Some(record) => {
             let Some(record) = record.as_object() else {
-                return fail("record must be a pace epoch record or null");
+                return fail("\"record\" must be a pace epoch record or null");
             };
             let mut value = match record.get("paceLambda") {
                 Some(v) => Some(v.clone()),
@@ -1097,11 +1119,11 @@ fn effective_standing_json(request: &Value) -> Result<Value> {
     )?;
     let initial = number_member(req, "initialStanding")?;
     if initial.float() < 0.0 {
-        return fail("initial_standing must be non-negative");
+        return fail("\"initialStanding\" must be non-negative");
     }
     let rate = number_member(req, "paceLambda")?;
     if rate.float() < 0.0 {
-        return fail("pace_lambda must be non-negative");
+        return fail("\"paceLambda\" must be non-negative");
     }
     let at = time_member(req, "at")?;
     let anchored = time_member(req, "anchoredAt")?;
@@ -1122,7 +1144,7 @@ fn thresholds(req: &Map<String, Value>) -> Result<Vec<(String, Num)>> {
             .collect(),
         None => Ok(default_thresholds()),
         Some(v) if !truthy(v) => Ok(default_thresholds()),
-        Some(_) => fail("thresholds must be an object"),
+        Some(_) => fail("\"thresholds\" must be an object"),
     }
 }
 
@@ -1227,14 +1249,68 @@ fn read_pace(text: &str, key: &str) -> Option<(u64, Map<String, Value>)> {
 }
 
 /// True when a record governs all the activity the keeper keeps a pace for:
-/// its scope is empty (all activity), or holds every class of the keeper's
-/// scope. A record for other activity is never taken.
-fn covers(record: &Value, keeper: &BTreeSet<String>) -> Result<bool> {
-    let own = match record.as_object() {
-        Some(record) => scope_of(record)?,
-        None => return Ok(false),
+/// its scope is missing, null or an empty list (all activity), or a list of
+/// names that holds every class of the keeper's scope. A scope of any other
+/// shape names nothing this keeper can trust, so the record is not taken.
+fn covers(record: &Map<String, Value>, keeper: &BTreeSet<String>) -> bool {
+    let own: BTreeSet<&str> = match record.get("scope") {
+        None | Some(Value::Null) => BTreeSet::new(),
+        Some(Value::Array(items)) => {
+            let names: Option<BTreeSet<&str>> = items.iter().map(Value::as_str).collect();
+            match names {
+                Some(names) => names,
+                None => return false,
+            }
+        }
+        Some(_) => return false,
     };
-    Ok(own.is_empty() || (!keeper.is_empty() && keeper.is_subset(&own)))
+    own.is_empty() || (!keeper.is_empty() && keeper.iter().all(|c| own.contains(c.as_str())))
+}
+
+/// The reasons one `accept` candidate is not taken. Each candidate is judged
+/// on its own: one that cannot be read gets `malformed_candidate`, and the
+/// others are still looked at.
+fn candidate_reasons(
+    candidate: &Value,
+    policy: &Quorum,
+    keys: &Map<String, Value>,
+    keeper: &BTreeSet<String>,
+) -> Vec<&'static str> {
+    let Ok(members) = object(candidate, &["record", "endorsements"]) else {
+        return vec![MALFORMED_CANDIDATE];
+    };
+    let record = members.get("record").unwrap_or(&Value::Null);
+    let (Some(fields), Some(endorsements)) = (
+        record.as_object(),
+        members.get("endorsements").and_then(Value::as_array),
+    ) else {
+        return vec![MALFORMED_CANDIDATE];
+    };
+    // A record with no epoch number or start time that can be read is never
+    // in force.
+    if !matches!(epoch_number(fields), Ok(Some(_)))
+        || record_time(fields.get("effectiveFrom")).is_none()
+    {
+        return vec![MALFORMED_CANDIDATE];
+    }
+    let Ok(mut reasons) = verify_epoch(record, endorsements, policy, keys, true) else {
+        return vec![MALFORMED_CANDIDATE];
+    };
+    if !covers(fields, keeper) {
+        reasons.push(SCOPE_MISMATCH);
+    }
+    reasons
+}
+
+/// True when every rate of a pace record can be read: its base rate, and
+/// each rate by class. A pace is stored only then.
+fn rates_readable(record: &Map<String, Value>) -> bool {
+    read_rate(record.get("paceLambda")).is_some()
+        && match record.get("classOverrides") {
+            None | Some(Value::Null) => true,
+            Some(Value::Object(rates)) => rates.values().all(|v| read_rate(Some(v)).is_some()),
+            Some(_) => false,
+        }
 }
 
 /// `{"policy", "holderPublicKeys", "candidates", "at", "scope"?,
@@ -1242,9 +1318,17 @@ fn covers(record: &Value, keeper: &BTreeSet<String>) -> Result<bool> {
 /// force against the stored one, and store it when it changed.
 ///
 /// Each candidate is `{"record", "endorsements"}`. Only one that a quorum
-/// signed, and whose scope covers the keeper's scope, is looked at. The
+/// signed, and whose scope covers the keeper's scope, is looked at. Each is
+/// judged on its own, so one that cannot be read never stops another. The
 /// stored pace stays in force until a higher epoch replaces it, so an older
-/// or slower pace never comes back, and a clock set back drops nothing.
+/// or slower pace never comes back, and a clock set back drops nothing. A
+/// pace is stored only when its rates can be read; otherwise the answer
+/// refuses with `invalid_pace_rate`.
+///
+/// The pace is kept under the quorum's holders, its minimum and the scope.
+/// When the quorum changes, pass `floorEpoch` set to the epoch the old
+/// keeper last accepted, so the new keeper starts there and never takes an
+/// older epoch.
 ///
 /// It answers in the loop of `limit_record.rs`: `read` with `ifFailed`,
 /// `swap` with `ifSwapped`, `ifFailed` and `ifBusy`, or `done`. When no pace
@@ -1276,15 +1360,9 @@ fn accept_json(request: &Value) -> Result<Value> {
     let mut verified = Vec::new();
     let mut candidates = Vec::new();
     for candidate in array_member(req, "candidates")? {
-        let candidate = object(candidate, &["record", "endorsements"])?;
-        let record = candidate.get("record").unwrap_or(&Value::Null);
-        let endorsements = array_member(candidate, "endorsements")?;
-        let mut reasons = verify_epoch(record, endorsements, &policy, keys)?;
-        if !covers(record, &scope)? {
-            reasons.push(SCOPE_MISMATCH);
-        }
+        let reasons = candidate_reasons(candidate, &policy, keys, &scope);
         if reasons.is_empty() {
-            verified.push(record.clone());
+            verified.push(candidate["record"].clone());
         }
         candidates.push(reasons);
     }
@@ -1312,6 +1390,11 @@ fn accept_json(request: &Value) -> Result<Value> {
     let Some(chosen) = select_epoch(&verified, moment, floor, last_value.as_ref())? else {
         return Ok(limit_record::done(refused(NO_PACE_IN_FORCE)));
     };
+    // A pace whose rate cannot be read would let a verifier fall back on a
+    // rate of its own, so it is never stored or given as in force.
+    if !rates_readable(&chosen) {
+        return Ok(limit_record::done(refused(BAD_PACE_RATE)));
+    }
     if last.as_ref() == Some(&chosen) {
         return Ok(limit_record::done(accept_answer(
             &[],
@@ -1347,7 +1430,7 @@ fn accept_json(request: &Value) -> Result<Value> {
 fn tensors(req: &Map<String, Value>) -> Result<Vec<(String, Vec<u8>)>> {
     let items = match given(req, "tensors") {
         Some(Value::Array(items)) => items,
-        _ => return fail("tensors must be a list"),
+        _ => return fail("\"tensors\" must be a list"),
     };
     if items.is_empty() {
         return fail("a parameter set must contain at least one tensor");
@@ -1406,7 +1489,7 @@ fn derive_identifier_json(request: &Value) -> Result<Value> {
     let req = object(request, &["fn", "tensorDigest"])?;
     match given(req, "tensorDigest").and_then(Value::as_str) {
         Some(d) if !d.is_empty() => Ok(json!({ "identifier": weight_identifier(d) })),
-        _ => fail("tensor_digest is required"),
+        _ => fail("\"tensorDigest\" is required"),
     }
 }
 
@@ -1437,15 +1520,15 @@ fn load_authorization_json(request: &Value) -> Result<Value> {
     )?;
     let identifier = text_member(req, "weightIdentifier")?;
     if !identifier.starts_with("urn:vouch:weights:") {
-        return fail("weight_identifier must be a derived weights identifier");
+        return fail("\"weightIdentifier\" must be a derived weights identifier");
     }
     let rate = match given(req, "decayLambda").and_then(num) {
         Some(n) if n.float().is_finite() && n.float() >= 0.0 => n.float(),
-        _ => return fail("decay_lambda must be non-negative"),
+        _ => return fail("\"decayLambda\" must be non-negative"),
     };
     let envelope = match given(req, "envelope") {
         Some(Value::Object(e)) if !e.is_empty() => e.clone(),
-        _ => return fail("envelope must be a non-empty object"),
+        _ => return fail("\"envelope\" must be a non-empty object"),
     };
     let anchored = time_member(req, "anchoredAt")?;
     let initial = match given(req, "initialStanding") {
@@ -1462,10 +1545,10 @@ fn load_authorization_json(request: &Value) -> Result<Value> {
     if let Some(conditions) = given(req, "conditions") {
         let conditions = conditions
             .as_object()
-            .ok_or_else(|| CoreError::Json("conditions must be an object of strings".into()))?;
+            .ok_or_else(|| CoreError::Json("\"conditions\" must be an object of strings".into()))?;
         if !conditions.is_empty() {
             if conditions.values().any(|v| !v.is_string()) {
-                return fail("conditions must be an object of strings");
+                return fail("\"conditions\" must be an object of strings");
             }
             record.insert("conditions".into(), Value::Object(conditions.clone()));
         }
@@ -1476,7 +1559,7 @@ fn load_authorization_json(request: &Value) -> Result<Value> {
         Some(Value::String(s)) => {
             record.insert("parentIdentifier".into(), s.clone().into());
         }
-        Some(_) => return fail("parentIdentifier must be a string"),
+        Some(_) => return fail("\"parentIdentifier\" must be a string"),
     }
     let runtimes = strings_member(req, "runtimeClasses")?;
     if !runtimes.is_empty() {
@@ -1527,7 +1610,7 @@ fn runtime_attestation_json(request: &Value) -> Result<Value> {
     let class = text_member(req, "runtimeClass")?;
     let configuration = given(req, "configuration")
         .filter(|c| c.is_object())
-        .ok_or_else(|| CoreError::Json("configuration must be an object".into()))?;
+        .ok_or_else(|| CoreError::Json("\"configuration\" must be an object".into()))?;
     let subject = json!({
         "id": runtime,
         "runtimeClass": class,
@@ -1551,7 +1634,7 @@ fn attenuate_envelope(
     table: &[(String, Num)],
 ) -> Result<Map<String, Value>> {
     if standing.float() < 0.0 {
-        return fail("standing must be non-negative");
+        return fail("\"standing\" must be non-negative");
     }
     let factor = {
         let s = standing.float();
@@ -1693,7 +1776,7 @@ fn check_load_json(request: &Value) -> Result<Value> {
     };
     let recomputed = weight_identifier(&tensor_digest(tensors(req)?)?);
     let Some(record) = req.get("record").and_then(Value::as_object) else {
-        return fail("record must be an object");
+        return fail("\"record\" must be an object");
     };
     if record.get("weightIdentifier").and_then(Value::as_str) != Some(recomputed.as_str()) {
         return Ok(load_decision(0.0, json!({}), vec![IDENTIFIER_MISMATCH]));

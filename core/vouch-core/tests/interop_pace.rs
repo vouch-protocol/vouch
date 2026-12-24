@@ -751,6 +751,246 @@ fn a_pace_for_other_activity_is_not_taken() {
     let answer = accept(&mut everything, &request);
     assert_eq!(answer["reasons"], json!(["no_pace_in_force"]));
     assert_eq!(answer["candidates"], json!([["scope_mismatch"]]));
+
+    // A scope written in any shape but a list of names names nothing the
+    // keeper can trust, so the record is not taken, however well signed.
+    for (number, shape) in [
+        (8, json!("frontier")),
+        (9, json!("inference")),
+        (10, json!({"inference": true})),
+        (11, json!(7)),
+        (12, json!(["frontier", 7])),
+        (13, json!(true)),
+    ] {
+        let (odd, signed_odd) = with_scope(number, 0.0, shape.clone());
+        let answer = accept(
+            &mut store,
+            &accept_request(&holders, vec![(odd, signed_odd)], NOW),
+        );
+        assert_eq!(answer["pace"], all, "{shape}");
+        assert_eq!(answer["changed"], json!(false), "{shape}");
+        assert_eq!(answer["candidates"], json!([["scope_mismatch"]]), "{shape}");
+    }
+    // A missing or null scope means all activity, and is taken.
+    let (null_scope, signed_null) = with_scope(14, 0.8, Value::Null);
+    let answer = accept(
+        &mut store,
+        &accept_request(&holders, vec![(null_scope.clone(), signed_null)], NOW),
+    );
+    assert_eq!(answer["pace"], null_scope);
+    let mut no_scope = epoch(15, 0.9, "2026-12-01T00:00:00Z");
+    no_scope.as_object_mut().unwrap().remove("scope");
+    let signed_none = vec![endorse(&a, &no_scope), endorse(&b, &no_scope)];
+    let answer = accept(
+        &mut store,
+        &accept_request(&holders, vec![(no_scope.clone(), signed_none)], NOW),
+    );
+    assert_eq!(answer["pace"], no_scope);
+}
+
+/// An endorsement of any record, also one the endorse rule would not take.
+fn endorse_any(holder: &Holder, record: &Value) -> Value {
+    let digest = ok(json!({"fn": "pacing.pace.epochDigest", "record": record}))["digest"].clone();
+    let mut unsigned = ok(json!({
+        "fn": "pacing.pace.endorseEpoch",
+        "holder": holder.did,
+        "record": epoch(0, 0.0, "2026-12-01T00:00:00Z"),
+        "validFrom": NOW,
+    }))["credential"]
+        .clone();
+    unsigned["credentialSubject"]["id"] = digest;
+    unsigned["credentialSubject"]["epoch"] = record["epoch"].clone();
+    signed(holder, &unsigned)
+}
+
+#[test]
+fn one_candidate_that_cannot_be_read_never_stops_another() {
+    let (a, b, c) = (holder(1), holder(2), holder(3));
+    let holders = [&a, &b, &c];
+    let five = epoch(5, 0.001, "2026-12-01T00:00:00Z");
+    let nine = epoch(9, 0.5, "2026-12-10T00:00:00Z");
+    let good = json!({"record": nine, "endorsements": [endorse(&a, &nine), endorse(&b, &nine)]});
+    let one = epoch(1, 0.0, "2026-12-01T00:00:00Z");
+    let mut huge = epoch(1, 0.0, "2026-12-01T00:00:00Z");
+    huge["epoch"] = json!(1e19);
+    let junk = [
+        (
+            json!({"record": 5, "endorsements": []}),
+            json!(["malformed_candidate"]),
+        ),
+        (json!("x"), json!(["malformed_candidate"])),
+        (json!({"record": one}), json!(["malformed_candidate"])),
+        (
+            json!({"record": one, "endorsements": 5}),
+            json!(["malformed_candidate"]),
+        ),
+        (
+            json!({"record": one, "endorsements": [], "extra": 1}),
+            json!(["malformed_candidate"]),
+        ),
+        (
+            json!({"record": {"epoch": 1}, "endorsements": []}),
+            json!(["malformed_candidate"]),
+        ),
+        (
+            json!({"record": huge, "endorsements": [endorse_any(&a, &huge), endorse_any(&b, &huge)]}),
+            json!(["malformed_candidate"]),
+        ),
+        (
+            json!({"record": one, "endorsements": [5]}),
+            json!(["invalid_endorsement", "quorum_not_met"]),
+        ),
+        (
+            json!({"record": one, "endorsements": [{"credentialSubject": 5}]}),
+            json!(["invalid_endorsement", "quorum_not_met"]),
+        ),
+        (
+            json!({"record": one, "endorsements": [
+                {"type": 5, "credentialSubject": {"holder": a.did}}
+            ]}),
+            json!(["invalid_endorsement", "quorum_not_met"]),
+        ),
+    ];
+    for (bad, reasons) in junk {
+        let mut store = Store::default();
+        let first = accept(
+            &mut store,
+            &accept_request(
+                &holders,
+                vec![(five.clone(), vec![endorse(&a, &five), endorse(&c, &five)])],
+                NOW,
+            ),
+        );
+        assert_eq!(first["pace"], five);
+        // The junk comes first and last, around the good one.
+        let mut request = accept_request(&holders, vec![], NOW);
+        request["candidates"] = json!([bad.clone(), good.clone(), bad.clone()]);
+        let answer = accept(&mut store, &request);
+        assert_eq!(answer["allowed"], json!(true), "{bad}");
+        assert_eq!(answer["pace"], nine, "{bad}");
+        assert_eq!(answer["changed"], json!(true), "{bad}");
+        assert_eq!(answer["candidates"], json!([reasons, [], reasons]), "{bad}");
+    }
+    // An endorsement that cannot be read is judged alone too: it is named in
+    // the candidate's reasons, and the call still answers. As with
+    // verifyEpoch, a record is taken only with no reason at all, so the same
+    // record offered on its own is taken.
+    let mut store = Store::default();
+    let mut request = accept_request(&holders, vec![], NOW);
+    request["candidates"] = json!([{"record": nine, "endorsements": [
+        {"credentialSubject": 5}, endorse(&a, &nine), 7, endorse(&b, &nine)
+    ]}, good]);
+    let answer = accept(&mut store, &request);
+    assert_eq!(answer["pace"], nine, "{answer}");
+    assert_eq!(
+        answer["candidates"],
+        json!([["invalid_endorsement", "invalid_endorsement"], []])
+    );
+    // The host's own members are still checked as a whole.
+    for (name, value) in [
+        ("candidates", json!({})),
+        ("policy", json!(5)),
+        ("holderPublicKeys", json!([])),
+        ("at", json!("soon")),
+        ("scope", json!("frontier")),
+        ("floorEpoch", json!("1")),
+    ] {
+        let mut request = accept_request(&holders, vec![], NOW);
+        request[name] = value;
+        refused(request);
+    }
+}
+
+#[test]
+fn a_pace_whose_rate_cannot_be_read_is_never_stored() {
+    let (a, b) = (holder(1), holder(2));
+    let holders = [&a, &b];
+    let signed_pair = |record: &Value| {
+        (
+            record.clone(),
+            vec![endorse(&a, record), endorse(&b, record)],
+        )
+    };
+    let four = epoch(4, 0.01, "2026-12-01T00:00:00Z");
+
+    // Two records of epoch 5, one with a rate nobody can read: the strictest
+    // rate is unknown, so the joined pace has none.
+    let mut fast = epoch(5, 0.01, "2026-12-01T00:00:00Z");
+    fast["statement"] = json!("one");
+    let mut unreadable = epoch(5, 0.01, "2026-12-01T00:00:00Z");
+    unreadable["paceLambda"] = json!("fast");
+    // One record with no rate at all.
+    let mut no_rate = epoch(6, 0.01, "2026-12-01T00:00:00Z");
+    no_rate.as_object_mut().unwrap().remove("paceLambda");
+    // One with a class rate nobody can read, and one with rates by class
+    // in a shape that is not an object.
+    let mut bad_class = epoch(7, 0.01, "2026-12-01T00:00:00Z");
+    bad_class["classOverrides"] = json!({"irreversible": "fast"});
+    let mut odd_classes = epoch(8, 0.01, "2026-12-01T00:00:00Z");
+    odd_classes["classOverrides"] = json!([0.5]);
+
+    for offered in [
+        vec![signed_pair(&fast), signed_pair(&unreadable)],
+        vec![signed_pair(&unreadable), signed_pair(&fast)],
+        vec![signed_pair(&no_rate)],
+        vec![signed_pair(&bad_class)],
+        vec![signed_pair(&odd_classes)],
+    ] {
+        let mut store = Store::default();
+        accept(
+            &mut store,
+            &accept_request(&holders, vec![signed_pair(&four)], NOW),
+        );
+        let before = store.records.clone();
+        let answer = accept(&mut store, &accept_request(&holders, offered, NOW));
+        assert_eq!(answer["allowed"], json!(false), "{answer}");
+        assert_eq!(answer["reasons"], json!(["invalid_pace_rate"]));
+        assert_eq!(answer["pace"], Value::Null);
+        assert_eq!(store.records, before);
+    }
+    // A record with rates that read, and a null for no rates by class, is
+    // stored.
+    let mut plain = epoch(9, 0.02, "2026-12-01T00:00:00Z");
+    plain["classOverrides"] = Value::Null;
+    let mut store = Store::default();
+    let answer = accept(
+        &mut store,
+        &accept_request(&holders, vec![signed_pair(&plain)], NOW),
+    );
+    assert_eq!(answer["pace"], plain);
+}
+
+#[test]
+fn a_new_quorum_starts_where_the_old_one_stopped() {
+    let (h0, h1, h2, h3) = (holder(1), holder(2), holder(3), holder(4));
+    let three = epoch(3, 0.0, "2026-12-01T00:00:00Z");
+    let nine = epoch(9, 0.01, "2026-12-10T00:00:00Z");
+    let signed_three = vec![endorse(&h0, &three), endorse(&h1, &three)];
+    let signed_nine = vec![endorse(&h0, &nine), endorse(&h1, &nine)];
+    let mut store = Store::default();
+    let old = [&h0, &h1, &h2];
+    accept(
+        &mut store,
+        &accept_request(&old, vec![(three.clone(), signed_three.clone())], NOW),
+    );
+    let answer = accept(
+        &mut store,
+        &accept_request(&old, vec![(nine.clone(), signed_nine.clone())], NOW),
+    );
+    assert_eq!(answer["pace"], nine);
+
+    // The quorum changes: h3 takes the place of h2. The caller passes the
+    // epoch the old keeper last accepted, so the old, slower epoch 3 is not
+    // taken again.
+    let new = [&h0, &h1, &h3];
+    let mut request = accept_request(&new, vec![(three, signed_three)], NOW);
+    request["floorEpoch"] = json!(9);
+    let answer = accept(&mut store, &request);
+    assert_eq!(answer["reasons"], json!(["no_pace_in_force"]));
+    // Epoch 9 itself, signed by holders still in the quorum, carries on.
+    let mut request = accept_request(&new, vec![(nine.clone(), signed_nine)], NOW);
+    request["floorEpoch"] = json!(9);
+    assert_eq!(accept(&mut store, &request)["pace"], nine);
 }
 
 #[test]
@@ -1129,6 +1369,7 @@ fn every_reason_is_listed() {
         "not_yet_anchored",
         "no_pace_in_force",
         "scope_mismatch",
+        "malformed_candidate",
         "limit_record_unreadable",
         "limit_store_unavailable",
         "limit_store_busy",
