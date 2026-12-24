@@ -940,6 +940,55 @@ class GuardTest {
     }
 
     @Test
+    void theToolCallsOfTheSharedVectors() throws Exception {
+        Map<String, Object> vectors = vectors("resource-template/tool-call.json");
+        PolicyTest.assumeCore();
+        List<Map<String, Object>> stepped = new ArrayList<>();
+        List<Map<String, Object>> read = new ArrayList<>();
+        // The real core, with a look at what goes between it and the guard.
+        GuardNative.Core core = new GuardNative.Core() {
+            @Override public String policyRules(String request) { return GuardNative.CORE.policyRules(request); }
+            @Override public String guardRules(String request) {
+                Map<String, Object> asked = JsonReader.objectStrict(request);
+                if ("step".equals(asked.get("fn"))) stepped.add(asked);
+                String answer = GuardNative.CORE.guardRules(request);
+                if ("toolCall".equals(asked.get("fn"))) read.add(JsonReader.objectStrict(answer));
+                return answer;
+            }
+        };
+        Guard gate = new Guard(Policy.fromJson(PolicyTest.GOOD, core), quiet());
+        int ran = 0;
+        for (Map<String, Object> c : list(vectors.get("cases"))) {
+            if (c.containsKey("languages") && !GuardNative.texts(c.get("languages")).contains("java")) continue;
+            String name = (String) c.get("name");
+            stepped.clear();
+            read.clear();
+            Decision d = gate.checkToolCall((String) c.get("params"), new Guard.Tool().resource((String) c.get("resource"))
+                    .amount((String) c.get("amount")).schemaDefaults(GuardNative.write(c.get("schemaDefaults"))));
+            // None of them holds a real credential.
+            assertFalse(d.allowed(), name);
+            assertNull(d.arguments(), name);
+            Map<String, Object> expect = GuardNative.object(c.get("expect"));
+            ran++;
+            if (Boolean.TRUE.equals(expect.get("refused"))) {
+                // Refused whatever its credential says: there is nothing a credential could match.
+                assertTrue(stepped.isEmpty() || JsonReader.member(stepped.get(0).get("call"), "resource") == null, name);
+                continue;
+            }
+            Map<String, Object> expectCall = new LinkedHashMap<>(GuardNative.object(expect.get("call")));
+            Map<String, Object> call = new LinkedHashMap<>(GuardNative.object(stepped.get(0).get("call")));
+            if (expectCall.get("amount") instanceof String) {
+                // Any text stands for an amount that is no number.
+                assertTrue(expectCall.remove("amount") instanceof String && call.remove("amount") instanceof String, name);
+            }
+            assertEquals(plain(expectCall), plain(call), name);
+            assertEquals(expect.get("credential"), stepped.get(0).get("credential"), name);
+            assertEquals(plain(expect.get("arguments")), plain(read.get(0).get("arguments")), name);
+        }
+        assertTrue(ran > 50, "only " + ran + " cases ran");
+    }
+
+    @Test
     void theReasonsAreTheCoresOwn() {
         PolicyTest.assumeCore();
         Map<String, Object> answer = GuardNative.ask(GuardNative.CORE::guardRules, Collections.singletonMap("fn", "reasons"));
