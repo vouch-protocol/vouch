@@ -1485,6 +1485,35 @@ static void test_real_guard() {
   folder.write("mine.json", "{\"version\":1,\"revoked\":[{\"did\":\"" + agent.did() + "\"}]}");
   check(listed.check(agent.sign("read_customer", "crm", "customers/7"), call).reason() == vouch::REASON_REVOKED, "now it is");
 
+  // The same list, found through a path with a link and then "..": it is beside
+  // the real policy file, and an empty one is where the path seems to lead.
+  const Folder tree;
+  for (const char* each : {"/releases/1", "/releases/shared", "/shared"}) fs::create_directories(tree.path + each);
+  fs::create_directory_symlink(tree.path + "/releases/1", tree.path + "/current");
+  std::string unnamed = text;
+  replace(unnamed, "\"checks\":{\"revokedList\":\"mine.json\"},", "");
+  tree.write("releases/shared/vouch-policy.json", unnamed);
+  tree.write("shared/vouch-policy.json", unnamed);
+  tree.write("shared/vouch-revoked.json", "{\"version\":1,\"revoked\":[]}");
+  const std::string linked = "current/../shared/vouch-policy.json";
+  const auto answer = [&](const vouch::Guard& one) {
+    return one.check(agent.sign("read_customer", "crm", "customers/7"), call).reason();
+  };
+  const vouch::Guard early(vouch::Policy::load(tree.path + "/" + linked));
+  check(answer(early).empty(), "allowed while there is no list");
+  tree.write("releases/shared/vouch-revoked.json", "{\"version\":1,\"revoked\":[{\"did\":\"" + agent.did() + "\"}]}");
+  check(answer(early) == vouch::REASON_REVOKED, "a revoked agent, by a path with a link: the list came later");
+  check(answer(vouch::Guard(vouch::Policy::load(tree.path + "/" + linked))) == vouch::REASON_REVOKED, "by the whole path");
+  const std::string before = fs::current_path();
+  fs::current_path(tree.path);
+  const vouch::Guard relative(vouch::Policy::load(linked));
+  setenv("VOUCH_POLICY", linked.c_str(), 1);
+  const vouch::Guard named(vouch::Policy::load());
+  unsetenv("VOUCH_POLICY");
+  fs::current_path(before);
+  check(answer(relative) == vouch::REASON_REVOKED, "by a path from the working folder");
+  check(answer(named) == vouch::REASON_REVOKED, "by VOUCH_POLICY");
+
   // An MCP tools/call.
   Json params = Json::object();
   params.set("name", Json::text("read_customer"));
