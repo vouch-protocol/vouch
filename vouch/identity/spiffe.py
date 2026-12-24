@@ -1044,7 +1044,7 @@ def issue_binding(
 
     Args:
       signer: the agent, as a :class:`vouch.Signer` or a
-        :class:`vouch.Agent` (it must hold its Ed25519 key, or sign through a
+        :class:`vouch.AgentIdentity` (it must hold its Ed25519 key, or sign through a
         backend).
       svid: the workload's checked SVID (:func:`fetch_svid`,
         :func:`x509_svid_facts`, :func:`jwt_svid_facts`), or a SPIFFE ID

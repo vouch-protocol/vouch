@@ -63,6 +63,8 @@ git commit -m "Secure commit"
 
 Setting up an agent instead of git signing? `vouch onboard --quick` makes a working identity, a `vouch-policy.json`, a verifier and a heartbeat setup in one command.
 
+New to this? [The first lesson](examples/notebooks/01-first-guarded-server.ipynb) is a notebook you can run: start a guarded server, sign a call, see a wrong call refused, then share a smaller permission with a second agent.
+
 ---
 
 ## What Vouch Protocol is
@@ -335,6 +337,15 @@ credential = signer.sign(
 print(json.dumps(credential)[:80])
 ```
 
+Or make an identity right in your code. `AgentIdentity` holds a key and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. `AgentIdentity` needs version 4.5.0 or newer (`pip install "vouch-protocol>=4.5.0"`).
+```python
+from vouch import AgentIdentity
+
+me = AgentIdentity(persist=False)   # a throwaway did:key, kept in memory
+credential = me.sign(action="read", target="reports-api", resource="reports/q3")
+print(credential["issuer"] == me.did)
+```
+
 To sign every tool call an agent makes, with no wiring and nothing for the model to remember:
 ```python
 from vouch import sign_tools, current_credential
@@ -442,6 +453,16 @@ You can also write the policy by hand. This one lets a single agent pay invoices
 }
 ```
 
+Or write the same rules in Python, with no JSON. They are checked exactly as the file is, and `Rules()` on its own allows nothing:
+
+```python
+from vouch.policy import Rules
+
+rules = Rules(target="payments", issuers=["did:key:z6Mk..."]).allow("pay", resource="invoice/*")
+```
+
+Pass `rules` wherever a policy goes: `Guard(rules)`, `FastMCP("payments", policy=rules)`, or `vouch.verify(credential, policy=rules)`. `vouch.verify` then checks the credential against those rules too.
+
 Then one guard decides every call, and a thin adapter puts it in front of your framework. Each credential must name exactly this call (its action, this service as the target, and the call's resource), come from a trusted issuer, live no longer than the policy allows, and be unused. It is marked used only after every other check passes.
 
 ```python
@@ -492,6 +513,14 @@ def pay_invoice(number: str) -> str:
 # For a tool that spends, amount="amount" holds a grant's spending cap to what it really spends.
 # Already have a server? vouch.guard.mcp.guard_server(server, resource={"pay_invoice":
 # "invoice/{number}"}) guards its tool calls.
+```
+
+On the calling side, one line signs a call and sends it. `call` reads what the server says to sign for the tool, signs exactly that with a new credential, and sends it. If the server doesn't say clearly, nothing is sent:
+
+```python
+result = await agent_id.call(session, "pay_invoice", number="42", target="payments")
+# agent_id is your vouch.AgentIdentity; session is your MCP ClientSession (on mcp 2.x, a Client).
+# With a grant, leave out target=: the grant's target is used.
 ```
 
 ```python
@@ -819,7 +848,7 @@ Release 4.0 is a simplification. The same protocol, with fewer ways to do each t
 - One guard engine (`vouch.guard.Guard`) behind every receiving side, instead of one per framework.
 - One policy file (`vouch-policy.json`) instead of a pile of environment variables and rule files.
 - One signing sidecar (the Go program), and one key variable (`VOUCH_KEY`).
-- One package with extras. `import vouch` gives 42 names, and everything else is at its full module path.
+- One package with extras. `import vouch` gives 43 names, and everything else is at its full module path.
 
 The [CHANGELOG](CHANGELOG.md) has the full list and an "Upgrading to 4.0" guide that maps every removed name to its replacement.
 

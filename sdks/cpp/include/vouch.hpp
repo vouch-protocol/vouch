@@ -1,12 +1,14 @@
 // Vouch Protocol C++ ergonomic layer (header-only).
 //
-// Mirrors the Agent helper in the Python and TypeScript SDKs over the C ABI in
+// Mirrors the AgentIdentity helper (also called Agent) in the Python and
+// TypeScript SDKs over the C ABI in
 // vouch_core.h: one object that holds an identity and signs and verifies, so
 // callers do not build credential JSON or pass seeds and public keys by hand.
 // The credential body is built in-language, the same way the other SDKs build
 // it, and the crypto goes through the core. The wire format is unchanged.
+// vouch::AgentIdentity and vouch::Agent are the same class; Agent keeps working.
 //
-//   vouch::Agent agent = vouch::Agent::create("agent.example");
+//   vouch::AgentIdentity agent = vouch::AgentIdentity::create("agent.example");
 //   std::string signed_cred = agent.sign("read", "did:web:files", "https://files/x");
 //   bool ok = agent.verify(signed_cred);
 
@@ -492,6 +494,11 @@ class Agent {
   std::shared_ptr<std::map<std::string, double>> seen_ = std::make_shared<std::map<std::string, double>>();
   std::shared_ptr<std::mutex> mutex_ = std::make_shared<std::mutex>();
 };
+
+// Another name for Agent, and the clearer one: it holds an identity and signs
+// with it. It is the same class (a type alias), so code that uses vouch::Agent
+// keeps working unchanged.
+using AgentIdentity = Agent;
 
 // The digest of a signed grant (a JSON object, proof included): "u" +
 // base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A sub-grant carries its

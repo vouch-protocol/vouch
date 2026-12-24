@@ -19,9 +19,9 @@ print("=" * 50)
 # =============================================================================
 
 # Three did:key identities, kept in memory. Nothing is hosted.
-human = vouch.Agent(persist=False)
-orchestrator = vouch.Agent(persist=False)
-worker = vouch.Agent(persist=False)
+human = vouch.AgentIdentity(persist=False)
+orchestrator = vouch.AgentIdentity(persist=False)
+worker = vouch.AgentIdentity(persist=False)
 
 print("Chain Participants:")
 print(f"   Human:        {human.did}")
@@ -111,7 +111,7 @@ except ValueError as e:
     print(f"   Wider resource refused: {e}")
 
 # A root nobody trusts: the same credential with a different trusted root.
-outsider = vouch.Agent(persist=False)
+outsider = vouch.AgentIdentity(persist=False)
 second = worker.sign(
     action="read",
     target="database",

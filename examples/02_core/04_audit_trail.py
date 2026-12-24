@@ -21,14 +21,14 @@ print("=" * 50)
 
 # The auditor is the authority that issues certificates. allow_key_export lets
 # us hand its key to the Auditor class. Both identities are did:key, in memory.
-auditor_identity = vouch.Agent(persist=False, allow_key_export=True)
+auditor_identity = vouch.AgentIdentity(persist=False, allow_key_export=True)
 auditor = Auditor(
     private_key_json=auditor_identity.private_key_jwk,
     issuer_did=auditor_identity.did,
 )
 
 # The agent whose actions we log.
-agent = vouch.Agent(persist=False)
+agent = vouch.AgentIdentity(persist=False)
 
 print(f"Auditor DID: {auditor.get_issuer_did()}")
 print(f"Agent DID:   {agent.did}")

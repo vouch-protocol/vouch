@@ -242,9 +242,9 @@ A guard decides whether a call may run. Build a `Guard` from a policy file. It's
 the same engine and the same `vouch-policy.json` the Python guards use.
 
 ```ts
-import { Agent, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';
 
-const agent = await Agent.create(undefined, { persist: false });
+const agent = await AgentIdentity.create(undefined, { persist: false });
 const guard = new Guard(policyFromObject({
   version: 1,
   target: 'ledger',
@@ -264,6 +264,8 @@ const credential = await agent.sign({
 });
 console.log(await transfer({ amount: 10, to: 'bob', credential }));
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. In TypeScript, import `AgentIdentity` from `@vouch-protocol-official/sdk`.
 
 `new Guard()` with nothing in it finds the policy by itself: the file
 `VOUCH_POLICY` names, then `./vouch-policy.json`. `loadPolicy()` reads the same
@@ -415,9 +417,9 @@ Code that decides issuer trust itself passes `requirePinnedDidKey: false`.
 dependency):
 
 ```typescript
-import { Agent, signAiSdkTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signAiSdkTools } from '@vouch-protocol-official/sdk';
 
-const agent = await Agent.create();
+const agent = await AgentIdentity.create();
 const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
 ```
 
@@ -448,9 +450,9 @@ const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-a
 - `@mastra/core` is an optional peer dependency.
 
 ```typescript
-import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
 
-const me = await VouchAgent.create();
+const me = await AgentIdentity.create();
 const tools = signMastraTools({ readDay }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' });
 ```
 

@@ -48,6 +48,8 @@ export const HELP_SECTIONS: HelpSection[] = [
         body: `
 This guide gets you from nothing to a signed and checked credential in Python. Use it when you want to try Vouch Protocol on your laptop before you put anything online.
 
+New to this? The first lesson is a notebook you can run: start a guarded server, sign a call, see a wrong call refused, then share a smaller permission with a second agent. [Open the first lesson](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb).
+
 ## Install
 
 \`\`\`bash
@@ -205,7 +207,9 @@ Where each one lives in code:
 - guard adapters under \`vouch.guard\`
 - frameworks under \`vouch.integrations\`
 
-\`import vouch\` loads none of them, so it stays small and fast. You can import the names most programs need straight from \`vouch\`: \`Agent\`, \`Signer\`, \`Verifier\`, \`sign\`, \`verify\`, \`sign_tools\`, \`delegate\`, \`grant_chain\`, \`Guard\`, \`Call\`, \`Decision\`, \`Policy\`, \`load_policy\`, \`StatusList\`, \`RevocationRegistry\`, \`HeartbeatSession\`, \`AuditTrail\` and a few more. Import anything else from its module, for example \`from vouch.crypto import jcs\`.
+\`import vouch\` loads none of them, so it stays small and fast. You can import the names most programs need straight from \`vouch\`: \`AgentIdentity\`, \`Signer\`, \`Verifier\`, \`sign\`, \`verify\`, \`sign_tools\`, \`delegate\`, \`grant_chain\`, \`Guard\`, \`Call\`, \`Decision\`, \`Policy\`, \`load_policy\`, \`StatusList\`, \`RevocationRegistry\`, \`HeartbeatSession\`, \`AuditTrail\` and a few more. Import anything else from its module, for example \`from vouch.crypto import jcs\`.
+
+\`AgentIdentity\` holds an identity and signs with it. \`Agent\` is the same class under its older name, so code that uses \`Agent\` keeps working. In TypeScript, import \`AgentIdentity\` from \`@vouch-protocol-official/sdk\`. The new name needs Vouch Protocol 4.5.0 or newer in Python, and 5.5.0 or newer of the TypeScript SDK.
 
 The framework packages you used to install on their own are now extras of the same names. The MCP signer is \`pip install vouch-mcp-signer\`, which is the same as \`pip install "vouch-protocol[mcp-signer]"\`.
 
@@ -584,7 +588,7 @@ bool ok = Vouch.VerifyProof(signed, publicB64);
 
 On an error, the wrapper throws a \`VouchException\` and frees the native memory for you. .NET checks exactly the same bytes as every other SDK.
 
-\`VouchAgent.Verify\` makes its decision on the Rust core. It accepts the agent's own credentials, and those of issuers it trusts. Name a trusted issuer with \`agent.Trust(did, publicKey)\`. The same call is \`trust\` on the JVM, \`trust(did:publicKey:)\` in Swift and \`Agent::trust\` in C++.
+\`VouchAgent.Verify\` makes its decision on the Rust core. It accepts the agent's own credentials, and those of issuers it trusts. Name a trusted issuer with \`agent.Trust(did, publicKey)\`. The same call is \`trust\` on the JVM, \`trust(did:publicKey:)\` in Swift and \`AgentIdentity::trust\` in C++ (\`vouch::AgentIdentity\` is the same class as \`vouch::Agent\`).
 
 Two more rules: a did:key is accepted only after you've named it there, and a short-lived credential is accepted only once.
 
@@ -747,7 +751,7 @@ Each proof also carries a copy of the credential's \`@context\`, as the eddsa-jc
 
 \`vouch init\` saves the identity as a file in \`~/.vouch/keys\`. If you give a passphrase, the file is locked with it. The \`vouch\` commands, \`vouch.sign_tools\` and the sidecar all read that folder.
 
-In Python, \`Agent()\` keeps a new identity in memory unless you set a store. \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it. \`agent.save(password=...)\` locks it.
+In Python, \`AgentIdentity()\` makes an identity and saves it to the most secure store available: the OS keyring when the \`keyring\` package is installed, or a locked file when \`VOUCH_KEY_PASSPHRASE\` is set. With neither, it keeps the identity in memory and says so. \`AgentIdentity(persist=False)\` keeps it in memory. \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it. \`agent.save(password=...)\` locks it.
 
 For servers, use the cloud key helpers in \`vouch/keys/kms.py\`:
 
@@ -1382,13 +1386,13 @@ See it in the browser: the [interactive demos](/demos/identity/#enrollment) show
 Each device makes its own key. The root grants that device's DID a limited set of actions.
 
 \`\`\`python
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.identity.fleet import enroll_device
 
-root = Agent("alice.example")
+root = AgentIdentity("alice.example")
 trusted_roots = {root.did: root.public_key_jwk}
 
-phone = Agent()  # a did:key minted on the phone
+phone = AgentIdentity()  # a did:key minted on the phone
 grant = enroll_device(
     root,
     device_did=phone.did,
@@ -1576,6 +1580,8 @@ All three are ordinary Verifiable Credentials, with the same \`eddsa-jcs-2022\` 
 2. **Recognized issuer** (\`RecognizedIssuerCredential\`): the root issues it. It names an issuer, what that issuer may do (\`recognizedActions\`: \`issueAgentIdentity\`, \`issueRobotIdentity\`), and points back to the root (\`recognizedIn\`).
 3. **Agent identity** (\`AgentIdentityCredential\`): a recognised issuer issues it about some other DID. It ties the agent's DID to facts such as owner, model and capability class.
 
+An \`AgentIdentityCredential\` is different from an \`AgentIdentity\`: it is a credential an authority signs about an agent identity. \`build_agent_identity\` makes one; it does not make an \`AgentIdentity\` object.
+
 ## Build a chain in Python
 
 \`\`\`python
@@ -1755,9 +1761,9 @@ The same flow in one Python file, with three in-memory identities:
 
 \`\`\`python
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 
-company, agent, worker = Agent(persist=False), Agent(persist=False), Agent(persist=False)
+company, agent, worker = AgentIdentity(persist=False), AgentIdentity(persist=False), AgentIdentity(persist=False)
 
 grant = company.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
@@ -1781,11 +1787,11 @@ A verifier accepts a credential once, so checking the same credential a second t
 The same flow in TypeScript (save it as a \`.mts\` file):
 
 \`\`\`typescript
-import { Agent, grantChain, verify } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, grantChain, verify } from '@vouch-protocol-official/sdk';
 
-const company = await Agent.create(undefined, { persist: false });
-const agent = await Agent.create(undefined, { persist: false });
-const worker = await Agent.create(undefined, { persist: false });
+const company = await AgentIdentity.create(undefined, { persist: false });
+const agent = await AgentIdentity.create(undefined, { persist: false });
+const worker = await AgentIdentity.create(undefined, { persist: false });
 
 const grant = await company.delegate({
   action: 'submit_claim', target: 'claim:HC-001', resource: 'orders', to: agent.did,
@@ -1863,7 +1869,7 @@ Before it signs, the signer checks the signature of every grant above it. A gran
 
 To check what you were handed, run \`vouch verify grant.json\`, or \`vouch verify chain.json\` for a whole chain. A sub-grant alone only proves who signed it. The chain shows whether it comes from a root you trust.
 
-Here the sub-agent from the chain above (the one holding \`chain\`) passes part of its grant to a helper. In Python, the agent holding a grant (or a chain) passes it on with one call. An \`Agent\` does the same with \`agent.delegate(..., parent_credential=chain)\`:
+Here the sub-agent from the chain above (the one holding \`chain\`) passes part of its grant to a helper. In Python, the agent holding a grant (or a chain) passes it on with one call. An \`AgentIdentity\` does the same with \`agent.delegate(..., parent_credential=chain)\`:
 
 \`\`\`python
 import vouch
@@ -1952,12 +1958,12 @@ The keys of the grant issuers come from one of: did:key, their did:web DID docum
 
 \`\`\`python
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 
 # Three did:web identities, checked here with nothing hosted.
-company = Agent("company.example", persist=False)
-agent = Agent("agent.example", persist=False)
-worker = Agent("worker.example", persist=False)
+company = AgentIdentity("company.example", persist=False)
+agent = AgentIdentity("agent.example", persist=False)
+worker = AgentIdentity("worker.example", persist=False)
 
 grant = company.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
@@ -2087,6 +2093,30 @@ import { Guard } from '@vouch-protocol-official/sdk';
 const guard = new Guard();
 \`\`\`
 
+## Write the rules in Python {#rules-in-python}
+
+You can write the same rules in Python, with no JSON:
+
+\`\`\`python
+from vouch.guard.mcp import FastMCP
+from vouch.policy import Rules
+
+rules = (
+    Rules(target="crm", roots=["did:key:z6Mk..."])
+    .allow("read_customer", resource="customers/**")
+    .allow("update_customer", resource="customers/*", tier="sensitive")
+)
+mcp = FastMCP("crm", policy=rules)
+\`\`\`
+
+- \`Rules\` writes the policy file's own text and reads it the same way the file is read. So the checks are the same, and so are the messages.
+- \`Rules()\` allows nothing. Each \`.allow(...)\` adds one rule, and every rule needs a resource.
+- \`roots=\` and \`issuers=\` fill the \`trust\` section. Any other section goes in by its name, as in the file: \`credential={"maxLifetime": "10m"}\`.
+- A rule is for every caller the policy trusts, unless you name one with \`did=\`.
+- A mistake stops at the line that made it, with the same message the file gives: \`<rules>: /rules/0/allow/0/resource: must be a non-empty string\`.
+
+Use it wherever a policy goes: \`Guard(rules)\`, \`FastMCP(policy=rules)\`, the MCP signer, and \`vouch.verify(credential, policy=rules)\`, which then checks the credential against the rules too. \`rules.to_dict()\` gives the same rules as a policy file's JSON, to save or to check with \`vouch policy check\`.
+
 ## Add or remove a trusted root
 
 \`\`\`bash
@@ -2155,11 +2185,11 @@ Because they share the engine, they share the same safe defaults. There's nothin
 
 \`\`\`python
 import json
-from vouch import Agent, Guard, load_policy
+from vouch import AgentIdentity, Guard, load_policy
 from vouch.exceptions import Refused
 from vouch.guard import call_resource, current_passport, require
 
-agent = Agent(persist=False)
+agent = AgentIdentity(persist=False)
 json.dump({
     "version": 1,
     "target": "ledger",
@@ -2196,9 +2226,9 @@ To decide a call yourself, use \`guard.check(credential, Call(action=..., resour
 ## Ask it in TypeScript
 
 \`\`\`ts
-import { Agent, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';
 
-const agent = await Agent.create(undefined, { persist: false });
+const agent = await AgentIdentity.create(undefined, { persist: false });
 const guard = new Guard(policyFromObject({
   version: 1,
   target: 'ledger',
@@ -2950,9 +2980,9 @@ Where a framework has two entry points (a tool wrapper, and a middleware or hook
 For the Vercel AI SDK (version 5 and later), \`signAiSdkTools\` signs each tool before it runs:
 
 \`\`\`typescript
-import { Agent, signAiSdkTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signAiSdkTools } from '@vouch-protocol-official/sdk';
 
-const agent = await Agent.create();
+const agent = await AgentIdentity.create();
 const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
 await generateText({ model, tools, prompt: 'Weather in Paris?' });
 \`\`\`
@@ -3044,7 +3074,7 @@ If your agents run in workspaces with certificates of their own (SPIFFE), the se
 
 This works with both lines of the MCP Python SDK. mcp 2.x speaks the newest revision of MCP (2026-07-28) and needs Python 3.11 or newer. mcp 1.x, from 1.24 on, speaks the ones before it. pip picks the line that fits your other packages, and your code stays the same. Settings such as \`host=\`, \`port=\` and \`stateless_http=True\` still go to \`FastMCP(...)\` on either line. To serve the app under a path on mcp 2.x, mount it there, such as \`Mount("/tools", app=mcp.sse_app())\`: it finds its own path.
 
-In the newest revision a call can come with no session, and a tool can ask the caller a question before it finishes. The caller then sends the same call again with the answer. Each of those calls is checked on its own and needs a credential of its own, so one credential never covers two rounds. \`vouch connect\` signs each round for you. A credential covers the call: the tool, the target and the arguments. So let the tool itself act on the answer.
+In the newest revision a call can come with no session, and a tool can ask the caller a question before it finishes. The caller then sends the same call again with the answer. Each of those calls is checked on its own and needs a credential of its own, so one credential never covers two rounds. \`vouch connect\` signs each round for you, up to three rounds for one call. If the server asks for more, the call stops there. A credential covers the call: the tool, the target and the arguments. So let the tool itself act on the answer.
 
 On mcp 2.x a parameter can be worked out for the tool, such as a question for the user (\`Annotated[..., Resolve(...)]\`). The SDK does that after the call is checked. The tool's own checks on its arguments, the server's middleware and its extensions run after the check too. A credential covers what the client sent, so a worked-out value isn't part of it. Each server checks every call itself, so a gateway and the server it passes calls on to, in the same program, each check them with their own rules.
 
@@ -3098,11 +3128,29 @@ These are the policy settings a server reads:
 
 If your users call the server from Codex, Claude Code or another assistant, one command does all of this section for them: \`vouch connect https://your-server/mcp\`. See [Connect Codex or Claude Code to a protected server](#connect-an-assistant).
 
-In a program of your own, the client signs each call itself. It sends the credential in the MCP request's \`_meta\` field, under \`com.vouch-protocol/credential\` (\`vouch.guard.CREDENTIAL_META_KEY\`). That keeps it out of the model's sight.
+## One line from Python {#call-from-python}
+
+In a program of your own, one line signs a call and sends it:
+
+\`\`\`python
+result = await agent_id.call(session, "read_file", path="reports/q3.txt", target="files")
+\`\`\`
+
+- \`agent_id\` is your \`vouch.AgentIdentity\`. \`session\` is the MCP client session you opened, or on mcp 2.x a \`Client\`.
+- The server tells every client what to sign for each tool. \`call\` reads that, and signs exactly that.
+- Each call gets a new credential that lasts 60 seconds. It goes in the call's \`_meta\`, out of the model's sight.
+- On the newest MCP, a tool can ask a question before it finishes. \`call\` signs each round again, up to three rounds for one call.
+- \`target=\` is the name the server's policy checks calls against. It is the server's name, unless its policy names another. With a grant, leave it out: \`call\` uses the grant's target. Pass the grant with \`parent_credential=grant\`, or start the program with \`VOUCH_GRANT=grant.json\`.
+
+If the server doesn't say clearly what to sign for a tool, the call is not sent. It's the same when the arguments don't fit, or when the grant doesn't cover the call. You get \`CallNotSent\`, and the message says what to fix. A call is never sent unsigned.
+
+## Sign each call by hand {#sign-by-hand}
+
+To sign each call yourself, send the credential in the MCP request's \`_meta\` field, under \`com.vouch-protocol/credential\` (\`vouch.guard.CREDENTIAL_META_KEY\`). That keeps it out of the model's sight.
 
 - The credential's action is the tool's name.
 - Its target is the policy's \`target\`.
-- Its resource is the tool's \`resource=\` template filled in from the call's arguments. The server shows the template in the tool's description, and to programs in the tool's \`_meta\` under \`com.vouch-protocol/intent\`. A tool with no \`resource=\` is signed for the arguments themselves, as JSON.
+- Its resource is the tool's \`resource=\` template filled in from the call's arguments. The server shows the template in the tool's description, and to programs in the tool's \`_meta\` under \`com.vouch-protocol/intent\`. A tool with no \`resource=\` is signed for the arguments themselves, as JSON, and its \`_meta\` says so: \`{"arguments": "all"}\`.
 
 \`\`\`python
 from vouch import sign_intent
@@ -3359,10 +3407,10 @@ The credential names the action, the target and the exact request.
 
 \`\`\`python
 import json
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.guard import http_resource
 
-caller = Agent(persist=False)      # in your deployment, the issuer is a separate service or agent
+caller = AgentIdentity(persist=False)      # in your deployment, the issuer is a separate service or agent
 body = b'{"amount": 10}'
 credential = caller.sign(
     action="charge",
@@ -4697,11 +4745,11 @@ Here are two ways to take back what you handed out. Both use in-memory did:key i
 **A lost device.** The root enrolls each device. A \`DeviceRegistry\` remembers the ones you revoke. \`verify_delegated_chain\` then refuses every chain issued by, or delegated to, a revoked device:
 
 \`\`\`python
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain
 
-root = Agent(persist=False)     # your root identity (a did:key)
-phone = Agent(persist=False)    # a device, with its own key
+root = AgentIdentity(persist=False)     # your root identity (a did:key)
+phone = AgentIdentity(persist=False)    # a device, with its own key
 registry = DeviceRegistry()
 
 grant = enroll_device(
@@ -5534,13 +5582,13 @@ The gate is part of the guard engine. Here's how it fits together:
 You get one decision back:
 
 \`\`\`python
-from vouch import Agent, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator
+from vouch import AgentIdentity, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator
 from vouch.guard import AuthorityFacts
 from vouch.credential import sign_session_voucher
 from vouch.keys import generate_identity
 from vouch.status.authority import sign_authority_state
 
-agent = Agent(persist=False)
+agent = AgentIdentity(persist=False)
 validator_key = Signer.from_keypair(generate_identity())
 authority = Signer.from_keypair(generate_identity())
 
@@ -5635,13 +5683,13 @@ The quorum has to be reachable and willing to sign at that instant. That's what 
 \`\`\`python
 import uuid
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from vouch import Agent, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator
+from vouch import AgentIdentity, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator
 from vouch.guard import AuthorityFacts
 from vouch.keys import generate_identity
 from vouch.status.authority import build_live_authority_cosign, verify_live_authority_cosign
 from vouch.credential import sign_session_voucher
 
-agent = Agent(persist=False)
+agent = AgentIdentity(persist=False)
 validator_key = Signer.from_keypair(generate_identity())
 validator = HeartbeatValidator(validator_did=validator_key.did)
 session = HeartbeatSession(subject_did=agent.did, signer=agent.signer,

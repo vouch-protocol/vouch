@@ -20,7 +20,7 @@ print("=" * 50)
 # =============================================================================
 
 # Create an identity (simulating a client) and have it sign a request.
-client = vouch.Agent(persist=False)
+client = vouch.AgentIdentity(persist=False)
 
 credential = client.sign(
     action="POST",
@@ -97,7 +97,7 @@ auth_result = verify_and_authorize(fresh, allowed_dids)
 print(f"   Allowed: {auth_result['allowed']}")
 print(f"   Agent DID: {auth_result.get('agent_did', 'N/A')}")
 
-stranger = vouch.Agent(persist=False)
+stranger = vouch.AgentIdentity(persist=False)
 stranger_cred = stranger.sign(
     action="POST", target="account_456", resource="https://api.bank.example.com/transfer"
 )

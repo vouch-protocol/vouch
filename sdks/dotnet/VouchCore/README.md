@@ -12,6 +12,7 @@ the exact same bytes as every other Vouch SDK. Apache-2.0.
 - Data Integrity proofs (`eddsa-jcs-2022`): sign + verify, with validity-window checks
 - Post-quantum proof set verification (Ed25519 with ML-DSA-44, SLH-DSA-SHA2-128s, or both), and SLH-DSA keygen, sign and verify. The earlier composite proof is refused
 - BitstringStatusList revocation checks
+- `AgentIdentity` holds an identity, signs and verifies. It is a `VouchAgent` with a clearer name, so code that uses `VouchAgent` keeps working. Python, TypeScript, C++, Swift, .NET and Java all use the name `AgentIdentity`.
 
 ## Build
 

@@ -54,9 +54,9 @@ const GUARDED = new WeakMap<object, Guard>();
  *
  * @example
  * ```ts
- * import { Agent, Guard, callResource, policyFromObject, requireGuard } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, Guard, callResource, policyFromObject, requireGuard } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create(undefined, { persist: false });
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const guard = new Guard(policyFromObject({
  *   version: 1,
  *   target: 'ledger',

@@ -2,7 +2,7 @@
 
 The Python SDK (`vouch-protocol` on PyPI) is how you sign, verify and guard agent actions from Python. It's the reference implementation: it has the most complete set of features, and the other languages copy its API.
 
-`import vouch` gives you the 42 names most programs need (`Agent`, `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
+`import vouch` gives you the 43 names most programs need (`AgentIdentity`, `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
 
 The code is laid out by job:
 
@@ -65,10 +65,10 @@ signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
 signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.com")
 ```
 
-For everyday use, `Agent` keeps the identity for you:
+For everyday use, `AgentIdentity` keeps the identity for you. `Agent` is the same class under its older name, so code that uses `Agent` keeps working:
 
-- `Agent()` makes an identity and saves it to the most secure store available. `Agent(persist=False)` keeps it in memory.
-- `Agent.load(private_key_jwk, did)` loads one back.
+- `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.
+- `AgentIdentity.load(private_key_jwk, did)` loads one back.
 - `agent.sign(action=..., target=..., resource=...)` signs. `amount=` states what the action spends, when a grant caps spending.
 - `vouch.open_keystore()` opens the keystore at `~/.vouch/keys` (`$VOUCH_DIR/keys`).
 - `vouch.resolve_did(did)` fetches a DID document (a `did:key` offline; `did:web` and `did:webvh` over the network).
@@ -190,6 +190,17 @@ The same engine sits behind `vouch.guard.require` for functions, `vouch.guard.mc
 By default, every guard keeps a credential to one hour, binds it to the exact call, accepts it once, and always applies the rules. See `reference/integrations.md` for the code.
 
 To sign a list of tools in one line, use `vouch.sign_tools([...])`.
+
+To write the rules in Python, with no JSON, use `vouch.policy.Rules`:
+
+```python
+from vouch.policy import Rules
+
+rules = Rules(target="crm", roots=[boss_did]).allow("read_customer", resource="customers/**")
+guard = Guard(rules)
+```
+
+`Rules` writes the policy file's own text and reads it with the same loader, so the checks and the messages are the same. `Rules()` allows nothing. Each `.allow(...)` adds one rule, and every rule needs a resource. A rule is for every caller the policy trusts, unless `did=` names one. Use it wherever a policy goes: `Guard`, `FastMCP(policy=...)`, the MCP signer and `vouch.verify(..., policy=...)`, which then checks the credential against the rules too. `rules.to_dict()` gives the policy file's JSON.
 
 ## Session Vouchers (Heartbeat Protocol)
 

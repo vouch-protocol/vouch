@@ -67,7 +67,7 @@ print("PART 3: LangChain WITH Vouch Protocol")
 print("=" * 60)
 
 # A did:key identity kept in memory (nothing is hosted).
-agent = vouch.Agent(persist=False)
+agent = vouch.AgentIdentity(persist=False)
 print(f"\n   Agent Identity: {agent.did[:50]}...")
 
 
@@ -107,7 +107,7 @@ print("PART 4: Attack Defeated - Forgery Detected")
 print("=" * 60)
 
 # Attacker forges a new credential with their own key (they do not have the real one)
-attacker = vouch.Agent(persist=False)
+attacker = vouch.AgentIdentity(persist=False)
 forged_credential = sign_call(attacker, forged_call)
 
 print("\n   Attacker forges: transfer $50,000 to attacker_account")

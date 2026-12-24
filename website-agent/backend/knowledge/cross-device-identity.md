@@ -33,13 +33,13 @@ Think of a company credit card. The company never hands out its master account. 
 ## Enroll a device
 
 ```python
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.identity.fleet import enroll_device
 
-root = Agent("alice.example")
+root = AgentIdentity("alice.example")
 trusted_roots = {root.did: root.public_key_jwk}
 
-phone = Agent()  # a did:key minted on the phone
+phone = AgentIdentity()  # a did:key minted on the phone
 grant = enroll_device(
     root,
     device_did=phone.did,
@@ -48,6 +48,8 @@ grant = enroll_device(
     resource="https://api.bank/invoices",
 )
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 ## Sign and verify
 

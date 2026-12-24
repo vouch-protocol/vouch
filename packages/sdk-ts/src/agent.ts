@@ -1,8 +1,11 @@
 /**
- * The `Agent` wrapper: one object that holds an identity and signs/verifies.
+ * The `AgentIdentity` wrapper: one object that holds an identity and signs/verifies.
+ *
+ * `AgentIdentity` and `Agent` are two names for the same class. `Agent` is the
+ * older name and keeps working everywhere, with no warning.
  *
  * ```typescript
- * const agent = await Agent.create('agent.example');
+ * const agent = await AgentIdentity.create('agent.example');
  * const signed = await agent.sign({
  *   action: 'read', target: 'did:web:files', resource: 'https://files/x',
  * });
@@ -76,9 +79,9 @@ export interface AgentVerifyOptions extends VerifyOptions {
  *
  * @example
  * ```ts
- * import { Agent } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create(undefined, { persist: false }); // a did:key, in memory only
+ * const agent = await AgentIdentity.create(undefined, { persist: false }); // a did:key, in memory only
  * const credential = await agent.sign({
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });
@@ -380,6 +383,25 @@ export class Agent {
     return location;
   }
 }
+
+/**
+ * Another name for {@link Agent}, and the clearer one: it holds an identity and
+ * signs with it. It is the same class, not a copy, so `instanceof`, saved keys
+ * and every method and option are the same under both names.
+ *
+ * @example
+ * ```ts
+ * import { AgentIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const me = await AgentIdentity.create(undefined, { persist: false });
+ * const credential = await me.sign({
+ *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
+ * });
+ * ```
+ */
+export const AgentIdentity = Agent;
+/** Another name for {@link Agent}: the same class. */
+export type AgentIdentity = Agent;
 
 /**
  * The identity `store` holds for `did`, or null when it holds none. The file

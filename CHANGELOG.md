@@ -15,10 +15,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The website lists it.** The reference page for each reason shows a "What to do" line. The FAQ and the help guides explain how to use it.
 - **Signed tool calls say it too.** When `@signed` or a framework helper cannot sign a call, the error has a `help` value, and the text the model reads ends with it.
 - **The docs say who decides trust.** When a signer is not trusted, the caller gets a credential from someone the server trusts. Only the server's owner decides to trust someone new.
+- **New name: `AgentIdentity`.** It is the same as `Agent`, which keeps working. In most AI tools "agent" means the AI that thinks and acts. Ours holds an identity and signs, so the new name says what it does. Both names are one class, so saved keys, `isinstance` and every method and argument are the same. Nothing to change in your code.
+
+  ```python
+  from vouch import AgentIdentity
+  me = AgentIdentity(persist=False)   # the same as Agent(persist=False)
+  ```
+
+  In TypeScript, `import { AgentIdentity } from '@vouch-protocol-official/sdk'`. In C++, `vouch::AgentIdentity`, and in Swift, `VouchAgentIdentity`. In .NET and Java a second name would have to be a second class, so there it stays `VouchAgent`.
+- **A first lesson you can run.** `examples/notebooks/01-first-guarded-server.ipynb` walks you through it step by step: start a guarded MCP server with a policy, call a tool in one line and see it allowed, see an unsigned or wrong call refused, then give a helper agent a smaller permission and see it stay inside it. It uses throwaway keys in a temporary folder, and works with MCP 1.x and 2.x.
+- **Call a guarded MCP tool in one line.** Before, you described each call twice: once to sign it and once to send it. Now one line does both: `await agent_id.call(session, "read_customer", id=1, target="crm")`. It reads what the server says to sign for that tool, signs exactly that with a new credential, and sends it. On the newest MCP it signs each round of a call again, up to three rounds for one call. If the server doesn't say clearly what to sign, or the call doesn't fit, or your grant doesn't cover it, nothing is sent: you get `CallNotSent`, and the message says what to fix. With a grant you can leave out `target=`: the grant's target is used. It works with MCP 1.x and 2.x.
+- **Write your rules in Python.** `Rules` writes the same rules as `vouch-policy.json`, with no JSON. For example: `Rules(target="crm", roots=[boss]).allow("read_customer", resource="customers/**")`. It is checked exactly as the file is, and a mistake gives the same message. `Rules()` on its own allows nothing. Use it wherever a policy goes: `Guard(rules)`, `FastMCP(policy=rules)`, the MCP signer and `vouch.verify(..., policy=rules)`.
+- **A guarded MCP server now says what to sign for every tool.** Before, it said so only for a tool with `resource=`. Now a tool that signs all its arguments says so too, as `{"arguments": "all"}` in the tool's `_meta`. That is what lets `call` sign any guarded tool. The TypeScript guard (`@vouch-protocol-official/mcp-guard`) says it the same way. A tool whose `resource` or `amount` is a function says nothing there, because only the server knows the function. So `call` does not send a call to it, and says why.
 
 ### Changed
 
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
+
+### Fixed
+
+- **With a policy, `vouch.verify` accepts a delegation grant only when you check it as a grant.** A grant hands permission to another agent, which then signs its own credential for each call. So a grant is never the credential for a call. Under a policy, `vouch.verify` refuses a grant unless you pass `as_grant=True`, as a guard reading that policy does. The MCP signer's verify tool checks a grant as a grant.
+- **`vouch.verify` now applies the allow rules of the policy you pass.** Before, it checked who signed and the credential itself, but skipped the `rules` section. So it could say a credential was valid for an action the rules do not allow. Now, when the policy has rules (a `vouch-policy.json` file, a dict or `Rules`), the credential's action, target and resource must fit them. If they do not, verify refuses it with the reason a guard gives, such as "no matching rule". Under such a policy, a credential that does not say its action, target and resource is refused too. A policy with no `rules` section works as before.
+- **`vouch connect` signs at most three rounds of one call.** On the newest MCP a server can answer a call with a question. The call then goes again with the answer, each time with a new credential. Now one call takes at most three rounds, and at most one of the later rounds may come back with nothing to answer. If the server asks for more, it gets no more credentials, and the client gets an error that says so. `call` keeps to the same limit.
+- **A whole number too big for 64 bits is refused in what a call is signed for.** Most languages read such a number as the nearest value they can hold, so 2**64 and 2**64 + 1 would come out the same. Now the signer refuses to sign a call with one in its arguments, and the guard refuses such a call, whether the tool signs a template or all its arguments. Numbers from -2**63 up to 2**64 - 1 work as before.
 
 ## [4.4.1] - 2026-12-24
 

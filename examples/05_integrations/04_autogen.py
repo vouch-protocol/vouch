@@ -79,9 +79,9 @@ print("PART 3: AutoGen WITH Vouch Protocol")
 print("=" * 60)
 
 # Each agent gets its own identity (a did:key kept in memory)
-assistant = vouch.Agent(persist=False)
-user_proxy = vouch.Agent(persist=False)
-coder = vouch.Agent(persist=False)
+assistant = vouch.AgentIdentity(persist=False)
+user_proxy = vouch.AgentIdentity(persist=False)
+coder = vouch.AgentIdentity(persist=False)
 
 print(f"\n   Assistant DID:  {assistant.did[:45]}...")
 print(f"   UserProxy DID:  {user_proxy.did[:45]}...")
@@ -164,7 +164,7 @@ print("PART 4: Attack Defeated - Injection Detected")
 print("=" * 60)
 
 # Attacker tries to forge a message claiming to be from Coder
-attacker = vouch.Agent(persist=False)
+attacker = vouch.AgentIdentity(persist=False)
 forged = message(
     attacker,
     "assistant",

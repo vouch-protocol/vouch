@@ -1,20 +1,23 @@
 """
-The ``Agent`` wrapper: one object that holds an identity and signs/verifies.
+The ``AgentIdentity`` wrapper: one object that holds an identity and signs/verifies.
+
+``AgentIdentity`` and ``Agent`` are two names for the same class. ``Agent`` is
+the older name and keeps working everywhere, with no warning.
 
 The minimal flow mints keys, builds a Signer from two unpacked fields, then
-carries the public key around separately to verify. ``Agent`` collapses that
+carries the public key around separately to verify. ``AgentIdentity`` collapses that
 into a single object you pass around::
 
-    agent = vouch.Agent("agent.example")          # mints identity, holds signer
+    agent = vouch.AgentIdentity("agent.example")  # mints identity, holds signer
     signed = agent.sign(action="read", target="did:web:files",
                         resource="https://files/x")
     ok, who = agent.verify(signed)                 # knows its own key
     agent.did, agent.public_key_jwk               # plain attributes
 
     # rehydrate from stored keys / env, no new identity minted:
-    agent2 = vouch.Agent.load(private_key_jwk, did)
+    agent2 = vouch.AgentIdentity.load(private_key_jwk, did)
 
-``Agent`` is sugar over the existing :class:`~vouch.signer.Signer`,
+``AgentIdentity`` is sugar over the existing :class:`~vouch.signer.Signer`,
 :class:`~vouch.verifier.Verifier`, and :func:`~vouch.keys.generate_identity`.
 The credential it signs is the same dict those produce; nothing about the wire
 format changes.
@@ -56,11 +59,14 @@ class Agent:
     so an end user does not accidentally pass the raw key around. Signing always
     works regardless, through :meth:`sign`.
 
+    ``AgentIdentity`` is another name for this class: ``AgentIdentity is Agent``.
+    Use either one.
+
     Example:
       ```python
-      from vouch import Agent
+      from vouch import AgentIdentity
 
-      agent = Agent(persist=False)  # a did:key identity, kept in memory only
+      agent = AgentIdentity(persist=False)  # a did:key identity, kept in memory only
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = agent.verify(credential)
       print(ok, passport.iss == agent.did)  # True True
@@ -371,6 +377,53 @@ class Agent:
             trusted_roots=trusted_roots,
         )
 
+    async def call(
+        self,
+        session: Any,
+        tool: str,
+        arguments: Optional[Dict[str, Any]] = None,
+        /,
+        *,
+        target: Optional[str] = None,
+        parent_credential: Optional[ParentCredential] = None,
+        **more_arguments: Any,
+    ) -> Any:
+        """Call a tool on a guarded MCP server: signed, then sent, in one line.
+
+        ``await agent_id.call(session, "read_customer", id=1, target="crm")``.
+        The arguments go by name, or in a dict (``{"id": 1}``) for any name,
+        ``target`` included. ``session`` is an MCP ``ClientSession``, or on
+        MCP 2.x a ``Client``.
+
+        What is signed is what the server publishes for the tool: a resource
+        template filled from the arguments, or all the arguments. The target
+        is ``target=``, or the one the agent's grant is for, and never what
+        the server says. Each call (and on MCP 2.x each round of one, up to
+        three rounds for one call) gets a credential of its own, valid for 60
+        seconds, sent in the call's ``_meta``.
+
+        Returns what ``session.call_tool`` returns; a refusal by the server
+        comes back the same way, as an error result.
+
+        Raises:
+          vouch.exceptions.CallNotSent: the call was not sent, because the
+            server says nothing clear about what to sign for the tool, the
+            arguments do not fit it, or the call is outside the grant. Or a
+            later round was not sent, because the server asked for more
+            rounds than one call may take.
+        """
+        from vouch._mcp_call import call_tool
+
+        return await call_tool(
+            self,
+            session,
+            tool,
+            arguments,
+            target=target,
+            parent_credential=parent_credential,
+            more=more_arguments,
+        )
+
     # -- persistence ----------------------------------------------------------
 
     def save(
@@ -464,4 +517,9 @@ def _public_jwk_from_private(private_key_jwk: str) -> str:
     return key.export_public()
 
 
-__all__ = ["Agent"]
+#: Another name for :class:`Agent`, and the clearer one: it holds an identity
+#: and signs with it. It is the same class, not a copy, so ``isinstance``,
+#: saved keys and every method and argument are the same under both names.
+AgentIdentity = Agent
+
+__all__ = ["Agent", "AgentIdentity"]

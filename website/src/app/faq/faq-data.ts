@@ -133,6 +133,24 @@ Vouch Protocol works with three kinds:
         ],
       },
       {
+        q: 'What is AgentIdentity? Is it different from Agent?',
+        a: `\`AgentIdentity\` holds an identity and signs with it. It is the same class as \`Agent\`, with two names. Many AI tools use "Agent" for the AI that thinks and acts, so \`AgentIdentity\` says more clearly what ours does.
+
+\`Agent\` keeps working. Code that uses it needs no change.
+
+\`\`\`python
+from vouch import AgentIdentity
+agent = AgentIdentity(persist=False)
+\`\`\`
+
+In TypeScript, use \`import { AgentIdentity } from '@vouch-protocol-official/sdk'\`.
+
+An \`AgentIdentityCredential\` is a different thing: it is a credential an authority signs about an agent identity. \`build_agent_identity\` makes one; it does not make an \`AgentIdentity\` object.`,
+        helpLinks: [
+          { label: 'Python quickstart', href: '/help/#quickstart-python' },
+        ],
+      },
+      {
         q: 'What is a Verifiable Credential, and what is the proof on it?',
         a: `A Verifiable Credential is a small piece of signed JSON. It says "the holder of this DID claims X".
 
@@ -230,7 +248,9 @@ curl -fsSL https://vouch-protocol.org/install.sh | sh
 
 Then run \`vouch\` with no arguments and pick from a short menu: sign your git commits, or give an agent its own identity.
 
-Want a full agent setup with no questions? \`vouch onboard --quick\` writes an identity, a policy file (\`vouch-policy.json\`), a verifier and a heartbeat config in one go.`,
+Want a full agent setup with no questions? \`vouch onboard --quick\` writes an identity, a policy file (\`vouch-policy.json\`), a verifier and a heartbeat config in one go.
+
+New to this and want to learn by doing? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb) is a notebook you can run: start a guarded server, sign a call, and share a smaller permission with a second agent.`,
         helpLinks: [
           { label: 'Python quickstart', href: '/help/#quickstart-python' },
           { label: 'Onboarding wizard', href: '/onboard/' },
@@ -347,6 +367,21 @@ Its main parts are \`trust\` (whose credentials you accept), \`credential\` (how
 
 Unknown or duplicate keys are refused, and \`vouch policy check\` points at each problem.`,
         helpLinks: [{ label: 'The policy file', href: '/help/#policy-file' }],
+      },
+      {
+        q: 'Can I write the rules in Python instead of JSON?',
+        a: `Yes. \`Rules\` writes the same rules as the policy file, in Python:
+
+\`\`\`python
+from vouch.policy import Rules
+
+rules = Rules(target="crm", roots=["did:key:z6Mk..."]).allow("read_customer", resource="customers/**")
+\`\`\`
+
+It is read the same way the file is, so the checks are the same, and so are the messages when something is wrong. \`Rules()\` on its own allows nothing. Each \`.allow(...)\` adds one rule, and every rule needs a resource.
+
+Pass it wherever a policy goes: \`Guard(rules)\`, \`FastMCP("crm", policy=rules)\`, or \`vouch.verify(credential, policy=rules)\`. \`vouch.verify\` then checks the credential against those rules too.`,
+        helpLinks: [{ label: 'Write the rules in Python', href: '/help/#rules-in-python' }],
       },
       {
         q: 'Which pip extras are there?',
@@ -658,6 +693,19 @@ None of that lets a call through unchecked. Each call needs a credential of its 
 
 In TypeScript, \`@vouch-protocol-official/mcp-guard\` works with both lines too. On \`@modelcontextprotocol/sdk\` 1.24 and newer, import \`McpServer\` from \`@vouch-protocol-official/mcp-guard\`. On \`@modelcontextprotocol/server\` 2.x, import it from \`@vouch-protocol-official/mcp-guard/server\`.`,
         helpLinks: [{ label: 'A protected MCP server', href: '/help/#protected-mcp-server' }],
+      },
+      {
+        q: 'How do I call a protected MCP tool from my own Python code?',
+        a: `One line signs the call and sends it:
+
+\`\`\`python
+result = await agent_id.call(session, "read_customer", id=1, target="crm")
+\`\`\`
+
+\`agent_id\` is your \`AgentIdentity\`, and \`session\` is your MCP client session (on mcp 2.x, a \`Client\`). The server says what to sign for each tool, and \`call\` signs exactly that, with a new credential for each call. With a grant, leave out \`target=\`: the grant's target is used.
+
+If the server doesn't say clearly what to sign, or the call doesn't fit, nothing is sent. You get \`CallNotSent\`, and the message says what to fix.`,
+        helpLinks: [{ label: 'One line from Python', href: '/help/#call-from-python' }],
       },
       {
         q: 'How do I protect a web API?',

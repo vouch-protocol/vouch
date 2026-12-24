@@ -12,9 +12,9 @@
  *
  * ```ts
  * import { Agent } from '@mastra/core/agent';
- * import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
  *
- * const me = await VouchAgent.create();
+ * const me = await AgentIdentity.create();
  * const agent = new Agent({
  *   name: 'calendar',
  *   instructions: 'Help with my calendar.',
@@ -53,9 +53,9 @@ const MASTRA_TOOL = Symbol.for('mastra.core.tool.Tool');
  *
  * @example
  * ```ts
- * import { Agent, signMastraTools } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
  *
- * const me = await Agent.create(undefined, { persist: false });
+ * const me = await AgentIdentity.create(undefined, { persist: false });
  * const readDay = {
  *   id: 'readDay',
  *   description: 'Read one day of a calendar',

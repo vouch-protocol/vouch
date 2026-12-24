@@ -265,6 +265,10 @@ class RuleSet:
 
     by_did: Dict[str, List[Rule]] = field(default_factory=dict)
     malformed_reason: Optional[str] = None
+    #: True when the policy has a ``rules`` section, even an empty one. A
+    #: policy with one allows only what its rules allow; one without has no
+    #: rules to apply (see ``vouch.verify``).
+    written: bool = field(default=False, compare=False)
 
     @property
     def ok(self) -> bool:
@@ -316,9 +320,11 @@ def load_policy_rules(blocks: Any, *, default_target: Optional[str] = None) -> R
     """
     if not isinstance(blocks, list):
         raise RuleError("rules must be a list")
-    return _parse_blocks(
+    rules = _parse_blocks(
         blocks, default_target=default_target, where_prefix="rules", strict_did=True
     )
+    rules.written = True
+    return rules
 
 
 def load_rules(document: Any, *, source: str = "<memory>") -> RuleSet:

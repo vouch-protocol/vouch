@@ -204,9 +204,9 @@ class VerifyOutcome(tuple):
     Example:
       ```python
       import vouch
-      from vouch import Agent
+      from vouch import AgentIdentity
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       outcome = vouch.verify(credential, agent.public_key_jwk)
       print(outcome.valid, outcome.reason)  # True None
@@ -329,9 +329,9 @@ class Passport:
 
     Example:
       ```python
-      from vouch import Agent
+      from vouch import AgentIdentity
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = agent.verify(credential)
       print(passport.iss == agent.did, passport.intent["action"])  # True read
@@ -1177,9 +1177,9 @@ class Verifier:
 
     Example:
       ```python
-      from vouch import Agent, Verifier
+      from vouch import AgentIdentity, Verifier
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       verifier = Verifier()  # keep one verifier: it remembers used credentials
       ok, passport = verifier.verify(credential, agent.public_key_jwk)
@@ -2296,17 +2296,9 @@ def _verify_core(
     # remembered (so the store never keeps anything past that window).
     replay = decision.get("replay")
     if replay_store is not None and replay and replay.get("singleUse"):
-        from vouch.replay import NonceStoreError
-
-        mark = getattr(replay_store, "check_and_mark_sync", None)
-        if not callable(mark):
-            return _refuse("the replay store has no synchronous check-and-mark")
-        try:
-            first_use = mark(replay["key"], replay["expiresAt"], moment.timestamp())
-        except (NonceStoreError, TypeError, ValueError):
-            return _refuse("the replay store could not answer")
-        if first_use is not True:
-            return _refuse(REASON_REPLAYED)
+        refusal = _mark_used(replay_store, replay, moment)
+        if refusal is not None:
+            return _refuse(refusal)
 
     issuer_key = decision.get("issuerKey")
     return VerifyOutcome(
@@ -2315,6 +2307,23 @@ def _verify_core(
         None,
         _coerce_ed25519_public_key(issuer_key) if isinstance(issuer_key, str) else None,
     )
+
+
+def _mark_used(replay_store: Any, replay: Dict[str, Any], moment: datetime) -> Optional[str]:
+    """Mark one credential used (``replay`` is the core's ``{"key",
+    "expiresAt"}``): None the first time, else the refusal."""
+    from vouch.replay import NonceStoreError
+
+    mark = getattr(replay_store, "check_and_mark_sync", None)
+    if not callable(mark):
+        return "the replay store has no synchronous check-and-mark"
+    try:
+        first_use = mark(replay["key"], replay["expiresAt"], moment.timestamp())
+    except (NonceStoreError, TypeError, ValueError):
+        return "the replay store could not answer"
+    if first_use is not True:
+        return REASON_REPLAYED
+    return None
 
 
 def _passport(
@@ -2433,13 +2442,17 @@ def verify(
       status_fetch, max_depth, clock_skew_seconds, mldsa44_key_resolver,
       max_replay_window, fetch_budget_seconds: see :meth:`Verifier.verify`;
       every one is passed through.
-      policy: a :class:`vouch.policy.Policy`, a policy file path or a policy
-        dict. Its ``trust``, ``credential``, ``checks`` and ``network``
-        sections then apply too (see :func:`_policy_options`): the issuer
-        must be one the policy trusts, the credential must fit its size,
-        lifetime, resource and chain rules, and its clock skew, post-quantum,
-        status, DID resolution, fetch budget and replay store settings are
-        used. Arguments given here still apply where they are stricter.
+      policy: a :class:`vouch.policy.Policy`, :class:`vouch.policy.Rules`, a
+        policy file path or a policy dict. Its ``trust``, ``credential``,
+        ``checks``, ``network`` and ``rules`` sections then apply too (see
+        :func:`_policy_options`): the issuer must be one the policy trusts,
+        the credential must fit its size, lifetime, resource and chain rules,
+        its action, target and resource must be allowed by the policy's
+        rules (when it has a rules section; ``Rules()`` with no rule allows
+        nothing; the rules are checked once the credential has verified),
+        and its clock skew, post-quantum, status, DID resolution,
+        fetch budget and replay store settings are used. Arguments given
+        here still apply where they are stricter.
         Without a policy, ``verify`` uses only its arguments. A policy that
         names the issuer (or sets ``allowAnyIssuer``) pins a did:key issuer.
       require_pinned_did_key: a did:key issuer is accepted only when its key
@@ -2448,6 +2461,12 @@ def verify(
         code decides which issuers to trust after this call.
       as_grant: check the credential as a delegation grant on its own (a
         grant may leave ``intent.target`` out); see :meth:`Verifier.verify`.
+        With a policy, a grant (a credential whose intent names a
+        ``delegatee``) is accepted only this way: a grant is never the
+        credential for a call, so without ``as_grant`` it is refused. And
+        with ``as_grant``, a credential that is not a grant is refused. A
+        grant is not a call, so the policy's rules do not apply to it; they
+        apply to each call made under it.
       revoked_list: the text of a revoked list (the file ``vouch revoke``
         keeps). What it names is refused, and so is everything when the text
         is not such a list. It counts beside the policy's own.
@@ -2465,9 +2484,9 @@ def verify(
     Example:
       ```python
       import vouch
-      from vouch import Agent
+      from vouch import AgentIdentity
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = vouch.verify(credential, agent.public_key_jwk)
       print(ok, passport.iss == agent.did)  # True True
@@ -2493,9 +2512,20 @@ def verify(
             key_resolver=key_resolver,
             trusted_roots=trusted_roots,
             replay_store=replay_store,
+            as_grant=as_grant,
         )
         if isinstance(options, str):
             return _refuse(options)
+        if not as_grant and _names_delegatee(credential):
+            # A grant hands authority on to its delegatee, which signs its own
+            # credential for each call: a grant is never the credential for a
+            # call, as a guard reading the same policy says too.
+            return _refuse(REASON_POLICY_GRANT)
+        if as_grant and not _names_delegatee(credential):
+            # Checked as a grant, a credential must be one: a call credential
+            # never escapes the policy's rules this way.
+            return _refuse(REASON_POLICY_NOT_GRANT)
+        rules = options["rules"]
         public_key = options["public_key"]
         mldsa44_public_key = options["mldsa44_public_key"]
         slhdsa128_public_key = options["slhdsa128_public_key"]
@@ -2520,6 +2550,54 @@ def verify(
         )
 
         fetch_hosts = in_both(options["fetch_hosts"], as_hosts(fetch_hosts))
+
+        if rules is not None:
+            # The rules decide only for a credential that verifies, as in a
+            # guard: verified first and not marked used, so a credential that
+            # does not verify learns nothing of the rules, and one the rules
+            # refuse can still be used once.
+            moment = timefmt.resolve_now(now)
+            outcome = Verifier.verify(
+                credential,
+                public_key=public_key,
+                clock_skew_seconds=clock_skew_seconds,
+                key_resolver=key_resolver,
+                trusted_roots=trusted_roots,
+                now=moment,
+                mldsa44_public_key=mldsa44_public_key,
+                allow_did_resolution=allow_did_resolution,
+                require_post_quantum=require_post_quantum,
+                expected_resource=expected_resource,
+                check_status=check_status,
+                status_fetch=status_fetch,
+                replay_store=False,
+                max_depth=max_depth,
+                mldsa44_key_resolver=mldsa44_key_resolver,
+                max_replay_window=max_replay_window,
+                fetch_budget_seconds=fetch_budget_seconds,
+                did_webvh_record=did_webvh_record,
+                did_log_fetcher=did_log_fetcher,
+                require_pinned_did_key=require_pinned_did_key,
+                slhdsa128_public_key=slhdsa128_public_key,
+                require_suites=require_suites,
+                slhdsa128_key_resolver=slhdsa128_key_resolver,
+                as_grant=as_grant,
+                revoked_list=revoked_list,
+                fetch_hosts=fetch_hosts,
+            )
+            passport = outcome.passport
+            if not outcome.valid or passport is None:
+                return outcome
+            refusal = _rules_refusal(rules, passport.intent, passport.iss)
+            if refusal is None:
+                refusal = _use_once(
+                    passport.raw_credential,
+                    replay_store,
+                    clock_skew_seconds,
+                    max_replay_window,
+                    moment,
+                )
+            return outcome if refusal is None else _refuse(refusal)
 
     return Verifier.verify(
         credential,
@@ -2555,6 +2633,22 @@ def verify(
 REASON_POLICY_UNTRUSTED_ISSUER = "the policy does not trust this issuer"
 REASON_POLICY_TOO_LARGE = "credential too large"
 REASON_POLICY_KEY_NOT_PINNED = "the public key given is not the key the policy pins for this issuer"
+REASON_POLICY_GRANT = (
+    "a delegation grant is not a call credential: to check a grant, pass as_grant=True"
+)
+REASON_POLICY_NOT_GRANT = (
+    "as_grant=True checks a delegation grant, and this credential is not one "
+    "(its intent names no delegatee)"
+)
+
+
+def _names_delegatee(credential: Any) -> bool:
+    """True when the credential's intent names a delegatee (with any value),
+    so it is a grant. The guard reads it the same way."""
+    cred = _parse_credential(credential)
+    subject = cred.get("credentialSubject") if cred is not None else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    return isinstance(intent, dict) and "delegatee" in intent
 
 
 def _same_ed25519(given: Any, pinned: Any) -> bool:
@@ -2632,6 +2726,56 @@ def _within_policy(policy: Any, credential: Any) -> Union[str, Dict[str, Any]]:
     return cred
 
 
+#: A credential checked under a policy's rules must say what they check.
+REASON_POLICY_NO_INTENT = (
+    "the credential does not say the action, target and resource the policy's rules check"
+)
+
+
+def _rules_refusal(rules: Any, intent: Any, issuer: str) -> Optional[str]:
+    """Why ``rules`` do not allow a verified credential's intent for its
+    issuer, or None when they do."""
+    said = [intent.get(key) if isinstance(intent, dict) else None for key in _RULE_KEYS]
+    if not all(isinstance(value, str) and value for value in said):
+        return REASON_POLICY_NO_INTENT
+    action, target, resource = said
+    decision = rules.check(issuer, action, target, resource)
+    return None if decision.allow else str(decision.reason)
+
+
+def _use_once(
+    credential: Dict[str, Any],
+    replay_store: Any,
+    clock_skew_seconds: int,
+    max_replay_window: Union[int, float],
+    moment: datetime,
+) -> Optional[str]:
+    """Mark a credential that passed every check as used, as
+    :func:`_verify_core` does: None when it may be accepted, else the
+    refusal. A credential valid longer than the replay window is not
+    remembered."""
+    store = _replay_store_for(replay_store, default_replay_store)
+    if store is None:
+        return None
+    replay = _ask(
+        "replay_identity",
+        {
+            "credential": credential,
+            "now": _micro(moment),
+            "clockSkewSeconds": clock_skew_seconds,
+            "maxReplayWindowSeconds": max_replay_window,
+        },
+    )
+    if isinstance(replay, str):
+        return replay
+    if not replay.get("singleUse"):
+        return None
+    return _mark_used(store, replay, moment)
+
+
+_RULE_KEYS = ("action", "target", "resource")
+
+
 def _policy_options(
     policy: Any,
     credential: Any,
@@ -2642,13 +2786,14 @@ def _policy_options(
     trusted_roots: Optional[Any],
     replay_store: Optional[Any],
     slhdsa128_public_key: Any = None,
+    as_grant: bool = False,
 ) -> Union[str, Dict[str, Any]]:
     """What a policy adds to one ``vouch.verify`` call: the refusal (a
     string) when the credential breaks one of its rules, else the options.
 
-    The rules are read from the credential before any signature is checked;
-    verification then proves what they read, so nothing is marked used for a
-    credential the policy refuses.
+    The sections below other than ``rules`` are read from the credential
+    before any signature is checked; verification then proves what they
+    read, so nothing is marked used for a credential the policy refuses.
 
     - ``trust``: the issuer must be in ``issuers`` or ``keys``, be a root, or
       (with ``acceptDelegates``, on by default with roots) carry a chain,
@@ -2664,6 +2809,12 @@ def _policy_options(
       credential without a chain), ``revocation`` (status checks).
     - ``network``: ``didResolution``, ``fetchHosts``, ``fetchBudget``,
       ``replayStore``.
+    - ``rules``: when the policy has a rules section, the credential's
+      action, target and resource must be allowed for its issuer, as a guard
+      reading the same policy checks a call. They are returned as
+      ``options["rules"]``, for ``vouch.verify`` to apply once the
+      credential has verified. A grant checked as a grant (``as_grant``) is
+      not a call, so the rules do not apply to it (None).
     """
     from vouch.policy import replay_store_for, resolve_policy
     from vouch.policy._revoked import RevokedList
@@ -2740,6 +2891,7 @@ def _policy_options(
         # The policy names this issuer (or accepts any issuer), which pins
         # a did:key issuer.
         "issuer_listed": bool(trust.allow_any_issuer or listed),
+        "rules": policy.rules if policy.rules.written and not as_grant else None,
     }
 
 
