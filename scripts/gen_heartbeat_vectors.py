@@ -420,7 +420,12 @@ class Script:
             step: Dict[str, Any] = {"now": iso(when), "event": event}
             step.update(_run_event(validator, event))
             steps.append(step)
-        case: Dict[str, Any] = {"name": self.name, "what": self.what}
+        what = self.what or (
+            "This heartbeat fails two checks. The answer is the earlier check's, never "
+            + " or ".join(self.beats or [])
+            + "."
+        )
+        case: Dict[str, Any] = {"name": self.name, "what": what}
         if self.beats:
             case["beats"] = self.beats
         case["settings"] = dict(VALIDATOR_DEFAULTS, **self.settings)
@@ -1497,10 +1502,9 @@ def _order_scripts(
     out.append(
         Script(
             "order_digest_and_wrong_reveal",
-            "A digest refusal goes on to the "
-            "canary check, and a wrong reveal still breaks the chain.",
+            "A digest refusal goes on to the canary check, and a wrong reveal still breaks "
+            "the chain: both reasons are given.",
             base,
-            beats=["behavioral_digest_invalid"],
         )
         .heartbeat(at(0), h0)
         .heartbeat(at(60), wrong)
@@ -1680,26 +1684,27 @@ def _read_journal(raw: bytes, exempt: List[str]) -> Dict[str, Any]:
         return {"records": _journal_records(registry), "keptBytes": kept}
 
 
-def _journal_of(script: Script) -> str:
-    """The journal a validator writes while it runs `script`."""
-    with tempfile.TemporaryDirectory() as folder:
-        path = os.path.join(folder, "lineage.jsonl")
-        validator = make_validator(
-            script.settings, script.agent_keys, script.revoked, lineage_path=path
-        )
-        for when, event in script.steps:
-            CLOCK.now = when
-            _run_event(validator, event)
-        with open(path, "r", encoding="utf-8") as handle:
-            return handle.read()
-
-
 def files_cases() -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     a = key("agent-1")
     # The journals the validator scripts write, read back.
     with pinned():
         scripts = {s.name: s for s in validator_scripts()}
+    played = {}
+    for name in (
+        "successor_enforce",
+        "equivocation_enforce",
+        "rotate_key_after_freeze",
+        "lineage_links_catch_up",
+        "authority_state_by_digest",
+        "authority_push_then_stale",
+        "authority_state_taken",
+        "open_validator_limit_per_agent",
+        "equivocation_unpublished_key_name",
+    ):
+        with pinned():
+            CLOCK.now = T0
+            played[name] = scripts[name].run()
     written: Dict[str, str] = {}
     for name in (
         "successor_enforce",
@@ -1714,7 +1719,7 @@ def files_cases() -> List[Dict[str, Any]]:
     ):
         with pinned():
             CLOCK.now = T0
-            written[name] = _journal_of(scripts[name])
+            written[name] = journal_of(played[name])
         out.append(
             {
                 "name": f"journal_written_{name}",
@@ -1873,61 +1878,77 @@ def _b64(raw: bytes) -> str:
     return base64.b64encode(raw).decode("ascii")
 
 
+def read_agent_file(text: Optional[str], did: str) -> Dict[str, Any]:
+    """What an agent's lineage file says when a process starts with it."""
+    from vouch.heartbeat.lineage import AgentLineageStore, LineageError
+
+    name = hashlib.sha256(did.encode("utf-8")).hexdigest()[:32] + ".json"
+    with tempfile.TemporaryDirectory() as folder:
+        if text is not None:
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+        try:
+            store = AgentLineageStore(did, folder)
+        except LineageError as e:
+            return {"error": "damaged" if "is damaged" in str(e) else "anotherDid"}
+        try:
+            return {
+                "known": store.known,
+                "startsAtGenesis": store.starts_at_genesis,
+                "head": store.head,
+                "pending": store.pending,
+                "openings": store.openings,
+                "digests": store.digests,
+            }
+        finally:
+            store.close()
+
+
+def write_agent_file(did: str, steps: List[Dict[str, Any]]) -> List[str]:
+    """The agent's lineage file after each step of `steps`."""
+    from vouch.heartbeat.lineage import AgentLineageStore
+
+    name = hashlib.sha256(did.encode("utf-8")).hexdigest()[:32] + ".json"
+    texts = []
+    with tempfile.TemporaryDirectory() as folder:
+        store = AgentLineageStore(did, folder, create=steps[0]["do"] == "create")
+        for step in steps:
+            if step["do"] == "recordOpening":
+                store.record_opening(step["sessionId"], step["opening"], step["digest"])
+            elif step["do"] == "confirm":
+                store.confirm(step["sessionId"])
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                texts.append(handle.read())
+        store.close()
+    return texts
+
+
 def _agent_file_cases(a: Key) -> List[Dict[str, Any]]:
     from vouch.heartbeat.lineage import AgentLineageStore, LineageError, opening_digest
 
     out: List[Dict[str, Any]] = []
     name = hashlib.sha256(a.did.encode("utf-8")).hexdigest()[:32] + ".json"
 
-    def view(store: Any) -> Dict[str, Any]:
-        return {
-            "known": store.known,
-            "startsAtGenesis": store.starts_at_genesis,
-            "head": store.head,
-            "pending": store.pending,
-            "openings": store.openings,
-            "digests": store.digests,
-        }
-
-    def load(text: Optional[str], did: str = a.did) -> Dict[str, Any]:
-        with tempfile.TemporaryDirectory() as folder:
-            if text is not None:
-                with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
-                    handle.write(text)
-            try:
-                store = AgentLineageStore(did, folder)
-            except LineageError as e:
-                return {"error": "damaged" if "is damaged" in str(e) else "anotherDid"}
-            try:
-                return view(store)
-            finally:
-                store.close()
+    def load(text: Optional[str]) -> Dict[str, Any]:
+        return read_agent_file(text, a.did)
 
     # Written: made with the key, two openings, a confirm.
     g = Agent(a, sid(1), audience=key("validator-1").did)
     first = strip_sidecars_dict(g.beat(at(0)))
     g.new_session(sid(2))
     second = strip_sidecars_dict(g.beat(at(60)))
-    texts = []
-    with tempfile.TemporaryDirectory() as folder:
-        store = AgentLineageStore(a.did, folder, create=True)
-        path = os.path.join(folder, name)
-        steps = [("create", {}, None)]
-        texts.append(open(path, encoding="utf-8").read())
-        for sid_, opening in ((sid(1), first), (sid(2), second)):
-            store.record_opening(sid_, opening, opening_digest(opening))
-            steps.append(
-                (
-                    "recordOpening",
-                    {"sessionId": sid_, "opening": opening, "digest": opening_digest(opening)},
-                    None,
-                )
-            )
-            texts.append(open(path, encoding="utf-8").read())
-        store.confirm(sid(2))
-        steps.append(("confirm", {"sessionId": sid(2)}, None))
-        texts.append(open(path, encoding="utf-8").read())
-        store.close()
+    steps: List[Dict[str, Any]] = [{"do": "create"}]
+    for sid_, opening in ((sid(1), first), (sid(2), second)):
+        steps.append(
+            {
+                "do": "recordOpening",
+                "sessionId": sid_,
+                "opening": opening,
+                "digest": opening_digest(opening),
+            }
+        )
+    steps.append({"do": "confirm", "sessionId": sid(2)})
+    texts = write_agent_file(a.did, steps)
     out.append(
         {
             "name": "agent_file_written",
@@ -1936,7 +1957,7 @@ def _agent_file_cases(a: Key) -> List[Dict[str, Any]]:
             "kind": "agentWritten",
             "did": a.did,
             "fileName": name,
-            "steps": [dict({"do": do}, **args) for do, args, _ in steps],
+            "steps": steps,
             "files": texts,
         }
     )
@@ -1973,6 +1994,55 @@ def strip_sidecars_dict(body: Dict[str, Any]) -> Dict[str, Any]:
     return strip_sidecars(body)
 
 
+def read_revocations(text: str) -> Dict[str, Any]:
+    """What a validator's revocation file gives at start, or why it cannot start."""
+    from vouch.servers.validator import server
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "revocations.json")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
+        os.write(fd, text.encode("utf-8"))
+        os.close(fd)
+        try:
+            store = server._FileRevocationStore(path)
+        except server.ValidatorSetupError as e:
+            return {"error": str(e).split(": ", 1)[1].rsplit(". ", 1)[0]}
+        records = sorted(store.list_revocations_sync(), key=lambda r: r.did)
+        return {"records": [r.to_dict() for r in records]}
+
+
+def write_revocations(records: List[Any]) -> str:
+    """The revocation file after `records` were revoked, in order."""
+    from vouch.servers.validator import server
+
+    async def go(path: str) -> None:
+        store = server._FileRevocationStore(path)
+        for record in records:
+            await store.add_revocation(record)
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "revocations.json")
+        asyncio.run(go(path))
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+
+
+def journal_of(case: Dict[str, Any]) -> str:
+    """The journal a validator writes while it runs a validator case."""
+    from vouch.timefmt import parse_protocol_time
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "lineage.jsonl")
+        validator = make_validator(
+            case["settings"], case["agentKeys"], case["revoked"], lineage_path=path
+        )
+        for step in case["steps"]:
+            CLOCK.now = parse_protocol_time(step["now"])
+            _run_event(validator, step["event"])
+        with open(path, "r", encoding="utf-8") as handle:
+            return handle.read()
+
+
 def _revocation_file_cases() -> List[Dict[str, Any]]:
     from vouch.servers.validator import server
     from vouch.status.registry import RevocationRecord
@@ -1980,31 +2050,7 @@ def _revocation_file_cases() -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     a, b = key("agent-1"), key("agent-2")
 
-    def read(text: str) -> Dict[str, Any]:
-        with tempfile.TemporaryDirectory() as folder:
-            path = os.path.join(folder, "revocations.json")
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
-            os.write(fd, text.encode("utf-8"))
-            os.close(fd)
-            try:
-                store = server._FileRevocationStore(path)
-            except server.ValidatorSetupError as e:
-                detail = str(e).split(": ", 1)[1].rsplit(". ", 1)[0]
-                return {"error": detail}
-            records = sorted(store.list_revocations_sync(), key=lambda r: r.did)
-            return {"records": [r.to_dict() for r in records]}
-
-    def write(records: List[Any]) -> str:
-        async def go(path: str) -> None:
-            store = server._FileRevocationStore(path)
-            for record in records:
-                await store.add_revocation(record)
-
-        with tempfile.TemporaryDirectory() as folder:
-            path = os.path.join(folder, "revocations.json")
-            asyncio.run(go(path))
-            with open(path, encoding="utf-8") as handle:
-                return handle.read()
+    read, write = read_revocations, write_revocations
 
     records = [
         RevocationRecord(
@@ -2411,6 +2457,7 @@ def receipt_cases() -> List[Dict[str, Any]]:
         criteria: str = "vouch-conformance/1",
     ) -> Dict[str, Any]:
         number = next(counter)
+        CLOCK.now = observed  # the proof is made at the observation
         with mock.patch(
             "vouch.heartbeat.conformance.uuid.uuid4",
             return_value=uuid.UUID(f"00000000-0000-4000-b000-{number:012x}"),
@@ -2742,6 +2789,7 @@ class Route:
         self.name, self.what, self.settings = name, what, settings
         self.agent_keys = dict(agent_keys or {})
         self.server = {
+            "signer": "validator-1",
             "revokeToken": token,
             "allowedHosts": list(allowed_hosts or []),
             "loopbackOnly": loopback_only,
@@ -2780,74 +2828,78 @@ class Route:
         return self.call(when, "POST", "/heartbeat", body=heartbeat, **kw)
 
     def run(self) -> Dict[str, Any]:
-        from starlette.testclient import TestClient
-
-        from vouch.servers.validator import server
-        from vouch.status.registry import MemoryRevocationStore, RevocationRegistry
-
-        settings = dict(self.settings)
-        others = settings.pop("inProcessQuorum", None)
-        validator = make_validator(settings, self.agent_keys, [])
-        signer = key("validator-1").signer
-        if others:
-            from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumValidator
-
-            members = [validator] + [
-                make_validator(dict(settings, did=key_by_did(d).did), self.agent_keys, [])
-                for d in others
-            ]
-            validator = HeartbeatQuorum(
-                validators=[QuorumValidator(validator=m) for m in members], threshold=len(members)
-            )
-        registry: Any = (
-            RevocationRegistry(local_store=MemoryRevocationStore(), check_remote=False)
-            if self.server["revocation"] == "memory"
-            else _NoAnswerRegistry()
-        )
-        app = server.create_validator_app(
-            coordinator=validator,
-            signer=signer,
-            revocation=registry,
-            revoke_token=self.server["revokeToken"],
-            loopback_only=self.server["loopbackOnly"],
-            allowed_hosts=self.server["allowedHosts"] or None,
-        )
-        steps = []
-        with TestClient(app, base_url="http://validator.example") as client:
-            for when, request, loose in self.steps:
-                CLOCK.now = when
-                body = request.get("body")
-                if "fill" in request:
-                    body = route_fill(request["fill"])
-                answer = client.request(
-                    request["method"],
-                    request["path"],
-                    headers=request["headers"],
-                    content=body.encode("utf-8") if body is not None else None,
-                )
-                expect: Dict[str, Any] = {"status": answer.status_code}
-                kept = {
-                    h: answer.headers[h] for h in ("etag", "cache-control") if h in answer.headers
-                }
-                if kept:
-                    expect["headers"] = kept
-                expect["body"] = answer.json() if answer.content else None
-                step = {"now": iso(when), "request": request, "expect": expect}
-                if loose:
-                    step["loose"] = loose
-                steps.append(step)
-        return {
+        case: Dict[str, Any] = {
             "name": self.name,
             "what": self.what,
             "settings": dict(VALIDATOR_DEFAULTS, **self.settings),
             "agentKeys": self.agent_keys,
             "server": self.server,
-            "steps": steps,
+            "steps": [
+                dict({"now": iso(when), "request": request}, **({"loose": loose} if loose else {}))
+                for when, request, loose in self.steps
+            ],
         }
+        for step, expect in zip(case["steps"], play_route(case)):
+            step["expect"] = expect
+            if "loose" in step:
+                step["loose"] = step.pop("loose")
+        return case
 
 
-def key_by_did(did: str) -> Key:
-    return next(k for k in _KEYS.values() if k.did == did)
+def play_route(case: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Run one routes case from what its JSON says: the answer to each request."""
+    from starlette.testclient import TestClient
+
+    from vouch.servers.validator import server
+    from vouch.status.registry import MemoryRevocationStore, RevocationRegistry
+
+    settings = dict(case["settings"])
+    others = settings.pop("inProcessQuorum", None)
+    validator = make_validator(settings, case["agentKeys"], [])
+    if others:
+        from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumValidator
+
+        members = [validator] + [
+            make_validator(dict(settings, did=did), case["agentKeys"], []) for did in others
+        ]
+        validator = HeartbeatQuorum(
+            validators=[QuorumValidator(validator=m) for m in members], threshold=len(members)
+        )
+    config = case["server"]
+    registry: Any = (
+        RevocationRegistry(local_store=MemoryRevocationStore(), check_remote=False)
+        if config["revocation"] == "memory"
+        else _NoAnswerRegistry()
+    )
+    app = server.create_validator_app(
+        coordinator=validator,
+        signer=key(config["signer"]).signer,
+        revocation=registry,
+        revoke_token=config["revokeToken"],
+        loopback_only=config["loopbackOnly"],
+        allowed_hosts=config["allowedHosts"] or None,
+    )
+    answers = []
+    with TestClient(app, base_url="http://validator.example") as client:
+        for step in case["steps"]:
+            from vouch.timefmt import parse_protocol_time
+
+            CLOCK.now = parse_protocol_time(step["now"])
+            request = step["request"]
+            body = route_fill(request["fill"]) if "fill" in request else request.get("body")
+            answer = client.request(
+                request["method"],
+                request["path"],
+                headers=request["headers"],
+                content=body.encode("utf-8") if body is not None else None,
+            )
+            expect: Dict[str, Any] = {"status": answer.status_code}
+            kept = {h: answer.headers[h] for h in ("etag", "cache-control") if h in answer.headers}
+            if kept:
+                expect["headers"] = kept
+            expect["body"] = answer.json() if answer.content else None
+            answers.append(expect)
+    return answers
 
 
 def route_fill(fill: Dict[str, Any]) -> str:
@@ -3281,127 +3333,38 @@ def agent_case(
     store: Optional[str] = None,
     store_text: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Run `steps` on one Python session and record what each gives.
+    """One agent case: its inputs, then what the Python session gives for each step.
 
-    `store` is None (no lineage file), "create" (a file made with the key) or
-    "file" (the file `store_text`, left by an earlier process)."""
-    from vouch.heartbeat.lineage import AgentLineageStore
-    from vouch.heartbeat.session import HeartbeatError
-
+    `store` is None (no lineage file), "create" (a file made with the key),
+    "missing" (a lineage folder without the file) or "file" (the file
+    `store_text`, left by an earlier process)."""
     k = k or key("agent-1")
-    val = key("validator-1")
-    audience = val.did if audience == "validator" else audience
+    audience = key("validator-1").did if audience == "validator" else audience
     session_id = session_id or sid(1)
-    agent = Agent.__new__(Agent)
-    agent.key, agent.label, agent.secrets = k, f"{k.name}:{session_id}", []
-    out_steps: List[Dict[str, Any]] = []
-    with tempfile.TemporaryDirectory() as folder:
-        lineage = None
-        file_name = hashlib.sha256(k.did.encode()).hexdigest()[:32] + ".json"
-        path = os.path.join(folder, file_name)
-        if store == "file":
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write(store_text or "")
-        if store is not None:
-            lineage = AgentLineageStore(k.did, folder, create=(store == "create"))
-        from vouch.heartbeat.session import HeartbeatSession
-
-        with mock.patch("os.urandom", side_effect=agent._secret):
-            session = HeartbeatSession(
-                subject_did=k.did,
-                session_id=session_id,
-                signer=k.signer,
-                audience=audience,
-                predecessor=None if store is not None else predecessor,
-                earlier_reveals=earlier,
-                authority_state=state,
-                lineage_store=lineage,
+    inputs: List[Dict[str, Any]] = []
+    for step in steps:
+        do, rest = step[0], step[1:]
+        if do == "record":
+            inputs.append({"do": do, "actions": rest[0], "calls": rest[1]})
+        elif do in ("build", "resend", "buildFails", "openingResend"):
+            inputs.append({"do": do, "now": iso(rest[0])})
+        elif do == "newSession":
+            inputs.append(
+                dict(
+                    {"do": do, "sessionId": rest[0]},
+                    **({"follow": rest[1]} if len(rest) > 1 else {}),
+                )
             )
-        agent.session = session
-
-        def file_text() -> Optional[str]:
-            if lineage is None or not os.path.exists(path):
-                return None
-            with open(path, encoding="utf-8") as handle:
-                return handle.read()
-
-        for step in steps:
-            do = step[0]
-            record: Dict[str, Any] = {"do": do}
-            with mock.patch("os.urandom", side_effect=agent._secret):
-                try:
-                    if do == "record":
-                        actions, calls = step[1], step[2]
-                        record.update(actions=actions, calls=calls)
-                        for action in actions:
-                            session.record_action(action.encode("utf-8"))
-                        for call in calls:
-                            session.collector.record_api_call(
-                                call["endpoint"],
-                                tokens=call.get("tokens", 0),
-                                resource=call.get("resource"),
-                                drift=call.get("drift"),
-                            )
-                        out_steps.append(record)
-                        continue
-                    if do == "build":
-                        record["now"] = iso(step[1])
-                        record["expect"] = {"request": session.build_request(now=step[1]).to_dict()}
-                    elif do == "resend":
-                        record["now"] = iso(step[1])
-                        record["expect"] = {"request": session.retry_request(now=step[1]).to_dict()}
-                    elif do == "buildFails":
-                        record["now"] = iso(step[1])
-                        good = session.signer
-                        session.signer = _FailingSigner(k)
-                        try:
-                            session.build_request(now=step[1])
-                            record["expect"] = {"error": False}
-                        except Exception:  # noqa: BLE001 - the failure is the case
-                            record["expect"] = {"error": True}
-                        finally:
-                            session.signer = good
-                    elif do == "openingResend":
-                        record["now"] = iso(step[1])
-                        again = session.take_opening_resend(now=step[1])
-                        record["expect"] = {"request": again.to_dict() if again else None}
-                    elif do == "newSession":
-                        record["sessionId"] = step[1]
-                        if len(step) > 2:
-                            record["follow"] = step[2]
-                        with mock.patch("uuid.uuid4", return_value=uuid.UUID(step[1][9:])):
-                            session.start_new_session(follow=step[2] if len(step) > 2 else None)
-                        record["expect"] = {"sessionId": session.session_id}
-                    elif do == "follow":
-                        record["sessionId"] = step[1]
-                        session.follow(step[1])
-                        record["expect"] = {"error": False}
-                    elif do == "dropAudience":
-                        record.update(audience=step[1], includePending=step[2])
-                        record["expect"] = {
-                            "changed": session.drop_audience(step[1], include_pending=step[2])
-                        }
-                    elif do == "adoptAudience":
-                        record["audience"] = step[1]
-                        record["expect"] = {"changed": session.adopt_audience(step[1])}
-                    elif do == "authorityState":
-                        record["state"] = step[1]
-                        session.set_authority_state(step[1])
-                        record["expect"] = {"error": False}
-                    elif do == "confirm":
-                        record["sessionId"] = step[1]
-                        session.confirm_opening(step[1])
-                        record["expect"] = {"error": False}
-                    else:
-                        raise ValueError(do)
-                except HeartbeatError as e:
-                    record["expect"] = {"error": True, "message": str(e)}
-            if lineage is not None:
-                record["lineageFile"] = file_text()
-            record["intervalIndex"] = session.interval_index
-            out_steps.append(record)
-        if lineage is not None:
-            lineage.close()
+        elif do in ("follow", "confirm"):
+            inputs.append({"do": do, "sessionId": rest[0]})
+        elif do == "dropAudience":
+            inputs.append({"do": do, "audience": rest[0], "includePending": rest[1]})
+        elif do == "adoptAudience":
+            inputs.append({"do": do, "audience": rest[0]})
+        elif do == "authorityState":
+            inputs.append({"do": do, "state": rest[0]})
+        else:
+            raise ValueError(do)
     case: Dict[str, Any] = {
         "name": name,
         "what": what,
@@ -3418,9 +3381,127 @@ def agent_case(
     }
     if store == "file":
         case["lineageFileAtStart"] = store_text
-    case["secrets"] = agent.secrets
-    case["steps"] = out_steps
+    secrets, played = play_agent(dict(case, steps=inputs))
+    case["secrets"] = secrets
+    case["steps"] = [dict(i, **p) for i, p in zip(inputs, played)]
     return case
+
+
+def play_agent(
+    case: Dict[str, Any], secrets: Optional[List[str]] = None
+) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """Run one agent case from what its JSON says. With `secrets`, the canary
+    secrets are those, in order; without, they are made and returned.
+    Returns the secrets and, for each step, what it gave."""
+    from vouch.heartbeat.canary import _decode, _encode
+    from vouch.heartbeat.lineage import AgentLineageStore
+    from vouch.heartbeat.session import HeartbeatError, HeartbeatSession
+    from vouch.timefmt import parse_protocol_time
+
+    spec = case["agent"]
+    k = key(spec["key"])
+    made: List[str] = []
+    given = list(secrets) if secrets is not None else None
+
+    def secret(size: int) -> bytes:
+        if given is not None:
+            raw = _decode(given[len(made)])
+        else:
+            label = f"canary:{k.name}:{spec['sessionId']}:{len(made)}"
+            raw = hashlib.sha256(label.encode()).digest()[:size]
+        made.append(_encode(raw))
+        return raw
+
+    store = case["lineageStore"]
+    out: List[Dict[str, Any]] = []
+    with tempfile.TemporaryDirectory() as folder, mock.patch("os.urandom", side_effect=secret):
+        lineage = None
+        path = os.path.join(folder, hashlib.sha256(k.did.encode()).hexdigest()[:32] + ".json")
+        if store == "file":
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(case.get("lineageFileAtStart") or "")
+        if store is not None:
+            lineage = AgentLineageStore(k.did, folder, create=(store == "create"))
+        session = HeartbeatSession(
+            subject_did=k.did,
+            session_id=spec["sessionId"],
+            signer=k.signer,
+            audience=spec["audience"],
+            predecessor=spec["predecessor"],
+            earlier_reveals=spec["earlierReveals"],
+            authority_state=spec["authorityState"],
+            lineage_store=lineage,
+        )
+        for step in case["steps"]:
+            do = step["do"]
+            now = parse_protocol_time(step["now"]) if "now" in step else None
+            got: Dict[str, Any] = {}
+            try:
+                if do == "record":
+                    for action in step["actions"]:
+                        session.record_action(action.encode("utf-8"))
+                    for call in step["calls"]:
+                        session.collector.record_api_call(
+                            call["endpoint"],
+                            tokens=call.get("tokens", 0),
+                            resource=call.get("resource"),
+                            drift=call.get("drift"),
+                        )
+                    out.append(got)
+                    continue
+                if do == "build":
+                    got["expect"] = {"request": session.build_request(now=now).to_dict()}
+                elif do == "resend":
+                    got["expect"] = {"request": session.retry_request(now=now).to_dict()}
+                elif do == "buildFails":
+                    good = session.signer
+                    session.signer = _FailingSigner(k)
+                    try:
+                        session.build_request(now=now)
+                        got["expect"] = {"error": False}
+                    except Exception:  # noqa: BLE001 - the failure is the case
+                        got["expect"] = {"error": True}
+                    finally:
+                        session.signer = good
+                elif do == "openingResend":
+                    again = session.take_opening_resend(now=now)
+                    got["expect"] = {"request": again.to_dict() if again else None}
+                elif do == "newSession":
+                    with mock.patch("uuid.uuid4", return_value=uuid.UUID(step["sessionId"][9:])):
+                        session.start_new_session(follow=step.get("follow"))
+                    got["expect"] = {"sessionId": session.session_id}
+                elif do == "follow":
+                    session.follow(step["sessionId"])
+                    got["expect"] = {"error": False}
+                elif do == "dropAudience":
+                    got["expect"] = {
+                        "changed": session.drop_audience(
+                            step["audience"], include_pending=step["includePending"]
+                        )
+                    }
+                elif do == "adoptAudience":
+                    got["expect"] = {"changed": session.adopt_audience(step["audience"])}
+                elif do == "authorityState":
+                    session.set_authority_state(step["state"])
+                    got["expect"] = {"error": False}
+                elif do == "confirm":
+                    session.confirm_opening(step["sessionId"])
+                    got["expect"] = {"error": False}
+                else:
+                    raise ValueError(do)
+            except HeartbeatError as e:
+                got["expect"] = {"error": True, "message": str(e)}
+            if lineage is not None:
+                if os.path.exists(path):
+                    with open(path, encoding="utf-8") as handle:
+                        got["lineageFile"] = handle.read()
+                else:
+                    got["lineageFile"] = None
+            got["intervalIndex"] = session.interval_index
+            out.append(got)
+        if lineage is not None:
+            lineage.close()
+    return made, out
 
 
 def agent_cases() -> List[Dict[str, Any]]:
@@ -3802,6 +3883,7 @@ FILES: List[Tuple[str, Builder]] = [
 
 def build(path: str, builder: Builder) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     _KEYS.clear()
+    CLOCK.now = T0
     description, cases = builder()
     names = [c["name"] for c in cases]
     assert len(names) == len(set(names)), f"{path}: case names repeat"
