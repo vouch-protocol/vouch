@@ -107,7 +107,7 @@ def add_arguments(parser: Any) -> None:
         help="Refuse a new session that follows a lapsed one until POST /reset clears the "
         "lapsed session (off by default: a lapse is no sign of a copy). A session counts as "
         "lapsed once it was quiet for more than heartbeat.validator.maxMissed intervals. "
-        "Needs --session-lineage enforce",
+        "Works only with --session-lineage enforce",
     )
     parser.add_argument(
         "--data-dir",

@@ -254,6 +254,9 @@ MAX_EVIDENCE_BYTES = 4096
 # The most actions one heartbeat reports (its `actionLeafHashes`). A validator
 # service takes no more. What is over goes into the next heartbeat.
 MAX_ACTIONS_PER_HEARTBEAT = 10_000
+# The most actions a session holds waiting to be reported. Past that,
+# record_action refuses: the agent records more than its heartbeats carry.
+_MAX_WAITING_ACTIONS = 4 * MAX_ACTIONS_PER_HEARTBEAT
 # What one more action adds to a heartbeat's JSON text: its leaf hash (a
 # multibase SHA-256 digest), two quotes and a comma.
 _LEAF_BYTES = len(_encode_multibase(hash_leaf(b""))) + 3
@@ -916,31 +919,38 @@ class HeartbeatSession:
         """The unconfirmed opening found in the lineage store at start, signed
         again with a fresh time and the audience set now, with the openings
         before it beside it (None when there is none). It is handed out once,
-        and at every call while `waits_for_opening`."""
+        and at every call while the session waits for it (see
+        `HeartbeatScheduler`).
+
+        It is dated a second after the stored copy, or by the clock when the
+        stored copy is dated ahead of the clock: no validator confirmed it,
+        so the clock was ahead when it was made. It keeps the audience it
+        had only when the audience set now would make it longer than a
+        validator keeps."""
         self._check_process()
         with self._lock:
             pending = self._resend_opening
             if pending is None:
                 return None
-            if not self._chain_is_full():
+            if not self._waits_locked():
                 self._resend_opening = None
             try:
                 request = HeartbeatRequest.from_dict(pending)
             except HeartbeatError:
                 self._resend_opening = None
                 return None
-            issued_at = timefmt.resolve_now(now).replace(microsecond=0)
-            if issued_at <= request.issued_at:
-                issued_at = request.issued_at.replace(microsecond=0) + timedelta(seconds=1)
+            issued_at = _resend_time(now, request.issued_at, by_clock=True)
+            stored_audience = request.audience
             request = dataclasses.replace(
-                request,
-                issued_at=issued_at,
-                proof=None,
-                audience=self.audience if self.audience is not None else request.audience,
+                request, issued_at=issued_at, proof=None, audience=self.audience
             )
             request.lineage = self._lineage_links(request) or None
             if self.signer is not None:
                 request.sign(self.signer)
+            if self.audience != stored_audience and _signed_bytes(request) > MAX_OPENING_BYTES:
+                request = dataclasses.replace(request, proof=None, audience=stored_audience)
+                if self.signer is not None:
+                    request.sign(self.signer)
             return request
 
     def _chain_is_full(self) -> bool:
@@ -949,17 +959,25 @@ class HeartbeatSession:
         openings of MAX_LINEAGE_LINKS earlier sessions."""
         return self._unconfirmed_openings > MAX_LINEAGE_LINKS
 
+    def _waits_locked(self) -> bool:
+        """See `_waits_for_opening` (call with the lock held). An opening too
+        long for a validator to keep can never be a link, so nothing waits
+        for it."""
+        pending = self._resend_opening
+        return pending is not None and self._chain_is_full() and opening_text(pending) is not None
+
     @property
-    def waits_for_opening(self) -> bool:
+    def _waits_for_opening(self) -> bool:
         """True while the session opened before this program started still
         waits for a validator, and one more session could not be linked to
         the last one a validator took. `HeartbeatScheduler` then sends that
         opening again (`take_opening_resend`) and builds this session's
-        first heartbeat only after a validator took it."""
+        first heartbeat only after a validator took it, or after it gave up
+        on it (`_skip_opening_resend`)."""
         with self._lock:
-            return self._resend_opening is not None and self._chain_is_full()
+            return self._waits_locked()
 
-    def skip_opening_resend(self) -> None:
+    def _skip_opening_resend(self) -> None:
         """Stop sending the unconfirmed opening found at start."""
         with self._lock:
             self._resend_opening = None
@@ -1054,6 +1072,25 @@ class HeartbeatSession:
             links = self._recent_openings[-(MAX_LINEAGE_LINKS + 1) :]
         return [link for link in links if opening_text(link) is not None]
 
+    def _before_unkeepable(self, req: HeartbeatRequest) -> Optional[str]:
+        """When `req` is a session's first heartbeat that follows an opening
+        of this agent too long for a validator to keep (one an older version
+        made), the session that opening follows. A validator whose chain
+        head is that session never took the long opening, and no link can
+        carry it, so the next session follows that head instead."""
+        before = req.predecessor if req.interval_index == 0 else None
+        followed = before.get("session") if isinstance(before, dict) else None
+        if not isinstance(followed, str):
+            return None
+        with self._lock:
+            for opening in self._recent_openings:
+                if opening.get("session_id") != followed or opening_text(opening) is not None:
+                    continue
+                earlier = opening.get("predecessor")
+                session = earlier.get("session") if isinstance(earlier, dict) else None
+                return session if isinstance(session, str) else None
+        return None
+
     def _remember_opening(self, req: HeartbeatRequest) -> None:
         """Keep a new session's opening (call with the lock held): in the
         lineage store first, written to disk before it is sent."""
@@ -1116,7 +1153,8 @@ class HeartbeatSession:
         With `include_pending`, the heartbeat already built (the one
         `retry_request` sends again) is also signed again without it. It keeps
         its interval and its canary values, so sending it again keeps the
-        canary chain whole.
+        canary chain whole. `retry_request` names the audience set at the
+        time of the resend in any case, so the resend is the same either way.
         """
         self._check_process()
         with self._lock:
@@ -1132,16 +1170,11 @@ class HeartbeatSession:
             self.audience = None
             return True
 
-    def adopt_audience(self, audience: Audience, *, include_pending: bool = False) -> bool:
+    def adopt_audience(self, audience: Audience) -> bool:
         """Name `audience` in every heartbeat built from now on, when no
         audience is set yet. A heartbeat already built keeps what it was
         signed with until it is sent again: a resend (`retry_request`) names
         the audience set by then. Returns True when it was set.
-
-        With `include_pending`, a heartbeat already built without an audience
-        (the one `retry_request` sends again) is signed again with it. It
-        keeps its interval and its canary values, so it is still the same
-        heartbeat.
 
         Raises:
           HeartbeatError: `audience` is not a validator DID or a list of them.
@@ -1154,15 +1187,7 @@ class HeartbeatSession:
         with self._lock:
             if self.audience is not None:
                 return False
-            named = list(audience) if isinstance(audience, list) else audience
-            pending = self._pending
-            if include_pending and pending is not None and pending.audience is None:
-                addressed = dataclasses.replace(pending, audience=named, proof=None)
-                if self.signer is not None:
-                    addressed.sign(self.signer)
-                self._pending = addressed
-                self._note_signed(addressed)
-            self.audience = named
+            self.audience = list(audience) if isinstance(audience, list) else audience
             return True
 
     @property
@@ -1177,12 +1202,26 @@ class HeartbeatSession:
         The action is hashed into the actionMerkleRoot when the heartbeat
         is built. Callers serialize each action to a deterministic byte
         string (typically JCS canonical bytes of the action payload).
+        Only its leaf hash is kept (32 bytes).
         Actions past MAX_ACTIONS_PER_HEARTBEAT wait for the next heartbeat.
+
+        Raises:
+          HeartbeatError: `action_bytes` is not bytes, or 40,000 actions
+            already wait to be reported (four heartbeats' worth). Record
+            fewer actions, or send heartbeats more often (a shorter
+            `interval_seconds`).
         """
         if not isinstance(action_bytes, (bytes, bytearray)):
             raise HeartbeatError("action_bytes must be bytes")
+        leaf = hash_leaf(bytes(action_bytes))
         with self._lock:
-            self._actions.append(bytes(action_bytes))
+            if len(self._actions) >= _MAX_WAITING_ACTIONS:
+                raise HeartbeatError(
+                    f"{_MAX_WAITING_ACTIONS} actions already wait to be reported, and a "
+                    f"heartbeat carries at most {MAX_ACTIONS_PER_HEARTBEAT}: record fewer "
+                    "actions, or send heartbeats more often (a shorter interval_seconds)"
+                )
+            self._actions.append(leaf)
 
     def build_request(self, *, now: Optional[datetime] = None) -> HeartbeatRequest:
         """
@@ -1276,19 +1315,23 @@ class HeartbeatSession:
     ) -> HeartbeatRequest:
         """The next heartbeat, unsigned, with the oldest `count` actions
         (call with the lock held)."""
-        actions = self._actions[:count]
+        leaves = self._actions[:count]
         earlier = self._sent_reveals[-self.earlier_reveals :] if self.earlier_reveals else []
         req = HeartbeatRequest(
             subject_did=self.subject_did,
             session_id=self.session_id,
             interval_index=self._interval_index,
             issued_at=issued_at,
-            action_merkle_root=compute_action_merkle_root(actions),
+            action_merkle_root=(
+                _encode_multibase(root_from_leaf_hashes(leaves))
+                if leaves
+                else compute_action_merkle_root([])
+            ),
             canary_commitment=cm.commitment,
             canary_reveal=cm.reveal,
             behavioral_digest=digest,
             authority_epoch=self.authority_epoch,
-            action_leaf_hashes=[_encode_multibase(hash_leaf(a)) for a in actions],
+            action_leaf_hashes=[_encode_multibase(leaf) for leaf in leaves],
             audience=self.audience,
             canary_earlier_reveals=list(earlier) or None,
         )
@@ -1340,16 +1383,16 @@ class HeartbeatSession:
             left -= _AUDIENCE_ROOM
         return digest, min(count, max(0, (left + 1) // _LEAF_BYTES))
 
-    def retry_request(
-        self, *, now: Optional[datetime] = None, by_clock: bool = False
-    ) -> HeartbeatRequest:
+    def retry_request(self, *, now: Optional[datetime] = None) -> HeartbeatRequest:
         """
         The last built heartbeat again, with a fresh `issued_at` (re-signed).
 
         Everything it reports stays the same: the interval index, the canary
         commitment and reveal, the actions and the behavioral digest; it is
         dated at least a second after the last send, and it names the
-        audience the session names now. Use it after a failed
+        audience the session names now (a session's first heartbeat keeps
+        the audience it had when the new one would make it longer than 4096
+        bytes: start a new session to name it). Use it after a failed
         send or a lost answer. If the validator never got the
         first send, this is simply its first delivery. If it did, the
         validator recognises the same heartbeat and answers again, with a
@@ -1364,37 +1407,75 @@ class HeartbeatSession:
         its own (`issued_at_in_future`). `HeartbeatScheduler` resends at its
         next tick.
 
-        `by_clock` dates the resend by the clock even when the last send is
-        dated more than a second after it. Use it only when no validator took
-        that send because of its date: the clock was ahead when it was made,
-        and is right again. `HeartbeatScheduler` does.
-
         Raises:
           HeartbeatError: no heartbeat has been built yet.
         """
+        return self._retry_request(now=now)
+
+    def _retry_request(
+        self, *, now: Optional[datetime] = None, by_clock: bool = False
+    ) -> HeartbeatRequest:
+        """`retry_request`. `by_clock` dates the resend by the clock even when
+        the last send is dated more than a second after it: only when no
+        validator took that send because of its date (the clock was ahead
+        when it was made, and is right again). The scheduler uses it."""
         self._check_process()
         with self._lock:
-            if self._pending is None:
+            pending = self._pending
+            if pending is None:
                 raise HeartbeatError("there is no heartbeat to retry: build one first")
             # Protocol times are whole seconds, and a validator answers a resend
             # only when it is dated after the copy it accepted (an exact copy is
-            # a replay). So the resend is always at least a second later.
-            issued_at = timefmt.resolve_now(now).replace(microsecond=0)
-            sent = self._pending.issued_at.replace(microsecond=0)
-            if not (by_clock and sent - issued_at > timedelta(seconds=1)):
-                issued_at = max(issued_at, sent + timedelta(seconds=1))
-            req = dataclasses.replace(
-                self._pending, issued_at=issued_at, proof=None, audience=self.audience
-            )
-            if self.attach_lineage:
-                # A validator could not place this session: the openings
-                # ride along beside the signed body on every resend too.
-                req.lineage = self._lineage_links(req) or None
-            if self.signer is not None:
-                req.sign(self.signer)
+            # a replay). So the resend is at least a second later.
+            issued_at = _resend_time(now, pending.issued_at, by_clock=by_clock)
+            req = self._readdressed(pending, issued_at, self.audience)
+            if (
+                pending.interval_index == 0
+                and self.audience != pending.audience
+                and _signed_bytes(req) > MAX_OPENING_BYTES
+            ):
+                req = self._readdressed(pending, issued_at, pending.audience)
             self._pending = dataclasses.replace(req)
             self._note_signed(req)
             return req
+
+    def _readdressed(
+        self, pending: HeartbeatRequest, issued_at: datetime, audience: Optional[Audience]
+    ) -> HeartbeatRequest:
+        """`pending` dated `issued_at` and naming `audience`, signed again
+        (call with the lock held)."""
+        req = dataclasses.replace(pending, issued_at=issued_at, proof=None, audience=audience)
+        if self.attach_lineage:
+            # A validator could not place this session: the openings
+            # ride along beside the signed body on every resend too.
+            req.lineage = self._lineage_links(req) or None
+        if self.signer is not None:
+            req.sign(self.signer)
+        return req
+
+    def _opening_outgrew_audience(self) -> bool:
+        """True when the heartbeat waiting to be sent again is a session's
+        first one, and the audience set now would make it longer than
+        MAX_OPENING_BYTES: a new session can name that audience, a resend
+        cannot."""
+        with self._lock:
+            pending = self._pending
+            if pending is None or pending.interval_index != 0 or self.audience == pending.audience:
+                return False
+            return _signed_bytes(self._readdressed(pending, pending.issued_at, self.audience)) > (
+                MAX_OPENING_BYTES
+            )
+
+
+def _resend_time(now: Optional[datetime], sent: datetime, *, by_clock: bool) -> datetime:
+    """When a resend of a heartbeat dated `sent` is dated: a second after it
+    at least, or by the clock (`by_clock`) when `sent` is more than a second
+    ahead of the clock."""
+    issued_at = timefmt.resolve_now(now).replace(microsecond=0)
+    sent = sent.replace(microsecond=0)
+    if by_clock and sent - issued_at > timedelta(seconds=1):
+        return issued_at
+    return max(issued_at, sent + timedelta(seconds=1))
 
 
 def _signed_bytes(req: HeartbeatRequest) -> int:

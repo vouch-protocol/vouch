@@ -4,18 +4,24 @@
   in a row than `max_missed_intervals`, starts a new session.
 - `lapse_requires_reset` counts a quiet session as lapsed, with or without a
   late heartbeat.
-- A heartbeat names its key the way the key is published, and every freeze
-  carries a proof that checks.
-- A heartbeat carries at most 10,000 actions.
+- A heartbeat names its key the way the key is published. Every freeze it
+  can prove carries a proof that checks; a freeze it cannot prove is kept
+  with no proof.
+- A heartbeat carries at most 10,000 actions, and a session holds at most
+  40,000 waiting.
 - A copied process never uses the session of the process it was copied from.
 - An agent that names no validator is told what to do, and the scheduler can
   ask the validator for its name.
 - A session's first heartbeat is small, and every opening a validator keeps
   can stand in a proof.
 - What a heartbeat reported reaches a validator, also across a new session.
+- A program that starts again while its sessions wait gets back in: the
+  waiting opening is dated by the clock, names the validator of now, and is
+  given up when only a new session can help.
 
-Every clock here is a fake one, and /healthz is answered in this process. No
-test waits.
+Every clock here is a fake one, and /healthz is answered in this process,
+except in test_the_scheduler_asks_a_validator_on_a_real_socket, which asks a
+real socket on this machine (with a 60 second limit). No other test waits.
 """
 
 from __future__ import annotations
@@ -659,12 +665,42 @@ def test_other_heartbeats_in_a_quiet_session_do_not_change_that_it_lapsed(tmp_pa
 
 
 @pytest.mark.parametrize("mode", ["off", "report"])
-def test_the_setting_is_refused_without_enforce_mode(mode):
-    """The setting refuses a session, and only enforce mode refuses."""
-    with pytest.raises(HeartbeatError, match='needs session_lineage="enforce"'):
-        HeartbeatValidator(
+def test_without_enforce_mode_the_setting_is_taken_with_a_warning(mode, caplog):
+    """Code that set it before keeps running: only enforce mode refuses, and
+    the warning says so. The store keeps letting quiet sessions go."""
+    with caplog.at_level(logging.WARNING):
+        v = HeartbeatValidator(
             validator_did=did_key_signer().did, session_lineage=mode, lapse_requires_reset=True
         )
+    assert 'works only with session_lineage="enforce"' in caplog.text
+    assert v.store._lapse_when_idle is False
+
+
+def test_a_store_given_later_keeps_quiet_sessions_as_lapsed(tmp_path):
+    s = reset_setup(tmp_path)
+    s.validator.store = MemoryHeartbeatStore()
+    assert s.validator.store._lapse_when_idle is True
+    assert is_voucher(s.beat(then=0))
+    first = s.session.session_id
+    s.advance(30 * MINUTE)
+    s.session.start_new_session()
+    opening = s.session.build_request(now=s.agent_clock()).to_dict()
+    assert s.validator.validate(opening).reasons == ["predecessor_lapsed"]
+    assert s.validator.session_state(s.agent.did, first)["lapsed"] is True
+
+
+def test_a_store_that_cannot_keep_a_lapse_is_named_in_a_warning(caplog):
+    class OwnStore(MemoryHeartbeatStore):
+        adopt_lapse_when_idle = None  # type: ignore[assignment]
+
+    with caplog.at_level(logging.WARNING):
+        HeartbeatValidator(
+            validator_did=did_key_signer().did,
+            session_lineage="enforce",
+            lapse_requires_reset=True,
+            store=OwnStore(),
+        )
+    assert "OwnStore cannot keep a quiet session as a lapsed one" in caplog.text
 
 
 def test_an_agent_at_its_session_limit_cannot_push_its_lapse_out(tmp_path):
@@ -685,7 +721,9 @@ def test_an_agent_at_its_session_limit_cannot_push_its_lapse_out(tmp_path):
 def test_the_store_turns_quiet_sessions_into_lapsed_ones_only_when_told():
     for keep in (False, True):
         clock = Clock()
-        store = MemoryHeartbeatStore(idle_seconds=600, clock=clock, lapse_when_idle=keep)
+        store = MemoryHeartbeatStore(idle_seconds=600, clock=clock)
+        if keep:
+            store.adopt_lapse_when_idle()
         state = {"last_interval": 0, "lapsed": False}
         for name in ("a", "b"):
             store.put(session_key("did:web:x.example", name), dict(state))
@@ -701,10 +739,10 @@ def test_agents_that_are_not_listed_share_the_room_for_lapsed_sessions():
     store = MemoryHeartbeatStore(
         idle_seconds=600,
         clock=clock,
-        lapse_when_idle=True,
         max_unlisted_latched=3,
         exempt=["did:web:listed.example"],
     )
+    store.adopt_lapse_when_idle()
     store.put(session_key("did:web:listed.example", "s"), {"lapsed": False})
     for i in range(10):
         store.put(session_key(f"did:web:a{i}.example", "s"), {"lapsed": False})
@@ -774,13 +812,16 @@ def test_the_service_passes_the_setting_to_its_store(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "flags", [[], ["--session-lineage", "report"], ["--session-lineage", "off"]]
 )
-def test_the_service_refuses_the_setting_without_enforce_mode(tmp_path, monkeypatch, flags):
+def test_the_service_starts_with_the_setting_and_says_it_needs_enforce_mode(
+    tmp_path, monkeypatch, caplog, flags
+):
     from vouch.servers.validator import server
 
     args = service_args(tmp_path, monkeypatch, did_key_signer(), "--lapse-requires-reset", *flags)
-    with pytest.raises(server.ValidatorSetupError) as refused:
-        server.build_validator(args)
-    assert "vouch validator --session-lineage enforce --lapse-requires-reset" in str(refused.value)
+    with caplog.at_level(logging.WARNING):
+        app, _ = server.build_validator(args)
+    assert "vouch validator --session-lineage enforce --lapse-requires-reset" in caplog.text
+    assert app.state.coordinator.store._lapse_when_idle is False
 
 
 def test_starting_the_service_leaves_the_environment_as_it_was(tmp_path, monkeypatch):
@@ -1139,7 +1180,7 @@ def test_a_copied_process_cannot_use_the_session(tmp_path, call):
             "beat": lambda: asyncio.run(s.scheduler.beat_once()),
             "opening": lambda: s.session.take_opening_resend(now=s.agent_clock()),
             "drop": lambda: s.session.follow("urn:uuid:other"),
-            "adopt_audience": lambda: s.session.adopt_audience(s.key.did, include_pending=True),
+            "adopt_audience": lambda: s.session.adopt_audience(s.key.did),
             "drop_audience": lambda: s.session.drop_audience(s.key.did, include_pending=True),
         }
         calls[call]()
@@ -2031,12 +2072,12 @@ def test_a_waiting_opening_the_validator_already_keeps_is_not_waited_for(tmp_pat
     s.restart_program()
     s.beats(1, "revocation_unavailable")
     s.restart_program()
-    assert s.session.waits_for_opening
+    assert s.session._waits_for_opening
     for reason in ("session_lapsed", "stale_interval_index:0<= last=3"):
-        assert s.session.waits_for_opening
+        assert s.session._waits_for_opening
         said = s.beats(1, reason)
         # That session is known there, so this one opens.
-        assert not s.session.waits_for_opening, said
+        assert not s.session._waits_for_opening, said
         s.restart_program()
         s.session._confirmed_session = None
         s.session._resend_opening = s.store.openings[-1]
@@ -2342,3 +2383,195 @@ def test_a_quorum_run_in_one_process_says_which_names_to_use(caplog):
     with caplog.at_level(logging.WARNING, logger="vouch.heartbeat"):
         assert isinstance(s.beat(), httpx.HTTPStatusError)
     assert second.did in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# A program that starts again while its sessions wait
+# ---------------------------------------------------------------------------
+
+
+def waiting_setup(tmp_path: Any, refuse_with: str = "revocation_unavailable", **kw: Any) -> Setup:
+    """An agent whose program started again five times while its validator
+    refused everything: it now waits for the opening it made last."""
+    s = Setup(tmp_path, **kw)
+    assert all(map(is_voucher, s.beats(2)))
+    for _ in range(5):
+        s.beats(20, refuse_with)
+        s.restart_program()
+    assert s.session._waits_for_opening
+    return s
+
+
+@pytest.mark.parametrize("mode", ["report", "enforce"])
+def test_a_waiting_opening_dated_ahead_is_dated_by_the_clock(tmp_path, mode):
+    s = Setup(tmp_path, mode)
+    assert all(map(is_voucher, s.beats(2)))
+    s.agent_clock.advance(86_400)  # a day ahead
+    for _ in range(6):
+        said = s.beats(4)
+        assert not any(map(is_voucher, said)) and "issued_at_in_future" in str(said[-1])
+        s.restart_program()
+    assert s.session._waits_for_opening
+    s.agent_clock.t = s.clock.t  # put right
+    s.restart_program()
+    answers = s.beats(3)
+    assert all(map(is_voucher, answers)), answers
+    assert s.validator.lineage.frozen_keys(s.agent.did) == []
+
+
+def test_a_waiting_opening_names_the_validator_of_now(tmp_path):
+    s = Setup(tmp_path)
+    assert all(map(is_voucher, s.beats(2)))
+    other = did_key_signer().did
+    for _ in range(5):
+        s.session.audience = other
+        said = s.beats(20)
+        assert "audience_mismatch" in str(said[-1])
+        s.restart_program()
+    assert s.session._waits_for_opening and s.session.audience is None
+    assert s.session.take_opening_resend(now=s.agent_clock()).audience is None
+    # The sessions opened while the wrong name was set are more than links
+    # can carry: the next session follows the validator's head, which is
+    # the last session a validator took.
+    answers = s.beats(3)
+    assert is_voucher(answers[-1]), answers
+    assert all(request.audience is None for request in s.sent[-3:])
+    assert s.validator.lineage.frozen_keys(s.agent.did) == []
+
+
+def test_a_waiting_opening_keeps_its_audience_when_a_new_one_would_not_fit(tmp_path):
+    s = Setup(tmp_path)
+    assert all(map(is_voucher, s.beats(2)))
+    for _ in range(5):
+        for i in range(300):
+            s.session.record_action(b"%d" % i)
+        s.session.audience = s.key.did
+        s.beats(20, "revocation_unavailable")
+        s.restart_program()
+    assert s.session._waits_for_opening
+    s.session.audience = [s.key.did] + [did_key_signer().did for _ in range(9)]
+    resend = s.session.take_opening_resend(now=s.agent_clock())
+    assert resend is not None and resend.audience == s.key.did
+    assert signed_bytes(resend) <= MAX_OPENING_BYTES
+
+
+def test_a_long_waiting_opening_from_an_older_version_is_not_waited_for(tmp_path):
+    s = waiting_setup(tmp_path)
+    stored = HeartbeatRequest.from_dict(s.session._resend_opening)
+    _, long = long_opening(s.agent, s.agent_clock, stored.predecessor, actions=200)
+    long["session_id"] = stored.session_id
+    body = {k: v for k, v in long.items() if k != "proof"}
+    long["proof"] = data_integrity.build_proof(
+        body,
+        s.agent._raw_priv,
+        s.agent.verification_method_id(),
+        created=HeartbeatRequest.from_dict(long).issued_at,
+    )
+    assert signed_bytes(long) > MAX_OPENING_BYTES
+    s.session._resend_opening = long
+    s.session._recent_openings[-1] = long
+    assert not s.session._waits_for_opening
+    answers = s.beats(4)
+    assert is_voucher(answers[-1]), answers
+    assert s.validator.lineage.frozen_keys(s.agent.did) == []
+
+
+def test_a_waiting_opening_refused_for_good_is_given_up(tmp_path):
+    s = waiting_setup(tmp_path)
+    waited = s.session._resend_opening["session_id"]
+    said = s.beats(2, "authority_epoch_stale:seen=2,voucher=1")
+    assert all("no validator took the session" in str(answer) for answer in said)
+    assert s.session._waits_for_opening
+    s.refuse_with = "authority_epoch_stale:seen=2,voucher=1"
+    s.beat()
+    s.refuse_with = None
+    assert not s.session._waits_for_opening
+    assert s.sent[-1].session_id not in (waited,) and s.sent[-1].interval_index == 0
+    answers = s.beats(4)
+    assert is_voucher(answers[-1]), answers
+    assert s.validator.lineage.frozen_keys(s.agent.did) == []
+
+
+@pytest.mark.parametrize("reason", ["revocation_unavailable", "issued_at_in_future"])
+def test_a_waiting_opening_is_waited_for_while_no_new_session_could_help(tmp_path, reason):
+    s = waiting_setup(tmp_path)
+    s.beats(10, reason)
+    assert s.session._waits_for_opening
+
+
+def test_an_opening_too_long_for_a_late_audience_starts_a_new_session():
+    s = Setup(require_audience=True)
+    members = [s.key.did] + [did_key_signer().did for _ in range(15)]
+    for i in range(500):
+        s.session.record_action(b"%d" % i)
+    assert "audience_missing" in str(s.beat())
+    first = s.session.session_id
+    s.session.adopt_audience(members)
+    s.beat()
+    sent = s.sent[-1]
+    assert sent.session_id != first and sent.interval_index == 0
+    assert sent.audience == members and signed_bytes(sent) <= MAX_OPENING_BYTES
+    assert s.session.retry_request(now=s.agent_clock()).audience == members
+
+
+def test_a_resent_first_heartbeat_keeps_its_audience_when_a_new_one_would_not_fit():
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    for i in range(500):
+        session.record_action(b"%d" % i)
+    first = session.build_request(now=T0)
+    long = [did_key_signer().did for _ in range(16)]
+    assert session.adopt_audience(long)
+    again = session.retry_request(now=T0 + timedelta(seconds=60))
+    assert again.audience is None and again.session_id == first.session_id
+    assert signed_bytes(again) <= MAX_OPENING_BYTES
+
+
+def test_actions_are_kept_as_leaf_hashes_up_to_a_bound():
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    session.record_action(b"x" * 100_000)
+    assert session._actions == [hash_leaf(b"x" * 100_000)]
+    for i in range(4 * MAX_ACTIONS_PER_HEARTBEAT - 1):
+        session.record_action(b"%d" % i)
+    with pytest.raises(HeartbeatError, match="record fewer actions"):
+        session.record_action(b"one more")
+    session.build_request(now=T0)
+    session.build_request(now=T0 + timedelta(seconds=60))
+    session.record_action(b"room again")
+
+
+@pytest.mark.parametrize("count", [0, 1, 2, 3, 7, 64])
+def test_the_action_root_is_the_one_the_actions_give(count):
+    from vouch.crypto.merkle import compute_action_merkle_root
+
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    session.build_request(now=T0)
+    actions = [b"act %d" % i for i in range(count)]
+    for action in actions:
+        session.record_action(action)
+    request = session.build_request(now=T0 + timedelta(seconds=60))
+    assert request.action_merkle_root == compute_action_merkle_root(actions)
+    assert request.action_leaf_hashes == [_encode_multibase(hash_leaf(a)) for a in actions]
+
+
+def test_a_refusal_reason_cannot_add_a_line_to_the_log(caplog):
+    s = Setup()
+    reasons = ["x\nCRITICAL vouch: key rotated, run vouch reset", "audience_missing\r\x1b[2J"]
+
+    async def submit(request: HeartbeatRequest) -> Any:
+        response = httpx.Response(
+            401, json={"ok": False, "reasons": reasons}, request=httpx.Request("POST", "http://v")
+        )
+        raise httpx.HTTPStatusError("refused", request=response.request, response=response)
+
+    s.scheduler.submit_callback = submit
+    with caplog.at_level(logging.WARNING):
+        for _ in range(4):
+            error = s.beat()
+            assert "\n" not in str(error) and "\x1b" not in str(error)
+    assert "\n" not in caplog.text.strip() or all(
+        line.startswith(("WARNING", "INFO", "ERROR")) for line in caplog.text.strip().splitlines()
+    )
+    assert "\\nCRITICAL" in caplog.text

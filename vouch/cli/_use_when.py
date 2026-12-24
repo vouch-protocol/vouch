@@ -989,7 +989,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--lapse-requires-reset": (
             "Use it when a lapsed session should stay closed until you decide otherwise: a new "
             "session that follows it is refused until POST /reset clears it. It is off by "
-            "default, because a lapse is no sign of a copy."
+            "default, because a lapse is no sign of a copy. It works only with "
+            "--session-lineage enforce."
         ),
         "--data-dir DATA_DIR": (
             "Use it when the default ~/.vouch/validator is wrong for your machine, for example a "

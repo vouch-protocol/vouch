@@ -113,10 +113,12 @@ class HeartbeatStoreInterface(ABC):
     versions lacks them, which reads as False and None.
 
     A validator with `lapse_requires_reset` calls `adopt_lapse_when_idle()`
-    on a store that has it: from then on the store keeps a session that went
-    quiet as a lapsed one (`lapsed` set) instead of letting go of it. A store
-    without that method lets go of quiet sessions as it always did, so give
-    such a validator a store that keeps them.
+    on its store, also on a store given to it later: from then on the store
+    keeps a session that went quiet as a lapsed one (`lapsed` set) instead of
+    letting go of it. A store without that method lets go of quiet sessions
+    as it always did, and the validator logs a warning that a session quiet
+    for that long is then taken again. Give such a validator a store that
+    keeps them.
 
     A state with `lapsed` or `canary_broken` set is latched: a store keeps it
     until `delete` (an operator's reset), however long the session stays
@@ -279,9 +281,11 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
         `exempt` hold together (default: a quarter of `max_sessions`).
       unlisted_latch_seconds: How long a latched session of an agent outside
         `exempt` is kept after it latched (default: a day).
-      lapse_when_idle: Keep a session that stayed quiet for `idle_seconds` as
-        a lapsed one, latched like any other, instead of forgetting it. A
-        HeartbeatValidator with `lapse_requires_reset` turns it on.
+
+    A HeartbeatValidator with `lapse_requires_reset` turns on
+    `adopt_lapse_when_idle`: a session that stayed quiet for `idle_seconds`
+    is then kept as a lapsed one, latched like any other, instead of being
+    forgotten.
     """
 
     def __init__(
@@ -297,7 +301,6 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
         evict_idle_seconds: Optional[float] = None,
         max_unlisted_latched: Optional[int] = None,
         unlisted_latch_seconds: float = DEFAULT_UNLISTED_LATCH_SECONDS,
-        lapse_when_idle: bool = False,
     ) -> None:
         for name, seconds in (
             ("idle_seconds", idle_seconds),
@@ -331,7 +334,7 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
             else max(1, max_sessions // UNLISTED_LATCH_SHARE_DIVISOR)
         )
         self._unlisted_latch_seconds = float(unlisted_latch_seconds)
-        self._lapse_when_idle = bool(lapse_when_idle)
+        self._lapse_when_idle = False
         # Live sessions, oldest change first.
         self._data: "OrderedDict[str, Tuple[float, Dict[str, Any]]]" = OrderedDict()
         # Each agent's live sessions, oldest change first.
@@ -691,8 +694,9 @@ class HeartbeatValidator:
       lapse_requires_reset: Refuse a new session that follows a lapsed one
         until an operator resets the lapsed session. A session counts as
         lapsed once more than `max_missed_intervals` intervals went by
-        without a heartbeat, whether or not a late one arrived. It takes
-        `session_lineage="enforce"`, and any other mode is refused with it.
+        without a heartbeat, whether or not a late one arrived. It works only
+        with `session_lineage="enforce"`; with another mode a warning is
+        logged when the validator is made.
       lineage: Where chain heads, freezes and authority records are kept (a
         `vouch.heartbeat.lineage.LineageRegistry`; `vouch validator` keeps it in its
         data directory). Default: in memory.
@@ -751,11 +755,6 @@ class HeartbeatValidator:
             raise HeartbeatError(str(e)) from None
         if self.session_lineage not in LINEAGE_MODES:
             raise HeartbeatError(f"session_lineage must be one of {', '.join(LINEAGE_MODES)}")
-        if self.lapse_requires_reset and self.session_lineage != LINEAGE_ENFORCE:
-            raise HeartbeatError(
-                'lapse_requires_reset needs session_lineage="enforce": only that mode refuses '
-                "the session that follows a lapsed one"
-            )
         if (
             not isinstance(self.max_authority_state_seconds, int)
             or isinstance(self.max_authority_state_seconds, bool)
@@ -771,15 +770,47 @@ class HeartbeatValidator:
             if self.validator_did not in members:
                 raise HeartbeatError("quorum_members must include this validator's own DID")
             self.quorum_members = sorted(set(members))
-        adopt = getattr(self.store, "adopt_defaults", None)
+        if self.lapse_requires_reset and self.session_lineage != LINEAGE_ENFORCE:
+            _log().warning(
+                'lapse_requires_reset works only with session_lineage="enforce": in "%s" mode '
+                "a new session that follows a lapsed one is taken",
+                self.session_lineage,
+            )
+        self._fit_store()
+        object.__setattr__(self, "_store_settled", True)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        object.__setattr__(self, name, value)
+        if name in ("store", "lapse_requires_reset", "session_lineage") and self.__dict__.get(
+            "_store_settled"
+        ):
+            # A store given (or a setting changed) after the validator was
+            # made gets the validator's settings too.
+            self._fit_store()
+
+    def _fit_store(self) -> None:
+        """Give the store the validator's settings where it was given none,
+        and with `lapse_requires_reset`, have it keep quiet sessions as
+        lapsed ones."""
+        store = self.store
+        adopt = getattr(store, "adopt_defaults", None)
         if callable(adopt):
             adopt(idle_seconds=self.session_idle_seconds(), clock=lambda: self.clock())
-        adopt_evict = getattr(self.store, "adopt_evict_seconds", None)
+        adopt_evict = getattr(store, "adopt_evict_seconds", None)
         if callable(adopt_evict):
             adopt_evict(self.session_evict_seconds())
-        adopt_lapse = getattr(self.store, "adopt_lapse_when_idle", None)
-        if self.lapse_requires_reset and callable(adopt_lapse):
+        if not (self.lapse_requires_reset and self.session_lineage == LINEAGE_ENFORCE):
+            return
+        adopt_lapse = getattr(store, "adopt_lapse_when_idle", None)
+        if callable(adopt_lapse):
             adopt_lapse()
+        else:
+            _log().warning(
+                "lapse_requires_reset: the session store %s cannot keep a quiet session as a "
+                "lapsed one, so a session quiet for longer than it keeps sessions is followed "
+                "with no reset. Give the validator a store with adopt_lapse_when_idle",
+                type(store).__name__,
+            )
 
     def session_idle_seconds(self) -> float:
         """How long a quiet session must be kept: past its lapse, past its

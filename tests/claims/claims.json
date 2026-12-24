@@ -15,19 +15,6 @@
       ]
     },
     {
-      "id": "cl-21-vouch-validator-refuses-lapse-requires-reset-without-enforce",
-      "source": "CHANGELOG.md",
-      "line": 22,
-      "text": "**`--lapse-requires-reset` goes with `--session-lineage enforce`.** `vouch validator` refuses to start with the first and without the second, and prints the command to use.",
-      "tests": [
-        "tests/test_heartbeat_recovery.py::test_the_service_refuses_the_setting_without_enforce_mode",
-        "tests/test_heartbeat_recovery.py::test_the_setting_is_refused_without_enforce_mode"
-      ],
-      "languages": [
-        "python"
-      ]
-    },
-    {
       "id": "cl-46-a-later-round-with-no-new-credential-says-each-r",
       "source": "CHANGELOG.md",
       "line": 39,

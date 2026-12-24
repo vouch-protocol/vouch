@@ -333,7 +333,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--trusted-authority TRUSTED_AUTHORITIES`: Use it when an authority publishes the state of your agents and the validator should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list.
 - `--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS`: Use it to cap how long an authority state can be valid. Lower it when you want stale states refused sooner.
 - `--session-lineage {off,report,enforce}`: Use it to catch a copied agent. With report, problems are recorded and reported. With enforce, a session that does not follow the agent's last one is refused. Start with report, and move to enforce once the output is quiet.
-- `--lapse-requires-reset`: Use it when a lapsed session should stay closed until you decide otherwise: a new session that follows it is refused until POST /reset clears it. It is off by default, because a lapse is no sign of a copy.
+- `--lapse-requires-reset`: Use it when a lapsed session should stay closed until you decide otherwise: a new session that follows it is refused until POST /reset clears it. It is off by default, because a lapse is no sign of a copy. It works only with --session-lineage enforce.
 - `--data-dir DATA_DIR`: Use it when the default ~/.vouch/validator is wrong for your machine, for example a mounted volume that survives restarts. Give each validator its own folder on a local disk: replicas do not share revocations.
 
 ## vouch onboard

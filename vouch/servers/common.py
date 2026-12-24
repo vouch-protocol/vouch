@@ -9,7 +9,6 @@ the heartbeat validator and the other Python servers use these helpers.
 from __future__ import annotations
 
 import base64
-import ipaddress
 import json
 import os
 import re

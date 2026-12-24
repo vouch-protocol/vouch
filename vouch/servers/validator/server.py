@@ -1675,8 +1675,8 @@ class _SessionStore(MemoryHeartbeatStore):
     session of an unlisted agent quiet for `evict_idle_seconds`, else it is
     refused. Agents named in `exempt` (the accepted list) count toward the
     total but are never refused by it, so a crowd of other agents cannot lock
-    them out. With `lapse_when_idle` (`--lapse-requires-reset`), a session
-    that went quiet for `idle_seconds` is kept as a lapsed one.
+    them out. With `--lapse-requires-reset` the validator has it keep a session
+    that went quiet for `idle_seconds` as a lapsed one.
 
     Session keys are JSON arrays [subject_did, session_id] (see
     `vouch.heartbeat.validator.session_key`), so the agent is read back from the key.
@@ -1695,7 +1695,6 @@ class _SessionStore(MemoryHeartbeatStore):
         on_drop: Optional[Callable[[str, str], None]] = None,
         max_per_other_agent: Optional[int] = None,
         evict_idle_seconds: Optional[float] = None,
-        lapse_when_idle: bool = False,
     ) -> None:
         def dropped(key: str) -> None:
             if on_drop is None:
@@ -1715,7 +1714,6 @@ class _SessionStore(MemoryHeartbeatStore):
             on_drop=dropped,
             max_sessions_per_other_agent=max_per_other_agent,
             evict_idle_seconds=evict_idle_seconds,
-            lapse_when_idle=lapse_when_idle,
         )
 
 
@@ -2020,10 +2018,11 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
         ) from None
     mode = getattr(args, "session_lineage", None) or "report"
     if getattr(args, "lapse_requires_reset", False) and mode != "enforce":
-        raise ValidatorSetupError(
-            "--lapse-requires-reset needs --session-lineage enforce: only that mode refuses "
-            "the session that follows a lapsed one. Start it with: "
-            "vouch validator --session-lineage enforce --lapse-requires-reset"
+        logger.warning(
+            "vouch validator: --lapse-requires-reset works only with --session-lineage "
+            "enforce, and in %s mode a new session that follows a lapsed one is taken. To use "
+            "it, start with: vouch validator --session-lineage enforce --lapse-requires-reset",
+            mode,
         )
     try:
         validator = _AcceptedAgents(
@@ -2064,7 +2063,6 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
         on_drop=vouchers.delete,
         max_per_other_agent=_MAX_SESSIONS_PER_UNLISTED_AGENT if any_did_key else None,
         evict_idle_seconds=validator.session_evict_seconds(),
-        lapse_when_idle=validator.lapse_requires_reset,
     )
     token = os.environ.pop(VALIDATOR_REVOKE_TOKEN_ENV, "") or None
     for name in (

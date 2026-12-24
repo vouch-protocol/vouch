@@ -148,19 +148,29 @@ def _verified_issuer(
     return issuer if ok else None
 
 
+def _reason_text(reason: Any) -> str:
+    """One refusal reason as it is read and logged: cut to 200 characters,
+    each character that does not print (a line break, say) written as its
+    escape, so a reason can never look like a log line of its own."""
+    text = str(reason)[:200]
+    if text.isprintable():
+        return text
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
 def _refusal_reasons(body: Dict[str, Any]) -> List[str]:
     """The reasons of a refusal body ({"ok": false, ...}), cut short. For a
     quorum run in one process they include what each of its validators said
     (`rejections`)."""
     reasons = body.get("reasons")
-    shown = [str(r)[:200] for r in reasons[:8]] if isinstance(reasons, list) else []
+    shown = [_reason_text(r) for r in reasons[:8]] if isinstance(reasons, list) else []
     if not shown and body.get("revoked") is True:
         shown = ["revoked"]
     rejections = body.get("rejections")
     if isinstance(rejections, dict):
         for said in list(rejections.values())[:MAX_AUDIENCE]:
             for reason in said[:8] if isinstance(said, list) else []:
-                text = str(reason)[:200]
+                text = _reason_text(reason)
                 if text not in shown:
                     shown.append(text)
     return shown
@@ -186,6 +196,20 @@ def _only_the_date(reasons: List[str]) -> bool:
     else."""
     said = [reason for reason in reasons if reason != _QUORUM_NOT_MET]
     return bool(said) and all(reason in _DATE_REASONS for reason in said)
+
+
+# Refusals a validator gives any heartbeat while it cannot judge one: a new
+# session is refused the same way.
+_NOT_NOW_REASONS = ("revocation_unavailable", "revoked_list_unavailable", "rate_limited")
+
+
+def _a_new_session_cannot_help(reasons: List[str]) -> bool:
+    """True when a refusal is about the date of the heartbeat, or says the
+    validator cannot judge any heartbeat now, and nothing else."""
+    said = [reason for reason in reasons if reason != _QUORUM_NOT_MET]
+    return bool(said) and all(
+        reason in _DATE_REASONS or reason in _NOT_NOW_REASONS for reason in said
+    )
 
 
 def _keeps_the_session(reasons: List[str]) -> bool:
@@ -428,7 +452,6 @@ class _Tally:
     Each list holds validators by their place in the answer list."""
 
     broken: List[int]
-    stale: List[int]
     repeated_broken: List[int]
     repeated_stale: List[int]
     # The session lapsed there, so it stays refused.
@@ -636,6 +659,9 @@ class HeartbeatScheduler:
     _help_given: bool = field(default=False, init=False, repr=False)
     # The last answers refused only the date of the waiting heartbeat.
     _date_refused: bool = field(default=False, init=False, repr=False)
+    # Refusals in a row of the opening the session waits for, other than of
+    # its date or about the session chain.
+    _opening_refusals: int = field(default=0, init=False, repr=False)
     # Per validator (by its place in the answer list): how many sessions the
     # agent opened since that validator last took a heartbeat, the session
     # of now included while it has not taken one of it.
@@ -724,10 +750,20 @@ class HeartbeatScheduler:
         now = self.clock() if self.clock is not None else None
         await self._ask_for_name()
         await self._resend_unconfirmed_opening(now)
+        if (
+            self._retry_next
+            and self.session.pending_request is not None
+            and self.session._opening_outgrew_audience()  # noqa: SLF001
+        ):
+            # The audience learned since cannot fit into the session's first
+            # heartbeat: a new session names it.
+            self._restart()
         if self._retry_next and self.session.pending_request is not None:
             # After a refusal of its date only, a heartbeat dated ahead of
             # the clock is dated by the clock again.
-            req = self.session.retry_request(now=now, by_clock=self._date_refused)
+            req = self.session._retry_request(  # noqa: SLF001
+                now=now, by_clock=self._date_refused
+            )
         else:
             req = self.session.build_request(now=now)
         self._retry_next = True
@@ -773,15 +809,14 @@ class HeartbeatScheduler:
 
     async def _ask_for_name(self) -> None:
         """With `validator_url`, while the session names no audience: ask the
-        validator who to name, also in the heartbeat waiting to be sent
-        again."""
+        validator who to name. A resend names it too."""
         if self._healthz is None or not self._ask or self.session.audience is not None:
             return
         seconds = min(_HEALTHZ_SECONDS, max(1.0, float(self.interval_seconds)))
         named = await _validator_names(self._healthz, seconds)
         if named is None or named in self._refused_names:
             return
-        if self.session.adopt_audience(named, include_pending=self._retry_next):
+        if self.session.adopt_audience(named):
             self._learned_audience = named
             self._unchecked_name = named
 
@@ -896,9 +931,13 @@ class HeartbeatScheduler:
         """At start, send again the opening the lineage store holds
         unconfirmed (its session may never have reached a validator), before
         the session's own first heartbeat. Once, and a failure is logged.
-        While the session waits for that opening (`waits_for_opening`), it is
-        sent at every heartbeat and nothing else is, until a validator takes
-        it or answers about the session chain.
+        While the session waits for that opening (one more session could not
+        be linked to the last one a validator took), it is sent at every
+        heartbeat and nothing else is, until a validator takes it or answers
+        about the session chain. After more than `max_missed_intervals`
+        refusals of it in a row that a new session can cure (any reason but
+        its date, or a validator that cannot judge any heartbeat now), the
+        session stops waiting and opens its own first heartbeat.
 
         Raises:
           HeartbeatError: the session waits, and no validator took the
@@ -906,7 +945,7 @@ class HeartbeatScheduler:
         """
         from vouch.heartbeat.lineage import LINEAGE_REASONS
 
-        waits = self.session.waits_for_opening
+        waits = self.session._waits_for_opening  # noqa: SLF001
         opening = self.session.take_opening_resend(now=now)
         if opening is None:
             return
@@ -928,19 +967,40 @@ class HeartbeatScheduler:
             answers = [_Answer(accepted, voucher, said, refused=not accepted)]
         reasons = [reason for answer in answers for reason in answer.reasons]
         if any(a.accepted or _keeps_the_session(a.reasons) for a in answers):
+            self._opening_refusals = 0
             self.session.confirm_opening(opening.session_id)
-        elif any(r in LINEAGE_REASONS or r == REASON_AGENT_FROZEN for r in reasons):
+            return
+        if opening.audience == self.session.audience:
+            self._after_refusal(reasons)
+        if any(r in LINEAGE_REASONS or r == REASON_AGENT_FROZEN for r in reasons):
             # An answer about the session chain: the session's own first
             # heartbeat gets the same, and that answer is read in full.
-            self.session.skip_opening_resend()
-        elif waits:
-            raise HeartbeatError(
+            self._opening_refusals = 0
+            self.session._skip_opening_resend()  # noqa: SLF001
+            return
+        if not waits:
+            return
+        if any(a.refused for a in answers) and not _a_new_session_cannot_help(reasons):
+            self._opening_refusals += 1
+        if self._opening_refusals > self.max_missed_intervals:
+            # Something only a new session cures (a validator that has moved
+            # on, a name it does not take): stop waiting, and open the
+            # session's own first heartbeat now.
+            self._opening_refusals = 0
+            self.session._skip_opening_resend()  # noqa: SLF001
+            _log().warning(
                 "no validator took the session this agent opened before its program started "
-                "again"
-                + (": " + ", ".join(reasons[:8]) if reasons else "")
-                + ". Its first heartbeat is sent again at the next heartbeat, and the next "
-                "session opens once a validator took it"
+                "again: %s. This session opens its own first heartbeat now",
+                ", ".join(reasons[:8]) or "no reason given",
             )
+            return
+        raise HeartbeatError(
+            "no validator took the session this agent opened before its program started "
+            "again"
+            + (": " + ", ".join(reasons[:8]) if reasons else "")
+            + ". Its first heartbeat is sent again at the next heartbeat, and the next "
+            "session opens once a validator took it"
+        )
 
     def _accepted(self, req: HeartbeatRequest) -> None:
         """A validator accepted `req`: its session's opening is confirmed,
@@ -1032,6 +1092,29 @@ class HeartbeatScheduler:
                     "no predecessor (" + ", ".join(found) + "): a new session that follows "
                     "the head starts at the next heartbeat"
                 )
+            if (
+                req.interval_index == 0
+                and isinstance(followed, str)
+                and followed != req.session_id
+                and req.predecessor != {"session": followed}
+                and followed
+                in (
+                    self.session._confirmed_session,  # noqa: SLF001
+                    self.session._before_unkeepable(req),  # noqa: SLF001
+                )
+            ):
+                # The validator's head is the last session of this agent that
+                # a validator took (or the one before an opening too long to
+                # keep), so no validator took the sessions opened since, and
+                # they cannot all ride along as links. The next session
+                # follows the head.
+                self._restart(follow=followed)
+                return HeartbeatError(
+                    "the validator could not link this session to its chain head ("
+                    + ", ".join(found)
+                    + "), the last session of this agent a validator took: a new session "
+                    "that follows the head starts at the next heartbeat"
+                )
         if found:
             # The validator could not place this session in its chain: send
             # the openings along from now on, so it can catch up.
@@ -1056,7 +1139,7 @@ class HeartbeatScheduler:
             # and this validator is not it: forget it, and sign the same heartbeat
             # again without it (same interval, same canary values), so the
             # resend at the next tick keeps the chain whole.
-            self.session.drop_audience(self._learned_audience, include_pending=True)
+            self.session.drop_audience(self._learned_audience)
             if self._learned_audience not in self._refused_names:
                 self._refused_names.append(self._learned_audience)
             if self._ask and len(self._refused_names) >= _MAX_REFUSED_NAMES:
@@ -1189,7 +1272,6 @@ class HeartbeatScheduler:
                 self._flagged_last_beat[i] = i in flagged
         return _Tally(
             broken=broken,
-            stale=stale,
             repeated_broken=[i for i in repeated if i in broken],
             repeated_stale=[i for i in repeated if i in stale],
             lapsed=[

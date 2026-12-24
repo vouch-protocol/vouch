@@ -687,10 +687,14 @@ heartbeat in `scheduler.latest_voucher`.
   same session goes on.
 - When the agent's program starts again, the scheduler first sends the last
   session's first heartbeat again if no validator took it yet. So the sessions an
-  agent opens always link to the last one a validator took.
+  agent opens link to the last one a validator took. If they cannot (the program
+  started again many times while no validator took a session), the next session
+  follows that last one directly.
 - One heartbeat reports up to 10,000 actions. The rest go into the next one. A
   session's first heartbeat stays under 4096 bytes, so it takes the first 60 or so
-  actions.
+  actions. A session holds up to 40,000 actions waiting. Past that,
+  `record_action` stops with a message: record fewer actions, or send heartbeats
+  more often.
 - What a heartbeat reported is kept until a validator takes it. When a new session
   starts first, its actions and counts go into the new session's heartbeats.
 
@@ -856,7 +860,7 @@ These are the command-line flags:
 | `--trusted-authority <DID=KEY>` | none | An authority whose AuthorityState the validator takes, as DID=Multikey, or a did:key DID alone. Repeat for each. Give every quorum member the same list |
 | `--max-authority-state-seconds` | 3600 | The longest lifetime of an AuthorityState the validator takes |
 | `--session-lineage` | report | `off`, `report` or `enforce` (see Session lineage below). `report` records and reports, refusing nothing |
-| `--lapse-requires-reset` | off | Refuse a new session that follows a lapsed one until `POST /reset` clears the lapsed session. A session quiet for more than `maxMissed` intervals counts as lapsed. Needs `--session-lineage enforce`: the validator does not start with this flag and another mode |
+| `--lapse-requires-reset` | off | Refuse a new session that follows a lapsed one until `POST /reset` clears the lapsed session. A session quiet for more than `maxMissed` intervals counts as lapsed. Works only with `--session-lineage enforce`. With another mode the validator starts and prints a warning |
 
 The policy file's `heartbeat.validator` section holds the rest:
 
@@ -1362,11 +1366,10 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
   before sending.
 - **`schema_invalid`**: the heartbeat request shape doesn't match §11.3. Check
   `HeartbeatRequest.from_dict` validation. A session's first heartbeat carries no
-  canary reveal, and only the first one names the session it follows. A validator
-  that keeps session lineage takes a first heartbeat that a proof can hold: plain
-  JSON, nested up to 120 levels, whole numbers that fit in 64 bits. With
-  `--session-lineage enforce` it is also at most 4096 bytes long. `HeartbeatSession`
-  builds it this way.
+  canary reveal, and only the first one names the session it follows. It must be
+  plain JSON, nested at most 120 levels, with whole numbers that fit in 64 bits.
+  With `--session-lineage enforce` it must also be at most 4096 bytes.
+  `HeartbeatSession` already builds it this way.
 - **`authority_epoch_stale:seen=N,voucher=M`**: the voucher was minted under an
   older authority epoch than the one in the verified AuthorityState. The agent
   carries the newer state in its next heartbeat.
