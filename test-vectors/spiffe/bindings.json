@@ -359,6 +359,16 @@
    "now": "2026-12-01T10:01:00Z",
    "validSeconds": 0,
    "credentialId": "urn:uuid:00000000-0000-4000-a000-000000000001",
+   "languages": [
+    "python",
+    "typescript",
+    "rust",
+    "cpp",
+    "dotnet",
+    "java",
+    "swift"
+   ],
+   "why": "In the Go options 0 means the usual lifetime.",
    "draft": null,
    "reason": null
   },

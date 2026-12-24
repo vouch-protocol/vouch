@@ -26,7 +26,9 @@ Python runs them with `pytest tests/test_guard_extra_vectors.py -k card`.
 What a card has to pass, after the checks of any credential:
 
 1. It is the card that was signed: `intent.cardDigest` is the digest of it.
-2. Every address where the agent may be called is plain https, for any signer.
+2. Every address where the agent may be called is plain https, for any signer: a
+   host in ASCII letters, maybe a port, and then a path. It has no user name, no
+   backslash, no `#`, no space and no control character.
    An issuer that the server lists may also name an address on this computer
    (`localhost`, `127.0.0.1`, `::1`), with http.
 3. The signer may speak for it. An issuer that the server lists may, and so may a

@@ -345,7 +345,7 @@ def cases() -> List[Dict[str, Any]]:
     for name, who, url in (
         ("the host alone", OWNER, "https://agents.acme.example"),
         ("a slash after the host", OWNER, "https://agents.acme.example/"),
-        ("a query", OWNER, "https://agents.acme.example?v=1"),
+        ("a query", OWNER, "https://agents.acme.example/a2a?v=1"),
         ("the port that https has", OWNER, "https://agents.acme.example:443/a2a"),
         ("capital letters", OWNER, "HTTPS://Agents.Acme.Example/a2a"),
         ("an at sign in the path", OWNER, "https://agents.acme.example/@billing"),
@@ -410,6 +410,8 @@ def cases() -> List[Dict[str, Any]]:
         ("a letter that does not show", "https://agents.acme.example/\u200b"),
         ("a backslash in the path", "https://agents.acme.example/a\\..\\b"),
         ("one slash", "https:/agents.acme.example/"),
+        ("a query right after the host", "https://agents.acme.example?v=1"),
+        ("a hash", "https://agents.acme.example/#other.example"),
         ("no scheme", "agents.acme.example/a2a"),
         ("http", "http://agents.acme.example/a2a"),
         ("wss", "wss://agents.acme.example/a2a"),

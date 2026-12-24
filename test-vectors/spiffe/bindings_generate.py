@@ -177,7 +177,14 @@ def drafts() -> List[Dict[str, Any]]:
         ("a binding for a did:web", {"did": WEB.did}),
         ("a trust domain is no workload", {"spiffeId": "spiffe://example.org"}),
         ("not a SPIFFE ID", {"spiffeId": "example.org/agent"}),
-        ("a binding for no time", {"validSeconds": 0}),
+        (
+            "a binding for no time",
+            {
+                "validSeconds": 0,
+                "languages": kit.NOT_GO,
+                "why": "In the Go options 0 means the usual lifetime.",
+            },
+        ),
         ("a binding for less than no time", {"validSeconds": -1}),
         ("a binding for more than 30 days", {"validSeconds": 30 * DAY + 1}),
     ):
