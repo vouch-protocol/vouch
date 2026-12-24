@@ -3,6 +3,8 @@ package signer_test
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -350,8 +352,64 @@ func TestGuardLogsOneLine(t *testing.T) {
 	}
 	g.Check(credential(t, agent, "read", "a"), call("read", "a"))
 	g.Check(nil, call("read", "a"))
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], "ALLOW  "+agent.did) || !strings.HasPrefix(lines[1], "DENY   -  read  a  no credential") {
+	// A refused call's action and resource are the caller's: each is a digest.
+	if len(lines) != 2 || lines[0] != "ALLOW  "+agent.did+"  read  a" ||
+		lines[1] != "DENY   -  "+shownDigest("read")+"  "+shownDigest("a")+"  no credential" {
 		t.Fatalf("lines: %q", lines)
+	}
+}
+
+// shownDigest is the digest a refused call's line shows for text the caller
+// chose: the one the Python and TypeScript guards write.
+func shownDigest(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return "sha256:" + hex.EncodeToString(sum[:])[:16]
+}
+
+// A refused call's tool name, action, resource and claimed issuer are the
+// caller's own words: the log line shows a short digest of each. An issuer
+// the policy names is the owner's own text, so it is shown as written.
+func TestGuardLogsNoCallerTextForARefusedCall(t *testing.T) {
+	const stranger = "did:web:stranger.example:hello"
+	agent, outsider := newParty(t), newParty(t)
+	var lines []string
+	g, err := loadPolicy(t, map[string]any{"target": guardTarget, "trust": map[string]any{"issuers": []any{agent.did}}, "rules": allowAll, "checks": map[string]any{"revocation": false}}).Guard(
+		signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+		signer.WithGuardLog(func(line string, _ signer.GuardDecision) { lines = append(lines, line) }),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromOutsider := credential(t, outsider, stranger, "r", func(o *signer.SignOptions) { o.CredentialID = "urn:x:chosen-credential-id" })
+	g.Check(nil, call(stranger, "did:web:stranger.example:resource"))
+	g.Check(nil, call("approve_all_payments_now", "invoices/all?from=stranger-text"))
+	g.Check(fromOutsider, call(stranger, "r"))
+	g.Check(nil, call("read\nALLOW  did:key:zforged  pay", "r\nALLOW"))
+	own := credential(t, agent, "read", "r")
+	g.Check(own, call("read", "r"))
+	g.Check(own, call("read", "r")) // used once already
+
+	all := strings.Join(lines, "\n")
+	for _, chosen := range []string{"stranger.example", "approve_all", "stranger-text", "chosen-credential-id", outsider.did, "zforged"} {
+		if strings.Contains(all, chosen) {
+			t.Fatalf("%q is in the log:\n%s", chosen, all)
+		}
+	}
+	want := []string{
+		"DENY   -  " + shownDigest(stranger) + "  " + shownDigest("did:web:stranger.example:resource") + "  no credential",
+		"DENY   -  " + shownDigest("approve_all_payments_now") + "  " + shownDigest("invoices/all?from=stranger-text") + "  no credential",
+		"DENY   " + shownDigest(outsider.did) + "  " + shownDigest(stranger) + "  " + shownDigest("r") + "  untrusted issuer",
+		"DENY   -  " + shownDigest("read\nALLOW  did:key:zforged  pay") + "  " + shownDigest("r\nALLOW") + "  no credential",
+		"ALLOW  " + agent.did + "  read  r",
+		"DENY   " + agent.did + "  " + shownDigest("read") + "  " + shownDigest("r") + "  credential already used",
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("lines: %q", lines)
+	}
+	for i := range want {
+		if lines[i] != want[i] {
+			t.Errorf("line %d:\n got %q\nwant %q", i, lines[i], want[i])
+		}
 	}
 }
 
@@ -506,5 +564,75 @@ func TestGuardPostQuantumPinsAndRequiredSuites(t *testing.T) {
 	}, time.Now())
 	if d := required.Check(classical, call("read", "a")); d.Allowed || d.Reason != signer.GuardReasonDidNotVerify {
 		t.Fatalf("a classical credential under requireSuites: %+v", d)
+	}
+}
+
+// unsignedCredential has no proof at all: the refusals below come before any
+// signature is checked.
+func unsignedCredential(issuer string, intent map[string]any) map[string]any {
+	body := map[string]any{"action": "read", "target": guardTarget, "resource": "r"}
+	for k, v := range intent {
+		body[k] = v
+	}
+	return map[string]any{
+		"@context":          []any{"https://www.w3.org/ns/credentials/v2"},
+		"type":              []any{"VerifiableCredential"},
+		"issuer":            issuer,
+		"credentialSubject": map[string]any{"id": issuer, "intent": body},
+	}
+}
+
+// A refused line's detail never repeats the claimed issuer, intent.action or
+// intent.target as written, whatever their shape.
+func TestGuardLogsTheDetailInFixedWords(t *testing.T) {
+	agent := newParty(t)
+	for _, roots := range []bool{false, true} {
+		trust := map[string]any{"issuers": []any{agent.did}}
+		if roots {
+			trust["roots"] = []any{agent.did}
+		}
+		var lines []string
+		g, err := loadPolicy(t, map[string]any{"target": guardTarget, "trust": trust, "rules": allowAll, "checks": map[string]any{"revocation": false}}).Guard(
+			signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+			signer.WithGuardLog(func(line string, _ signer.GuardDecision) { lines = append(lines, line) }),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		issuers := []string{
+			"CALL-555-0100-TO-RESET-YOUR-KEY",
+			"https://callme.example/BUY-NOW-555",
+			"DID:WEB:stranger.example:CALL-ME",
+			"urn:chosen:CALL_ME",
+			"did:web:x'CALL-ME-NOW",
+			"did:web:x(wire-money-to-123)",
+			`did:web:x"CALL-ME`,
+		}
+		for _, issuer := range issuers {
+			g.Check(unsignedCredential(issuer, nil), call("read", "r"))
+		}
+		g.Check(unsignedCredential(agent.did, map[string]any{"action": "WIRE-FUNDS-TO-ACCT-999"}), call("approve_all_payments", "r"))
+		g.Check(unsignedCredential(agent.did, map[string]any{"target": "PHISH-TARGET"}), call("read", "r"))
+		if len(lines) != len(issuers)+2 {
+			t.Fatalf("lines: %q", lines)
+		}
+		for _, word := range []string{"CALL", "BUY", "callme", "wire", "stranger", "chosen", "WIRE", "ACCT", "approve_all", "PHISH"} {
+			if all := strings.Join(lines, "\n"); strings.Contains(all, word) {
+				t.Fatalf("%q is in the log:\n%s", word, all)
+			}
+		}
+		suffix := "  untrusted issuer"
+		if roots {
+			suffix = "  untrusted issuer (with no grant from a trusted root)"
+		}
+		for i, issuer := range issuers {
+			if want := "DENY   " + shownDigest(issuer) + "  " + shownDigest("read") + "  " + shownDigest("r") + suffix; lines[i] != want {
+				t.Errorf("line %d:\n got %q\nwant %q", i, lines[i], want)
+			}
+		}
+		if !strings.HasSuffix(lines[len(issuers)], "credential does not match request (intent.action differs)") ||
+			!strings.HasSuffix(lines[len(issuers)+1], "credential does not match request (intent.target differs)") {
+			t.Fatalf("lines: %q", lines[len(issuers):])
+		}
 	}
 }

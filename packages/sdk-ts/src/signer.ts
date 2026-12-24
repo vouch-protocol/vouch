@@ -47,6 +47,7 @@ import type {
 import type { DelegationLink, Intent, VouchCredential } from './vc';
 import { checkValidSeconds } from './lifetime';
 import {
+  ACTION_STAND_IN,
   ATTR_ACTION,
   ATTR_CREDENTIAL_ID,
   ATTR_DELEGATEE,
@@ -403,13 +404,22 @@ export class Signer {
       `vouch.${kind}`,
       kind,
       {
-        [ATTR_DID]: this.did,
+        [ATTR_DID]: showableText(this.did || undefined, '<did>'),
         [ATTR_ACTION]: typeof intent.action === 'string' ? showableAction(intent.action) : undefined,
         [ATTR_DELEGATEE]: showableText(delegatee, '<did>'),
       },
       async (op) => {
-        const credential = await issueIt();
-        op.set(ATTR_CREDENTIAL_ID, (credential as unknown as { id?: unknown }).id);
+        let credential: VouchCredential;
+        try {
+          credential = await issueIt();
+        } catch (error) {
+          // A refused signing shows no text the caller chose, as the Go
+          // sidecar's refused request does.
+          if (typeof intent.action === 'string') op.set(ATTR_ACTION, ACTION_STAND_IN);
+          if (delegatee !== undefined) op.set(ATTR_DELEGATEE, '<did>');
+          throw error;
+        }
+        op.set(ATTR_CREDENTIAL_ID, showableText((credential as unknown as { id?: unknown }).id, '<credential>'));
         op.set(ATTR_PROOF, proofSuite(credential));
         return credential;
       },

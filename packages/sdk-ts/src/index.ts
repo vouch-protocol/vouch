@@ -767,6 +767,7 @@ export {
   disableTelemetry,
   telemetryEnabled,
   fixedReason,
+  logDigest,
   showableAction,
   ACTION_STAND_IN,
   ATTR_OPERATION,

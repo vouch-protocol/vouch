@@ -166,7 +166,10 @@ def test_a_resource_template_is_filled_from_the_path(caplog):
     assert get("/reports/%2e%2e/payroll", "reports/../payroll") == 403
     # The path is the caller's, and may not write lines of its own in the log.
     assert get("/reports/a%1b%5b31m%e2%80%a8ALLOW", "x") == 403
-    assert "<unprintable>" in caplog.text and "\x1b" not in caplog.text
+    # A refused line shows the path's digest, never the path.
+    last = [r.getMessage() for r in caplog.records if r.name == "vouch.guard"][-1]
+    assert last.startswith("DENY ") and "sha256:" in last and "ALLOW" not in last
+    assert "\x1b" not in caplog.text and "\u2028" not in caplog.text
     assert ran == ["q3", "2026/q3"]
     # A name the route does not have never lets a call through, and says why.
     with pytest.raises(ValueError, match="names {nam}"):

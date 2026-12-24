@@ -24,6 +24,7 @@ import {
   checkAmount,
   checkResource,
   INTENT_META_KEY,
+  logDigest,
   PeerSpiffe,
   SpiffeError,
   refusalPayload,
@@ -539,8 +540,10 @@ async function decide(
   } catch (error) {
     resourceError = resourceProblem(error);
   }
-  let shown = argsDigest(payload);
-  if (resourceOf !== undefined && !resourceError && resource.length <= 128 && /^[\x20-\x7e]*$/.test(resource)) shown = `${resource} ${shown}`;
+  // The log shows what the call acts on when the tool says and it is short
+  // plain text; the digest of the arguments follows it on the line.
+  const shown =
+    resourceOf !== undefined && !resourceError && resource.length <= 128 && /^[\x20-\x7e]*$/.test(resource) ? resource : undefined;
   return guard.check(credential, {
     action: tool,
     resource,
@@ -549,6 +552,7 @@ async function decide(
     transport: 'mcp',
     sessionVoucher: asObj(meta)?.[SESSION_VOUCHER_META_KEY],
     logResource: shown,
+    logArgs: argsDigest(payload),
     resourceError,
     amount: callSpend(counted, settings.amount),
     peerSpiffeId,
@@ -562,14 +566,14 @@ function refusalResult(decision: Decision, tool: string): Obj {
 
 function notProtected(tool: string): never {
   // eslint-disable-next-line no-console
-  console.error(`DENY   -  ${tool}  -  ${REASON_NOT_PROTECTED}`);
+  console.error(`DENY   -  ${logDigest(tool)}  -  ${REASON_NOT_PROTECTED}`);
   throw new VouchRefusedError({ allowed: false, reason: REASON_NOT_PROTECTED }, tool);
 }
 
 /** The refusal for a call whose tool is not the one this server made, or checked, for the name. */
 function notProtectedResult(tool: string): Obj {
   // eslint-disable-next-line no-console
-  console.error(`DENY   -  ${tool}  -  ${REASON_NOT_PROTECTED}`);
+  console.error(`DENY   -  ${logDigest(tool)}  -  ${REASON_NOT_PROTECTED}`);
   return refusalResult({ allowed: false, reason: REASON_NOT_PROTECTED }, tool);
 }
 
@@ -992,7 +996,7 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
               const raw = asObj(asObj(request)?.params)?.name;
               const tool = typeof raw === 'string' ? raw : '-';
               // eslint-disable-next-line no-console
-              console.error(`DENY   -  ${tool}  -  ${REASON_NOT_PROTECTED}`);
+              console.error(`DENY   -  ${logDigest(raw)}  -  ${REASON_NOT_PROTECTED}`);
               return refusalResult({ allowed: false, reason: REASON_NOT_PROTECTED }, tool);
             },
       );
@@ -1346,7 +1350,7 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
 
 function ownCredential(tool: string): Decision {
   // eslint-disable-next-line no-console
-  console.error(`DENY   -  ${tool}  -  ${REASON_NOT_PROTECTED} (${DETAIL_OWN_CREDENTIAL})`);
+  console.error(`DENY   -  ${logDigest(tool)}  -  ${REASON_NOT_PROTECTED} (${DETAIL_OWN_CREDENTIAL})`);
   return { allowed: false, reason: REASON_NOT_PROTECTED, detail: DETAIL_OWN_CREDENTIAL };
 }
 

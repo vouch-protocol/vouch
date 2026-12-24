@@ -19,6 +19,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Go: the guard counts a session voucher only when somebody other than the agent signed it.
 - Go: the guard keeps to `network.fetchBudget` (20 seconds when the policy sets none). Once that time is spent in a check, the guard asks for no more DID documents or status lists in that check. Give your fetch function its own time limit too. `policy.Network` and `signer.GuardPolicy` carry it as `FetchBudget`.
 - The policy reference says what a pinned key in `trust.keys` does: the Ed25519 signature is checked with it, and the DID document is still read when lookups are on, so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher.
+- Traces and logs never show text a caller chose on a refused call. This holds in Python, TypeScript, the Go sidecar and mcp-guard.
+  - On a trace, a refused call's action is `<action>`. Its credential id, session id and the caller's DID stay off the trace.
+  - On a log line, a refused call shows a short digest of the tool name and the resource, such as `sha256:c9f8123bd2726fc2` for `read_file`. The same text always gives the same digest, so you can still match lines. On an MCP server or a guarded function the digest of the arguments follows, as on an allowed line. An issuer your policy names is shown as written.
+  - The detail and the note on a refused log line are in fixed words. For example, a claimed intent that differs from the call shows `intent.action differs`.
+  - Allowed calls log the same lines as before, with two small changes in TypeScript. A guarded handler (`requireGuard`) shows the digest of its arguments, never their values. An allowed line cuts a resource longer than 300 characters and shows text that is not plain printable ASCII as `<unprintable>`, so each line stays one line. Python keeps showing printable letters from any language.
+  - A guard checks the credential inside its own trace span, with no separate `vouch.verify` span under it. So a refused call leaves one span, and it shows only the fixed words above.
+  - mcp-guard now needs SDK 5.4.2 or later, which writes these log lines.
+  - If you wrote your own adapter and it has a digest of the call's arguments, pass it as `log_args` (`logArgs` in TypeScript), not inside the resource. A refused line then shows it after the resource digest. In TypeScript, `logDigest` gives the same short digest the log lines use.
+  - A guard span's reason is always one of the guard's fixed reasons, or `refused`.
+  - With debug logging on, the Go sidecar's `request` line shows a path it does not serve as a short digest. It shows an HTTP method it does not know as `_OTHER`, on the trace too.
+  - A signing that fails shows `<action>` on its trace, in Python, TypeScript and the Go sidecar alike.
+  - TypeScript puts a credential id or session id on a trace only when it is plain short text, the way Python does.
+  - The Go sidecar now puts the reason on the trace of a refused call, in fixed words, and marks a call that failed to sign with `error.type`, the way Python and TypeScript do.
+  - A refused heartbeat's trace shows its reason only. The interval, the agent and the session it claims stay off.
+  - `docs/observability/opentelemetry.md` shows the rules and how to work out a digest.
 
 ## [4.4.1] - 2026-12-24
 

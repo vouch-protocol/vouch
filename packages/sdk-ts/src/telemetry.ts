@@ -19,8 +19,11 @@
  * the call's arguments, the intent's resource, keys, proofs or anything
  * fetched; a refusal reason that would name a DID has it replaced with
  * `<did>`, and an action name that is not plain printable text of at most 160
- * characters with `<action>`. The `vouch.*` names are the Python SDK's and the
- * Go sidecar's, listed in docs/observability/opentelemetry.md.
+ * characters with `<action>`. A refused call puts no text the caller chose on
+ * its span: its action is always `<action>`. Ids and DIDs go on a span only
+ * as plain printable text of at most 160 characters, else as a stand-in such
+ * as `<credential>`. The `vouch.*` names are the Python SDK's and the Go
+ * sidecar's, listed in docs/observability/opentelemetry.md.
  *
  * A refused issuer's DID is never recorded: a refused credential's issuer is
  * only what it claims. To see refusals from known partners, name them:
@@ -28,6 +31,8 @@
  * claimed issuer as `vouch.refusal.issuer` on a refused guard span when, and
  * only when, it is exactly one of those DIDs.
  */
+
+import { createHash } from 'crypto';
 
 /** The part of an OpenTelemetry Span this SDK uses. */
 export interface TelemetrySpan {
@@ -150,7 +155,7 @@ export function showableAction(action: unknown): string | undefined {
   return typeof action === 'string' && SHOWABLE.test(action) ? action : ACTION_STAND_IN;
 }
 
-/** Other caller-chosen text (a delegatee DID) as it may go on a span, else `standIn`. */
+/** Other text someone chose (a DID, a credential or session id) as it may go on a span, else `standIn`. */
 export function showableText(value: unknown, standIn: string): string | undefined {
   if (value === undefined || value === null) return undefined;
   return typeof value === 'string' && SHOWABLE.test(value) ? value : standIn;
@@ -170,8 +175,18 @@ export function telemetryEnabled(): boolean {
   return tracer !== undefined;
 }
 
-const DID = /did:[^\s`'"()]+/g;
+// Upper or lower case, as the core reads a DID (span.rs names_a_did).
+const DID = /did:[^\s`'"()]+/gi;
 const SHOWABLE = /^[\x20-\x7e]{1,160}$/;
+
+/**
+ * A guard span's action: `<action>` for a refused call, whose caller chose it
+ * and may have written a DID or anything else there.
+ */
+export function guardAction(action: unknown, allowed: boolean): string | undefined {
+  const shown = showableAction(action);
+  return shown === undefined || allowed ? shown : ACTION_STAND_IN;
+}
 
 /**
  * A refusal reason as it may go on a span: DIDs replaced with `<did>`, text
@@ -193,6 +208,23 @@ export function fixedReason(reason: unknown): string {
   if (colon > 0 && /^[a-z0-9_]+$/.test(text.slice(0, colon))) text = text.slice(0, colon);
   text = text.trim();
   return SHOWABLE.test(text) ? text : 'refused';
+}
+
+/**
+ * Text a caller chose, as a guard's log line shows it for a refused call:
+ * `sha256:` and the first 16 hex digits of the SHA-256 of its UTF-8 bytes, or
+ * `-` for none. The same text always gives the same digest, so repeated tries
+ * can be matched up, and the text itself never reaches the log. The Python and
+ * Go guards write the same.
+ *
+ * A helper for the guard adapters (mcp-guard uses it), exported for them only.
+ *
+ * @internal
+ */
+export function logDigest(value: unknown): string {
+  if (typeof value !== 'string' || value === '') return '-';
+  // Node reads a lone surrogate as U+FFFD, as Python and Go do here.
+  return `sha256:${createHash('sha256').update(value, 'utf8').digest('hex').slice(0, 16)}`;
 }
 
 /** The proof suite as the Go sidecar names it (`eddsa-jcs-2022`, or a proof set's joined with `+`). */

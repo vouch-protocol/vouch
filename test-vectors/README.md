@@ -18,7 +18,9 @@ There are two families of vectors in this directory:
   string an HTTP request binds to: method, URL and body digest),
   `resource-template/` (what a template such as `reports/{path}` gives for the
   arguments of a tool call), `revoked-list/` (which credentials a server's own
-  list of revoked agents and grants refuses, and which lists cannot be used).
+  list of revoked agents and grants refuses, and which lists cannot be used),
+  `guard-span/` (what a guard's trace span shows for one decision),
+  `guard-log/` (what a guard's refused log line shows for a note and a detail).
 - **Runtime-module vectors** (this document), produced by one shared harness at
   [`scripts/gen_runtime_vectors.py`](../scripts/gen_runtime_vectors.py): one
   folder per runtime module that the ports in issues #94 through #105 implement.

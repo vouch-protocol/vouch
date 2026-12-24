@@ -54,6 +54,7 @@ from vouch.guard._engine import (
     Call,
     Decision,
     Guard,
+    add_fixed_words,
 )
 
 __all__ = ["check_agent_card", "CARD_ACTION", "CARD_RESOURCE", "DETAIL_CARD_CHANGED"]
@@ -66,6 +67,7 @@ DETAIL_CARD_CHANGED = (
     "the card does not match its credential: it was changed after signing, or the "
     "credential was signed for another card"
 )
+add_fixed_words(DETAIL_CARD_CHANGED)
 
 
 def check_agent_card(guard: Guard, card: Dict[str, Any], *, single_use: bool = False) -> Decision:

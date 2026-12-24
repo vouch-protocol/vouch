@@ -45,11 +45,26 @@ import {
   type Policy,
 } from '../policy';
 import { RevokedList, listNames } from '../policy/revoked';
+import {
+  REASON_INVALID_RESOURCE,
+  REASON_MALFORMED_RULES,
+  REASON_NO_MATCHING_RULE,
+  REASON_RESOURCE_OUTSIDE_SCOPE,
+  REASON_UNKNOWN_DID,
+} from '../policy/rules';
 import { type ReplayStore } from '../replay';
-import { epochsLeftOut, type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
+import { epochsLeftOut, type EpochSource, grantEpochRefusal, NOTE_AHEAD, sourceEpochs } from './epochs';
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
-import { type SpiffeBindings } from '../spiffe';
+import {
+  DETAIL_BINDING_INVALID,
+  DETAIL_MISMATCH as DETAIL_SPIFFE_MISMATCH,
+  DETAIL_NO_BINDING,
+  DETAIL_NO_PEER,
+  DETAIL_PEER_MALFORMED,
+  DETAIL_TRUST_DOMAIN,
+  type SpiffeBindings,
+} from '../spiffe';
 import { fillTemplate, type Resource } from '../template';
 import {
   ATTR_ACTION,
@@ -59,13 +74,15 @@ import {
   ATTR_RULE_ID,
   ATTR_TIER,
   ATTR_TRANSPORT,
+  guardAction,
+  logDigest,
   observe,
   refusedIssuer,
-  showableAction,
+  showableText,
   telemetryEnabled,
 } from '../telemetry';
 import { tryParseProtocolTimeNs } from '../timefmt';
-import { Verifier, defaultReplayStore, replayIdentity } from '../verifier';
+import { defaultReplayStore, replayIdentity, verifyWithoutSpan } from '../verifier';
 
 // -- the refusal vocabulary (shared with the Python engine) -------------------
 
@@ -141,7 +158,7 @@ export const DETAIL_NO_WORKSPACE_CHECK = 'this server does not check which works
 /** A detail for a trace: a fixed one, or the fixed start of the one for a template. */
 function fixedDetail(detail: string | undefined): string | undefined {
   const start = detail?.startsWith(`${DETAIL_TEMPLATE}: `) ? DETAIL_TEMPLATE : detail;
-  return FIXED_DETAILS.has(start ?? '') ? start : undefined;
+  return start !== undefined && (FIXED_DETAILS.has(start) || SPIFFE_DETAILS.has(start)) ? start : undefined;
 }
 
 const FIXED_DETAILS = new Set([
@@ -161,6 +178,7 @@ const FIXED_DETAILS = new Set([
   DETAIL_STORE_UNAVAILABLE,
   DETAIL_GRANT,
   DETAIL_NOT_CANONICAL,
+  DETAIL_NO_TARGET,
   DETAIL_TEMPLATE,
   DETAIL_RESOURCE,
   DETAIL_AMOUNT,
@@ -171,6 +189,15 @@ const FIXED_DETAILS = new Set([
   DETAIL_REVOKED_GRANT,
   DETAIL_REVOKED_LIST,
 ]);
+
+/** The reasons the rules give. A refused line's note may name one of these. */
+const RULE_REASONS: readonly string[] = [
+  REASON_UNKNOWN_DID,
+  REASON_NO_MATCHING_RULE,
+  REASON_RESOURCE_OUTSIDE_SCOPE,
+  REASON_INVALID_RESOURCE,
+  REASON_MALFORMED_RULES,
+];
 
 /** Every reason a guard can give (the rules' reasons included). */
 export const REASONS: readonly string[] = [
@@ -194,11 +221,7 @@ export const REASONS: readonly string[] = [
   REASON_LOW_TRUST,
   REASON_AUTHORITY,
   REASON_INTENT,
-  'unknown did',
-  'no matching rule',
-  'resource outside scope',
-  'invalid resource',
-  'malformed rules',
+  ...RULE_REASONS,
 ];
 
 const STORE_FAILURES = new Set([
@@ -251,8 +274,17 @@ export interface Call {
   peerSpiffeId?: string;
   /** A `VouchSpiffeBinding` that came with the call. Used only by bindings that accept presented ones. */
   spiffeBinding?: unknown;
-  /** What the decision log line shows for the call. */
+  /**
+   * What the decision log line shows for what the call acts on. A refused
+   * line shows its digest. With `logArgs` set, undefined means the line shows
+   * the arguments' digest alone.
+   */
   logResource?: string;
+  /**
+   * The digest of the call's arguments (`args=sha256:...`, or `args=-`), set
+   * by an adapter that has one. Both lines show it after the resource, as it is.
+   */
+  logArgs?: string;
   /** Set by an adapter that could not compute the resource (the error's name, for the log). */
   resourceError?: string;
   /**
@@ -545,19 +577,27 @@ export class Guard {
     return observe(
       'vouch.guard',
       'guard',
-      { [ATTR_ACTION]: showableAction(call.action), [ATTR_TRANSPORT]: call.transport ?? 'function', [ATTR_TIER]: call.tier },
+      {
+        [ATTR_TRANSPORT]: showableText(call.transport || 'function', '<transport>'),
+        [ATTR_TIER]: showableText(call.tier || undefined, '<tier>'),
+      },
       async (op) => {
         const decision = await this.checkCore(credential, call);
+        // A refused call's action is `<action>`: the caller chose it.
+        op.set(ATTR_ACTION, guardAction(call.action, decision.allowed));
         // The detail only when it is one of the fixed ones (an untrusted
         // issuer's detail is the DID it claimed); the issuer only when allowed.
-        op.decision(decision.allowed, decision.reason, fixedDetail(decision.detail));
+        // A reason that is not one of the guard's fixed reasons (say, one an
+        // adapter built from the call) is `refused`, as the core shows it.
+        const reason = decision.reason !== undefined && REASONS.includes(decision.reason) ? decision.reason : 'refused';
+        op.decision(decision.allowed, reason, fixedDetail(decision.detail));
         // Only a partner the operator named (enableTelemetry(..., { recordRefusedIssuers })).
         if (!decision.allowed) op.set(ATTR_REFUSED_ISSUER, refusedIssuer(decision.issuer));
         if (decision.allowed) {
-          op.set(ATTR_RULE_ID, decision.ruleId);
+          op.set(ATTR_RULE_ID, showableText(decision.ruleId || undefined, '<rule>'));
           const passport = decision.passport as { iss?: unknown; credentialId?: unknown } | undefined;
-          op.set(ATTR_DID, passport?.iss);
-          op.set(ATTR_CREDENTIAL_ID, passport?.credentialId);
+          op.set(ATTR_DID, showableText(passport?.iss || undefined, '<did>'));
+          op.set(ATTR_CREDENTIAL_ID, showableText(passport?.credentialId, '<credential>'));
         }
         return decision;
       },
@@ -630,7 +670,7 @@ export class Guard {
     const shown = printable(claimed);
     if (!this.issuerAccepted(claimed, credential)) {
       // With roots, what is missing is a grant, not a line in this server's policy.
-      const detail = shown && p.trust.roots.length > 0 ? `${shown}, with no grant from a trusted root` : shown;
+      const detail = shown && p.trust.roots.length > 0 ? `${shown}${NO_GRANT}` : shown;
       return deny(REASON_UNTRUSTED_ISSUER, detail, { issuer: shown });
     }
 
@@ -668,7 +708,7 @@ export class Guard {
     if (!rules.allow) {
       const [failed, passport] = await this.verified(credential, claimed, tier, text, listed);
       if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown });
-      return withExtra(failed, { issuer: shown, note: `rules before verification: ${rules.reason}` });
+      return withExtra(failed, { issuer: shown, note: `${RULES_FIRST}${rules.reason}` });
     }
 
     // 6. Verify, without marking.
@@ -827,7 +867,10 @@ export class Guard {
     const fetchStatusList = this.statusFetcher(tier, unusable);
     let result;
     try {
-      result = await Verifier.verify(text ?? credential, undefined, p.credential.clockSkew, {
+      // No vouch.verify span here: this guard's span reports the outcome, and
+      // a refused call's span tree must not show the action, credential id or
+      // issuer the caller wrote.
+      result = await verifyWithoutSpan(text ?? credential, undefined, p.credential.clockSkew, {
         keyResolver: (did: string) => pinned.get(did)?.ed25519 ?? null,
         mldsa44KeyResolver: (did: string) => pinned.get(did)?.mldsa44 ?? null,
         mldsa44PublicKey: pinned.get(claimed)?.mldsa44,
@@ -1064,23 +1107,34 @@ export class Guard {
   private log(decision: Decision, call: Call): void {
     const sink = this.options.log;
     if (sink === false) return;
-    const verdict = decision.allowed ? 'ALLOW' : 'DENY ';
-    let detail = '';
-    if (!decision.allowed) {
-      // Each on its own, so that a long detail never hides the reason.
-      detail = loggable(decision.reason ?? '');
-      if (decision.detail) detail += ` (${loggable(cut(decision.detail))})`;
-      if (decision.note) detail += ` [${loggable(cut(decision.note))}]`;
+    let line: string;
+    if (decision.allowed) {
+      let shown = call.logResource;
+      const args = call.logArgs;
+      if (shown === undefined && args === undefined) {
+        shown = shortResource(call.resource) ?? '-';
+      }
+      const parts = shown === undefined ? [] : [loggable(cut(shown, 300), 300)];
+      if (args !== undefined) parts.push(loggable(args));
+      // What the credential was verified for. A newline in one of these would
+      // forge a log line.
+      line = `ALLOW  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${parts.join(' ')}`.trimEnd();
+    } else {
+      // A refused call's claimed issuer, action and resource are the caller's
+      // own words, so each is a short digest. An issuer this policy names is
+      // the owner's own text. Each part on its own, so that a long detail never
+      // hides the reason.
+      // The detail and the note are shown only in fixed words.
+      const issuer = decision.issuer;
+      const named = typeof issuer === 'string' && this.named.has(issuer);
+      let detail = loggable(decision.reason ?? '');
+      const shownDetail = refusedDetail(decision.reason, decision.detail);
+      if (shownDetail) detail += ` (${shownDetail})`;
+      if (decision.note) detail += ` [${loggable(refusedNote(decision.note))}]`;
+      const resource = refusedResource(call);
+      line =
+        `DENY   ${named ? loggable(issuer) : logDigest(issuer)}  ${logDigest(call.action)}  ${resource}  ${detail}`.trimEnd();
     }
-    let shown = call.logResource;
-    if (shown === undefined) {
-      const r = call.resource;
-      shown = typeof r === 'string' && r.length <= 128 && /^[\x20-\x7e]*$/.test(r) ? r : '-';
-    }
-    // The action, the claimed issuer and the detail come from the caller or the
-    // credential: a newline in one would forge a log line.
-    const line =
-      `${verdict}  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${shown}  ${detail}`.trimEnd();
     if (typeof sink === 'function') {
       try {
         sink(line, decision);
@@ -1102,6 +1156,107 @@ function loggable(value: unknown, limit = 160): string {
     ? value
     : '<unprintable>';
 }
+
+/**
+ * A refused line's resource: the digest of what the call acts on, and the
+ * arguments' digest after it when the adapter gave one (`Call.logArgs`).
+ */
+function refusedResource(call: Call): string {
+  const shown = call.logResource;
+  let args = call.logArgs;
+  if (args === undefined) return logDigest(shown !== undefined ? shown : call.resource);
+  // An adapter's args digest is shown as it is; anything else is digested.
+  if (typeof args !== 'string' || !ARGS_DIGEST.test(args)) args = logDigest(args);
+  return shown === undefined ? args : `${logDigest(shown)} ${args}`;
+}
+
+/**
+ * What an allowed log line shows a call acts on: the text when it is plain
+ * printable ASCII of at most 128 characters, else undefined. Every adapter in
+ * this package uses this one rule. (Python also shows printable letters from
+ * other languages.)
+ */
+export function shortResource(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length <= 128 && /^[\x20-\x7e]*$/.test(value) ? value : undefined;
+}
+
+/**
+ * A refused line's detail in fixed words, or undefined. The details built from
+ * the call or the credential (the claimed issuer, the claimed intent's action
+ * or target) are never shown as written. Why the arguments do not fit a
+ * resource template is shown: it names only the owner's template and its
+ * fields, never an argument's value.
+ */
+export function refusedDetail(reason: string | undefined, detail: string | undefined): string | undefined {
+  if (!detail) return undefined;
+  if (detail.startsWith(`${DETAIL_TEMPLATE}: `)) return loggable(cut(detail));
+  const fixed = fixedDetail(detail);
+  if (fixed !== undefined) return fixed;
+  if (reason === REASON_MISMATCH) {
+    for (const name of ['intent.action', 'intent.target']) {
+      if (detail.startsWith(`${name} is `)) return `${name} differs`;
+    }
+  }
+  if (reason === REASON_UNTRUSTED_ISSUER && detail.endsWith(NO_GRANT)) return NO_GRANT.slice(2);
+  return undefined;
+}
+
+/**
+ * A refused line's note in fixed words. A note is a code, an error's type name
+ * (`...Error`), a count, or one of the fixed sentences; any other part of it
+ * (which could hold a URL, a DID or other text from the call) is a digest.
+ */
+export function refusedNote(note: string): string {
+  if (FIXED_NOTES.has(note) || CODE.test(note) || TYPE_NAME.test(note)) return note;
+  if (note.startsWith(RULES_FIRST) && RULE_REASONS.includes(note.slice(RULES_FIRST.length))) return note;
+  const colon = note.indexOf(':');
+  if (colon > 0 && CODE.test(note.slice(0, colon))) {
+    const head = note.slice(0, colon);
+    const tail = note.slice(colon + 1);
+    const parts = tail.split(',');
+    if (!parts.every((part) => TYPE_NAME.test(part) || COUNT.test(part))) return `${head}:${logDigest(tail)}`;
+    // A grant ahead of the epoch the guard knows: the grant's number is
+    // whatever its signer wrote, so only the guard's own number is shown.
+    if (head === NOTE_AHEAD) {
+      const kept = parts.filter((part) => !part.startsWith('grant='));
+      return kept.length > 0 ? `${head}:${kept.join(',')}` : head;
+    }
+    return note;
+  }
+  return logDigest(note);
+}
+
+const NO_GRANT = ', with no grant from a trusted root';
+const ARGS_DIGEST = /^args=(?:sha256:[0-9a-f]{16}|-)$/;
+const CODE = /^[a-z][a-z0-9_]{0,63}$/;
+const TYPE_NAME = /^[A-Z][A-Za-z0-9]{0,47}(?:Error|Exception|Warning)$/;
+const COUNT = /^[a-z]{1,16}=[0-9?]{1,20}$/;
+const RULES_FIRST = 'rules before verification: ';
+const SPIFFE_DETAILS = new Set([
+  DETAIL_NO_PEER,
+  DETAIL_PEER_MALFORMED,
+  DETAIL_TRUST_DOMAIN,
+  DETAIL_NO_BINDING,
+  DETAIL_BINDING_INVALID,
+  DETAIL_SPIFFE_MISMATCH,
+]);
+/** The notes a refused line shows as written: each is fixed text. */
+const FIXED_NOTES = new Set([
+  LIST_NOT_FETCHED,
+  NOTHING_FETCHES,
+  LIST_DOES_NOT_FIT,
+  'host not in fetchHosts',
+  'build the guard with spiffe: new SpiffeBindings(...)',
+  'the authority source gave no answer',
+  'the last seen epoch is not a whole number',
+  'a status list URL is https with no user name or password',
+  'the status list host is not in network.fetchHosts',
+  'the status list has no validFrom, so its age is not known',
+  'the status list is older than this tier accepts',
+  // Which proof of a grant was refused (the core's causes).
+  'a proof whose key is not known',
+  'a post-quantum proof is missing',
+]);
 
 /** The policy errors a guard is built against. */
 /** The epochs a guard checks grants against (see `GuardOptions.epochs`). */

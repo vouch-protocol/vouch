@@ -468,7 +468,7 @@ class Signer:
             f"vouch.{kind}",
             kind,
             **{
-                telemetry.ATTR_DID: self.did,
+                telemetry.ATTR_DID: telemetry.showable_text(self.did or None, "<did>"),
                 telemetry.ATTR_ACTION: telemetry.showable_action(action)
                 if isinstance(action, str)
                 else None,
@@ -477,7 +477,16 @@ class Signer:
                 else None,
             },
         ) as op:
-            credential = self._issue_core(intent, **options)
+            try:
+                credential = self._issue_core(intent, **options)
+            except BaseException:
+                # A refused signing shows no text the caller chose, as the Go
+                # sidecar's refused request does.
+                if isinstance(action, str):
+                    op.set(telemetry.ATTR_ACTION, telemetry.ACTION_STAND_IN)
+                if isinstance(delegatee, str):
+                    op.set(telemetry.ATTR_DELEGATEE, "<did>")
+                raise
             op.set(
                 telemetry.ATTR_CREDENTIAL_ID,
                 telemetry.showable_text(credential.get("id"), "<credential>"),

@@ -13,7 +13,7 @@
  */
 
 import { core, coreJson, coreMessage, toJsonText } from './core';
-import { ATTR_DID, ATTR_SESSION_ID, observeSync, telemetryEnabled } from './telemetry';
+import { ATTR_DID, ATTR_SESSION_ID, observeSync, showableText, telemetryEnabled } from './telemetry';
 
 /**
  * The validators a verifier trusts: `{validator DID: key}` (a Multikey, a
@@ -69,8 +69,8 @@ export function verifySessionVoucher(
     const subject = verdict.ok && voucher && typeof voucher === 'object'
       ? (voucher as { credentialSubject?: { id?: unknown; sessionId?: unknown } }).credentialSubject
       : undefined;
-    op.set(ATTR_DID, typeof subject?.id === 'string' ? subject.id : undefined);
-    op.set(ATTR_SESSION_ID, typeof subject?.sessionId === 'string' ? subject.sessionId : undefined);
+    op.set(ATTR_DID, typeof subject?.id === 'string' ? showableText(subject.id, '<did>') : undefined);
+    op.set(ATTR_SESSION_ID, typeof subject?.sessionId === 'string' ? showableText(subject.sessionId, '<session>') : undefined);
     return verdict;
   });
 }
