@@ -207,6 +207,15 @@ impl Signer {
 
 /// The answer of every builder: the record's JSON text, and whether it is
 /// signed.
+/// [`required_key`] as raw bytes. None is a key that is there and cannot be
+/// used: nothing verifies under it.
+pub(crate) fn required_raw_key(
+    request: &Map<String, Value>,
+    name: &str,
+) -> Result<Option<[u8; 32]>> {
+    Ok(required_key(request, name)?.raw().copied())
+}
+
 pub(crate) fn document_answer(record: &Value, signed: bool) -> Value {
     json!({"document": record.to_string(), "signed": signed})
 }

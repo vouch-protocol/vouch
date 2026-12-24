@@ -26,9 +26,9 @@ use serde_json::{json, Map, Number, Value};
 use sha2::{Digest, Sha256};
 
 use crate::attenuation::{self, compare_numbers, json_equal, MAX_JSON_NESTING};
-use crate::error::{CoreError, Result};
+use crate::error::Result;
 use crate::grant_chain::truthy;
-use crate::rule_request::object;
+use crate::rule_request::{object, optional_text, refused as bad, text_member as text_field};
 use crate::time::{self, WindowState};
 
 /// The type every capability link carries.
@@ -72,10 +72,6 @@ pub const REASON_CONTEXT_MISSING: &str = "context_missing";
 /// The start of the reason for facts outside what the chain grants
 /// (`outside_capability:<dimension>`).
 pub const REASON_OUTSIDE_CAPABILITY: &str = "outside_capability";
-
-fn bad(message: impl Into<String>) -> CoreError {
-    CoreError::Json(message.into())
-}
 
 // ---------------------------------------------------------------------------
 // Caveats
@@ -941,7 +937,7 @@ fn read_text(text: &str) -> Result<Value> {
 }
 
 /// A member that holds JSON text, read strictly.
-fn text_member(request: &Map<String, Value>, name: &str) -> Result<Value> {
+fn json_member(request: &Map<String, Value>, name: &str) -> Result<Value> {
     match request.get(name) {
         Some(Value::String(text)) => read_text(text)
             .map_err(|e| bad(format!("{name}: {}", crate::rule_request::short_error(&e)))),
@@ -963,21 +959,6 @@ fn text_list(request: &Map<String, Value>, name: &str) -> Result<Vec<Result<Valu
             _ => Err(not_texts()),
         })
         .collect()
-}
-
-fn text_field<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
-    request
-        .get(name)
-        .and_then(Value::as_str)
-        .ok_or_else(|| bad(format!("{name} must be a string")))
-}
-
-fn optional_text(request: &Map<String, Value>, name: &str) -> Result<Option<String>> {
-    match request.get(name) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s.clone())),
-        Some(_) => Err(bad(format!("{name} must be a string"))),
-    }
 }
 
 /// A member that must be a protocol time.
@@ -1054,7 +1035,7 @@ pub(crate) fn build_capability_json(request: &Value) -> Result<Value> {
         ],
     )?;
     let signer = crate::signed_record::signer_member(r, crate::signed_record::Created::Optional)?;
-    let attenuation = match text_member(r, "attenuation")? {
+    let attenuation = match json_member(r, "attenuation")? {
         Value::Object(a) => a,
         _ => return Err(bad("attenuation must be an object")),
     };
@@ -1067,7 +1048,7 @@ pub(crate) fn build_capability_json(request: &Value) -> Result<Value> {
     };
     let parent = match r.get("parent") {
         None | Some(Value::Null) => None,
-        Some(_) => Some(text_member(r, "parent")?),
+        Some(_) => Some(json_member(r, "parent")?),
     };
     let valid_seconds = match r.get("validSeconds") {
         None | Some(Value::Null) => DEFAULT_VALID_SECONDS,
@@ -1084,7 +1065,7 @@ pub(crate) fn build_capability_json(request: &Value) -> Result<Value> {
         attenuation,
         caveats,
         parent,
-        credential_id: optional_text(r, "credentialId")?,
+        credential_id: optional_text(r, "credentialId")?.map(String::from),
         valid_seconds,
         valid_from,
         now: protocol_time(r, "now")?,
@@ -1133,7 +1114,7 @@ pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
     if links.is_empty() {
         return Err(bad("chain must have at least one link"));
     }
-    let context = match text_member(r, "context")? {
+    let context = match json_member(r, "context")? {
         Value::Object(c) => c,
         _ => return Err(bad("context must be an object")),
     };
@@ -1183,8 +1164,8 @@ pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
 /// `{"caveat": text, "context": text}` to `{"ok", "reason"}`.
 pub(crate) fn evaluate_caveat_json(request: &Value) -> Result<Value> {
     let r = object(request, &["fn", "caveat", "context"])?;
-    let caveat = text_member(r, "caveat")?;
-    let context = text_member(r, "context")?;
+    let caveat = json_member(r, "caveat")?;
+    let context = json_member(r, "context")?;
     Ok(match evaluate_caveat(&caveat, &context) {
         None => json!({"ok": true, "reason": null}),
         Some(reason) => json!({"ok": false, "reason": reason}),

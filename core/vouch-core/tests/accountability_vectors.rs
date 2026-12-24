@@ -3,8 +3,9 @@
 //! and `test-vectors/flight-recorder`.
 //!
 //! Each case must give the vector's answer. A few cases are listed in
-//! [`SAFE_REFUSALS`]: there the core refuses in another way than the
-//! reference (an error, or another reason). Both refuse. Any other
+//! [`SAFE_REFUSALS`]: there the core refuses where the reference gives
+//! another refusal (an error, or another reason) or, for one recorder case,
+//! writes a line. The core must still refuse each listed case. Any other
 //! difference fails the test, and so does a listed case that no longer
 //! differs, so the list stays true.
 
@@ -63,6 +64,19 @@ fn same_document(got: &Result<Value, String>, want: &Value) -> bool {
     }
 }
 
+/// True when the core said no: an error, `ok` false, a reason, or a list
+/// of reasons that is not empty.
+fn refuses(got: &Result<Value, String>) -> bool {
+    match got {
+        Err(_) => true,
+        Ok(answer) => {
+            answer["ok"] == json!(false)
+                || answer["reason"].is_string()
+                || answer["reasons"].as_array().is_some_and(|r| !r.is_empty())
+        }
+    }
+}
+
 #[derive(Default)]
 struct Run {
     passed: usize,
@@ -71,11 +85,20 @@ struct Run {
 }
 
 impl Run {
-    fn record(&mut self, group: &str, name: &str, same: bool, detail: impl FnOnce() -> String) {
+    fn record(
+        &mut self,
+        group: &str,
+        name: &str,
+        same: bool,
+        got: &Result<Value, String>,
+        detail: impl FnOnce() -> String,
+    ) {
         let id = format!("{group}/{name}");
         if same {
             self.passed += 1;
         } else if SAFE_REFUSALS.contains(&id.as_str()) {
+            // A listed case must still be a refusal from the core.
+            assert!(refuses(got), "{id} is listed as a refusal, got {got:?}");
             self.refused_otherwise.insert(id);
         } else {
             let detail = detail();
@@ -100,9 +123,13 @@ fn audit_trail(run: &mut Run) {
                 && v["entryHash"] == want["entryHash"]
                 && v["state"] == want["state"]
         });
-        run.record("lines.cases", case["name"].as_str().unwrap(), same, || {
-            format!("expected {want}, got {got:?}")
-        });
+        run.record(
+            "lines.cases",
+            case["name"].as_str().unwrap(),
+            same,
+            &got,
+            || format!("expected {want}, got {got:?}"),
+        );
     }
     for case in lines["refused"].as_array().unwrap() {
         let request = format!(
@@ -115,6 +142,7 @@ fn audit_trail(run: &mut Run) {
             "lines.refused",
             case["name"].as_str().unwrap(),
             got.is_err(),
+            &got,
             || format!("got {got:?}"),
         );
     }
@@ -130,7 +158,13 @@ fn audit_trail(run: &mut Run) {
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();
-    run.record("lines", "trail.jsonl", file == committed, String::new);
+    run.record(
+        "lines",
+        "trail.jsonl",
+        file == committed,
+        &Ok(Value::Null),
+        String::new,
+    );
 
     let checks = load("audit-trail/checks.json");
     for (group, list) in [
@@ -161,7 +195,7 @@ fn audit_trail(run: &mut Run) {
                 }
                 Err(_) => false,
             };
-            run.record(group, name, same, || {
+            run.record(group, name, same, &got, || {
                 format!("expected {want}, got {got:?}")
             });
         }
@@ -177,6 +211,7 @@ fn audit_trail(run: &mut Run) {
             "signed.heads",
             case["name"].as_str().unwrap(),
             same_document(&got, &case["expected"]),
+            &got,
             || format!("got {got:?}"),
         );
     }
@@ -189,6 +224,7 @@ fn audit_trail(run: &mut Run) {
             "signed.exports",
             case["name"].as_str().unwrap(),
             same_document(&got, &case["expected"]),
+            &got,
             || format!("got {got:?}"),
         );
     }
@@ -205,6 +241,7 @@ fn audit_trail(run: &mut Run) {
             "signed.exportChecks",
             case["name"].as_str().unwrap(),
             same,
+            &got,
             || format!("expected {want}, got {got:?}"),
         );
     }
@@ -225,6 +262,7 @@ fn audit_trail(run: &mut Run) {
             "signed.oversight",
             case["name"].as_str().unwrap(),
             same_document(&got, &case["expected"]),
+            &got,
             || format!("got {got:?}"),
         );
     }
@@ -244,6 +282,7 @@ fn audit_trail(run: &mut Run) {
             "signed.oversightChecks",
             case["name"].as_str().unwrap(),
             same,
+            &got,
             || format!("expected {want}, got {got:?}"),
         );
     }
@@ -276,7 +315,7 @@ fn read_file(run: &mut Run, case: &Value) {
         }
         Err(_) => want["ok"] == json!(false),
     };
-    run.record("checks.reads.file", name, same, || {
+    run.record("checks.reads.file", name, same, &got, || {
         format!("expected {want}, got {got:?}")
     });
 }
@@ -312,9 +351,13 @@ fn transparency(run: &mut Run) {
             (Err(_), None) => true,
             _ => false,
         };
-        run.record("tl.digests", case["name"].as_str().unwrap(), same, || {
-            format!("expected {}, got {got:?}", case["expected"])
-        });
+        run.record(
+            "tl.digests",
+            case["name"].as_str().unwrap(),
+            same,
+            &got,
+            || format!("expected {}, got {got:?}", case["expected"]),
+        );
     }
     let leaves: Vec<String> = vector["leaves"]
         .as_array()
@@ -327,7 +370,7 @@ fn transparency(run: &mut Run) {
         let digests = &leaves[..n];
         let got = call(json!({"fn": "logRoot", "digests": digests}).to_string());
         let same = got.as_ref().is_ok_and(|v| v["rootHash"] == tree["root"]);
-        run.record("tl.trees.root", &n.to_string(), same, || {
+        run.record("tl.trees.root", &n.to_string(), same, &got, || {
             format!("got {got:?}")
         });
         for p in tree["inclusion"].as_array().unwrap() {
@@ -340,6 +383,7 @@ fn transparency(run: &mut Run) {
                 "tl.trees.inclusion",
                 &format!("{n}/{}", p["index"]),
                 same,
+                &got,
                 || format!("got {got:?}"),
             );
         }
@@ -353,6 +397,7 @@ fn transparency(run: &mut Run) {
                 "tl.trees.consistency",
                 &format!("{n}/{}", p["oldSize"]),
                 same,
+                &got,
                 || format!("got {got:?}"),
             );
         }
@@ -379,6 +424,7 @@ fn transparency(run: &mut Run) {
             "tl.heads",
             case["name"].as_str().unwrap(),
             same_document(&got, &case["expected"]),
+            &got,
             || format!("got {got:?}"),
         );
     }
@@ -396,6 +442,7 @@ fn transparency(run: &mut Run) {
             "tl.inclusionChecks",
             case["name"].as_str().unwrap(),
             same,
+            &got,
             || format!("expected {}, got {got:?}", case["expected"]),
         );
     }
@@ -411,6 +458,7 @@ fn transparency(run: &mut Run) {
             "tl.consistencyChecks",
             case["name"].as_str().unwrap(),
             same,
+            &got,
             || format!("expected {}, got {got:?}", case["expected"]),
         );
     }
@@ -434,6 +482,7 @@ fn transparency(run: &mut Run) {
             "tl.treeHeadChecks",
             case["name"].as_str().unwrap(),
             same,
+            &got,
             || format!("expected {want}, got {got:?}"),
         );
     }
@@ -454,6 +503,7 @@ fn transparency(run: &mut Run) {
             "tl.builderRefusals",
             case["name"].as_str().unwrap(),
             got.is_err(),
+            &got,
             || format!("got {got:?}"),
         );
     }
@@ -475,9 +525,13 @@ fn flight_recorder(run: &mut Run) {
             (Err(_), want) => !want.is_string(),
             _ => false,
         };
-        run.record("fr.cases", case["name"].as_str().unwrap(), same, || {
-            format!("expected {}, got {got:?}", case["expected"])
-        });
+        run.record(
+            "fr.cases",
+            case["name"].as_str().unwrap(),
+            same,
+            &got,
+            || format!("expected {}, got {got:?}", case["expected"]),
+        );
     }
 }
 

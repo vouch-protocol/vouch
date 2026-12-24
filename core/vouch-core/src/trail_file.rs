@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 
 use crate::audit_trail::{self, ChainState, LineProblem};
 use crate::error::{CoreError, Result};
-use crate::rule_request::{object, rule_name, unknown_rule};
+use crate::rule_request::{object, refuse, refused as refusal, rule_name, unknown_rule};
 
 const RULES: &[&str] = &["open", "append", "read", "truncateTornTail"];
 
@@ -73,8 +73,8 @@ pub fn rules_json(request: &Value) -> Result<Value> {
 fn open_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "path", "signedHead", "publicKey"])?;
     let path = path_member(members)?;
-    let head = match head_member(members)? {
-        Some((document, key)) => Some(checked_head(&document, &key)?),
+    let head = match audit_trail::head_member(members)? {
+        Some(head) => Some(checked_head(&head)?),
         None => None,
     };
     let marks: Vec<u64> = head.iter().map(|h| h.count).collect();
@@ -189,9 +189,13 @@ fn append_json(request: &Value) -> Result<Value> {
 fn read_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "path", "signedHead", "publicKey"])?;
     let path = path_member(members)?;
-    head_member(members)?;
-    let file = open_existing(&path, false)?
-        .ok_or_else(|| refusal(format!("there is no trail file at {path}", path = shown(&path))))?;
+    audit_trail::head_member(members)?;
+    let file = open_existing(&path, false)?.ok_or_else(|| {
+        refusal(format!(
+            "there is no trail file at {path}",
+            path = shown(&path)
+        ))
+    })?;
     let held = Held::shared(&file)?;
     let mut bytes = Vec::new();
     (&file)
@@ -223,8 +227,12 @@ fn read_json(request: &Value) -> Result<Value> {
 fn truncate_torn_tail_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "path"])?;
     let path = path_member(members)?;
-    let file = open_existing(&path, true)?
-        .ok_or_else(|| refusal(format!("there is no trail file at {path}", path = shown(&path))))?;
+    let file = open_existing(&path, true)?.ok_or_else(|| {
+        refusal(format!(
+            "there is no trail file at {path}",
+            path = shown(&path)
+        ))
+    })?;
     let held = Held::exclusive(&file)?;
     let meta = file
         .metadata()
@@ -440,19 +448,11 @@ fn path_member(members: &Map<String, Value>) -> Result<String> {
     }
 }
 
-/// The signed head and the key that must have signed it, when the request
-/// gives a head. The trail rules read both: a head with no key, or a key with
-/// no head, is refused, so the check is never skipped.
-fn head_member(members: &Map<String, Value>) -> Result<Option<(String, Vec<u8>)>> {
-    Ok(audit_trail::head_member(members)?.map(|head| {
-        let key = head.key.map(|k| k.to_vec()).unwrap_or_default();
-        (head.document.to_string(), key)
-    }))
-}
-
-/// Where a signed head says the chain stood, once its signature holds.
-fn checked_head(document: &str, key: &[u8]) -> Result<ChainState> {
-    let head = audit_trail::check_head(document, key).map_err(|reasons| {
+/// Where a signed head says the chain stood, once its signature holds. A key
+/// that cannot be used verifies nothing.
+fn checked_head(head: &audit_trail::HeadToCheck) -> Result<ChainState> {
+    let key = head.key.as_ref().map_or(&[][..], |k| &k[..]);
+    let head = audit_trail::check_head(head.document, key).map_err(|reasons| {
         refusal(format!(
             "the audit trail does not match its signed head: {}",
             reasons.join(", ")
@@ -520,14 +520,18 @@ fn append_locked(tracked: &mut Tracked, file: &File, entry: &Value) -> Result<(S
     if tracked.exists && tracked.identity.is_some() && tracked.identity != id {
         return refuse(format!(
             "the trail file {path} was replaced: the path no longer names the file this \
-             writer opened", path = shown(&path)));
+             writer opened",
+            path = shown(&path)
+        ));
     }
     if !unchanged(tracked, file, &meta)? {
         read_again(tracked, file)?;
     }
     if look(file)?.len() != tracked.size {
         return refuse(format!(
-            "another program wrote to {path} without taking its lock, so nothing was written", path = shown(&path)));
+            "another program wrote to {path} without taking its lock, so nothing was written",
+            path = shown(&path)
+        ));
     }
 
     let (line, next) = build_line(&tracked.chain, entry)?;
@@ -544,7 +548,9 @@ fn append_locked(tracked: &mut Tracked, file: &File, entry: &Value) -> Result<(S
         return refuse(format!(
             "another program wrote to {path} at the same moment without taking its lock. \
              This entry may be out of place, so it is not counted as recorded. Open the \
-             trail again to see where it stands", path = shown(&path)));
+             trail again to see where it stands",
+            path = shown(&path)
+        ));
     }
     tracked.size += bytes.len() as u64;
     tracked.ends_newline = true;
@@ -667,7 +673,11 @@ fn write_and_sync(file: &File, size: u64, bytes: &[u8], path: &str) -> Result<()
              call truncateTornTail"
         }
     };
-    refuse(format!("could not {what} {path} ({}). {after}", e.kind(), path = shown(&path)))
+    refuse(format!(
+        "could not {what} {path} ({}). {after}",
+        e.kind(),
+        path = shown(path)
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -987,10 +997,15 @@ fn open_existing(path: &str, write: bool) -> Result<Option<File>> {
     };
     if before.file_type().is_symlink() {
         return refuse(format!(
-            "the audit trail path {path} is a symbolic link; refusing to follow it", path = shown(&path)));
+            "the audit trail path {path} is a symbolic link; refusing to follow it",
+            path = shown(path)
+        ));
     }
     if !before.is_file() {
-        return refuse(format!("the audit trail path {path} is not a regular file", path = shown(&path)));
+        return refuse(format!(
+            "the audit trail path {path} is not a regular file",
+            path = shown(path)
+        ));
     }
     let mut options = OpenOptions::new();
     options.read(true);
@@ -1008,7 +1023,9 @@ fn open_existing(path: &str, write: bool) -> Result<Option<File>> {
         .map_err(|e| io_refusal("look at", path, &e))?;
     if after.file_type().is_symlink() || !after.is_file() || !same_file(&before, &after) {
         return refuse(format!(
-            "the audit trail path {path} changed while it was being opened; refusing it", path = shown(&path)));
+            "the audit trail path {path} changed while it was being opened; refusing it",
+            path = shown(path)
+        ));
     }
     Ok(Some(file))
 }
@@ -1031,18 +1048,25 @@ fn create_new(path: &str) -> Result<Option<File>> {
 /// the file, or another owner, could change it behind the writer's back.
 fn check_writable(meta: &Metadata, path: &str) -> Result<()> {
     if !meta.is_file() {
-        return refuse(format!("the audit trail path {path} is not a regular file", path = shown(&path)));
+        return refuse(format!(
+            "the audit trail path {path} is not a regular file",
+            path = shown(path)
+        ));
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         if meta.nlink() != 1 {
             return refuse(format!(
-                "the audit trail file {path} has more than one hard link; refusing it", path = shown(&path)));
+                "the audit trail file {path} has more than one hard link; refusing it",
+                path = shown(path)
+            ));
         }
         if meta.uid() != effective_user() {
             return refuse(format!(
-                "the audit trail file {path} is owned by another user; refusing it", path = shown(&path)));
+                "the audit trail file {path} is owned by another user; refusing it",
+                path = shown(path)
+            ));
         }
     }
     Ok(())
@@ -1137,14 +1161,6 @@ fn fingerprint(_meta: &Metadata) -> Option<Fingerprint> {
 // Small helpers
 // ---------------------------------------------------------------------------
 
-fn refusal(text: impl Into<String>) -> CoreError {
-    CoreError::Json(text.into())
-}
-
-fn refuse<T>(text: impl Into<String>) -> Result<T> {
-    Err(refusal(text))
-}
-
 /// The longest part of a path that goes into a message.
 const MAX_PATH_SHOWN: usize = 200;
 
@@ -1161,7 +1177,9 @@ fn shown(path: impl AsRef<str>) -> String {
 fn io_refusal(what: &str, path: &str, e: &io::Error) -> CoreError {
     refusal(format!(
         "could not {what} the trail file {path} ({})",
-        e.kind(), path = shown(&path)))
+        e.kind(),
+        path = shown(path)
+    ))
 }
 
 #[cfg(test)]
@@ -1182,7 +1200,10 @@ mod tests {
         for lock in [File::try_lock as TryLock, File::try_lock_shared] {
             let started = Instant::now();
             let error = Held::take(&other, lock, short).err().unwrap().to_string();
-            assert!(error.contains("another program holds the trail file"), "{error}");
+            assert!(
+                error.contains("another program holds the trail file"),
+                "{error}"
+            );
             assert!(started.elapsed() >= short);
         }
         holder.unlock().unwrap();

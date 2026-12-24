@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::merkle::{self, Hash};
-use crate::rule_request::object;
+use crate::rule_request::{object, refused};
 use crate::signed_record::Created;
 
 pub const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
@@ -324,12 +324,8 @@ pub fn check_consistency(
 // Reading requests
 // ---------------------------------------------------------------------------
 
-fn refused(text: impl Into<String>) -> CoreError {
-    CoreError::Json(text.into())
-}
-
 /// A member that must be a text that is not empty.
-fn text_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
+fn filled_text<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
     match members.get(name) {
         Some(Value::String(text)) if !text.is_empty() => Ok(text),
         _ => Err(refused(format!(
@@ -349,16 +345,19 @@ fn head_text_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&
 
 /// A member that may be left out or null, and is otherwise a text that is
 /// not empty.
-fn optional_text<'a>(members: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>> {
+fn optional_filled_text<'a>(
+    members: &'a Map<String, Value>,
+    name: &str,
+) -> Result<Option<&'a str>> {
     match members.get(name) {
         None | Some(Value::Null) => Ok(None),
-        Some(_) => text_member(members, name).map(Some),
+        Some(_) => filled_text(members, name).map(Some),
     }
 }
 
 /// A member that must be a text holding a protocol time.
 fn time_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
-    let text = text_member(members, name)?;
+    let text = filled_text(members, name)?;
     crate::time::parse_protocol_time_ns(text)
         .map_err(|_| refused(format!("\"{name}\" must be a protocol time")))?;
     Ok(text)
@@ -399,7 +398,7 @@ fn requested_digest(members: &Map<String, Value>, digest_allowed: bool) -> Resul
         return Err(refused(format!("\"{name}\" must be a text")));
     };
     match name {
-        "entry" => record_digest(&crate::authority_state::parse_json_no_duplicates(text)?),
+        "entry" => record_digest(&crate::rule_request::strict_json(text)?),
         "entryText" => Ok(entry_digest(text.as_bytes())),
         "entryBytes" => STANDARD
             .decode(text)
@@ -516,14 +515,14 @@ pub(crate) fn sign_tree_head_json(request: &Value) -> Result<Value> {
         ],
     )?;
     let digests = merkle::hash_list_member(members, "digests")?;
-    let log_id = text_member(members, "logId")?;
+    let log_id = filled_text(members, "logId")?;
     let signer = crate::signed_record::signer_member(members, Created::Required)?;
     let created = signer.created.as_deref().unwrap_or_default();
     let valid_from = match members.get("validFrom") {
         None | Some(Value::Null) => created,
         Some(_) => time_member(members, "validFrom")?,
     };
-    let credential_id = match optional_text(members, "credentialId")? {
+    let credential_id = match optional_filled_text(members, "credentialId")? {
         Some(id) => id.to_string(),
         None => crate::issuance::new_credential_id()?,
     };
@@ -547,7 +546,7 @@ pub(crate) fn verify_tree_head_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "treeHead", "logPublicKey", "logId"])?;
     let text = head_text_member(members, "treeHead")?;
     let key = public_key_member(members, "logPublicKey")?;
-    let log_id = optional_text(members, "logId")?;
+    let log_id = optional_filled_text(members, "logId")?;
     Ok(match verify_tree_head_text(text, &key, log_id) {
         Ok(head) => json!({
             "ok": true,
@@ -563,7 +562,7 @@ pub(crate) fn verify_tree_head_json(request: &Value) -> Result<Value> {
 
 /// `{"entry": text | "entryText" | "entryBytes" | "digest": "u...", "index",
 /// "treeHead": text, "proof": ["u..."], "logPublicKey", "logId"?}` to
-/// `{"reason"}`. The reason is null only when the head is the log's, and the
+/// `{"ok", "reason"}`. The reason is null only when the head is the log's, and the
 /// entry is at `index` in the tree it signs. The head's signature is checked
 /// first.
 pub(crate) fn check_inclusion_json(request: &Value) -> Result<Value> {
@@ -588,7 +587,7 @@ pub(crate) fn check_inclusion_json(request: &Value) -> Result<Value> {
     let text = head_text_member(members, "treeHead")?;
     let proof = list_member(members, "proof")?;
     let key = public_key_member(members, "logPublicKey")?;
-    let log_id = optional_text(members, "logId")?;
+    let log_id = optional_filled_text(members, "logId")?;
     let reason = match verify_tree_head_text(text, &key, log_id) {
         Err(reason) => Some(reason),
         Ok(head) => match index {
@@ -596,11 +595,11 @@ pub(crate) fn check_inclusion_json(request: &Value) -> Result<Value> {
             _ => Some(REASON_INCLUSION_FAILED),
         },
     };
-    Ok(json!({ "reason": reason }))
+    Ok(json!({ "ok": reason.is_none(), "reason": reason }))
 }
 
 /// `{"oldHead": text, "newHead": text, "proof": ["u..."], "logPublicKey",
-/// "logId"?}` to `{"reason"}`. The reason is null only when both heads are
+/// "logId"?}` to `{"ok", "reason"}`. The reason is null only when both heads are
 /// the log's and the older tree is the start of the newer one. Both heads'
 /// signatures are checked first.
 pub(crate) fn check_consistency_json(request: &Value) -> Result<Value> {
@@ -613,7 +612,7 @@ pub(crate) fn check_consistency_json(request: &Value) -> Result<Value> {
     let new_text = head_text_member(members, "newHead")?;
     let proof = list_member(members, "proof")?;
     let key = public_key_member(members, "logPublicKey")?;
-    let log_id = optional_text(members, "logId")?;
+    let log_id = optional_filled_text(members, "logId")?;
     let reason = match (
         verify_tree_head_text(old_text, &key, log_id),
         verify_tree_head_text(new_text, &key, log_id),
@@ -621,5 +620,5 @@ pub(crate) fn check_consistency_json(request: &Value) -> Result<Value> {
         (Err(reason), _) | (_, Err(reason)) => Some(reason),
         (Ok(old), Ok(new)) => consistency_between(&old, &new, proof),
     };
-    Ok(json!({ "reason": reason }))
+    Ok(json!({ "ok": reason.is_none(), "reason": reason }))
 }

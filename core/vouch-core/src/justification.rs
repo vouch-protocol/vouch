@@ -31,7 +31,7 @@ use serde_json::{json, Map, Value};
 
 use crate::error::Result;
 use crate::reasoning::{
-    REASONED_ACTION_TYPE, REASON_EVIDENCE_HASH_MISMATCH, REASON_EVIDENCE_UNRESOLVED,
+    is_for_action, REASONED_ACTION_TYPE, REASON_EVIDENCE_HASH_MISMATCH, REASON_EVIDENCE_UNRESOLVED,
     REASON_INVALID_PROOF, REASON_JUSTIFICATION_DIGEST_MISMATCH, REASON_MISSING_COMMITMENT,
     REASON_NOT_REASONED_ACTION, REASON_UNANCHORED_CLAIM,
 };
@@ -77,8 +77,6 @@ fn signed(credential: &Value, key: &Key) -> core::result::Result<(), &'static st
     }
     Ok(())
 }
-
-use crate::reasoning::same_intent as same_action;
 
 /// The hash of one fetched artifact. `Ok(None)`: it could not be fetched.
 /// `Ok(Some(None))`: it has no hash (an artifact that is neither text nor a
@@ -131,7 +129,7 @@ fn check(
     if shown.as_deref() != Some(committed) {
         return Ok(Outcome::Done(Some(REASON_JUSTIFICATION_DIGEST_MISMATCH)));
     }
-    if !same_action(get(subject, "intent"), justification.get("intent")) {
+    if !is_for_action(justification, get(subject, "intent")) {
         return Ok(Outcome::Done(Some(REASON_JUSTIFICATION_INTENT_MISMATCH)));
     }
     let anchors = match justification.get("evidenceAnchors") {
@@ -321,12 +319,16 @@ mod tests {
             reason(&ask(&j, &c, artifacts)),
             json!(REASON_JUSTIFICATION_DIGEST_MISMATCH)
         );
-        assert!(!same_action(Some(&json!({"a": 1})), Some(&json!({"a": 2}))));
-        assert!(!same_action(Some(&json!([1])), Some(&json!([1]))));
-        assert!(!same_action(None, Some(&json!({}))));
-        assert!(same_action(
-            Some(&json!({"a": 1, "b": 2})),
-            Some(&json!({"b": 2, "a": 1}))
+        let named = |intent: Value| json!({ "intent": intent });
+        assert!(!is_for_action(
+            &named(json!({"a": 2})),
+            Some(&json!({"a": 1}))
+        ));
+        assert!(!is_for_action(&named(json!([1])), Some(&json!([1]))));
+        assert!(!is_for_action(&named(json!({})), None));
+        assert!(is_for_action(
+            &named(json!({"b": 2, "a": 1})),
+            Some(&json!({"a": 1, "b": 2}))
         ));
     }
 

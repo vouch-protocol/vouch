@@ -823,7 +823,7 @@ fn a_check_without_a_usable_key_never_says_yes() {
         let included = call(request);
         assert_eq!(
             included,
-            json!({"reason": "invalid_signed_tree_head"}),
+            json!({"ok": false, "reason": "invalid_signed_tree_head"}),
             "{key}"
         );
         assert_eq!(call(verify)["ok"], json!(false), "{key}");

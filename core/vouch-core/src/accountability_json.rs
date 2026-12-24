@@ -82,42 +82,44 @@ pub fn rules_json_text(request: String) -> Result<Value> {
     with_secrets(request, rules_json)
 }
 
+type Rule = fn(&Value) -> Result<Value>;
+
 /// The rules of `vouch_reasoning_rules` that are written in their own files.
-const REASONING_RULES: &[&str] = &[
-    "verifyJustification",
-    "commitIntent",
-    "verifyIntent",
-    "vetoIntent",
-    "execute",
-    "checkExecution",
-    "buildCapability",
-    "verifyCapability",
-    "evaluateCaveat",
-    "chainCaveats",
+/// Their request text is read strictly. This is the one list of them.
+const REASONING_RULES: &[(&str, Rule)] = &[
+    (
+        "verifyJustification",
+        justification::verify_justification_json,
+    ),
+    ("commitIntent", deliberation::commit_intent_json),
+    ("verifyIntent", deliberation::verify_intent_json),
+    ("vetoIntent", deliberation::veto_intent_json),
+    ("execute", deliberation::execute_json),
+    ("checkExecution", deliberation::check_execution_json),
+    ("buildCapability", capability::build_capability_json),
+    ("verifyCapability", capability::verify_capability_json),
+    ("evaluateCaveat", capability::evaluate_caveat_json),
+    ("chainCaveats", capability::chain_caveats_json),
 ];
+
+fn reasoning_entry(request: &Value) -> Option<Rule> {
+    let name = rule_name(request).ok()?;
+    REASONING_RULES
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, rule)| *rule)
+}
 
 /// True when the request names one of [`REASONING_RULES`]: its text is then
 /// read strictly.
 pub(crate) fn reads_strictly(request: &Value) -> bool {
-    rule_name(request).is_ok_and(|name| REASONING_RULES.contains(&name))
+    reasoning_entry(request).is_some()
 }
 
-/// The rules of `vouch_reasoning_rules` that are written in their own files.
-/// `None` when the request names another one.
+/// Run one of [`REASONING_RULES`]. `None` when the request names another
+/// rule.
 pub(crate) fn reasoning_rule(request: &Value) -> Option<core::result::Result<Value, String>> {
-    let answer = match rule_name(request).ok()? {
-        "verifyJustification" => justification::verify_justification_json(request),
-        "commitIntent" => deliberation::commit_intent_json(request),
-        "verifyIntent" => deliberation::verify_intent_json(request),
-        "vetoIntent" => deliberation::veto_intent_json(request),
-        "execute" => deliberation::execute_json(request),
-        "checkExecution" => deliberation::check_execution_json(request),
-        "buildCapability" => capability::build_capability_json(request),
-        "verifyCapability" => capability::verify_capability_json(request),
-        "evaluateCaveat" => capability::evaluate_caveat_json(request),
-        "chainCaveats" => capability::chain_caveats_json(request),
-        _ => return None,
-    };
+    let answer = reasoning_entry(request)?(request);
     Some(answer.map_err(|e| match e {
         CoreError::Json(text) => text,
         other => other.to_string(),

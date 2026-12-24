@@ -27,6 +27,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
 use crate::py_json_line::dumps;
+use crate::rule_request::{optional_text, refused as refuse, text_member};
 use crate::signed_record::{Created, Signer};
 
 /// The `prev_hash` of the first entry.
@@ -102,10 +103,6 @@ pub struct TrailCheck {
     pub state: Option<ChainState>,
     /// How many entries a signed head covers: its count when `ok`, else 0.
     pub proven_count: u64,
-}
-
-fn refuse(message: impl Into<String>) -> CoreError {
-    CoreError::Json(message.into())
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -768,22 +765,6 @@ fn members<'a>(
     Ok(object)
 }
 
-fn text_member(object: &Map<String, Value>, name: &str, what: &str) -> Result<String> {
-    object
-        .get(name)
-        .and_then(Value::as_str)
-        .map(String::from)
-        .ok_or_else(|| refuse(format!("{what}.{name} must be text")))
-}
-
-fn optional_text(object: &Map<String, Value>, name: &str, what: &str) -> Result<Option<String>> {
-    match object.get(name) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) => Ok(Some(text.clone())),
-        Some(_) => Err(refuse(format!("{what}.{name} must be text or null"))),
-    }
-}
-
 /// A chain state from `{"count", "head"}`.
 fn state_from(given: &Value, what: &str) -> Result<ChainState> {
     let object = members(Some(given), what, &["count", "head"])?;
@@ -791,7 +772,7 @@ fn state_from(given: &Value, what: &str) -> Result<ChainState> {
         .get("count")
         .and_then(Value::as_u64)
         .ok_or_else(|| refuse(format!("{what}.count must be a whole number from 0")))?;
-    let head = text_member(object, "head", what)?;
+    let head = text_member(object, "head")?.to_string();
     let state = ChainState { count, head };
     check_state(&state)?;
     Ok(state)
@@ -806,14 +787,6 @@ fn optional_state(given: Option<&Value>, what: &str) -> Result<Option<ChainState
 
 pub(crate) fn state_json(state: &ChainState) -> Value {
     json!({"count": state.count, "head": state.head})
-}
-
-/// The key a check needs. Leaving it out is an error, never a skipped
-/// check. A key that is not usable is `None`, and nothing verifies.
-fn required_key(request: &Map<String, Value>, name: &str) -> Result<Option<[u8; 32]>> {
-    Ok(crate::signed_record::required_key(request, name)?
-        .raw()
-        .copied())
 }
 
 pub(crate) fn new_entry(given: Option<&Value>) -> Result<NewEntry> {
@@ -835,11 +808,11 @@ pub(crate) fn new_entry(given: Option<&Value>) -> Result<NewEntry> {
         Some(_) => return Err(refuse("entry.metadata must be an object or null")),
     };
     Ok(NewEntry {
-        timestamp: text_member(entry, "timestamp", "entry")?,
-        action: text_member(entry, "action", "entry")?,
-        actor: optional_text(entry, "actor", "entry")?,
-        resource: optional_text(entry, "resource", "entry")?,
-        decision: optional_text(entry, "decision", "entry")?,
+        timestamp: text_member(entry, "timestamp")?.to_string(),
+        action: text_member(entry, "action")?.to_string(),
+        actor: optional_text(entry, "actor")?.map(String::from),
+        resource: optional_text(entry, "resource")?.map(String::from),
+        decision: optional_text(entry, "decision")?.map(String::from),
         metadata,
     })
 }
@@ -898,7 +871,7 @@ pub(crate) fn head_member(request: &Map<String, Value>) -> Result<Option<HeadToC
         }
         Some(Value::String(document)) => Ok(Some(HeadToCheck {
             document,
-            key: required_key(request, "publicKey")?,
+            key: crate::signed_record::required_raw_key(request, "publicKey")?,
         })),
         Some(_) => Err(refuse("signedHead must be the head's text")),
     }
@@ -972,7 +945,7 @@ pub(crate) fn verify_export_json(request: &Value) -> Result<Value> {
         .get("document")
         .and_then(Value::as_str)
         .ok_or_else(|| refuse("document must be the export's text"))?;
-    let key = required_key(request, "publicKey")?;
+    let key = crate::signed_record::required_raw_key(request, "publicKey")?;
     let (reasons, state) = verify_export(document, key.as_ref());
     let ok = reasons.is_empty() && state.is_some();
     Ok(json!({
@@ -1003,25 +976,24 @@ pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
     let (signer, created) = signer_from(request)?;
     let mut subject = Map::new();
     for name in ["reviewer", "actionRef", "decision"] {
-        let text = text_member(request, name, "request")?;
+        let text = text_member(request, name)?;
         if text.is_empty() {
             return Err(refuse(format!("{name} must not be empty")));
         }
         subject.insert(name.into(), text.into());
     }
-    if let Some(note) = optional_text(request, "note", "request")?.filter(|n| !n.is_empty()) {
+    if let Some(note) = optional_text(request, "note")?.filter(|n| !n.is_empty()) {
         subject.insert("note".into(), note.into());
     }
-    let reviewed_at =
-        match optional_text(request, "reviewedAt", "request")?.filter(|t| !t.is_empty()) {
-            Some(time) => {
-                crate::time::parse_protocol_time_ns(&time).map_err(|_| {
-                    refuse("reviewedAt must be a protocol time such as 2026-01-01T00:00:00Z")
-                })?;
-                time
-            }
-            None => created.clone(),
-        };
+    let reviewed_at = match optional_text(request, "reviewedAt")?.filter(|t| !t.is_empty()) {
+        Some(time) => {
+            crate::time::parse_protocol_time_ns(time).map_err(|_| {
+                refuse("reviewedAt must be a protocol time such as 2026-01-01T00:00:00Z")
+            })?;
+            time.to_string()
+        }
+        None => created.clone(),
+    };
     let mut record = Map::new();
     record.insert("@context".into(), json!([CREDENTIALS_CONTEXT, CONTEXT]));
     record.insert(
@@ -1043,7 +1015,7 @@ pub(crate) fn verify_oversight_json(request: &Value) -> Result<Value> {
         .get("document")
         .and_then(Value::as_str)
         .ok_or_else(|| refuse("document must be the attestation's text"))?;
-    let key = required_key(request, "publicKey")?;
+    let key = crate::signed_record::required_raw_key(request, "publicKey")?;
     let (reasons, issuer_is_reviewer) = verify_oversight(document, key.as_ref());
     Ok(json!({
         "ok": reasons.is_empty(),

@@ -85,7 +85,7 @@ const KNOWN_CLASSES: [&str; 5] = [
 pub const REQUIRE_WITNESS_BY_DEFAULT: bool = true;
 
 /// The execution's signature does not hold under the key given.
-pub const REASON_INVALID_PROOF: &str = "invalid_proof";
+pub use crate::reasoning::REASON_INVALID_PROOF;
 /// The record is not a `VouchExecuteCredential`.
 pub const REASON_NOT_EXECUTE: &str = "not_execute_credential";
 /// The execution is for another announcement or another action.
@@ -119,10 +119,10 @@ pub const REASON_INTENT_WEAKENED: &str = "intent_weakened";
 pub const REASON_OTHER_INTENT_NOT_CHECKED: &str = "other_intent_not_checked";
 /// A time in the announcement or the execution cannot be read.
 pub const REASON_MALFORMED_TIME: &str = "malformed_time";
-/// A public log's tree head does not hold up.
-pub const REASON_INVALID_TREE_HEAD: &str = "invalid_signed_tree_head";
-/// A public log's receipt does not show the announcement in the log.
-pub const REASON_INCLUSION_FAILED: &str = "inclusion_failed";
+/// A public log's tree head does not hold up (`invalid_signed_tree_head`),
+/// or its receipt does not show the announcement in the log
+/// (`inclusion_failed`).
+pub use crate::transparency::{REASON_INCLUSION_FAILED, REASON_INVALID_STH};
 
 const NS: i128 = 1_000_000_000;
 
@@ -564,7 +564,10 @@ pub(crate) fn veto_intent_json(request: &Value) -> Result<Value> {
 /// announcement and repeats its action and digest.
 pub(crate) fn execute_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let (r, signer) = builder(request, &["intentCredential", "intentPublicKey", "closedAt"])?;
+    let (r, signer) = builder(
+        request,
+        &["intentCredential", "intentPublicKey", "closedAt"],
+    )?;
     let intent = intent_member(r)?;
     let digest = digest_to_act_on(r, &intent, "")?;
     let closed = crate::issuance::format_protocol_time(time(r, "closedAt")?)?;
@@ -663,32 +666,30 @@ fn log_time(receipt: &Value, key: Option<&Key>, intent: &Value) -> Witness {
         .filter(|h| h.is_object())
         .unwrap_or(&empty);
     let Some(raw) = key.and_then(Key::raw) else {
-        return no(REASON_INVALID_TREE_HEAD);
+        return no(REASON_INVALID_STH);
     };
     if too_deep(head) {
-        return no(REASON_INVALID_TREE_HEAD);
+        return no(REASON_INVALID_STH);
     }
     let Some(signed_at) = head
         .get("validFrom")
         .and_then(Value::as_str)
         .and_then(|t| crate::time::parse_protocol_time_ns(t).ok())
     else {
-        return no(REASON_INVALID_TREE_HEAD);
+        return no(REASON_INVALID_STH);
     };
     if get(obj(head, &["credentialSubject"]), "treeSize").is_some_and(Value::is_boolean) {
-        return no(REASON_INVALID_TREE_HEAD);
+        return no(REASON_INVALID_STH);
     }
     let Ok(head_text) = serde_json::to_string(head) else {
-        return no(REASON_INVALID_TREE_HEAD);
+        return no(REASON_INVALID_STH);
     };
     let digest = mb64(&Sha256::digest(crate::jcs::canonicalize(intent)));
     // The head's own signature comes first. Ask about place 0 with no steps:
     // the answer speaks for the head whatever the receipt holds.
     match log_inclusion(&head_text, &digest, &json!(0), &json!([]), raw) {
-        Ok(Some(reason)) if reason == REASON_INVALID_TREE_HEAD => {
-            return no(REASON_INVALID_TREE_HEAD)
-        }
-        Err(()) => return no(REASON_INVALID_TREE_HEAD),
+        Ok(Some(reason)) if reason == REASON_INVALID_STH => return no(REASON_INVALID_STH),
+        Err(()) => return no(REASON_INVALID_STH),
         _ => {}
     }
     let index = receipt.get("index").filter(|i| i.is_u64() || i.is_i64());
@@ -765,11 +766,13 @@ fn signed_by_any(credential: &Value, key: Option<&Key>) -> bool {
         return signed_by(credential, key);
     };
     proofs.iter().take(MAX_PROOFS).any(|proof| {
-        proof.get("cryptosuite").and_then(Value::as_str) == Some(crate::data_integrity::CRYPTOSUITE_ID) && {
-            let mut one = credential.clone();
-            one["proof"] = proof.clone();
-            signed_by(&one, key)
-        }
+        proof.get("cryptosuite").and_then(Value::as_str)
+            == Some(crate::data_integrity::CRYPTOSUITE_ID)
+            && {
+                let mut one = credential.clone();
+                one["proof"] = proof.clone();
+                signed_by(&one, key)
+            }
     })
 }
 
@@ -819,7 +822,10 @@ fn veto_problem(
             continue;
         };
         let picked = subjects(veto);
-        if !picked.iter().any(|s| named_digest(s) == Some(intent_digest)) {
+        if !picked
+            .iter()
+            .any(|s| named_digest(s) == Some(intent_digest))
+        {
             continue;
         }
         // A key that is missing, null or cannot be used checks nothing.
@@ -1461,7 +1467,10 @@ mod tests {
             let mut request = json!({
                 "fn": name, "signer": signer(BOSS, 7), "intentCredential": swapped.to_string(),
             });
-            request.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
             assert!(build(&request).is_err(), "{name}");
             // With the agent's key the announcement must verify too.
             request["intentCredential"] = json!(intent.to_string());

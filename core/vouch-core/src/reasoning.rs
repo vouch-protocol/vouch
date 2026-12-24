@@ -6,10 +6,11 @@
 //! **evidence anchors**, each a claim tied to a real artifact by that artifact's
 //! hash). The justification is committed by digest, optionally deposited with a
 //! neutral **escrow** that timestamps it, and the executed action credential
-//! carries the commitment. Three properties then hold: no fabrication (each
+//! carries the commitment. Four properties then hold: no fabrication (each
 //! reason names an artifact a verifier re-resolves and hashes), no post-hoc
-//! rewrite (the credential carries the digest), and, with escrow, committed
-//! before execution (the deposit time is not after execution).
+//! rewrite (the credential carries the digest), no borrowed reason (the
+//! justification names the action in the credential), and, with escrow,
+//! committed before execution (the deposit time is not after execution).
 //!
 //! This is the canonical port of the Python reference `vouch/reasoning.py`. The
 //! digest algorithm and every stable reason string match byte for byte, so a
@@ -59,6 +60,8 @@ pub const REASON_JUSTIFICATION_DIGEST_MISMATCH: &str = "justification_digest_mis
 pub const REASON_EVIDENCE_UNRESOLVED: &str = "evidence_unresolved";
 pub const REASON_EVIDENCE_HASH_MISMATCH: &str = "evidence_hash_mismatch";
 pub const REASON_UNANCHORED_CLAIM: &str = "unanchored_claim";
+/// The justification names another action than the one it is given for.
+pub const REASON_JUSTIFICATION_INTENT_MISMATCH: &str = "justification_intent_mismatch";
 
 // Intent-recheck reasons (stable prefixes; carry a structured suffix).
 pub const REASON_INTENT_SEAL_STALE: &str = "intent_seal_stale";
@@ -228,6 +231,20 @@ pub fn justification_digest(justification: &Value) -> Result<String> {
         ));
     }
     Ok(mb64(&Sha256::digest(jcs::canonicalize(justification))))
+}
+
+/// Whether `justification` is for the action in `intent`: both are JSON objects
+/// and their canonical JSON is the same, so the action, target, resource and
+/// every other member agree. Anything else is another action.
+pub(crate) fn is_for_action(justification: &Value, intent: Option<&Value>) -> bool {
+    match (intent, justification.get("intent")) {
+        (Some(taken), Some(named)) => {
+            taken.is_object()
+                && named.is_object()
+                && jcs::canonicalize(taken) == jcs::canonicalize(named)
+        }
+        _ => false,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -412,7 +429,9 @@ impl SignReasonedActionOptions {
 }
 
 /// Issue a `ReasonedActionCredential`: the action bound to its justification.
-/// `valid_from` is the execution time and also the proof `created`.
+/// `valid_from` is the execution time and also the proof `created`. The
+/// justification's `intent` must be `intent`, or this is an error whose
+/// message names `justification_intent_mismatch`.
 #[allow(clippy::too_many_arguments)]
 pub fn sign_reasoned_action(
     seed: &[u8],
@@ -461,6 +480,12 @@ pub fn sign_reasoned_action_with(
         ));
     }
     let digest = justification_digest(justification)?;
+    if !is_for_action(justification, Some(intent)) {
+        return Err(CoreError::Json(format!(
+            "{REASON_JUSTIFICATION_INTENT_MISMATCH}: the justification is for another action; \
+             build it with the same intent that is signed"
+        )));
+    }
 
     let mut commitment = Map::new();
     commitment.insert(
@@ -724,29 +749,11 @@ pub fn verify_reasoned_action(
     (true, credential.get("credentialSubject").cloned())
 }
 
-/// The justification names another action than the one it is given for.
-pub const REASON_JUSTIFICATION_INTENT_MISMATCH: &str = "justification_intent_mismatch";
-
-/// True when both are JSON objects with the same canonical JSON: the action a
-/// justification names is exactly the action taken.
-pub(crate) fn same_intent(taken: Option<&Value>, named: Option<&Value>) -> bool {
-    match (taken, named) {
-        (Some(taken), Some(named)) if taken.is_object() && named.is_object() => {
-            crate::jcs::canonicalize(taken) == crate::jcs::canonicalize(named)
-        }
-        _ => false,
-    }
-}
-
 /// Check a revealed justification against a verified credential's commitment: the
-/// justification must recompute to the committed digest, it must name the
-/// subject's own action (`justification_intent_mismatch`), and every anchor
+/// justification must recompute to the committed digest, it must be for the
+/// action in the credential (`justification_intent_mismatch`), and every anchor
 /// must resolve (via `resolver`) to an artifact whose hash matches. Returns
 /// `(true, None)` on success, else `(false, Some(reason))`.
-///
-/// This takes a subject that was checked already. The `verifyJustification`
-/// rule of `vouch_reasoning_rules` takes the signed credential and checks its
-/// signature first; prefer it.
 pub fn verify_justification<F>(
     presented_justification: &Value,
     credential_subject: &Value,
@@ -770,10 +777,7 @@ where
         Ok(d) if d == committed => {}
         _ => return (false, Some(REASON_JUSTIFICATION_DIGEST_MISMATCH.into())),
     }
-    if !same_intent(
-        credential_subject.get("intent"),
-        presented_justification.get("intent"),
-    ) {
+    if !is_for_action(presented_justification, credential_subject.get("intent")) {
         return (false, Some(REASON_JUSTIFICATION_INTENT_MISMATCH.into()));
     }
 

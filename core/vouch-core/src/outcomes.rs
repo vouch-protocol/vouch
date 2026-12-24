@@ -26,7 +26,8 @@ use zeroize::Zeroizing;
 
 use crate::error::{CoreError, Result};
 use crate::grant_chain::truthy;
-use crate::rule_request::{object, present as member};
+use crate::merkle::encode_multibase as mb64;
+use crate::rule_request::{object, present as member, refuse};
 use crate::signed_record::{Created, Signer};
 
 /// The type of a signed commitment.
@@ -49,10 +50,6 @@ const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
 /// before the reference does, so this is the most it reads.
 const MAX_RECORD_NESTING: usize = 127;
 
-fn refuse<T>(message: impl Into<String>) -> Result<T> {
-    Err(CoreError::Json(message.into()))
-}
-
 fn json_text(value: &impl serde::Serialize) -> Result<String> {
     serde_json::to_string(value).map_err(|e| CoreError::Json(e.to_string()))
 }
@@ -60,11 +57,6 @@ fn json_text(value: &impl serde::Serialize) -> Result<String> {
 // ---------------------------------------------------------------------------
 // Encodings and the digest
 // ---------------------------------------------------------------------------
-
-/// Bytes as multibase base64url with no padding: "u" and then the text.
-fn mb64(bytes: &[u8]) -> String {
-    crate::merkle::encode_multibase(bytes)
-}
 
 /// The bytes of a multibase base64url text, read strictly: the "u" first,
 /// only the URL-safe letters, no padding, and the one form that encodes these
@@ -76,8 +68,10 @@ fn unmb64(text: &str) -> Option<Vec<u8>> {
     if payload.contains(['+', '/', '=']) {
         return None;
     }
-    let raw = URL_SAFE_NO_PAD.decode(payload).ok()?;
-    (mb64(&raw) == text).then_some(raw)
+    // The bytes may be a salt: both copies made here are wiped.
+    let mut raw = Zeroizing::new(URL_SAFE_NO_PAD.decode(payload).ok()?);
+    let again = Zeroizing::new(mb64(&raw));
+    (again.as_str() == text).then(|| core::mem::take(&mut *raw))
 }
 
 /// The digest that fixes a claim: SHA-256 over the claim's canonical JSON
@@ -87,8 +81,10 @@ pub fn commitment_digest(claim: &Value, salt: &[u8]) -> Result<[u8; 32]> {
     if !claim.is_object() {
         return refuse("claim must be a JSON object");
     }
+    // The claim may be private: its canonical bytes are wiped after use.
+    let canonical = Zeroizing::new(crate::jcs::canonicalize(claim));
     let mut hasher = Sha256::new();
-    hasher.update(crate::jcs::canonicalize(claim));
+    hasher.update(canonical.as_slice());
     hasher.update(salt);
     Ok(hasher.finalize().into())
 }
@@ -160,12 +156,6 @@ fn key_member(request: &Map<String, Value>, name: &str) -> Result<Option<Option<
     Ok(crate::signed_record::key_member(request, name)?.map(|key| key.raw().copied()))
 }
 
-fn required_key(request: &Map<String, Value>, name: &str) -> Result<Option<[u8; 32]>> {
-    Ok(crate::signed_record::required_key(request, name)?
-        .raw()
-        .copied())
-}
-
 /// A signed record given as text. Its JSON is read here, strictly.
 fn record_text<'a>(request: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>> {
     match member(request, name) {
@@ -197,30 +187,18 @@ fn signer_member(request: &Map<String, Value>) -> Result<Signer> {
 fn signed_answer(credential: Value, signer: &Signer) -> Result<Map<String, Value>> {
     let created = signer.created.as_deref().unwrap_or_default();
     let (credential, signed) = signer.sign(credential, created)?;
-    let mut answer = Map::new();
-    answer.insert("document".into(), Value::String(json_text(&credential)?));
-    answer.insert("signed".into(), Value::Bool(signed));
-    Ok(answer)
+    match crate::signed_record::document_answer(&credential, signed) {
+        Value::Object(answer) => Ok(answer),
+        _ => refuse("the answer is not an object"),
+    }
 }
 
 /// A credential id: the one given, else a new `urn:uuid` (version 4).
 fn credential_id(given: Option<&str>) -> Result<String> {
-    if let Some(id) = given.filter(|id| !id.is_empty()) {
-        return Ok(id.to_string());
+    match given.filter(|id| !id.is_empty()) {
+        Some(id) => Ok(id.to_string()),
+        None => crate::issuance::new_credential_id(),
     }
-    let mut b = [0u8; 16];
-    crate::random::fill(&mut b).map_err(|e| CoreError::Crypto(e.to_string()))?;
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    Ok(format!(
-        "urn:uuid:{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    ))
 }
 
 fn credential_shell(
@@ -415,7 +393,7 @@ fn strict_input(text: &str, what: &str) -> Result<Value> {
     if crate::nesting::text_too_deep(text.as_bytes(), MAX_RECORD_NESTING) {
         return refuse(format!("{what} is nested too deeply"));
     }
-    crate::authority_state::parse_json_no_duplicates(text)
+    crate::rule_request::strict_json(text)
 }
 
 fn read_record(text: &str) -> Record {
@@ -549,7 +527,7 @@ pub(crate) fn verify_commitment_json(request: &Value) -> Result<Value> {
     let request = object(request, &["fn", "commitment", "publicKey"])?;
     let text = record_text(request, "commitment")?
         .ok_or_else(|| CoreError::Json("commitment is required".into()))?;
-    let key = required_key(request, "publicKey")?;
+    let key = crate::signed_record::required_raw_key(request, "publicKey")?;
     let record = read_record(text);
     let (subject, reasons, precedence) = match commitment_check(&record, key) {
         Ok(subject) => {
@@ -887,7 +865,7 @@ pub(crate) fn verify_attestation_json(request: &Value) -> Result<Value> {
     )?;
     let text = record_text(request, "attestation")?
         .ok_or_else(|| CoreError::Json("attestation is required".into()))?;
-    let key = required_key(request, "publicKey")?;
+    let key = crate::signed_record::required_raw_key(request, "publicKey")?;
     let commitment_text = record_text(request, "commitment")?;
     let committer_key = match (commitment_text, key_member(request, "committerPublicKey")?) {
         (Some(_), None) => {

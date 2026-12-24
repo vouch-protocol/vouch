@@ -11,7 +11,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
-use crate::rule_request::object;
+use crate::rule_request::{object, refuse};
 
 /// The kinds of event a recorder writes.
 pub const EVENTS: [&str; 5] = [
@@ -25,10 +25,6 @@ pub const EVENTS: [&str; 5] = [
 /// The deepest a line may nest, the same limit the reference keeps for the
 /// records it reads.
 const MAX_LINE_NESTING: usize = 128;
-
-fn refuse<T>(message: impl Into<String>) -> Result<T> {
-    Err(CoreError::Json(message.into()))
-}
 
 /// One event, as the caller gives it.
 #[derive(Debug, Clone, Default)]

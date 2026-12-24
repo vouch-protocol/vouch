@@ -17,7 +17,6 @@ pub(crate) fn not_built<T>(name: &str) -> Result<T> {
 }
 
 /// The request as an object that holds only the `allowed` members.
-#[allow(dead_code)]
 pub(crate) fn object<'a>(request: &'a Value, allowed: &[&str]) -> Result<&'a Map<String, Value>> {
     let members = request
         .as_object()
@@ -101,15 +100,47 @@ pub(crate) fn read_json_text(text: &str) -> Result<Value> {
         Some(fixed) => {
             let fixed = core::str::from_utf8(&fixed)
                 .map_err(|_| CoreError::Json("the request is not UTF-8 text".into()))?;
-            crate::authority_state::parse_json_no_duplicates(fixed)
+            strict_json(fixed)
         }
-        None => crate::authority_state::parse_json_no_duplicates(text),
+        None => strict_json(text),
     }
+}
+
+/// JSON text read strictly ([`crate::authority_state::parse_json_no_duplicates`]).
+/// An error is cut by [`short_error`], so a name from outside is never
+/// echoed whole.
+pub(crate) fn strict_json(text: &str) -> Result<Value> {
+    crate::authority_state::parse_json_no_duplicates(text).map_err(|e| refused(short_error(&e)))
 }
 
 /// A plain refusal of a request: an error, which a caller reads as no.
 pub(crate) fn refused(text: impl Into<String>) -> CoreError {
     CoreError::Json(text.into())
+}
+
+/// [`refused`], as the result of a rule.
+pub(crate) fn refuse<T>(text: impl Into<String>) -> Result<T> {
+    Err(refused(text))
+}
+
+/// A member that must be text.
+pub(crate) fn text_member<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
+    request
+        .get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| refused(format!("{name} must be text")))
+}
+
+/// A member that may be left out or null, and is otherwise text.
+pub(crate) fn optional_text<'a>(
+    request: &'a Map<String, Value>,
+    name: &str,
+) -> Result<Option<&'a str>> {
+    match request.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text)),
+        Some(_) => refuse(format!("{name} must be text or null")),
+    }
 }
 
 /// A member that must be there and not null.
@@ -153,8 +184,12 @@ pub(crate) fn too_deep(value: &Value) -> bool {
     crate::attenuation::json_nesting_exceeds(value, MAX_NESTING)
 }
 
-/// An error's message with any quoted text in it cut to 40 characters, so a
-/// long name from outside is never echoed whole.
+/// The longest error message [`short_error`] gives, in characters.
+const MAX_ERROR: usize = 300;
+
+/// An error's message with any quoted text in it cut to 40 characters, and
+/// the whole cut at [`MAX_ERROR`] characters, so a long name from outside is
+/// never echoed whole.
 pub(crate) fn short_error(error: &CoreError) -> String {
     let message = match error {
         CoreError::Json(text) => text.clone(),
@@ -171,6 +206,10 @@ pub(crate) fn short_error(error: &CoreError) -> String {
         } else {
             out.push_str(part);
         }
+    }
+    if let Some((end, _)) = out.char_indices().nth(MAX_ERROR) {
+        out.truncate(end);
+        out.push_str("...");
     }
     out
 }
