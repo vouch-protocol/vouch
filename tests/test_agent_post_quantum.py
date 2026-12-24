@@ -387,6 +387,27 @@ def test_the_keyring_says_plainly_when_an_entry_is_too_large(windows_keyring):
     assert KeyringKeyStore().load(plain.did).did == plain.did
 
 
+def test_converting_keys_into_a_keyring_without_room_says_so_plainly(
+    windows_keyring, tmp_path, monkeypatch, capsys
+):
+    from vouch import cli
+    from vouch.keys import KeyManager
+
+    folder = tmp_path / "keys"
+    folder.mkdir()
+    real = KeyManager.__init__
+    monkeypatch.setattr(
+        KeyManager, "__init__", lambda self, key_dir=str(folder): real(self, str(folder))
+    )
+    made = generate_identity("agent.example.com", post_quantum=True)
+    KeyManager().save_identity(made)
+    convert = ["keys", "convert", "--from-keystore", made.did, "--to-keyring"]
+    assert cli.main(convert) == 1
+    said = capsys.readouterr().err
+    assert "at most 2560 bytes" in said and "--out <file>" in said
+    assert windows_keyring.held == {}
+
+
 def test_a_new_identity_is_kept_when_the_keyring_has_no_room_for_its_key(windows_keyring, caplog):
     """It is saved with its Ed25519 key alone, so the next run finds it. It
     then says plainly that it cannot sign post-quantum."""
@@ -454,13 +475,17 @@ def test_without_the_post_quantum_library_a_new_identity_is_ed25519_alone(monkey
         agent.signer.sign_hybrid(INTENT)
 
 
-def test_the_signer_asks_for_the_key_only_when_it_signs_post_quantum():
-    """It holds no post-quantum key until then, as before, so code that looks
-    for one on a plain signer sees what it saw before."""
-    agent = Agent(persist=False)
-    assert getattr(agent.signer, "_mldsa44_secret", None) is None
+def test_the_signer_holds_the_key_of_its_identity_as_signer_from_keypair_does():
+    """It holds the identity's key from the start, the same key every time,
+    and a signer built from the same keys holds the same one."""
+    agent = Agent(persist=False, allow_key_export=True)
+    held = agent._keypair.mldsa44_keypair()
+    assert held is not None
+    plain = Signer.from_keypair(agent._keypair)
+    assert agent.signer._mldsa44_public == plain._mldsa44_public == held[0]
     agent.signer.sign_hybrid(INTENT)
-    assert agent.signer._mldsa44_secret is not None
+    assert agent.signer._mldsa44_public == held[0]
+    assert agent.signer.has_saved_mldsa44_key()
 
 
 def test_threads_that_sign_first_at_once_agree_on_the_key():

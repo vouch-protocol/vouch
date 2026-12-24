@@ -33,6 +33,9 @@ import ipaddress
 import json
 import logging
 import os
+import socket
+import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import SplitResult, urlsplit
 
@@ -132,8 +135,9 @@ class SidecarClient:
         would send it over plain http to another host is refused. The saved
         token file is for the sidecar on this machine: it is sent to this
         machine only, and calls to another host are made without it.
-      timeout: seconds to wait for an answer. A sidecar started with
-        ``--consent`` waits for a person, so give it longer.
+      timeout: seconds the whole call may take, the answer included. A
+        sidecar started with ``--consent`` waits for a person, so give it
+        longer.
     """
 
     def __init__(
@@ -293,33 +297,71 @@ class SidecarClient:
         self, at: SplitResult, method: str, data: Optional[bytes], headers: Dict[str, str]
     ) -> Tuple[int, str, bytes]:
         """One request and its answer, straight to the host ``at`` names.
-        ``http.client`` knows no proxy and follows no redirect.
+        ``http.client`` knows no proxy and follows no redirect. ``timeout``
+        covers the whole call, the answer included.
 
         Raises:
-          SidecarError: the answer is larger than ``MAX_ANSWER_BYTES``.
+          SidecarError: the answer is larger than ``MAX_ANSWER_BYTES``, or did
+            not come in time.
           http.client.HTTPException, OSError, UnicodeError: there was no answer.
         """
         secure = at.scheme == "https"
         make = http.client.HTTPSConnection if secure else http.client.HTTPConnection
         port = at.port if at.port is not None else (443 if secure else 80)
+        deadline = time.monotonic() + self.timeout
         connection = make(at.hostname or "", port, timeout=self.timeout)
+        expired = threading.Event()
+        timer: Optional[threading.Timer] = None
         try:
+            connection.connect()
+            # When the time is up, the connection is shut, wherever the call is.
+            timer = threading.Timer(
+                max(deadline - time.monotonic(), 0.0), _shut, (connection.sock, expired)
+            )
+            timer.daemon = True
+            timer.start()
             target = (at.path or "/") + (f"?{at.query}" if at.query else "")
             connection.request(method, target, body=data, headers=headers)
             response = connection.getresponse()
             answer = bytearray()
-            while len(answer) <= MAX_ANSWER_BYTES:
-                piece = response.read(min(65536, MAX_ANSWER_BYTES + 1 - len(answer)))
+            while len(answer) <= MAX_ANSWER_BYTES and not expired.is_set():
+                piece = response.read1(min(65536, MAX_ANSWER_BYTES + 1 - len(answer)))
                 if not piece:
-                    return response.status, response.reason, bytes(answer)
+                    break
                 answer += piece
+            if expired.is_set():
+                raise self._too_slow()
+            if len(answer) <= MAX_ANSWER_BYTES:
+                return response.status, response.reason, bytes(answer)
             raise SidecarError(
                 0,
                 f"the answer from {self.url} is larger than {MAX_ANSWER_BYTES} bytes, so it is "
                 "not used",
             )
+        except (http.client.HTTPException, OSError, ValueError):
+            if expired.is_set():
+                raise self._too_slow() from None
+            raise
         finally:
+            if timer is not None:
+                timer.cancel()
             connection.close()
+
+    def _too_slow(self) -> SidecarError:
+        return SidecarError(
+            0,
+            f"cannot reach the sidecar at {self.url}: it did not answer within "
+            f"{self.timeout:g} seconds",
+        )
+
+
+def _shut(sock: Any, expired: threading.Event) -> None:
+    """Shut ``sock`` for reading and writing, so a call waiting on it ends."""
+    expired.set()
+    try:
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)
+    except (OSError, TypeError):
+        pass  # already closed
 
 
 __all__: List[str] = ["DEFAULT_URL", "SidecarClient", "SidecarError", "delegation_links"]

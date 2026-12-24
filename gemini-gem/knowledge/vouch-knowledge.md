@@ -2387,8 +2387,9 @@ when the sidecar saved one.
 
 How both clients call the sidecar:
 
-- They follow no redirect. The Python client uses no proxy, also when
-  `http_proxy` is set.
+- They follow no redirect. They use no proxy, also when `http_proxy` is set
+  or the app sets one. In a browser, the browser's own settings apply.
+- The timeout counts for the whole call, the answer included.
 - Over plain http they send the token only to this machine (`127.0.0.1`, `::1` or
   `localhost`). To send a token to a sidecar on another machine, give that
   sidecar an https address.

@@ -8,6 +8,7 @@ import os
 import socket
 import ssl
 import threading
+import time
 
 import pytest
 
@@ -425,6 +426,11 @@ def test_the_shared_address_cases(url, here):
         "localhost:8877",
         "http://",
         "http:///sign",
+        "http:///127.0.0.1:8877",
+        "http:/127.0.0.1:8877",
+        "http:127.0.0.1:8877",
+        "https:///sidecar.example",
+        "http:\\\\127.0.0.1:8877",
         "http://127.0.0.1:port",
         "http://127.0.0.1:99999",
         "http://[::1",
@@ -432,9 +438,10 @@ def test_the_shared_address_cases(url, here):
     ],
 )
 def test_an_address_that_is_not_http_is_refused(names, url):
-    with pytest.raises(SidecarError, match="address") as refused:
-        SidecarClient(url, TOKEN).health()
-    assert refused.value.status == 0 and names == []
+    for token in (TOKEN, ""):
+        with pytest.raises(SidecarError, match="is not the address of a sidecar") as refused:
+            SidecarClient(url, token).health()
+        assert refused.value.status == 0 and names == []
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1:8877", "sidecar.example:8877", "127.0.0.1:port", ""])
@@ -512,6 +519,30 @@ def test_a_sidecar_that_does_not_answer_in_time_cannot_be_reached(serve):
             client.health()
     finally:
         done.set()
+
+
+def _trickle(request, headers_too=False):
+    """Bytes one at a time, more slowly than any client should wait for."""
+    head = b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n"
+    if not headers_too:
+        request.wfile.write(head)
+        head = b""
+    try:
+        for byte in head + b"x" * 100:
+            request.wfile.write(bytes([byte]))
+            request.wfile.flush()
+            time.sleep(0.1)
+    except OSError:
+        pass  # the client hung up, as it should
+
+
+@pytest.mark.parametrize("headers_too", [False, True])
+def test_a_sidecar_that_answers_bit_by_bit_is_held_to_the_timeout(serve, headers_too):
+    client = SidecarClient(serve(lambda r: _trickle(r, headers_too)).url, TOKEN, timeout=0.5)
+    started = time.monotonic()
+    with pytest.raises(SidecarError, match="cannot reach the sidecar.*within 0.5 seconds"):
+        client.health()
+    assert time.monotonic() - started < 2
 
 
 def test_a_host_name_that_cannot_be_looked_up_cannot_be_reached():

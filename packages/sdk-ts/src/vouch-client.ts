@@ -18,7 +18,9 @@
  * );
  * ```
  *
- * The client follows no redirect. Over plain http it sends the token only to
+ * The client talks to the sidecar's own address and to nothing else: in
+ * Node.js it uses no proxy, also when the environment or the app names one,
+ * and it follows no redirect. Over plain http it sends the token only to
  * this machine (127.0.0.1, ::1 or localhost). To send a token to a sidecar on
  * another machine, give that sidecar an https address. The saved token file is
  * for the sidecar on this machine, so it is sent to this machine only.
@@ -49,8 +51,9 @@ export interface SidecarClientConfig {
    */
   token?: string;
   /**
-   * Milliseconds to wait for an answer (default 10000). A sidecar started
-   * with --consent waits for a person, so give it longer.
+   * Milliseconds the whole call may take, the answer included (default
+   * 10000). A sidecar started with --consent waits for a person, so give it
+   * longer.
    */
   timeout?: number;
 }
@@ -87,8 +90,10 @@ export class SidecarError extends Error {
   }
 }
 
-const isNode =
-  typeof globalThis.process !== 'undefined' && globalThis.process.versions?.node !== undefined;
+/** Whether this runs in Node.js (checked at each use). */
+function isNode(): boolean {
+  return typeof globalThis.process !== 'undefined' && globalThis.process.versions?.node !== undefined;
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function nodeModule(name: string): any {
@@ -120,7 +125,7 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
  * @throws SidecarError the saved token file is not used (see resolveSidecarToken).
  */
 function findSidecarToken(): { token: string | undefined; fromFile: boolean } {
-  if (!isNode) return { token: undefined, fromFile: false };
+  if (!isNode()) return { token: undefined, fromFile: false };
   const env = globalThis.process.env?.VOUCH_SIDECAR_TOKEN?.trim();
   if (env) return { token: env, fromFile: false };
   const token = savedSidecarToken();
@@ -233,12 +238,24 @@ function writtenAddress(url: string): string {
  * undefined too: the URL parser and Python read such an address differently.
  */
 function writtenHost(url: string): string | undefined {
-  // As the URL parser reads it: no space or control character at either end, no tab or line break.
-  const plain = url.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
-  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(plain)?.[1];
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(asParsed(url))?.[1];
   if (authority === undefined || /[\\@]/.test(authority)) return undefined;
   const host = authority.startsWith('[') ? authority.slice(0, authority.indexOf(']') + 1) : authority.split(':')[0];
-  return host.toLowerCase();
+  return host.toLowerCase() || undefined;
+}
+
+/**
+ * Whether `url` is written as `scheme://` and a host. The URL parser also
+ * takes `http:host`, `http:/host` and `http:///host`; Python reads no host in
+ * them, so they are not used.
+ */
+function namesHost(url: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:\/\/[^/\\?#:]/i.test(asParsed(url));
+}
+
+/** `url` as the URL parser reads it: no space or control character at either end, no tab or line break. */
+function asParsed(url: string): string {
+  return url.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
 }
 
 /** The body as text, or undefined when it is larger than `limit` bytes. */
@@ -293,7 +310,7 @@ export class SidecarClient {
   private readonly timeout: number;
 
   constructor(config: SidecarClientConfig = {}) {
-    const envUrl = isNode ? globalThis.process.env?.VOUCH_SIDECAR_URL : undefined;
+    const envUrl = isNode() ? globalThis.process.env?.VOUCH_SIDECAR_URL : undefined;
     this.url = (config.url ?? envUrl ?? DEFAULT_SIDECAR_URL).replace(/\/+$/, '');
     // A token given here, also '', is the one used.
     const found =
@@ -367,7 +384,7 @@ export class SidecarClient {
           'leave them out, and pass the token as token or VOUCH_SIDECAR_TOKEN'
       );
     }
-    if (at === undefined || !usable) {
+    if (at === undefined || !usable || !namesHost(writtenAddress(this.url))) {
       throw new SidecarError(
         0,
         `${JSON.stringify(this.url)} is not the address of a sidecar: it is http:// or https:// with ` +
@@ -407,47 +424,144 @@ export class SidecarClient {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (token) headers.Authorization = `Bearer ${token}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeout);
-    let response: Response;
-    let text: string | undefined;
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    let answer: Answer;
     try {
-      response = await fetch(at.href, {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        redirect: 'manual',
-        signal: controller.signal,
-      });
-      text = await readUpTo(response, MAX_ANSWER_BYTES);
+      answer = await exchange(at, method, headers, payload, this.timeout);
     } catch (error) {
       throw new SidecarError(0, `cannot reach the sidecar at ${this.url}: ${whyNot(error)}`);
-    } finally {
-      clearTimeout(timer);
     }
-    if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+    if (answer.hiddenRedirect || (answer.status >= 300 && answer.status < 400)) {
       throw new SidecarError(
         0,
         `cannot reach the sidecar at ${this.url}: it sent a redirect, and redirects are not followed: ` +
           "check the sidecar's address"
       );
     }
+    const text = answer.text;
     if (text === undefined) {
       throw new SidecarError(
         0,
         `the answer from ${this.url} is larger than ${MAX_ANSWER_BYTES} bytes, so it is not used`
       );
     }
-    if (!response.ok) {
-      let reason = text.trim() || response.statusText;
-      if (response.status === 401 && this.token && !token) {
+    if (answer.status < 200 || answer.status >= 300) {
+      let reason = text.trim() || answer.statusText;
+      if (answer.status === 401 && this.token && !token) {
         reason +=
           ` (the token in ${TOKEN_FILE} is sent only to a sidecar on this machine: ` +
           'pass the token as token or VOUCH_SIDECAR_TOKEN)';
       }
-      throw new SidecarError(response.status, reason);
+      throw new SidecarError(answer.status, reason);
     }
     return JSON.parse(text) as Record<string, unknown>;
+  }
+}
+
+/** What came back. `text` is undefined when the body is larger than MAX_ANSWER_BYTES. */
+interface Answer {
+  status: number;
+  statusText: string;
+  text: string | undefined;
+  /** A browser follows no redirect with redirect: 'manual', and shows it as status 0. */
+  hiddenRedirect: boolean;
+}
+
+/** The error when the whole call took longer than `timeout` milliseconds. */
+function tooSlow(timeout: number): Error {
+  return new Error(`it did not answer within ${timeout / 1000} seconds`);
+}
+
+/**
+ * One request and its answer, straight to the host `at` names, within
+ * `timeout` milliseconds for the whole call. Node.js sends it with node:http
+ * and an agent of its own: the global fetch and the global agents can send
+ * through a proxy (NODE_USE_ENV_PROXY, or a dispatcher the app set), and a
+ * fresh agent never does. A browser uses fetch.
+ */
+function exchange(
+  at: URL,
+  method: string,
+  headers: Record<string, string>,
+  body: string | undefined,
+  timeout: number
+): Promise<Answer> {
+  const transport = isNode() ? nodeModule(at.protocol === 'https:' ? 'https' : 'http') : undefined;
+  if (typeof transport?.request === 'function' && typeof transport.Agent === 'function') {
+    return nodeExchange(transport, at, method, headers, body, timeout);
+  }
+  return fetchExchange(at, method, headers, body, timeout);
+}
+
+function nodeExchange(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  transport: any,
+  at: URL,
+  method: string,
+  headers: Record<string, string>,
+  body: string | undefined,
+  timeout: number
+): Promise<Answer> {
+  return new Promise<Answer>((resolve, reject) => {
+    const agent = new transport.Agent({ keepAlive: false });
+    const sent = { ...headers };
+    if (body !== undefined) sent['Content-Length'] = String(Buffer.byteLength(body));
+    const request = transport.request(at, { method, headers: sent, agent });
+    let done = false;
+    const finish = (error: Error | undefined, answer?: Answer): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      request.destroy();
+      agent.destroy();
+      if (error) reject(error);
+      else resolve(answer as Answer);
+    };
+    const timer = setTimeout(() => finish(tooSlow(timeout)), timeout);
+    request.on('error', (error: Error) => finish(error));
+    request.on('response', (response: NodeJS.ReadableStream & { statusCode?: number; statusMessage?: string }) => {
+      const status = response.statusCode ?? 0;
+      const statusText = response.statusMessage ?? '';
+      const pieces: Buffer[] = [];
+      let size = 0;
+      response.on('data', (piece: Buffer) => {
+        size += piece.length;
+        if (size > MAX_ANSWER_BYTES) finish(undefined, { status, statusText, text: undefined, hiddenRedirect: false });
+        else pieces.push(piece);
+      });
+      response.on('end', () => {
+        const text = Buffer.concat(pieces).toString('utf8');
+        finish(undefined, { status, statusText, text, hiddenRedirect: false });
+      });
+      response.on('error', (error: Error) => finish(error));
+      response.on('close', () => finish(new Error('the answer stopped before its end')));
+    });
+    request.end(body);
+  });
+}
+
+async function fetchExchange(
+  at: URL,
+  method: string,
+  headers: Record<string, string>,
+  body: string | undefined,
+  timeout: number
+): Promise<Answer> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch(at.href, { method, headers, body, redirect: 'manual', signal: controller.signal });
+    const text = await readUpTo(response, MAX_ANSWER_BYTES);
+    return {
+      status: response.status,
+      statusText: response.statusText,
+      text,
+      hiddenRedirect: response.type === 'opaqueredirect',
+    };
+  } catch (error) {
+    throw controller.signal.aborted ? tooSlow(timeout) : error;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

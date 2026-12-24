@@ -48,8 +48,12 @@ POST_QUANTUM_CRYPTOSUITE = data_integrity_hybrid.CRYPTOSUITE_MLDSA44
 
 
 def _mldsa44_secret(signer: Any) -> bytes:
-    # public_key_mldsa44() lazily generates the ML-DSA-44 keypair if needed.
-    signer.public_key_mldsa44()
+    # public_key_mldsa44() makes the ML-DSA-44 key ready. An Agent's signer
+    # whose identity holds none says how to add one.
+    try:
+        signer.public_key_mldsa44()
+    except ValueError as exc:
+        raise RoboticsError(f"PQ signing requires a Signer with an ML-DSA-44 key: {exc}") from exc
     secret = getattr(signer, "_mldsa44_secret", None)
     if secret is None:
         raise RoboticsError("PQ signing requires a Signer with an ML-DSA-44 key")

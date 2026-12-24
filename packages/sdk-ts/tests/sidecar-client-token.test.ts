@@ -4,11 +4,14 @@
  * Every server here is local.
  */
 
+import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as http from 'http';
+import { createRequire } from 'module';
 import type { AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
+import { Readable } from 'stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,6 +30,10 @@ interface Local {
 const running: http.Server[] = [];
 const kept: Record<string, string | undefined> = {};
 const realFetch = globalThis.fetch;
+// The modules the client loads, so a test can stand in for the network.
+const builtin = createRequire(__filename);
+const nodeHttp = builtin('http') as typeof http;
+const nodeHttps = builtin('https') as typeof http;
 
 async function serve(answer?: (response: http.ServerResponse) => void): Promise<Local> {
   const seen: Local['seen'] = [];
@@ -54,11 +61,50 @@ async function refusal(call: Promise<unknown>): Promise<SidecarError> {
   return error as SidecarError;
 }
 
-/** A fetch that never reaches the network, for addresses on other machines. */
+/**
+ * A network that is never reached, for addresses on other machines. Node.js
+ * requests (node:http and node:https) and fetch in a page both come to `mock`,
+ * as `mock(href, options)`, and get the Response it gives.
+ */
 function noNetwork(status = 200, text = '{"ready": true}') {
-  const mock = vi.fn().mockImplementation(async () => new Response(text, { status }));
+  return standIn(vi.fn().mockImplementation(async () => new Response(text, { status })));
+}
+
+function standIn(mock: ReturnType<typeof vi.fn>) {
   globalThis.fetch = mock as unknown as typeof fetch;
+  const request = (at: URL, options: http.RequestOptions) => {
+    const sent = Object.assign(new EventEmitter(), {
+      destroy: () => sent,
+      end: (body?: string) => {
+        Promise.resolve(mock(at.href, { ...options, body })).then(
+          async (answer: Response) => {
+            const response = Object.assign(Readable.from([Buffer.from(await answer.text())]), {
+              statusCode: answer.status,
+              statusMessage: answer.statusText || http.STATUS_CODES[answer.status],
+            });
+            sent.emit('response', response);
+          },
+          (error: Error) => sent.emit('error', error),
+        );
+        return sent;
+      },
+    });
+    return sent;
+  };
+  vi.spyOn(nodeHttp, 'request').mockImplementation(request as never);
+  vi.spyOn(nodeHttps, 'request').mockImplementation(request as never);
   return mock;
+}
+
+/** Run `call` as in a browser page: no Node.js, so the client uses fetch. */
+async function inABrowser<T>(call: () => Promise<T>): Promise<T> {
+  const node = Object.getOwnPropertyDescriptor(process.versions, 'node')!;
+  Object.defineProperty(process.versions, 'node', { ...node, value: undefined });
+  try {
+    return await call();
+  } finally {
+    Object.defineProperty(process.versions, 'node', node);
+  }
 }
 
 beforeEach(() => {
@@ -70,6 +116,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   globalThis.fetch = realFetch;
+  vi.restoreAllMocks();
   fs.rmSync(process.env.HOME!, { recursive: true, force: true });
   for (const name of NAMES) {
     if (kept[name] === undefined) delete process.env[name];
@@ -79,6 +126,53 @@ afterEach(async () => {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+describe('no proxy', () => {
+  const DISPATCHER = Symbol.for('undici.globalDispatcher.1');
+
+  it('a proxy set for fetch in the whole app gets nothing', async () => {
+    // What setGlobalDispatcher(new ProxyAgent(...)) or NODE_USE_ENV_PROXY sets up.
+    const proxied: unknown[] = [];
+    const holder = globalThis as unknown as Record<symbol, unknown>;
+    const kept = holder[DISPATCHER];
+    holder[DISPATCHER] = {
+      dispatch(options: unknown, handler: { onError?(error: Error): void }) {
+        proxied.push(options);
+        handler.onError?.(new Error('sent to the proxy'));
+        return false;
+      },
+      close: async () => undefined,
+      destroy: async () => undefined,
+    };
+    try {
+      const sidecar = await serve();
+      await new SidecarClient({ url: sidecar.url, token: TOKEN }).sign(INTENT);
+      expect(sidecar.seen.map((one) => one.token)).toEqual([`Bearer ${TOKEN}`]);
+      expect(proxied).toEqual([]);
+    } finally {
+      holder[DISPATCHER] = kept;
+    }
+  });
+
+  it('every call has an agent of its own, never the global one', async () => {
+    const plain = vi.spyOn(nodeHttp, 'request');
+    const sidecar = await serve();
+    await new SidecarClient({ url: sidecar.url, token: TOKEN }).health();
+    await new SidecarClient({ url: sidecar.url, token: TOKEN }).health();
+    const agents = plain.mock.calls.map((call) => (call[1] as http.RequestOptions).agent);
+    expect(agents).toHaveLength(2);
+    for (const agent of agents) {
+      expect(agent).toBeInstanceOf(nodeHttp.Agent);
+      expect(agent).not.toBe(nodeHttp.globalAgent);
+    }
+    expect(agents[0]).not.toBe(agents[1]);
+    const secure = vi.spyOn(nodeHttps, 'request');
+    await refusal(new SidecarClient({ url: sidecar.url.replace('http:', 'https:'), token: TOKEN }).health());
+    const agent = (secure.mock.calls[0][1] as http.RequestOptions).agent;
+    expect(agent).toBeInstanceOf(nodeHttps.Agent);
+    expect(agent).not.toBe(nodeHttps.globalAgent);
+  });
 });
 
 describe('a redirect', () => {
@@ -135,21 +229,52 @@ describe('the size of the answer', () => {
     expect(await new SidecarClient({ url: sidecar.url }).health()).toEqual({ name: '\u20ac\u{1f600}' });
   });
 
-  it('a runtime that gives no stream is held to the same limit', async () => {
+  it('a browser that gives no stream is held to the same limit', async () => {
     globalThis.fetch = (async () => ({
       ok: true,
       status: 200,
       statusText: 'OK',
       text: async () => `"${'x'.repeat(MAX_ANSWER_BYTES)}"`,
     })) as unknown as typeof fetch;
-    const error = await refusal(new SidecarClient({ url: 'http://127.0.0.1:8877' }).health());
+    const client = new SidecarClient({ url: 'http://127.0.0.1:8877' });
+    const error = await refusal(inABrowser(() => client.health()));
     expect(error.message).toMatch(/larger than/);
+  });
+
+  it('a browser that does not answer in time is held to the timeout', async () => {
+    globalThis.fetch = ((_: string, init: RequestInit) =>
+      new Promise((_resolve, reject) =>
+        init.signal!.addEventListener('abort', () => reject(new Error('aborted'))),
+      )) as unknown as typeof fetch;
+    const client = new SidecarClient({ url: 'http://127.0.0.1:8877', timeout: 200 });
+    const error = await refusal(inABrowser(() => client.health()));
+    expect(error.message).toMatch(/cannot reach the sidecar.*within 0.2 seconds/);
   });
 
   it('an answer that stops halfway ends with the timeout', async () => {
     const sidecar = await serve((r) => void r.write('{"ready"'));
     const client = new SidecarClient({ url: sidecar.url, token: TOKEN, timeout: 300 });
-    expect((await refusal(client.health())).status).toBe(0);
+    const error = await refusal(client.health());
+    expect([error.status, /within 0.3 seconds/.test(error.message)]).toEqual([0, true]);
+  });
+
+  it('an answer that comes bit by bit is held to the timeout', async () => {
+    const sidecar = await serve((r) => {
+      r.writeHead(200, { 'Content-Length': '100' });
+      const tick = setInterval(() => (r.destroyed ? clearInterval(tick) : r.write('x')), 50);
+    });
+    const started = Date.now();
+    const error = await refusal(new SidecarClient({ url: sidecar.url, timeout: 400 }).health());
+    expect(error.message).toMatch(/within 0.4 seconds/);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it('an answer cut off before its end cannot be used', async () => {
+    const sidecar = await serve((r) => {
+      r.writeHead(200, { 'Content-Length': '100' });
+      r.write('{"ready"', () => r.destroy());
+    });
+    expect((await refusal(new SidecarClient({ url: sidecar.url }).health())).message).toMatch(/cannot reach the sidecar/);
   });
 });
 
@@ -198,7 +323,10 @@ describe('the token over plain http', () => {
       const mock = noNetwork();
       await new SidecarClient({ url, token: TOKEN }).health();
       expect(mock.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
-      expect(mock.mock.calls[0][1].redirect).toBe('manual');
+      // A browser follows no redirect either.
+      await inABrowser(() => new SidecarClient({ url, token: TOKEN }).health());
+      expect(mock.mock.calls[1][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
+      expect(mock.mock.calls[1][1].redirect).toBe('manual');
     },
   );
 
@@ -234,7 +362,8 @@ describe('the token over plain http', () => {
       return hidden;
     });
     globalThis.fetch = mock as unknown as typeof fetch;
-    const error = await refusal(new SidecarClient({ url: 'http://127.0.0.1:8877', token: TOKEN }).health());
+    const client = new SidecarClient({ url: 'http://127.0.0.1:8877', token: TOKEN });
+    const error = await refusal(inABrowser(() => client.health()));
     expect([error.status, /redirect/.test(error.message)]).toEqual([0, true]);
   });
 
@@ -313,14 +442,26 @@ describe('the token over plain http', () => {
 });
 
 describe('addresses and tokens that cannot be used', () => {
-  it.each(['file:///etc/hostname', 'ftp://127.0.0.1/', '127.0.0.1:8877', 'localhost:8877', 'http://', 'http://127.0.0.1:port'])(
-    '%s is not an address',
-    async (url) => {
-      const mock = noNetwork();
-      expect((await refusal(new SidecarClient({ url, token: TOKEN }).health())).message).toMatch(/address/);
-      expect(mock).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    'file:///etc/hostname',
+    'ftp://127.0.0.1/',
+    '127.0.0.1:8877',
+    'localhost:8877',
+    'http://',
+    'http://127.0.0.1:port',
+    'http:///127.0.0.1:8877',
+    'http:/127.0.0.1:8877',
+    'http:127.0.0.1:8877',
+    'https:///sidecar.example',
+    'http:\\\\127.0.0.1:8877',
+  ])('%s is not an address', async (url) => {
+    const mock = noNetwork();
+    for (const token of [TOKEN, '']) {
+      const error = await refusal(new SidecarClient({ url, token }).health());
+      expect(error.message).toMatch(/is not the address of a sidecar/);
+    }
+    expect(mock).not.toHaveBeenCalled();
+  });
 
   it.each(['http://user:hunter2@127.0.0.1:8877', 'https://user:hunter2@sidecar.example', 'http://user:hunter2@127.0.0.1:port'])(
     'an address with a password in it is not shown',

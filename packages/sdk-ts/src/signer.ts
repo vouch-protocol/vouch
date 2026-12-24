@@ -98,8 +98,20 @@ function plainParent(parent: unknown): unknown {
   }
 }
 
-/** An ML-DSA-44 key as raw bytes, as `mldsa44Key` takes it. */
-type MLDSA44Key = NonNullable<SignerConfig['mldsa44Key']>;
+/**
+ * Signers that make no ML-DSA-44 key of their own. Each is mapped to what it
+ * calls in place of making one: it throws, and says how to add one.
+ */
+const noKeyOfItsOwn = new WeakMap<Signer, () => never>();
+
+/**
+ * Have `signer` make no ML-DSA-44 key of its own: when it would sign
+ * post-quantum without one, it calls `refuse`. An Agent does this, so that its
+ * signer signs with the keys of its identity alone. Not part of the public API.
+ */
+export function makesNoKeyOfItsOwn(signer: Signer, refuse: () => never): void {
+  noKeyOfItsOwn.set(signer, refuse);
+}
 
 /** The post-quantum keys among an identity's further keys, as a Signer takes them. */
 export function postQuantumKeysOf(
@@ -148,9 +160,6 @@ export class Signer {
   // have configured for legacy paths.
   private mldsa44SecretKey?: Uint8Array;
   private mldsa44PublicKey?: Uint8Array;
-  // For an Agent's signer: asked for the key its identity holds, so the signer
-  // makes none of its own. It throws when the identity holds none.
-  private keyOfIdentity?: () => MLDSA44Key;
 
   // The identity's SLH-DSA-SHA2-128s key (the #key-3 slot), when it has one.
   private slhdsa128SecretKey?: Uint8Array;
@@ -229,15 +238,7 @@ export class Signer {
    */
   static fromKeypair(
     keypair: { privateKeyJwk: string; did: string | null; additionalKeys?: StoredKey[] },
-    opts?: {
-      defaultExpirySeconds?: number;
-      /**
-       * @internal For an Agent's signer: called when it signs post-quantum and
-       * the identity holds no ML-DSA-44 key, so that it says how to get one
-       * rather than make one up.
-       */
-      keyOfIdentity?: () => MLDSA44Key;
-    }
+    opts?: { defaultExpirySeconds?: number }
   ): Signer {
     if (!keypair.did) {
       throw new Error(
@@ -245,14 +246,12 @@ export class Signer {
         "domain, e.g. generateIdentity('agent.example')"
       );
     }
-    const signer = new Signer({
+    return new Signer({
       privateKey: keypair.privateKeyJwk,
       did: keypair.did,
       defaultExpirySeconds: opts?.defaultExpirySeconds,
       ...postQuantumKeysOf(keypair.additionalKeys),
     });
-    signer.keyOfIdentity = opts?.keyOfIdentity;
-    return signer;
   }
 
   /**
@@ -633,7 +632,8 @@ export class Signer {
 
   private ensureMldsa44KeyPair(): void {
     if (this.mldsa44SecretKey && this.mldsa44PublicKey) return;
-    const kp = (this.keyOfIdentity ?? generateMLDSA44KeyPair)();
+    noKeyOfItsOwn.get(this)?.();
+    const kp = generateMLDSA44KeyPair();
     this.mldsa44SecretKey = kp.secretKey;
     this.mldsa44PublicKey = kp.publicKey;
   }
