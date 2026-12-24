@@ -445,3 +445,26 @@ fn every_shared_case_ends_as_written() {
         wrong.join("\n")
     );
 }
+
+#[test]
+fn an_answer_nobody_asked_for_is_a_host_fault_on_a_no_too() {
+    let cases = shared("vector.json");
+    let case = cases["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "a status list that says revoked")
+        .unwrap();
+    let answers = &case["answers"];
+    let as_given = call(&shared_request(case, answers)).unwrap();
+    assert_eq!(as_given["outcome"]["reason"], "revoked", "{as_given}");
+    // The same list again, under an address the core never asked for.
+    let list = answers["statusLists"]["https://agent.example/status/1"].clone();
+    let mut more = answers.clone();
+    more["statusLists"]["https://x.example/l"] = list;
+    let reply = call(&shared_request(case, &more)).unwrap();
+    assert_eq!(reply["next"], "done", "{reply}");
+    assert_eq!(reply["outcome"]["valid"], false);
+    assert_eq!(reply["outcome"]["reason"], "the credential did not verify");
+    assert_eq!(reply["outcome"]["keep"], json!([]));
+}

@@ -24,8 +24,8 @@ use crate::delegation::KnownGrantKeys;
 use crate::error::Result;
 use crate::grant_chain::{self, py_repr};
 use crate::identity::{
-    bad, bytes_member, decode_b64, fields, given, post_quantum_suites, text, Keys, MLDSA44,
-    SLHDSA128,
+    bad, bytes_member, decode_b64, fields, given, post_quantum_suites, text, Keys, MLDSA44_SUITE,
+    SLHDSA128_SUITE,
 };
 use crate::issuance::{
     check_issuer, did_key_mismatch, issue_credential, issue_credential_set, prepare_signing,
@@ -52,7 +52,7 @@ const SIGN_MEMBERS: [&str; 12] = [
 
 /// The largest amount: 2^53 - 1, the largest whole number every language
 /// reads exactly.
-const MAX_AMOUNT: f64 = 9_007_199_254_740_991.0;
+const MAX_AMOUNT: f64 = crate::attenuation::MAX_SAFE_INTEGER as f64;
 
 /// What a signer that gave back a signature of the wrong size is told.
 const NO_SIGNATURE: &str = "the signing backend returned no valid Ed25519 signature";
@@ -288,11 +288,14 @@ pub(crate) fn sign_json(request: &Value) -> Result<Value> {
     let credential = if suites.is_empty() {
         issue_credential(&req, &seed[..])?
     } else {
-        let ml = keys.mldsa44.as_ref().filter(|_| suites.contains(&MLDSA44));
+        let ml = keys
+            .mldsa44
+            .as_ref()
+            .filter(|_| suites.contains(&MLDSA44_SUITE));
         let slh = keys
             .slhdsa128
             .as_ref()
-            .filter(|_| suites.contains(&SLHDSA128));
+            .filter(|_| suites.contains(&SLHDSA128_SUITE));
         issue_credential_set(&req, &seed[..], ml, slh)?
     };
     valid_now(&credential, now)?;
@@ -364,8 +367,10 @@ pub(crate) fn attach_json(request: &Value) -> Result<Value> {
     let public = bytes_member(m, what, "publicKey", ED25519_PUBLIC_LEN)?
         .ok_or_else(|| bad("publicKey is missing"))?;
     strict_verifying_key(&public).map_err(|_| bad("publicKey is not a usable Ed25519 key"))?;
-    let issuer = credential["issuer"].as_str().unwrap_or_default();
-    if let Some(problem) = did_key_mismatch(issuer, &public) {
+    // The issuer, as text. Anything else is no one this key signs for, and
+    // is refused below, as the reference refuses it.
+    let issuer = credential["issuer"].as_str().map(String::from);
+    if let Some(problem) = issuer.as_deref().and_then(|i| did_key_mismatch(i, &public)) {
         return Err(bad(problem));
     }
 
@@ -375,6 +380,13 @@ pub(crate) fn attach_json(request: &Value) -> Result<Value> {
     };
     if signature.len() != ED25519_SIGNATURE_LEN {
         return Err(bad(NO_SIGNATURE));
+    }
+    // The proof must name a key of the issuer, as every verifier asks.
+    let names_issuer = issuer
+        .as_deref()
+        .is_some_and(|i| crate::verification_method::proof_method_names(&proof, i));
+    if !names_issuer {
+        return Err(bad(NOT_SIGNED));
     }
     let input = hash_data(&credential, &proof)?;
     if !keys::verify(&public, &input, &signature).unwrap_or(false) {
@@ -395,7 +407,7 @@ const MAX_GRANT_FILE_BYTES: usize = 1024 * 1024 + 64 * 1024;
 
 /// A DID safe to print, as the reference shows one: plain characters only and
 /// not too long. Any other is not repeated.
-fn shown_did(did: &str) -> String {
+pub(crate) fn shown_did(did: &str) -> String {
     let plain = |id: &str| {
         (1..=200).contains(&id.len())
             && id

@@ -13,12 +13,11 @@ use crate::decision::{key_entry_from_json, KeyEntry};
 use crate::did_web::parse_did_web;
 use crate::error::{CoreError, Result};
 use crate::issuance::{check_issuer, did_key_mismatch};
-use crate::keys::{strict_verifying_key, Ed25519KeyPair, ED25519_PUBLIC_LEN, ED25519_SEED_LEN};
-use crate::mldsa_check::mldsa44_public_from_secret;
+use crate::keys::{strict_verifying_key, Ed25519KeyPair, ED25519_PUBLIC_LEN};
 use crate::multikey;
-use crate::pq::{MlDsa44KeyPair, MLDSA44_PUBLIC_LEN, MLDSA44_SECRET_LEN};
+use crate::pq::{MlDsa44KeyPair, MLDSA44_PUBLIC_LEN};
 use crate::rule_request::{rule_name, unknown_rule, with_secrets};
-use crate::slh::{SlhDsa128KeyPair, SLHDSA128_PUBLIC_LEN, SLHDSA128_SECRET_LEN};
+use crate::slh::{SlhDsa128KeyPair, SLHDSA128_PUBLIC_LEN};
 use crate::{fetch_rules, http_answer, identity_file, mcp_listing, sign_request, verify_steps};
 
 const RULES: &[&str] = &[
@@ -153,6 +152,7 @@ pub(crate) fn bytes_member(
     Ok(Some(bytes))
 }
 
+/// Standard base64 with padding.
 pub(crate) fn b64(bytes: &[u8]) -> String {
     STANDARD.encode(bytes)
 }
@@ -162,23 +162,11 @@ pub(crate) fn b64(bytes: &[u8]) -> String {
 // ---------------------------------------------------------------------------
 
 /// The post-quantum suites an identity may hold a key for.
-pub(crate) const MLDSA44: &str = "mldsa44-jcs-2024";
-pub(crate) const SLHDSA128: &str = "slhdsa128-jcs-2024";
+pub(crate) const MLDSA44_SUITE: &str = "mldsa44-jcs-2024";
+pub(crate) const SLHDSA128_SUITE: &str = "slhdsa128-jcs-2024";
 
 const SUITES_TEXT: &str =
     "names the post-quantum proofs: mldsa44-jcs-2024, slhdsa128-jcs-2024 or both";
-
-/// The members of `K`, the keys of one identity.
-const KEY_MEMBERS: [&str; 8] = [
-    "did",
-    "ed25519Seed",
-    "ed25519PublicKey",
-    "mldsa44SecretKey",
-    "mldsa44PublicKey",
-    "slhdsa128SecretKey",
-    "slhdsa128PublicKey",
-    "other",
-];
 
 /// The members of `K` without its secrets: what a verifier may know.
 const PUBLIC_KEY_MEMBERS: [&str; 4] = [
@@ -207,76 +195,28 @@ fn checked_did(members: &Map<String, Value>, what: &str) -> Result<String> {
 }
 
 impl Keys {
-    /// Read `K`. The halves of every key must belong together, and a did:key
-    /// must be the Ed25519 key's own. A public half that is left out is worked
-    /// out from its secret half.
+    /// Read `K` with the one reader every function uses
+    /// (`identity_file::keys_from_json`), and hold its keys ready to sign.
     pub(crate) fn read(value: &Value) -> Result<Self> {
-        let what = "keys";
-        let m = fields(value, what, &KEY_MEMBERS)?;
-        let did = checked_did(m, what)?;
-        let seed = bytes_member(m, what, "ed25519Seed", ED25519_SEED_LEN)?
-            .ok_or_else(|| bad("keys.ed25519Seed is missing"))?;
-        let ed25519 = Ed25519KeyPair::from_seed_slice(&seed)?;
-        if let Some(public) = bytes_member(m, what, "ed25519PublicKey", ED25519_PUBLIC_LEN)? {
-            if public[..] != ed25519.public_key() {
-                return Err(bad(
-                    "keys.ed25519PublicKey is not the public half of keys.ed25519Seed",
-                ));
-            }
-        }
-        if did_key_mismatch(&did, &ed25519.public_key()).is_some() {
-            return Err(bad("the did:key does not belong to this private key"));
-        }
-        let mldsa44 = match (
-            bytes_member(m, what, "mldsa44SecretKey", MLDSA44_SECRET_LEN)?,
-            bytes_member(m, what, "mldsa44PublicKey", MLDSA44_PUBLIC_LEN)?,
-        ) {
-            (None, None) => None,
-            (None, Some(_)) => {
-                return Err(bad("keys.mldsa44PublicKey is given without its secret key"))
-            }
-            (Some(secret), public) => {
-                let public = match public {
-                    Some(public) => public.to_vec(),
-                    None => mldsa44_public_from_secret(&secret).ok_or_else(|| {
-                        bad("keys.mldsa44SecretKey is not an ML-DSA-44 secret key")
-                    })?,
-                };
-                Some(MlDsa44KeyPair::from_bytes(&secret, &public).map_err(|_| {
-                    bad("keys.mldsa44PublicKey is not the public half of keys.mldsa44SecretKey")
-                })?)
-            }
-        };
-        let slhdsa128 = match (
-            bytes_member(m, what, "slhdsa128SecretKey", SLHDSA128_SECRET_LEN)?,
-            bytes_member(m, what, "slhdsa128PublicKey", SLHDSA128_PUBLIC_LEN)?,
-        ) {
-            (None, None) => None,
-            (None, Some(_)) => {
-                return Err(bad(
-                    "keys.slhdsa128PublicKey is given without its secret key",
-                ))
-            }
-            (Some(secret), public) => {
-                let pair = SlhDsa128KeyPair::from_secret(&secret)
-                    .map_err(|_| bad("keys.slhdsa128SecretKey is not an SLH-DSA secret key"))?;
-                if public.is_some_and(|p| p[..] != pair.public_key()) {
-                    return Err(bad(
-                        "keys.slhdsa128PublicKey is not the public half of keys.slhdsa128SecretKey",
-                    ));
-                }
-                Some(pair)
-            }
-        };
-        let other = match given(m, "other") {
+        let k = identity_file::keys_from_json(value)?;
+        let ed25519 = Ed25519KeyPair::from_seed_slice(&k.seed[..])?;
+        let mldsa44 = match &k.mldsa44 {
+            Some((public, secret)) => Some(
+                MlDsa44KeyPair::from_bytes(secret, public)
+                    .map_err(|_| bad("keys.mldsa44SecretKey is not an ML-DSA-44 secret key"))?,
+            ),
             None => None,
-            Some(Value::Array(rows)) if rows.iter().all(Value::is_object) => {
-                Some(Value::Array(rows.clone()))
-            }
-            Some(_) => return Err(bad("keys.other must be a list of objects")),
         };
+        let slhdsa128 = match &k.slhdsa128 {
+            Some((_, secret)) => Some(
+                SlhDsa128KeyPair::from_secret(secret)
+                    .map_err(|_| bad("keys.slhdsa128SecretKey is not an SLH-DSA secret key"))?,
+            ),
+            None => None,
+        };
+        let other = (!k.other.is_empty()).then(|| Value::Array(k.other.clone()));
         Ok(Keys {
-            did,
+            did: k.did.clone(),
             ed25519,
             mldsa44,
             slhdsa128,
@@ -315,8 +255,8 @@ impl Keys {
     /// Whether this identity holds a key for `suite`.
     pub(crate) fn holds(&self, suite: &str) -> bool {
         match suite {
-            MLDSA44 => self.mldsa44.is_some(),
-            SLHDSA128 => self.slhdsa128.is_some(),
+            MLDSA44_SUITE => self.mldsa44.is_some(),
+            SLHDSA128_SUITE => self.slhdsa128.is_some(),
             _ => false,
         }
     }
@@ -366,8 +306,8 @@ fn suite_list(value: &Value, what: &str) -> Result<Vec<&'static str>> {
     let mut out: Vec<&'static str> = Vec::new();
     for name in value.as_array().ok_or_else(wrong)? {
         let suite = match name.as_str() {
-            Some(MLDSA44) => MLDSA44,
-            Some(SLHDSA128) => SLHDSA128,
+            Some(MLDSA44_SUITE) => MLDSA44_SUITE,
+            Some(SLHDSA128_SUITE) => SLHDSA128_SUITE,
             _ => return Err(wrong()),
         };
         if out.contains(&suite) {
@@ -383,17 +323,24 @@ fn suite_list(value: &Value, what: &str) -> Result<Vec<&'static str>> {
 /// names, each held. Never a key made up on the spot, which no verifier could
 /// know.
 pub(crate) fn post_quantum_suites(value: &Value, keys: &Keys) -> Result<Vec<&'static str>> {
+    // A DID with unusual characters is not repeated, and no command is
+    // built from it.
     let did = &keys.did;
-    let none_held = || {
-        bad(format!(
+    let shown = sign_request::shown_did(did);
+    let none_held = || match shown == *did {
+        true => bad(format!(
             "{did} holds no post-quantum key, so it cannot sign with one. Add it to the saved \
              identity with `vouch init --did {did} --add-post-quantum-key`"
-        ))
+        )),
+        false => bad(format!(
+            "{shown} holds no post-quantum key, so it cannot sign with one. Add it to the saved \
+             identity with `vouch init --add-post-quantum-key`"
+        )),
     };
     let suites = match value {
-        Value::Bool(true) if !keys.holds(MLDSA44) => return Err(none_held()),
+        Value::Bool(true) if !keys.holds(MLDSA44_SUITE) => return Err(none_held()),
         Value::Bool(true) => {
-            return Ok([MLDSA44, SLHDSA128]
+            return Ok([MLDSA44_SUITE, SLHDSA128_SUITE]
                 .into_iter()
                 .filter(|s| keys.holds(s))
                 .collect())
@@ -408,13 +355,13 @@ pub(crate) fn post_quantum_suites(value: &Value, keys: &Keys) -> Result<Vec<&'st
             ))
         }
     };
-    if suites.contains(&SLHDSA128) && !keys.holds(SLHDSA128) {
+    if suites.contains(&SLHDSA128_SUITE) && !keys.holds(SLHDSA128_SUITE) {
         return Err(bad(
             "this signer holds no SLH-DSA-SHA2-128s key; add one with \
              `vouch init --add-post-quantum-key --slh-dsa`",
         ));
     }
-    if suites.contains(&MLDSA44) && !keys.holds(MLDSA44) {
+    if suites.contains(&MLDSA44_SUITE) && !keys.holds(MLDSA44_SUITE) {
         return Err(none_held());
     }
     Ok(suites)
@@ -460,11 +407,11 @@ fn create_json(request: &Value) -> Result<Value> {
     let keys = Keys {
         did,
         ed25519,
-        mldsa44: match suites.contains(&MLDSA44) {
+        mldsa44: match suites.contains(&MLDSA44_SUITE) {
             true => Some(MlDsa44KeyPair::generate()?),
             false => None,
         },
-        slhdsa128: match suites.contains(&SLHDSA128) {
+        slhdsa128: match suites.contains(&SLHDSA128_SUITE) {
             true => Some(SlhDsa128KeyPair::generate()?),
             false => None,
         },
@@ -491,25 +438,28 @@ fn add_key_json(request: &Value) -> Result<Value> {
     let m = fields(request, "the request", &["fn", "keys", "suite"])?;
     let mut keys = Keys::read(m.get("keys").unwrap_or(&Value::Null))?;
     let (suite, name) = match text(m, "the request", "suite")? {
-        Some(MLDSA44) => (MLDSA44, "ML-DSA-44"),
-        Some(SLHDSA128) => (SLHDSA128, "SLH-DSA-SHA2-128s"),
-        _ => return Err(bad(format!("suite is {MLDSA44} or {SLHDSA128}"))),
+        Some(MLDSA44_SUITE) => (MLDSA44_SUITE, "ML-DSA-44"),
+        Some(SLHDSA128_SUITE) => (SLHDSA128_SUITE, "SLH-DSA-SHA2-128s"),
+        _ => {
+            return Err(bad(format!(
+                "suite is {MLDSA44_SUITE} or {SLHDSA128_SUITE}"
+            )))
+        }
     };
+    let shown = sign_request::shown_did(&keys.did);
     if keys.holds(suite) {
         return Err(bad(format!(
-            "{} already holds an {name} key. A key is never replaced, because what \
-             was signed with it must still verify",
-            keys.did
+            "{shown} already holds an {name} key. A key is never replaced, because what \
+             was signed with it must still verify"
         )));
     }
-    if suite == SLHDSA128 && !keys.holds(MLDSA44) {
+    if suite == SLHDSA128_SUITE && !keys.holds(MLDSA44_SUITE) {
         return Err(bad(format!(
-            "{} holds no ML-DSA-44 key yet. Add that one first",
-            keys.did
+            "{shown} holds no ML-DSA-44 key yet. Add that one first"
         )));
     }
     match suite {
-        MLDSA44 => keys.mldsa44 = Some(MlDsa44KeyPair::generate()?),
+        MLDSA44_SUITE => keys.mldsa44 = Some(MlDsa44KeyPair::generate()?),
         _ => keys.slhdsa128 = Some(SlhDsa128KeyPair::generate()?),
     }
     Ok(json!({ "keys": keys.to_json() }))

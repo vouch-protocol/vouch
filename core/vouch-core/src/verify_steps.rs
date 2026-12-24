@@ -671,8 +671,15 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
         hosts: &fetch_hosts,
         seen: Map::new(),
     };
-    let found = verify_credential(verify, None, None, &mut host)
-        .and_then(|answer| host.answers.only_what_was_asked().map(|_| answer));
+    // Every answer must have been asked for, on the way to a yes and to a
+    // no alike: `keep` is then made only of lists the core asked for.
+    let found = match verify_credential(verify, None, None, &mut host) {
+        Err(Halt::Refused(why)) => host
+            .answers
+            .only_what_was_asked()
+            .and(Err(Halt::Refused(why))),
+        found => found.and_then(|answer| host.answers.only_what_was_asked().map(|_| answer)),
+    };
     let mut answer = match found {
         Ok(answer) => answer,
         Err(Halt::Fetch(wanted)) => return Ok(json!({ "next": "fetch", "fetch": wanted })),

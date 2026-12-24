@@ -222,7 +222,21 @@ fn a_seal_never_takes_a_salt_a_nonce_or_keys_that_do_not_belong_together() {
         changed("ed25519PublicKey", other["ed25519PublicKey"].clone())
             .contains("is not the public key")
     );
-    assert!(changed("ed25519PublicKey", Value::Null).contains("ed25519PublicKey"));
+    // A public half that is left out is worked out from its private half,
+    // as load does: the one reader of K is the same everywhere.
+    for name in ["ed25519PublicKey", "mldsa44PublicKey", "slhdsa128PublicKey"] {
+        let mut k = keys.clone();
+        k.as_object_mut().unwrap().remove(name);
+        let text = call(json!({"fn": "sealFile", "keys": k, "passphrase": PASSPHRASE}))["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let opened = open(&text, keys["did"].as_str().unwrap(), Some(PASSPHRASE));
+        assert_eq!(opened["keys"], keys, "{name}");
+        let loaded = call(json!({"fn": "load", "keys": k}));
+        assert_eq!(loaded["keys"], keys, "{name}");
+    }
+    assert!(changed("did", json!("not a did")).contains("DID"));
     assert!(changed("ed25519Seed", json!("AAAA")).contains("32 bytes"));
     assert!(changed("ed25519Seed", json!(b64(&[1u8; 33]))).contains("32 bytes"));
     assert!(
@@ -233,7 +247,7 @@ fn a_seal_never_takes_a_salt_a_nonce_or_keys_that_do_not_belong_together() {
         changed("slhdsa128PublicKey", other["slhdsa128PublicKey"].clone())
             .contains("does not match")
     );
-    assert!(changed("slhdsa128PublicKey", Value::Null).contains("half of a key"));
+    assert!(changed("slhdsa128SecretKey", Value::Null).contains("half of a key"));
     assert!(changed("did", json!("")).contains("DID"));
     assert!(changed("did", json!(7)).contains("DID"));
     assert!(changed("did", json!(new_keys(None, false, false)["did"]))
@@ -247,6 +261,26 @@ fn a_seal_never_takes_a_salt_a_nonce_or_keys_that_do_not_belong_together() {
         json!({"alg": "SLH-DSA-SHA2-128s"}),
     ] {
         assert!(changed("other", json!([row])).contains("knows"), "{row}");
+        // load and sign read K the same way.
+        let mut k = keys.clone();
+        k["other"] = json!([row]);
+        assert!(
+            refused(json!({"fn": "load", "keys": k})).contains("knows"),
+            "{row}"
+        );
+    }
+    // What sealFile refuses, load refuses, and the other way round.
+    for (name, value) in [
+        ("did", json!("not a did")),
+        ("did", json!("")),
+        ("ed25519Seed", json!("AAAA")),
+        ("mldsa44PublicKey", other["mldsa44PublicKey"].clone()),
+    ] {
+        let mut k = keys.clone();
+        k[name] = value.clone();
+        let sealed = rules_json(&json!({"fn": "sealFile", "keys": k, "passphrase": PASSPHRASE}));
+        let loaded = rules_json(&json!({"fn": "load", "keys": k}));
+        assert!(sealed.is_err() && loaded.is_err(), "{name} {value}");
     }
     let mut deep = json!(1);
     for _ in 0..62 {

@@ -142,11 +142,14 @@ fn keys_that_do_not_belong_together_are_refused() {
     wrong_half["ed25519PublicKey"] = two["ed25519PublicKey"].clone();
     refused(
         json!({"fn": "load", "keys": wrong_half}),
-        "not the public half",
+        "is not the public key of",
     );
     let mut wrong_did = one.clone();
     wrong_did["did"] = two["did"].clone();
-    refused(json!({"fn": "load", "keys": wrong_did}), "does not belong");
+    refused(
+        json!({"fn": "load", "keys": wrong_did}),
+        "did:key of another key",
+    );
     let mut short_seed = one.clone();
     short_seed["ed25519Seed"] = json!(STANDARD.encode([1u8; 31]));
     refused(json!({"fn": "load", "keys": short_seed}), "");

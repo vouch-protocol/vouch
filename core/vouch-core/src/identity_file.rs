@@ -300,6 +300,21 @@ impl Reader<'_> {
         }))
     }
 
+    /// How many bytes the string that starts here holds before its closing
+    /// quote (or to the end of the text, when it has none).
+    fn string_bytes(&self) -> usize {
+        let rest = &self.text.as_bytes()[self.at.min(self.text.len())..];
+        let mut i = 0;
+        while i < rest.len() {
+            match rest[i] {
+                b'"' => return i,
+                b'\\' => i += 2,
+                _ => i += 1,
+            }
+        }
+        rest.len()
+    }
+
     fn hex4(&self, at: usize) -> Option<u16> {
         let digits = self.text.as_bytes().get(at..at + 4)?;
         let mut value = 0u16;
@@ -311,7 +326,11 @@ impl Reader<'_> {
 
     fn string(&mut self) -> core::result::Result<Text, Problem> {
         self.at += 1;
-        let mut units: Zeroizing<Vec<u16>> = Zeroizing::new(Vec::new());
+        // Room for the whole string from the start, so the buffer never
+        // grows: a grown buffer would leave a copy of a key behind, unwiped.
+        // Each byte up to the closing quote gives at most one unit.
+        let mut units: Zeroizing<Vec<u16>> =
+            Zeroizing::new(Vec::with_capacity(self.string_bytes()));
         loop {
             let Some(byte) = self.peek() else {
                 return Err(Problem::NotJson);
@@ -546,56 +565,15 @@ fn write_text(text: &Text, out: &mut String) {
     out.push('"');
 }
 
-/// Python's `repr` of a float, which `json.dumps` writes: the shortest
-/// digits that read back as the same number, plainly from 1e-4 up to 1e16
-/// and with an exponent outside that.
+/// A float as `json.dumps` writes it: Python's `repr`, with NaN, Infinity
+/// and -Infinity written as `json.dumps` writes them.
 fn py_float(number: f64) -> String {
-    if number.is_nan() {
-        return "NaN".into();
+    match number {
+        n if n.is_nan() => "NaN".into(),
+        n if n == f64::INFINITY => "Infinity".into(),
+        n if n == f64::NEG_INFINITY => "-Infinity".into(),
+        n => crate::grant_chain::py_repr_float(n),
     }
-    if number.is_infinite() {
-        return if number > 0.0 {
-            "Infinity"
-        } else {
-            "-Infinity"
-        }
-        .into();
-    }
-    let sign = if number.is_sign_negative() { "-" } else { "" };
-    if number == 0.0 {
-        return format!("{sign}0.0");
-    }
-    // Rust writes the same shortest digits, as d.ddde<exp>.
-    let shortest = format!("{:e}", number.abs());
-    let (mantissa, exponent) = shortest.split_once('e').unwrap_or((&shortest, "0"));
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let point = exponent.parse::<i32>().unwrap_or(0) + 1;
-    let count = digits.len() as i32;
-    if point > 16 || point <= -4 {
-        let rest = if digits.len() > 1 {
-            format!(".{}", &digits[1..])
-        } else {
-            String::new()
-        };
-        let shift = point - 1;
-        let shift_sign = if shift < 0 { '-' } else { '+' };
-        return format!(
-            "{sign}{}{rest}e{shift_sign}{:02}",
-            &digits[..1],
-            shift.abs()
-        );
-    }
-    if point <= 0 {
-        return format!("{sign}0.{}{digits}", "0".repeat((-point) as usize));
-    }
-    if point >= count {
-        return format!("{sign}{digits}{}.0", "0".repeat((point - count) as usize));
-    }
-    format!(
-        "{sign}{}.{}",
-        &digits[..point as usize],
-        &digits[point as usize..]
-    )
 }
 
 /// A plain value as the JSON writer takes it.
@@ -716,20 +694,29 @@ fn key_bytes(
     }
 }
 
+/// A post-quantum key from its two members. A public half that is left out
+/// is worked out from the private half (`public_of`).
 fn pair(
     members: &Map<String, Value>,
-    secret: &str,
-    public: &str,
+    secret_name: &str,
+    public_name: &str,
     sizes: (usize, usize),
+    public_of: impl Fn(&[u8]) -> Option<Vec<u8>>,
 ) -> Result<Option<(Vec<u8>, Zeroizing<Vec<u8>>)>> {
     match (
-        key_bytes(members, secret, sizes.0)?,
-        key_bytes(members, public, sizes.1)?,
+        key_bytes(members, secret_name, sizes.0)?,
+        key_bytes(members, public_name, sizes.1)?,
     ) {
         (None, None) => Ok(None),
         (Some(secret), Some(public)) => Ok(Some((public.to_vec(), secret))),
-        _ => Err(keys_error(format!(
-            "\"keys\" holds half of a key: give both \"{secret}\" and \"{public}\""
+        (Some(secret), None) => match public_of(&secret) {
+            Some(public) => Ok(Some((public, secret))),
+            None => Err(keys_error(format!(
+                "\"keys.{secret_name}\" is not a private key of its kind"
+            ))),
+        },
+        (None, Some(_)) => Err(keys_error(format!(
+            "\"keys\" holds half of a key: give both \"{secret_name}\" and \"{public_name}\""
         ))),
     }
 }
@@ -746,8 +733,16 @@ fn did_key_of(public: &[u8; 32]) -> Result<String> {
     crate::keys::ed25519_to_did_key(public)
 }
 
-/// Read `K`. Every public half must be the one its private half makes, and
-/// a did:key must be the Ed25519 key's own.
+/// Read `K`. This is the one reader of `K`: every function that takes keys
+/// uses it, so what one accepts, every other accepts too.
+///
+/// - `did` is a DID (the issuer rule), and a did:key must be the Ed25519
+///   key's own.
+/// - A public half may be left out: it is worked out from its private half.
+///   One that is given must be the one its private half makes. A public half
+///   without its private half is refused.
+/// - `other` holds rows of key kinds this release does not know, kept as
+///   they are. A row of a kind it knows, or nested too deeply, is refused.
 pub(crate) fn keys_from_json(value: &Value) -> Result<Keys> {
     let Some(_) = value.as_object() else {
         return Err(keys_error("\"keys\" must be an object"));
@@ -758,18 +753,18 @@ pub(crate) fn keys_from_json(value: &Value) -> Result<Keys> {
         Some(Value::String(did)) if !did.is_empty() => did.clone(),
         _ => return Err(keys_error("\"keys.did\" must be the identity's DID")),
     };
+    crate::issuance::check_issuer(&did)?;
     let seed_bytes = key_bytes(members, "ed25519Seed", 32)?
         .ok_or_else(|| keys_error("\"keys.ed25519Seed\" must be 32 bytes in standard base64"))?;
-    let public_bytes = key_bytes(members, "ed25519PublicKey", 32)?.ok_or_else(|| {
-        keys_error("\"keys.ed25519PublicKey\" must be 32 bytes in standard base64")
-    })?;
     let mut seed = Zeroizing::new([0u8; 32]);
     seed.copy_from_slice(&seed_bytes);
     let public = Ed25519KeyPair::from_seed(&seed).public_key();
-    if public[..] != public_bytes[..] {
-        return Err(keys_error(
-            "\"keys.ed25519PublicKey\" is not the public key of \"keys.ed25519Seed\"",
-        ));
+    if let Some(given) = key_bytes(members, "ed25519PublicKey", 32)? {
+        if public[..] != given[..] {
+            return Err(keys_error(
+                "\"keys.ed25519PublicKey\" is not the public key of \"keys.ed25519Seed\"",
+            ));
+        }
     }
     if did.starts_with("did:key:") && did != did_key_of(&public)? {
         return Err(keys_error("\"keys.did\" is the did:key of another key"));
@@ -779,6 +774,7 @@ pub(crate) fn keys_from_json(value: &Value) -> Result<Keys> {
         "mldsa44SecretKey",
         "mldsa44PublicKey",
         (MLDSA44_SECRET_LEN, MLDSA44_PUBLIC_LEN),
+        |secret| crate::mldsa_check::mldsa44_public_from_secret(secret),
     )?;
     if let Some((public, secret)) = &mldsa44 {
         if !crate::mldsa_check::mldsa44_keys_match(public, secret) {
@@ -792,6 +788,11 @@ pub(crate) fn keys_from_json(value: &Value) -> Result<Keys> {
         "slhdsa128SecretKey",
         "slhdsa128PublicKey",
         (SLHDSA128_SECRET_LEN, SLHDSA128_PUBLIC_LEN),
+        |secret| {
+            crate::slh::SlhDsa128KeyPair::from_secret(secret)
+                .ok()
+                .map(|pair| pair.public_key().to_vec())
+        },
     )?;
     if let Some((public, secret)) = &slhdsa128 {
         if crate::slh::SlhDsa128KeyPair::from_bytes(secret, public).is_err() {
@@ -1898,7 +1899,15 @@ pub(crate) fn read_key_file_json(request: &Value) -> Result<Value> {
 /// `{"keys"}` to `{"text"}`.
 pub(crate) fn write_key_file_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "keys"])?;
-    let keys = keys_from_json(members.get("keys").unwrap_or(&Value::Null))?;
+    let given = members.get("keys").unwrap_or(&Value::Null);
+    // The key file's own words first, as the reference checks the DID there.
+    if given["did"]
+        .as_str()
+        .is_some_and(|did| !did.starts_with("did:"))
+    {
+        return Err(keys_error("a key file names its identity with a DID"));
+    }
+    let keys = keys_from_json(given)?;
     let mut text = write_key_file(&keys)?;
     Ok(json!({"text": core::mem::take(&mut *text)}))
 }
