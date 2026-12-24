@@ -6,9 +6,10 @@ on a second store, written here from the rules in
 test-vectors/heartbeat-store/README.md, apart from the generator's.
 
 The files follow the Python code they were made from. To check them against
-another checkout of that code, copy this file, scripts/gen_heartbeat_vectors.py
-and test-vectors/ into an empty folder (inside this checkout, pytest loads this
-checkout's vouch first) and run it there with PYTHONPATH set to the other one.
+another checkout of that code, copy the tests/, scripts/ and test-vectors/
+folders, keeping their names, into an empty folder (inside this checkout,
+pytest loads this checkout's vouch first). Run pytest on
+tests/test_heartbeat_vectors.py there, with PYTHONPATH set to the other one.
 """
 
 from __future__ import annotations
@@ -93,7 +94,8 @@ def test_the_validator_answers_as_the_vector_says(path: str, name: str) -> None:
 
 
 def test_a_first_heartbeat_no_proof_can_hold_has_cases() -> None:
-    """The refusals that keep a copied key from slipping past the freeze."""
+    """A session's first heartbeat must be one a proof can hold, and a second
+    opening after the same session freezes the key."""
     reasons = set()
     for case in DATA[VALIDATOR_FILES[0]]["cases"]:
         if case["name"].startswith(("opening_", "journal_successor_")):
@@ -104,8 +106,18 @@ def test_a_first_heartbeat_no_proof_can_hold_has_cases() -> None:
     assert "agent_frozen" in reasons
 
 
+def test_a_lapse_kept_until_a_reset_has_cases() -> None:
+    """With lapseRequiresReset in enforce mode a full store keeps a lapsed
+    session: newcomers are refused, and the agent's next session too."""
+    cases = _cases(VALIDATOR_FILES[0])
+    for name in ("full_store_quiet_session_enforce", "unlisted_lapses_fill_their_share_enforce"):
+        reasons = [r for s in cases[name]["steps"] for r in s["expect"].get("reasons", [])]
+        assert "too_many_sessions" in reasons, name
+        assert "predecessor_lapsed" in reasons, name
+        assert cases[name]["settings"]["maxSessions"] < 20_000, name
+
+
 # Every reason the Python validator gives, by the part before its first ":".
-# "too_many_sessions" (20,000 sessions in all) is too large for a vector.
 VALIDATOR_REASONS = {
     "agent_not_accepted", "schema_invalid", "canary_chain_error", "signature_missing",
     "signature_invalid", "signature_key_unresolved", "audience_missing", "audience_mismatch",
@@ -118,6 +130,7 @@ VALIDATOR_REASONS = {
     "authority_state_stale", "authority_status_not_active", "authority_epoch_mismatch",
     "lineage_required", "predecessor_mismatch", "predecessor_lapsed", "stale_interval_index",
     "missed_heartbeats", "missed_heartbeats_unverifiable", "too_many_sessions_for_agent",
+    "too_many_sessions",
 }  # fmt: skip
 
 

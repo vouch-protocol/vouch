@@ -25,9 +25,16 @@ them on a second store written apart from the generator, with
 - Records with a `dropAfter` share one `limit`. A record with no `dropAfter`
   (a listed agent) takes no place and is never let go.
 - When a commit would go over the limit, the record whose `dropAfter` passed
-  longest ago is let go first. A record whose `dropAfter` has not come, or one
+  longest ago is let go first. A record may be let go from its `dropAfter` on
+  (`now >= dropAfter`). A record whose `dropAfter` has not come, or one
   written in the same commit, is never let go. If that does not make enough
   room, the answer is `full` and nothing changes.
+- The store has no rules of its own about what a record means. The
+  validator decides each `dropAfter`. With `lapseRequiresReset` in
+  `enforce` mode, a lapsed or broken session is written with a `dropAfter`
+  of `null`, so the store never lets it go, and it stays until the
+  operator's reset. The validator counts such records itself, and refuses
+  new sessions (`too_many_sessions`) when they fill their share of the room.
 - `keepUntil`, `dropAfter` and `now` are Unix times in seconds. Some are
   written with a fraction (`2000.0`); compare them as numbers.
 - The `journal` lines of a write are for a file store. A memory store keeps

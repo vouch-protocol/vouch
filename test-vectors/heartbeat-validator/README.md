@@ -39,7 +39,9 @@ anyone can make the same keys again.
 - `settings` are the validator's settings: the policy's `heartbeat.validator`
   members, then `clockSkewSeconds`, `sessionLineage`, `trustedAuthorities`,
   `maxAuthorityStateSeconds` and `lapseRequiresReset`, and the validator's own
-  `did`.
+  `did`. `maxSessions` is how many sessions all agents hold together, live
+  and latched (20,000 unless a case sets fewer). Agents that are not listed
+  keep their lapsed and broken sessions in a quarter of it.
 - `agentKeys` are the keys of agents that are not `did:key`, by DID.
 - `revoked` lists the DIDs that are revoked for the whole case.
 - `journal`, when a case has it, is the validator's journal (`lineage.jsonl`)
@@ -74,5 +76,5 @@ Everything, with two exceptions.
 
 ## Not in these files
 
-The limit of 20,000 sessions in all is too large for a file. The limit of
-refused pushes for each client (429) belongs to the web server.
+The limit of refused pushes for each client (429) belongs to the web server.
+The cases that fill the store set a small `maxSessions` in place of 20,000.

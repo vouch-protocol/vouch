@@ -19,7 +19,6 @@ import argparse
 import asyncio
 import contextlib
 import hashlib
-import inspect
 import itertools
 import json
 import os
@@ -302,6 +301,7 @@ VALIDATOR_DEFAULTS: Dict[str, Any] = {
     "trustedAuthorities": {},
     "maxAuthorityStateSeconds": 3600,
     "lapseRequiresReset": False,
+    "maxSessions": 20_000,
 }
 
 
@@ -344,18 +344,14 @@ def make_validator(
     )
     validator.accepted = tuple(agents)
     validator.accept_any_did_key = any_did_key
-    extra: Dict[str, Any] = {}
-    if "lapse_when_idle" in inspect.signature(server._SessionStore.__init__).parameters:
-        extra["lapse_when_idle"] = validator.lapse_requires_reset
     validator.store = server._SessionStore(
         idle_seconds=validator.session_idle_seconds(),
         max_per_agent=server._MAX_SESSIONS_PER_AGENT,
-        max_total=server._MAX_SESSIONS,
+        max_total=int(s["maxSessions"]),
         clock=lambda: validator.clock(),
         exempt=agents,
         max_per_other_agent=server._MAX_SESSIONS_PER_UNLISTED_AGENT if any_did_key else None,
         evict_idle_seconds=validator.session_evict_seconds(),
-        **extra,
     )
     return validator
 
@@ -767,6 +763,19 @@ def validator_scripts() -> List[Script]:
         .heartbeat(at(60), h1)
         .heartbeat(at(400), edited(n0, a.signer, issued_at=iso(at(400))))
     )
+    out.append(
+        Script(
+            "lapse_requires_reset_report_mode_quiet_session",
+            "lapseRequiresReset works in enforce mode only. In report mode a session "
+            "that stayed quiet too long is not counted as lapsed, and a session that "
+            "follows it is taken.",
+            {"did": val.did, "sessionLineage": "report", "lapseRequiresReset": True},
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), h1)
+        .heartbeat(at(400), edited(n0, a.signer, issued_at=iso(at(400))))
+    )
+    out.extend(_full_store_scripts(val, a, agent))
 
     # -- the canary chain ------------------------------------------------------
     g = agent()
@@ -1289,6 +1298,95 @@ def _lineage_scripts(
         .heartbeat(at(60), n0)
         .heartbeat(at(70), c0)
     )
+    return out
+
+
+def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[Script]:
+    """A store that is full while an agent's session is lapsed. With
+    lapseRequiresReset in enforce mode the lapse is never let go to make
+    room: the agent's next session is refused as predecessor_lapsed, and
+    newcomers are refused as too_many_sessions."""
+    out: List[Script] = []
+    strangers = [key(f"stranger-{i}") for i in range(1, 6)]
+    reset = {"sessionLineage": "enforce", "lapseRequiresReset": True}
+    g = agent()
+    h0 = g.beat(at(0))
+    g.new_session(sid(2))
+    n0 = g.beat(at(260))
+    firsts = [agent(k, 10 + i).beat(at(1 + i)) for i, k in enumerate(strangers[:4])]
+    for name, extra in (("enforce", reset), ("without_reset", {"sessionLineage": "enforce"})):
+        s = Script(
+            f"full_store_quiet_session_{name}",
+            "maxSessions 4, an open validator. The agent opens a session and goes quiet. "
+            "Three others take the rest of the room. Once the agent's session is quiet "
+            "past its lapse, a fourth newcomer comes, then the agent's own next session. "
+            + (
+                "With lapseRequiresReset the quiet session is never let go: the newcomer "
+                "is refused, and the agent's next session too, also two days later. After "
+                "the operator resets the agent's lapse, its next session is still refused "
+                "as too_many_sessions: the three others went quiet too, and their lapses "
+                "fill the room."
+                if name == "enforce"
+                else "Without lapseRequiresReset the quiet session makes room."
+            ),
+            dict({"did": val.did, "maxSessions": 4}, **extra),
+        ).heartbeat(at(0), h0)
+        for i in range(3):
+            s.heartbeat(at(1 + i), firsts[i])
+        s.heartbeat(at(250), edited(firsts[3], strangers[3].signer, issued_at=iso(at(250))))
+        s.heartbeat(at(260), n0)
+        if name == "enforce":
+            later = at(2 * 86400)
+            s.heartbeat(later, edited(n0, a.signer, issued_at=iso(later)))
+            s.event(
+                later + timedelta(seconds=1), {"type": "reset", "did": a.did, "sessionId": sid(1)}
+            )
+            after = later + timedelta(seconds=2)
+            s.heartbeat(after, edited(n0, a.signer, issued_at=iso(after)))
+        out.append(s)
+
+    # Lapses of agents that are not listed fill their share of the room
+    # (maxSessions 8: a share of 2). A listed agent is never refused.
+    listed = key("agent-listed")
+    firsts, lates, nexts = [], [], []
+    for i, k in enumerate(strangers[:3]):
+        w = agent(k, 20 + i)
+        firsts.append(w.beat(at(i)))
+        for n in (1, 2, 3):
+            w.beat(at(60 * n + i))
+        lates.append(w.beat(at(240 + i)))
+        w.new_session(sid(30 + i))
+        nexts.append(w.beat(at(270 + i)))
+    newcomer = agent(strangers[4], 40).beat(at(250))
+    own = agent(listed, 41).beat(at(260))
+    for name, extra in (("enforce", reset), ("without_reset", {"sessionLineage": "enforce"})):
+        s = Script(
+            f"unlisted_lapses_fill_their_share_{name}",
+            "maxSessions 8, one listed agent, any did:key taken. Three agents that are not "
+            "listed lapse. Then a newcomer, the listed agent, and each lapsed agent's next "
+            "session. "
+            + (
+                "With lapseRequiresReset no lapse is let go: the newcomer is refused, the "
+                "listed agent is taken, and each next session is refused as "
+                "predecessor_lapsed."
+                if name == "enforce"
+                else "Without lapseRequiresReset the oldest lapse makes room, and every "
+                "session is taken."
+            ),
+            dict(
+                {"did": val.did, "maxSessions": 8, "agents": [listed.did], "acceptAnyDidKey": True},
+                **extra,
+            ),
+        )
+        for i, first in enumerate(firsts):
+            s.heartbeat(at(i), first)
+        for i, late in enumerate(lates):
+            s.heartbeat(at(240 + i), late)
+        s.heartbeat(at(250), newcomer)
+        s.heartbeat(at(260), own)
+        for i, nxt in enumerate(nexts):
+            s.heartbeat(at(270 + i), nxt)
+        out.append(s)
     return out
 
 
@@ -2522,6 +2620,19 @@ def store_cases() -> List[Dict[str, Any]]:
             ],
         ),
         (
+            "make_room_at_drop_after",
+            "A record may make room from its dropAfter on (now >= dropAfter): one second "
+            "before, the answer is full; at that second, it is let go.",
+            1,
+            [
+                C(1000, {"a": None}, W("a", "1", drop=1005)),
+                C(1004, {"b": None}, W("b", "2")),
+                R(1004, "a", "b"),
+                C(1005, {"b": None}, W("b", "2")),
+                R(1005, "a", "b"),
+            ],
+        ),
+        (
             "make_room_only_when_passed",
             "A record whose dropAfter has not come yet is never let go to make room.",
             2,
@@ -3588,9 +3699,7 @@ def agent_case(
             )
         elif do in ("follow", "confirm"):
             inputs.append({"do": do, "sessionId": rest[0]})
-        elif do == "dropAudience":
-            inputs.append({"do": do, "audience": rest[0], "includePending": rest[1]})
-        elif do == "adoptAudience":
+        elif do in ("dropAudience", "adoptAudience"):
             inputs.append({"do": do, "audience": rest[0]})
         elif do == "authorityState":
             inputs.append({"do": do, "state": rest[0]})
@@ -3705,11 +3814,7 @@ def play_agent(
                     session.follow(step["sessionId"])
                     got["expect"] = {"error": False}
                 elif do == "dropAudience":
-                    got["expect"] = {
-                        "changed": session.drop_audience(
-                            step["audience"], include_pending=step["includePending"]
-                        )
-                    }
+                    got["expect"] = {"changed": session.drop_audience(step["audience"])}
                 elif do == "adoptAudience":
                     got["expect"] = {"changed": session.adopt_audience(step["audience"])}
                 elif do == "authorityState":
@@ -3882,8 +3987,8 @@ def agent_cases() -> List[Dict[str, Any]]:
             "session's audience as it is when the resend is made.",
             [
                 ("build", at(0)),
-                ("dropAudience", val2.did, True),
-                ("dropAudience", val.did, True),
+                ("dropAudience", val2.did),
+                ("dropAudience", val.did),
                 ("resend", at(1)),
                 ("adoptAudience", val.did),
                 ("adoptAudience", val2.did),
@@ -3930,6 +4035,54 @@ def agent_cases() -> List[Dict[str, Any]]:
             [("record", [f"act:{i}" for i in range(40)], []), ("build", at(0))],
         )
     )
+    for count, builds in ((120, 2), (12_000, 3)):
+        out.append(
+            agent_case(
+                f"opening_fits_{count}_actions",
+                f"{count} actions wait before a session's first heartbeat. It takes the "
+                "first ones that fit in 4096 bytes of signed JCS text. Each later heartbeat "
+                "takes at most 10,000, the oldest first, until none wait.",
+                [("record", [f"act:{i}" for i in range(count)], [call])]
+                + [("build", at(60 * i)) for i in range(builds)],
+            )
+        )
+    later = ("record", ["read:order/2", "write:order/3"], [dict(call, resource="order:2")])
+    last = ("record", ["read:order/4"], [dict(call, resource="order:4", drift=0.75)])
+    out.append(
+        agent_case(
+            "new_session_carries_waiting_heartbeat",
+            "A heartbeat no validator took is followed by a new session. Its actions and "
+            "its counts go into the new session's first heartbeat, before what was "
+            "recorded since.",
+            [
+                rec,
+                ("build", at(0)),
+                ("confirm", sid(1)),
+                later,
+                ("build", at(60)),
+                last,
+                ("newSession", sid(2)),
+                ("build", at(70)),
+            ],
+        )
+    )
+    out.append(
+        agent_case(
+            "new_session_after_accepted_heartbeat",
+            "A heartbeat a validator took is settled: a new session after it reports only "
+            "what was recorded since.",
+            [
+                rec,
+                ("build", at(0)),
+                later,
+                ("build", at(60)),
+                ("confirm", sid(1)),
+                last,
+                ("newSession", sid(2)),
+                ("build", at(70)),
+            ],
+        )
+    )
     out.append(
         agent_case(
             "lineage_file",
@@ -3959,6 +4112,19 @@ def agent_cases() -> List[Dict[str, Any]]:
             session_id=sid(2),
             store="file",
             store_text=pending,
+        )
+    )
+    ahead = agent_case("lineage_file_ahead", "", [("build", at(86400))], store="create")
+    out.append(
+        agent_case(
+            "restart_with_opening_dated_ahead",
+            "A new process finds an opening no validator confirmed, dated a day ahead of "
+            "its clock. It sends it again dated by its clock, and its own session follows "
+            "it.",
+            [("openingResend", at(30)), ("build", at(31))],
+            session_id=sid(2),
+            store="file",
+            store_text=ahead["steps"][-1]["lineageFile"],
         )
     )
     confirmed = agent_case(
