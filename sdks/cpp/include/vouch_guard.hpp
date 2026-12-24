@@ -1080,10 +1080,16 @@ class Guard {
     const std::string& key = replay.at("key").as_text();
     const double expires_at = replay.at("expiresAt").as_number();
     if (key.empty()) throw VouchError("the core gave no key to remember");
-    const auto since_1970 = std::max(moment, now()).time_since_epoch();
-    const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(since_1970).count();
-    const double seconds = static_cast<double>(micros) / 1e6;
-    if (seconds > expires_at) throw VouchError("the credential ended during the check");
+    // The time now, in seconds since 1970. A store answers "first use" for a key
+    // that has ended, so a credential that ended on the way is refused here.
+    const auto still_good = [&] {
+      moment = std::max(moment, now());
+      const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(moment.time_since_epoch());
+      const double seconds = static_cast<double>(micros.count()) / 1e6;
+      if (seconds > expires_at) throw VouchError("the credential ended during the check");
+      return seconds;
+    };
+    const double seconds = still_good();
     bool first = false;
     const char* answer = "ifFailed";
     try {
@@ -1092,6 +1098,7 @@ class Guard {
     } catch (...) {
       // The store could not say. That is not a first use.
     }
+    if (first) still_good();  // a slow store may forget an ended key while it answers
     return Decision(step.at(answer), first);
   }
 

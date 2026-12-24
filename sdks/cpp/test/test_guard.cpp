@@ -587,6 +587,49 @@ static void test_requests() {
   check(unusable(ask(guard_with(core_saying(mark()), options))), "a clock that fails");
 }
 
+// A store that many servers share. It takes a while to answer, and it forgets a
+// key once that has ended, by the time of its answer.
+static void test_slow_store() {
+  using std::chrono::system_clock;
+  const int64_t end = 9000000000;  // when the scripted core's credential ends
+  int64_t now = end - 100, takes = 0;
+  struct Shared : vouch::ReplayStore {
+    Shared(int64_t& clock, int64_t& wait) : now(clock), takes(wait) {}
+    bool check_and_mark(const std::string& key, double expires_at, double) override {
+      asked++;
+      now += takes;
+      if (seen.count(key) != 0 && seen[key] < static_cast<double>(now)) seen.erase(key);
+      return seen.emplace(key, expires_at).second;
+    }
+    int64_t &now, &takes;
+    std::map<std::string, double> seen;
+    int asked = 0;
+  };
+  const auto store = std::make_shared<Shared>(now, takes);
+  vouch::GuardOptions options;
+  options.replay_store = store;
+  options.clock = [&] { return system_clock::from_time_t(static_cast<time_t>(now)); };
+  const auto gate = guard_with(core_saying(mark()), options);
+  takes = 5;
+  check(ask(gate).allowed(), "a slow store, with time left");
+  check(ask(gate).reason() == "credential already used", "and it knows the key");
+  now = end - 3;
+  check(unusable(ask(gate)) && store->asked == 3 && now > end, "used, and forgotten while the store answered");
+  store->seen.clear();
+  now = end - 5;
+  check(ask(gate).allowed() && now == end, "the last moment counts");
+
+  // The clock fails after the store said yes.
+  takes = 0;
+  now = end - 100;
+  store->seen.clear();
+  options.clock = [&] {
+    if (!store->seen.empty()) throw std::runtime_error("no clock");
+    return system_clock::from_time_t(static_cast<time_t>(now));
+  };
+  check(unusable(ask(guard_with(core_saying(mark()), options))), "a clock that fails after the mark");
+}
+
 static void test_log() {
   std::vector<std::string> lines;
   vouch::GuardOptions options;
@@ -1436,6 +1479,7 @@ int main(int argc, char** argv) {
   test_versions();
   test_kept_lists();
   test_requests();
+  test_slow_store();
   test_log();
   test_run();
   test_tool_call();
