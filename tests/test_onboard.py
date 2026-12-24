@@ -9,8 +9,10 @@ and anything forged, altered, or outside the policy has to be turned away.
 
 import base64
 import copy
+import http.server
 import json
 import re
+import threading
 import types
 from pathlib import Path
 
@@ -214,6 +216,68 @@ def test_starter_files_match_the_sidecar_and_pin_the_issuer_key(workspace, lang,
     private_d = json.loads(stored_keys().private_key_jwk)["d"]
     for path in workspace.out.iterdir():
         assert private_d not in path.read_text(), f"{path.name} holds the private key"
+
+
+class _Local:
+    """A local server that keeps the bodies it was sent."""
+
+    def __init__(self, status=200, headers=(), answer=b"{}"):
+        seen = self.seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                self.send_response(status)
+                for name, value in headers:
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(answer)))
+                self.end_headers()
+                self.wfile.write(answer)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_the_python_wrapper_asks_the_sidecar_itself(workspace, monkeypatch):
+    """No proxy from the environment, and no redirect."""
+    pytest.importorskip("httpx")
+    assert run(workspace) == 0
+    toolwire = load_module(workspace.out / "vouch-toolwire.py", "vouch_toolwire")
+    other = _Local(answer=json.dumps({"issuer": DID}).encode())
+    sidecar = _Local(answer=json.dumps({"issuer": DID}).encode())
+    moved = _Local(status=307, headers=[("Location", other.url)])
+    try:
+        for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+            monkeypatch.setenv(name, other.url)
+        for name in ("no_proxy", "NO_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+        toolwire["SIDECAR_URL"] = f"{sidecar.url}/sign"
+        assert json.loads(toolwire["vouch_headers"](**intent())["Vouch-Credential"]) == {
+            "issuer": DID
+        }
+        toolwire["SIDECAR_URL"] = f"{moved.url}/sign"
+        with pytest.raises(Exception, match="307"):
+            toolwire["vouch_headers"](**intent())
+        assert (len(sidecar.seen), len(moved.seen), other.seen) == (1, 1, [])
+    finally:
+        for server in (other, sidecar, moved):
+            server.close()
+
+
+def test_the_typescript_and_go_wrappers_follow_no_redirect(workspace):
+    assert run(workspace, lang="typescript") == 0
+    assert 'redirect: "error"' in (workspace.out / "vouch-toolwire.ts").read_text()
+    assert run(workspace, lang="go") == 0
+    go = (workspace.out / "vouch-toolwire.go").read_text()
+    assert "return http.ErrUseLastResponse" in go and "Transport: &http.Transport{}" in go
 
 
 def test_typescript_and_go_verifiers_call_the_real_sdk(workspace):

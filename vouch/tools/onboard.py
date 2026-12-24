@@ -759,7 +759,8 @@ def vouch_headers(
     }
     if valid_seconds is not None:
         request["validSeconds"] = valid_seconds
-    response = httpx.post(SIDECAR_URL, json=request, timeout=2.0)
+    # Straight to the sidecar: trust_env=False uses no proxy from the environment.
+    response = httpx.post(SIDECAR_URL, json=request, timeout=2.0, trust_env=False)
     response.raise_for_status()
     credential = response.json()
     if credential.get("issuer") != ISSUER_DID:
@@ -823,6 +824,7 @@ export async function vouchHeaders(intent: Intent, validSeconds?: number): Promi
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(validSeconds === undefined ? { intent } : { intent, validSeconds }),
+    redirect: "error", // only the sidecar itself answers
   });
   if (!res.ok) throw new Error(`Vouch Protocol sidecar /sign failed: ${res.status}`);
   const credential = await res.json();
@@ -891,7 +893,14 @@ type Intent struct {
 	Resource string `json:"resource"`
 }
 
-var client = &http.Client{Timeout: 2 * time.Second}
+// client goes straight to the sidecar: no proxy, and no redirect is followed.
+var client = &http.Client{
+	Timeout:   2 * time.Second,
+	Transport: &http.Transport{},
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
 
 type signRequest struct {
 	Intent       Intent `json:"intent"`

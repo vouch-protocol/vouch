@@ -1248,6 +1248,19 @@ class KeyManager:
         # The file holds a private key: only its owner may read or change it.
         return _read_json_file(filename, owner_only=True)
 
+    def _read_identity(self, did: str) -> Dict[str, Any]:
+        """The file saved for ``did``, which has to name this exact DID:
+        different DIDs can share a file name, and a file can be put in the
+        place of another.
+
+        Raises:
+          IdentityError: it names another DID.
+        """
+        data = self._read_file(did)
+        if "id" in data and data["id"] != did:
+            raise IdentityError(f"the keystore file for {did} names a different identity")
+        return data
+
     def load_identity(self, did: str, password: Optional[str] = None) -> KeyPair:
         """
         Load identity from disk. Decrypts if encrypted.
@@ -1259,8 +1272,9 @@ class KeyManager:
             given for a file that is not locked (it may have been replaced).
           IdentityDamagedError: the file or a saved key is damaged. A damaged
             key is never replaced with a new one on its own.
+          IdentityError: the file names another DID than ``did``.
         """
-        return _identity_from_data(self._read_file(did), did, password)
+        return _identity_from_data(self._read_identity(did), did, password)
 
     @contextlib.contextmanager
     def _identity_lock(self, did: str, timeout: float = 10.0) -> Iterator[None]:
@@ -1370,7 +1384,7 @@ class KeyManager:
             identity = self.load_identity(did, password)
             if identity.key_for(MLDSA44) is not None:
                 return identity
-            data = self._read_file(did)
+            data = self._read_identity(did)
             if "keys" in data or not _is_version_one(data):
                 raise _damaged(
                     "it has a key list but no post-quantum key, so it was altered. "
@@ -1433,7 +1447,7 @@ class KeyManager:
     def is_locked(self, did: str) -> bool:
         """True when the identity file for ``did`` is locked with a passphrase."""
         try:
-            return _is_locked_data(self._read_file(did))
+            return _is_locked_data(self._read_identity(did))
         except (FileNotFoundError, IdentityError):
             return False
 
