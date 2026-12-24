@@ -29,6 +29,11 @@ const SESSION_VOUCHER_META_KEY: &str = "com.vouch-protocol/session-voucher";
 /// How a `resourceError` starts when the arguments do not fit the template.
 pub(crate) const TEMPLATE_ERROR: &str = "TemplateError";
 
+/// The `resourceError` of a call to a tool that takes a `credential` argument
+/// of its own, when the caller's credential came in `_meta`: the argument is
+/// taken out, so the tool would run without it.
+pub(crate) const OWN_CREDENTIAL: &str = "OwnCredential";
+
 /// What stands for an amount that cannot be compared. It is text, so no reader
 /// takes it for a number or for "no amount", and the guard refuses the call.
 const NO_NUMBER: &str = "not a number";
@@ -285,8 +290,9 @@ fn escaped(text: &str, codes: &[&str]) -> Option<usize> {
 // ---------------------------------------------------------------------------
 
 /// `{"fn": "toolCall", "params": {...}, "resource": "reports/{path}" | null,
-/// "amount": "cost" | null, "schemaDefaults": {...}}` to `{"credential",
-/// "call", "arguments"}`.
+/// "amount": "cost" | null, "inputSchema": the tool's | null}` to
+/// `{"credential", "call", "arguments"}`. A host that does not hand the schema
+/// over may give `"schemaDefaults": {name: value}` in its place.
 ///
 /// `call` goes back to `step` exactly as it is. It may hold a `resourceError`,
 /// or an `amount` that is text: both mean that the call is refused.
@@ -298,10 +304,16 @@ fn escaped(text: &str, codes: &[&str]) -> Option<usize> {
 /// it refuses a whole number that does not fit 64 bits, which a plain reader
 /// rounds, so that two calls would share one text.
 pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
-    let bad = |text: &str| CoreError::Json(text.into());
     let members = object(
         request,
-        &["fn", "params", "resource", "amount", "schemaDefaults"],
+        &[
+            "fn",
+            "params",
+            "resource",
+            "amount",
+            "inputSchema",
+            "schemaDefaults",
+        ],
     )?;
     let given = |name: &str| members.get(name).filter(|v| !v.is_null());
     let text = |name: &str| match given(name) {
@@ -323,63 +335,58 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     let Some(Value::String(name)) = params.get("name") else {
         return Err(bad("params.name must be text"));
     };
-    let inside = |owner: &Map<String, Value>, member: &str| match owner.get(member) {
-        None | Some(Value::Null) => Ok(Map::new()),
-        Some(Value::Object(o)) => Ok(o.clone()),
-        Some(_) => Err(bad(&format!("\"{member}\" must be an object"))),
-    };
-    let mut sent = inside(params, "arguments")?;
-    let meta = inside(params, "_meta")?;
+    let mut sent = member_object(params, "arguments")?;
+    let meta = member_object(params, "_meta")?;
     let argument = sent.shift_remove(CREDENTIAL_ARG);
-    let mut arguments = inside(members, "schemaDefaults")?;
-    arguments.retain(|name, value| !value.is_null() && name != CREDENTIAL_ARG);
+    let (own, argument) = (
+        sent_value(meta.get(CREDENTIAL_META_KEY)),
+        sent_value(argument.as_ref()),
+    );
+    let tool = Tool::read(members)?;
+    let mut arguments = tool.defaults.clone();
     let has_defaults = arguments.keys().any(|name| !sent.contains_key(name));
     arguments.extend(sent.clone());
 
     let mut call = Map::new();
     call.insert("action".into(), json!(name));
     let digest = args_digest(&sent);
-    let shown = match text("resource")? {
+    let mut shown = digest.clone();
+    let made = match text("resource")? {
+        _ if tool.takes_credential && own.is_some() && argument.is_some() => {
+            Err(OWN_CREDENTIAL.to_string())
+        }
         None => {
-            call.insert("resource".into(), json!(args_text(&arguments)));
             if has_defaults {
                 // Signed for the arguments as they were sent counts too.
                 call.insert("resourceAsSent".into(), json!(args_text(&sent)));
             }
-            digest
+            Ok(args_text(&arguments))
         }
         Some(template) => {
             if let Some(problem) = template_problem(template) {
-                return Err(CoreError::Json(problem));
+                return Err(bad(&problem));
             }
-            match resource_from(template, &arguments, &sent) {
-                Ok(resource) => {
-                    let short = resource.chars().count() <= 128;
-                    let plain = short && resource.chars().all(is_printable);
-                    let shown = if plain {
-                        format!("{resource} {digest}")
-                    } else {
-                        digest
-                    };
-                    call.insert("resource".into(), json!(resource));
-                    shown
-                }
-                Err(why) => {
-                    call.insert("resource".into(), Value::Null);
-                    call.insert(
-                        "resourceError".into(),
-                        json!(format!("{TEMPLATE_ERROR}: {why}")),
-                    );
-                    digest
+            let made = tool.resource(template, &arguments, &sent);
+            if let Ok(resource) = &made {
+                if resource.chars().count() <= 128 && resource.chars().all(is_printable) {
+                    shown = format!("{resource} {digest}");
                 }
             }
+            made.map_err(|why| format!("{TEMPLATE_ERROR}: {why}"))
+        }
+    };
+    match made {
+        Ok(resource) => call.insert("resource".into(), json!(resource)),
+        Err(why) => {
+            call.insert("resource".into(), Value::Null);
+            call.insert("resourceError".into(), json!(why))
         }
     };
     call.insert("logResource".into(), json!(shown));
     if let Some(name) = text("amount")? {
         let spends = arguments
             .get(name)
-            .filter(|v| v.is_number() && other_spelling(name, &sent).is_none());
+            .filter(|v| v.is_number() && tool.reads(name) && other_spelling(name, &sent).is_none());
         call.insert(
             "amount".into(),
             spends.cloned().unwrap_or_else(|| json!(NO_NUMBER)),
@@ -388,11 +395,105 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     if let Some(voucher) = meta.get(SESSION_VOUCHER_META_KEY).filter(|v| !v.is_null()) {
         call.insert("sessionVoucher".into(), voucher.clone());
     }
-    Ok(json!({
-        "credential": credential_text(meta.get(CREDENTIAL_META_KEY), argument.as_ref()),
-        "call": call,
-        "arguments": arguments,
-    }))
+    // The call answers a question the tool asked.
+    let answers = |name: &str| params.get(name).is_some_and(|v| !v.is_null());
+    if answers("inputResponses") || answers("requestState") {
+        call.insert("laterRound".into(), json!(true));
+    }
+    let credential = own.or(argument).map(|sent| match sent {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    });
+    Ok(json!({ "credential": credential, "call": call, "arguments": arguments }))
+}
+
+fn bad(text: &str) -> CoreError {
+    CoreError::Json(text.into())
+}
+
+/// A member that is an object, and an empty one when it is not there.
+fn member_object(members: &Map<String, Value>, name: &str) -> Result<Map<String, Value>> {
+    match members.get(name) {
+        None | Some(Value::Null) => Ok(Map::new()),
+        Some(Value::Object(object)) => Ok(object.clone()),
+        Some(_) => Err(bad(&format!("\"{name}\" must be an object"))),
+    }
+}
+
+/// A credential that was sent. Null and `""` are none. Anything else is the
+/// credential, whatever it is.
+fn sent_value(value: Option<&Value>) -> Option<&Value> {
+    value.filter(|v| !v.is_null() && v.as_str() != Some(""))
+}
+
+/// What the host says of the tool.
+struct Tool {
+    /// The default of each argument that has one.
+    defaults: Map<String, Value>,
+    /// The arguments its schema lists. None when that is not known.
+    names: Option<Vec<String>>,
+    /// It lists an argument named `credential` for itself.
+    takes_credential: bool,
+}
+
+impl Tool {
+    fn read(members: &Map<String, Value>) -> Result<Self> {
+        let mut defaults = member_object(members, "schemaDefaults")?;
+        let schema = member_object(members, "inputSchema")?;
+        if !schema.is_empty() && !defaults.is_empty() {
+            return Err(bad("give \"inputSchema\" or \"schemaDefaults\", not both"));
+        }
+        let listed = schema.get("properties").and_then(Value::as_object);
+        for (name, field) in listed.into_iter().flatten() {
+            if let Some(default) = field.get("default") {
+                defaults.insert(name.clone(), default.clone());
+            }
+        }
+        defaults.retain(|name, value| !value.is_null() && name != CREDENTIAL_ARG);
+        let names = listed.filter(|l| !l.is_empty());
+        Ok(Tool {
+            defaults,
+            names: names.map(|l| l.keys().cloned().collect()),
+            takes_credential: listed.is_some_and(|l| l.contains_key(CREDENTIAL_ARG)),
+        })
+    }
+
+    /// Whether the tool reads an argument of this name. One it does not list
+    /// says nothing about what the call does.
+    fn reads(&self, name: &str) -> bool {
+        let names = self.names.as_ref();
+        names.is_none_or(|names| names.iter().any(|n| n == name))
+    }
+
+    /// The resource a template gives, or why it gives none. `sent` is the
+    /// arguments without the tool's defaults.
+    fn resource(
+        &self,
+        template: &str,
+        arguments: &Map<String, Value>,
+        sent: &Map<String, Value>,
+    ) -> core::result::Result<String, String> {
+        let fields = cut(template).1;
+        let mut takes = self.names.iter().flatten().chain(arguments.keys());
+        if fields.is_empty() && takes.any(|name| name != CREDENTIAL_ARG) {
+            // One credential would cover every call, whatever the arguments.
+            return Err("the resource template names none of the tool's arguments".into());
+        }
+        for field in fields {
+            if let Some(other) = other_spelling(field, sent) {
+                return Err(format!(
+                    "the argument '{other}' differs from {{{field}}} only in letter case"
+                ));
+            }
+        }
+        let mut read = arguments.clone();
+        read.retain(|name, _| self.reads(name));
+        let resource = fill_template(template, &read)?;
+        if resource.is_empty() {
+            return Err("the template gives no text for these arguments".into());
+        }
+        Ok(resource)
+    }
 }
 
 /// A member that has the same name apart from letter case. Some JSON readers
@@ -403,43 +504,6 @@ fn other_spelling<'a>(name: &str, members: &'a Map<String, Value>) -> Option<&'a
     let folded = |text: &str| text.to_uppercase().to_lowercase();
     let mut names = members.keys().map(String::as_str);
     names.find(|other| *other != name && folded(other) == folded(name))
-}
-
-/// The resource a template gives, or why it gives none. `sent` is the
-/// arguments without the tool's defaults.
-fn resource_from(
-    template: &str,
-    arguments: &Map<String, Value>,
-    sent: &Map<String, Value>,
-) -> core::result::Result<String, String> {
-    let fields = cut(template).1;
-    if fields.is_empty() && !arguments.is_empty() {
-        // One credential would cover every call, whatever the arguments.
-        return Err("the resource template names none of the tool's arguments".into());
-    }
-    for field in fields {
-        if let Some(other) = other_spelling(field, sent) {
-            return Err(format!(
-                "the argument '{other}' differs from {{{field}}} only in letter case"
-            ));
-        }
-    }
-    let resource = fill_template(template, arguments)?;
-    if resource.is_empty() {
-        return Err("the template gives no text for these arguments".into());
-    }
-    Ok(resource)
-}
-
-/// The credential as text: the one in `_meta`, or when there is none there,
-/// the argument. Anything that is there is the credential, whatever it is.
-fn credential_text(meta: Option<&Value>, argument: Option<&Value>) -> Value {
-    let there = |v: &&Value| !v.is_null() && v.as_str() != Some("");
-    match meta.filter(there).or_else(|| argument.filter(there)) {
-        None => Value::Null,
-        Some(Value::String(text)) => json!(text),
-        Some(other) => json!(other.to_string()),
-    }
 }
 
 /// All of a call's arguments as one text: their canonical JSON.
@@ -647,6 +711,124 @@ mod tests {
         // A default that the caller overrides in another spelling.
         let defaults = json!({"amount": "cost", "schemaDefaults": {"cost": 1}});
         assert_eq!(call(json!({"Cost": 900}), defaults)["amount"], NO_NUMBER);
+    }
+
+    #[test]
+    fn an_argument_the_tool_does_not_list_says_nothing() {
+        // The tool never reads it, whatever the caller writes there.
+        let schema = json!({"properties": {"path": {"type": "string"}, "cost": {"default": 5}}});
+        let call = |arguments: Value, resource: &str, amount: &str| {
+            read(json!({
+                "params": {"name": "t", "arguments": arguments},
+                "resource": resource, "amount": amount, "inputSchema": schema,
+            }))["call"]
+                .clone()
+        };
+        let sent = json!({"path": "q3", "folder": "public", "price": 1});
+        let fine = call(sent.clone(), "reports/{path}", "cost");
+        assert_eq!(fine["resource"], "reports/q3");
+        assert_eq!(fine["amount"], 5);
+        let unread = call(sent, "reports/{folder}", "price");
+        assert_eq!(unread["resource"], Value::Null);
+        assert_eq!(
+            unread["resourceError"],
+            "TemplateError: the template 'reports/{folder}' names {folder}, which this call does \
+             not pass"
+        );
+        assert_eq!(unread["amount"], NO_NUMBER);
+        // A template that names nothing, for a tool that takes something.
+        let fixed = call(json!({}), "reports", "cost");
+        assert_eq!(
+            fixed["resourceError"],
+            "TemplateError: the resource template names none of the tool's arguments"
+        );
+    }
+
+    #[test]
+    fn a_schema_gives_the_defaults_and_its_mistakes_are_errors() {
+        let ask = |schema: Value, more: Value| {
+            let mut request = json!({
+                "fn": "toolCall", "inputSchema": schema,
+                "params": {"name": "t", "arguments": {"path": "q3"}},
+            });
+            for (name, value) in more.as_object().unwrap() {
+                request[name] = value.clone();
+            }
+            tool_call_json(&request)
+        };
+        let schema = json!({"properties": {
+            "path": {}, "limit": {"default": 5}, "none": {"default": null}, "odd": true,
+            "credential": {"default": "x"},
+        }});
+        // A wrapper may always send schemaDefaults, empty when it has none.
+        for more in [
+            json!({}),
+            json!({"schemaDefaults": {}}),
+            json!({"schemaDefaults": null}),
+        ] {
+            let out = ask(schema.clone(), more).unwrap();
+            assert_eq!(out["arguments"], json!({"limit": 5, "path": "q3"}));
+            assert_eq!(out["call"]["resource"], "{\"limit\":5,\"path\":\"q3\"}");
+            assert_eq!(out["call"]["resourceAsSent"], "{\"path\":\"q3\"}");
+        }
+        for nothing in [
+            json!(null),
+            json!({}),
+            json!({"properties": {}}),
+            json!({"type": "object"}),
+        ] {
+            let template = json!({"resource": "reports/{path}"});
+            let out = ask(nothing, template).unwrap();
+            assert_eq!(out["call"]["resource"], "reports/q3");
+        }
+        assert!(ask(json!([]), json!({})).is_err());
+        assert!(ask(json!("{}"), json!({})).is_err());
+        assert!(ask(schema, json!({"schemaDefaults": {"limit": 6}})).is_err());
+    }
+
+    #[test]
+    fn a_credential_the_tool_takes_itself_is_told_apart() {
+        let ask = |meta: Value, argument: Value, schema: Value| {
+            read(json!({
+                "params": {
+                    "name": "t", "arguments": {"credential": argument, "a": 1},
+                    "_meta": {CREDENTIAL_META_KEY: meta},
+                },
+                "inputSchema": schema,
+            }))
+        };
+        let own = json!({"properties": {"credential": {"type": "string"}, "a": {}}});
+        let out = ask(json!("the caller's"), json!("the tool's"), own.clone());
+        assert_eq!(out["call"]["resource"], Value::Null);
+        assert_eq!(out["call"]["resourceError"], OWN_CREDENTIAL);
+        assert!(out["call"].get("resourceAsSent").is_none());
+        // One of the two is not there, or the tool lists none.
+        for (meta, argument, schema) in [
+            (json!("c"), json!(""), own.clone()),
+            (json!("c"), json!(null), own.clone()),
+            (json!(""), json!("c"), own.clone()),
+            (json!(null), json!("c"), own),
+            (json!("c"), json!("d"), json!({"properties": {"a": {}}})),
+            (json!("c"), json!("d"), json!(null)),
+        ] {
+            let out = ask(meta, argument, schema);
+            assert_eq!(out["credential"], "c");
+            assert_eq!(out["call"]["resource"], "{\"a\":1}");
+        }
+    }
+
+    #[test]
+    fn a_later_round_says_so() {
+        for (member, value, later) in [
+            ("inputResponses", json!({"q": "yes"}), true),
+            ("inputResponses", json!({}), true),
+            ("requestState", json!("s"), true),
+            ("requestState", json!(null), false),
+            ("task", json!({}), false),
+        ] {
+            let out = read(json!({"params": {"name": "t", member: value}}));
+            assert_eq!(out["call"].get("laterRound").is_some(), later, "{member}");
+        }
     }
 
     #[test]
