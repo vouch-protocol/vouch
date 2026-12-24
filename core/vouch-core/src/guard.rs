@@ -29,7 +29,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::authority_state::{did_key_ed25519, parse_json_no_duplicates};
-use crate::call_text::{tool_call_json, TEMPLATE_ERROR};
+use crate::call_text::{tool_call_json, OWN_CREDENTIAL, TEMPLATE_ERROR};
 use crate::decision;
 use crate::did_web::{parse_did_web, py_space};
 use crate::did_webvh::{self, LogClock, VerifyOptions};
@@ -132,6 +132,10 @@ pub const DETAIL_GRANT_EPOCH: &str =
 // Detail under "untrusted issuer".
 pub const DETAIL_NO_WORKSPACE_CHECK: &str =
     "this server does not check which workspace a call comes from";
+
+/// Added to the detail of a call that answers a question the tool asked, and
+/// comes with no credential of its own.
+pub const DETAIL_NEW_ROUND: &str = "each round of a call needs a new credential";
 
 /// Follows the issuer's DID when the policy trusts roots and the caller has no
 /// grant.
@@ -445,6 +449,8 @@ struct Call<'a> {
     session_voucher: Option<&'a Value>,
     peer_spiffe_id: Option<&'a str>,
     log_resource: Option<&'a str>,
+    /// The call answers a question the tool asked.
+    later_round: bool,
 }
 
 impl<'a> Call<'a> {
@@ -463,11 +469,17 @@ impl<'a> Call<'a> {
                 "sessionVoucher",
                 "peerSpiffeId",
                 "logResource",
+                "laterRound",
             ],
         )?;
         let text = |name: &str| match members.contains_key(name) {
             true => text_or_null(members, name),
             false => Ok(None),
+        };
+        let flag = |name: &str, otherwise: bool| match members.get(name) {
+            None => Ok(otherwise),
+            Some(Value::Bool(b)) => Ok(*b),
+            Some(_) => Err(bad(format!("\"{name}\" must be true or false"))),
         };
         Ok(Call {
             action: needed_text(members, "action")?,
@@ -477,14 +489,11 @@ impl<'a> Call<'a> {
             target: text("target")?,
             tier: text("tier")?.filter(|t| !t.is_empty()),
             amount: members.get("amount"),
-            consume: match members.get("consume") {
-                None => true,
-                Some(Value::Bool(b)) => *b,
-                Some(_) => return Err(bad("\"consume\" must be true or false")),
-            },
+            consume: flag("consume", true)?,
             session_voucher: members.get("sessionVoucher").filter(|v| !v.is_null()),
             peer_spiffe_id: text("peerSpiffeId")?,
             log_resource: text("logResource")?,
+            later_round: flag("laterRound", false)?,
         })
     }
 }
@@ -1041,6 +1050,12 @@ impl<'a> Check<'a> {
             return Err(Refusal::failed(Some(&problem)).into());
         }
 
+        if self.call.resource_error == Some(OWN_CREDENTIAL) {
+            return Err(Refusal::new(REASON_NOT_PROTECTED)
+                .detail(DETAIL_OWN_CREDENTIAL)
+                .into());
+        }
+
         // 1. Read the credential.
         let text = match raw {
             Value::Null => return Err(Refusal::new(REASON_NO_CREDENTIAL).into()),
@@ -1177,7 +1192,12 @@ impl<'a> Check<'a> {
         Ok((allowed, self.call.consume.then_some(verified.replay)))
     }
 
-    fn refused(&self, why: Refusal) -> Decision {
+    fn refused(&self, mut why: Refusal) -> Decision {
+        let spent = [REASON_NO_CREDENTIAL, REASON_ALREADY_USED].contains(&why.reason);
+        if self.call.later_round && spent {
+            // Neither of the two has a detail of its own.
+            why = why.detail(DETAIL_NEW_ROUND);
+        }
         Decision {
             allowed: false,
             reason: Some(why.reason),

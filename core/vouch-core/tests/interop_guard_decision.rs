@@ -338,6 +338,8 @@ fn a_member_that_is_missing_or_unknown_is_an_error() {
         ("peerSpiffeId", json!({})),
         ("resourceError", json!(true)),
         ("spiffeBinding", json!({})),
+        ("laterRound", json!(null)),
+        ("laterRound", json!("true")),
         ("allowed", json!(true)),
     ] {
         let mut request = good.clone();
@@ -1127,6 +1129,110 @@ fn only_the_kept_list_at_fault_is_asked_for_again() {
             assert_eq!(judge(kept, bad), "grant status unavailable");
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// From an MCP tools/call to a decision
+// ---------------------------------------------------------------------------
+
+/// The decision for a `tools/call` to a tool "read" with one argument, `path`,
+/// signed for "reports/q3". `change` edits the toolCall request first.
+fn tool_call(change: impl Fn(&mut Value, &str)) -> Value {
+    let good = case(&vector("vector.json"), "a good credential");
+    let credential = good["credential"].as_str().unwrap();
+    let mut asked = json!({
+        "fn": "toolCall",
+        "params": {
+            "name": "read", "arguments": { "path": "q3" },
+            "_meta": { "com.vouch-protocol/credential": credential },
+        },
+        "resource": "reports/{path}",
+        "inputSchema": { "properties": { "path": { "type": "string" } } },
+    });
+    change(&mut asked, credential);
+    let read = rules_json(&asked).expect("a tool call");
+    let mut case = good.clone();
+    case["credential"] = read["credential"].clone();
+    case["call"] = read["call"].clone();
+    run(&case).decision
+}
+
+#[test]
+fn a_tool_call_is_decided_on_what_the_tool_reads() {
+    assert_eq!(tool_call(|_, _| {})["allowed"], true);
+    // The caller writes the signed place into an argument the tool does not
+    // have, and another place into the one it reads.
+    for resource in ["reports/{folder}", "reports/{path}"] {
+        let decision = tool_call(|asked, _| {
+            asked["resource"] = json!(resource);
+            asked["params"]["arguments"] = json!({ "path": "salaries", "folder": "q3" });
+        });
+        assert_eq!(decision["reason"], "credential does not match request");
+    }
+}
+
+#[test]
+fn a_tool_with_a_credential_of_its_own_is_not_protected() {
+    let own = |asked: &mut Value, _: &str| {
+        asked["inputSchema"]["properties"]["credential"] = json!({ "type": "string" });
+        asked["params"]["arguments"]["credential"] = json!("the tool's own");
+    };
+    let decision = tool_call(own);
+    assert_eq!(decision["allowed"], false);
+    assert_eq!(decision["reason"], "tool is not protected");
+    assert!(decision["detail"]
+        .as_str()
+        .unwrap()
+        .contains("a `credential` argument of its own"));
+    assert!(decision["help"].is_string());
+    // With one credential only, there is no doubt whose it is.
+    let decision = tool_call(|asked, credential| {
+        own(asked, "");
+        asked["params"]["arguments"]["credential"] = json!(credential);
+        asked["params"]["_meta"] = json!({});
+    });
+    assert_eq!(decision["allowed"], true);
+}
+
+#[test]
+fn a_later_round_needs_a_credential_of_its_own() {
+    let detail = "each round of a call needs a new credential";
+    let answers = |asked: &mut Value, _: &str| {
+        asked["params"]["inputResponses"] = json!({ "sure": "yes" });
+    };
+    // A new credential is a yes, and once more is not.
+    assert_eq!(tool_call(answers)["allowed"], true);
+    let none = tool_call(|asked, _| {
+        answers(asked, "");
+        asked["params"]["_meta"] = json!({});
+    });
+    assert_eq!(
+        (&none["reason"], &none["detail"]),
+        (&json!("no credential"), &json!(detail))
+    );
+    let first = tool_call(|asked, _| asked["params"]["_meta"] = json!({}));
+    assert_eq!(
+        (&first["reason"], &first["detail"]),
+        (&json!("no credential"), &Value::Null)
+    );
+    // Used before, in this round or an earlier one.
+    let mut used = case(&vector("vector.json"), "a good credential, used before");
+    assert_eq!(run(&used).decision["detail"], Value::Null);
+    used["call"]["laterRound"] = json!(true);
+    let used = run(&used).decision;
+    assert_eq!(
+        (&used["reason"], &used["detail"]),
+        (&json!("credential already used"), &json!(detail))
+    );
+    // Any other refusal says what it always says.
+    let other = tool_call(|asked, _| {
+        answers(asked, "");
+        asked["params"]["arguments"]["path"] = json!("q4");
+    });
+    assert_eq!(
+        other["detail"],
+        "intent.resource does not match these arguments"
+    );
 }
 
 // ---------------------------------------------------------------------------
