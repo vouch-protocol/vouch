@@ -6205,6 +6205,20 @@
       ]
     },
     {
+      "id": "spec-44-a-client-that-signs-from-the-listing-refuses-an-unclear-entry",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 839,
+      "text": "A client that signs from this listing refuses a tool whose entry is missing, has a key or a `version` it does not know, or has a template its arguments do not fill.",
+      "tests": [
+        "tests/test_agent_call_refusals.py::test_a_tool_without_intent_is_refused_and_nothing_is_sent",
+        "tests/test_agent_call_refusals.py::test_an_unclear_intent_is_refused_and_nothing_is_sent",
+        "tests/test_agent_call_refusals.py::test_an_argument_the_template_needs_is_passed_or_has_a_default"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-a-web-route-reads-the-amount-where-the-handler-does",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 928,
