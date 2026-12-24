@@ -503,7 +503,9 @@ class Policy:
                         else {}
                     ),
                 },
-                "rules": rules,
+                # Only a policy with a rules section writes one: a policy
+                # without one reads back the same (see RuleSet.written).
+                **({"rules": rules} if self.rules.written or rules else {}),
                 "freshness": {
                     "defaultTier": self.freshness.default_tier,
                     "authorityEpochMaxStep": self.freshness.authority_epoch_max_step,

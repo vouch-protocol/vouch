@@ -97,23 +97,128 @@ def test_a_policy_with_no_rules_section_is_read_as_before():
 def test_a_credential_with_no_intent_is_refused_under_rules():
     s = _signer()
     # checks.requireResource would refuse a credential with no resource
-    # first; turned off here, the rules still refuse it.
+    # first; turned off here, the rules still refuse it. Each one is signed,
+    # so it verifies, and the rules cannot read one action, target and
+    # resource from it.
     rules = Rules(target="crm", issuers=[s.did], checks={"requireResource": False}).allow(
         "read", resource="customers/**"
     )
-    credential = s.sign(intent=_intent())
-    no_intent = copy.deepcopy(credential)
-    del no_intent["credentialSubject"]["intent"]
-    no_target = copy.deepcopy(credential)
-    del no_target["credentialSubject"]["intent"]["target"]
-    empty_action = copy.deepcopy(credential)
-    empty_action["credentialSubject"]["intent"]["action"] = ""
-    for broken in (no_intent, no_target, empty_action):
-        valid, reason = _answer(broken, rules)
+    for intent in (
+        _intent(action=["read", "write"]),
+        _intent(target=["crm", "bank"]),
+    ):
+        valid, reason = _answer(s.sign(intent=intent), rules)
         assert not valid
         assert reason == (
             "the credential does not say the action, target and resource the policy's rules check"
         )
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        _intent(resource="customers/9"),
+        _intent(resource="accounts/9"),
+        _intent(action="delete", resource="customers/9"),
+        _intent(target="bank"),
+    ],
+)
+def test_a_credential_that_does_not_verify_learns_nothing_of_the_rules(intent, tmp_path):
+    # Whatever the rules say of the changed intent, the answer is the same:
+    # the signature does not verify.
+    s = _signer()
+    rules = Rules(target="crm", issuers=[s.did]).allow("read", resource="customers/**")
+    forged = s.sign(intent=_intent(resource="customers/1"))
+    forged["credentialSubject"]["intent"] = intent
+    for kind, policy in _three(rules, tmp_path).items():
+        assert _answer(forged, policy) == (False, "the signature does not verify"), kind
+
+
+def test_a_trusted_issuer_with_no_key_learns_nothing_of_the_rules():
+    # A credential that names a trusted issuer it was not signed by.
+    s, other = _signer(), _signer()
+    rules = Rules(target="crm", issuers=[s.did, other.did]).allow(
+        "read", resource="customers/**", did=other.did
+    )
+    credential = s.sign(intent=_intent())
+    answers = set()
+    for intent in (_intent(), _intent(resource="x/9"), _intent(action="delete")):
+        forged = copy.deepcopy(credential)
+        forged["issuer"] = other.did
+        forged["credentialSubject"]["intent"] = intent
+        valid, reason = _answer(forged, rules)
+        assert not valid
+        answers.add(reason)
+    assert len(answers) == 1 and "rule" not in answers.pop()
+
+
+def test_a_rules_refusal_comes_only_after_the_credential_verifies():
+    s = _signer()
+    rules = Rules(target="crm", issuers=[s.did]).allow("read", resource="customers/**")
+    store = MemoryNonceTracker()
+    outside = s.sign(intent=_intent(resource="accounts/1"))
+    out = vouch.verify(outside, policy=rules, replay_store=store)
+    assert (out.valid, out.reason) == (False, "resource outside scope")
+    # Expired: the verifier's refusal, never the rules'.
+    from datetime import datetime, timedelta, timezone
+
+    later = datetime.now(timezone.utc) + timedelta(days=2)
+    out = vouch.verify(outside, policy=rules, replay_store=store, now=later)
+    assert not out.valid and out.reason != "resource outside scope"
+
+
+def test_as_grant_refuses_a_credential_that_is_not_a_grant(tmp_path):
+    s = _signer()
+    rules = Rules(target="crm", issuers=[s.did]).allow("read", resource="customers/**")
+    call = s.sign(intent=_intent(action="delete_all", resource="everything"))
+    for kind, policy in _three(rules, tmp_path).items():
+        out = vouch.verify(copy.deepcopy(call), policy=policy, as_grant=True, replay_store=False)
+        assert not out.valid, kind
+        assert out.reason == vouch.verifier.REASON_POLICY_NOT_GRANT
+    # The same with a policy that has no rules: as_grant takes grants only.
+    plain = {"version": 1, "target": "crm", "trust": {"issuers": [s.did]}}
+    out = vouch.verify(call, policy=plain, as_grant=True, replay_store=False)
+    assert (out.valid, out.reason) == (False, vouch.verifier.REASON_POLICY_NOT_GRANT)
+
+
+def test_as_grant_still_checks_a_real_grant():
+    boss = AgentIdentity(persist=False)
+    worker = AgentIdentity(persist=False)
+    grant = boss.delegate(action="read", target="crm", resource="customers/", to=worker.did)
+    rules = Rules(target="crm", issuers=[boss.did]).allow("read", resource="customers/**")
+    assert vouch.verify(grant, policy=rules, as_grant=True, replay_store=False).valid
+    forged = copy.deepcopy(grant)
+    forged["credentialSubject"]["intent"]["resource"] = "accounts/"
+    out = vouch.verify(forged, policy=rules, as_grant=True, replay_store=False)
+    assert (out.valid, out.reason) == (False, "the signature does not verify")
+
+
+def test_a_credential_given_as_text_is_held_to_the_rules():
+    s = _signer()
+    rules = Rules(target="crm", issuers=[s.did]).allow("read", resource="customers/**")
+    store = MemoryNonceTracker()
+    inside = json.dumps(s.sign(intent=_intent()))
+    outside = json.dumps(s.sign(intent=_intent(resource="accounts/1")))
+    assert vouch.verify(inside, policy=rules, replay_store=store).valid
+    again = vouch.verify(inside, policy=rules, replay_store=store)
+    assert (again.valid, again.reason) == (False, "this credential was already used")
+    out = vouch.verify(outside, policy=rules, replay_store=store)
+    assert (out.valid, out.reason) == (False, "resource outside scope")
+
+
+def test_a_long_lived_credential_under_rules_is_not_remembered():
+    # As without rules: a credential valid longer than the replay window is
+    # meant to be shown many times.
+    s = _signer()
+    rules = Rules(target="crm", issuers=[s.did]).allow("read", resource="customers/**")
+    store = MemoryNonceTracker()
+    window = {"policy": rules, "replay_store": store, "max_replay_window": 300}
+    credential = s.sign(intent=_intent(), valid_seconds=600)
+    assert vouch.verify(credential, **window).valid
+    assert vouch.verify(credential, **window).valid
+    short = s.sign(intent=_intent(), valid_seconds=60)
+    assert vouch.verify(short, **window).valid
+    assert not vouch.verify(short, **window).valid
 
 
 def test_a_credential_the_rules_refuse_is_not_used_up():
@@ -164,3 +269,20 @@ def test_verify_says_what_the_rules_say_about_a_tricky_resource(resource):
     said = rules.policy(env={}).rules.check(s.did, "read", "crm", resource)
     valid, reason = _answer(s.sign(intent=_intent(resource=resource)), rules)
     assert (valid, reason) == (said.allow, None if said.allow else said.reason)
+
+
+def test_to_dict_keeps_whether_a_policy_has_rules():
+    from vouch.policy import Policy
+
+    s = _signer()
+    anything = s.sign(intent=_intent(action="delete_all", resource="everything"))
+    without = Policy.from_dict(
+        {"version": 1, "target": "crm", "trust": {"issuers": [s.did]}}, env={}
+    )
+    assert "rules" not in without.to_dict()
+    assert _answer(anything, without.to_dict()) == _answer(anything, without) == (True, None)
+    empty = Policy.from_dict(
+        {"version": 1, "target": "crm", "trust": {"issuers": [s.did]}, "rules": []}, env={}
+    )
+    assert empty.to_dict()["rules"] == []
+    assert _answer(anything, empty.to_dict()) == _answer(anything, empty) == (False, "unknown did")
