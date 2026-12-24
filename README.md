@@ -63,6 +63,8 @@ git commit -m "Secure commit"
 
 Setting up an agent instead of git signing? `vouch onboard --quick` makes a working identity, a `vouch-policy.json`, a verifier and a heartbeat setup in one command.
 
+New to this? [The first lesson](examples/notebooks/01-first-guarded-server.ipynb) is a notebook you can run: start a guarded server, sign a call, see a wrong call refused, then share a smaller permission with a second agent.
+
 ---
 
 ## What Vouch Protocol is
@@ -333,6 +335,15 @@ credential = signer.sign(
   resource='https://api.example.org/v1/users',
 )
 print(json.dumps(credential)[:80])
+```
+
+Or make an identity right in your code. `AgentIdentity` holds a key and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+```python
+from vouch import AgentIdentity
+
+me = AgentIdentity(persist=False)   # a throwaway did:key, kept in memory
+credential = me.sign(action="read", target="reports-api", resource="reports/q3")
+print(credential["issuer"] == me.did)
 ```
 
 To sign every tool call an agent makes, with no wiring and nothing for the model to remember:

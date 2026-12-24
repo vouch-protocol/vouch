@@ -23,6 +23,8 @@ credential twice pass `replay_store=False` and say so.
 
 `AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
+New to this? Start with the lessons in [notebooks/](notebooks/): short notebooks you run from top to bottom. The first one starts a guarded server and shares a smaller permission with a second agent.
+
 ## Run Them All
 
 From the repository root:

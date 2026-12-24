@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **New name: `AgentIdentity`.** It is the same as `Agent`, which keeps working. In most AI tools "agent" means the AI that thinks and acts. Ours holds an identity and signs, so the new name says what it does. Both names are one class, so saved keys, `isinstance` and every method and argument are the same. Nothing to change in your code.
+
+  ```python
+  from vouch import AgentIdentity
+  me = AgentIdentity(persist=False)   # the same as Agent(persist=False)
+  ```
+
+  In TypeScript, `import { AgentIdentity } from '@vouch-protocol-official/sdk'`. In C++, `vouch::AgentIdentity`, and in Swift, `VouchAgentIdentity`. In .NET and Java a second name would have to be a second class, so there it stays `VouchAgent`.
+- **A first lesson you can run.** `examples/notebooks/01-first-guarded-server.ipynb` walks you through it step by step: start a guarded MCP server with a policy, sign a call and see it allowed, see an unsigned or wrong call refused, then give a helper agent a smaller permission and see it stay inside it. It uses throwaway keys in a temporary folder, and works with MCP 1.x and 2.x.
+
 ### Changed
 
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
