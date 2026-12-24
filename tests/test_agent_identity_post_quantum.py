@@ -495,6 +495,46 @@ def test_a_memory_store_keeps_the_key():
     )
 
 
+def test_an_identity_in_the_os_keyring_gets_its_key_saved_there(monkeypatch):
+    keyring_core = pytest.importorskip("keyring.core")
+    from keyring.backend import KeyringBackend
+
+    from vouch.keys.store import KeyringKeyStore
+
+    class InMemory(KeyringBackend):
+        priority = 1
+        entries: dict = {}
+
+        def get_password(self, service, username):
+            return InMemory.entries.get((service, username))
+
+        def set_password(self, service, username, password):
+            InMemory.entries[(service, username)] = password
+
+        def delete_password(self, service, username):
+            InMemory.entries.pop((service, username), None)
+
+    monkeypatch.setattr(keyring_core, "_keyring_backend", InMemory())
+    store = KeyringKeyStore()
+    made = keys()
+    store.save(made)
+    agent = AgentIdentity.from_store(made.did, store)
+    first = agent.add_post_quantum_key()
+    second = agent.add_post_quantum_key(SLH)
+    again = AgentIdentity.from_store(made.did, KeyringKeyStore())
+    assert again._keypair.key_for("ML-DSA-44").public_key == first
+    assert again._keypair.key_for("SLH-DSA-SHA2-128s").public_key == second
+    signed = again.sign_post_quantum(intent("kr"))
+    assert suites_of(signed) == [ED, ML, SLH]
+    assert pinned(agent, signed)[0]
+    # Another identity put in its place is left alone.
+    store.save(keys())  # the same did:web, another key
+    other = AgentIdentity.from_keypair(made)
+    other._store = store
+    with pytest.raises(IdentityError, match="not the one held here"):
+        other.add_post_quantum_key()
+
+
 def _file_bytes(tmp_path, did):
     return (tmp_path / "keys" / (did.replace(":", "-") + ".json")).read_bytes()
 

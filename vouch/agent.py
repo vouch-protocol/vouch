@@ -674,7 +674,7 @@ class Agent:
             ml, slh = self._keypair.mldsa44_keypair(), self._keypair.slhdsa128_keypair()
             if ml is not None and getattr(signer, "_mldsa44_public", None) != ml[0]:
                 signer._set_mldsa44_keypair(ml)
-            if slh is not None and signer._slhdsa128_public != slh[0]:
+            if slh is not None and getattr(signer, "_slhdsa128_public", None) != slh[0]:
                 signer._set_slhdsa128_keypair(slh)
         return signer
 
