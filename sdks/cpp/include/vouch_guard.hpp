@@ -725,16 +725,16 @@ struct Call {
   std::string action;    // the tool or function the credential must name
   std::string resource;  // what it acts on, exactly as the credential says it
 
-  // The rest is optional. Empty text means there is none.
-  std::string target;            // your service, when it is not the policy's target
-  std::string tier;              // "routine", "sensitive" or "critical"; else the rule's
-  std::optional<double> amount;  // what the call spends; the credential must say the same
-  bool consume = true;           // false for a document that may be shown many times
-  std::string session_voucher;   // a SessionVoucher that came with the call, as JSON
-  std::string resource_as_sent;  // a second text for the same call that counts too
-  std::string resource_error;    // why you could not make the resource: the call is refused
-  std::string peer_spiffe_id;    // the caller's SPIFFE ID; a guard that cannot check it refuses
-  std::string log_resource;      // what the log line shows in place of the resource
+  // The rest is optional. Text that is set counts, also when it is empty.
+  std::optional<std::string> target;            // your service, when it is not the policy's target
+  std::optional<std::string> tier;              // "routine", "sensitive" or "critical"; else the rule's
+  std::optional<double> amount;                 // what the call spends; the credential must say the same
+  bool consume = true;                          // false for a document that may be shown many times
+  std::optional<std::string> session_voucher;   // a SessionVoucher that came with the call, as JSON
+  std::optional<std::string> resource_as_sent;  // a second text for the same call that counts too
+  std::optional<std::string> resource_error;    // why there is no resource: the call is refused
+  std::optional<std::string> peer_spiffe_id;    // the caller's SPIFFE ID; a guard that cannot check it refuses
+  std::optional<std::string> log_resource;      // what the log line shows in place of the resource
 };
 
 // The guard's answer. Read allowed() and nothing else to decide. Empty text
@@ -941,10 +941,12 @@ class Guard {
   //
   // `resource` says what the call acts on, such as "customers/{id}". Without it
   // the caller signs all the arguments. `amount` names the argument that holds
-  // what the call spends. `schema_defaults` is the tool's own defaults, as JSON.
+  // what the call spends. `input_schema` is the tool's own inputSchema, as JSON:
+  // give it when the tool has one, so that its defaults are filled in and only
+  // arguments it reads count.
   Decision check_tool_call(const std::string& params_json, const std::string& resource = std::string(),
                            const std::string& amount = std::string(),
-                           const std::string& schema_defaults = std::string()) const {
+                           const std::string& input_schema = std::string()) const {
     using guard_detail::Json;
     return decided([&]() -> Decision {
       Json request = Json::object();
@@ -956,8 +958,7 @@ class Guard {
       }
       request.set("resource", Json::text_or_null(resource));
       request.set("amount", Json::text_or_null(amount));
-      request.set("schemaDefaults",
-                  schema_defaults.empty() ? Json::object() : Json::parse(schema_defaults));
+      request.set("inputSchema", input_schema.empty() ? Json() : Json::parse(input_schema));
       const Json read = guard_detail::ask_core(vouch_guard_rules, "toolCall", std::move(request));
       const Json& credential = read.at("credential");
       if (!credential.is_null() && !credential.is_text()) throw JsonError("the credential is not text");
@@ -1007,12 +1008,12 @@ class Guard {
   static Json json_of(const Call& call) {
     Json out = Json::object();
     out.set("action", Json::text(call.action));
-    out.set("resource", Json::text(call.resource));
+    out.set("resource", call.resource_error ? Json() : Json::text(call.resource));
     out.set("consume", Json::boolean(call.consume));
     if (call.amount) out.set("amount", Json::number(*call.amount));
-    if (!call.session_voucher.empty()) out.set("sessionVoucher", voucher(call.session_voucher));
-    const auto optional = [&](const char* name, const std::string& text) {
-      if (!text.empty()) out.set(name, Json::text(text));
+    if (call.session_voucher) out.set("sessionVoucher", voucher(*call.session_voucher));
+    const auto optional = [&](const char* name, const std::optional<std::string>& text) {
+      if (text) out.set(name, Json::text(*text));
     };
     optional("target", call.target);
     optional("tier", call.tier);

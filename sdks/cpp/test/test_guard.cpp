@@ -508,21 +508,30 @@ static void test_requests() {
   for (const std::string& text : hostile()) {
     vouch::Call call(text, text);
     call.target = call.tier = call.peer_spiffe_id = call.log_resource = call.session_voucher = text;
-    call.resource_as_sent = call.resource_error = text;
+    call.resource_as_sent = text;
     call.amount = 0.5;
     gate.check(text, call);
     const Json& sent = seen.at("call");
-    bool good = seen.at("credential").as_text() == text && seen.names().size() == 8 && sent.names().size() == 11;
-    for (const char* name : {"action", "resource", "target", "tier", "peerSpiffeId", "logResource", "resourceAsSent",
-                             "resourceError"}) {
+    bool good = seen.at("credential").as_text() == text && seen.names().size() == 8 && sent.names().size() == 10;
+    for (const char* name : {"action", "resource", "target", "tier", "peerSpiffeId", "logResource", "resourceAsSent"}) {
       good = good && sent.at(name).as_text() == text;
     }
     check(good && sent.at("consume").as_boolean() && sent.at("amount").dump() == "0.5", "hostile text stays in its place");
+    vouch::Call none("read", "not this");
+    none.resource_error = text;
+    gate.check(text, none);
+    check(seen.at("call").at("resource").is_null() && seen.at("call").at("resourceError").as_text() == text,
+          "a resource that could not be made");
   }
   gate.check("", vouch::Call("read", ""));
   check(seen.at("credential").is_null() && seen.at("call").dump() == "{\"action\":\"read\",\"resource\":\"\",\"consume\":true}" &&
             seen.at("revokedList").is_null() && seen.find("escrowKey") == nullptr,
         "what is not given is left out");
+  vouch::Call empty("read", "r");
+  empty.target = empty.peer_spiffe_id = "";
+  gate.check("{}", empty);
+  check(seen.at("call").at("target").as_text().empty() && seen.at("call").at("peerSpiffeId").as_text().empty(),
+        "empty text that is set is not left out");
   vouch::Call with_voucher("read", "r");
   with_voucher.session_voucher = "[{\"type\":\"SessionVoucher\"}]";
   gate.check("{}", with_voucher);
@@ -689,15 +698,16 @@ static void test_tool_call() {
                                }),
                                options);
   const std::string params = "{\"name\":\"read_customer\",\"arguments\":{\"id\":\"7\",\"note\":\"mine\"}}";
-  const vouch::Decision d = gate.check_tool_call(params, "customers/{id}", "cost", "{\"limit\":5}");
+  const vouch::Decision d = gate.check_tool_call(params, "customers/{id}", "cost", "{\"type\":\"object\"}");
   check(d && d.tool() == "read_customer" && d.arguments_json() == "{\"id\":7}", "the arguments that were checked");
   check(asked.at("call").dump() == call && asked.at("credential").as_text() == "{}", "the call goes back as it came");
   check(tool.at("params").dump() == params && tool.at("resource").as_text() == "customers/{id}" &&
-            tool.at("amount").as_text() == "cost" && tool.at("schemaDefaults").dump() == "{\"limit\":5}",
+            tool.at("amount").as_text() == "cost" && tool.at("inputSchema").dump() == "{\"type\":\"object\"}",
         "the core reads the request");
   gate.check_tool_call(params);
-  check(tool.at("resource").is_null() && tool.at("amount").is_null() && tool.at("schemaDefaults").dump() == "{}",
-        "no template and no defaults");
+  check(tool.at("resource").is_null() && tool.at("amount").is_null() && tool.at("inputSchema").is_null(),
+        "no template and no schema");
+  check(unusable(gate.check_tool_call(params, "", "", "{")), "a schema that is not JSON");
 
   step = done(decision("false", "\"no matching rule\""));
   const vouch::Decision refused = gate.check_tool_call(params);
@@ -1072,6 +1082,11 @@ static std::string text_member(const Json& object, const char* name) {
   const Json* found = object.find(name);
   return found != nullptr ? found->as_text_or_empty() : "";
 }
+static std::optional<std::string> optional_member(const Json& object, const char* name) {
+  const Json* found = object.find(name);
+  if (found == nullptr || found->is_null()) return std::nullopt;
+  return found->as_text();
+}
 
 // The host of one case: what it can be asked for, and what it says.
 struct CaseHost : vouch::ReplayStore {
@@ -1153,11 +1168,11 @@ static vouch::GuardOptions options_for(const Json& given, const std::shared_ptr<
 static vouch::Decision check_case(const vouch::Guard& gate, const Json& given) {
   const Json& call = given.at("call");
   vouch::Call out(call.at("action").as_text(), call.at("resource").as_text_or_empty());
-  out.target = text_member(call, "target");
-  out.tier = text_member(call, "tier");
-  out.resource_as_sent = text_member(call, "resourceAsSent");
-  out.resource_error = text_member(call, "resourceError");
-  out.peer_spiffe_id = text_member(call, "peerSpiffeId");
+  out.target = optional_member(call, "target");
+  out.tier = optional_member(call, "tier");
+  out.resource_as_sent = optional_member(call, "resourceAsSent");
+  out.resource_error = optional_member(call, "resourceError");
+  out.peer_spiffe_id = optional_member(call, "peerSpiffeId");
   if (const Json* voucher = call.find("sessionVoucher")) out.session_voucher = voucher->dump();
   if (const Json* consume = call.find("consume")) out.consume = consume->as_boolean();
   if (const Json* amount = call.find("amount")) out.amount = amount->as_number();
@@ -1377,9 +1392,24 @@ static void test_tool_calls(const Json& vector) {
       skip(name, text_member(given, "why"));
       continue;
     }
+    // The file gives the defaults. The schema they come from lists them, and the
+    // arguments of the call.
+    Json fields = Json::object();
+    const Json params = Json::parse(given.at("params").as_text());
+    const Json* sent = params.find("arguments");
+    if (sent != nullptr && !sent->is_null()) {
+      for (const std::string& argument : sent->names()) {
+        if (argument != "credential") fields.set(argument, Json::object());
+      }
+    }
+    for (const std::string& field : given.at("schemaDefaults").names()) {
+      fields.set(field, Json::object()).set("default", given.at("schemaDefaults").at(field));
+    }
+    Json schema = Json::object();
+    schema.set("properties", fields);
     asked = Json();
     const vouch::Decision d = gate.check_tool_call(given.at("params").as_text(), text_member(given, "resource"),
-                                                   text_member(given, "amount"), given.at("schemaDefaults").dump());
+                                                   text_member(given, "amount"), schema.dump());
     const Json& want = given.at("expect");
     const Json* refused = want.find("refused");
     if (refused != nullptr) {
@@ -1465,8 +1495,23 @@ static void test_real_guard() {
   check(tool && tool.tool() == "read_customer" && tool.arguments_json() == "{\"id\":7}",
         "a real tools/call: " + tool.reason() + " " + tool.detail() + " " + tool.note());
   check(gate.check_tool_call(params.dump(), "customers/{id}").reason() == vouch::REASON_ALREADY_USED, "the same one again");
+  params.set("requestState", Json::text("an answer"));
+  check(gate.check_tool_call(params.dump(), "customers/{id}").detail() == "each round of a call needs a new credential",
+        "the next round of the same call");
   params.set("arguments", Json::parse("{\"id\":8}"));
   check(!gate.check_tool_call(params.dump(), "customers/{id}"), "with other arguments");
+  params.set("arguments", Json::parse("{\"id\":7,\"credential\":\"mine\"}"));
+  const std::string schema = "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"credential\":{}}}";
+  check(gate.check_tool_call(params.dump(), "customers/{id}", "", schema).reason() == vouch::REASON_NOT_PROTECTED,
+        "a tool with a credential argument of its own");
+  Json more = Json::object();
+  more.set("name", Json::text("read_customer"));
+  more.set("arguments", Json::parse("{\"id\":7}"));
+  more.set("_meta", Json::object())
+      .set("com.vouch-protocol/credential", Json::text(agent.sign("read_customer", "crm", "customers/7")));
+  const vouch::Decision filled = gate.check_tool_call(
+      more.dump(), "customers/{id}", "", "{\"properties\":{\"id\":{},\"limit\":{\"default\":5}}}");
+  check(filled && Json::parse(filled.arguments_json()).at("limit").as_number() == 5, "the tool's default is filled in");
 }
 
 int main(int argc, char** argv) {
