@@ -99,6 +99,9 @@ def check_help(where: str, text: Any, problems: List[str]) -> None:
         (sentences(text) > 2, "is longer than two sentences"),
         (not text.rstrip().endswith((".", "?", "!")), "does not end a sentence"),
         ("\n" in text, "has a line break"),
+        # Sidecars send help in a response header, so it must be plain ASCII.
+        (any(ord(c) < 0x20 or ord(c) > 0x7E for c in text), "is not plain ASCII"),
+        (len(text) > 300, "is longer than 300 characters"),
     ]
     for bad, why in checks:
         if bad:
