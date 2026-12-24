@@ -71,7 +71,7 @@ def request(case):
     except (ValueError, TypeError, RecursionError):
         out["shape"] = "schema_invalid:the request cannot be canonicalized"
     if out["shape"] is None:
-        out["first"] = hs.first_heartbeat_problem(req)
+        out["first"] = hs._first_heartbeat_problem(req)
         held["key"] = case.get("resolverKey")
         out["signature"] = validator._check_signature(d, req.subject_did)
         validator.require_action_leaf_hashes = case["requireLeaves"]
