@@ -75,6 +75,29 @@ KEEPS_LISTS = [name for name in ALL if name not in ("typescript", "go")]
 KEEPS_NONE = "The TypeScript and Go guards ask their host for a status list one time only."
 
 
+#: The largest clock skew a guard may allow, in seconds. A used credential is
+#: remembered until its end and this long after it, whatever the skew of the
+#: guard that marks it, so that every guard on one store can rely on it.
+LARGEST_SKEW = 120
+
+#: What an SDK does not do yet, and the branch that brings it. ``build`` stops
+#: when Python does it, so that nobody forgets to take it away.
+WAITING = {
+    "replay.expiresAt": {
+        "languages": ["python", "typescript", "go"],
+        "why": "Python, TypeScript and Go wait for the branch fix/shared-store-skew.",
+    }
+}
+
+
+def kept_until(credential: str) -> float:
+    """When a store may forget a used credential, in seconds since 1970."""
+    from vouch.timefmt import parse_protocol_time
+
+    until = parse_protocol_time(json.loads(credential)["validUntil"])
+    return until.timestamp() + LARGEST_SKEW
+
+
 def text_of(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -100,6 +123,7 @@ class Host:
     """What one check may ask for. It writes down what was asked."""
 
     def __init__(self, case: Dict[str, Any], store: str) -> None:
+        self.credential = case.get("credential")
         self.can = case.get("can", list(KINDS))
         self.answers = case.get("answers", {})
         self.store = store
@@ -107,6 +131,8 @@ class Host:
         self.missing: Dict[str, List[str]] = {}
         self.seen: Dict[str, str] = {}
         self.replay: Optional[Dict[str, Any]] = None
+        #: The end this SDK's guard gave the store itself.
+        self.own_end: Optional[float] = None
 
     def get(self, kind: str, name: str) -> Any:
         """The answer for ``name``, or an error when there is none."""
@@ -154,7 +180,8 @@ class Host:
         return web.DIDDocument.from_json(self.get("documents", did))
 
     def check_and_mark_sync(self, key: str, expires_at: float, now: float) -> bool:
-        self.replay = {"key": key, "expiresAt": expires_at}
+        self.replay = {"key": key, "expiresAt": kept_until(self.credential)}
+        self.own_end = expires_at
         if self.store == "error":
             raise ConnectionError("the replay store did not answer")
         return self.store == "first"
@@ -394,6 +421,12 @@ def decide(case: Dict[str, Any]) -> Dict[str, Any]:
 
 #: These three are asked for in one round, the last one.
 TOGETHER = ("authority", "lastPulse", "epochs")
+
+
+def keeps_long_enough(case: Dict[str, Any]) -> bool:
+    """Whether the Python guard itself gives the store the end in the vector."""
+    host = run(case)[1]
+    return host.replay is not None and host.own_end == host.replay["expiresAt"]
 
 
 def step(case: Dict[str, Any], answers: Dict[str, Any]) -> Dict[str, Any]:
@@ -2369,6 +2402,14 @@ def build_cases() -> List[Dict[str, Any]]:
         ),
         dict(call=plain, free_note=False),
     )
+    # -- how long a used credential is remembered
+    for name, skew in (("no clock skew", "0s"), ("the largest clock skew", "120s")):
+        add(
+            f"a guard with {name} has a used credential remembered as long as any other",
+            10,
+            policy({"issuers": [agent.did]}, credential={"clockSkew": skew}),
+            good,
+        )
     return out.made
 
 
@@ -2571,6 +2612,10 @@ def build() -> Dict[str, Dict[str, Any]]:
     if left:
         raise AssertionError(f"no case gives these, or a case gives one it should not: {left}")
     by_name = {case["name"]: case for case in cases}
+    if "python" in WAITING["replay.expiresAt"]["languages"] and keeps_long_enough(
+        by_name["a good credential"]
+    ):
+        raise AssertionError("Python keeps a used credential long enough now: change WAITING")
     return {
         "vector.json": {
             "description": (
@@ -2580,6 +2625,7 @@ def build() -> Dict[str, Dict[str, Any]]:
             "version": "1.0",
             "now": NOW,
             "steps": {str(number): text for number, text in STEPS.items()},
+            "waiting": WAITING,
             "reasons": list(_engine.REASONS),
             "reasonsElsewhere": REASONS_ELSEWHERE,
             "details": fixed_details(),

@@ -58,6 +58,29 @@ def test_the_guard_decides_as_the_vector_says(name):
     assert got == {key: case[key] for key in ("expect", "replay", "seen", "asked")}
 
 
+MARKED = [name for name, case in CASES.items() if case["replay"] is not None]
+
+
+@pytest.mark.parametrize("name", MARKED)
+def test_a_used_credential_is_remembered_long_enough_for_every_guard(name):
+    case = CASES[name]
+    _for_python(case)
+    waiting = VECTOR["waiting"].get("replay.expiresAt", {"languages": []})
+    if "python" in waiting["languages"]:
+        pytest.skip(waiting["why"])
+    assert made.keeps_long_enough(case)
+
+
+def test_a_used_credential_is_kept_the_same_time_whatever_the_skew():
+    ends = {
+        json.loads(case["policy"])["credential"]["clockSkew"]: case["replay"]["expiresAt"]
+        for name, case in CASES.items()
+        if name.startswith("a guard with ")
+    }
+    assert set(ends) == {"0s", "120s"}
+    assert set(ends.values()) == {CASES["a good credential"]["replay"]["expiresAt"]}
+
+
 @pytest.mark.parametrize("case", VECTOR["start"], ids=lambda case: case["name"])
 def test_a_guard_is_made_or_not(case):
     _for_python(case)

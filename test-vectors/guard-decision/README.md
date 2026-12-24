@@ -39,7 +39,7 @@ Each entry of `cases` stands alone.
 | `authorityStates` | The authorities' own signed words, the same as in `answers.epochs`, for an SDK that keeps them itself. |
 | `spiffe` | The SPIFFE bindings this guard has, when it checks them. |
 | `expect` | The whole decision. See below. |
-| `replay` | What the replay store was asked to mark, or null when it was not asked. A refusal before step 9 never asks it. |
+| `replay` | What the replay store was asked to mark, or null when it was not asked. A refusal before step 9 never asks it. `expiresAt` is the credential's `validUntil` and 120 seconds, the largest clock skew a guard may allow. It is the same whatever the policy's own `clockSkew` is, since several guards may share one store. |
 | `seen` | The `did:webvh` versions the host is told to keep, by DID, for the life of the process. Empty when no log was accepted. A log that says its DID was given up is refused, and its version is kept all the same. |
 | `asked` | Everything the host was asked for, by kind, in the order the Python guard asks. |
 | `freeNote` | True when `note` is in the words of the language itself. Do not compare `note` and `log` then. |
@@ -77,6 +77,10 @@ guard says, one line for each problem, and null when it is made.
 `reasons` and `details` list every fixed text a guard can give. Each has at least
 one case, but for the few under `reasonsElsewhere` and `detailsElsewhere`, with
 the reason why.
+
+`waiting` names what some SDKs do not do yet: the member, the languages, and the
+branch that brings it. A runner of one of these languages does not compare that
+member, and reports the test for it as left out, with the reason.
 
 Step 7 looks at the verified credential in the same way as steps 3, 4 and 5 look
 at the claimed one. The two are the same text, so no case can end there.

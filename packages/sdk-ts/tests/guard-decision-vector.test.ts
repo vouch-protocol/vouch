@@ -193,10 +193,17 @@ async function decide(given: Obj): Promise<Obj> {
   };
 }
 
+/** Why this SDK does not give the store the vector's `expiresAt` yet, if it does not. */
+const waiting: Obj | undefined = vector.waiting['replay.expiresAt'];
+const endWaits: string | undefined = waiting?.languages.includes('typescript') ? waiting.why : undefined;
+
+/** `replay`, without the end when that still waits (it has a test of its own). */
+const compared = (replay: Obj | null): Obj | null => (replay && endWaits ? { key: replay.key } : replay);
+
 /** The decision a case wants, without what this SDK's decisions do not have. */
 function wanted(given: Obj): Obj {
   const { tier: _tier, ...decision } = given.expect;
-  return { decision, replay: given.replay, seen: given.seen, asked: given.asked };
+  return { decision, replay: compared(given.replay), seen: given.seen, asked: given.asked };
 }
 
 const inAnyOrder = (asked: Record<string, string[]>): Obj =>
@@ -270,7 +277,7 @@ describe('the guard decides as the vector says', () => {
         }
       }
       sayInOwnWords(given.name, got, want);
-      expect({ ...got, asked: inAnyOrder(got.asked) }).toEqual({ ...want, asked: inAnyOrder(want.asked) });
+      expect({ ...got, replay: compared(got.replay), asked: inAnyOrder(got.asked) }).toEqual({ ...want, asked: inAnyOrder(want.asked) });
     });
   }
 
@@ -286,6 +293,14 @@ describe('the guard decides as the vector says', () => {
     const elsewhere = Object.keys(vector.detailsElsewhere);
     expect([...own, ...spiffe].sort()).toEqual(vector.details.filter((text: string) => !elsewhere.includes(text)).sort());
   });
+});
+
+describe('a used credential is remembered long enough for every guard on one store', () => {
+  for (const given of cases.filter((each) => each.replay && forTypeScript(each))) {
+    test.skipIf(endWaits)(endWaits ? `${given.name} (${endWaits})` : given.name, async () => {
+      expect((await decide(given)).replay).toEqual(given.replay);
+    });
+  }
 });
 
 describe('a guard is made, or not, as the vector says', () => {
@@ -340,7 +355,7 @@ describe('the rounds of steps.json', () => {
           delete each.decision.note;
           delete each.decision.log;
         }
-        expect({ ...got, asked: inAnyOrder(got.asked) }).toEqual({ ...want, asked: inAnyOrder(want.asked) });
+        expect({ ...got, replay: compared(got.replay), asked: inAnyOrder(got.asked) }).toEqual({ ...want, asked: inAnyOrder(want.asked) });
       }
     });
   }
