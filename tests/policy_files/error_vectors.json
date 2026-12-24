@@ -5548,6 +5548,265 @@
     ]
    },
    "errors": []
+  },
+  {
+   "name": "rule except that holds an address after its start",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "--url=https://api.example/private"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but it holds \"://\" after its start, so a tool may read an address there"
+   ]
+  },
+  {
+   "name": "rule except whose first part holds two or more :",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "0:0:0:0:0:ffff:a9fe:a9fe"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but its first part or host holds two or more \":\", as an IPv6 address does, and no call to one is allowed where an except holds"
+   ]
+  },
+  {
+   "name": "rule except that is a file address with a ~ in its host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "file://~/secret"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be written plain, as a call it covers must be, but its host holds a \"~\", which a tool may read as a home folder"
+   ]
+  },
+  {
+   "name": "rule except whose block DID is not a did:web DID a caller can present",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp..example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:web DID a caller can present, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has a port with a leading zero",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example%3A0443",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:web DID a caller can present, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has an escaped dot in its domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp%2Eexample",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:web DID a caller can present, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has an escape in its path",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example:%2E%2E",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:web DID a caller can present, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block did:webvh DID has no SCID",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:webvh:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:webvh DID a caller can present, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has a path loads",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example:team:nightly",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
   }
  ]
 }

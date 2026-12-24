@@ -239,13 +239,18 @@ ENTRIES = [
     for entry in block["allow"]
 ]
 # This gate checks the action alone. A rule that says more than an action on
-# any target and resource needs vouch.Guard, which checks all of it.
-for entry in ENTRIES:
-    if (
-        not isinstance(entry.get("action"), str)
-        or entry["action"] in ("", "*")
-        or (entry.get("target"), entry.get("resource")) != ("*", "**")
-        or set(entry) - {"id", "action", "target", "resource"}
+# any target and resource needs vouch.Guard, which checks all of it. So does an
+# except in any block, as it can hold for this issuer through a grant.
+EVERY_ENTRY = [entry for block in POLICY["rules"] for entry in block["allow"]]
+for entry in EVERY_ENTRY:
+    mine = any(entry is own for own in ENTRIES)
+    if set(entry) - {"id", "action", "target", "resource"} or (
+        mine
+        and (
+            not isinstance(entry.get("action"), str)
+            or entry["action"] in ("", "*")
+            or (entry.get("target"), entry.get("resource")) != ("*", "**")
+        )
     ):
         raise SystemExit(
             "This starter gate checks the action alone, and a rule in the policy says more: "

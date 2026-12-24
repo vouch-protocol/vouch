@@ -2274,11 +2274,12 @@ def check_action(
         decision = RuleDecision(False, REASON_RESOURCE_OUTSIDE_SCOPE, fence=hit[0])
     else:
         decision = rules.check(did, action, target, resource, chain)
-    # Said for every other DID, so it tells nothing of the excepts.
+    # Said for another DID when the policy has an except. Whether it has one
+    # shows anyway, as only then does a refusal come with no command.
     under_grant = (
-        ""
-        if is_own
-        else " A caller under a grant is also held to the excepts of the DIDs in that grant."
+        " A caller under a grant is also held to the excepts of the DIDs in that grant."
+        if not is_own and rules.has_excepts
+        else ""
     )
     if decision.allow:
         return f"ALLOW: {action} on {resource} (rule {decision.rule_id}).{under_grant}"

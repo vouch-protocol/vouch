@@ -1303,13 +1303,30 @@ const PART_START = /(?:^|[/:?#])[ :]/;
 /** A part that ends in a dot or a space. */
 const ENDS_IN_DOT = /[. ](?:[/:?#]|$)/;
 
-/** In a name that is not a web address: a wildcard, a `#` inside a part, and a web scheme. */
+/**
+ * In a name that is not a web address: a wildcard, a `#` inside a part, and a
+ * web scheme with no letter, digit or `_` before it, as some read `https:host`
+ * and `--url=https:host` as an address.
+ */
 const NAME_WILDCARD = /[*?]/;
 const NAME_HASH = /[^/]#/;
-const NAME_SCHEME = /(?:^|[/: ])(?:https?|wss?|ftp|file):/i;
+const NAME_SCHEME = /(?:^|[^A-Za-z0-9_])(?:https?|wss?|ftp|file):/i;
 
 /** In a name that is not a web address: a `~` that a shell or a file tool reads as a home folder, as in `~/x`. */
 const NAME_HOME = /(?:^|[/: =])~/;
+
+/**
+ * Why a name whose first part, or an address whose host, has two or more `:`
+ * is not plain: a tool may read it as an IPv6 address, written without its
+ * brackets.
+ */
+const TWO_COLONS =
+  'its first part or host holds two or more ":", as an IPv6 address does, and no call to one is allowed where an except holds';
+
+/** How many times `text` holds `:`. */
+function colons(text: string): number {
+  return text.split(':').length - 1;
+}
 
 /**
  * Why a resource is not written plain, as an `except` needs a call to be, in
@@ -1329,11 +1346,14 @@ const NAME_HOME = /(?:^|[/: =])~/;
  *   and none that ends in a dot or a space;
  * - outside a web address, no `~` at the start or right after `/`, `:`, a
  *   space or `=`, as in `~/x`, no `*`, no `?`, a `#` only at the start of a
- *   part, as in `slack/#general`, and no web scheme, as in `https:host/path`;
+ *   part, as in `slack/#general`, no `://`, as in `--url=https://host` or
+ *   `jdbc:mysql://host`, no web scheme after anything but a letter, a digit or
+ *   `_`, as in `https:host/path`, and no first part with two or more `:`, as
+ *   an IPv6 address has;
  * - in a web address, no `*` in its path, no `+` in its scheme, as in
- *   `git+https`, no host with an empty label, as in `a..example`, and none that
- *   is a number written another way than an IPv4 address is, as in
- *   `ssh://127.1`.
+ *   `git+https`, no host with two or more `:`, no `~` in the host of a `file:`
+ *   address, no host with an empty label, as in `a..example`, and none that is
+ *   a number written another way than an IPv4 address is, as in `ssh://127.1`.
  *
  * With `pattern` it is an `except`, which may also hold `*`. The checks run in
  * this order in every language, so each names the same cause. Same as
@@ -1371,17 +1391,23 @@ export function plainProblem(resource: string, pattern = false): string | null {
     const wildcard = NAME_WILDCARD.exec(text);
     if (wildcard) return `it holds "${wildcard[0]}"`;
     if (NAME_HASH.test(text)) return 'it holds a "#" inside a part';
+    if (text.includes('://')) return 'it holds "://" after its start, so a tool may read an address there';
     if (NAME_SCHEME.test(text)) {
       return 'it holds a web scheme without its "//"; write a web address in full, as in https://host/path';
     }
+    if (colons(text.split('/')[0]) > 1) return TWO_COLONS;
     return null;
   }
   if (head.includes('*')) return 'it holds a "*" in its path';
-  const [start, host] = urlParts(resource);
-  if (methodAndScheme(start)[1].includes('+')) {
+  const [start, authority] = urlParts(resource);
+  const scheme = methodAndScheme(start)[1];
+  if (scheme.includes('+')) {
     return 'its scheme holds a "+", as in git+https, which a tool reads as another scheme';
   }
-  const [name] = hostAndPort(host.slice(host.lastIndexOf('@') + 1));
+  const host = authority.slice(authority.lastIndexOf('@') + 1);
+  if (colons(host) > 1) return TWO_COLONS;
+  if (scheme === 'file' && host.includes('~')) return 'its host holds a "~", which a tool may read as a home folder';
+  const [name] = hostAndPort(host);
   if (name.startsWith('.') || name.includes('..')) return 'its host has an empty part, as in a..example';
   return numberHostProblem(name, pattern);
 }
@@ -1407,24 +1433,12 @@ function asciiLower(text: string): string {
   return text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
-/** The schemes a fence reads as one, by the name it gives them: a server often answers the same path on each of them. */
-const SCHEME_FAMILY = new Map([
-  ['http', 'https'],
-  ['https', 'https'],
-  ['ws', 'https'],
-  ['wss', 'https'],
-  ['ssh', 'ssh'],
-  ['sftp', 'ssh'],
-  ['scp', 'ssh'],
-]);
-
 /**
  * A normalised resource (or, with `pattern`, an `except`) as a fence compares
  * them: its parts, with ASCII letters in lower case. A web address is `method
  * scheme://`, its host and its path parts, with nothing that leaves the server
- * or the path the same: no user name, query, fragment or `/` at the end,
- * `https` for http, ws and wss, `ssh` for sftp and scp, and no host for file. A
- * call with no port gets its scheme's own.
+ * or the path the same: no user name, query, fragment or `/` at the end, and
+ * no host for file. A call with no port gets its scheme's own.
  */
 function fenceParts(normalised: string, pattern: boolean): string[] {
   const folded = asciiLower(normalised);
@@ -1434,7 +1448,7 @@ function fenceParts(normalised: string, pattern: boolean): string[] {
   let host = scheme === 'file' ? '' : written.slice(written.lastIndexOf('@') + 1);
   if (host !== '' && !pattern && hostAndPort(host)[1] === null && FETCHED.has(scheme)) host += `:${OWN_PORTS[scheme]}`;
   const kept = parts.length > 0 && parts[parts.length - 1] === '' ? parts.slice(0, -1) : parts;
-  const shown = `${method} ${SCHEME_FAMILY.get(scheme) ?? scheme}://`;
+  const shown = `${method} ${scheme}://`;
   return [shown, ...(host === '**' ? ['*', '**'] : [host]), ...kept];
 }
 
@@ -1518,24 +1532,42 @@ function namedBy(word: string): string {
  * be a path on this computer, as `/etc/x` is `file:///etc/x`, a name after a
  * method word, an option sign or a drive, as in `GET reports`,
  * `--file=reports`, `@reports` or `c:reports` (see `withDrives`), or an address
- * without its scheme (see `noScheme`). A `file:` address may be the name of its
- * path, with or without its host and its drive: `file://reports/x` is
- * `reports/x` to some. An empty reading is the root, which everything is under.
+ * without its scheme (see `noScheme`), also after an option sign, as in
+ * `--url=169.254.169.254`. A `file:` address may be the name of its path, with
+ * or without its host and its drive: `file://reports/x` is `reports/x` to some.
+ * A web address whose path starts with a `~` part is also read without it, as
+ * ssh and scp read `host/~/x` as `x` in the home folder. An empty reading is
+ * the root, which everything is under.
  */
 function readings(call: string[], host = ''): string[][] | null {
   if (call[0].endsWith('://')) {
-    if (!call[0].endsWith(' file://')) return [call];
+    const out = [call];
+    if (call.length > 2 && call[2].startsWith('~')) out.push([...call.slice(0, 2), ...call.slice(3)]);
+    if (!call[0].endsWith(' file://')) return out;
     const path = call.slice(2);
-    return [call, ...withDrives(host ? [path, [host, ...path]] : [path])];
+    return [...out, ...withDrives(host ? [path, [host, ...path]] : [path])];
   }
   const names = [call];
   const word = call[0].slice(call[0].lastIndexOf(' ') + 1);
   if (word !== call[0]) names.push([word, ...call.slice(1)]);
+  const firsts = [call[0]];
   const named = namedBy(word);
-  if (named !== word) names.push(named ? [named, ...call.slice(1)] : call.slice(1));
-  const address = noScheme(call[0]);
-  if (address === null) return null;
-  return [...withDrives(names), [' file://', '', ...call], [NO_SCHEME, ...address, ...call.slice(1)]];
+  if (named !== word) {
+    names.push(named ? [named, ...call.slice(1)] : call.slice(1));
+    if (named) firsts.push(named);
+  }
+  const addresses: string[][] = [];
+  for (const first of firsts) {
+    const address = noScheme(first);
+    if (address === null) return null;
+    addresses.push([NO_SCHEME, ...address, ...call.slice(1)]);
+  }
+  return [...withDrives(names), [' file://', '', ...call], ...addresses];
+}
+
+/** Whether a fence's scheme (`scheme://`) fits a call's: every scheme fits every other, but `file` fits only itself. */
+function schemesFit(scheme: string, theirs: string): boolean {
+  return scheme === theirs || (scheme !== 'file://' && theirs !== 'file://');
 }
 
 /**
@@ -1544,7 +1576,10 @@ function readings(call: string[], host = ''): string[][] | null {
  *
  * - a method word that only one of them has does not count, and `GET` covers
  *   `HEAD`, which many servers answer with their GET handler;
- * - a fence or a call with no scheme (see `readings`) fits every scheme;
+ * - a scheme fits every scheme but `file`, which fits only itself, as many
+ *   clients answer one server and path on several schemes (`http` and `https`,
+ *   `postgres` and `postgresql`, `ssh` and `sftp`); a fence or a call with no
+ *   scheme (see `readings`) fits every scheme;
  * - an `except` with no port covers every port, and one with a port also a call
  *   with none, when the scheme's own port is not known;
  * - a `*` that is a host name's first label covers one label or more;
@@ -1555,7 +1590,7 @@ function fenceFits(pattern: string, segment: string, url: boolean, place: number
   if (url && place === 0 && pattern.endsWith('://')) {
     const [method, scheme] = pattern.split(' ');
     const [theirs, theirScheme] = segment.split(' ');
-    const same = scheme === theirScheme || pattern === NO_SCHEME || segment === NO_SCHEME;
+    const same = schemesFit(scheme, theirScheme) || pattern === NO_SCHEME || segment === NO_SCHEME;
     return same && (['', '*', '**', theirs].includes(method) || theirs === '' || (method === 'get' && theirs === 'head'));
   }
   if (url && place === 1) {
@@ -1627,7 +1662,7 @@ function entryFits(pattern: string, segment: string, url: boolean, place: number
     const [method, scheme] = pattern.split(' ');
     const [theirs, theirScheme] = segment.split(' ');
     return (
-      (scheme === theirScheme || pattern === NO_SCHEME) &&
+      (schemesFit(scheme, theirScheme) || pattern === NO_SCHEME) &&
       (['', '*', '**'].includes(method) ||
         (method === theirs && !['', '*', '**'].includes(theirs)) ||
         (method === 'get' && theirs === 'head'))
@@ -1726,16 +1761,52 @@ export function normalizeExcept(value: unknown, resource: string | null): string
   return normalised;
 }
 
+/** A DID as a block with an `except` must write it: `did:`, a method in lower case, `:` and printable ASCII with no space. */
+const BLOCK_DID = /^did:[a-z0-9]+:[!-~]+$/;
+
+/** In a `did:web` or `did:webvh` DID: a domain label, a port, a path segment and an SCID. */
+const WEB_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const WEB_PORT = /^[1-9][0-9]{0,4}$/;
+const WEB_SEGMENT = /^[A-Za-z0-9._-]+$/;
+const WEB_SCID = /^[1-9A-HJ-NP-Za-km-z]{46}$/;
+
+/**
+ * Whether a `did:web` or `did:webvh` DID, split at its `:` with its domain at
+ * `at`, is in the form a caller can present: a domain of lower-case letter,
+ * digit and hyphen labels that is not an IP address, then an optional `%3A`
+ * and a port from 1 to 65535, then path segments of letters, digits, `.`, `_`
+ * and `-` that are not `.` or `..`. A `did:webvh` also has its 46-character
+ * SCID, and a domain of two labels or more that is not `localhost`. Same as
+ * Python's `_web_did_fits`.
+ */
+function webDidFits(parts: string[], at: number): boolean {
+  const written = parts[at].replace(/%3[Aa]/g, '%3a');
+  const cut = written.indexOf('%3a');
+  const [domain, port] = cut < 0 ? [written, ''] : [written.slice(0, cut), written.slice(cut + 3)];
+  if (port && (!WEB_PORT.test(port) || Number(port) > 65535)) return false;
+  const labels = domain.split('.');
+  if (domain.length > 253 || !labels.every((label) => WEB_LABEL.test(label))) return false;
+  if (/^[0-9]+$/.test(labels[labels.length - 1]) || ipv4(labels) !== null) return false;
+  if (at === 3 && (!WEB_SCID.test(parts[2]) || labels.length < 2 || labels[labels.length - 1] === 'localhost')) {
+    return false;
+  }
+  return parts.slice(at + 1).every((part) => WEB_SEGMENT.test(part) && part !== '.' && part !== '..');
+}
+
 /**
  * What is wrong with the DID of a block that has an `except`, when no caller's
  * DID can match it, or null. Its excepts would then hold for nobody. A caller's
- * DID holds no `#` or `?` (those make a DID URL) and does not end in `:`, and a
+ * DID is `did:`, a method in lower case, `:` and printable ASCII with no space,
+ * holds no `#` or `?` (those make a DID URL) and does not end in `:`. A
  * `did:web` or `did:webvh` names its domain in lower case, with no dot at its
- * end. An escape such as `%3A` stays as it is. Same as Python's
- * `block_did_problem`.
+ * end, and is in the form `webDidFits` reads. An escape such as `%3A` stays as
+ * it is. Same as Python's `block_did_problem`.
  */
 export function blockDidProblem(did: unknown): string | null {
-  if (typeof did !== 'string' || !did.startsWith('did:')) return null;
+  if (typeof did !== 'string' || asciiLower(did.slice(0, 4)) !== 'did:') return null;
+  if (!BLOCK_DID.test(did)) {
+    return "is not written as a DID: did:, a method in lower case, :, and then no space, so no caller's DID matches it";
+  }
   const cuts = [did.indexOf('#'), did.indexOf('?')].filter((at) => at >= 0);
   if (cuts.length > 0) {
     const cut = Math.min(...cuts);
@@ -1745,11 +1816,13 @@ export function blockDidProblem(did: unknown): string | null {
   if (did.endsWith(':')) return `ends in ":", so no caller's DID matches it; write ${did.replace(/:+$/, '')}`;
   const parts = did.split(':');
   const at = parts[1] === 'web' ? 2 : parts[1] === 'webvh' ? 3 : undefined;
-  if (at === undefined || parts.length <= at) return null;
+  if (at === undefined) return null;
+  const cannot = `is not a did:${parts[1]} DID a caller can present, so no caller's DID matches it`;
+  if (parts.length <= at) return cannot;
   const pieces = parts[at].split(/(%[0-9A-Fa-f]{2})/);
   const lower = pieces.map((piece, i) => (i % 2 ? piece : asciiLower(piece))).join('');
   const domain = lower.replace(/\.+((?:%3[Aa][0-9]*)?)$/, '$1');
-  if (domain === parts[at]) return null;
+  if (domain === parts[at]) return webDidFits(parts, at) ? null : cannot;
   const shown = [...parts.slice(0, at), domain, ...parts.slice(at + 1)].join(':');
   if (domain !== lower) return `has a dot at the end of its domain, so no caller's DID matches it; write ${shown}`;
   return `has an upper-case letter in its domain, so no caller's DID matches it; write ${shown}`;
@@ -1818,11 +1891,12 @@ export class RuleSet {
    * their excepts and nothing else. Left out, the chain is not known, and the
    * excepts of every block hold. A fenced call gets `resource outside scope`,
    * as any call outside what is allowed does; only `fence` on the decision
-   * names the entry. `anyHost`: the caller picked the web address's host, as a
+   * names the entry. `options.anyHost`: the caller picked the web address's host, as a
    * web guard reads it from the Host header, so an `except` covers its path on
    * every host. Same as Python's `RuleSet.check`.
    *
-   * @throws TypeError `chain` is one string, not a list of DIDs.
+   * @throws TypeError `chain` is one string, not a list of DIDs, or `options`
+   *   is not an object.
    */
   check(
     did: string,
@@ -1830,9 +1904,10 @@ export class RuleSet {
     target: string,
     resource: string,
     chain?: readonly string[],
-    anyHost = false,
+    options: { anyHost?: boolean } = {},
   ): RuleDecision {
     checkChain(chain);
+    checkOptions(options);
     if (this.malformedReason !== undefined) {
       return { allow: false, reason: REASON_MALFORMED_RULES };
     }
@@ -1855,7 +1930,7 @@ export class RuleSet {
       if ((rule.action !== ANY && rule.action !== action) || (rule.target !== ANY && rule.target !== target)) continue;
       actMatched = true;
       if (resourceMatches(rule.resource, normalised)) {
-        const hit = this.fenceHit(did, action, target, resource, chain, false, anyHost);
+        const hit = this.fenceHit(did, action, target, resource, chain, { anyHost: options.anyHost });
         if (hit !== null) {
           return { allow: false, reason: REASON_RESOURCE_OUTSIDE_SCOPE, fence: hit.ruleId, notPlain: hit.notPlain };
         }
@@ -1882,10 +1957,12 @@ export class RuleSet {
    * caller's and `"*"` first and then the rest by DID, so the same entry is
    * named in every language. Where one holds, the resource as sent and in its
    * one form must be plain (see `isPlain`); one that is not, or is not usable,
-   * counts as fenced. `anyHost` is as in `check`. Same as Python's
+   * counts as fenced. `options.under` and `options.anyHost` are Python's
+   * `under` and `any_host`; `anyHost` is as in `check`. Same as Python's
    * `RuleSet.fence_hit`.
    *
-   * @throws TypeError `chain` is one string, not a list of DIDs.
+   * @throws TypeError `chain` is one string, not a list of DIDs, or `options`
+   *   is not an object.
    */
   fenceHit(
     did: string,
@@ -1893,10 +1970,12 @@ export class RuleSet {
     target: string,
     resource: string,
     chain?: readonly string[],
-    under = false,
-    anyHost = false,
+    options: { under?: boolean; anyHost?: boolean } = {},
   ): { ruleId: string; notPlain: boolean } | null {
     checkChain(chain);
+    checkOptions(options);
+    const under = options.under === true;
+    const anyHost = options.anyHost === true;
     const fenced = this.fenceMap();
     const others = chain === undefined ? [...fenced.keys()].sort(compareText) : chain;
     const entries: Rule[] = [];
@@ -1947,6 +2026,18 @@ function compareText(a: string, b: string): number {
  */
 function checkChain(chain: unknown): void {
   if (typeof chain === 'string') throw new TypeError('chain must be a list of DIDs, not one string');
+}
+
+/**
+ * Refuse options given as anything but an object, as in `true` for
+ * `{ under: true }`: the flag would be read as left out.
+ *
+ * @throws TypeError `options` is not an object.
+ */
+function checkOptions(options: unknown): void {
+  if (typeof options !== 'object' || options === null || Array.isArray(options)) {
+    throw new TypeError('options must be an object, as in { under: true } or { anyHost: true }');
+  }
 }
 
 /**

@@ -229,3 +229,26 @@ func fenceIDAnyChain(rs *RuleSet, did, action, target, resource string, under bo
 	id, _ := rs.FenceHit(did, action, target, resource, under)
 	return id
 }
+
+// A block with an except whose DID no caller can present does not load, as
+// its except would hold for nobody. Same DIDs as the shared "load:" vectors.
+func TestABlockDIDNoCallerCanPresentDoesNotLoad(t *testing.T) {
+	scid := strings.Repeat("Q", 46)
+	for _, did := range []string{
+		"did:web:me%2Eexample", "did:web:me.example%3A0443", "did:web:me..example", "did:web:me.example/",
+		"did:web:xn--me-.example", "did:web:me.example:%2E%2E", "did:web:127.0.0.1", "did:web:me.example%3A99999",
+		"did:webvh:me.example", "did:webvh:" + scid + ":localhost", "did:WEB:me.example", "did:Web:me.example",
+	} {
+		if blockDIDProblem(did) == "" {
+			t.Errorf("%s: loaded", did)
+		}
+	}
+	for _, did := range []string{
+		"did:web:me.example", "did:web:me.example:user:alice", "did:web:me.example%3A8443",
+		"did:web:me.example%3a443", "did:webvh:" + scid + ":me.example", "did:key:z6MkExample",
+	} {
+		if problem := blockDIDProblem(did); problem != "" {
+			t.Errorf("%s: %s", did, problem)
+		}
+	}
+}

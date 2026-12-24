@@ -1321,14 +1321,23 @@ _PART_START = re.compile(r"(?:^|[/:?#])[ :]")
 _ENDS_IN_DOT = re.compile(r"[. ](?:[/:?#]|$)")
 
 #: In a name that is not a web address: a wildcard, a ``#`` inside a part,
-#: and a web scheme, as some read ``https:host`` as an address.
+#: and a web scheme with no letter, digit or ``_`` before it, as some read
+#: ``https:host`` and ``--url=https:host`` as an address.
 _NAME_WILDCARD = re.compile(r"[*?]")
 _NAME_HASH = re.compile(r"[^/]#")
-_NAME_SCHEME = re.compile(r"(?:^|[/: ])(?:https?|wss?|ftp|file):", re.IGNORECASE)
+_NAME_SCHEME = re.compile(r"(?:^|[^A-Za-z0-9_])(?:https?|wss?|ftp|file):", re.IGNORECASE)
 
 #: In a name that is not a web address: a ``~`` that a shell or a file tool
 #: reads as a home folder, as in ``~/x``, ``~+/x`` or ``x=~u/x``.
 _NAME_HOME = re.compile(r"(?:^|[/: =])~")
+
+#: Why a name whose first part, or an address whose host, has two or more
+#: ``:`` is not plain: a tool may read it as an IPv6 address, written without
+#: its brackets.
+_TWO_COLONS = (
+    'its first part or host holds two or more ":", as an IPv6 address does, and no call '
+    "to one is allowed where an except holds"
+)
 
 
 def plain_problem(resource: str, pattern: bool = False) -> Optional[str]:
@@ -1349,12 +1358,15 @@ def plain_problem(resource: str, pattern: bool = False) -> Optional[str]:
       or a ``:``, and none that ends in a dot or a space;
     - outside a web address, no ``~`` at the start or right after ``/``,
       ``:``, a space or ``=``, as in ``~/x``, no ``*``, no ``?``, a ``#`` only
-      at the start of a part, as in ``slack/#general``, and no web scheme, as
-      in ``https:host/path``;
+      at the start of a part, as in ``slack/#general``, no ``://``, as in
+      ``--url=https://host`` or ``jdbc:mysql://host``, no web scheme after
+      anything but a letter, a digit or ``_``, as in ``https:host/path``, and
+      no first part with two or more ``:``, as an IPv6 address has;
     - in a web address, no ``*`` in its path, no ``+`` in its scheme, as in
-      ``git+https``, no host with an empty label, as in ``a..example``, and
-      none that is a number written another way than an IPv4 address is, as
-      in ``ssh://127.1``.
+      ``git+https``, no host with two or more ``:``, no ``~`` in the host of a
+      ``file:`` address, no host with an empty label, as in ``a..example``,
+      and none that is a number written another way than an IPv4 address is,
+      as in ``ssh://127.1``.
 
     With ``pattern`` it is an ``except``, which may also hold ``*``. The
     checks run in this order in every language, so each names the same
@@ -1389,17 +1401,28 @@ def plain_problem(resource: str, pattern: bool = False) -> Optional[str]:
             return f'it holds "{wildcard.group()}"'
         if _NAME_HASH.search(text):
             return 'it holds a "#" inside a part'
+        if "://" in text:
+            return 'it holds "://" after its start, so a tool may read an address there'
         if _NAME_SCHEME.search(text):
             return (
                 'it holds a web scheme without its "//"; write a web address in full, as in '
                 "https://host/path"
             )
+        if text.partition("/")[0].count(":") > 1:
+            return _TWO_COLONS
         return None
     if "*" in head:
         return 'it holds a "*" in its path'
-    if "+" in _method_and_scheme(_url_parts(resource)[0])[1]:
+    start, authority = _url_parts(resource)[:2]
+    scheme = _method_and_scheme(start)[1]
+    if "+" in scheme:
         return 'its scheme holds a "+", as in git+https, which a tool reads as another scheme'
-    name, _port = _host_and_port(_url_parts(resource)[1].rpartition("@")[2])
+    host = authority.rpartition("@")[2]
+    if host.count(":") > 1:
+        return _TWO_COLONS
+    if scheme == "file" and "~" in host:
+        return 'its host holds a "~", which a tool may read as a home folder'
+    name, _port = _host_and_port(host)
     if name.startswith(".") or ".." in name:
         return "its host has an empty part, as in a..example"
     return _number_host_problem(name, pattern)
@@ -1412,26 +1435,13 @@ def is_plain(resource: str, pattern: bool = False) -> bool:
     return plain_problem(resource, pattern) is None
 
 
-#: The schemes a fence reads as one, by the name it gives them: a server
-#: often answers the same path on each of them.
-_SCHEME_FAMILY = {
-    "http": "https",
-    "https": "https",
-    "ws": "https",
-    "wss": "https",
-    "ssh": "ssh",
-    "sftp": "ssh",
-    "scp": "ssh",
-}
-
-
 def _fence_parts(normalised: str, pattern: bool) -> List[str]:
     """A normalised resource (or, with ``pattern``, an ``except``) as a fence
     compares them: its parts, with ASCII letters in lower case. A web address
     is ``method scheme://``, its host and its path parts, with nothing that
     leaves the server or the path the same: no user name, query, fragment or
-    ``/`` at the end, ``https`` for http, ws and wss, ``ssh`` for sftp and
-    scp, and no host for file. A call with no port gets its scheme's own."""
+    ``/`` at the end, and no host for file. A call with no port gets its
+    scheme's own."""
     folded = normalised.translate(_ASCII_LOWER)
     if not _url_start(folded):
         return folded.split("/")
@@ -1442,7 +1452,6 @@ def _fence_parts(normalised: str, pattern: bool) -> List[str]:
         host += f":{_OWN_PORTS[scheme]}"
     if parts and not parts[-1]:
         parts = parts[:-1]
-    scheme = _SCHEME_FAMILY.get(scheme, scheme)
     return [f"{method} {scheme}://", *(["*", "**"] if host == "**" else [host]), *parts]
 
 
@@ -1523,26 +1532,44 @@ def _readings(call: List[str], file_host: str = "") -> Optional[List[List[str]]]
     ``file:///etc/x``, a name after a method word, an option sign or a
     drive, as in ``GET reports``, ``--file=reports``, ``@reports`` or
     ``c:reports`` (see :func:`_with_drives`), or an address without its
-    scheme (see :func:`_no_scheme`). A ``file:`` address may be the name of
-    its path, with or without its host (``file_host``) and its drive:
-    ``file://reports/x`` is ``reports/x`` to some. An empty reading is the
-    root, which everything is under."""
+    scheme (see :func:`_no_scheme`), also after an option sign, as in
+    ``--url=169.254.169.254``. A ``file:`` address may be the name of its
+    path, with or without its host (``file_host``) and its drive:
+    ``file://reports/x`` is ``reports/x`` to some. A web address whose path
+    starts with a ``~`` part is also read without it, as ssh and scp read
+    ``host/~/x`` as ``x`` in the home folder. An empty reading is the root,
+    which everything is under."""
     if call[0].endswith("://"):
+        out = [call]
+        if call[2:3] and call[2].startswith("~"):
+            out.append([*call[:2], *call[3:]])
         if not call[0].endswith(" file://"):
-            return [call]
+            return out
         path = call[2:]
-        return [call, *_with_drives([path, *([[file_host, *path]] if file_host else [])])]
+        return [*out, *_with_drives([path, *([[file_host, *path]] if file_host else [])])]
     names = [call]
     word = call[0].rpartition(" ")[2]
     if word != call[0]:
         names.append([word, *call[1:]])
+    firsts = [call[0]]
     named = _named_by(word)
     if named != word:
         names.append([named, *call[1:]] if named else call[1:])
-    address = _no_scheme(call[0])
-    if address is None:
-        return None
-    return [*_with_drives(names), [" file://", "", *call], [_NO_SCHEME, *address, *call[1:]]]
+        if named:
+            firsts.append(named)
+    addresses = []
+    for first in firsts:
+        address = _no_scheme(first)
+        if address is None:
+            return None
+        addresses.append([_NO_SCHEME, *address, *call[1:]])
+    return [*_with_drives(names), [" file://", "", *call], *addresses]
+
+
+def _schemes_fit(scheme: str, theirs: str) -> bool:
+    """Whether a fence's scheme (``scheme://``) fits a call's: every scheme
+    fits every other, but ``file`` fits only itself."""
+    return scheme == theirs or "file://" not in (scheme, theirs)
 
 
 def _fence_fits(pattern: str, segment: str, url: bool, place: int) -> bool:
@@ -1551,7 +1578,10 @@ def _fence_fits(pattern: str, segment: str, url: bool, place: int) -> bool:
 
     - a method word that only one of them has does not count, and ``GET``
       covers ``HEAD``, which many servers answer with their GET handler;
-    - a fence or a call with no scheme (see :func:`_readings`) fits every
+    - a scheme fits every scheme but ``file``, which fits only itself, as
+      many clients answer one server and path on several schemes (``http``
+      and ``https``, ``postgres`` and ``postgresql``, ``ssh`` and ``sftp``);
+      a fence or a call with no scheme (see :func:`_readings`) fits every
       scheme;
     - an ``except`` with no port covers every port, and one with a port also
       a call with none, when the scheme's own port is not known;
@@ -1561,7 +1591,7 @@ def _fence_fits(pattern: str, segment: str, url: bool, place: int) -> bool:
     if url and place == 0 and pattern.endswith("://"):
         method, scheme = pattern.split(" ")
         theirs, their_scheme = segment.split(" ")
-        same = scheme == their_scheme or _NO_SCHEME in (pattern, segment)
+        same = _schemes_fit(scheme, their_scheme) or _NO_SCHEME in (pattern, segment)
         return same and (
             method in ("", "*", "**", theirs) or not theirs or (method, theirs) == ("get", "head")
         )
@@ -1639,7 +1669,7 @@ def _entry_fits(pattern: str, segment: str, url: bool, place: int) -> bool:
     if url and place == 0:
         method, scheme = pattern.split(" ")
         theirs, their_scheme = segment.split(" ")
-        return (scheme == their_scheme or pattern == _NO_SCHEME) and (
+        return (_schemes_fit(scheme, their_scheme) or pattern == _NO_SCHEME) and (
             method in ("", "*", "**")
             or (method == theirs and theirs not in ("", "*", "**"))
             or (method, theirs) == ("get", "head")
@@ -1731,15 +1761,56 @@ def normalize_except(value: Any, resource: Optional[str]) -> str:
     return normalised
 
 
+#: A DID as a block with an ``except`` must write it: ``did:``, a method in
+#: lower case, ``:`` and printable ASCII with no space.
+_BLOCK_DID = re.compile(r"did:[a-z0-9]+:[!-~]+")
+
+#: In a ``did:web`` or ``did:webvh`` DID: a domain label, a port, a path
+#: segment and an SCID.
+_WEB_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+_WEB_PORT = re.compile(r"[1-9][0-9]{0,4}")
+_WEB_SEGMENT = re.compile(r"[A-Za-z0-9._-]+")
+_WEB_SCID = re.compile(r"[1-9A-HJ-NP-Za-km-z]{46}")
+
+
+def _web_did_fits(parts: List[str], at: int) -> bool:
+    """Whether a ``did:web`` or ``did:webvh`` DID, split at its ``:`` with
+    its domain at ``at``, is in the form a caller can present: a domain of
+    lower-case letter, digit and hyphen labels that is not an IP address,
+    then an optional ``%3A`` and a port from 1 to 65535, then path segments
+    of letters, digits, ``.``, ``_`` and ``-`` that are not ``.`` or ``..``.
+    A ``did:webvh`` also has its 46-character SCID, and a domain of two
+    labels or more that is not ``localhost``."""
+    domain, _, port = re.sub(r"%3[Aa]", "%3a", parts[at]).partition("%3a")
+    if port and (not _WEB_PORT.fullmatch(port) or int(port) > 65535):
+        return False
+    labels = domain.split(".")
+    if len(domain) > 253 or not all(_WEB_LABEL.fullmatch(label) for label in labels):
+        return False
+    if labels[-1].isdigit() or _ipv4(labels) is not None:
+        return False
+    if at == 3 and (
+        not _WEB_SCID.fullmatch(parts[2]) or len(labels) < 2 or labels[-1] == "localhost"
+    ):
+        return False
+    return all(_WEB_SEGMENT.fullmatch(p) and p not in (".", "..") for p in parts[at + 1 :])
+
+
 def block_did_problem(did: Any) -> Optional[str]:
     """What is wrong with the DID of a block that has an ``except``, when no
     caller's DID can match it, or None. Its excepts would then hold for
-    nobody. A caller's DID holds no ``#`` or ``?`` (those make a DID URL) and
-    does not end in ``:``, and a ``did:web`` or ``did:webvh`` names its domain
-    in lower case, with no dot at its end. An escape such as ``%3A`` stays as
-    it is."""
-    if not isinstance(did, str) or not did.startswith("did:"):
+    nobody. A caller's DID is ``did:``, a method in lower case, ``:`` and
+    printable ASCII with no space, holds no ``#`` or ``?`` (those make a DID
+    URL) and does not end in ``:``. A ``did:web`` or ``did:webvh`` names its
+    domain in lower case, with no dot at its end, and is in the form
+    :func:`_web_did_fits` reads. An escape such as ``%3A`` stays as it is."""
+    if not isinstance(did, str) or did[:4].translate(_ASCII_LOWER) != "did:":
         return None
+    if not _BLOCK_DID.fullmatch(did):
+        return (
+            "is not written as a DID: did:, a method in lower case, :, and then no space, "
+            "so no caller's DID matches it"
+        )
     cut = min((at for at in (did.find("#"), did.find("?")) if at >= 0), default=-1)
     if cut >= 0:
         shown = did[:cut].rstrip(":")
@@ -1750,13 +1821,17 @@ def block_did_problem(did: Any) -> Optional[str]:
         return f'ends in ":", so no caller\'s DID matches it; write {did.rstrip(":")}'
     parts = did.split(":")
     at = {"web": 2, "webvh": 3}.get(parts[1]) if len(parts) > 1 else None
-    if at is None or len(parts) <= at:
+    if at is None:
         return None
+    if len(parts) <= at:
+        return f"is not a did:{parts[1]} DID a caller can present, so no caller's DID matches it"
     pieces = re.split(r"(%[0-9A-Fa-f]{2})", parts[at])
     lower = "".join(p if i % 2 else p.translate(_ASCII_LOWER) for i, p in enumerate(pieces))
     domain = re.sub(r"\.+((?:%3[Aa][0-9]*)?)$", r"\1", lower)
     if domain == parts[at]:
-        return None
+        if _web_did_fits(parts, at):
+            return None
+        return f"is not a did:{parts[1]} DID a caller can present, so no caller's DID matches it"
     shown = ":".join([*parts[:at], domain, *parts[at + 1 :]])
     if domain != lower:
         return f"has a dot at the end of its domain, so no caller's DID matches it; write {shown}"

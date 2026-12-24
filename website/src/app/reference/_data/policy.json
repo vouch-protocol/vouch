@@ -682,6 +682,14 @@
         {
           "value": null,
           "message": "has a dot at the end of its domain, so no caller's DID matches it; write did:web:corp.example"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:webvh DID a caller can present, so no caller's DID matches it"
         }
       ]
     },
@@ -1029,7 +1037,7 @@
       "key": "rules.[].allow.[].except",
       "pointer": "/rules/[]/allow/[]/except",
       "section": "rules",
-      "description": "Parts of this entry's resource to leave out, written like resource. Each covers the names it matches and everything under them. What they cover is refused for this entry's action and target, whatever any other entry allows: in this block, in the \"*\" block, and in the block of every DID in the caller's grant. Each must lie inside resource, must not be all of it, must have no query or fragment, and must be written plain: printable ASCII with no escape, quote, bracket or shell sign such as $name, & or ~, and no wildcard but *. A call this entry's action and target cover must then be written plain too, with no * outside the query of a web address. Letters compare in either case, and a web address covers every port unless it names one other than its scheme's own. One written as a name that starts with a host, such as 169.254.169.254, also covers that host on every scheme.",
+      "description": "Parts of this entry's resource to leave out, written like resource. Each covers the names it matches and everything under them. What they cover is refused for this entry's action and target, whatever any other entry allows: in this block, in the \"*\" block, and in the block of every DID in the caller's grant. Each must lie inside resource, must not be all of it, must have no query or fragment, and must be written plain: printable ASCII with no escape, quote, bracket or shell sign such as $name, & or ~, and no wildcard but *. A call this entry's action and target cover must then be written plain too, with no * outside the query of a web address, no web address inside a name, as in --url=https://host, and no IPv6 address. Letters compare in either case, and a web address covers every scheme but file: and every port unless it names one other than its scheme's own. One written as a name that starts with a host, such as 169.254.169.254, also covers that host on every scheme.",
       "type": "list of strings",
       "allowed": "1 to 64 items",
       "example": [

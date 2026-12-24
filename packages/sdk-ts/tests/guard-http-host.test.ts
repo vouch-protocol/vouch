@@ -737,3 +737,36 @@ describe('an except holds whatever host the client names', () => {
     expect(await ask('/a/public/x')).toBe(true);
   });
 });
+
+describe('an except that names only a host refuses every request of its entry', () => {
+  it.each(['169.254.169.254', 'admin.corp.example', 'https://admin.corp.example'])('except %s', async (fence) => {
+    for (const [action, refused] of [
+      ['*', true],
+      ['fetch', false],
+    ] as const) {
+      const allow = [
+        ...(action === 'fetch' ? [{ action: 'call', resource: '**' }] : []),
+        { action, resource: '**', except: [fence] },
+      ];
+      const policy = policyFromObject(
+        {
+          version: 1,
+          target: TARGET,
+          trust: { issuers: [agent.did] },
+          checks: { revocation: false },
+          rules: [{ did: agent.did, allow }],
+        },
+        { env: {} },
+      );
+      const g = new Guard(policy, { replayStore: new MemoryReplayStore() });
+      const host = 'api.example';
+      const request = new Request(`https://${host}/a/public/x`, {
+        headers: { host, 'Vouch-Credential': await credential(`GET https://${host}/a/public/x`) },
+      });
+      const decision = await checkRequest(g, request, { action: 'call' });
+      expect([action, decision.allowed, decision.allowed ? '' : decision.reason]).toEqual(
+        refused ? [action, false, 'resource outside scope'] : [action, true, ''],
+      );
+    }
+  });
+});

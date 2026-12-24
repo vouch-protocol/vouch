@@ -10057,7 +10057,7 @@
       "id": "cl-except-a-call-must-be-plain",
       "source": "CHANGELOG.md",
       "line": 13,
-      "text": "A call with an escape such as `%70`, a `*` or `?` in a name or in the path of a web address, `[ ]` or `{ }`, a quote, a shell sign such as `$name` or `&`, a dot at the end of a name or an IPv6 address is refused there.",
+      "text": "A call with an escape such as `%70`, a `*` or `?` in a name or in the path of a web address, `[ ]` or `{ }`, a quote, a shell sign such as `$name`, `&` or `~`, a dot at the end of a name, a `+` in the scheme of a web address (as in `git+https`), a web address inside a name (as in `--url=https://host` or `jdbc:mysql://host`) or an IPv6 address, with or without its brackets, is refused there.",
       "languages": [
         "python",
         "typescript",
@@ -10154,7 +10154,7 @@
       "id": "spec-except-resource-must-be-plain",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 941,
-      "text": "A resource that is not plain is refused there, because a server, or a tool behind it, may read such a name as another one: an escape, a wildcard, a quoted name, a shell variable or command, a stream name such as `::$DATA`, a short name such as `PRIVAT~1`, a path parameter after `;`, or a dot or space at the end of a part that a file system drops.",
+      "text": "A resource that is not plain is refused there, because a server, or a tool behind it, may read such a name as another one: an escape, a wildcard, a quoted name, a shell variable, home folder or command, a stream name such as `::$DATA`, a short name such as `PRIVAT~1`, a path parameter after `;`, or a dot or space at the end of a part that a file system drops.",
       "languages": [
         "python",
         "typescript",
@@ -10207,10 +10207,12 @@
     {
       "id": "spec-except-starter-verifiers-refuse-to-start",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 952,
-      "text": "The starter verifiers that `vouch onboard` writes check the action alone, so they refuse to start on a policy where an entry for their issuer says more than an action on any target and resource; a guard checks all of it.",
+      "line": 960,
+      "text": "The starter verifiers that `vouch onboard` writes check the action alone, so they refuse to start on a policy where an entry for their issuer says more than one named action (not empty and not `*`) on any target and resource, or where any entry in any block has a key other than `id`, `action`, `target` and `resource`, because an except in another block may hold for their issuer through a grant; a guard checks all of it.",
       "languages": [
-        "python"
+        "python",
+        "typescript",
+        "go"
       ],
       "tests": [
         "tests/test_policy_except.py::test_the_python_starter_gate_starts_only_on_rules_it_reads_in_full",
@@ -10263,6 +10265,50 @@
         "go-sidecar/policy::TestAGrantMayNotReachIntoAFence",
         "tests/test_policy_except.py::test_a_resource_hidden_by_an_encoding_is_refused_at_the_guard",
         "go-sidecar/signer::TestGuardHoldsTheRootsFenceForItsHelper"
+      ]
+    },
+    {
+      "id": "cl-except-host-only-refuses-every-request-in-a-web-guard",
+      "source": "CHANGELOG.md",
+      "line": 15,
+      "text": "An `except` that names a host and no path, such as `169.254.169.254` or `https://admin.corp.example`, then refuses every request that its entry's action and target cover.",
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "tests/test_guard_http_host.py::test_an_except_that_names_only_a_host_refuses_every_request_of_its_entry",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::except %s"
+      ]
+    },
+    {
+      "id": "spec-except-host-only-refuses-every-request-in-a-web-guard",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 958,
+      "text": "So in a web guard an except that names a host and no path, in any form, refuses every request that its entry's action and target cover.",
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "tests/test_guard_http_host.py::test_an_except_that_names_only_a_host_refuses_every_request_of_its_entry",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::except %s"
+      ]
+    },
+    {
+      "id": "spec-except-web-guard-host-is-picked-by-the-client",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 962,
+      "text": "A web guard takes the host of a call from the client, so an except it applies holds on every host and port, and one that names only a host refuses every request its entry covers.",
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "tests/test_guard_http_host.py::test_an_except_that_names_only_a_host_refuses_every_request_of_its_entry",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::except %s",
+        "tests/test_guard_http_host.py::test_an_except_holds_whatever_host_the_client_names",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::Host %s"
       ]
     }
   ]

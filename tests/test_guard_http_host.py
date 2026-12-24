@@ -1546,3 +1546,41 @@ def test_an_except_holds_whatever_host_the_client_names(host):
         app, "/a/public/x", with_host(signer, url, host), scheme="https", server=None
     )
     assert status == 200 and ran == ["a:public/x"]
+
+
+@pytest.mark.parametrize(
+    "fence", ["169.254.169.254", "admin.corp.example", "https://admin.corp.example"]
+)
+def test_an_except_that_names_only_a_host_refuses_every_request_of_its_entry(fence):
+    """In a web guard the client picks the host, so an except that names a
+    host and no path covers every path there. One on another action does not."""
+    did, signer = identity()
+    lists = [
+        [{"action": "*", "resource": "**", "except": [fence]}],
+        [
+            {"action": "call", "resource": "**"},
+            {"action": "fetch", "resource": "**", "except": [fence]},
+        ],
+    ]
+    for allow, refused in zip(lists, (True, False)):
+        guard = Guard(
+            policy(
+                {"issuers": [did]},
+                [{"did": did, "allow": allow}],
+                target=TARGET,
+                checks={"revocation": False},
+            ),
+            replay_store=MemoryNonceTracker(),
+        )
+        ran: List[str] = []
+        app = build_app(guard, ran)
+        host = "api.example"
+        url = f"GET https://{host}/a/public/x"
+        status, answer = asgi_call(
+            app, "/a/public/x", with_host(signer, url, host), scheme="https", server=None
+        )
+        if refused:
+            assert (status, reason(answer)) == (403, "resource outside scope")
+            assert ran == []
+        else:
+            assert status == 200 and ran == ["a:public/x"]

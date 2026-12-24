@@ -454,6 +454,37 @@ def test_check_action_holds_the_excepts_its_signing_tools_do(monkeypatch):
         assert allowed.startswith("ALLOW") and "excepts of the DIDs in that grant" in allowed
 
 
+@pytest.mark.parametrize(
+    "did",
+    ["did:web:me.example ", "did:web:me.example\t", "did:WEB:me.example", "did:web:me..example"],
+)
+def test_a_block_did_no_caller_can_present_does_not_load_through_either_loader(did):
+    from vouch.policy.rules import RuleError, load_policy_rules, load_rules
+
+    blocks = [{"did": did, "allow": [{**FENCED, "resource": "**", "except": ["reports/private"]}]}]
+    with pytest.raises(RuleError, match="no caller's DID matches it"):
+        load_policy_rules(blocks)
+    assert load_rules({"version": 2, "rules": blocks}).malformed_reason is not None
+
+
+def test_check_action_speaks_of_excepts_only_for_a_policy_that_has_one(monkeypatch):
+    from vouch.servers import mcp_signer
+
+    me_did, me = identity()
+    other = "did:web:helper.example"
+    document = {
+        "version": 1,
+        "rules": [read_all(me_did, "mine", "**"), read_all(other, "helper", "**")],
+    }
+    policy = Policy.from_dict(document, env={})
+    monkeypatch.setattr(mcp_signer, "resolve_signer", lambda: me)
+    monkeypatch.setattr(mcp_signer, "_operator_grant", lambda own: NoGrant)
+    monkeypatch.setattr(mcp_signer, "_policy", lambda: policy)
+    answer = mcp_signer.check_action("read", TARGET, "reports/q3.txt", other)
+    assert answer == "ALLOW: read on reports/q3.txt (rule helper)."
+    assert mcp_signer.check_action("read", TARGET, "reports/q3.txt", me_did).startswith("ALLOW")
+
+
 class NoGrant:
     parent = None
 
@@ -681,6 +712,20 @@ def gate_policy(limit, without=None):
     return document
 
 
+def gate_policy_with_root(root_entry):
+    """A policy the gate reads in full for its issuer, plus a block for a root
+    the issuer may act under."""
+    document = gate_policy({})
+    document["rules"].append({"did": "did:key:z6MkRootExample", "allow": [root_entry]})
+    return document
+
+
+#: A root's entry that holds for the issuer through a grant, which the gate
+#: does not read, and one that does not.
+ROOT_FENCE = {"action": "read", "target": "*", "resource": "**", "except": ["reports/private"]}
+ROOT_OPEN = {"action": "*", "target": "files", "resource": "reports/**"}
+
+
 def gate(lang, policy):
     """The starter gate for ``lang``, for the policy file ``policy``."""
     from vouch.tools import onboard
@@ -711,6 +756,12 @@ def test_the_python_starter_gate_starts_only_on_rules_it_reads_in_full(tmp_path,
         scope = {"__name__": "gate"}
         exec(code, scope)
         assert scope["ALLOWED_ACTIONS"]
+        policy.write_text(json.dumps(gate_policy_with_root(ROOT_OPEN)))
+        exec(code, {"__name__": "gate"})
+        policy.write_text(json.dumps(gate_policy_with_root(ROOT_FENCE)))
+        with pytest.raises(SystemExit, match="checks the action alone"):
+            exec(code, {"__name__": "gate"})
+        policy.write_text(json.dumps(gate_policy({})))
         for missing in ("target", "resource", "action"):
             policy.write_text(json.dumps(gate_policy({}, without=missing)))
             with pytest.raises(SystemExit, match="checks the action alone"):
@@ -745,6 +796,9 @@ def test_the_typescript_starter_gate_starts_only_on_rules_it_reads_in_full(tmp_p
         done = starts(gate_policy(limit))
         assert done.returncode != 0 and "checks the action alone" in done.stderr, limit
     assert starts(gate_policy({}, without="resource")).returncode != 0
+    assert starts(gate_policy_with_root(ROOT_OPEN)).returncode == 0
+    fenced = starts(gate_policy_with_root(ROOT_FENCE))
+    assert fenced.returncode != 0 and "checks the action alone" in fenced.stderr
 
 
 def test_the_go_starter_gate_starts_only_on_rules_it_reads_in_full(tmp_path):
@@ -781,6 +835,9 @@ def test_the_go_starter_gate_starts_only_on_rules_it_reads_in_full(tmp_path):
         done = starts(gate_policy(limit))
         assert done.returncode != 0 and "checks the action alone" in done.stderr, limit
     assert starts(gate_policy({}, without="resource")).returncode != 0
+    assert starts(gate_policy_with_root(ROOT_OPEN)).returncode == 0
+    fenced = starts(gate_policy_with_root(ROOT_FENCE))
+    assert fenced.returncode != 0 and "checks the action alone" in fenced.stderr
 
 
 # -- what the server's log and the owner's tools say --------------------------

@@ -995,13 +995,18 @@ ENTRIES = [
     for entry in block["allow"]
 ]
 # This gate checks the action alone. A rule that says more than an action on
-# any target and resource needs vouch.Guard, which checks all of it.
-for entry in ENTRIES:
-    if (
-        not isinstance(entry.get("action"), str)
-        or entry["action"] in ("", "*")
-        or (entry.get("target"), entry.get("resource")) != ("*", "**")
-        or set(entry) - {"id", "action", "target", "resource"}
+# any target and resource needs vouch.Guard, which checks all of it. So does an
+# except in any block, as it can hold for this issuer through a grant.
+EVERY_ENTRY = [entry for block in POLICY["rules"] for entry in block["allow"]]
+for entry in EVERY_ENTRY:
+    mine = any(entry is own for own in ENTRIES)
+    if set(entry) - {"id", "action", "target", "resource"} or (
+        mine
+        and (
+            not isinstance(entry.get("action"), str)
+            or entry["action"] in ("", "*")
+            or (entry.get("target"), entry.get("resource")) != ("*", "**")
+        )
     ):
         raise SystemExit(
             "This starter gate checks the action alone, and a rule in the policy says more: "
@@ -1059,12 +1064,15 @@ const ENTRIES: Entry[] = POLICY.rules
   .filter((block: { did: string }) => block.did === ISSUER_DID || block.did === "*")
   .flatMap((block: { allow: Entry[] }) => block.allow);
 // This gate checks the action alone. A rule that says more than an action on
-// any target and resource needs the SDK's Guard, which checks all of it.
+// any target and resource needs the SDK's Guard, which checks all of it. So
+// does an except in any block, as it can hold for this issuer through a grant.
 const READ = ["id", "action", "target", "resource"];
-for (const entry of ENTRIES) {
+const EVERY_ENTRY: Entry[] = POLICY.rules.flatMap((block: { allow: Entry[] }) => block.allow);
+for (const entry of EVERY_ENTRY) {
   const more = Object.keys(entry).some((key) => !READ.includes(key));
   const action = entry.action;
-  if (more || typeof action !== "string" || action === "" || action === "*" || entry.target !== "*" || entry.resource !== "**") {
+  const mine = ENTRIES.includes(entry);
+  if (more || (mine && (typeof action !== "string" || action === "" || action === "*" || entry.target !== "*" || entry.resource !== "**"))) {
     throw new Error(
       "This starter gate checks the action alone, and a rule in the policy says more: " +
         'an action that is empty or "*", a target other than "*", a resource other than "**", or another key. ' +
@@ -1193,15 +1201,14 @@ func loadAllowed(path string) (map[string]bool, error) {
 	}
 	allowed := map[string]bool{}
 	for _, block := range doc.Rules {
-		if block.DID != IssuerDID && block.DID != "*" {
-			continue
-		}
+		mine := block.DID == IssuerDID || block.DID == "*"
 		for _, entry := range block.Allow {
 			// This gate checks the action alone. A rule that says more than an
 			// action on any target and resource needs the policy package's
-			// Guard, which checks all of it.
+			// Guard, which checks all of it. So does an except in any block, as
+			// it can hold for this issuer through a grant.
 			action, _ := entry["action"].(string)
-			more := action == "" || action == "*" || entry["target"] != "*" || entry["resource"] != "**"
+			more := mine && (action == "" || action == "*" || entry["target"] != "*" || entry["resource"] != "**")
 			for key := range entry {
 				more = more || (key != "id" && key != "action" && key != "target" && key != "resource")
 			}
@@ -1210,7 +1217,9 @@ func loadAllowed(path string) (map[string]bool, error) {
 					`more: an action that is empty or "*", a target other than "*", a resource other than "**", or another key. ` +
 					"Check calls with the Guard of the go-sidecar policy package, which reads all of the policy")
 			}
-			allowed[action] = true
+			if mine {
+				allowed[action] = true
+			}
 		}
 	}
 	if len(allowed) == 0 {

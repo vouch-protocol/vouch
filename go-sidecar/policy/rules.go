@@ -1472,13 +1472,20 @@ var (
 
 // In a name that is not a web address: a "~" that a shell or a file tool reads
 // as a home folder, as in "~/x", a wildcard, a "#" inside a part, and a web
-// scheme, as some read "https:host" as an address.
+// scheme with no letter, digit or "_" before it, as some read "https:host" and
+// "--url=https:host" as an address.
 var (
 	nameHome     = regexp.MustCompile(`(?:^|[/: =])~`)
 	nameWildcard = regexp.MustCompile(`[*?]`)
 	nameHash     = regexp.MustCompile(`[^/]#`)
-	nameScheme   = regexp.MustCompile(`(?i)(?:^|[/: ])(?:https?|wss?|ftp|file):`)
+	nameScheme   = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_])(?:https?|wss?|ftp|file):`)
 )
+
+// twoColons is why a name whose first part, or an address whose host, has two
+// or more ":" is not plain: a tool may read it as an IPv6 address, written
+// without its brackets.
+const twoColons = `its first part or host holds two or more ":", as an IPv6 address does, and no call ` +
+	"to one is allowed where an except holds"
 
 // IsPlain reports whether a resource is written plain, as an except needs a
 // call to be (see PlainProblem).
@@ -1503,10 +1510,14 @@ func IsPlain(resource string) bool {
 //     and none that ends in a dot or a space;
 //   - outside a web address, no "~" at the start or right after "/", ":", a
 //     space or "=", as in "~/x", no "*", no "?", a "#" only at the start of a
-//     part, as in "slack/#general", and no web scheme, as in "https:host/path";
+//     part, as in "slack/#general", no "://", as in "--url=https://host" or
+//     "jdbc:mysql://host", no web scheme after anything but a letter, a digit
+//     or "_", as in "https:host/path", and no first part with two or more ":",
+//     as an IPv6 address has;
 //   - in a web address, no "*" in its path, no "+" in its scheme, as in
-//     "git+https", no host with an empty label, as in "a..example", and none
-//     that is a number written another way than an IPv4 address is, as in
+//     "git+https", no host with two or more ":", no "~" in the host of a
+//     "file:" address, no host with an empty label, as in "a..example", and
+//     none that is a number written another way than an IPv4 address is, as in
 //     "ssh://127.1".
 //
 // The checks run in this order in every language, so each names the same
@@ -1559,19 +1570,33 @@ func plainProblem(resource string, pattern bool) string {
 		if nameHash.MatchString(text) {
 			return `it holds a "#" inside a part`
 		}
+		if strings.Contains(text, "://") {
+			return `it holds "://" after its start, so a tool may read an address there`
+		}
 		if nameScheme.MatchString(text) {
 			return `it holds a web scheme without its "//"; write a web address in full, as in https://host/path`
+		}
+		if first, _, _ := strings.Cut(text, "/"); strings.Count(first, ":") > 1 {
+			return twoColons
 		}
 		return ""
 	}
 	if strings.Contains(head, "*") {
 		return `it holds a "*" in its path`
 	}
-	start, host, _, _, _ := URLParts(resource)
-	if _, scheme := methodAndScheme(start); strings.Contains(scheme, "+") {
+	start, authority, _, _, _ := URLParts(resource)
+	_, scheme := methodAndScheme(start)
+	if strings.Contains(scheme, "+") {
 		return `its scheme holds a "+", as in git+https, which a tool reads as another scheme`
 	}
-	name, _, _ := hostAndPort(host[strings.LastIndexByte(host, '@')+1:])
+	host := authority[strings.LastIndexByte(authority, '@')+1:]
+	if strings.Count(host, ":") > 1 {
+		return twoColons
+	}
+	if scheme == "file" && strings.Contains(host, "~") {
+		return `its host holds a "~", which a tool may read as a home folder`
+	}
+	name, _, _ := hostAndPort(host)
 	if strings.HasPrefix(name, ".") || strings.Contains(name, "..") {
 		return "its host has an empty part, as in a..example"
 	}
@@ -1589,19 +1614,11 @@ func asciiLower(text string) string {
 	}, text)
 }
 
-// schemeFamily is the schemes a fence reads as one, by the name it gives them:
-// a server often answers the same path on each of them.
-var schemeFamily = map[string]string{
-	"http": "https", "https": "https", "ws": "https", "wss": "https",
-	"ssh": "ssh", "sftp": "ssh", "scp": "ssh",
-}
-
 // fenceParts is a normalised resource (or, with pattern, an except) as a fence
 // compares them: its parts, with ASCII letters in lower case. A web address is
 // "method scheme://", its host and its path parts, with nothing that leaves
 // the server or the path the same: no user name, query, fragment or "/" at the
-// end, https for http, ws and wss, ssh for sftp and scp, and no host for file.
-// A call with no port gets its scheme's own.
+// end, and no host for file. A call with no port gets its scheme's own.
 func fenceParts(normalised string, pattern bool) []string {
 	folded := asciiLower(normalised)
 	if !IsURL(folded) {
@@ -1617,9 +1634,6 @@ func fenceParts(normalised string, pattern bool) []string {
 		if own, known := ownPorts[scheme]; known {
 			host += ":" + strconv.Itoa(own)
 		}
-	}
-	if family, known := schemeFamily[scheme]; known {
-		scheme = family
 	}
 	out := []string{method + " " + scheme + "://"}
 	if host == "**" {
@@ -1736,41 +1750,59 @@ func namedBy(word string) string {
 // name may be a path on this computer, as "/etc/x" is "file:///etc/x", a name
 // after a method word, an option sign or a drive, as in "GET reports",
 // "--file=reports", "@reports" or "c:reports" (see withDrives), or an address
-// without its scheme (see noSchemeAddress). A "file:" address may be the name
-// of its path, with or without its host and its drive: "file://reports/x" is
-// "reports/x" to some. An empty reading is the root, which everything is
-// under.
+// without its scheme (see noSchemeAddress), also after an option sign, as in
+// "--url=169.254.169.254". A "file:" address may be the name of its path, with
+// or without its host and its drive: "file://reports/x" is "reports/x" to some.
+// A web address whose path starts with a "~" part is also read without it, as
+// ssh and scp read "host/~/x" as "x" in the home folder. An empty reading is
+// the root, which everything is under.
 func readings(call []string, host string) [][]string {
 	if strings.HasSuffix(call[0], "://") {
+		out := [][]string{call}
+		if len(call) > 2 && strings.HasPrefix(call[2], "~") {
+			out = append(out, append(append([]string{}, call[:2]...), call[3:]...))
+		}
 		if !strings.HasSuffix(call[0], " file://") {
-			return [][]string{call}
+			return out
 		}
 		path := call[2:]
 		names := [][]string{path}
 		if host != "" {
 			names = append(names, append([]string{host}, path...))
 		}
-		return append([][]string{call}, withDrives(names)...)
+		return append(out, withDrives(names)...)
 	}
 	names := [][]string{call}
 	word := call[0][strings.LastIndexByte(call[0], ' ')+1:]
 	if word != call[0] {
 		names = append(names, append([]string{word}, call[1:]...))
 	}
+	firsts := []string{call[0]}
 	if named := namedBy(word); named != word {
 		if named != "" {
 			names = append(names, append([]string{named}, call[1:]...))
+			firsts = append(firsts, named)
 		} else {
 			names = append(names, call[1:])
 		}
 	}
-	address := noSchemeAddress(call[0])
-	if address == nil {
-		return nil
+	var addresses [][]string
+	for _, first := range firsts {
+		address := noSchemeAddress(first)
+		if address == nil {
+			return nil
+		}
+		addresses = append(addresses, append(append([]string{noScheme}, address...), call[1:]...))
 	}
 	names = withDrives(names)
 	names = append(names, append([]string{" file://", ""}, call...))
-	return append(names, append(append([]string{noScheme}, address...), call[1:]...))
+	return append(names, addresses...)
+}
+
+// schemesFit reports whether a fence's scheme ("scheme://") fits a call's:
+// every scheme fits every other, but file fits only itself.
+func schemesFit(scheme, theirs string) bool {
+	return scheme == theirs || (scheme != "file://" && theirs != "file://")
 }
 
 // fenceFits reports whether one part of a fence covers one part of a call
@@ -1778,7 +1810,10 @@ func readings(call []string, host string) [][]string {
 //
 //   - a method word that only one of them has does not count, and GET covers
 //     HEAD, which many servers answer with their GET handler;
-//   - a fence or a call with no scheme (see readings) fits every scheme;
+//   - a scheme fits every scheme but file, which fits only itself, as many
+//     clients answer one server and path on several schemes (http and https,
+//     postgres and postgresql, ssh and sftp); a fence or a call with no scheme
+//     (see readings) fits every scheme;
 //   - an except with no port covers every port, and one with a port also a call
 //     with none, when the scheme's own port is not known;
 //   - a "*" that is a host name's first label covers one label or more;
@@ -1788,7 +1823,7 @@ func fenceFits(pattern, segment string, url bool, place int) bool {
 	if url && place == 0 && strings.HasSuffix(pattern, "://") {
 		method, scheme, _ := strings.Cut(pattern, " ")
 		theirs, theirScheme, _ := strings.Cut(segment, " ")
-		return (scheme == theirScheme || pattern == noScheme || segment == noScheme) &&
+		return (schemesFit(scheme, theirScheme) || pattern == noScheme || segment == noScheme) &&
 			(method == "" || method == "*" || method == "**" || method == theirs || theirs == "" ||
 				(method == "get" && theirs == "head"))
 	}
@@ -1882,7 +1917,7 @@ func entryFits(pattern, segment string, url bool, place int) bool {
 		method, scheme, _ := strings.Cut(pattern, " ")
 		theirs, theirScheme, _ := strings.Cut(segment, " ")
 		open := func(m string) bool { return m == "" || m == "*" || m == "**" }
-		return (scheme == theirScheme || pattern == noScheme) &&
+		return (schemesFit(scheme, theirScheme) || pattern == noScheme) &&
 			(open(method) || (method == theirs && !open(theirs)) || (method == "get" && theirs == "head"))
 	}
 	return fenceFits(pattern, segment, url, place)
@@ -2003,8 +2038,11 @@ func normalizeExcept(value any, resource string) (string, string) {
 // dot at its end. An escape such as %3A stays as it is. Same as Python's
 // block_did_problem.
 func blockDIDProblem(did string) string {
-	if !strings.HasPrefix(did, "did:") {
+	if len(did) < 4 || asciiLower(did[:4]) != "did:" {
 		return ""
+	}
+	if !blockDID.MatchString(did) {
+		return "is not written as a DID: did:, a method in lower case, :, and then no space, so no caller's DID matches it"
 	}
 	if cut := strings.IndexAny(did, "#?"); cut >= 0 {
 		return `is a DID URL, as it holds "` + did[cut:cut+1] + `", so no caller's DID matches it; write ` +
@@ -2021,8 +2059,12 @@ func blockDIDProblem(did string) string {
 	case "webvh":
 		at = 3
 	}
-	if at == 0 || len(parts) <= at {
+	if at == 0 {
 		return ""
+	}
+	cannot := "is not a did:" + parts[1] + " DID a caller can present, so no caller's DID matches it"
+	if len(parts) <= at {
+		return cannot
 	}
 	var lower strings.Builder
 	domain := parts[at]
@@ -2040,7 +2082,10 @@ func blockDIDProblem(did string) string {
 	}
 	fixed := trailingDots.ReplaceAllString(lower.String(), "$1")
 	if fixed == domain {
-		return ""
+		if webDIDFits(parts, at) {
+			return ""
+		}
+		return cannot
 	}
 	shown := append(append(append([]string{}, parts[:at]...), fixed), parts[at+1:]...)
 	if fixed != lower.String() {
@@ -2051,6 +2096,62 @@ func blockDIDProblem(did string) string {
 
 // trailingDots is the dots at the end of a domain, before its port if it has one.
 var trailingDots = regexp.MustCompile(`\.+((?:%3[Aa][0-9]*)?)$`)
+
+// blockDID is a DID as a block with an except must write it: "did:", a method
+// in lower case, ":" and printable ASCII with no space.
+var blockDID = regexp.MustCompile(`^did:[a-z0-9]+:[!-~]+$`)
+
+// In a did:web or did:webvh DID: a domain label, a port, a path segment and an
+// SCID.
+var (
+	webLabel   = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	webPort    = regexp.MustCompile(`^[1-9][0-9]{0,4}$`)
+	webSegment = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+	webSCID    = regexp.MustCompile(`^[1-9A-HJ-NP-Za-km-z]{46}$`)
+	portEscape = regexp.MustCompile(`%3[Aa]`)
+	allDigits  = regexp.MustCompile(`^[0-9]+$`)
+)
+
+// webDIDFits reports whether a did:web or did:webvh DID, split at its ":" with
+// its domain at at, is in the form a caller can present: a domain of
+// lower-case letter, digit and hyphen labels that is not an IP address, then
+// an optional "%3A" and a port from 1 to 65535, then path segments of letters,
+// digits, ".", "_" and "-" that are not "." or "..". A did:webvh also has its
+// 46-character SCID, and a domain of two labels or more that is not localhost.
+// Same as Python's _web_did_fits.
+func webDIDFits(parts []string, at int) bool {
+	domain, port, _ := strings.Cut(portEscape.ReplaceAllString(parts[at], "%3a"), "%3a")
+	if port != "" {
+		if !webPort.MatchString(port) {
+			return false
+		}
+		if number, _ := strconv.Atoi(port); number > 65535 {
+			return false
+		}
+	}
+	labels := strings.Split(domain, ".")
+	if len(domain) > 253 {
+		return false
+	}
+	for _, label := range labels {
+		if !webLabel.MatchString(label) {
+			return false
+		}
+	}
+	last := labels[len(labels)-1]
+	if allDigits.MatchString(last) || ipv4(labels) != "" {
+		return false
+	}
+	if at == 3 && (!webSCID.MatchString(parts[2]) || len(labels) < 2 || last == "localhost") {
+		return false
+	}
+	for _, part := range parts[at+1:] {
+		if !webSegment.MatchString(part) || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
 
 // FenceHit is the id of an entry whose except covers the resource, or "".
 // With under, also one that covers anything under it, for a grant that would
