@@ -33,3 +33,11 @@ jobs:
       
       - name: Run ruff format check
         run: ruff format --check vouch/ tests/ examples/
+
+      # Every feature goes into every language, or the list says why not. This
+      # reads the source of all eight languages and builds nothing.
+      - name: Check that every feature reaches every language
+        run: |
+          # The number of missing entries only goes down: compare it with main.
+          git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main
+          python3 scripts/reference/check_features.py
