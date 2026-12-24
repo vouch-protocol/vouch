@@ -251,7 +251,7 @@ With the OpenAI Agents SDK, sign the function and then make the tool: `function_
 
 `sign_tools([...])` also takes a `FunctionTool` you already made. It signs the model's JSON arguments under the tool's name, and raises `TypeError` for anything it can't sign.
 
-`check_tool_call` decides from the policy file. Who may call is in `trust`, and what each caller may do is in `rules`.
+`check_tool_call` decides from the policy file. Who may call is in `trust`, and what each caller may do is in `rules`. A call that names an argument twice, such as `{"amount": 1, "amount": 1000}`, is refused, and `sign_tool_call` does not sign it. The same goes for arguments that are not JSON, and for arguments that nest lists and objects more than 64 levels deep.
 
 `sign_tool_call` signs for the target `openai:tool` unless you pass `target=`. So that's the `target` in the policy that checks it. A guard accepts each credential once.
 
@@ -419,7 +419,7 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 - Rules always apply. A guard that has no rules doesn't start.
 - The resource is `METHOD <url>` with an upper-case method. A POST, PUT or PATCH credential covers the body too (`POST <url>#sha256:<hex>`, an empty body hashes zero bytes), and so does a DELETE that has a body. `bindBody: false` (`bind_body=False` in Python) leaves it as `METHOD <url>`.
 - With `trust.roots` set, an issuer you didn't list is accepted when it holds a delegation chain from a root, within its grant (`acceptDelegates`). A credential with no chain is accepted only from a root itself.
-- A credential travels in the `Vouch-Credential` header (a SessionVoucher in `Vouch-Session-Voucher`).
+- A credential travels in the `Vouch-Credential` header, sent once (a SessionVoucher in `Vouch-Session-Voucher`). A request that sends two credentials is refused.
 - Blocking a DID is revocation: give the guard a revocation registry (`Guard(policy, revocation_registry=registry)`).
 - A refusal carries one of a fixed list of strings (`vouch.guard.REASONS`), such as `no credential` (none was sent), `credential not readable` (one was sent, damaged), `untrusted issuer`, `credential did not verify`, `credential does not match request`, `credential already used`, `credential revoked`, `no live session`, `trust below threshold`, `authority not fresh`, `no matching rule` and `resource outside scope`.
 - Over HTTP they map to 401 (caller not established), 403 (not allowed), 503 (guard couldn't answer) and 413 (too large).
@@ -950,6 +950,10 @@ Each of these checks something specific. For each one, here's whom you trust and
   - A later block signed by a different key for the same email shows "Identity Changed!".
 - **A2A agent cards** (`vouch.guard.a2a`).
   - `check_agent_card(guard, card)` needs the issuer to be in `trust.issuers` or `trust.keys`. Otherwise the card verifies only when its issuer is the `did:web` of the same host as the card's https url.
+  - The same goes for every address in the card: its `url`, each entry of `supportedInterfaces` and `additionalInterfaces`, and the addresses in members A2A does not define. There, an address is text that starts as one does (such as `https://` or `wss://`), a host and a port such as `agents.acme.com:443`, and any text in a member whose name ends in `url`, `uri` or `endpoint`. The provider's website, the documents, the icon and the login service may be on any host.
+  - Under a grant from one of `trust.roots`, the grant's `target` lists every address of the card (one text, or a list).
+  - Each address is a plain https address. A card for your own computer may use `http://localhost:4000`, and `localhost:4001` for gRPC. An interface's `tenant` is one plain name, such as `t1`.
+  - `sign_agent_card` checks the same before it signs, and its error says which address to change. It also needs the card's url spelled as A2A spells it: `url`, or the `url` of the first entry of `supportedInterfaces`.
   - The credential carries a digest of the whole card, so a credential lifted onto another card is refused.
   - `vouch.integrations.a2a` binds a card to a Vouch Protocol identity.
 - **AAT chains**.
