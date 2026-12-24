@@ -1483,9 +1483,8 @@ for line in sys.stdin:
         let refuses_more = |k: &str| want[k] == got[k] || (want[k].is_null() && !got[k].is_null());
         let stricter = ["content", "chain", "first"].iter().all(|k| want.get(*k) == got.get(*k))
             && refuses_more("signature")
-            // The core reads leaf hashes in one spelling only, so where the
-            // reference reads a loose one and finds another root, the core
-            // finds the leaf hash unreadable.
+            // The core reads a leaf hash in its one spelling only. For another
+            // spelling the two may refuse for different reasons.
             && (want["root"] == got["root"] || !got["root"].is_null());
         if stricter && !same {
             *tally.kinds.entry(format!("{} -> {}", verdict(want), verdict(got))).or_default() += 1;

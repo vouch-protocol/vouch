@@ -127,8 +127,7 @@ fn same_text(a: &str, b: &str) -> bool {
 
 /// Whether `revealed` opens `prior_commitment`, the commitment the heartbeat
 /// before carried. A reveal that is not a canary value is an error, and so is
-/// an empty commitment. (The reference also hashes a reveal of another
-/// length; it then answers no as well.)
+/// an empty commitment.
 pub fn verify_reveal(revealed: &str, prior_commitment: &str) -> Result<bool> {
     if revealed.is_empty() {
         return Err(refuse("revealed value is required"));
