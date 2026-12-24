@@ -1177,6 +1177,7 @@
     "name": "read_report",
     "description": "Reads a report.",
     "inputSchema": {
+     "type": "object",
      "properties": [
       {
        "default": 1
@@ -1191,6 +1192,7 @@
     "name": "read_report",
     "description": "Reads a report.",
     "inputSchema": {
+     "type": "object",
      "properties": [
       {
        "default": 1

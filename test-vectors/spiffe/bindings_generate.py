@@ -164,7 +164,16 @@ def ids() -> List[Dict[str, Any]]:
         ("null", None),
         ("a list", [HOME]),
     )
-    return [{"name": name, "id": value, **id_of(value)} for name, value in given]
+    longer = {"languages": kit.NOT_GO, "why": "go-spiffe takes a longer trust domain too."}
+    return [
+        {
+            "name": name,
+            **(longer if name == "a trust domain of 256 letters" else {}),
+            "id": value,
+            **id_of(value),
+        }
+        for name, value in given
+    ]
 
 
 def drafts() -> List[Dict[str, Any]]:

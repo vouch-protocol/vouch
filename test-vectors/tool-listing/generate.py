@@ -149,7 +149,10 @@ def tools() -> List[Dict[str, Any]]:
         dict(READ, inputSchema=schema(path=True, page={"default": 1})),
     )
     add("no list of arguments", dict(READ, inputSchema={"type": "object"}), "reports/{path}")
-    add("arguments that are a list", dict(READ, inputSchema={"properties": [{"default": 1}]}))
+    add(
+        "arguments that are a list",
+        dict(READ, inputSchema={"type": "object", "properties": [{"default": 1}]}),
+    )
     return out
 
 
