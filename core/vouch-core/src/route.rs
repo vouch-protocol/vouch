@@ -292,7 +292,9 @@ fn whole_second_up(us: i128) -> String {
     if us.rem_euclid(US_PER_SECOND) != 0 {
         seconds += 1;
     }
-    let seconds = i64::try_from(seconds).unwrap_or(LAST_SECOND).min(LAST_SECOND);
+    let seconds = i64::try_from(seconds)
+        .unwrap_or(LAST_SECOND)
+        .min(LAST_SECOND);
     crate::time::epoch_seconds_to_iso(seconds)
 }
 
@@ -372,9 +374,12 @@ pub(crate) fn route_build_json(request: &Value) -> Result<Value> {
                 ))
             })?,
     };
-    let last = request.get("lastSeq").and_then(whole_number).ok_or_else(|| {
-        CoreError::Json("\"lastSeq\" must be a whole number from 0 below 2^63".into())
-    })?;
+    let last = request
+        .get("lastSeq")
+        .and_then(whole_number)
+        .ok_or_else(|| {
+            CoreError::Json("\"lastSeq\" must be a whole number from 0 below 2^63".into())
+        })?;
     let now = now_us(request)?;
 
     let seed = match request.get("seedB64") {
@@ -596,7 +601,10 @@ fn floor_of(held: &Held, now: i128) -> (bool, Value) {
     let signed_by = held.stored_at.map_or(ends, |stored| stored.min(ends));
     let until = signed_by + i128::from(MAX_TTL_SECONDS + SKEW_SECONDS) * US_PER_SECOND;
     if until > now {
-        (true, json!({"seq": held.seq, "until": whole_second_up(until)}))
+        (
+            true,
+            json!({"seq": held.seq, "until": whole_second_up(until)}),
+        )
     } else {
         (true, Value::Null)
     }
@@ -614,9 +622,8 @@ pub(crate) fn route_announce_json(request: &Value) -> Result<Value> {
         None => return Err(CoreError::Json("\"held\" is required (or null)".into())),
         Some(Value::Null) => None,
         Some(held) => {
-            object(held, &["seq", "expires", "storedAt"]).map_err(|_| {
-                CoreError::Json("\"held\" takes seq, expires and storedAt".into())
-            })?;
+            object(held, &["seq", "expires", "storedAt"])
+                .map_err(|_| CoreError::Json("\"held\" takes seq, expires and storedAt".into()))?;
             Some(read_held(held, "held.")?)
         }
     };

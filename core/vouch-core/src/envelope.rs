@@ -81,8 +81,7 @@ fn content_digest(payload: &Value, attestations: &Value, provenance: &Value) -> 
 /// Byte by byte, in the same time whatever the first difference.
 fn same_text(a: &str, b: &str) -> bool {
     a.len() == b.len()
-        && a
-            .bytes()
+        && a.bytes()
             .zip(b.bytes())
             .fold(0u8, |seen, (x, y)| seen | (x ^ y))
             == 0
@@ -121,7 +120,15 @@ pub(crate) fn envelope_seal_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     object(
         request,
-        &["fn", "to", "from", "payload", "attestations", "provenance", "now"],
+        &[
+            "fn",
+            "to",
+            "from",
+            "payload",
+            "attestations",
+            "provenance",
+            "now",
+        ],
     )?;
     let label = |name: &str| -> Result<String> {
         match request.get(name) {
@@ -183,7 +190,10 @@ pub(crate) fn envelope_seal_json(request: &Value) -> Result<Value> {
 }
 
 /// The envelope's `to` or `from`: text that is not empty.
-fn label<'a>(data: &'a Map<String, Value>, name: &str) -> core::result::Result<&'a str, (String, bool)> {
+fn label<'a>(
+    data: &'a Map<String, Value>,
+    name: &str,
+) -> core::result::Result<&'a str, (String, bool)> {
     match data.get(name) {
         Some(Value::String(did)) if !did.is_empty() => Ok(did),
         _ => Err((format!("the envelope's \"{name}\" must be a DID"), false)),
@@ -203,7 +213,9 @@ fn open(text: &str) -> core::result::Result<Value, (String, bool)> {
     let to = label(&data, "to")?;
     let from = label(&data, "from")?;
     let Some(payload) = data.get("payload").filter(|p| p.is_object()) else {
-        return Err(malformed("the envelope's \"payload\" must be a JSON object"));
+        return Err(malformed(
+            "the envelope's \"payload\" must be a JSON object",
+        ));
     };
     let empty_list = json!([]);
     let attestations = data.get("attestations").unwrap_or(&empty_list);
@@ -240,8 +252,7 @@ fn open(text: &str) -> core::result::Result<Value, (String, bool)> {
     if let Some(stamped) = stamped {
         if !same_text(&digest, stamped) {
             return Err((
-                "the envelope's parts were changed on the way: they do not match its digest"
-                    .into(),
+                "the envelope's parts were changed on the way: they do not match its digest".into(),
                 true,
             ));
         }

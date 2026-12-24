@@ -105,7 +105,8 @@ fn open(wire: &str) -> Value {
 
 #[test]
 fn the_seal_is_the_digest_python_makes() {
-    let payload = json!({"issuer": "did:key:z6MkA", "b": [1, 2.5, "\u{e9}"], "a": {"z": null, "y": true}});
+    let payload =
+        json!({"issuer": "did:key:z6MkA", "b": [1, 2.5, "\u{e9}"], "a": {"z": null, "y": true}});
     let answer = call(json!({
         "fn": "envelopeSeal", "to": "did:web:peer.example.com", "from": "did:key:z6MkA",
         "payload": payload.to_string(), "attestations": "[{\"k\":1}]",
@@ -115,7 +116,8 @@ fn the_seal_is_the_digest_python_makes() {
         answer["contentDigest"],
         "sha256:89beef2dda70e1c20e30ae6adadcaae4546d2d96e0f1f1115d9f0a08487e0821"
     );
-    let empty = call(json!({"fn": "envelopeSeal", "to": "b", "from": "a", "payload": "{}", "now": NOW}));
+    let empty =
+        call(json!({"fn": "envelopeSeal", "to": "b", "from": "a", "payload": "{}", "now": NOW}));
     assert_eq!(
         empty["contentDigest"],
         "sha256:484629394396071ae3fcb0d3cdc7049151c0e642017c1ae07bba0f6f12fb5f74"
@@ -134,19 +136,35 @@ fn the_seal_is_the_digest_python_makes() {
 fn a_sealed_envelope_says_when_and_which() {
     let a = seal(&json!({"issuer": {"id": DID}}));
     let b = seal(&json!({"issuer": {"id": DID}}));
-    assert_eq!(a["created"], "2026-12-24T11:00:00Z", "whole seconds, rounded down");
+    assert_eq!(
+        a["created"], "2026-12-24T11:00:00Z",
+        "whole seconds, rounded down"
+    );
     let id = a["envelopeId"].as_str().unwrap();
     assert!(id.starts_with("urn:uuid:") && id.len() == 45, "{id}");
     assert_eq!(&id[23..24], "4", "a version 4 id: {id}");
     assert!("89ab".contains(&id[28..29]), "{id}");
     assert_ne!(a["envelopeId"], b["envelopeId"]);
     let wire = parse(&a["wire"]);
-    let names: Vec<&str> = wire.as_object().unwrap().keys().map(String::as_str).collect();
+    let names: Vec<&str> = wire
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     assert_eq!(
         names,
         [
-            "vouch_envelope", "envelope_id", "to", "from", "created", "content_type",
-            "content_digest", "payload", "attestations", "provenance"
+            "vouch_envelope",
+            "envelope_id",
+            "to",
+            "from",
+            "created",
+            "content_type",
+            "content_digest",
+            "payload",
+            "attestations",
+            "provenance"
         ]
     );
     let opened = open(a["wire"].as_str().unwrap());
@@ -177,7 +195,12 @@ fn the_seal_survives_new_order_and_spacing() {
     let digest = wire["content_digest"].as_str().unwrap();
     let mut reordered = String::from("{\n");
     for name in [
-        "provenance", "payload", "to", "content_digest", "attestations", "from",
+        "provenance",
+        "payload",
+        "to",
+        "content_digest",
+        "attestations",
+        "from",
         "vouch_envelope",
     ] {
         reordered.push_str(&format!("  {:?} :  {},\n", name, wire[name]));
@@ -200,7 +223,10 @@ fn a_changed_part_breaks_the_seal() {
     let wire = parse(&seal(&json!({"issuer": DID, "amount": 10}))["wire"]);
     let changes: [(&str, Value); 6] = [
         ("payload", json!({"issuer": DID, "amount": 11})),
-        ("payload", json!({"issuer": DID, "amount": 10, "extra": null})),
+        (
+            "payload",
+            json!({"issuer": DID, "amount": 10, "extra": null}),
+        ),
         ("attestations", json!([])),
         ("attestations", json!([{"k": 2}])),
         ("provenance", json!({})),
@@ -211,11 +237,18 @@ fn a_changed_part_breaks_the_seal() {
         changed[part] = value;
         let opened = open(&changed.to_string());
         assert_eq!(opened["altered"], true, "{part}: {opened}");
-        assert!(opened.get("payload").is_none(), "nothing shown from a broken seal");
+        assert!(
+            opened.get("payload").is_none(),
+            "nothing shown from a broken seal"
+        );
     }
     let mut left_out = wire.clone();
     left_out.as_object_mut().unwrap().remove("attestations");
-    assert_eq!(open(&left_out.to_string())["altered"], true, "a part left out");
+    assert_eq!(
+        open(&left_out.to_string())["altered"],
+        true,
+        "a part left out"
+    );
     let mut bad_digest = wire.clone();
     bad_digest["content_digest"] = json!(wire["content_digest"].as_str().unwrap().to_uppercase());
     assert_eq!(open(&bad_digest.to_string())["altered"], true);
@@ -360,8 +393,15 @@ fn a_record_python_signed_verifies_here() {
     let legacy = verify(PY_LEGACY, NOW);
     assert_eq!(legacy["valid"], true, "a record with no number: {legacy}");
     assert_eq!(legacy["seq"], 0);
-    assert_eq!(verify(PY_RECORD, "2026-12-24T12:00:00Z")["valid"], false, "it has ended");
-    assert_eq!(verify(PY_RECORD, "2026-12-24T11:59:59.999999Z")["valid"], true);
+    assert_eq!(
+        verify(PY_RECORD, "2026-12-24T12:00:00Z")["valid"],
+        false,
+        "it has ended"
+    );
+    assert_eq!(
+        verify(PY_RECORD, "2026-12-24T11:59:59.999999Z")["valid"],
+        true
+    );
     assert_eq!(
         verify(PY_RECORD, "2026-12-24T11:59:59.9999999Z")["valid"],
         true,
@@ -373,7 +413,10 @@ fn a_record_python_signed_verifies_here() {
 fn a_built_record_verifies_and_is_taken() {
     let built = build(&SEED, json!({}));
     assert_eq!(built["seq"], NOW_US, "the number is now in microseconds");
-    assert_eq!(built["expires"], "2026-12-24T12:00:00Z", "an hour by default");
+    assert_eq!(
+        built["expires"], "2026-12-24T12:00:00Z",
+        "an hour by default"
+    );
     let record = built["record"].as_str().unwrap();
     let wire: Value = serde_json::from_str(record).unwrap();
     assert_eq!(wire["nonce"].as_str().unwrap().len(), 24);
@@ -399,10 +442,16 @@ fn the_number_always_grows() {
     let after = build(&SEED, json!({"lastSeq": NOW_US + 5}));
     assert_eq!(after["seq"], NOW_US + 6);
     let early = build(&SEED, json!({"lastSeq": 3, "now": "1969-12-31T23:59:59Z"}));
-    assert_eq!(early["seq"], 4, "a clock before 1970 still gives a number above the last");
+    assert_eq!(
+        early["seq"], 4,
+        "a clock before 1970 still gives a number above the last"
+    );
     let fraction = build(&SEED, json!({"now": "2026-12-24T11:00:00.0000019Z"}));
     assert_eq!(fraction["seq"], NOW_US + 1, "microseconds, rounded down");
-    assert_eq!(fraction["expires"], "2026-12-24T12:00:01Z", "never ends sooner than asked");
+    assert_eq!(
+        fraction["expires"], "2026-12-24T12:00:01Z",
+        "never ends sooner than asked"
+    );
     let top = (1u64 << 63) - 1;
     error(json!({
         "fn": "routeBuild", "seedB64": STANDARD.encode(SEED), "did": DID,
@@ -435,7 +484,10 @@ fn a_build_request_that_is_wrong_is_an_error() {
         with("did", json!("did:web:agent.example")),
         with("seedB64", json!(STANDARD.encode([1u8; 31]))),
         with("seedB64", json!("not base64!")),
-        with("publicKeyB64", json!(STANDARD.encode(Ed25519KeyPair::from_seed(&SEED).public_key()))),
+        with(
+            "publicKeyB64",
+            json!(STANDARD.encode(Ed25519KeyPair::from_seed(&SEED).public_key())),
+        ),
         without("seedB64"),
         with("ttlSeconds", json!(0)),
         with("ttlSeconds", json!(86401)),
@@ -459,7 +511,10 @@ fn a_build_request_that_is_wrong_is_an_error() {
     ] {
         error(request);
     }
-    let longest = build(&SEED, json!({"endpoint": "x".repeat(2048), "facet": "f".repeat(64), "ttlSeconds": 86400}));
+    let longest = build(
+        &SEED,
+        json!({"endpoint": "x".repeat(2048), "facet": "f".repeat(64), "ttlSeconds": 86400}),
+    );
     assert_eq!(longest["expires"], "2026-12-25T11:00:00Z");
 }
 
@@ -472,11 +527,14 @@ fn a_key_held_elsewhere_signs_and_the_signature_is_checked() {
     }));
     assert!(prepared.get("record").is_none());
     let unsigned = prepared["unsigned"].as_str().unwrap();
-    let input = STANDARD.decode(prepared["signingInput"].as_str().unwrap()).unwrap();
-    assert_eq!(input, vouch_core::jcs::canonicalize(&serde_json::from_str(unsigned).unwrap()));
-    let finish = |signature: &[u8], unsigned: &str| {
-        json!({"fn": "routeFinish", "unsigned": unsigned, "signatureB64": STANDARD.encode(signature), "now": NOW})
-    };
+    let input = STANDARD
+        .decode(prepared["signingInput"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(
+        input,
+        vouch_core::jcs::canonicalize(&serde_json::from_str(unsigned).unwrap())
+    );
+    let finish = |signature: &[u8], unsigned: &str| json!({"fn": "routeFinish", "unsigned": unsigned, "signatureB64": STANDARD.encode(signature), "now": NOW});
     let good = Ed25519KeyPair::from_seed(&SEED).sign(&input);
     let done = call(finish(&good, unsigned));
     assert_eq!(done["seq"], prepared["seq"]);
@@ -495,8 +553,12 @@ fn a_key_held_elsewhere_signs_and_the_signature_is_checked() {
     let mut changed: Value = serde_json::from_str(unsigned).unwrap();
     changed["endpoint"] = json!("https://thief.example/inbox");
     error(finish(&good, &changed.to_string()));
-    error(json!({"fn": "routeFinish", "unsigned": unsigned, "signatureB64": STANDARD.encode(good), "now": "2026-12-24T12:00:00Z"}));
-    error(json!({"fn": "routeFinish", "unsigned": unsigned, "signatureB64": STANDARD.encode(good)}));
+    error(
+        json!({"fn": "routeFinish", "unsigned": unsigned, "signatureB64": STANDARD.encode(good), "now": "2026-12-24T12:00:00Z"}),
+    );
+    error(
+        json!({"fn": "routeFinish", "unsigned": unsigned, "signatureB64": STANDARD.encode(good)}),
+    );
     error(json!({
         "fn": "routeBuild", "publicKeyB64": STANDARD.encode([0u8; 32]),
         "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
@@ -521,7 +583,10 @@ fn a_changed_record_does_not_verify() {
         changed[name] = value;
         let answer = verify(&changed.to_string(), NOW);
         assert_eq!(answer["valid"], false, "{name}: {answer}");
-        assert!(answer.get("endpoint").is_none(), "nothing shown from a failed check");
+        assert!(
+            answer.get("endpoint").is_none(),
+            "nothing shown from a failed check"
+        );
     }
     let mut no_seq = record.clone();
     no_seq.as_object_mut().unwrap().remove("seq");
@@ -532,7 +597,11 @@ fn a_changed_record_does_not_verify() {
         raw[at] ^= 0x20;
         let mut changed = record.clone();
         changed["signature"] = json!(format!("z{}", bs58::encode(&raw).into_string()));
-        assert_eq!(verify(&changed.to_string(), NOW)["valid"], false, "byte {at}");
+        assert_eq!(
+            verify(&changed.to_string(), NOW)["valid"],
+            false,
+            "byte {at}"
+        );
         raw[at] ^= 0x20;
     }
 }
@@ -543,10 +612,13 @@ fn a_record_signed_by_another_key_does_not_verify() {
     let forged = signed(&OTHER_SEED, body(NOW_US, "2026-12-24T12:00:00Z"));
     let answer = verify(&forged, NOW);
     assert_eq!(answer["valid"], false, "{answer}");
-    assert_eq!(accept(&forged, Value::Null).get("refused").is_some(), true);
+    assert!(accept(&forged, Value::Null).get("refused").is_some());
     assert_eq!(announce(&forged, Value::Null, Value::Null)["status"], 400);
     // The same record, signed by the victim, is fine.
-    assert_eq!(verify(&signed(&SEED, body(NOW_US, "2026-12-24T12:00:00Z")), NOW)["valid"], true);
+    assert_eq!(
+        verify(&signed(&SEED, body(NOW_US, "2026-12-24T12:00:00Z")), NOW)["valid"],
+        true
+    );
 }
 
 #[test]
@@ -555,7 +627,11 @@ fn a_record_that_lives_too_long_is_refused() {
     let far = signed(&SEED, body(NOW_US, "2026-12-26T11:00:00Z"));
     assert_eq!(verify(&far, NOW)["valid"], false);
     let edge = signed(&SEED, body(NOW_US, "2026-12-25T11:01:00Z"));
-    assert_eq!(verify(&edge, NOW)["valid"], true, "a day and a minute is the limit");
+    assert_eq!(
+        verify(&edge, NOW)["valid"],
+        true,
+        "a day and a minute is the limit"
+    );
     let past = signed(&SEED, body(NOW_US, "2026-12-25T11:01:00.000001Z"));
     assert_eq!(verify(&past, NOW)["valid"], false);
 }
@@ -583,7 +659,11 @@ fn a_record_that_is_not_a_record_is_refused() {
         good.replacen("\"signature\":\"z", "\"signature\":\"y", 1),
         good.replacen("\"signature\":\"z", "\"signature\":\"z0", 1),
         good.replacen("\"signature\":\"z", "\"signature\":\"zl", 1),
-        good.replacen(&format!("\"seq\":{NOW_US}"), &format!("\"seq\":{NOW_US},\"seq\":1"), 1),
+        good.replacen(
+            &format!("\"seq\":{NOW_US}"),
+            &format!("\"seq\":{NOW_US},\"seq\":1"),
+            1,
+        ),
         with("extra", json!(1)),
         with("type", json!("OtherRecord")),
         with("type", json!(null)),
@@ -613,7 +693,11 @@ fn a_record_that_is_not_a_record_is_refused() {
         assert_eq!(answer["valid"], false, "{case}: {answer}");
         assert!(answer["reason"].is_string());
         assert!(accept(&case, Value::Null)["refused"].is_string(), "{case}");
-        assert_eq!(announce(&case, Value::Null, Value::Null)["status"], 400, "{case}");
+        assert_eq!(
+            announce(&case, Value::Null, Value::Null)["status"],
+            400,
+            "{case}"
+        );
     }
 }
 
@@ -625,17 +709,39 @@ fn an_old_record_played_again_is_refused() {
     let taken = accept(&new, Value::Null);
     assert_eq!(taken["highestSeq"], NOW_US + 10);
     let replay = accept(&old, taken["highestSeq"].clone());
-    assert!(replay["refused"].as_str().unwrap().contains("older"), "{replay}");
-    assert_eq!(accept(&new, json!(NOW_US + 10))["highestSeq"], NOW_US + 10, "the same one again");
+    assert!(
+        replay["refused"].as_str().unwrap().contains("older"),
+        "{replay}"
+    );
+    assert_eq!(
+        accept(&new, json!(NOW_US + 10))["highestSeq"],
+        NOW_US + 10,
+        "the same one again"
+    );
     assert_eq!(accept(&new, json!(NOW_US))["highestSeq"], NOW_US + 10);
     // A lookup service that holds the newer one.
     let held = json!({"seq": NOW_US + 10, "expires": "2026-12-24T12:00:00Z", "storedAt": NOW});
     assert_eq!(announce(&old, held.clone(), Value::Null)["status"], 400);
-    assert_eq!(announce(&new, held, Value::Null)["status"], 400, "the same number is not newer");
-    assert_eq!(announce(&old, Value::Null, json!(NOW_US))["status"], 400, "the floor holds");
-    assert_eq!(announce(&new, Value::Null, json!(NOW_US))["seq"], NOW_US + 10);
+    assert_eq!(
+        announce(&new, held, Value::Null)["status"],
+        400,
+        "the same number is not newer"
+    );
+    assert_eq!(
+        announce(&old, Value::Null, json!(NOW_US))["status"],
+        400,
+        "the floor holds"
+    );
+    assert_eq!(
+        announce(&new, Value::Null, json!(NOW_US))["seq"],
+        NOW_US + 10
+    );
     let both = json!({"seq": 1, "expires": "2026-12-24T12:00:00Z"});
-    assert_eq!(announce(&new, both, json!(NOW_US + 10))["status"], 400, "the higher of the two");
+    assert_eq!(
+        announce(&new, both, json!(NOW_US + 10))["status"],
+        400,
+        "the higher of the two"
+    );
     // A record with no number is refused by both.
     assert!(accept(PY_LEGACY, Value::Null)["refused"].is_string());
     let legacy = call(json!({
@@ -655,11 +761,20 @@ fn a_sender_takes_only_the_record_it_asked_for() {
         }
         call(request)
     };
-    assert!(ask(DID, Value::Null)["endpoint"].is_string(), "the facet is vouch.message by default");
+    assert!(
+        ask(DID, Value::Null)["endpoint"].is_string(),
+        "the facet is vouch.message by default"
+    );
     assert!(ask(&did_of(&OTHER_SEED), Value::Null)["refused"].is_string());
     assert!(ask(DID, json!("ops"))["refused"].is_string());
     let mut plain = body(NOW_US, "2026-12-24T12:00:00Z");
-    for endpoint in ["http://agent.example/inbox", "inproc://a", "", "https:/x", " https://x"] {
+    for endpoint in [
+        "http://agent.example/inbox",
+        "inproc://a",
+        "",
+        "https:/x",
+        " https://x",
+    ] {
         plain["endpoint"] = json!(endpoint);
         let answer = accept(&signed(&SEED, plain.clone()), Value::Null);
         assert!(answer["refused"].is_string(), "{endpoint}: {answer}");
@@ -672,7 +787,10 @@ fn a_sender_takes_only_the_record_it_asked_for() {
     plain["nonce"] = json!("n".repeat(65));
     assert!(accept(&signed(&SEED, plain.clone()), Value::Null)["refused"].is_string());
     let padded = format!("{record}{}", " ".repeat(16 * 1024));
-    assert!(accept(&padded, Value::Null)["refused"].as_str().unwrap().contains("bytes"));
+    assert!(accept(&padded, Value::Null)["refused"]
+        .as_str()
+        .unwrap()
+        .contains("bytes"));
     assert_eq!(announce(&padded, Value::Null, Value::Null)["status"], 413);
     let fits = format!("{record}{}", " ".repeat(16 * 1024 - record.len()));
     assert!(accept(&fits, Value::Null)["endpoint"].is_string());
@@ -691,7 +809,10 @@ fn a_lookup_service_keeps_only_https_unless_told() {
     assert_eq!(kept["seq"], NOW_US, "{kept}");
     let mut long = body(NOW_US, "2026-12-24T12:00:00Z");
     long["facet"] = json!("f".repeat(65));
-    assert_eq!(announce(&signed(&SEED, long), Value::Null, Value::Null)["status"], 400);
+    assert_eq!(
+        announce(&signed(&SEED, long), Value::Null, Value::Null)["status"],
+        400
+    );
 }
 
 #[test]
@@ -699,19 +820,28 @@ fn a_held_record_that_ended_leaves_its_number_behind() {
     let new = signed(&SEED, body(NOW_US + 10, "2026-12-24T12:00:00Z"));
     // Ended an hour ago, stored two hours ago: no older record can be live
     // until a day and a minute after it was stored.
-    let held = json!({"seq": 5, "expires": "2026-12-24T10:00:00Z", "storedAt": "2026-12-24T09:00:00.5Z"});
+    let held =
+        json!({"seq": 5, "expires": "2026-12-24T10:00:00Z", "storedAt": "2026-12-24T09:00:00.5Z"});
     let kept = announce(&new, held, Value::Null);
     assert_eq!(kept["heldExpired"], true, "{kept}");
-    assert_eq!(kept["heldFloor"], json!({"seq": 5, "until": "2026-12-25T09:01:01Z"}));
+    assert_eq!(
+        kept["heldFloor"],
+        json!({"seq": 5, "until": "2026-12-25T09:01:01Z"})
+    );
     let live = json!({"seq": 5, "expires": "2026-12-24T11:30:00Z", "storedAt": NOW});
     let kept = announce(&new, live, Value::Null);
     assert_eq!(kept["heldExpired"], false);
     assert_eq!(kept["heldFloor"], Value::Null);
 
     let floor = |seq: u64, expires: &str, stored: Value| {
-        call(json!({"fn": "routeFloor", "seq": seq, "expires": expires, "storedAt": stored, "now": NOW}))
+        call(
+            json!({"fn": "routeFloor", "seq": seq, "expires": expires, "storedAt": stored, "now": NOW}),
+        )
     };
-    assert_eq!(floor(5, "2026-12-24T11:00:00.000001Z", Value::Null), json!({"expired": false, "floor": null}));
+    assert_eq!(
+        floor(5, "2026-12-24T11:00:00.000001Z", Value::Null),
+        json!({"expired": false, "floor": null})
+    );
     assert_eq!(
         floor(5, NOW, Value::Null),
         json!({"expired": true, "floor": {"seq": 5, "until": "2026-12-25T11:01:00Z"}})
@@ -754,7 +884,8 @@ fn a_held_record_that_ended_leaves_its_number_behind() {
 #[test]
 fn an_announce_request_that_is_wrong_is_an_error() {
     let record = signed(&SEED, body(NOW_US, "2026-12-24T12:00:00Z"));
-    let good = json!({"fn": "routeAnnounce", "record": record, "held": null, "floor": null, "now": NOW});
+    let good =
+        json!({"fn": "routeAnnounce", "record": record, "held": null, "floor": null, "now": NOW});
     let with = |name: &str, value: Value| {
         let mut r = good.clone();
         r[name] = value;
@@ -781,7 +912,8 @@ fn an_announce_request_that_is_wrong_is_an_error() {
     ] {
         error(request);
     }
-    let accept_good = json!({"fn": "routeAccept", "record": record, "did": DID, "highestSeq": null, "now": NOW});
+    let accept_good =
+        json!({"fn": "routeAccept", "record": record, "did": DID, "highestSeq": null, "now": NOW});
     let mut no_highest = accept_good.clone();
     no_highest.as_object_mut().unwrap().remove("highestSeq");
     error(no_highest);
@@ -800,13 +932,27 @@ fn an_announce_request_that_is_wrong_is_an_error() {
 #[test]
 fn names_and_addresses_are_the_ones_python_makes() {
     assert_eq!(
-        call(json!({"fn": "fingerprint", "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"}))["fingerprint"],
+        call(
+            json!({"fn": "fingerprint", "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"})
+        )["fingerprint"],
         "8551f404ecfe6403c2fe960ab267cd8c74a9a0701628ce24b1753946f2ebb16e"
     );
-    assert_eq!(call(json!({"fn": "address", "did": DID}))["address"], format!("udna://{DID}/vouch.message"));
-    assert_eq!(call(json!({"fn": "address", "did": "did:key:z6Mk", "facet": "x/y"}))["address"], "udna://did:key:z6Mk/x/y");
-    assert_eq!(call(json!({"fn": "address", "did": DID, "facet": ""}))["address"], format!("udna://{DID}"));
-    assert_eq!(call(json!({"fn": "address", "did": DID, "facet": null}))["address"], format!("udna://{DID}"));
+    assert_eq!(
+        call(json!({"fn": "address", "did": DID}))["address"],
+        format!("udna://{DID}/vouch.message")
+    );
+    assert_eq!(
+        call(json!({"fn": "address", "did": "did:key:z6Mk", "facet": "x/y"}))["address"],
+        "udna://did:key:z6Mk/x/y"
+    );
+    assert_eq!(
+        call(json!({"fn": "address", "did": DID, "facet": ""}))["address"],
+        format!("udna://{DID}")
+    );
+    assert_eq!(
+        call(json!({"fn": "address", "did": DID, "facet": null}))["address"],
+        format!("udna://{DID}")
+    );
     assert_eq!(
         call(json!({"fn": "address", "address": format!("udna://{DID}/ops")})),
         json!({"did": DID, "facet": "ops"})
@@ -837,9 +983,18 @@ fn names_and_addresses_are_the_ones_python_makes() {
 #[test]
 fn an_inbox_is_on_the_domain_of_a_did_web() {
     let inbox = |did: &str| call(json!({"fn": "inbox", "did": did}));
-    assert_eq!(inbox("did:web:example.com")["inbox"], "https://example.com/.well-known/vouch/inbox");
-    assert_eq!(inbox("did:web:example.com%3A8443")["inbox"], "https://example.com:8443/.well-known/vouch/inbox");
-    assert_eq!(inbox("did:web:example.com:user:alice")["inbox"], "https://example.com/.well-known/vouch/inbox");
+    assert_eq!(
+        inbox("did:web:example.com")["inbox"],
+        "https://example.com/.well-known/vouch/inbox"
+    );
+    assert_eq!(
+        inbox("did:web:example.com%3A8443")["inbox"],
+        "https://example.com:8443/.well-known/vouch/inbox"
+    );
+    assert_eq!(
+        inbox("did:web:example.com:user:alice")["inbox"],
+        "https://example.com/.well-known/vouch/inbox"
+    );
     for did in [
         DID,
         "did:web:",
@@ -878,11 +1033,24 @@ fn the_text_entry_reads_strictly_and_takes_a_seed() {
 #[test]
 fn no_rule_says_yes_to_a_request_with_nothing_in_it() {
     for name in [
-        "envelopeSeal", "envelopeOpen", "routeBuild", "routeFinish", "routeVerify",
-        "routeAccept", "routeAnnounce", "routeFloor", "fingerprint", "address", "inbox",
+        "envelopeSeal",
+        "envelopeOpen",
+        "routeBuild",
+        "routeFinish",
+        "routeVerify",
+        "routeAccept",
+        "routeAnnounce",
+        "routeFloor",
+        "fingerprint",
+        "address",
+        "inbox",
     ] {
         assert!(rules_json(&json!({"fn": name})).is_err(), "{name}");
-        let odd = json!({"fn": name, "valid": true, "sealed": true, "record": PY_RECORD, "now": NOW});
-        assert!(rules_json(&odd).is_err(), "{name} took members it does not know");
+        let odd =
+            json!({"fn": name, "valid": true, "sealed": true, "record": PY_RECORD, "now": NOW});
+        assert!(
+            rules_json(&odd).is_err(),
+            "{name} took members it does not know"
+        );
     }
 }
