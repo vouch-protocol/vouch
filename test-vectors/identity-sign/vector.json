@@ -8,16 +8,6 @@
   "slhdsa128SecretKey": "eSQAUOoEV4weuej49aF7PtS2LTH9THPgm6jdYcrIKHnIkV7y6AgyzAZqe6KYkMcMa5M4urrmG3XVMObZ1yGuKw==",
   "slhdsa128PublicKey": "yJFe8ugIMswGanuimJDHDGuTOLq65ht11TDm2dchris="
  },
- "waiting": {
-  "why": "Here the vector refuses an amount that is not a number from 0 to 2^53 - 1, as a cap would. Python's Agent.sign gives another answer today. Take a case out of this list once it gives the vector's answer.",
-  "cases": [
-   "a negative amount is refused",
-   "an amount as text is refused",
-   "an amount that is true is refused",
-   "an amount over 2^53 - 1 is refused",
-   "an amount of 1e308 is refused"
-  ]
- },
  "sign": [
   {
    "name": "a did:key identity",
@@ -5387,6 +5377,194 @@
    }
   },
   {
+   "name": "key: the proof names another did:key",
+   "request": {
+    "prepared": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-0000000a77ac",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-01T12:05:00Z",
+      "credentialSubject": {
+       "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "did:web:files.example",
+        "resource": "https://files.example/q3"
+       }
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-05-01T12:00:00Z",
+      "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "proofPurpose": "assertionMethod"
+     }
+    },
+    "publicKey": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=",
+    "signature": "7+zvCkiR/Czr7bt20S1Y3p8j0F/7BnvtdznQYtF4D09gQOv0gP5TrUovuaIYNelVyXIRYLMLOEyEEQLbNYlZAQ=="
+   },
+   "expect": {
+    "error": "the signer gave back a credential it did not sign"
+   }
+  },
+  {
+   "name": "key: the proof names another did:web",
+   "request": {
+    "prepared": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-0000000a77ac",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-01T12:05:00Z",
+      "credentialSubject": {
+       "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "did:web:files.example",
+        "resource": "https://files.example/q3"
+       }
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-05-01T12:00:00Z",
+      "verificationMethod": "did:web:other.example#key-1",
+      "proofPurpose": "assertionMethod"
+     }
+    },
+    "publicKey": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=",
+    "signature": "4lWT0CzN94c4p4i6nOugJ50atfIyYSsDdmgJZv3/6Fy8oPzoSicQA/MyJYPR8feqJhXX06XKv7c2ZRuKEh12Bg=="
+   },
+   "expect": {
+    "error": "the signer gave back a credential it did not sign"
+   }
+  },
+  {
+   "name": "key: the issuer is an object that names another did:key",
+   "request": {
+    "prepared": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-0000000a77ac",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": {
+       "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+      },
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-01T12:05:00Z",
+      "credentialSubject": {
+       "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "did:web:files.example",
+        "resource": "https://files.example/q3"
+       }
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-05-01T12:00:00Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod"
+     }
+    },
+    "publicKey": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=",
+    "signature": "EsEm3BFvM3lMTvfaisB/HLRRZYebrwFnIL+A8tvZ3b9XGSSO7eIt3pnfvKCsv1/nl+aCKv+pWOKSIwQGqbBqDg=="
+   },
+   "expect": {
+    "error": "the signer gave back a credential it did not sign"
+   }
+  },
+  {
+   "name": "key: the issuer is an object that names itself",
+   "request": {
+    "prepared": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-0000000a77ac",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": {
+       "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+      },
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-01T12:05:00Z",
+      "credentialSubject": {
+       "id": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "did:web:files.example",
+        "resource": "https://files.example/q3"
+       }
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-05-01T12:00:00Z",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+      "proofPurpose": "assertionMethod"
+     }
+    },
+    "publicKey": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=",
+    "signature": "z953FPyhvAGup7BoT3IobMFXg06tPcUv7b7JeRLAeC4QrpkgA7XHbk1upou3QjF/60E1CaMgCFllWbMDhD1aDw=="
+   },
+   "expect": {
+    "error": "the signer gave back a credential it did not sign"
+   }
+  },
+  {
    "name": "web: a good signature",
    "request": {
     "prepared": {
@@ -6084,6 +6262,194 @@
       "proofValue": "z2m5UuYRbF22YD29oy9AQcRKNM3PJG1ScQaE7SqzM2QjvYGBEzw7wL3Mz5CHkBw4M5nDUTrJbyj1d3jnFKETWDHMN"
      }
     }
+   }
+  },
+  {
+   "name": "web: the proof names another did:key",
+   "request": {
+    "prepared": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-0000000a77ac",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": "did:web:agent.example",
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-01T12:05:00Z",
+      "credentialSubject": {
+       "id": "did:web:agent.example",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "did:web:files.example",
+        "resource": "https://files.example/q3"
+       }
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-05-01T12:00:00Z",
+      "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "proofPurpose": "assertionMethod"
+     }
+    },
+    "publicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "signature": "gA89lkH9SSBViS6Nz62vicN2cEOw/AqUUIEnoLYD7wuMMQGrbfjXLGdqPIhtMy6m+Z4SluaFioTo5gQZWnWoDg=="
+   },
+   "expect": {
+    "error": "the signer gave back a credential it did not sign"
+   }
+  },
+  {
+   "name": "web: the proof names another did:web",
+   "request": {
+    "prepared": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-0000000a77ac",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": "did:web:agent.example",
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-01T12:05:00Z",
+      "credentialSubject": {
+       "id": "did:web:agent.example",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "did:web:files.example",
+        "resource": "https://files.example/q3"
+       }
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-05-01T12:00:00Z",
+      "verificationMethod": "did:web:other.example#key-1",
+      "proofPurpose": "assertionMethod"
+     }
+    },
+    "publicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "signature": "ACb5zOVILV4DuAFiuaeLjpRwv6JoyHxp8n5XWAN0Cr9WtRjsnTjyNsYuFjffof2Fgv53uHJjdXOQj2LAMnb+DQ=="
+   },
+   "expect": {
+    "error": "the signer gave back a credential it did not sign"
+   }
+  },
+  {
+   "name": "web: the issuer is an object that names another did:key",
+   "request": {
+    "prepared": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-0000000a77ac",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": {
+       "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+      },
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-01T12:05:00Z",
+      "credentialSubject": {
+       "id": "did:web:agent.example",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "did:web:files.example",
+        "resource": "https://files.example/q3"
+       }
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-05-01T12:00:00Z",
+      "verificationMethod": "did:web:agent.example#key-1",
+      "proofPurpose": "assertionMethod"
+     }
+    },
+    "publicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "signature": "RyoX7ocgytTw/92rdngw00AefbGp+kOpd7OJd8KNBX/2huDwpZGuxYHhCg+WeygmHI9sTksI9lZuAALnSxTlDA=="
+   },
+   "expect": {
+    "error": "the signer gave back a credential it did not sign"
+   }
+  },
+  {
+   "name": "web: the issuer is an object that names itself",
+   "request": {
+    "prepared": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:00000000-0000-4000-8000-0000000a77ac",
+      "type": [
+       "VerifiableCredential",
+       "VouchCredential"
+      ],
+      "issuer": {
+       "id": "did:web:agent.example"
+      },
+      "validFrom": "2026-05-01T12:00:00Z",
+      "validUntil": "2026-05-01T12:05:00Z",
+      "credentialSubject": {
+       "id": "did:web:agent.example",
+       "vouchVersion": "1.0",
+       "intent": {
+        "action": "read",
+        "target": "did:web:files.example",
+        "resource": "https://files.example/q3"
+       }
+      }
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-05-01T12:00:00Z",
+      "verificationMethod": "did:web:agent.example#key-1",
+      "proofPurpose": "assertionMethod"
+     }
+    },
+    "publicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "signature": "vS+CtGJy+xpCkESDXgoubtKAp7xRqt3QssuoNRULpXqXWAZwvC6EBr6TDQnNvYkqa/vkhiMiypU0prbgPCy2Cg=="
+   },
+   "expect": {
+    "error": "the signer gave back a credential it did not sign"
    }
   }
  ],

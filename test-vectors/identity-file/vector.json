@@ -79,23 +79,6 @@
    "did": null
   }
  },
- "waiting": {
-  "cases": [
-   "locked: row moved to another DID",
-   "unlocked: asked for another DID",
-   "unlocked: asked for another DID, no passphrase",
-   "locked: asked for another DID",
-   "locked: asked for another DID, no passphrase",
-   "locked-slh: asked for another DID",
-   "locked-slh: asked for another DID, no passphrase",
-   "unlocked: asked for the DID in capitals",
-   "unlocked: asked for the DID with a slash at its end",
-   "unlocked: its id is a number",
-   "unlocked: its id is null",
-   "unlocked: its id is another DID"
-  ],
-  "why": "Here the vector refuses a file whose id is not the DID asked for, as fix/sidecar-client does. Python's KeyManager.load_identity gives another answer today. Take a case out of this list once it gives the vector's answer."
- },
  "openFile": [
   {
    "name": "unlocked: unchanged",

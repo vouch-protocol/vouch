@@ -12,7 +12,7 @@ PYTHONPATH=. python test-vectors/identity-sign/generate.py --new-keys # new post
 | Language | Command |
 |---|---|
 | Python | `pytest tests/test_identity_vectors.py` |
-| Rust core | `cargo test --test interop_identity_sign` (lane 2) |
+| Rust core | `cargo test --test interop_identity_sign` |
 
 Each case is one call of `vouch_identity_rules`: `request` with `fn` set to the
 name of the list it is in. The clock stands at `now`. Binary values are
@@ -52,9 +52,6 @@ proof. The call's answer must equal `expect` once those are set to null, its
 `id` must be `urn:uuid:` and a version 4 UUID, and every proof must verify
 under K's keys.
 
-`waiting` names the cases where Python's `Agent.sign` gives another answer
-today. Take a case out of the list once it gives the vector's answer.
-
 ## prepare and attach
 
 For a key held elsewhere. `prepare` takes `{"did", "publicKey", "now",
@@ -65,8 +62,10 @@ eddsa-jcs-2022 signing input of the two: SHA-256 of the proof options in JCS,
 then SHA-256 of the credential in JCS, 64 bytes.
 
 `attach` takes `{"prepared", "publicKey", "signature"}` and gives
-`{"credential"}`, only when the signature verifies under `publicKey` and that
-key is the issuer's own when the issuer is a did:key. These cases are exact.
+`{"credential"}`, only when the signature verifies under `publicKey`, that
+key is the issuer's own when the issuer is a did:key, and the proof's
+`verificationMethod` names a key of the issuer (the issuer is text). These
+cases are exact.
 
 ## operatorGrant
 

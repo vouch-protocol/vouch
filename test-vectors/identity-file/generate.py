@@ -45,7 +45,7 @@ SLH_DID = "did:web:slh.python.example"
 BOTH_DID = "did:web:both.python.example"
 
 #: The words for a file that names another DID than the one asked for. The
-#: check comes right after the file is read as JSON, as in fix/sidecar-client.
+#: check comes right after the file is read as JSON.
 OTHER_DID = "the keystore file for {did} names a different identity"
 
 
@@ -149,19 +149,10 @@ KINDS = {
 }
 
 
-def open_file(
-    raw: bytes, did: str, passphrase: Optional[str], check_did: bool = True
-) -> Dict[str, Any]:
+def open_file(raw: bytes, did: str, passphrase: Optional[str]) -> Dict[str, Any]:
     """What ``KeyManager.load_identity`` says of a saved file with these
-    bytes, asked for ``did``: ``{"keys", "locked"}`` or ``{"problem"}``. A
-    file that names another DID is refused right after it is read as JSON,
-    as on fix/sidecar-client (``check_did``)."""
-    from vouch.keys import (
-        IdentityError,
-        KeyManager,
-        _identity_from_data,
-        _is_locked_data,
-    )
+    bytes, asked for ``did``: ``{"keys", "locked"}`` or ``{"problem"}``."""
+    from vouch.keys import IdentityError, KeyManager
 
     with tempfile.TemporaryDirectory() as folder:
         km = KeyManager(folder)
@@ -170,11 +161,8 @@ def open_file(
         with os.fdopen(fd, "wb") as f:
             f.write(raw)
         try:
-            data = km._read_file(did)
-            if check_did and "id" in data and data["id"] != did:
-                raise IdentityError(OTHER_DID.format(did=did))
-            pair = _identity_from_data(data, did, passphrase)
-            locked = _is_locked_data(data)
+            pair = km.load_identity(did, passphrase)
+            locked = km.is_locked(did)
         except IdentityError as e:
             kind = KINDS.get(type(e).__name__, "other")
             if kind == "other" and str(e) != OTHER_DID.format(did=did):
@@ -413,10 +401,9 @@ def slh_locked_ops() -> List[Tuple[str, List[Any]]]:
     ]
 
 
-def build_open_cases(bases: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
+def build_open_cases(bases: Dict[str, Any]) -> List[Dict[str, Any]]:
     tamper = _tamper()
     cases: List[Dict[str, Any]] = []
-    waiting: List[str] = []
 
     def add(
         name: str,
@@ -437,8 +424,6 @@ def build_open_cases(bases: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[
         }
         raw = file_bytes(bases, file)
         case["expect"] = open_file(raw, case["did"], case["passphrase"])
-        if open_file(raw, case["did"], case["passphrase"], check_did=False) != case["expect"]:
-            waiting.append(name)
         cases.append(case)
 
     # The 175 changes the TypeScript keystore is tested with, to the same files.
@@ -528,7 +513,7 @@ def build_open_cases(bases: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[
         ):
             if not any(case["name"] == f"{base}: unchanged" for case in cases):
                 add(f"{base}: unchanged", base)
-    return cases, waiting
+    return cases
 
 
 def build_name_cases() -> List[Dict[str, Any]]:
@@ -801,7 +786,7 @@ def build(new_keys: bool) -> Dict[str, Any]:
     else:
         bases.update({k: v for k, v in old["bases"].items() if k not in bases})
     identities = identities_from(bases)
-    opened, waiting = build_open_cases(bases)
+    opened = build_open_cases(bases)
     return {
         "description": (
             "Saved identities and key files, as the Python reference opens, reads, writes and "
@@ -809,14 +794,6 @@ def build(new_keys: bool) -> Dict[str, Any]:
         ),
         "version": "1.0",
         "bases": bases,
-        "waiting": {
-            "cases": waiting,
-            "why": (
-                "Here the vector refuses a file whose id is not the DID asked for, as "
-                "fix/sidecar-client does. Python's KeyManager.load_identity gives another answer "
-                "today. Take a case out of this list once it gives the vector's answer."
-            ),
-        },
         "openFile": opened,
         "fileName": build_name_cases(),
         **build_key_file_cases(identities),

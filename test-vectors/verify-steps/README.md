@@ -14,7 +14,7 @@ PYTHONPATH=. python test-vectors/verify-steps/generate.py --new-keys # new post-
 | Language | Command |
 |---|---|
 | Python | `pytest tests/test_identity_vectors.py` |
-| Rust core | `cargo test --test interop_verify_steps` (lane 2) |
+| Rust core | `cargo test --test interop_verify_steps` |
 
 ## Who is accepted
 

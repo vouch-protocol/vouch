@@ -42,8 +42,7 @@ SLH = "slhdsa128-jcs-2024"
 
 #: The first words of the refusal when an identity that holds no ML-DSA-44
 #: key is asked for a post-quantum proof. The advice on how to add a key comes
-#: after them and is each language's own. These are the words of
-#: fix/sidecar-client.
+#: after them and is each language's own.
 NO_PQ_KEY = "{did} holds no post-quantum key, so it cannot sign with one"
 
 
@@ -203,17 +202,6 @@ def _good_amount(amount: Any) -> bool:
     return True
 
 
-#: The cases where Python's Agent.sign gives another answer today.
-WAITING = {
-    "why": (
-        "Here the vector refuses an amount that is not a number from 0 to 2^53 - 1, as a cap "
-        "would. Python's Agent.sign gives another answer today. Take a case out of this list "
-        "once it gives the vector's answer."
-    ),
-    "cases": [],
-}
-
-
 class _Prepared(Exception):
     """Signing stopped where a key held elsewhere would sign."""
 
@@ -278,7 +266,9 @@ def attach(request: Dict[str, Any]) -> Dict[str, Any]:
     except ValueError:
         return {"refused": True}
     issuer = prepared["credential"].get("issuer")
-    if len(public) != 32 or did_key_mismatch(issuer, multikey.encode_ed25519_public(public)):
+    if len(public) != 32 or (
+        isinstance(issuer, str) and did_key_mismatch(issuer, multikey.encode_ed25519_public(public))
+    ):
         return {"refused": True}
     if len(signature) != 64:
         return {"error": NO_SIGNATURE}
@@ -450,7 +440,6 @@ def build_sign(pq: Dict[str, str]) -> List[Dict[str, Any]]:
         ("an amount of 1e308", 1e308),
     ):
         add(f"{name} is refused", plain, amount=amount)
-        WAITING["cases"].append(f"{name} is refused")
     add("no action", plain, action=None)
     add("no target", plain, target=None)
     add("no resource", plain, resource=None)
@@ -686,6 +675,24 @@ def build_attach() -> List[Dict[str, Any]]:
             data_integrity.hash_data(changed["credential"], changed["proof"])
         )
         add(f"{kind}: a changed credential, signed as changed", changed, party.public, resigned)
+
+        # The proof, or the issuer, names someone else, and this key signed it.
+        mb = other.did[len("did:key:") :]
+        for name, place, value in (
+            ("the proof names another did:key", "proof", f"{other.did}#{mb}"),
+            ("the proof names another did:web", "proof", "did:web:other.example#key-1"),
+            ("the issuer is an object that names another did:key", "issuer", {"id": other.did}),
+            ("the issuer is an object that names itself", "issuer", {"id": party.did}),
+        ):
+            made = copy.deepcopy(prepared)
+            if place == "proof":
+                made["proof"]["verificationMethod"] = value
+            else:
+                made["credential"]["issuer"] = value
+            signature = party.sign_bytes(
+                data_integrity.hash_data(made["credential"], made["proof"])
+            )
+            add(f"{kind}: {name}", made, party.public, signature)
     return out
 
 
@@ -755,7 +762,6 @@ def build_load(pq: Dict[str, str]) -> List[Dict[str, Any]]:
 
 def build(new: bool) -> Dict[str, Any]:
     pq = post_quantum_keys(new)
-    WAITING["cases"].clear()
     return {
         "description": (
             "What an identity signs, the bytes a key held elsewhere signs, and the grant an "
@@ -764,7 +770,6 @@ def build(new: bool) -> Dict[str, Any]:
         "version": "1.0",
         "now": NOW,
         "postQuantumKeys": pq,
-        "waiting": WAITING,
         "sign": build_sign(pq),
         "prepare": build_prepare(),
         "attach": build_attach(),

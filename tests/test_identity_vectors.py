@@ -98,16 +98,6 @@ def test_every_answer_has_a_known_form(name):
     assert expect["keys"]["did"] == OPENED[name]["did"]
 
 
-@pytest.mark.parametrize("name", FILE["waiting"]["cases"])
-def test_a_waiting_file_case_differs_in_python_today(name):
-    """``waiting`` stays true: take a case out once Python gives the
-    vector's answer."""
-    case = OPENED[name]
-    raw = files.file_bytes(BASES, case["file"])
-    assert case["expect"]["problem"]["kind"] == "other"
-    assert files.open_file(raw, case["did"], case["passphrase"], check_did=False) != case["expect"]
-
-
 def test_the_splices_are_byte_offsets_of_ascii_bases():
     for case in FILE["openFile"]:
         if "at" in case["file"]:
@@ -222,22 +212,29 @@ def test_what_is_signed_verifies_under_the_identity_keys(name):
         assert data_integrity.verify_proof(last, ed)
 
 
-@pytest.mark.parametrize("name", SIGN["waiting"]["cases"])
-def test_a_waiting_sign_case_differs_in_python_today(name):
-    """``waiting`` stays true: take a case out once Python gives the
-    vector's answer."""
+@pytest.mark.parametrize(
+    "name",
+    [
+        n
+        for n, c in SIGNED.items()
+        if c["expect"] == {"refused": True}
+        and "amount" in c["request"]["sign"]
+        and "parentCredential" not in c["request"]["sign"]
+    ],
+)
+def test_agent_sign_refuses_an_amount_no_cap_could_hold(name):
     from vouch.agent import Agent
 
     request = SIGNED[name]["request"]
     agent = Agent.from_keypair(signing.files.pair_of(request["keys"]))
     given = request["sign"]
-    made = agent.sign(
-        action=given["action"],
-        target=given["target"],
-        resource=given["resource"],
-        amount=given["amount"],
-    )
-    assert made["credentialSubject"]["intent"]["amount"] == given["amount"]
+    with pytest.raises(ValueError, match="amount must be"):
+        agent.sign(
+            action=given["action"],
+            target=given["target"],
+            resource=given["resource"],
+            amount=given["amount"],
+        )
 
 
 @pytest.mark.parametrize("case", SIGN["prepare"], ids=lambda c: c["name"])
